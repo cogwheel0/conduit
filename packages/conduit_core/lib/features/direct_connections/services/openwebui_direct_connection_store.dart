@@ -7,8 +7,12 @@ import 'package:conduit_core/features/direct_connections/models/direct_connectio
 import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
 
 typedef OpenWebUiUserSettingsReader = Future<Map<String, dynamic>> Function();
+
+/// Saves `settings`, made by editing `edited`, the document the reader
+/// returned.
 typedef OpenWebUiUserSettingsWriter = Future<void> Function(
   Map<String, dynamic> settings,
+  Map<String, dynamic> edited,
 );
 typedef OpenWebUiUserSettingsMutationSerializer = Future<T> Function<T>(
   Future<T> Function() operation,
@@ -626,7 +630,7 @@ final class OpenWebUiDirectConnectionStore {
     final payload = _mutableJsonMap(currentSettings);
     payload['ui'] = _mutableJsonMap(updatedUi);
     try {
-      await _writeSettings(payload);
+      await _writeSettings(payload, currentSettings);
     } catch (_) {
       // Once dispatch begins, a timeout, disconnect, or post-response
       // ownership rejection cannot prove that the server did not commit.

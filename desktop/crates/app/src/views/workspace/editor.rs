@@ -397,7 +397,9 @@ pub fn frame<V: 'static>(
             .child(
                 Button::new("workspace-editor-save", label)
                     .primary()
-                    .shortcut("⌘S")
+                    .shortcut(crate::keymap::shown(&crate::keymap::area_stroke(
+                        crate::keymap::AreaKey::SaveWorkspaceItem,
+                    )))
                     .disabled(!frame.can_save || frame.saving || (!frame.dirty && !frame.creating))
                     .on_click(Rc::new(move |_, window, cx| {
                         let f = save_fn.clone();

@@ -1,0 +1,19 @@
+{
+  "accountId": "account-1",
+  "query": "ju",
+  "sort": "name",
+  "descending": false,
+  "page": 2,
+  "pageSize": 30,
+  "total": 36,
+  "items": [
+    {
+      "id": "user-1",
+      "name": "Juniper Vale",
+      "email": "juniper.vale@example.test",
+      "role": "superuser",
+      "lastActiveAt": 0,
+      "createdAt": 0
+    }
+  ]
+}

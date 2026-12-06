@@ -525,6 +525,7 @@ class MainActivity : FlutterFragmentActivity() {
     private lateinit var realtimeAudioBridge: RealtimeAudioBridge
     private lateinit var imageGalleryBridge: ImageGalleryBridge
     private lateinit var userCertificatesBridge: UserCertificatesBridge
+    private lateinit var nativeScreenBridge: NativeScreenBridge
     private lateinit var pushBridge: PushBridge
     private lateinit var telecomCallBridge: TelecomCallBridge
 
@@ -643,6 +644,8 @@ class MainActivity : FlutterFragmentActivity() {
         imageGalleryBridge.setup(flutterEngine)
         userCertificatesBridge = UserCertificatesBridge()
         userCertificatesBridge.setup(flutterEngine)
+        nativeScreenBridge = NativeScreenBridge()
+        nativeScreenBridge.setup(flutterEngine)
         pushBridge = PushBridge(this)
         pushBridge.setup(flutterEngine)
         telecomCallBridge = TelecomCallBridge(this)
@@ -1832,6 +1835,9 @@ class MainActivity : FlutterFragmentActivity() {
         }
         if (::userCertificatesBridge.isInitialized) {
             userCertificatesBridge.dispose()
+        }
+        if (::nativeScreenBridge.isInitialized) {
+            nativeScreenBridge.dispose()
         }
         if (::pushBridge.isInitialized) {
             pushBridge.dispose()

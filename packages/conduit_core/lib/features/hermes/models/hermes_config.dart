@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:conduit_core/utils/loopback_host.dart';
@@ -470,3 +471,14 @@ bool _mapsEqual(Map<String, String> left, Map<String, String> right) {
   }
   return true;
 }
+
+/// What tells one Hermes connection from another: its saved id, mode,
+/// address and profile. A client built again for the same connection (a
+/// certificate or credential setting changed) has the same identity; two
+/// gateways never do, since their address or saved id differs.
+String hermesConnectionIdentity(HermesConfig config) => jsonEncode([
+  config.connectionId,
+  config.mode.name,
+  config.baseUrl,
+  config.desktopProfile,
+]);

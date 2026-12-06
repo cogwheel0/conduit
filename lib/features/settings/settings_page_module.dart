@@ -7,6 +7,7 @@ import 'pages/direct_connection_settings_pages.dart';
 import 'pages/hermes_job_settings_pages.dart';
 import 'pages/hermes_mcp_settings_pages.dart';
 import 'pages/hermes_settings_pages.dart';
+import 'pages/labs_settings_pages.dart';
 import 'pages/librechat_memory_settings_pages.dart';
 import 'pages/personal_connection_settings_pages.dart';
 import 'pages/push_settings_pages.dart';
@@ -65,5 +66,6 @@ final settingsPageModulesProvider = Provider<List<SettingsPageModule>>(
     WorkspacePromptSettingsPages(ref),
     WorkspaceToolSettingsPages(ref),
     WorkspaceSkillSettingsPages(ref),
+    LabsSettingsPages(ref),
   ],
 );

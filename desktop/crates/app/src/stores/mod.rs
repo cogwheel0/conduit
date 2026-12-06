@@ -49,8 +49,10 @@ pub mod connection;
 pub mod dictation;
 pub mod files;
 pub mod hermes_admin;
+pub mod hermes_agent_settings;
 pub mod hermes_rooms;
 pub mod hermes_work;
+pub mod interface;
 pub mod layout;
 pub mod location;
 pub mod media;
@@ -101,6 +103,9 @@ pub struct Stores {
     pub sections: Entity<SectionsStore>,
     /// Core's `AppSettings` and the socket's health (Settings, composer).
     pub app_settings: Entity<app_settings::AppSettingsStore>,
+    /// The Open WebUI account's Interface settings (transcript, composer,
+    /// speech, Settings).
+    pub interface: Entity<interface::InterfaceStore>,
     /// Settings › Notifications.
     pub notifications: Entity<notifications::NotificationsStore>,
     /// Read aloud: the reading, and this window's voice and player.
@@ -176,6 +181,7 @@ impl Stores {
             areas: cx.new(|_| AreasStore::new(rpc.clone())),
             sections: cx.new(|_| SectionsStore::load(None)),
             app_settings: cx.new(|_| app_settings::AppSettingsStore::new(rpc.clone())),
+            interface: cx.new(|_| interface::InterfaceStore::new(rpc.clone())),
             speech: cx.new(|cx| speech::SpeechStore::new(rpc.clone(), connection.clone(), cx)),
             call: cx.new(|cx| call::CallStore::new(rpc.clone(), connection, cx)),
             calendar: cx.new(|_| calendar::CalendarStore::new(rpc.clone())),
@@ -212,6 +218,7 @@ impl Stores {
             .join("sidebar-sections.json");
         let sections = cx.new(|_| SectionsStore::load(Some(sections_file)));
         let app_settings = cx.new(|_| app_settings::AppSettingsStore::new(rpc.clone()));
+        let interface = cx.new(|_| interface::InterfaceStore::new(rpc.clone()));
         let notifications = cx.new(|_| notifications::NotificationsStore::new(rpc.clone()));
         let speech = {
             let connection = connection.clone();
@@ -245,6 +252,7 @@ impl Stores {
             hermes_admin,
             sections,
             app_settings,
+            interface,
             notifications,
             speech,
             call,
@@ -259,6 +267,7 @@ impl Stores {
         areas::wire(&stores, cx);
         hermes_admin::wire(&stores, cx);
         app_settings::wire(&stores, cx);
+        interface::wire(&stores, cx);
         notifications::wire(&stores, cx);
         speech::wire(&stores, cx);
         call::wire(&stores, cx);

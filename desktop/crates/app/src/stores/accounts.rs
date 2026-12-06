@@ -246,6 +246,10 @@ pub struct AccountsStore {
     blocked_over: Option<String>,
     /// The last change's notice, until the next one.
     pub notice: Option<AccountNotice>,
+    /// The change ([`Self::generation`]) whose notice waits for its caller
+    /// ([`Self::change_holding`]), and that notice once it has come.
+    held_for: Option<u64>,
+    held: Option<AccountNotice>,
     generation: u64,
     _fetch: Option<Task<()>>,
 }
@@ -262,6 +266,8 @@ impl AccountsStore {
             blocked: None,
             blocked_over: None,
             notice: None,
+            held_for: None,
+            held: None,
             generation: 0,
             _fetch: None,
         }
@@ -293,6 +299,13 @@ impl AccountsStore {
             PrimaryAccount::LibreChat => format!("librechat:{id}"),
             _ => id.to_string(),
         })
+    }
+
+    /// [Self::scope_key] once the list is loaded; `None` while it is not
+    /// (start-up, or reset for a new daemon session), when nobody is known
+    /// to be in charge or not.
+    pub fn known_scope(&self) -> Option<Option<String>> {
+        self.list.as_ref().map(|_| self.scope_key())
     }
 
     pub fn adding(&self) -> bool {
@@ -404,6 +417,47 @@ impl AccountsStore {
         self.change_asked_over(change, force, None, cx)
     }
 
+    /// [`Self::change`] for a change its caller checks before it counts
+    /// (Add Account's Connect checks the server): its notice waits for
+    /// [`Self::tell_held`], and [`Self::drop_held`] forgets it once the
+    /// check failed, so a server that failed is never said to be added.
+    pub fn change_holding(
+        &mut self,
+        change: AccountChange,
+        force: bool,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<AccountChangeResult, RpcError>> {
+        let task = self.change(change, force, cx);
+        self.held_for = Some(self.generation);
+        self.held = None;
+        task
+    }
+
+    /// Says the notice [`Self::change_holding`] kept back.
+    pub fn tell_held(&mut self, cx: &mut Context<Self>) {
+        self.held_for = None;
+        if let Some(notice) = self.held.take() {
+            self.notice = Some(notice.clone());
+            cx.emit(AccountsEvent::Notice(notice));
+        }
+    }
+
+    /// Forgets the notice [`Self::change_holding`] kept back.
+    pub fn drop_held(&mut self) {
+        self.held_for = None;
+        self.held = None;
+    }
+
+    /// Says `notice`, unless it is the one a caller holds back.
+    fn tell(&mut self, generation: u64, notice: AccountNotice, cx: &mut Context<Self>) {
+        if self.held_for == Some(generation) {
+            self.held = Some(notice);
+            return;
+        }
+        self.notice = Some(notice.clone());
+        cx.emit(AccountsEvent::Notice(notice));
+    }
+
     /// [`Self::change`], for a switch the user was asked about while
     /// `asked_over` was in charge (Switch Anyway): conduitd refuses it, and
     /// stops nothing, once another account is in charge. A forced switch
@@ -506,18 +560,14 @@ impl AccountsStore {
                         self.blocked = Some(change.clone());
                         cx.emit(AccountsEvent::Blocked(change));
                     }
-                    Some(notice) => {
-                        self.notice = Some(notice.clone());
-                        cx.emit(AccountsEvent::Notice(notice));
-                    }
+                    Some(notice) => self.tell(generation, notice, cx),
                 }
             }
             Err(error) => {
                 let notice = AccountNotice::Failed {
                     error: error.clone(),
                 };
-                self.notice = Some(notice.clone());
-                cx.emit(AccountsEvent::Notice(notice));
+                self.tell(generation, notice, cx);
             }
         }
         // The reply is the daemon's list; fetch once more so what settled

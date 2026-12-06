@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/database/app_database.dart';
@@ -348,6 +349,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
         sessionIdOverride: decoded.sessionIdOverride,
         completionOwner: owner,
         chatSettings: decoded.chatSettings,
+        askToQueue: decoded.queue,
       );
       return;
     }
@@ -356,8 +358,9 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
     // mutation. Builds the request from this chat's DB rows.
     final rows = await db.messagesDao.getForChat(chatId);
     requireCurrentConversationOwner();
+    // The turn's own branch, whatever the chat shows: its answer is its leaf.
     final conversation = await assembleConversationGuarded(
-      chatRow,
+      chatRow.copyWith(currentMessageId: Value(assistantMessageId)),
       rows,
       offload: (envelope) => _ref
           .read(workerManagerProvider)
@@ -386,6 +389,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
       sessionIdOverride: decoded.sessionIdOverride,
       completionOwner: owner,
       chatSettings: decoded.chatSettings,
+      askToQueue: decoded.queue,
     );
   }
 
@@ -522,7 +526,7 @@ extension on ChatRequestCompletionRunner {
         liveOwner,
         chatId: chatId,
         group: group,
-        messages: activeMessages,
+        messages: messagesThroughAnswers(activeMessages, slotIds.toSet()),
         conversation: liveOwner.read(activeConversationProvider),
         live: true,
         toolIds: decoded.toolIds,
@@ -545,7 +549,7 @@ extension on ChatRequestCompletionRunner {
     final messageRows = await db.messagesDao.getForChat(chatId);
     requireCurrentConversationOwner();
     final conversation = await assembleConversationGuarded(
-      chatRow,
+      chatRow.copyWith(currentMessageId: Value(slotIds.first)),
       messageRows,
       offload: (envelope) => _ref
           .read(workerManagerProvider)

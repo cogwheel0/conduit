@@ -511,8 +511,10 @@ impl ServerForm {
             .iter()
             .map(|a| a.id.clone())
             .collect();
+        // What the add says (that the new account needs a sign-in) waits
+        // for the server's check: one that fails says only that.
         let add = accounts.update(cx, |a, cx| {
-            a.change(AccountChange::Add(Box::new(draft.clone())), false, cx)
+            a.change_holding(AccountChange::Add(Box::new(draft.clone())), false, cx)
         });
         cx.spawn_in(
             window,
@@ -534,7 +536,10 @@ impl ServerForm {
                         Err(_) => false,
                     };
                     if !confirmed {
-                        accounts.update(cx, |a, cx| a.dismiss_blocked(cx));
+                        accounts.update(cx, |a, cx| {
+                            a.drop_held();
+                            a.dismiss_blocked(cx)
+                        });
                         let _ = this.update(cx, |s, cx| {
                             s.busy = false;
                             cx.notify();
@@ -542,13 +547,14 @@ impl ServerForm {
                         return;
                     }
                     let again = accounts.update(cx, |a, cx| {
-                        a.change(AccountChange::Add(Box::new(draft)), true, cx)
+                        a.change_holding(AccountChange::Add(Box::new(draft)), true, cx)
                     });
                     result = again.await;
                 }
                 let added = match result {
                     Ok(r) => r,
                     Err(e) => {
+                        accounts.update(cx, |a, _| a.drop_held());
                         let _ = this.update_in(cx, |s, window, cx| {
                             s.busy = false;
                             s.error = Some(words::connect_error(&e, &l10n));
@@ -565,6 +571,7 @@ impl ServerForm {
                     Err(e) => Some(words::connect_error(e, &l10n)),
                 };
                 if let Some(problem) = problem {
+                    accounts.update(cx, |a, _| a.drop_held());
                     // Undo, so the user stays on the form.
                     let undo = if added.accounts.adding_account {
                         AccountChange::CancelAdd
@@ -605,6 +612,7 @@ impl ServerForm {
                     });
                     return;
                 }
+                accounts.update(cx, |a, cx| a.tell_held(cx));
                 session.update(cx, |s, cx| s.refresh(cx));
                 let _ = this.update(cx, |s, cx| {
                     s.busy = false;
@@ -876,6 +884,92 @@ mod undo_tests {
             vec![json!({"accountId": "n", "force": true})]
         );
         view.read_with(vcx, |v, _| assert!(v.error.is_some() && !v.busy));
+    }
+
+    /// Adds a second account (beside Avery's, signed in) on a server whose
+    /// check answers `reachability`, and returns the toasts shown and the
+    /// form's error.
+    fn add_second(
+        reachability: &'static str,
+        cx: &mut TestAppContext,
+    ) -> (Vec<String>, Option<String>) {
+        let daemon = FakeDaemon::new();
+        let avery = account("a", "Avery", true, true);
+        let mut added = account("n", "New", true, false);
+        added.user = None;
+        let mut adding = list(vec![account("a", "Avery", false, true), added]);
+        adding.adding_account = true;
+        daemon.returns::<methods::AccountsAdd>(AccountChangeResult {
+            outcome: AccountChangeOutcome::NeedsSignIn,
+            accounts: adding.clone(),
+        });
+        daemon.returns::<methods::AccountsCancelAdd>(AccountChangeResult {
+            outcome: AccountChangeOutcome::Done,
+            accounts: list(vec![avery.clone()]),
+        });
+        daemon.on::<methods::ServersStatus>(move |_| {
+            Ok(match reachability {
+                "reachable" => json!({
+                    "activeServerId": "n",
+                    "reachability": "reachable",
+                    "maxSupportedVersion": "0.13.4",
+                }),
+                _ => json!({
+                    "activeServerId": "n",
+                    "reachability": "unreachable",
+                    "errorCode": "net.connectionFailed",
+                    "maxSupportedVersion": "0.13.4",
+                }),
+            })
+        });
+        daemon.returns::<methods::AccountsList>(adding);
+        let scratch = std::env::temp_dir().join(format!(
+            "conduit-server-form-second-{reachability}-{}",
+            std::process::id()
+        ));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+            stores.toast_account_notices(
+                |notice, cx| crate::views::words::account_notice(notice, cx.l10n()),
+                cx,
+            );
+            stores
+        });
+        stores
+            .accounts
+            .update(cx, |a, cx| a.adopt(list(vec![avery]), cx));
+        let toasts = stores.toasts.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| ServerForm::new(stores, window, cx));
+        view.update_in(vcx, |v, window, cx| {
+            v.url
+                .update(cx, |i, cx| i.set_value("http://127.0.0.1:9", window, cx));
+            v.submit(window, cx);
+        });
+        vcx.run_until_parked();
+        let shown = toasts.read_with(vcx, |t, _| {
+            t.toasts.iter().map(|t| t.message.clone()).collect()
+        });
+        (shown, view.read_with(vcx, |v, _| v.error.clone()))
+    }
+
+    /// A second account whose server fails its check: only the failure is
+    /// said, not first that the new account needs signing in to (A-B4).
+    #[gpui_kit::test]
+    fn a_second_server_that_fails_its_check_says_only_that(cx: &mut TestAppContext) {
+        let l10n = L10n::new("en");
+        let (shown, error) = add_second("unreachable", cx);
+        assert_eq!(error, Some(l10n.desktop_couldnt_reach_server()));
+        assert_eq!(shown, Vec::<String>::new(), "toasted before the failure");
+    }
+
+    /// One whose server passes says the account needs signing in to.
+    #[gpui_kit::test]
+    fn a_second_server_that_passes_its_check_asks_for_its_sign_in(cx: &mut TestAppContext) {
+        let l10n = L10n::new("en");
+        let (shown, error) = add_second("reachable", cx);
+        assert_eq!(error, None);
+        assert_eq!(shown, vec![l10n.desktop_account_added_needs_sign_in()]);
     }
 
     #[gpui_kit::test]

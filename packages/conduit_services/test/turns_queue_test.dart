@@ -239,6 +239,13 @@ void main() {
     expect(completed, hasLength(7));
   });
 
+  /// Has the core take the server for Open WebUI [version], as a sign-in to
+  /// it does.
+  Future<void> serverVersion(String version) async {
+    owui.version = version;
+    await runtime.container.read(apiServiceProvider)!.getBackendConfig();
+  }
+
   /// One answered turn in [chatId], with a window showing the chat; then,
   /// under an answer another device is running, a send the server holds.
   Future<HeldSend> heldSend(String chatId) async {
@@ -293,53 +300,134 @@ void main() {
     );
   }
 
-  test('a message the server holds behind another device\'s answer waits, '
-      'and its answer comes with the chat', () async {
-    // Open WebUI 0.13.4 keeps a message sent under an answer still running,
-    // and answers it under new ids once that answer ends. The chat's scope
-    // hears that answer, so it stays however long the other answer runs.
-    final linger = TurnsService.lingerAfterTurn;
-    TurnsService.lingerAfterTurn = Duration.zero;
-    addTearDown(() => TurnsService.lingerAfterTurn = linger);
-    const chatId = 'chat-pantry';
-    final held = await heldSend(chatId);
-    final chats = owui.chats;
-    final sent = held.sent;
+  for (final version in ['0.13.4', '0.13.5']) {
+    test('a message an Open WebUI $version server holds behind another '
+        'device\'s answer waits, and its answer comes with the chat', () async {
+      // Open WebUI 0.13.4 keeps a message sent under an answer still
+      // running, and answers it under new ids once that answer ends. 0.13.5
+      // keeps one only when asked, after walking to the newest message below
+      // its parent. The chat's scope hears that answer, so it stays however
+      // long the other answer runs.
+      final linger = TurnsService.lingerAfterTurn;
+      TurnsService.lingerAfterTurn = Duration.zero;
+      addTearDown(() => TurnsService.lingerAfterTurn = linger);
+      await serverVersion(version);
+      const chatId = 'chat-pantry';
+      final held = await heldSend(chatId);
+      final chats = owui.chats;
+      final sent = held.sent;
+      final queues = version == '0.13.5';
 
-    final ended = held.finished.lastWhere(
-      (f) => f.messageId == sent.assistantMessageId,
+      final ended = held.finished.lastWhere(
+        (f) => f.messageId == sent.assistantMessageId,
+      );
+      expect((ended.ok, ended.held), (true, true));
+      expect(held.completed, isNot(contains(sent.assistantMessageId)));
+      expect(chats.heldCompletions, hasLength(1));
+      expect(chats.heldCompletions.single['queue'], queues ? isTrue : isNull);
+      final storedMessages =
+          ((chats.stored[chatId]!['chat'] as Map)['history'] as Map)['messages']
+              as Map;
+      // Held under the answer running elsewhere, never under its own.
+      expect(
+        (storedMessages[sent.userMessageId] as Map)['parentId'],
+        startsWith('elsewhere-answer-'),
+      );
+      // 0.13.5 never had the empty answer to delete.
+      expect(
+        chats.deletedMessages,
+        queues ? isEmpty : ['$chatId/${sent.assistantMessageId}'],
+      );
+      // Messages typed meanwhile queue behind it, as behind a running answer.
+      expect(turns.queueGet(chatId).offer, isTrue);
+      // The scope's own copy: reading the chat would pull it, and hear the
+      // answer that way rather than as the scope does.
+      final waiting = turns.openMessages(chatId)!;
+      expect(waiting.last.content, 'And the pantry?');
+      expect(waiting.last.isHeldByServer, isTrue);
+      expect(
+        waiting.map((m) => m.id),
+        isNot(contains(sent.assistantMessageId)),
+      );
+
+      await pumpEventQueue();
+      final before = held.changed();
+      held.elsewhere.complete();
+      await until(() => held.changed() > before);
+
+      final chatsService = ChatsService(runtime.container, events: events);
+      final answered = (await chatsService.get(chatId))!.messages;
+      expect(
+        <String>[
+          for (final message in answered)
+            if (message.role == 'user') message.content,
+        ],
+        ['Is the kettle on?', 'Write the shopping list', 'And the pantry?'],
+      );
+      expect(answered.where((m) => m.held), isEmpty);
+      expect(answered.last.content, chats.answer);
+      // The server answered it: it was never asked again.
+      expect(chats.completions, hasLength(2));
+    });
+  }
+
+  test('an ordinary follow-up on Open WebUI 0.13.5 asks to be held, finds '
+      'nothing running there, and is answered at once; an edit sent again '
+      'does not ask', () async {
+    await serverVersion('0.13.5');
+    const chatId = 'chat-follow-up';
+    final chats = owui.chats..seed(chatId, userId: 'user-ada');
+    final completed = <String>[];
+    events.attach('probe', (envelope) {
+      if (envelope.event == ConduitEvents.turnCompleted) {
+        completed.add(TurnCompleted.fromJson(envelope.payload).messageId);
+      }
+    });
+    await clock.during(
+      turns.send(
+        const SendTurn(
+          chatId: chatId,
+          model: 'kettle-model',
+          text: 'Is the kettle on?',
+        ),
+      ),
     );
-    expect((ended.ok, ended.held), (true, true));
-    expect(held.completed, isNot(contains(sent.assistantMessageId)));
-    expect(chats.heldCompletions, hasLength(1));
-    expect(chats.deletedMessages, ['$chatId/${sent.assistantMessageId}']);
-    // Messages typed meanwhile queue behind it, as behind a running answer.
-    expect(turns.queueGet(chatId).offer, isTrue);
-    // The scope's own copy: reading the chat would pull it, and hear the
-    // answer that way rather than as the scope does.
-    final waiting = turns.openMessages(chatId)!;
-    expect(waiting.last.content, 'And the pantry?');
-    expect(waiting.last.isHeldByServer, isTrue);
-    expect(waiting.map((m) => m.id), isNot(contains(sent.assistantMessageId)));
+    subscribeWindow(events, turns, 'probe', <String>[chatId]);
+    await until(() => completed.isNotEmpty);
 
-    await pumpEventQueue();
-    final before = held.changed();
-    held.elsewhere.complete();
-    await until(() => held.changed() > before);
-
-    final chatsService = ChatsService(runtime.container, events: events);
-    final answered = (await chatsService.get(chatId))!.messages;
-    expect(
-      <String>[
-        for (final message in answered)
-          if (message.role == 'user') message.content,
-      ],
-      ['Is the kettle on?', 'Write the shopping list', 'And the pantry?'],
+    final sent = await clock.during(
+      turns.send(
+        const SendTurn(
+          chatId: chatId,
+          model: 'kettle-model',
+          text: 'And the pantry?',
+        ),
+      ),
     );
-    expect(answered.where((m) => m.held), isEmpty);
-    expect(answered.last.content, chats.answer);
-    // The server answered it: it was never asked again.
-    expect(chats.completions, hasLength(2));
+    await until(() => completed.contains(sent.assistantMessageId));
+
+    expect(chats.completions.last['queue'], isTrue);
+    expect(chats.heldCompletions, isEmpty);
+    final storedMessages =
+        ((chats.stored[chatId]!['chat'] as Map)['history'] as Map)['messages']
+            as Map;
+    final answer = storedMessages[sent.assistantMessageId] as Map;
+    expect(answer['parentId'], sent.userMessageId);
+    expect(answer['content'], chats.answer);
+
+    final asked = chats.completions.length;
+    await clock.during(
+      turns.edit(
+        EditTurn(
+          chatId: chatId,
+          messageId: sent.userMessageId,
+          text: 'And the cellar?',
+          model: 'kettle-model',
+        ),
+      ),
+    );
+    await until(() => chats.completions.length > asked);
+    expect(chats.completions.last['queue'], isNull);
   });
 
   test('a held message answered before its chat\'s scope would linger to a '

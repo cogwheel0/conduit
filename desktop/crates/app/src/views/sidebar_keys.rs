@@ -23,6 +23,8 @@ pub enum KeyRow {
     Folder(String),
     /// "Load more" at the end of a page.
     LoadMore,
+    /// "Load more" at the end of the archived chats.
+    LoadMoreArchived,
     /// The Archived toggle.
     Archived,
     /// An area's heading.
@@ -46,6 +48,7 @@ impl KeyRow {
             SidebarItem::SearchHit(hit) => Some(Self::Chat(hit.chat_id.clone())),
             SidebarItem::Folder { folder, .. } => Some(Self::Folder(folder.id.clone())),
             SidebarItem::LoadMore => Some(Self::LoadMore),
+            SidebarItem::LoadMoreArchived => Some(Self::LoadMoreArchived),
             SidebarItem::Archived { .. } => Some(Self::Archived),
             SidebarItem::AreaHeader { area, .. } => Some(Self::Area(*area)),
             SidebarItem::AreaRow(row) => Some(Self::Item(row.item.clone())),
@@ -84,6 +87,7 @@ impl KeyRow {
             (Self::Chat(id), SidebarItem::SearchHit(hit)) => hit.chat_id == *id,
             (Self::Folder(id), SidebarItem::Folder { folder, .. }) => folder.id == *id,
             (Self::LoadMore, SidebarItem::LoadMore) => true,
+            (Self::LoadMoreArchived, SidebarItem::LoadMoreArchived) => true,
             (Self::Archived, SidebarItem::Archived { .. }) => true,
             (Self::Area(a), SidebarItem::AreaHeader { area, .. }) => a == area,
             (Self::Item(i), SidebarItem::AreaRow(row)) => *i == row.item,

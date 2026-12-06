@@ -595,7 +595,70 @@ Future<void> deleteDirectLocalConversation(
 ///
 /// [conversation] is the chat as the caller shows it, when it has one;
 /// otherwise it is found in the list or the open chat by [conversationId].
+///
+/// The chat on screen, when it is the one deleted, is closed and the next
+/// chat starts on the default model, whoever asked: a native screen over
+/// Flutter deletes through the protocol while Flutter keeps the chat open
+/// underneath. Only while it is still the one shown, or nothing is after the
+/// delete closed it: another chat opened meanwhile keeps its messages and
+/// model, and so does one of another LibreChat account that took over.
 Future<void> deleteConversation(
+  dynamic ref,
+  String conversationId, {
+  Conversation? conversation,
+}) async {
+  final identity = ChatStorageIdentity.parse(conversationId);
+  final named =
+      conversation ?? _listedConversationForSelection(ref, conversationId);
+  // A bare id names an on-device chat where the delete below takes it for
+  // one: the open chat is matched by the same rule, never a server chat that
+  // shares the raw id.
+  final onDevice =
+      identity.storage == null &&
+      (identity.rawId.startsWith('direct-local:') ||
+          isDirectLocalConversation(named));
+  bool isDeleted(Conversation? open) => onDevice
+      ? open != null &&
+            isDirectLocalConversation(open) &&
+            open.id == identity.rawId
+      : _activeConversationMatchesSelection(open, conversationId);
+  final wasOpen = isDeleted(_readProvider(ref, activeConversationProvider));
+  final libreChat = _isLibreChatSelection(conversationId, named);
+  final libreChatAccount = _readProvider(ref, activeLibreChatAccountProvider);
+  await _deleteStoredConversation(
+    ref,
+    conversationId,
+    conversation: conversation,
+  );
+  if (libreChat &&
+      _readProvider(ref, activeLibreChatAccountProvider)?.id !=
+          libreChatAccount?.id) {
+    return;
+  }
+  final active = _readProvider(ref, activeConversationProvider);
+  if ((wasOpen && active == null) || isDeleted(active)) {
+    clearSelectedFiltersForConversationBoundary(ref);
+    _readProvider(ref, activeConversationProvider.notifier).clear();
+    _readProvider(ref, chatMessagesProvider.notifier).clearMessages();
+    // Reset to default model for new conversations (fixes #296). A chat
+    // opened before the default resolves keeps its own model.
+    unawaited(
+      restoreDefaultModel(
+        ref,
+        isCurrent: () => _readProvider(ref, activeConversationProvider) == null,
+      ).catchError((Object error, StackTrace stack) {
+        DebugLogger.error(
+          'restore-default-failed',
+          scope: 'chat/delete',
+          error: error,
+          stackTrace: stack,
+        );
+      }),
+    );
+  }
+}
+
+Future<void> _deleteStoredConversation(
   dynamic ref,
   String conversationId, {
   Conversation? conversation,
@@ -765,10 +828,10 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
     // Every stored mark reaches finishUnread, or later lists stay blocked
     // from this chat's read state.
     var refused = true;
+    Object? shown;
     try {
-      conversations
-        ..showConversationUnread(conversationId)
-        ..refreshFolderConversations();
+      shown = conversations.showConversationUnread(conversationId);
+      conversations.refreshFolderConversations();
       await api.markConversationUnread(rawId);
       refused = false;
     } catch (e) {
@@ -784,7 +847,11 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
           refused: refused,
           previous: previous,
         );
-        if (refused) conversations.refreshFolderConversations();
+        if (refused) {
+          conversations
+            ..forgetConversationUnread(shown)
+            ..refreshFolderConversations();
+        }
       } catch (error, stackTrace) {
         DebugLogger.error(
           'unread-finish-failed',

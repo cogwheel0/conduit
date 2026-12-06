@@ -19,6 +19,7 @@ use gpui_kit::{
 use super::ChromeStyle;
 use super::keys::{menu_key, opens_main_menu};
 use super::menu::{ChromeMenuItem, Cursor, Outcome, ZoomPart, grey};
+use crate::a11y::A11yDisabledExt as _;
 use crate::assets::{IconName, icon};
 use crate::theme::{ActiveConduitTheme, ConduitTheme, UI_FONT, with_alpha};
 use crate::views::kit::overlay_shadow;
@@ -678,6 +679,7 @@ fn panel(
                                 .text_color(r.text_subtle)
                                 .child(s)
                         }))
+                        .a11y_disabled(*disabled)
                         .into_any_element()
                 }
                 ChromeMenuItem::Submenu {
@@ -703,6 +705,7 @@ fn panel(
                         .when(checks, |d| d.child(div().w(px(18.)).flex_none()))
                         .child(div().flex_1().min_w_0().truncate().child(label.clone()))
                         .child(icon(IconName::ChevronRight, 14., r.text_subtle))
+                        .a11y_disabled(*disabled)
                         .into_any_element()
                 }
             }
@@ -782,6 +785,7 @@ fn zoom_row(
                 })
             })
             .child(body)
+            .a11y_disabled(disabled)
     };
     div()
         .id(ElementId::Name(

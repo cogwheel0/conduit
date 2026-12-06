@@ -3,11 +3,32 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/streaming_helper.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/ports/flush_scheduler.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
+
+/// A host whose frames come only when the test draws one.
+class _FrameFlushScheduler implements FlushScheduler {
+  final List<void Function()> _waiting = <void Function()>[];
+
+  int get waiting => _waiting.length;
+
+  @override
+  void scheduleFlush(void Function() callback) => _waiting.add(callback);
+
+  void drawFrame() {
+    final callbacks = List.of(_waiting);
+    _waiting.clear();
+    for (final callback in callbacks) {
+      callback();
+    }
+  }
+}
 
 class _TestActiveConversationNotifier extends ActiveConversationNotifier {
   @override
@@ -41,7 +62,10 @@ void main() {
     setUp(() => lifecycle = FakeAppLifecycle());
     tearDown(() => lifecycle.dispose());
 
-    ProviderContainer buildContainer() {
+    ProviderContainer buildContainer({
+      AppLifecyclePort? view,
+      FlushScheduler? flush,
+    }) {
       return ProviderContainer(
         overrides: [
           activeConversationProvider.overrideWith(
@@ -53,6 +77,8 @@ void main() {
           // method: that is the path production takes, so the subscription
           // itself is under test too.
           appLifecycleProvider.overrideWithValue(lifecycle),
+          if (view != null) viewLifecycleProvider.overrideWithValue(view),
+          if (flush != null) flushSchedulerProvider.overrideWithValue(flush),
         ],
       );
     }
@@ -408,6 +434,39 @@ void main() {
       },
     );
 
+    test('the chat\'s citation numbering is kept while an answer streams, '
+        'and built again when its sources change', () async {
+      final container = buildContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(chatMessagesProvider.notifier);
+      notifier.setMessages([_assistantMessage(content: 'Tides [1]')]);
+
+      var notifications = 0;
+      final subscription = container.listen<ConversationCitations>(
+        chatConversationCitationsProvider,
+        (_, _) => notifications += 1,
+        fireImmediately: false,
+      );
+      addTearDown(subscription.close);
+
+      notifier.updateMessageById(
+        'assistant-1',
+        (current) => current.copyWith(content: 'Tides [1] turn.'),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(notifications, 0);
+
+      notifier.updateMessageById(
+        'assistant-1',
+        (current) => current.copyWith(
+          sources: const [ChatSourceReference(id: 'tides', citationNumber: 1)],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(notifications, 1);
+    });
+
     test('streaming cadence stays fixed regardless of response length', () {
       for (final length in [0, 999, 1000, 4000, 16000, 64000]) {
         for (final platform in ['android', 'iOS', 'macOS']) {
@@ -467,6 +526,80 @@ void main() {
         expect(emissions, <String?>['Hello a', 'Hello a b', 'Hello a b c']);
 
         notifier.clearMessages();
+      });
+
+      // Under a native screen the app is in front and the host's view draws
+      // nothing: a flush must not wait for a frame that does not come.
+      group('while the view does not draw', () {
+        late FakeAppLifecycle view;
+        late _FrameFlushScheduler frames;
+
+        setUp(() {
+          view = FakeAppLifecycle();
+          frames = _FrameFlushScheduler();
+        });
+        tearDown(() => view.dispose());
+
+        test('streamed text is published without a frame, at the cadence', () {
+          fakeAsync((async) {
+            final container = buildContainer(view: view, flush: frames);
+            addTearDown(container.dispose);
+            final notifier = container.read(chatMessagesProvider.notifier);
+            notifier.setMessages([streamingTail()]);
+
+            view.emit(AppLifecyclePhase.paused);
+            notifier.appendToLastMessage(' a');
+            expect(container.read(streamingContentProvider), 'Hello a');
+
+            notifier.appendToLastMessage(' b');
+            async.elapse(streamingContentUpdateInterval);
+            expect(container.read(streamingContentProvider), 'Hello a b');
+            expect(frames.waiting, 0);
+
+            notifier.clearMessages();
+          });
+        });
+
+        test('a flush waiting for a frame goes when the view stops drawing, '
+            'and later text keeps coming', () {
+          fakeAsync((async) {
+            final container = buildContainer(view: view, flush: frames);
+            addTearDown(container.dispose);
+            final notifier = container.read(chatMessagesProvider.notifier);
+            notifier.setMessages([streamingTail()]);
+
+            notifier.appendToLastMessage(' a');
+            expect(frames.waiting, 1);
+            expect(container.read(streamingContentProvider), isNull);
+
+            view.emit(AppLifecyclePhase.paused);
+            expect(container.read(streamingContentProvider), 'Hello a');
+
+            notifier.appendToLastMessage(' b');
+            async.elapse(streamingContentUpdateInterval);
+            expect(container.read(streamingContentProvider), 'Hello a b');
+
+            notifier.clearMessages();
+          });
+        });
+
+        test('while the view draws, a flush still waits for its frame', () {
+          fakeAsync((async) {
+            final container = buildContainer(view: view, flush: frames);
+            addTearDown(container.dispose);
+            final notifier = container.read(chatMessagesProvider.notifier);
+            notifier.setMessages([streamingTail()]);
+
+            notifier.appendToLastMessage(' a');
+            async.flushMicrotasks();
+            expect(container.read(streamingContentProvider), isNull);
+
+            frames.drawFrame();
+            expect(container.read(streamingContentProvider), 'Hello a');
+
+            notifier.clearMessages();
+          });
+        });
       });
 
       test('terminal completion publishes the buffer and clears it in the same call', () {

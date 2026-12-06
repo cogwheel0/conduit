@@ -18,6 +18,7 @@ import 'package:conduit_core/features/notifications/providers/notification_targe
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/account_metadata.dart';
+import 'package:conduit_core/models/server_about_info.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/server_user_settings.dart';
@@ -784,6 +785,10 @@ void _withAnAccount() {
     Completer<void>? aboutHeld;
     Completer<void>? aboutAsked;
 
+    /// What `serverAboutInfo` answers.
+    ServerAboutInfo? about;
+    setUp(() => about = null);
+
     ProviderContainer containerWith({List<Override> extra = const []}) {
       final container = ProviderContainer(
         overrides: [
@@ -806,7 +811,7 @@ void _withAnAccount() {
           serverAboutInfoProvider.overrideWith((ref) async {
             aboutAsked?.complete();
             await aboutHeld?.future;
-            return null;
+            return about;
           }),
           authActionsProvider.overrideWith(_QuietAuth.new),
         ],
@@ -1369,6 +1374,68 @@ void _withAnAccount() {
       await expectLater(reading, refused(ConduitErrorCodes.sessionExpired));
     });
 
+    group('a status', () {
+      ServerAboutInfo statuses(bool on) => ServerAboutInfo.fromJson({
+        'features': {'enable_user_status': on},
+      });
+
+      test('is saved as the shortcode the web saves, and read back as the '
+          'emoji', () async {
+        about = statuses(true);
+        final profiles = ProfileService(containerWith());
+        final saved = await profiles.setStatus(
+          const ProfileStatusEdit(emoji: '\u{1F331}', message: ' Planting '),
+        );
+        expect(api.statuses, <(String, String)>[('seedling', 'Planting')]);
+        expect(saved.statusEmoji, '\u{1F331}\u{FE0F}');
+        expect(saved.statusMessage, 'Planting');
+        expect(saved.statusEditable, isTrue);
+      });
+
+      test('an emoji the web does not know is saved as typed, and both '
+          'empty clear it', () async {
+        about = statuses(true);
+        final profiles = ProfileService(containerWith());
+        await profiles.setStatus(const ProfileStatusEdit(emoji: 'ok'));
+        final cleared = await profiles.setStatus(const ProfileStatusEdit());
+        expect(api.statuses, <(String, String)>[('ok', ''), ('', '')]);
+        expect(cleared.statusEmoji, isNull);
+        expect(cleared.statusMessage, isNull);
+      });
+
+      test('is refused, and never sent, where the server lets no account '
+          'set one', () async {
+        for (final server in <ServerAboutInfo?>[statuses(false), null]) {
+          about = server;
+          final profiles = ProfileService(containerWith());
+          expect((await profiles.get()).statusEditable, isFalse);
+          await expectLater(
+            profiles.setStatus(const ProfileStatusEdit(message: 'Away')),
+            refused(ConduitErrorCodes.unsupported),
+          );
+        }
+        expect(api.statuses, isEmpty);
+      });
+
+      test('asked under one account is never set under the next', () async {
+        about = statuses(true);
+        aboutHeld = Completer<void>();
+        aboutAsked = Completer<void>();
+        addTearDown(() {
+          aboutHeld = null;
+          aboutAsked = null;
+        });
+        final container = containerWith();
+        final setting = ProfileService(container)
+            .setStatus(const ProfileStatusEdit(message: 'Away'));
+        await aboutAsked!.future;
+        switchAccount(container);
+        aboutHeld!.complete();
+        await expectLater(setting, refused(ConduitErrorCodes.sessionExpired));
+        expect(api.statuses, isEmpty);
+      });
+    });
+
     test('a birth date past its month is refused', () async {
       final profiles = ProfileService(containerWith());
       await expectLater(
@@ -1890,6 +1957,31 @@ final class _Api extends ApiService {
 
   @override
   Future<AccountMetadata> getAccountMetadata() => metadata();
+
+  /// Each status set, as `(status_emoji, status_message)`; the next profile
+  /// read has it.
+  final statuses = <(String, String)>[];
+
+  @override
+  Future<void> updateUserStatus({
+    required String emoji,
+    required String message,
+  }) async {
+    statuses.add((emoji, message));
+    final before = await metadata();
+    final after = AccountMetadata(
+      id: before.id,
+      email: before.email,
+      name: before.name,
+      role: before.role,
+      isActive: before.isActive,
+      profileImageUrl: before.profileImageUrl,
+      bio: before.bio,
+      statusEmoji: emoji.isEmpty ? null : emoji,
+      statusMessage: message.isEmpty ? null : message,
+    );
+    metadata = () async => after;
+  }
 
   @override
   Future<AccountMetadata> updateAccountMetadata({

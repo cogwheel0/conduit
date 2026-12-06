@@ -193,7 +193,7 @@ final RegExp _reasoningEffortRejection = RegExp(
 QueuedCompletionDto queuedCompletionDto(QueuedCompletionDisplay display) {
   final error = display.lastError?.trim();
   return QueuedCompletionDto(
-    failed: display.isFailed,
+    failed: display.showsFailed,
     offline: display.isOffline,
     error: error == null || error.isEmpty || error == 'offline' ? null : error,
     // The provider refused the reasoning effort the request was frozen
@@ -202,5 +202,6 @@ QueuedCompletionDto queuedCompletionDto(QueuedCompletionDisplay display) {
         display.isFailed &&
         display.frozenReasoningEffort != null &&
         _reasoningEffortRejection.hasMatch(error ?? ''),
+    parentGone: display.parentGone,
   );
 }

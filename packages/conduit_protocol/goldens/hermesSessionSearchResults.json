@@ -1,0 +1,12 @@
+{
+  "hits": [
+    {
+      "sessionId": "s6",
+      "chatId": "local:hermes_s6",
+      "title": "Ferry times",
+      "snippet": "the >>>ferry<<< leaves at nine",
+      "updatedAtMs": 1767225600000
+    }
+  ],
+  "offered": true
+}

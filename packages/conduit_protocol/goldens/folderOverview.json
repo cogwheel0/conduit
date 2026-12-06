@@ -1,0 +1,30 @@
+{
+  "folderId": "folder-1",
+  "automationsAvailable": true,
+  "automations": [
+    {
+      "id": "automation-1",
+      "name": "Morning digest",
+      "userName": "",
+      "active": false,
+      "canEdit": false
+    }
+  ],
+  "participantsAvailable": true,
+  "participants": [
+    {
+      "id": "user-1",
+      "name": "Sam Example",
+      "count": 3,
+      "you": false
+    }
+  ],
+  "tagsAvailable": true,
+  "tags": [
+    {
+      "id": "travel",
+      "name": "Travel",
+      "count": 2
+    }
+  ]
+}

@@ -1,0 +1,325 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:conduit_core/database/database_provider.dart'
+    show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/providers/app_providers.dart'
+    show backendConfigProvider;
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
+import 'package:checks/checks.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart' show AsyncValueExtensions;
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+import 'support/window.dart';
+
+/// Compact, as Open WebUI's web client runs `/compact`: the server writes a
+/// summary of the older messages on the chat's current message, which the
+/// chat shows and this device's later saves keep.
+void main() {
+  late Directory temporary;
+  late CoreRuntime runtime;
+  late FakeOwuiAuthServer owui;
+  late TurnsService turns;
+  late AccountsService accounts;
+  late AuthService auth;
+  late ChatsService chats;
+  late EventBus events;
+
+  const chatId = 'chat-glaze';
+  const summary = 'The glaze needs a day to dry.';
+
+  setUp(() async {
+    temporary = Directory.systemTemp.createTempSync('compact-chat');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    runtime = await startTestCore(temporary);
+    addTearDown(runtime.dispose);
+    owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+        'bob@example.com': (id: 'user-bob', name: 'Bob', password: 'pw-bob'),
+      },
+    );
+    addTearDown(owui.close);
+    owui
+      ..models = const <String>['kiln-model']
+      ..contextCompaction = true;
+    owui.chats.compactSummary = summary;
+    events = EventBus();
+    turns = TurnsService(runtime.container, events);
+    addTearDown(turns.dispose);
+    accounts = AccountsService(runtime.container, events: events, turns: turns);
+    addTearDown(accounts.dispose);
+    auth = AuthService(runtime.container);
+    addTearDown(auth.dispose);
+    chats = ChatsService(runtime.container, events: events, pause: (_) async {})
+      ..turns = turns;
+    addTearDown(chats.dispose);
+  });
+
+  Future<void> signIn({
+    String email = 'ada@example.com',
+    String password = 'pw-ada',
+  }) async {
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Studio', url: owui.url),
+        force: true,
+      ),
+    );
+    await auth.loginWithPassword(
+      PasswordLogin(username: email, password: password),
+    );
+    final id = (await accounts.list()).activeAccountId!;
+    final done = Completer<void>();
+    final watch = runtime.container.listen<String?>(
+      openWebUiCertifiedDatabaseServerProvider,
+      (_, next) {
+        if (next == id && !done.isCompleted) done.complete();
+      },
+      fireImmediately: true,
+    );
+    await done.future;
+    watch.close();
+    // Compact is offered only once this server's config has arrived.
+    final configured = Completer<void>();
+    final config = runtime.container.listen(backendConfigProvider, (_, next) {
+      if (next.asData?.value?.serverId == id && !configured.isCompleted) {
+        configured.complete();
+      }
+    }, fireImmediately: true);
+    await configured.future;
+    config.close();
+  }
+
+  /// A chat on the server with one question and its answer, pulled here.
+  Future<void> answeredChat() async {
+    owui.chats.seed(chatId, userId: 'user-ada', title: 'Glaze test');
+    final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+    chat['history'] = <String, dynamic>{
+      'currentId': 'glaze-a',
+      'messages': <String, dynamic>{
+        'glaze-q': <String, dynamic>{
+          'id': 'glaze-q',
+          'parentId': null,
+          'childrenIds': <String>['glaze-a'],
+          'role': 'user',
+          'content': 'How long should the glaze dry?',
+          'timestamp': 1764000000,
+        },
+        'glaze-a': <String, dynamic>{
+          'id': 'glaze-a',
+          'parentId': 'glaze-q',
+          'childrenIds': <String>[],
+          'role': 'assistant',
+          'content': 'A day.',
+          'model': 'kiln-model',
+          'done': true,
+          'timestamp': 1764000001,
+        },
+      },
+    };
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    subscribeWindow(events, turns, 'probe', <String>[chatId]);
+  }
+
+  Map<String, dynamic> serverMessages() =>
+      ((owui.chats.stored[chatId]!['chat'] as Map)['history']
+              as Map)['messages']
+          as Map<String, dynamic>;
+
+  const compact = CompactChat(chatId: chatId, modelId: 'kiln-model');
+
+  test('the summary is stored on the server, shown on its message, and kept '
+      "by this device's next save of that message", () async {
+    await signIn();
+    await answeredChat();
+    check((await chats.get(chatId))!.abilities.compact).isTrue();
+
+    final result = await chats.compact(compact);
+
+    check(result.compacted).isTrue();
+    check(owui.chats.compactions.single)
+      ..has((c) => c.chatId, 'chatId').equals(chatId)
+      ..has((c) => c.model, 'model').equals('kiln-model');
+    final shown = result.chat!.messages;
+    check(shown.last.contextSummary).equals(summary);
+    check(shown.first.contextSummary).isNull();
+
+    final saved = (owui.chats.chatSaved = Completer<String>()).future;
+    await chats.editAnswer(
+      const EditAnswer(chatId: chatId, messageId: 'glaze-a', text: 'Two days.'),
+    );
+    await saved;
+    final answer = serverMessages()['glaze-a'] as Map;
+    check(answer['content']).equals('Two days.');
+    check(answer['contextSummary']).equals(summary);
+    check((serverMessages()['glaze-q'] as Map).containsKey('contextSummary'))
+        .isFalse();
+  });
+
+  test('a message sent while Compact is out gets its answer at once, and '
+      'the summary still lands on its message', () async {
+    final ended = <String, Completer<String>>{};
+    events.attach('probe', (envelope) {
+      if (envelope.event != ConduitEvents.turnCompleted &&
+          envelope.event != ConduitEvents.turnFailed) {
+        return;
+      }
+      final id = envelope.payload['messageId'];
+      if (id is! String) return;
+      final done = ended.putIfAbsent(id, Completer<String>.new);
+      if (!done.isCompleted) done.complete(envelope.event);
+    });
+    await signIn();
+    await answeredChat();
+    final held = owui.chats.holdCompaction = Completer<void>();
+    addTearDown(() {
+      if (!held.isCompleted) held.complete();
+    });
+
+    final compacting = chats.compact(compact);
+    await owui.chats.compactAsked.future;
+    final sent = await turns.send(
+      const SendTurn(chatId: chatId, model: 'kiln-model', text: 'And then?'),
+    );
+    // It may have ended before the send returned.
+    final answered = ended.putIfAbsent(
+      sent.assistantMessageId,
+      Completer<String>.new,
+    );
+    // The answer starts while the summary is still being written.
+    await owui.chats.taskStarted.future;
+    check(await answered.future).equals(ConduitEvents.turnCompleted);
+    held.complete();
+
+    final result = await compacting;
+    check(result.compacted).isTrue();
+    final onServer = <String, String>{
+      for (final entry in serverMessages().entries)
+        if ((entry.value as Map)['contextSummary'] case final String summary)
+          entry.key: summary,
+    };
+    check(onServer.values).deepEquals([summary]);
+    final shown = <String, String>{
+      for (final message in result.chat!.messages)
+        message.id: ?message.contextSummary,
+    };
+    check(shown).deepEquals(onServer);
+  });
+
+  test('a reply lost after the server stored the summary counts as '
+      'compacted, and the summary is shown', () async {
+    await signIn();
+    await answeredChat();
+    owui.chats.dropCompactionReply = true;
+
+    final result = await chats.compact(compact);
+
+    check(result.compacted).isTrue();
+    check(result.chat!.messages.last.contextSummary).equals(summary);
+  });
+
+  test(
+    'changes that cannot reach the server stop Compact before it asks',
+    () async {
+      await signIn();
+      await answeredChat();
+      // Every save of the chat is cut off: the edit stays to be sent.
+      owui.chats
+        ..holdChatSaves = (Completer<void>()..complete())
+        ..dropHeldChats = true;
+      await chats.editAnswer(
+        const EditAnswer(
+          chatId: chatId,
+          messageId: 'glaze-a',
+          text: 'Two days.',
+        ),
+      );
+
+      await expectLater(
+        chats.compact(compact),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+              .having((e) => e.args['reason'], 'reason', 'unsavedChanges'),
+        ),
+      );
+      check(owui.chats.compactions).isEmpty();
+    },
+  );
+
+  test('a server with compaction off offers no Compact, and is asked '
+      'nothing', () async {
+    owui.contextCompaction = false;
+    await signIn();
+    await answeredChat();
+    check((await chats.get(chatId))!.abilities.compact).isFalse();
+
+    await expectLater(
+      chats.compact(compact),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.unsupported,
+        ),
+      ),
+    );
+    check(owui.chats.compactions).isEmpty();
+  });
+
+  test('a chat that is answering is not compacted', () async {
+    await signIn();
+    await answeredChat();
+    final held = owui.chats.holdStream = Completer<void>();
+    addTearDown(() {
+      if (!held.isCompleted) held.complete();
+    });
+    await turns.continueAnswer(
+      const ContinueTurn(chatId: chatId, messageId: 'glaze-a'),
+    );
+    await owui.chats.taskStarted.future;
+
+    await expectLater(
+      chats.compact(compact),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.conflict,
+        ),
+      ),
+    );
+    check(owui.chats.compactions).isEmpty();
+    await turns.stop(chatId);
+    await turns.settled(chatId);
+  });
+
+  test('a Compact that ends after the account changed answers with no '
+      'chat', () async {
+    await signIn();
+    await answeredChat();
+    final held = owui.chats.holdCompaction = Completer<void>();
+    addTearDown(() {
+      if (!held.isCompleted) held.complete();
+    });
+
+    final compacting = chats.compact(compact);
+    await owui.chats.compactAsked.future;
+    await signIn(email: 'bob@example.com', password: 'pw-bob');
+    held.complete();
+
+    final result = await compacting;
+    check(result.compacted).isTrue();
+    check(result.chat).isNull();
+  });
+}

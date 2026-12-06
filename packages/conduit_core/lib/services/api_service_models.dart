@@ -173,7 +173,15 @@ mixin _ModelsApi on _ApiServiceBase {
     try {
       final response = await _dio.get('/api/config');
       final config = _coerceResponseMap(response.data);
-      final defaultModels = _coerceConfigStringList(config?['default_models']);
+      var defaultModels = _coerceConfigStringList(config?['default_models']);
+      // Open WebUI 0.13.5 sends a group's defaults without checking the
+      // account can use them, with the site's own as a fallback.
+      if (config != null && config.containsKey('fallback_default_models')) {
+        defaultModels = await _usableModelIds([
+          ...defaultModels,
+          ..._coerceConfigStringList(config['fallback_default_models']),
+        ]);
+      }
       if (defaultModels.isNotEmpty) {
         final defaultModel = defaultModels.first;
         DebugLogger.log(
@@ -193,6 +201,15 @@ mixin _ModelsApi on _ApiServiceBase {
 
     DebugLogger.log('default-model-fallback', scope: 'api/user-settings');
     return _getFirstAvailableModelId();
+  }
+
+  /// [ids] the account can use, in order.
+  Future<List<String>> _usableModelIds(List<String> ids) async {
+    final usable = {for (final model in await getModels()) model.id};
+    return [
+      for (final id in ids)
+        if (usable.contains(id)) id,
+    ];
   }
 
   // Get detailed model information

@@ -742,6 +742,7 @@ pub(crate) mod tests {
             is_reviewer_mode: false,
             two_step: None,
             can_renew_proxy: false,
+            notice: None,
         }
     }
 
@@ -877,6 +878,7 @@ pub(crate) mod tests {
             client_version: "0".into(),
             window_kind: conduit_protocol::WindowKind::Main,
             locale: "en".into(),
+            time_zone: None,
         }
     }
 

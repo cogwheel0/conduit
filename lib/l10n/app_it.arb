@@ -244,7 +244,7 @@
   "slovak": "Slovenčina",
   "polish": "Polacco",
   "deleteMessagesTitle": "Elimina messaggi",
-  "deleteMessagesMessage": "Eliminare {count} messaggi?",
+  "deleteMessagesMessage": "{count, plural, =1{Eliminare 1 messaggio?} other{Eliminare {count} messaggi?}}",
   "@deleteMessagesMessage": {
     "placeholders": {
       "count": {
@@ -1281,6 +1281,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "In questa cartella si può usare solo {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Connetti",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -1445,7 +1455,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Condividi...",
+  "shareSystemSheet": "Condividi…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -5376,5 +5386,11 @@
   "loadSvgPreview": "Carica anteprima SVG",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
-  }
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes accetta file solo nelle proprie chat.",
+  "hermesFilesOnlyForHermesModels": "I file aggiunti per Hermes vanno solo a Hermes. Scegli un modello Hermes o rimuovili.",
+  "labsTitle": "Laboratorio",
+  "labsArchivedChats": "Chat archiviate native",
+  "labsFooter": "Prova le versioni native di alcune schermate. Potrebbero cambiare o scomparire. Le sessioni Hermes mantengono il proprio elenco Archiviati.",
+  "archivedChatsEmpty": "Nessuna chat archiviata"
 }

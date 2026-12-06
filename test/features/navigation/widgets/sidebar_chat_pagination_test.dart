@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show Tristate;
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -184,6 +185,56 @@ void main() {
     check(pagination.loadMoreCalls).equals(0);
     expect(find.text('Hidden recent'), findsNothing);
     expect(find.text('Hidden archived'), findsNothing);
+  });
+
+  testWidgets('with the native Archived screen chosen, the archived row leads '
+      'to it and the list keeps archived chats out; where the screen cannot '
+      'show, the row expands them as before', (tester) async {
+    final controllers = SidebarTestSidebarHarnessControllers();
+    final timestamp = DateTime(2026, 1, 1);
+
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: controllers,
+        conversations: [
+          Conversation(
+            id: 'recent-1',
+            title: 'Harbour notes',
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          ),
+          Conversation(
+            id: 'archived-1',
+            title: 'Old tide tables',
+            createdAt: timestamp,
+            updatedAt: timestamp,
+            archived: true,
+          ),
+        ],
+        // As the person left the section before choosing the native screen.
+        showArchived: true,
+        extraOverrides: [
+          nativeScreenChosenProvider(archivedChatsScreen).overrideWithValue(
+            true,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final row = find.byKey(const ValueKey<String>('chats-archived-screen-row'));
+    expect(row, findsOneWidget);
+    expect(
+      find.descendant(of: row, matching: find.byIcon(Icons.chevron_right)),
+      findsOneWidget,
+    );
+    expect(find.text('Harbour notes'), findsOneWidget);
+    expect(find.text('Old tide tables'), findsNothing);
+
+    // A test build has no native screens: the tap falls back to Flutter's.
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.text('Old tide tables'), findsOneWidget);
   });
 
   testWidgets(

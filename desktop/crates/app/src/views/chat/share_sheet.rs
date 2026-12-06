@@ -344,17 +344,19 @@ impl Render for ShareSheet {
                             }
                         })),
                     )
-                    .child(
-                        Button::new("share-system", l10n.share_system_sheet())
-                            .disabled(self.busy)
-                            .on_click(std::rc::Rc::new({
-                                let s = weak.clone();
-                                move |e, window, cx| {
-                                    let at = e.position();
-                                    let _ = s.update(cx, |s, cx| s.share_link(at, window, cx));
-                                }
-                            })),
-                    ),
+                    .when(crate::shell::share::OFFERED, |d| {
+                        d.child(
+                            Button::new("share-system", l10n.share_system_sheet())
+                                .disabled(self.busy)
+                                .on_click(std::rc::Rc::new({
+                                    let s = weak.clone();
+                                    move |e, window, cx| {
+                                        let at = e.position();
+                                        let _ = s.update(cx, |s, cx| s.share_link(at, window, cx));
+                                    }
+                                })),
+                        )
+                    }),
             )
             .when(linked, |d| d.child(div().h(px(1.)).bg(r.border)))
             // Who may open it: Open WebUI's access grants. A LibreChat link
@@ -385,20 +387,26 @@ impl Render for ShareSheet {
                         Some(l10n.share_chat_delete_and_create()),
                     )
                     .child(
-                        Button::new("share-delete", l10n.delete())
-                            .disabled(self.busy)
-                            .on_click(std::rc::Rc::new({
-                                let s = weak.clone();
-                                move |_, _, cx| {
-                                    let _ = s.update(cx, |s, cx| s.delete_link(cx));
-                                }
-                            })),
+                        div().debug_selector(|| "share-delete".into()).child(
+                            Button::new("share-delete", l10n.delete())
+                                .disabled(self.busy)
+                                .on_click(std::rc::Rc::new({
+                                    let s = weak.clone();
+                                    move |_, _, cx| {
+                                        let _ = s.update(cx, |s, cx| s.delete_link(cx));
+                                    }
+                                })),
+                        ),
                     ),
                 )
             });
-        let done = Button::new("share-done", l10n.done())
-            .primary()
-            .on_click(std::rc::Rc::new(|_, _, cx| super::sheets::close(cx)))
+        let done = div()
+            .debug_selector(|| "share-done".into())
+            .child(
+                Button::new("share-done", l10n.done())
+                    .primary()
+                    .on_click(std::rc::Rc::new(|_, _, cx| super::sheets::close(cx))),
+            )
             .into_any_element();
         super::sheets::frame(
             "share-sheet",
@@ -416,6 +424,30 @@ impl Render for ShareSheet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With a link, the sheet at the size it opens at holds Who Has Access
+    /// and Delete This Link above Done (F-W2: Done covered Delete).
+    #[gpui_kit::test]
+    fn with_a_link_done_sits_below_delete_this_link(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_protocol::methods;
+        let (daemon, stores, _) = crate::views::sheet::bench::bench(cx);
+        daemon.returns::<methods::ChatsShare>(ChatShare {
+            chat_id: "c1".into(),
+            share_id: Some("s1".into()),
+            url: Some("https://chat.example.org/s/s1".into()),
+            audience: Some(ShareAudience::Private),
+        });
+        let (_, vcx) =
+            cx.add_window_view(move |window, cx| ShareSheet::new(stores, "c1".into(), window, cx));
+        vcx.simulate_resize(gpui_kit::size(px(WIDTH), px(HEIGHT)));
+        vcx.run_until_parked();
+        let delete = vcx.debug_bounds("share-delete").expect("Delete This Link");
+        let done = vcx.debug_bounds("share-done").expect("Done");
+        assert!(
+            done.top() >= delete.bottom(),
+            "Done {done:?} covers Delete {delete:?}"
+        );
+    }
 
     #[test]
     fn an_audience_that_could_not_be_read_is_never_private() {

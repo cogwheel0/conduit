@@ -1062,7 +1062,10 @@ impl DirectPane {
             REGION_AUTO,
             format!(
                 "{} ({})",
-                l10n.desktop_web_search_region_this_mac(),
+                crate::l10n::mac_or_pc(
+                    l10n.desktop_web_search_region_this_mac(),
+                    l10n.desktop_web_search_region_this_computer(),
+                ),
                 region_name(&w.effective_region)
             ),
         )];
@@ -1077,8 +1080,14 @@ impl DirectPane {
         ];
         let chosen_engine = w.engines.iter().find(|e| e.id == w.engine);
         let footer = match chosen_engine.filter(|e| e.id != "auto" && !e.name.is_empty()) {
-            Some(e) => l10n.desktop_web_search_footer_engine(&e.name),
-            None => l10n.desktop_web_search_footer_auto(),
+            Some(e) => crate::l10n::mac_or_pc(
+                l10n.desktop_web_search_footer_engine(&e.name),
+                l10n.desktop_web_search_footer_engine_pc(&e.name),
+            ),
+            None => crate::l10n::mac_or_pc(
+                l10n.desktop_web_search_footer_auto(),
+                l10n.desktop_web_search_footer_auto_pc(),
+            ),
         };
         let rows = vec![
             setting_row(
@@ -1232,7 +1241,10 @@ impl Render for DirectPane {
                         if sync {
                             l10n.sync_direct_history_subtitle()
                         } else {
-                            l10n.desktop_direct_history_local_help()
+                            crate::l10n::mac_or_pc(
+                                l10n.desktop_direct_history_local_help(),
+                                l10n.desktop_direct_history_local_help_pc(),
+                            )
                         }
                         .into(),
                     ),
@@ -1315,7 +1327,10 @@ impl Render for DirectPane {
                     title: list
                         .open_web_ui_available
                         .then(|| l10n.desktop_on_this_mac()),
-                    footer: Some(l10n.desktop_direct_connections_help()),
+                    footer: Some(crate::l10n::mac_or_pc(
+                        l10n.desktop_direct_connections_help(),
+                        l10n.desktop_direct_connections_help_pc(),
+                    )),
                     connections: mac,
                     empty: (
                         l10n.direct_profiles_empty_title(),

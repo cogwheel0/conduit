@@ -244,7 +244,7 @@
   "slovak": "Slovenčina",
   "polish": "Polaco",
   "deleteMessagesTitle": "Eliminar mensajes",
-  "deleteMessagesMessage": "¿Eliminar {count} mensajes?",
+  "deleteMessagesMessage": "{count, plural, =1{¿Eliminar 1 mensaje?} other{¿Eliminar {count} mensajes?}}",
   "@deleteMessagesMessage": {
     "placeholders": {
       "count": {
@@ -1281,6 +1281,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "En esta carpeta solo se puede usar {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Conectar",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -1445,7 +1455,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Compartir...",
+  "shareSystemSheet": "Compartir…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -5376,5 +5386,11 @@
   "loadSvgPreview": "Cargar vista previa de SVG",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
-  }
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes solo admite archivos en sus propios chats.",
+  "hermesFilesOnlyForHermesModels": "Los archivos añadidos para Hermes solo van a Hermes. Elige un modelo de Hermes o quítalos.",
+  "labsTitle": "Laboratorio",
+  "labsArchivedChats": "Chats archivados nativos",
+  "labsFooter": "Prueba versiones nativas de algunas pantallas. Pueden cambiar o desaparecer. Las sesiones de Hermes mantienen su propia lista de Archivado.",
+  "archivedChatsEmpty": "No hay chats archivados"
 }

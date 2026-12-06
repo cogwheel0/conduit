@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/chats_dao.dart' show AnswerTextSave;
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -260,6 +261,9 @@ typedef ChatForkRequest = Future<Map<String, dynamic>> Function(
   String messageId,
 );
 
+/// Sends the clone request for the account that started the operation.
+typedef ChatCloneRequest = Future<Map<String, dynamic>> Function(String chatId);
+
 @immutable
 final class ChatBranchSelection {
   const ChatBranchSelection({required this.leafId, required this.changed});
@@ -422,10 +426,71 @@ final class ChatBranchService {
       throw const ChatBranchException(ChatBranchFailure.messageNotFound);
     }
 
-    final readGeneration = locks.generation;
+    return _storeCopyOf(chatId, () => request(chatId, messageId));
+  }
+
+  /// Copies the whole of [chatId] on the server (Open WebUI's Clone) and
+  /// stores the copy, as [forkAt] stores a fork: sent once, the server's
+  /// answer stored as given, its failures classified as a fork's.
+  ///
+  /// A change of the chat still on its way to the server (an `updateChat`
+  /// op) refuses it as [ChatBranchFailure.offline]: the server's
+  /// copy, which it clones, lacks that change.
+  Future<ChatForkOutcome> cloneWhole({
+    required String chatId,
+    required ChatCloneRequest request,
+  }) async {
+    _requireOwner();
+    // Under the chat's lock from the check through the server's answer, so
+    // no edit here lands between them; the copy is stored under its own.
+    // The generation is read once admitted: an account-wide change waited
+    // for here ends before, and none starts while the lock is held.
+    late final int readGeneration;
+    final envelope = await locks.runExclusive(chatId, () async {
+      readGeneration = locks.generation;
+      _requireOwner();
+      if (await database.outboxDao.hasUnconfirmedUpdate(chatId)) {
+        throw const ChatBranchException(ChatBranchFailure.offline);
+      }
+      _requireOwner();
+      try {
+        return await request(chatId);
+      } on ChatBranchException {
+        rethrow;
+      } catch (error) {
+        throw ChatBranchException(chatBranchFailureForForkError(error));
+      }
+    });
+    return _storeCopyOf(
+      chatId,
+      () async => envelope,
+      readGeneration: readGeneration,
+    );
+  }
+
+  /// Copies a shared chat into the account's own chats on the server (Open
+  /// WebUI's Clone Chat on a `/s/{id}` page) and stores the copy, as
+  /// [forkAt] stores a fork. [shareId] names no chat of this device's, so
+  /// there is nothing of its own to send first.
+  Future<ChatForkOutcome> cloneShared({
+    required String shareId,
+    required ChatCloneRequest request,
+  }) {
+    _requireOwner();
+    return _storeCopyOf(shareId, () => request(shareId));
+  }
+
+  /// [readGeneration] is the lock generation from before the request was
+  /// sent, when the caller sent it; else it is taken now.
+  Future<ChatForkOutcome> _storeCopyOf(
+    String chatId,
+    Future<Map<String, dynamic>> Function() request, {
+    int? readGeneration,
+  }) async {
+    readGeneration ??= locks.generation;
     final Map<String, dynamic> envelope;
     try {
-      envelope = await request(chatId, messageId);
+      envelope = await request();
     } on ChatBranchException {
       rethrow;
     } catch (error) {
@@ -449,7 +514,107 @@ final class ChatBranchService {
     } catch (_) {
       throw const ChatBranchException(ChatBranchFailure.forkFailed);
     }
+    // Stored for the account that asked; one in charge since could not
+    // open it.
+    _requireOwner();
     return ChatForkOutcome(chatId: forkId);
+  }
+
+  /// The text an edit of answer [messageId] starts from: its words as
+  /// stored. Null when they are split around tool calls; a missing answer
+  /// is [ChatBranchFailure.messageNotFound].
+  Future<String?> editableText({
+    required String chatId,
+    required String messageId,
+  }) async {
+    _requireOwner();
+    if (await _needsBody(chatId)) await _materialize(chatId);
+    final read = await database.chatsDao.editableAnswerTextOf(chatId, messageId);
+    _requireOwner();
+    if (!read.found) {
+      throw const ChatBranchException(ChatBranchFailure.messageNotFound);
+    }
+    return read.text;
+  }
+
+  /// Saves [text] as answer [messageId]'s text (Save), or as another answer
+  /// to the same question under [copyId], made current (Save as Copy). One
+  /// locked unit, refused while a response runs on the chat. Answers with
+  /// the answer now shown, and whether anything was written.
+  Future<({String messageId, bool changed})> editAnswer({
+    required String chatId,
+    required String messageId,
+    required String text,
+    String? copyId,
+  }) async {
+    _requireOwner();
+    if (await _needsBody(chatId)) await _materialize(chatId);
+    return locks.runExclusive(chatId, () async {
+      _requireOwner();
+      if (await _responseIsRunning(chatId)) {
+        throw const ChatBranchException(ChatBranchFailure.responseRunning);
+      }
+      _requireOwner();
+      final now = nowEpochSeconds();
+      final saved = copyId == null
+          ? await database.chatsDao.saveAnswerTextWithOutbox(
+              chatId,
+              messageId,
+              text: text,
+              updatedAt: now,
+            )
+          : await database.chatsDao.insertAnswerCopyWithOutbox(
+              chatId,
+              messageId,
+              copyId: copyId,
+              text: text,
+              updatedAt: now,
+            );
+      return switch (saved) {
+        AnswerTextSave.saved => (messageId: copyId ?? messageId, changed: true),
+        AnswerTextSave.unchanged => (messageId: messageId, changed: false),
+        // Text split around tool calls is edited block by block on the web;
+        // a window offers no Edit for such an answer.
+        AnswerTextSave.structured => throw const ChatBranchException(
+          ChatBranchFailure.unavailable,
+        ),
+        AnswerTextSave.unavailable => throw const ChatBranchException(
+          ChatBranchFailure.messageNotFound,
+        ),
+      };
+    });
+  }
+
+  /// Puts a question with [text] and an empty answer by [model] after the
+  /// chat's current message, made current, with no model asked (Open
+  /// WebUI's Generate Message Pair). Refused while a response runs.
+  Future<void> addMessagePair({
+    required String chatId,
+    required String questionId,
+    required String answerId,
+    required String text,
+    required String model,
+  }) async {
+    _requireOwner();
+    if (await _needsBody(chatId)) await _materialize(chatId);
+    await locks.runExclusive(chatId, () async {
+      _requireOwner();
+      if (await _responseIsRunning(chatId)) {
+        throw const ChatBranchException(ChatBranchFailure.responseRunning);
+      }
+      _requireOwner();
+      final added = await database.chatsDao.insertMessagePairWithOutbox(
+        chatId,
+        questionId: questionId,
+        answerId: answerId,
+        text: text,
+        model: model,
+        updatedAt: nowEpochSeconds(),
+      );
+      if (!added) {
+        throw const ChatBranchException(ChatBranchFailure.unavailable);
+      }
+    });
   }
 
   Future<bool> _responseIsRunning(String chatId) async {

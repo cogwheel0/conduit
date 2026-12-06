@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/features/integrations/personal_tool_execution.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
@@ -137,6 +138,8 @@ class _RecordingCompletionApi extends ApiService {
     List<ChatCompletionTarget>? messageIds,
     bool viaTether = false,
     String? regenerationMessageId,
+    bool continueAnswer = false,
+    bool queueIfRunning = false,
     ApiAuthSnapshot? authSnapshot,
   }) async {
     completionCalls += 1;
@@ -245,6 +248,57 @@ void main() {
     check(messages.last.role).equals('assistant');
     check(messages.last.content).equals('Regenerated answer');
     check(messages.last.isStreaming).isFalse();
+  });
+
+  test('a Hermes model never regenerates an Open WebUI answer: its server '
+      'does not know the id', () async {
+    final now = DateTime.utc(2026, 4, 23, 12);
+    final conversation = Conversation(
+      id: 'conv-hermes-pick',
+      title: 'Garden plans',
+      createdAt: now,
+      updatedAt: now,
+      messages: [
+        ChatMessage(
+          id: 'user-1',
+          role: 'user',
+          content: 'Which herbs like shade?',
+          timestamp: now,
+        ),
+        ChatMessage(
+          id: 'assistant-1',
+          role: 'assistant',
+          content: 'Mint and parsley.',
+          timestamp: now.add(const Duration(seconds: 1)),
+          model: 'gpt-4',
+        ),
+      ],
+    );
+    final api = _RecordingCompletionApi();
+    final container = ProviderContainer(
+      overrides: [
+        chatMessagesProvider.overrideWith(() => _TestMessagesNotifier()),
+        activeConversationProvider.overrideWith(
+          () => _FixedConversationNotifier(conversation),
+        ),
+        apiServiceProvider.overrideWithValue(api),
+        selectedModelProvider.overrideWithValue(
+          hermesSyntheticModel(name: 'Local Gateway'),
+        ),
+        reviewerModeProvider.overrideWithValue(false),
+        socketServiceProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(container.dispose);
+    container
+        .read(chatMessagesProvider.notifier)
+        .setMessages(conversation.messages);
+
+    await check(container.read(regenerateLastMessageProvider)())
+        .throws<StateError>();
+
+    check(api.completionCalls).equals(0);
+    check(container.read(chatMessagesProvider)).length.equals(2);
   });
 
   test(

@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:meta/meta.dart';
 
 import '../../../models/chat_message.dart';
+import '../../../utils/source_reference_helper.dart';
 import '../../hermes/models/hermes_error_surface.dart';
 import '../../hermes/models/hermes_inline_diff.dart';
 import '../../hermes/services/hermes_run_transport.dart'
@@ -11,7 +13,15 @@ import '../../hermes/services/hermes_run_transport.dart'
 import '../../mcp_apps/openwebui_mcp_app.dart';
 import '../../web_embed/web_embed_document.dart'
     show isRemoteWebEmbedSource, resolveRemoteWebEmbedUri;
-import '../../../services/structured_output.dart' show displayedChatFiles;
+import '../../../services/structured_output.dart'
+    show
+        OutputCompaction,
+        OutputCompactionStage,
+        displayedChatFiles,
+        outputCompactions,
+        parseOpenWebUIStructuredOutput;
+import '../../../services/structured_output_renderer.dart'
+    show renderStructuredOutputBlocks;
 import '../../web_search/services/direct_web_search_mode.dart'
     show isDirectToolsUnsupportedError;
 import '../utils/file_utils.dart'
@@ -38,8 +48,9 @@ import 'chat_turn_render_state.dart';
 /// 5. [AssistantErrorBlock]: the error banner (a Hermes failure's card);
 /// 6. [AssistantCodeExecutionBlock]s, one per code execution;
 /// 7. [AssistantChangedFilesBlock]: the files a Hermes reply changed;
-/// 8. [AssistantSourcesBlock]: what `[n]` cites, which the action row shows
-///    as a sources pill once the answer is finished;
+/// 8. [AssistantSourcesBlock]: what `[n]` cites (the answer's own sources,
+///    then those of earlier turns it cites), which the action row shows as a
+///    sources pill once the answer is finished;
 /// 9. [AssistantFollowUpsBlock]: suggested follow-ups, once finished.
 ///
 /// Not carried: a multi-model turn's merged response, a queued send's
@@ -245,6 +256,17 @@ final class AssistantMarkdownBlock extends AssistantBlock {
   final MessageBlock block;
 }
 
+/// A compaction Open WebUI's server ran while it wrote the answer, in its
+/// place among the content: running ("Compacting context"), failed, or done
+/// with the summary it made (empty without one), as the web client's
+/// `ContextCompactionLabel` shows it.
+final class AssistantCompactionBlock extends AssistantBlock {
+  const AssistantCompactionBlock({required this.stage, required this.summary});
+
+  final OutputCompactionStage stage;
+  final String summary;
+}
+
 /// The error banner under the content.
 final class AssistantErrorBlock extends AssistantBlock {
   const AssistantErrorBlock({
@@ -297,7 +319,8 @@ final class AssistantChangedFilesBlock extends AssistantBlock {
   final List<HermesDiffFile> files;
 }
 
-/// What the answer's `[n]` markers cite: marker `n` is `sources[n - 1]`.
+/// What the answer's `[n]` markers cite, in the order `conduit-cite:` links
+/// count them.
 final class AssistantSourcesBlock extends AssistantBlock {
   AssistantSourcesBlock(List<ChatSourceReference> sources)
     : sources = List<ChatSourceReference>.unmodifiable(sources);
@@ -374,6 +397,9 @@ String assistantDisplayContent(String raw) =>
 /// summary; a host passes the word in its user's language, as the mobile app
 /// passes its own.
 ///
+/// [carriedSources] are the sources of earlier turns the answer cites
+/// (`ConversationCitations.carriedSources`), listed after its own.
+///
 /// Empty for anything but an assistant message.
 List<AssistantBlock> assistantMessageBlocks(
   ChatMessage message, {
@@ -381,6 +407,7 @@ List<AssistantBlock> assistantMessageBlocks(
   bool? streaming,
   StreamingContentBlocks? live,
   String unnamedTool = 'tool',
+  List<ChatSourceReference> carriedSources = const <ChatSourceReference>[],
 }) {
   if (message.role != 'assistant') return const <AssistantBlock>[];
   final isStreaming =
@@ -399,7 +426,7 @@ List<AssistantBlock> assistantMessageBlocks(
     hermesError: hermesErrorSurfaceOf(message),
     changedFiles: hermesChangedFiles(message.statusHistory),
     codeExecutions: message.codeExecutions,
-    sources: message.sources,
+    sources: [...message.sources, ...carriedSources],
     followUps: message.followUps,
     unnamedTool: unnamedTool,
   );
@@ -407,25 +434,28 @@ List<AssistantBlock> assistantMessageBlocks(
 
 /// The blocks of an earlier answer to the same prompt, as the mobile app
 /// shows it when paged to: its own content, files, error, code executions,
-/// sources and follow-ups. A version keeps no status timeline.
-List<AssistantBlock> assistantVersionBlocks(ChatMessageVersion version) =>
-    _assemble(
-      content: version.content,
-      streaming: false,
-      live: null,
-      files: version.files,
-      embeds: version.embeds,
-      output: version.output,
-      attachmentIds: null,
-      statusHistory: const <ChatStatusUpdate>[],
-      error: version.error,
-      relayFailure: version.error?.relay,
-      codeExecutions: version.codeExecutions,
-      sources: version.sources,
-      followUps: version.followUps,
-      // A version keeps no status timeline, so names no tool.
-      unnamedTool: 'tool',
-    );
+/// sources (then [carriedSources], as [assistantMessageBlocks] takes them)
+/// and follow-ups. A version keeps no status timeline.
+List<AssistantBlock> assistantVersionBlocks(
+  ChatMessageVersion version, {
+  List<ChatSourceReference> carriedSources = const <ChatSourceReference>[],
+}) => _assemble(
+  content: version.content,
+  streaming: false,
+  live: null,
+  files: version.files,
+  embeds: version.embeds,
+  output: version.output,
+  attachmentIds: null,
+  statusHistory: const <ChatStatusUpdate>[],
+  error: version.error,
+  relayFailure: version.error?.relay,
+  codeExecutions: version.codeExecutions,
+  sources: [...version.sources, ...carriedSources],
+  followUps: version.followUps,
+  // A version keeps no status timeline, so names no tool.
+  unnamedTool: 'tool',
+);
 
 List<AssistantBlock> _assemble({
   required String content,
@@ -489,16 +519,39 @@ List<AssistantBlock> _assemble({
     );
   }
 
-  final text = assistantDisplayContent(content);
-  if (text.trim().isNotEmpty) {
-    final markdown = live != null
-        ? live.blocks(text, sourceCount: sources.length)
-        : plainMarkdownContentBlocks(
-            text,
-            streaming: streaming,
-            sourceCount: sources.length,
-          );
-    blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
+  final sourceNumbers = SourceReferenceHelper.citationNumbers(sources);
+  final split = output == null
+      ? null
+      : live?._compactionSplit(output) ?? _CompactionSplit.of(output);
+  final tail = split?.tailFor(content, streaming: streaming);
+  if (split != null && tail != null) {
+    blocks.addAll(
+      live?._headBlocks(split, sourceNumbers) ??
+          split.headBlocks(streaming: streaming, sourceNumbers: sourceNumbers),
+    );
+    final text = assistantDisplayContent(tail);
+    if (text.trim().isNotEmpty) {
+      final markdown = live != null
+          ? live.blocks(text, sourceNumbers: sourceNumbers)
+          : plainMarkdownContentBlocks(
+              text,
+              streaming: streaming,
+              sourceNumbers: sourceNumbers,
+            );
+      blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
+    }
+  } else {
+    final text = assistantDisplayContent(content);
+    if (text.trim().isNotEmpty) {
+      final markdown = live != null
+          ? live.blocks(text, sourceNumbers: sourceNumbers)
+          : plainMarkdownContentBlocks(
+              text,
+              streaming: streaming,
+              sourceNumbers: sourceNumbers,
+            );
+      blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
+    }
   }
 
   if (error != null) {
@@ -528,21 +581,104 @@ List<AssistantBlock> _assemble({
   return List<AssistantBlock>.unmodifiable(blocks);
 }
 
+/// An answer's [output] cut at its compactions, rendered once for that
+/// output: the stretches of items before the last compaction with the
+/// compactions between them ([head], which no later text changes), and the
+/// stretch after it ([lastRun]).
+final class _CompactionSplit {
+  _CompactionSplit._(this.output, this.render, this.head, this.lastRun);
+
+  /// The split of [output]; null when it holds no compaction.
+  static _CompactionSplit? of(List<Map<String, dynamic>> output) {
+    final compactions = outputCompactions(output);
+    if (compactions.isEmpty) return null;
+    String render(List<Map<String, dynamic>> items) =>
+        renderStructuredOutputBlocks(parseOpenWebUIStructuredOutput(items));
+    final head = <Object>[];
+    var start = 0;
+    for (final compaction in compactions) {
+      head
+        ..add(render(output.sublist(start, compaction.index)))
+        ..add(compaction);
+      start = compaction.index + 1;
+    }
+    return _CompactionSplit._(
+      output,
+      render(output),
+      List<Object>.unmodifiable(head),
+      render(output.sublist(start)),
+    );
+  }
+
+  final List<Map<String, dynamic>> output;
+
+  /// What the whole output renders.
+  final String render;
+
+  final List<Object> head;
+  final String lastRun;
+
+  /// The content of the stretch after the last compaction, or null to leave
+  /// [content] as it is.
+  ///
+  /// The content is cut only where it is what the output renders: exactly,
+  /// or, while the answer is being written ([streaming]), followed by text
+  /// the output has not caught up with yet, which belongs to that last
+  /// stretch.
+  String? tailFor(String content, {required bool streaming}) {
+    if (content == render) return lastRun;
+    if (streaming && content.startsWith(render)) {
+      return '$lastRun${content.substring(render.length)}';
+    }
+    return null;
+  }
+
+  /// [head] as blocks. A compaction still running shows only while the
+  /// answer is written, as the web client hides one on a finished answer.
+  List<AssistantBlock> headBlocks({
+    required bool streaming,
+    required List<int> sourceNumbers,
+  }) => [
+    for (final piece in head)
+      ...switch (piece) {
+        final String part => [
+          for (final block in plainMarkdownContentBlocks(
+            assistantDisplayContent(part),
+            streaming: streaming,
+            sourceNumbers: sourceNumbers,
+          ))
+            AssistantMarkdownBlock(block),
+        ],
+        final OutputCompaction compaction
+            when streaming ||
+                compaction.stage != OutputCompactionStage.running =>
+          [
+            AssistantCompactionBlock(
+              stage: compaction.stage,
+              summary: compaction.summary,
+            ),
+          ],
+        _ => const <AssistantBlock>[],
+      },
+  ];
+}
+
 /// [content] (already through [assistantDisplayContent]) as content blocks
 /// for a plain markdown renderer: `segmentAssistantMessage`, then
-/// `normalizeBlocksForPlainMarkdown`, where `[n]` becomes a
-/// `conduit-cite:n` link when source `n` is among [sourceCount], then
+/// `normalizeBlocksForPlainMarkdown`, where `[n]` becomes a `conduit-cite:`
+/// link to the place of the source [sourceNumbers] numbers n
+/// (`SourceReferenceHelper.citationNumbers`), then
 /// `liftMarkdownAlerts`, which gives each GitHub-style alert a block of its
 /// own, as the mobile renderer draws them.
 List<MessageBlock> plainMarkdownContentBlocks(
   String content, {
   required bool streaming,
-  required int sourceCount,
+  required List<int> sourceNumbers,
 }) => liftMarkdownAlerts(
   normalizeBlocksForPlainMarkdown(
     segmentAssistantMessage(content, streaming: streaming),
-    hasSources: sourceCount > 0,
-    sourceCount: sourceCount,
+    hasSources: sourceNumbers.isNotEmpty,
+    sourceNumbers: sourceNumbers,
   ),
 );
 
@@ -558,13 +694,13 @@ List<MessageBlock> plainMarkdownContentBlocks(
 /// answer.
 ///
 /// Falls back to a whole parse each frame when the text was replaced rather
-/// than extended, when the number of sources changed, and when it holds a
+/// than extended, when the sources' numbers changed, and when it holds a
 /// link reference definition (whose removal reflows the whole message).
 final class StreamingContentBlocks {
   /// The closed stretch: the answer's first [_prefix.length] characters.
   String _prefix = '';
   List<MessageBlock> _prefixBlocks = const <MessageBlock>[];
-  int? _sourceCount;
+  List<int> _sourceNumbers = const <int>[];
   _CutScanner _scanner = _CutScanner();
 
   /// Characters of the answer kept from the last frame, for tests and
@@ -572,15 +708,48 @@ final class StreamingContentBlocks {
   @visibleForTesting
   int get closedLength => _prefix.length;
 
+  /// The answer's output cut at its compactions, and the blocks of the
+  /// stretch before its last one: kept while the output stays the same, so
+  /// a frame re-reads only the text after that compaction.
+  _CompactionSplit? _split;
+  List<AssistantBlock>? _head;
+  List<int> _headNumbers = const <int>[];
+
+  _CompactionSplit? _compactionSplit(List<Map<String, dynamic>> output) {
+    final kept = _split;
+    if (kept != null && _sameItems(kept.output, output)) return kept;
+    _head = null;
+    return _split = _CompactionSplit.of(output);
+  }
+
+  List<AssistantBlock> _headBlocks(
+    _CompactionSplit split,
+    List<int> sourceNumbers,
+  ) {
+    final kept = _head;
+    if (kept != null &&
+        const ListEquality<int>().equals(sourceNumbers, _headNumbers)) {
+      return kept;
+    }
+    _headNumbers = sourceNumbers;
+    return _head = split.headBlocks(
+      streaming: true,
+      sourceNumbers: sourceNumbers,
+    );
+  }
+
   /// [content]'s blocks, as [plainMarkdownContentBlocks] gives them while
   /// streaming.
-  List<MessageBlock> blocks(String content, {required int sourceCount}) {
+  List<MessageBlock> blocks(
+    String content, {
+    required List<int> sourceNumbers,
+  }) {
     final references =
         ConduitMarkdownPreprocessor.hasLinkReferenceDefinitionLine(content);
-    if (sourceCount != _sourceCount ||
+    if (!const ListEquality<int>().equals(sourceNumbers, _sourceNumbers) ||
         references ||
         !content.startsWith(_prefix)) {
-      _reset(sourceCount);
+      _reset(sourceNumbers);
       if (references) return _parse(content);
     }
 
@@ -594,17 +763,17 @@ final class StreamingContentBlocks {
     return List<MessageBlock>.unmodifiable(_join(_prefixBlocks, _parse(tail)));
   }
 
-  void _reset(int sourceCount) {
+  void _reset(List<int> sourceNumbers) {
     _prefix = '';
     _prefixBlocks = const <MessageBlock>[];
-    _sourceCount = sourceCount;
+    _sourceNumbers = sourceNumbers;
     _scanner = _CutScanner();
   }
 
   List<MessageBlock> _parse(String content) => plainMarkdownContentBlocks(
     content,
     streaming: true,
-    sourceCount: _sourceCount ?? 0,
+    sourceNumbers: _sourceNumbers,
   );
 
   /// [before] then [after], as one parse of both would give them: text on
@@ -627,6 +796,18 @@ final class StreamingContentBlocks {
     }
     return <MessageBlock>[...before, ...after];
   }
+}
+
+/// Whether [a] and [b] hold the same item objects, in order: an output that
+/// did not change, though a message's copy may wrap its list anew. Items are
+/// replaced, never changed in place, when the output changes.
+bool _sameItems(List<Map<String, dynamic>> a, List<Map<String, dynamic>> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var index = 0; index < a.length; index++) {
+    if (!identical(a[index], b[index])) return false;
+  }
+  return true;
 }
 
 final RegExp _detailsOpen = RegExp(r'<details\b', caseSensitive: false);

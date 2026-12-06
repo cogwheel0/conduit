@@ -17,8 +17,8 @@ use conduit_components::theme::with_alpha;
 use conduit_components::views::focus::{ControlExt as _, RadioGroupExt as _, radio_option_id};
 use conduit_components::views::kit::{Button, IconButton, grouped_section};
 use conduit_protocol::{
-    ComposerSearch, FolderKnowledgeItem, FolderRef, FolderSettings, FolderUpdate, KnowledgeQuery,
-    NoticeLevel, methods,
+    ComposerSearch, FolderKnowledgeItem, FolderOverview, FolderRef, FolderSettings, FolderUpdate,
+    KnowledgeQuery, NoticeLevel, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::native_menu::NativeMenu;
@@ -86,8 +86,12 @@ pub struct FolderSettingsSheet {
     files: Vec<FolderKnowledgeItem>,
     saving: bool,
     pub failure: Option<String>,
+    /// What Open WebUI's folder page shows beside the settings: the
+    /// folder's scheduled tasks, the people in its chats and its tags.
+    pub overview: Option<FolderOverview>,
     _subscriptions: Vec<Subscription>,
     _load: Option<Task<()>>,
+    _overview: Option<Task<()>>,
     /// Closes the sheet when another account becomes active.
     _account: Subscription,
 }
@@ -144,11 +148,169 @@ impl FolderSettingsSheet {
             files: vec![],
             saving: false,
             failure: None,
+            overview: None,
             _subscriptions: subscriptions,
             _load: None,
+            _overview: None,
         };
         this.load(window, cx);
+        this.load_overview(cx);
         this
+    }
+
+    /// `folders.overview`; the settings show without it when it fails.
+    fn load_overview(&mut self, cx: &mut Context<Self>) {
+        let call = self.rpc.call::<methods::FoldersOverview>(&FolderRef {
+            folder_id: self.folder_id.clone(),
+        });
+        self._overview = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| {
+                    match result {
+                        Ok(overview) => s.overview = Some(overview),
+                        Err(e) => log::info!("folders.overview: {e}"),
+                    }
+                    cx.notify();
+                });
+            }),
+        );
+    }
+
+    /// The folder's scheduled tasks, people and tags, each a section of
+    /// its own when it has any.
+    fn overview_sections(&self, l10n: &L10n, cx: &App) -> Vec<AnyElement> {
+        let Some(o) = &self.overview else {
+            return vec![];
+        };
+        let t = cx.conduit();
+        let now = chrono::Local::now();
+        let mut out = vec![];
+        let row = |id: String, title: String, detail: Option<String>, trailing: String| {
+            div()
+                .id(gpui_kit::ElementId::Name(id.into()))
+                .w_full()
+                .min_h(px(t.metrics.row_height + 12.))
+                .px(px(12.))
+                .py(px(6.))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(t.metrics.control))
+                                .text_color(t.roles.text)
+                                .child(title),
+                        )
+                        .children(detail.map(|d| {
+                            div()
+                                .truncate()
+                                .text_size(px(t.metrics.small))
+                                .text_color(t.roles.text_subtle)
+                                .child(d)
+                        })),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(t.metrics.small))
+                        .text_color(t.roles.text_subtle)
+                        .child(trailing),
+                )
+                .into_any_element()
+        };
+        if o.automations_available && !o.automations.is_empty() {
+            let rows = o
+                .automations
+                .iter()
+                .map(|a| {
+                    let mut detail = vec![];
+                    if !a.user_name.is_empty() {
+                        detail.push(l10n.desktop_folder_automation_by(&a.user_name));
+                    }
+                    match (a.last_run_status.as_deref(), a.last_run_at) {
+                        (Some("error" | "failed"), _) => {
+                            detail.push(l10n.scheduled_task_last_run_failed())
+                        }
+                        (_, Some(at)) => detail.push(l10n.scheduled_task_last_run(
+                            &crate::views::dates::moment(at, &now, l10n.locale()),
+                        )),
+                        _ => {}
+                    }
+                    let state = if !a.active {
+                        l10n.scheduled_task_status_paused()
+                    } else if let Some(next) = a.next_run_at {
+                        l10n.scheduled_task_next_run(&crate::views::dates::moment(
+                            next,
+                            &now,
+                            l10n.locale(),
+                        ))
+                    } else {
+                        l10n.scheduled_task_status_active()
+                    };
+                    row(
+                        format!("folder-automation-{}", a.id),
+                        a.name.clone(),
+                        (!detail.is_empty()).then(|| detail.join(" · ")),
+                        state,
+                    )
+                })
+                .collect();
+            out.push(
+                grouped_section(Some(l10n.scheduled_tasks_title().into()), rows, None, cx)
+                    .into_any_element(),
+            );
+        }
+        if o.participants_available && !o.participants.is_empty() {
+            let rows = o
+                .participants
+                .iter()
+                .map(|p| {
+                    let name = if p.you {
+                        format!("{} ({})", p.name, l10n.you())
+                    } else {
+                        p.name.clone()
+                    };
+                    row(
+                        format!("folder-person-{}", p.id),
+                        name,
+                        None,
+                        l10n.desktop_chat_count(p.count),
+                    )
+                })
+                .collect();
+            out.push(
+                grouped_section(Some(l10n.desktop_mention_people().into()), rows, None, cx)
+                    .into_any_element(),
+            );
+        }
+        if o.tags_available && !o.tags.is_empty() {
+            let rows = o
+                .tags
+                .iter()
+                .map(|tag| {
+                    row(
+                        format!("folder-tag-{}", tag.id),
+                        tag.name.clone(),
+                        None,
+                        l10n.desktop_chat_count(tag.count),
+                    )
+                })
+                .collect();
+            out.push(
+                grouped_section(Some(l10n.workspace_model_tags().into()), rows, None, cx)
+                    .into_any_element(),
+            );
+        }
+        out
     }
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1021,6 +1183,7 @@ impl Render for FolderSettingsSheet {
         } else {
             body.push(note(l10n.folder_project_read_only(), cx));
         }
+        body.extend(self.overview_sections(&l10n, cx));
         if let Some(failure) = &self.failure {
             body.push(
                 forms::form_error("folder-settings-failure", failure.clone(), cx)
@@ -1113,6 +1276,53 @@ mod tests {
             "Quit asked during the save"
         );
         drop(held);
+    }
+
+    /// Open WebUI's folder page beside the settings: the folder's
+    /// scheduled tasks, people and tags, each a section when it has any;
+    /// a list the server does not offer shows nothing.
+    #[gpui_kit::test]
+    fn the_folders_tasks_people_and_tags_show_with_their_counts(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.returns::<methods::FoldersGet>(
+            serde_json::from_value(serde_json::json!({
+                "id": "f1", "name": "Trips", "canRename": true, "canWrite": true
+            }))
+            .unwrap(),
+        );
+        daemon.returns::<methods::FoldersOverview>(
+            serde_json::from_value(serde_json::json!({
+                "folderId": "f1",
+                "automationsAvailable": true,
+                "automations": [{"id": "a1", "name": "Weekly recap", "userName": "Ben",
+                                 "active": false}],
+                "participantsAvailable": false,
+                "tagsAvailable": true,
+                "tags": [{"id": "rail", "name": "Rail", "count": 2}]
+            }))
+            .unwrap(),
+        );
+        let s = stores.clone();
+        let sheet = vcx
+            .update(|window, cx| {
+                sheet::open(window, WIDTH, cx, move |w, cx| {
+                    FolderSettingsSheet::new(s, "f1".into(), w, cx)
+                })
+            })
+            .unwrap();
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::FoldersOverview>(),
+            vec![serde_json::json!({"folderId": "f1"})]
+        );
+        let l10n = crate::l10n::L10n::new("en");
+        let sections = sheet.read_with(vcx, |s, cx| s.overview_sections(&l10n, cx).len());
+        assert_eq!(sections, 2, "the scheduled tasks and the tags, no people");
+        sheet.read_with(vcx, |s, _| {
+            let o = s.overview.as_ref().unwrap();
+            assert_eq!(o.automations[0].name, "Weekly recap");
+            assert_eq!(o.tags[0].count, 2);
+        });
     }
 
     #[gpui_kit::test]

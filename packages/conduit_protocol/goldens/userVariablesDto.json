@@ -1,0 +1,12 @@
+{
+  "variables": [
+    {
+      "name": "team_name",
+      "value": "Lighthouse"
+    },
+    {
+      "name": "tone",
+      "value": "Brief, no emoji."
+    }
+  ]
+}

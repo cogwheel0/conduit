@@ -1,0 +1,860 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/admin/openwebui_admin_access.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show AuthFailureKind;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/ports/log_sink.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+const _account = 'account-avery';
+
+const _server = ServerConfig(
+  id: _account,
+  name: 'Harbour',
+  url: 'https://owui.example.test',
+);
+
+// Invented people, as Open WebUI 0.13.5 answers them (seconds).
+Map<String, Object?> _person(String id, String name, String role) => {
+  'id': id,
+  'name': name,
+  'email': '${name.toLowerCase().replaceAll(' ', '.')}@example.test',
+  'role': role,
+  'last_active_at': 1796452800,
+  'created_at': 1796452700,
+  'settings': {
+    'ui': {'system': 'A synthetic system prompt'},
+  },
+  'oauth': {
+    'oidc': {'sub': 'synthetic-subject-0002'},
+  },
+  'group_ids': <String>[],
+};
+
+/// `admin.*` over a real client and a fake Open WebUI: for which account it
+/// is asked and answered, what is known after a change, and that nothing
+/// about a person reaches a log or an error.
+void main() {
+  late _Owui owui;
+  late ApiService api;
+  late Object epoch;
+  late User user;
+  late ProviderContainer container;
+  late AdminService admin;
+  late _Records records;
+
+  setUp(() {
+    records = _Records();
+    DebugLogger.sink = records;
+    addTearDown(() => DebugLogger.sink = const NullLogSink());
+    addTearDown(ConnectivityService.debugResetTrafficSignals);
+    owui = _Owui();
+    api = ApiService(serverConfig: _server, workerManager: WorkerManager());
+    api.dio.httpClientAdapter = owui;
+    api.updateAuthToken('session-token');
+    epoch = Object();
+    user = const User(
+      id: 'u-avery',
+      username: 'avery',
+      email: 'avery@example.test',
+      role: 'admin',
+    );
+    container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWith((ref) => api),
+        openWebUiAccountAvailableProvider.overrideWith((ref) => true),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
+        currentUserProvider2.overrideWith((ref) => user),
+      ],
+    );
+    addTearDown(container.dispose);
+    admin = AdminService(container);
+  });
+
+  /// Another account signs in on this computer.
+  void switchAccount() {
+    epoch = Object();
+    api.updateAuthToken('another-token');
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+  }
+
+  Future<void> expired(Future<Object?> call) => check(call).throws<RpcError>(
+    (e) =>
+        e.has((e) => e.code, 'code').equals(ConduitErrorCodes.sessionExpired),
+  );
+
+  test('a page is read for the account it names, with the shown fields only, '
+      'its page and total from the answer', () async {
+    owui.answer('GET', '/api/v1/users/', 200, {
+      'users': [_person('u-nell', 'Nell Brightwater', 'pending')],
+      'total': 36,
+    });
+    final page = await admin.list(
+      const AdminUserQuery(
+        accountId: _account,
+        query: 'nell',
+        sort: AdminUserSort.name,
+        page: 2,
+      ),
+    );
+    check(page.failure).isNull();
+    check(page.page).equals(2);
+    check(page.total).equals(36);
+    check(page.items.single).equals(
+      const AdminUserRow(
+        id: 'u-nell',
+        name: 'Nell Brightwater',
+        email: 'nell.brightwater@example.test',
+        role: 'pending',
+        lastActiveAt: 1796452800000,
+        createdAt: 1796452700000,
+      ),
+    );
+    check(owui.queries.single).deepEquals({
+      'query': 'nell',
+      'order_by': 'name',
+      'direction': 'asc',
+      'page': '2',
+    });
+  });
+
+  test('a page past the end, after people were deleted elsewhere, answers '
+      'the last page there is, or page 1 when nobody is left', () async {
+    final wren = _person('u-wren', 'Wren Abernathy', 'user');
+    Map<String, Object> empty(int total) => {
+      'users': <Object>[],
+      'total': total,
+    };
+    for (final (name, answers, asked, page, total, rows) in [
+      // A stable last page.
+      (
+        'stable',
+        {
+          3: empty(31),
+          2: {
+            'users': [wren],
+            'total': 31,
+          },
+        },
+        3,
+        2,
+        31,
+        1,
+      ),
+      // Everyone matching left before the first answer.
+      ('nobody left', {3: empty(0)}, 3, 1, 0, 0),
+      // The last ones left while the fallback was out.
+      ('gone meanwhile', {3: empty(31), 2: empty(0)}, 3, 1, 0, 0),
+      // A server whose total keeps moving: each retry asks a smaller page.
+      (
+        'moving total',
+        {
+          5: empty(61),
+          3: empty(31),
+          2: empty(31),
+          1: {
+            'users': [wren],
+            'total': 1,
+          },
+        },
+        5,
+        1,
+        1,
+        1,
+      ),
+      // Nobody left by the fourth retry: page 1 all the same.
+      (
+        'gone by the last retry',
+        {
+          for (final p in [9, 8, 7, 6]) p: empty(300),
+          5: empty(0),
+        },
+        9,
+        1,
+        0,
+        0,
+      ),
+      // One that never settles: four retries, then its answer as it stands.
+      (
+        'never settles',
+        {
+          for (final p in [9, 8, 7, 6, 5]) p: empty(300),
+        },
+        9,
+        5,
+        300,
+        0,
+      ),
+    ]) {
+      owui._answers.clear();
+      for (final MapEntry(:key, :value) in answers.entries) {
+        owui.answerPage(key, 200, value);
+      }
+      final got = await admin.list(
+        AdminUserQuery(accountId: _account, query: 'w', page: asked),
+      );
+      check(because: name, got.page).equals(page);
+      check(because: name, got.total).equals(total);
+      check(because: name, got.items).length.equals(rows);
+    }
+  });
+
+  test('a call asked for another account is refused with nothing sent; an '
+      'answer that comes back under another account is dropped', () async {
+    for (final call in <Future<Object?> Function()>[
+      () => admin.list(const AdminUserQuery(accountId: 'account-riley')),
+      () => admin.get(
+        const AdminUserRef(accountId: 'account-riley', userId: 'u-nell'),
+      ),
+      () => admin.setRole(
+        const AdminRoleChange(
+          accountId: 'account-riley',
+          userId: 'u-nell',
+          role: AdminRole.user,
+        ),
+      ),
+      () => admin.update(
+        const AdminUserEdit(
+          accountId: 'account-riley',
+          userId: 'u-nell',
+          name: 'Nell',
+        ),
+      ),
+      () => admin.setPassword(
+        const AdminPasswordChange(
+          accountId: 'account-riley',
+          userId: 'u-nell',
+          password: 'harbour-lantern-42',
+        ),
+      ),
+      () => admin.revokeSessions(
+        const AdminUserRef(accountId: 'account-riley', userId: 'u-nell'),
+      ),
+      () => admin.delete(
+        const AdminUserRef(accountId: 'account-riley', userId: 'u-nell'),
+      ),
+      () => admin.add(
+        const AdminUserNew(
+          accountId: 'account-riley',
+          name: 'Wren Abernathy',
+          email: 'wren.abernathy@example.test',
+          password: 'harbour-lantern-42',
+          role: AdminRole.user,
+        ),
+      ),
+    ]) {
+      await expired(call());
+    }
+    check(owui.asked).isEmpty();
+
+    final held = owui.hold('GET', '/api/v1/users/', 200, {
+      'users': [_person('u-nell', 'Nell Brightwater', 'pending')],
+      'total': 1,
+    });
+    final reading = admin.list(const AdminUserQuery(accountId: _account));
+    await held.arrived;
+    switchAccount();
+    held.release();
+    await expired(reading);
+  });
+
+  test('Approve made: the person is read again and shown as the server has '
+      'them', () async {
+    owui.answer('POST', '/api/v1/users/u-nell/update', 200, 'not json');
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-nell',
+      200,
+      _person('u-nell', 'Nell Brightwater', 'user')
+        ..['groups'] = [
+          {'id': 'g1', 'name': 'Harbour Crew'},
+        ]
+        ..['is_active'] = true,
+    );
+    final result = await admin.setRole(
+      const AdminRoleChange(
+        accountId: _account,
+        userId: 'u-nell',
+        role: AdminRole.user,
+      ),
+    );
+    check(result.outcome).equals(AdminChangeOutcome.made);
+    check(result.detail.user?.role).equals('user');
+    check(result.detail.groups.single.name).equals('Harbour Crew');
+    check(result.detail.isSelf).isFalse();
+    // The account's own person is marked so: the panel offers no change of
+    // their own role.
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-avery',
+      200,
+      _person('u-avery', 'Avery Tester', 'admin'),
+    );
+    final self = await admin.get(
+      const AdminUserRef(accountId: _account, userId: 'u-avery'),
+    );
+    check(self.isSelf).isTrue();
+    check(owui.bodies.single).equals('{"role":"user"}');
+  });
+
+  test('Approve on someone deleted meanwhile is refused, and the read back '
+      'says they are gone', () async {
+    owui.answer('POST', '/api/v1/users/u-gone/update', 400, {
+      'detail': 'We could not find what you are looking for',
+    });
+    owui.answer('GET', '/api/v1/users/u-gone', 400, {'detail': 'x'});
+    final result = await admin.setRole(
+      const AdminRoleChange(
+        accountId: _account,
+        userId: 'u-gone',
+        role: AdminRole.user,
+      ),
+    );
+    check(result.outcome).equals(AdminChangeOutcome.refused);
+    check(result.detail.failure).equals(AdminReadFailure.notFound);
+  });
+
+  test('Approve whose answer was cut is not known, asked once, and the '
+      'person read back', () async {
+    owui.lose('POST', '/api/v1/users/u-nell/update');
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-nell',
+      200,
+      _person('u-nell', 'Nell Brightwater', 'user'),
+    );
+    final result = await admin.setRole(
+      const AdminRoleChange(
+        accountId: _account,
+        userId: 'u-nell',
+        role: AdminRole.user,
+      ),
+    );
+    check(result.outcome).equals(AdminChangeOutcome.unknown);
+    check(result.detail.user?.role).equals('user');
+    check(owui.asked.where((r) => r == 'POST /api/v1/users/u-nell/update'))
+        .length
+        .equals(1);
+  });
+
+  test('every change of a person: its outcome by the one rule, the reason '
+      'of a refusal, and the person read again after it, asked once', () async {
+    final changes =
+        <(String, String, String, Future<AdminChangeResult> Function())>[
+          (
+            'role',
+            'POST',
+            '/api/v1/users/u-nell/update',
+            () => admin.setRole(
+              const AdminRoleChange(
+                accountId: _account,
+                userId: 'u-nell',
+                role: AdminRole.admin,
+              ),
+            ),
+          ),
+          (
+            'name',
+            'POST',
+            '/api/v1/users/u-nell/update',
+            () => admin.update(
+              const AdminUserEdit(
+                accountId: _account,
+                userId: 'u-nell',
+                email: 'nell.b@example.test',
+              ),
+            ),
+          ),
+          (
+            'password',
+            'POST',
+            '/api/v1/users/u-nell/update',
+            () => admin.setPassword(
+              const AdminPasswordChange(
+                accountId: _account,
+                userId: 'u-nell',
+                password: 'harbour-lantern-42',
+              ),
+            ),
+          ),
+          (
+            'sign out',
+            'POST',
+            '/api/v1/users/u-nell/sessions/revoke',
+            () => admin.revokeSessions(
+              const AdminUserRef(accountId: _account, userId: 'u-nell'),
+            ),
+          ),
+          (
+            'delete',
+            'DELETE',
+            '/api/v1/users/u-nell',
+            () => admin.delete(
+              const AdminUserRef(accountId: _account, userId: 'u-nell'),
+            ),
+          ),
+        ];
+    final nell = _person('u-nell', 'Nell Brightwater', 'user');
+    for (final (name, method, path, change) in changes) {
+      for (final (status, body, read, outcome, refusal, failure) in [
+        (200, true as Object, 200, AdminChangeOutcome.made, null, null),
+        // A made delete reads the person as gone.
+        (
+          200,
+          true,
+          400,
+          AdminChangeOutcome.made,
+          null,
+          AdminReadFailure.notFound,
+        ),
+        (
+          400,
+          {'detail': 'Uh-oh! This email is already registered.'} as Object,
+          200,
+          AdminChangeOutcome.refused,
+          AdminRefusal.emailTaken,
+          null,
+        ),
+        (
+          403,
+          {'detail': 'The requested action has been restricted.'},
+          200,
+          AdminChangeOutcome.refused,
+          AdminRefusal.prohibited,
+          null,
+        ),
+        (502, {'detail': 'x'}, 200, AdminChangeOutcome.unknown, null, null),
+      ]) {
+        final label = '$name $status $read';
+        owui.asked.clear();
+        owui.answer(method, path, status, body);
+        owui.answer(
+          'GET',
+          '/api/v1/users/u-nell',
+          read,
+          read == 200 ? nell : {'detail': 'x'},
+        );
+        final result = await change();
+        check(because: label, result.outcome).equals(outcome);
+        check(because: label, result.refusal).equals(refusal);
+        check(because: label, result.detail.failure).equals(failure);
+        check(
+          because: label,
+          owui.asked,
+        ).deepEquals(['$method $path', 'GET /api/v1/users/u-nell']);
+      }
+    }
+  });
+
+  test('a blank password, or an email the server would not read as one, is '
+      'refused with nothing sent; a password with spaces around it goes as '
+      'given', () async {
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-nell',
+      200,
+      _person('u-nell', 'Nell Brightwater', 'user'),
+    );
+    for (final (name, change, refusal)
+        in <(String, Future<Object> Function(), AdminRefusal)>[
+          (
+            'blank password',
+            () => admin.setPassword(
+              const AdminPasswordChange(
+                accountId: _account,
+                userId: 'u-nell',
+                password: '  ',
+              ),
+            ),
+            AdminRefusal.password,
+          ),
+          (
+            'bad email',
+            () => admin.update(
+              const AdminUserEdit(
+                accountId: _account,
+                userId: 'u-nell',
+                email: 'not-an-address',
+              ),
+            ),
+            AdminRefusal.invalidEmail,
+          ),
+          (
+            'add, bad email',
+            () => admin.add(
+              const AdminUserNew(
+                accountId: _account,
+                name: 'Wren Abernathy',
+                email: 'not-an-address',
+                password: 'harbour-lantern-42',
+                role: AdminRole.user,
+              ),
+            ),
+            AdminRefusal.invalidEmail,
+          ),
+          (
+            'add, blank password',
+            () => admin.add(
+              const AdminUserNew(
+                accountId: _account,
+                name: 'Wren Abernathy',
+                email: 'wren@example.test',
+                password: '',
+                role: AdminRole.user,
+              ),
+            ),
+            AdminRefusal.password,
+          ),
+        ]) {
+      owui.asked.clear();
+      final result = await change();
+      final (outcome, why) = switch (result) {
+        AdminChangeResult r => (r.outcome, r.refusal),
+        AdminAddResult r => (r.outcome, r.refusal),
+        _ => throw StateError(name),
+      };
+      check(because: name, outcome).equals(AdminChangeOutcome.refused);
+      check(because: name, why).equals(refusal);
+      check(
+        because: name,
+        owui.asked.where((r) => !r.startsWith('GET')),
+      ).isEmpty();
+    }
+    owui.answer('POST', '/api/v1/users/u-nell/update', 200, true);
+    owui.bodies.clear();
+    final made = await admin.setPassword(
+      const AdminPasswordChange(
+        accountId: _account,
+        userId: 'u-nell',
+        password: ' harbour lantern ',
+      ),
+    );
+    check(made.outcome).equals(AdminChangeOutcome.made);
+    check(owui.bodies.single).equals('{"password":" harbour lantern "}');
+  });
+
+  test('a person is added once, one change at a time; only the new id comes '
+      'back, and a refusal says why', () async {
+    const person = AdminUserNew(
+      accountId: _account,
+      name: 'Wren Abernathy',
+      email: 'wren.abernathy@example.test',
+      password: 'harbour-lantern-42',
+      role: AdminRole.user,
+    );
+    owui.answer('POST', '/api/v1/auths/add', 200, {
+      'id': 'u-wren',
+      'name': 'Wren Abernathy',
+      'token': 'synthetic-session-token-0002',
+    });
+    final made = await admin.add(person);
+    check(made.outcome).equals(AdminChangeOutcome.made);
+    check(made.userId).equals('u-wren');
+    check('${made.toJson()}').not((it) => it.contains('synthetic-session'));
+    owui.answer('POST', '/api/v1/auths/add', 400, {
+      'detail': 'The email format you entered is invalid.',
+    });
+    final refused = await admin.add(person);
+    check(refused.outcome).equals(AdminChangeOutcome.refused);
+    check(refused.refusal).equals(AdminRefusal.invalidEmail);
+    owui.asked.clear();
+    owui.lose('POST', '/api/v1/auths/add');
+    check((await admin.add(person)).outcome).equals(AdminChangeOutcome.unknown);
+    check(owui.asked).deepEquals(['POST /api/v1/auths/add']);
+  });
+
+  test('a read asked while a change is out waits for it, and sees what the '
+      'change left', () async {
+    final held = owui.hold('POST', '/api/v1/users/u-nell/update', 200, 'ok');
+    final changing = admin.setRole(
+      const AdminRoleChange(
+        accountId: _account,
+        userId: 'u-nell',
+        role: AdminRole.user,
+      ),
+    );
+    await held.arrived;
+    // The server has the change; its answer is still on the way.
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-nell',
+      200,
+      _person('u-nell', 'Nell Brightwater', 'user'),
+    );
+    owui.answer('GET', '/api/v1/users/', 200, {
+      'users': [_person('u-nell', 'Nell Brightwater', 'user')],
+      'total': 1,
+    });
+    owui.asked.clear();
+    final reading = admin.get(
+      const AdminUserRef(accountId: _account, userId: 'u-nell'),
+    );
+    final listing = admin.list(const AdminUserQuery(accountId: _account));
+    // Neither read leaves before the change is answered.
+    await pumpEventQueue();
+    check(owui.asked).isEmpty();
+    held.release();
+    final result = await changing;
+    check(result.detail.user?.role).equals('user');
+    check((await reading).user?.role).equals('user');
+    check((await listing).items.single.role).equals('user');
+  });
+
+  test('a change refused for another account does not let the next change '
+      'start before the one still out', () async {
+    final held = owui.hold('POST', '/api/v1/users/u-a/update', 200, 'ok');
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-a',
+      200,
+      _person('u-a', 'Alder Rook', 'user'),
+    );
+    owui.answer('POST', '/api/v1/users/u-c/update', 200, 'ok');
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-c',
+      200,
+      _person('u-c', 'Cedar Lowe', 'user'),
+    );
+    AdminRoleChange role(String account, String user) =>
+        AdminRoleChange(accountId: account, userId: user, role: AdminRole.user);
+    final a = admin.setRole(role(_account, 'u-a'));
+    await held.arrived;
+    // Refused at once, with nothing sent.
+    await expired(admin.setRole(role('account-riley', 'u-b')));
+    final c = admin.setRole(role(_account, 'u-c'));
+    await pumpEventQueue();
+    check(owui.asked).not((it) => it.contains('POST /api/v1/users/u-c/update'));
+    held.release();
+    await a;
+    await c;
+    final posts = owui.asked.where((r) => r.startsWith('POST')).toList();
+    check(posts).deepEquals([
+      'POST /api/v1/users/u-a/update',
+      'POST /api/v1/users/u-c/update',
+    ]);
+  });
+
+  test('an admin demoted mid-session: told as not an admin once /auths/ says '
+      'so, the panel withdrawn, and nothing more sent', () async {
+    owui.answer('GET', '/api/v1/users/', 401, {'detail': 'not permitted'});
+    owui.answer('GET', '/api/v1/auths/', 200, {
+      'id': 'u-avery',
+      'role': 'user',
+    });
+    check(container.read(openWebUiAdminPanelOfferedProvider)).isTrue();
+    final page = await admin.list(const AdminUserQuery(accountId: _account));
+    check(page.failure).equals(AdminReadFailure.notAdmin);
+    check(container.read(openWebUiAdminPanelOfferedProvider)).isFalse();
+
+    owui.asked.clear();
+    final again = await admin.setRole(
+      const AdminRoleChange(
+        accountId: _account,
+        userId: 'u-nell',
+        role: AdminRole.user,
+      ),
+    );
+    check(again.outcome).equals(AdminChangeOutcome.refused);
+    check(again.notAdmin).isTrue();
+    check(owui.asked).isEmpty();
+  });
+
+  test('a session ended under an admin call is the ordinary session path, '
+      'not "not an admin"', () async {
+    final ended = <AuthFailureKind>[];
+    api.setAuthCallbacks(onAuthTokenInvalid: ended.add);
+    owui.answer('GET', '/api/v1/users/', 401, {'detail': 'x'});
+    owui.answer('GET', '/api/v1/auths/', 401, {'detail': 'Invalid token'});
+    await expired(admin.list(const AdminUserQuery(accountId: _account)));
+    // The app's own sign-in path was told, once.
+    check(ended).deepEquals([AuthFailureKind.sessionRejected]);
+  });
+
+  test("a 401 that comes back after another account took charge ends "
+      "nothing of the new account's", () async {
+    final ended = <AuthFailureKind>[];
+    api.setAuthCallbacks(onAuthTokenInvalid: ended.add);
+    owui.answer('GET', '/api/v1/users/', 401, {'detail': 'x'});
+    final held = owui.hold('GET', '/api/v1/auths/', 401, {
+      'detail': 'Invalid token',
+    });
+    final listing = admin.list(const AdminUserQuery(accountId: _account));
+    await held.arrived;
+    switchAccount();
+    held.release();
+    await expired(listing);
+    check(ended).isEmpty();
+  });
+
+  test('nothing about a person, a search or a server\'s words reaches a log, '
+      'an error or a printed value', () async {
+    owui.answer('GET', '/api/v1/users/', 200, {
+      'users': [_person('u-nell', 'Nell Brightwater', 'pending')],
+      'total': 1,
+    });
+    final page = await admin.list(
+      const AdminUserQuery(
+        accountId: _account,
+        query: 'nell.brightwater@example.test',
+      ),
+    );
+    owui.answer('POST', '/api/v1/users/u-nell/update', 500, {
+      'detail': 'nell.brightwater@example.test',
+    });
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-nell',
+      200,
+      _person('u-nell', 'Nell Brightwater', 'user'),
+    );
+    final result = await admin.setRole(
+      const AdminRoleChange(
+        accountId: _account,
+        userId: 'u-nell',
+        role: AdminRole.user,
+      ),
+    );
+    // What the window was told, first.
+    check(page.items.single.name).equals('Nell Brightwater');
+    check(result.outcome).equals(AdminChangeOutcome.unknown);
+
+    // A failure no rule names leaves as a fixed message.
+    owui.answer('GET', '/api/v1/users/', 200, {
+      'users': 'nell.brightwater@example.test',
+      'total': 'not a number',
+    });
+    final odd = await admin.list(const AdminUserQuery(accountId: _account));
+    check(odd.failure).equals(AdminReadFailure.unreachable);
+
+    final printed = [
+      ...records.lines,
+      '$page',
+      '${page.items}',
+      '$result',
+      '${result.detail}',
+      '${const AdminUserQuery(accountId: _account, query: 'nell')}',
+    ].join('\n');
+    for (final private in [
+      'example.test',
+      'Nell',
+      'Brightwater',
+      'nell',
+      'synthetic-subject-0002',
+      'synthetic system prompt',
+    ]) {
+      check(because: private, printed).not((it) => it.contains(private));
+    }
+  });
+}
+
+final class _Records implements LogSink {
+  final lines = <String>[];
+
+  @override
+  bool get isVerbose => true;
+
+  @override
+  void write(
+    LogLevel level,
+    String message, {
+    String? scope,
+    Object? error,
+    StackTrace? stackTrace,
+  }) => lines.add('$level $scope $message $error $stackTrace');
+}
+
+/// An answer held until [release].
+final class _Held {
+  final _arrived = Completer<void>();
+  final _gate = Completer<void>();
+
+  Future<void> get arrived => _arrived.future;
+  void release() => _gate.complete();
+}
+
+/// Open WebUI's answers by method and path (and, for the list, by page); a
+/// path set to [lose] fails as a request whose answer never came back, and
+/// one set to [hold] waits.
+final class _Owui implements HttpClientAdapter {
+  final _answers = <String, (int, Object)>{};
+  final _lost = <String>{};
+  final _held = <String, _Held>{};
+  final asked = <String>[];
+  final queries = <Map<String, String>>[];
+  final bodies = <String>[];
+
+  void answer(String method, String path, int status, Object body) {
+    _lost.remove('$method $path');
+    _answers['$method $path'] = (status, body);
+  }
+
+  void answerPage(int page, int status, Object body) =>
+      _answers['GET /api/v1/users/ $page'] = (status, body);
+
+  void lose(String method, String path) => _lost.add('$method $path');
+
+  _Held hold(String method, String path, int status, Object body) {
+    answer(method, path, status, body);
+    return _held['$method $path'] = _Held();
+  }
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelOnError,
+  ) async {
+    final key = '${options.method} ${options.uri.path}';
+    asked.add(key);
+    if (options.uri.path == '/api/v1/users/') {
+      queries.add(options.uri.queryParameters);
+    }
+    if (requestStream != null) {
+      bodies.add(utf8.decode(await requestStream.expand((c) => c).toList()));
+    }
+    final held = _held.remove(key);
+    if (held != null) {
+      held._arrived.complete();
+      await held._gate.future;
+    }
+    if (_lost.contains(key)) {
+      throw DioException.connectionError(
+        requestOptions: options,
+        reason: 'connection closed before the answer',
+      );
+    }
+    final (status, body) =
+        _answers['$key ${options.uri.queryParameters['page']}'] ??
+        _answers[key] ??
+        (404, {'detail': 'Not Found'});
+    return ResponseBody.fromString(
+      body is String ? body : jsonEncode(body),
+      status,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}

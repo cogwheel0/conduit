@@ -1285,6 +1285,14 @@
       "name": { "type": "String" }
     }
   },
+  "desktopHermesFilesUnavailable": "This Hermes connection doesn't take files.",
+  "@desktopHermesFilesUnavailable": {
+    "description": "Notice when files are added to a Hermes chat on the desktop (with +, a drop, a paste or Open With) while its Hermes connection takes no files: an API server, or a Desktop Gateway too old to stage uploads."
+  },
+  "desktopHermesFilesOnlyInHermesChats": "Hermes takes files only in its own chats.",
+  "@desktopHermesFilesOnlyInHermesChats": {
+    "description": "Notice when files are added on the desktop (with +, a drop, a paste or Open With) for a Hermes agent in a chat that is not a Hermes chat of its own, such as an Open WebUI chat: that chat is stored on its server with its files, so the files are refused. 'Hermes' is a product name; keep it."
+  },
   "desktopAttachmentsUploading": "Waiting for attachments to finish",
   "@desktopAttachmentsUploading": {
     "description": "Shown when the desktop send button is pressed while an attachment is still uploading."
@@ -1557,20 +1565,20 @@
   },
   "desktopAddTag": "Add tag",
   "@desktopAddTag": {
-    "description": "Button in the desktop conversation header that opens a field for tagging the conversation."
+    "description": "Button in the desktop app's Tags sheet (a chat's menu › Tags…) that tags the chat with the name typed in the field beside it."
   },
   "desktopTagName": "Tag name",
   "@desktopTagName": {
-    "description": "Placeholder and label of the field that names a new tag in the desktop conversation header."
+    "description": "Placeholder and label of the field that names a new tag in the desktop app's Tags sheet."
   },
   "desktopRemoveTag": "Remove tag {name}",
   "@desktopRemoveTag": {
-    "description": "Accessible name of the small button that takes a tag off the conversation in the desktop app.",
+    "description": "Accessible name of the small × button that takes a tag off the chat in the desktop app's Tags sheet.",
     "placeholders": { "name": { "type": "String", "example": "work" } }
   },
   "desktopShowTagged": "Show conversations tagged {name}",
   "@desktopShowTagged": {
-    "description": "Tooltip of a tag in the desktop conversation header. Clicking it filters the sidebar to conversations with that tag.",
+    "description": "Tooltip and accessible name of a tag in the desktop app's Tags sheet. Clicking it closes the sheet and searches the sidebar for chats with that tag.",
     "placeholders": { "name": { "type": "String", "example": "work" } }
   },
   "desktopMoveTo": "Move to {folder}",
@@ -3798,6 +3806,10 @@
   "@desktopDirectEditorSubtitle": {
     "description": "Subtitle of the Add Connection / Edit Connection sheet for a Direct connection on this Mac."
   },
+  "desktopDirectEditorSubtitlePc": "Your key is kept securely on this computer and sent only to this provider.",
+  "@desktopDirectEditorSubtitlePc": {
+    "description": "Subtitle of the Add Connection / Edit Connection sheet for a Direct connection, on Windows and Linux (the Mac's desktopDirectEditorSubtitle with \"this computer\" for \"this Mac\")."
+  },
   "desktopDirectDeleteTitle": "Delete “{name}”?",
   "@desktopDirectDeleteTitle": {
     "description": "Title of the alert confirming a Direct connection's deletion.",
@@ -3811,13 +3823,25 @@
   "@desktopDirectDeleteMessage": {
     "description": "Message of the alert confirming a Direct connection's deletion."
   },
+  "desktopDirectDeleteMessagePc": "Its key and settings are removed from this computer.",
+  "@desktopDirectDeleteMessagePc": {
+    "description": "Message of the alert confirming a Direct connection's deletion, on Windows and Linux (the Mac's desktopDirectDeleteMessage with \"this computer\" for \"this Mac\")."
+  },
   "desktopDirectHistoryLocalHelp": "New direct chats stay on this Mac only.",
   "@desktopDirectHistoryLocalHelp": {
     "description": "Footer under the Open WebUI History switch when it is off."
   },
+  "desktopDirectHistoryLocalHelpPc": "New direct chats stay on this computer only.",
+  "@desktopDirectHistoryLocalHelpPc": {
+    "description": "Footer under the Open WebUI History switch when it is off, on Windows and Linux (the Mac's desktopDirectHistoryLocalHelp with \"this computer\" for \"this Mac\")."
+  },
   "desktopDirectConnectionsHelp": "Connect to model providers without Open WebUI. Keys are kept securely on this Mac and sent only to their provider.",
   "@desktopDirectConnectionsHelp": {
     "description": "Footer under this Mac's Direct connections in Settings."
+  },
+  "desktopDirectConnectionsHelpPc": "Connect to model providers without Open WebUI. Keys are kept securely on this computer and sent only to their provider.",
+  "@desktopDirectConnectionsHelpPc": {
+    "description": "Footer under the Direct connections in Settings on Windows and Linux (the Mac's desktopDirectConnectionsHelp with \"this computer\" for \"this Mac\")."
   },
   "desktopImagesPerRequest": "Images per Request",
   "@desktopImagesPerRequest": {
@@ -3840,9 +3864,17 @@
   "@desktopWebSearchRegionThisMac": {
     "description": "Region choice that follows the Mac's language and region; the region it gives follows in parentheses."
   },
+  "desktopWebSearchRegionThisComputer": "Match This Computer",
+  "@desktopWebSearchRegionThisComputer": {
+    "description": "Web Search region choice on Windows and Linux that follows the computer's language and region; the region it gives follows in parentheses (the Mac's desktopWebSearchRegionThisMac)."
+  },
   "desktopWebSearchFooterAuto": "For direct models that have no web search of their own. Searches run from this Mac: queries go to DuckDuckGo, then to Brave, Bing, Mojeek or Wikipedia if it doesn't answer. Pages the model reads are fetched from this Mac too.",
   "@desktopWebSearchFooterAuto": {
     "description": "Footer under the Web Search settings when the engine is Auto. Engine names are brands."
+  },
+  "desktopWebSearchFooterAutoPc": "For direct models that have no web search of their own. Searches run from this computer: queries go to DuckDuckGo, then to Brave, Bing, Mojeek or Wikipedia if it doesn't answer. Pages the model reads are fetched from this computer too.",
+  "@desktopWebSearchFooterAutoPc": {
+    "description": "Footer under the Web Search settings on Windows and Linux when the engine is Auto. Engine names are brands (the Mac's desktopWebSearchFooterAuto with \"this computer\" for \"this Mac\")."
   },
   "desktopWebSearchFooterEngine": "For direct models that have no web search of their own. Searches run from this Mac, and queries go only to {engine}. Pages the model reads are fetched from this Mac too.",
   "@desktopWebSearchFooterEngine": {
@@ -3852,6 +3884,11 @@
         "type": "String"
       }
     }
+  },
+  "desktopWebSearchFooterEnginePc": "For direct models that have no web search of their own. Searches run from this computer, and queries go only to {engine}. Pages the model reads are fetched from this computer too.",
+  "@desktopWebSearchFooterEnginePc": {
+    "description": "Footer under the Web Search settings on Windows and Linux when one engine is chosen (the Mac's desktopWebSearchFooterEngine with \"this computer\" for \"this Mac\").",
+    "placeholders": {"engine": {"type": "String"}}
   },
   "desktopMcpSectionHelp": "Tools from these servers can be offered to the models of your direct connections. You're asked before a tool runs.",
   "@desktopMcpSectionHelp": {
@@ -3884,6 +3921,10 @@
   "desktopMcpEditorSubtitle": "A Streamable HTTP MCP server. Its token and headers are kept securely on this Mac.",
   "@desktopMcpEditorSubtitle": {
     "description": "Subtitle of the Add MCP Server / Edit MCP Server sheet."
+  },
+  "desktopMcpEditorSubtitlePc": "A Streamable HTTP MCP server. Its token and headers are kept securely on this computer.",
+  "@desktopMcpEditorSubtitlePc": {
+    "description": "Subtitle of the Add MCP Server / Edit MCP Server sheet on Windows and Linux (the Mac's desktopMcpEditorSubtitle with \"this computer\" for \"this Mac\")."
   },
   "desktopMcpEnabledHelp": "Offer this server's tools to direct models.",
   "@desktopMcpEnabledHelp": {
@@ -5834,6 +5875,10 @@
   "@desktopSignOutLastFooter": {
     "description": "Settings › Accounts, above Sign Out… when there is only one account: what signing out does."
   },
+  "desktopSignOutLastFooterPc": "Signing out removes the account and the chats it saved on this computer. Direct and Hermes connections stay.",
+  "@desktopSignOutLastFooterPc": {
+    "description": "Settings › Accounts on Windows and Linux, above Sign Out… when there is only one account: what signing out does (the Mac's desktopSignOutLastFooter with \"this computer\" for \"this Mac\")."
+  },
   "desktopSignOutAllTitle": "Sign out of every account?",
   "@desktopSignOutAllTitle": {
     "description": "Title of the sheet before signing out of every account; a question."
@@ -5841,6 +5886,10 @@
   "desktopSignOutAllMessage": "Each account and the chats it saved on this Mac are removed. Direct and Hermes connections stay, and so does everything on your servers.",
   "@desktopSignOutAllMessage": {
     "description": "Body of the sheet before signing out of every account."
+  },
+  "desktopSignOutAllMessagePc": "Each account and the chats it saved on this computer are removed. Direct and Hermes connections stay, and so does everything on your servers.",
+  "@desktopSignOutAllMessagePc": {
+    "description": "Body of the sheet before signing out of every account, on Windows and Linux (the Mac's desktopSignOutAllMessage with \"this computer\" for \"this Mac\")."
   },
   "desktopReleaseNotesLearnMore": "Learn More",
   "@desktopReleaseNotesLearnMore": {
@@ -6329,6 +6378,10 @@
   "@desktopHermesAuthTokenHelp": {
     "description": "Help under the legacy session token field."
   },
+  "desktopHermesAuthTokenHelpPc": "The session token your Hermes gateway gives you. Kept securely on this computer.",
+  "@desktopHermesAuthTokenHelpPc": {
+    "description": "Help under the legacy Hermes session token field on Windows and Linux, where the token is kept in the system's credential store, not a keychain (the Mac's desktopHermesAuthTokenHelp)."
+  },
   "desktopHermesTestKeyRequired": "Enter the API key to test this connection.",
   "@desktopHermesTestKeyRequired": {
     "description": "Shown when Test is pressed on an API server without a key."
@@ -6769,5 +6822,961 @@
   "desktopPickerMinute": "Minute",
   "@desktopPickerMinute": {
     "description": "Accessible name of the time picker's minute field (Windows and Linux)."
-  }
+  },
+  "desktopHermesRedirect": "Redirect",
+  "@desktopHermesRedirect": {
+    "description": "Button beside Steer and Stop while a Hermes turn runs (Desktop Gateway): the running turn changes course to the typed text, keeping the work it has done so far. Hermes Desktop's Redirect."
+  },
+  "desktopHermesRedirectTooltip": "Change the running turn's course now, keeping its work so far",
+  "@desktopHermesRedirectTooltip": {
+    "description": "Tooltip of Redirect beside Steer while Hermes works: the turn drops its current plan for the typed text but keeps what it has already done."
+  },
+  "desktopHermesApprovalMode": "Approval Mode",
+  "@desktopHermesApprovalMode": {
+    "description": "Row in the model menu of a Hermes Desktop Gateway chat: when the agent asks before running something (Manual, Smart or Off). Title Case."
+  },
+  "desktopHermesApprovalManual": "Manual",
+  "@desktopHermesApprovalManual": {
+    "description": "Approval mode: the Hermes agent asks before every action that needs an approval."
+  },
+  "desktopHermesApprovalSmart": "Smart",
+  "@desktopHermesApprovalSmart": {
+    "description": "Approval mode: the Hermes agent judges each action and asks only when needed."
+  },
+  "desktopHermesSideQuestion": "Side Question",
+  "@desktopHermesSideQuestion": {
+    "description": "Title of the card above the composer for a /btw question: asked of a snapshot of the chat without interrupting the running turn. Title Case."
+  },
+  "desktopHermesBackgroundTask": "Background Task",
+  "@desktopHermesBackgroundTask": {
+    "description": "Title of the card above the composer for a /bg run: a prompt Hermes runs in a separate background session, whose answer comes back to this chat. Title Case."
+  },
+  "desktopHermesSideAnswering": "Answering…",
+  "@desktopHermesSideAnswering": {
+    "description": "Shown on a side question's card until Hermes answers it."
+  },
+  "desktopNoCommandsMatch": "No commands match.",
+  "@desktopNoCommandsMatch": {
+    "description": "Shown in the / menu of a Hermes chat when no command or skill matches what was typed."
+  },
+  "desktopEditAnswerLabel": "Edit the answer",
+  "@desktopEditAnswerLabel": {
+    "description": "Accessibility label of the field that edits an answer in place (an answer's More › Edit)."
+  },
+  "desktopSaveAsCopy": "Save as Copy",
+  "@desktopSaveAsCopy": {
+    "description": "Button under an answer edited in place: keeps the edited text as another version of the answer and leaves the original as it was (Open WebUI's Save As Copy)."
+  },
+  "desktopGenerateMessagePair": "Generate Message Pair",
+  "@desktopGenerateMessagePair": {
+    "description": "Composer + menu item (Open WebUI's Generate Message Pair, ⌘⇧↩ on the Mac): adds the typed text as a message with an empty answer, without asking the model, and opens the answer for editing."
+  },
+  "desktopTagsNone": "No tags",
+  "@desktopTagsNone": {
+    "description": "Tags sheet of an Open WebUI chat in the desktop app (chat menu › Tags…): shown in place of the chat's tags while it has none."
+  },
+  "desktopTagsOther": "Other Tags",
+  "@desktopTagsOther": {
+    "description": "Heading in the desktop Tags sheet over the account's other tags, each a button that adds it to the chat."
+  },
+  "desktopSharedChatsSection": "Shared Chats",
+  "@desktopSharedChatsSection": {
+    "description": "Heading of the list of chats the account has made a share link for, in the desktop app's Settings › Data Controls (Open WebUI's Shared Chats)."
+  },
+  "desktopSharedChatsNone": "You have no shared chats.",
+  "@desktopSharedChatsNone": {
+    "description": "Settings › Data Controls › Shared Chats in the desktop app, when the account has no share links."
+  },
+  "desktopStatusEmoji": "Emoji",
+  "@desktopStatusEmoji": {
+    "description": "Label of the field for the emoji of the account's status, in the desktop app's Settings › Profile › Status (Open WebUI 0.13 statuses)."
+  },
+  "desktopStatusMessage": "Message",
+  "@desktopStatusMessage": {
+    "description": "Label of the field for the words of the account's status, in the desktop app's Settings › Profile › Status."
+  },
+  "desktopStatusPlaceholder": "What’s on your mind?",
+  "@desktopStatusPlaceholder": {
+    "description": "Placeholder of the status message field in the desktop app's Settings › Profile › Status, Open WebUI's own wording."
+  },
+  "desktopSetStatus": "Set Status",
+  "@desktopSetStatus": {
+    "description": "Button in the desktop app's Settings › Profile › Status that saves the emoji and message as the account's status."
+  },
+  "desktopClearStatus": "Clear Status",
+  "@desktopClearStatus": {
+    "description": "Button in the desktop app's Settings › Profile › Status that removes the account's status."
+  },
+  "desktopStatusUpdated": "Status updated.",
+  "@desktopStatusUpdated": {
+    "description": "Note under the desktop app's Settings › Profile › Status after the status was set or cleared."
+  },
+  "desktopPinnedModels": "Pinned Models",
+  "@desktopPinnedModels": {
+    "description": "Accessible name of the group of models pinned in the model picker, listed at the top of the desktop sidebar (Open WebUI's pinned models)."
+  },
+  "desktopNewChatWithModel": "New Chat with {model}",
+  "@desktopNewChatWithModel": {
+    "description": "Accessible name of a pinned model in the desktop sidebar: clicking it starts a new chat with that model.",
+    "placeholders": {"model": {"type": "String", "example": "Llama 3.1"}}
+  },
+  "desktopHermesCheckpoints": "Checkpoints",
+  "@desktopHermesCheckpoints": {
+    "description": "Title of the sheet listing a Hermes chat's checkpoints: snapshots the Hermes gateway takes of the chat's working directory before the agent changes files, which can be looked at and restored (Hermes Desktop's /rollback)."
+  },
+  "desktopHermesCheckpointsMenu": "Checkpoints…",
+  "@desktopHermesCheckpointsMenu": {
+    "description": "Menu item (Chat menu and the open Hermes chat's More menu) that opens the Checkpoints sheet. Ends with an ellipsis because it opens a sheet."
+  },
+  "desktopHermesCheckpointsOff": "Checkpoints are not enabled for this chat. Turn them on with checkpoints.enabled in the gateway's config.yaml.",
+  "@desktopHermesCheckpointsOff": {
+    "description": "Checkpoints sheet: the Hermes gateway takes no checkpoints. 'checkpoints.enabled' and 'config.yaml' are literal names, not translated."
+  },
+  "desktopHermesCheckpointsEmpty": "No checkpoints yet for this working directory.",
+  "@desktopHermesCheckpointsEmpty": {
+    "description": "Checkpoints sheet: the gateway takes checkpoints, but none has been taken for this chat's working directory yet."
+  },
+  "desktopHermesCheckpointsFailed": "Couldn't load the checkpoints.",
+  "@desktopHermesCheckpointsFailed": {
+    "description": "Checkpoints sheet: reading the list from the Hermes gateway failed."
+  },
+  "desktopHermesCheckpointChanges": "Changes since this checkpoint",
+  "@desktopHermesCheckpointChanges": {
+    "description": "Checkpoints sheet: heading over the files and the diff that restoring the chosen checkpoint would change back."
+  },
+  "desktopHermesCheckpointNoChanges": "No changes since that checkpoint.",
+  "@desktopHermesCheckpointNoChanges": {
+    "description": "Checkpoints sheet: the working directory is as it was at the chosen checkpoint, so a restore would change nothing."
+  },
+  "desktopHermesCheckpointDiffFailed": "Couldn't load the changes.",
+  "@desktopHermesCheckpointDiffFailed": {
+    "description": "Checkpoints sheet: reading what changed since the chosen checkpoint failed."
+  },
+  "desktopHermesCheckpointRestore": "Restore…",
+  "@desktopHermesCheckpointRestore": {
+    "description": "Checkpoints sheet: button that asks to restore the chosen checkpoint (a confirmation follows, so it ends with an ellipsis)."
+  },
+  "desktopHermesCheckpointRestoreTitle": "Restore This Checkpoint?",
+  "@desktopHermesCheckpointRestoreTitle": {
+    "description": "Title of the confirmation before restoring a Hermes checkpoint, which changes files on the gateway's machine."
+  },
+  "desktopHermesCheckpointRestoreMessage": "On the gateway's machine, these files go back to how they were at the checkpoint: {files}. Files you have edited yourself since then are kept. If the latest turn came at or after this checkpoint, it is taken off the chat too.",
+  "@desktopHermesCheckpointRestoreMessage": {
+    "description": "Message of the confirmation before restoring a Hermes checkpoint. {files} is the list of file paths the restore changes, separated by commas. Its last sentence states Hermes's rule: a whole restore also takes the newest turn off the chat when that turn made the checkpoint or came after it.",
+    "placeholders": {
+      "files": {
+        "type": "String",
+        "example": "notes.md, src/tide.py"
+      }
+    }
+  },
+  "desktopHermesCheckpointRestoreConfirm": "Restore",
+  "@desktopHermesCheckpointRestoreConfirm": {
+    "description": "Confirm button of the Restore This Checkpoint? confirmation."
+  },
+  "desktopHermesCheckpointRestored": "Restored checkpoint {hash}.",
+  "@desktopHermesCheckpointRestored": {
+    "description": "Notice after a Hermes checkpoint was restored. {hash} is the checkpoint's short commit hash.",
+    "placeholders": {
+      "hash": {
+        "type": "String",
+        "example": "b2c3d4e5"
+      }
+    }
+  },
+  "desktopHermesCheckpointRewound": "{count, plural, =1{Took 1 message off this chat.} other{Took {count} messages off this chat.}}",
+  "@desktopHermesCheckpointRewound": {
+    "description": "Notice after a restore that also rewound the chat: Hermes took the turn that made the restored changes off the conversation.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopHermesCheckpointKeptEdits": "Kept your own edits to {files}.",
+  "@desktopHermesCheckpointKeptEdits": {
+    "description": "Notice after a restore that left files the user had edited by hand as they were. {files} is the list of those paths, separated by commas.",
+    "placeholders": {
+      "files": {
+        "type": "String",
+        "example": "draft.txt"
+      }
+    }
+  },
+  "desktopHermesCheckpointRestoreFailed": "Couldn't restore the checkpoint: {error}",
+  "@desktopHermesCheckpointRestoreFailed": {
+    "description": "Notice when a Hermes checkpoint restore failed. {error} is the gateway's own explanation, in English.",
+    "placeholders": {
+      "error": {
+        "type": "String",
+        "example": "checkpoint not found"
+      }
+    }
+  },
+  "desktopHermesCheckpointRestoredNotRefreshed": "Restored checkpoint {hash}, but this chat couldn't be refreshed. Open it again to see the restored conversation.",
+  "@desktopHermesCheckpointRestoredNotRefreshed": {
+    "description": "Notice after a Hermes checkpoint was restored on the gateway but the chat could not be read again afterwards. {hash} is the checkpoint's short commit hash.",
+    "placeholders": {
+      "hash": {
+        "type": "String",
+        "example": "b2c3d4e5"
+      }
+    }
+  },
+  "desktopHermesCheckpointRestoreUnknown": "Hermes didn't answer, so the checkpoint may have been restored. The chat now shows what the gateway has.",
+  "@desktopHermesCheckpointRestoreUnknown": {
+    "description": "Notice after restoring a Hermes checkpoint when Hermes did not answer (the connection dropped, or the request timed out, after it was sent), so the restore may or may not have been made. Shown instead of the failure notice; the chat is read again from the gateway."
+  },
+  "desktopHermesCheckpointRestoreUnknownNotRefreshed": "Hermes didn't answer, so the checkpoint may have been restored, and this chat couldn't be refreshed. Open it again to see what the gateway has.",
+  "@desktopHermesCheckpointRestoreUnknownNotRefreshed": {
+    "description": "Notice after restoring a Hermes checkpoint when Hermes did not answer (the connection dropped, or the request timed out, after it was sent), so the restore may or may not have been made, and the chat could not be read again from the gateway either. Shown instead of the failure notice; the chat shows nothing of what it held before until it is opened again."
+  },
+  "desktopHermesUndoUnknown": "Hermes didn't answer, so the last turn may have been undone. The chat now shows what the gateway has.",
+  "@desktopHermesUndoUnknown": {
+    "description": "Notice after Undo Last Turn in a Hermes chat when Hermes did not answer (the connection dropped, or the request timed out, after it was sent), so the turn may or may not have been undone. Shown instead of the failure notice, which asks to try again (that could undo a second turn); the chat is read again from the gateway."
+  },
+  "desktopHermesUndoUnknownNotRefreshed": "Hermes didn't answer, so the last turn may have been undone, and this chat couldn't be refreshed. Open it again to see what the gateway has.",
+  "@desktopHermesUndoUnknownNotRefreshed": {
+    "description": "Notice after Undo Last Turn in a Hermes chat when Hermes did not answer, so the turn may or may not have been undone, and the chat could not be read again from the gateway either. Shown instead of the failure notice; the chat shows nothing of what it held before until it is opened again."
+  },
+  "desktopHermesCheckpointDiffMore": "{count, plural, =1{1 more line not shown} other{{count} more lines not shown}}",
+  "@desktopHermesCheckpointDiffMore": {
+    "description": "Line under a Hermes checkpoint's diff when the diff is longer than the sheet shows. {count} is how many lines are left out.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
+  "desktopInterfaceFooter": "Saved to your Open WebUI account, so they also apply on the web and on your phone.",
+  "@desktopInterfaceFooter": {
+    "description": "Footer under the desktop Settings groups whose switches are kept in the user's Open WebUI account (Auto-Generation, Chat display, Voice): they apply on the web and on the phone too."
+  },
+  "desktopAutoGenerationSection": "Auto-Generation",
+  "@desktopAutoGenerationSection": {
+    "description": "Settings › Chat: title of the group of switches for what the Open WebUI server writes after an answer (titles, follow-ups, tags). Title Case."
+  },
+  "desktopTitleAutoGeneration": "Title Auto-Generation",
+  "@desktopTitleAutoGeneration": {
+    "description": "Settings › Chat › Auto-Generation switch (Open WebUI's Title Auto-Generation): the server names new chats. Title Case."
+  },
+  "desktopTitleAutoGenerationDescription": "Name chats from what was said.",
+  "@desktopTitleAutoGenerationDescription": {
+    "description": "Description under Title Auto-Generation."
+  },
+  "desktopFollowUpAutoGeneration": "Follow-Up Auto-Generation",
+  "@desktopFollowUpAutoGeneration": {
+    "description": "Settings › Chat › Auto-Generation switch (Open WebUI's Follow-Up Auto-Generation). Title Case."
+  },
+  "desktopFollowUpAutoGenerationDescription": "Suggest follow-up questions after each answer.",
+  "@desktopFollowUpAutoGenerationDescription": {
+    "description": "Description under Follow-Up Auto-Generation."
+  },
+  "desktopTagsAutoGeneration": "Chat Tags Auto-Generation",
+  "@desktopTagsAutoGeneration": {
+    "description": "Settings › Chat › Auto-Generation switch (Open WebUI's Chat Tags Auto-Generation). Title Case."
+  },
+  "desktopTagsAutoGenerationDescription": "Tag chats from what was said.",
+  "@desktopTagsAutoGenerationDescription": {
+    "description": "Description under Chat Tags Auto-Generation."
+  },
+  "desktopScrollingSection": "Scrolling",
+  "@desktopScrollingSection": {
+    "description": "Settings › Chat: title of the group with Response Auto-Scroll and Scroll on Version Change. Title Case."
+  },
+  "desktopResponseAutoScroll": "Response Auto-Scroll",
+  "@desktopResponseAutoScroll": {
+    "description": "Settings › Chat › Scrolling switch (Open WebUI's Response Auto-Scroll). Title Case."
+  },
+  "desktopResponseAutoScrollDescription": "Follow an answer as it's written.",
+  "@desktopResponseAutoScrollDescription": {
+    "description": "Description under Response Auto-Scroll."
+  },
+  "desktopScrollOnVersionChange": "Scroll on Version Change",
+  "@desktopScrollOnVersionChange": {
+    "description": "Settings › Chat › Scrolling switch (Open WebUI's Scroll On Branch Change; Conduit calls branches versions). Title Case."
+  },
+  "desktopScrollOnVersionChangeDescription": "Go to the end of the chat when you show another version of a message.",
+  "@desktopScrollOnVersionChangeDescription": {
+    "description": "Description under Scroll on Version Change."
+  },
+  "desktopMessagesSection": "Messages",
+  "@desktopMessagesSection": {
+    "description": "Settings › Chat: title of the group about how messages show (Markdown in your messages, code blocks, details, auto-copy). Title Case."
+  },
+  "desktopRenderMarkdownInYourMessages": "Render Markdown in Your Messages",
+  "@desktopRenderMarkdownInYourMessages": {
+    "description": "Settings › Chat › Messages switch (Open WebUI's Render Markdown in User Messages). Title Case."
+  },
+  "desktopRenderMarkdownInYourMessagesDescription": "Format Markdown in the messages you send.",
+  "@desktopRenderMarkdownInYourMessagesDescription": {
+    "description": "Description under Render Markdown in Your Messages."
+  },
+  "desktopAlwaysCollapseCodeBlocks": "Always Collapse Code Blocks",
+  "@desktopAlwaysCollapseCodeBlocks": {
+    "description": "Settings › Chat › Messages switch (Open WebUI's Always Collapse Code Blocks). Title Case."
+  },
+  "desktopAlwaysCollapseCodeBlocksDescription": "Show code blocks folded until you open them.",
+  "@desktopAlwaysCollapseCodeBlocksDescription": {
+    "description": "Description under Always Collapse Code Blocks."
+  },
+  "desktopAlwaysExpandDetails": "Always Expand Details",
+  "@desktopAlwaysExpandDetails": {
+    "description": "Settings › Chat › Messages switch (Open WebUI's Always Expand Details): reasoning, tool calls and other folded sections start open. Title Case."
+  },
+  "desktopAlwaysExpandDetailsDescription": "Show thinking, tool calls and other folded sections open.",
+  "@desktopAlwaysExpandDetailsDescription": {
+    "description": "Description under Always Expand Details."
+  },
+  "desktopAutoCopyResponse": "Auto-Copy Response to Clipboard",
+  "@desktopAutoCopyResponse": {
+    "description": "Settings › Chat › Messages switch (Open WebUI's Auto-Copy Response to Clipboard). Title Case."
+  },
+  "desktopAutoCopyResponseDescription": "Copy each answer when it's finished.",
+  "@desktopAutoCopyResponseDescription": {
+    "description": "Description under Auto-Copy Response to Clipboard."
+  },
+  "desktopAttachmentsSection": "Attachments",
+  "@desktopAttachmentsSection": {
+    "description": "Settings › Chat: title of the group about attachments (Paste Large Text as File, Image Compression). Title Case."
+  },
+  "desktopPasteLargeTextAsFile": "Paste Large Text as File",
+  "@desktopPasteLargeTextAsFile": {
+    "description": "Settings › Chat › Attachments switch (Open WebUI's Paste Large Text as File). Title Case."
+  },
+  "desktopPasteLargeTextAsFileDescription": "Attach pasted text longer than {count} characters as a file.",
+  "@desktopPasteLargeTextAsFileDescription": {
+    "description": "Description under Paste Large Text as File; {count} is the character limit (1000).",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1000"
+      }
+    }
+  },
+  "desktopPastedTextFileName": "Pasted text.txt",
+  "@desktopPastedTextFileName": {
+    "description": "Name of the file a long paste becomes in the message box (Paste Large Text as File). Keep the .txt extension."
+  },
+  "desktopImageCompression": "Image Compression",
+  "@desktopImageCompression": {
+    "description": "Settings › Chat › Attachments switch (Open WebUI's Image Compression). Title Case."
+  },
+  "desktopImageCompressionDescription": "Scale pictures down before they upload.",
+  "@desktopImageCompressionDescription": {
+    "description": "Description under Image Compression."
+  },
+  "desktopImageMaxWidth": "Maximum Width",
+  "@desktopImageMaxWidth": {
+    "description": "Settings › Chat › Attachments: label of the field for the largest width, in pixels, a picture is scaled down to. Title Case."
+  },
+  "desktopImageMaxHeight": "Maximum Height",
+  "@desktopImageMaxHeight": {
+    "description": "Settings › Chat › Attachments: label of the field for the largest height, in pixels, a picture is scaled down to. Title Case."
+  },
+  "desktopImageSizeAny": "Any",
+  "@desktopImageSizeAny": {
+    "description": "Placeholder of the Maximum Width and Maximum Height fields while they are empty (no limit on that side)."
+  },
+  "desktopImageSizePixels": "px",
+  "@desktopImageSizePixels": {
+    "description": "Unit after the Maximum Width and Maximum Height fields: pixels."
+  },
+  "desktopCompressImagesInChannels": "Compress Images in Channels",
+  "@desktopCompressImagesInChannels": {
+    "description": "Settings › Chat › Attachments switch (Open WebUI's Compress Images in Channels). Title Case."
+  },
+  "desktopCompressImagesInChannelsDescription": "Scale pictures down in channels too.",
+  "@desktopCompressImagesInChannelsDescription": {
+    "description": "Description under Compress Images in Channels."
+  },
+  "desktopDefaultParameters": "Default Parameters",
+  "@desktopDefaultParameters": {
+    "description": "Settings › Chat row and sheet title (Open WebUI's Advanced Parameters in General): the parameters every chat starts with, kept in the account. Title Case."
+  },
+  "desktopDefaultParametersDescription": "The temperature, seed and other parameters every chat starts with. A chat's own settings come first.",
+  "@desktopDefaultParametersDescription": {
+    "description": "Description beside the Default Parameters row in Settings › Chat."
+  },
+  "desktopChatBubbles": "Chat Bubbles",
+  "@desktopChatBubbles": {
+    "description": "Settings › Appearance › Chat switch (Open WebUI's Chat Bubble UI). Title Case."
+  },
+  "desktopChatBubblesDescription": "Show your messages in bubbles. Off, every message runs the chat's width under its author's name.",
+  "@desktopChatBubblesDescription": {
+    "description": "Description under Chat Bubbles."
+  },
+  "desktopWidescreenMode": "Widescreen Mode",
+  "@desktopWidescreenMode": {
+    "description": "Settings › Appearance › Chat switch (Open WebUI's Widescreen Mode). Title Case."
+  },
+  "desktopWidescreenModeDescription": "Let chats use the window's full width.",
+  "@desktopWidescreenModeDescription": {
+    "description": "Description under Widescreen Mode."
+  },
+  "desktopShowYourName": "Show Your Name Instead of “You”",
+  "@desktopShowYourName": {
+    "description": "Settings › Appearance › Chat switch (Open WebUI's Display the Username Instead of You in the Chat). Title Case."
+  },
+  "desktopShowYourNameDescription": "Sign your messages with your account's name.",
+  "@desktopShowYourNameDescription": {
+    "description": "Description under Show Your Name Instead of “You”."
+  },
+  "desktopTextDirection": "Text Direction",
+  "@desktopTextDirection": {
+    "description": "Settings › Appearance › Chat pop-up button (Open WebUI's Chat Direction): which way messages read. Title Case."
+  },
+  "desktopTextDirectionAuto": "Automatic",
+  "@desktopTextDirectionAuto": {
+    "description": "Text Direction choice: each message reads the way its own text does."
+  },
+  "desktopTextDirectionLtr": "Left to Right",
+  "@desktopTextDirectionLtr": {
+    "description": "Text Direction choice."
+  },
+  "desktopTextDirectionRtl": "Right to Left",
+  "@desktopTextDirectionRtl": {
+    "description": "Text Direction choice."
+  },
+  "desktopAutoPlaybackResponse": "Auto-Playback Response",
+  "@desktopAutoPlaybackResponse": {
+    "description": "Settings › Audio switch (Open WebUI's Auto-Playback Response): finished answers are read aloud. Title Case."
+  },
+  "desktopAutoPlaybackResponseDescription": "Read each answer aloud when it's finished.",
+  "@desktopAutoPlaybackResponseDescription": {
+    "description": "Description under Auto-Playback Response."
+  },
+  "desktopSpeechAutoSendDescription": "Send your message as soon as dictation ends.",
+  "@desktopSpeechAutoSendDescription": {
+    "description": "Description under the Auto-Send switch in Settings › Audio (Open WebUI's Instant Auto-Send After Voice Transcription)."
+  },
+  "desktopFolderAutomationBy": "By {name}",
+  "@desktopFolderAutomationBy": {
+    "description": "Under a scheduled task in a folder's settings (Open WebUI's folder page): who made it.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Sam Example"
+      }
+    }
+  },
+  "desktopContinueResponse": "Continue Response",
+  "@desktopContinueResponse": {
+    "description": "Item in an answer's More menu on the desktop: the model keeps writing the chat's last answer in that same message (Open WebUI's Continue Response)."
+  },
+  "desktopCloneChat": "Clone Chat",
+  "@desktopCloneChat": {
+    "description": "Button under a shared chat opened from its link on the desktop: copies it into the user's own chats (Open WebUI's Clone Chat)."
+  },
+  "desktopSharedLinkNoAccountTitle": "No Account on {server}",
+  "@desktopSharedLinkNoAccountTitle": {
+    "description": "Title of the sheet shown on the desktop when a shared chat's link is for a server none of the user's accounts is on. {server} is that server's address.",
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "chat.example.com"
+      }
+    }
+  },
+  "desktopSharedLinkNoAccountMessage": "Conduit opens a shared chat only from a server you’re signed in to. You can open this one in your browser.",
+  "@desktopSharedLinkNoAccountMessage": {
+    "description": "Message of that sheet: nothing is fetched from that server; the link can be opened in the browser."
+  },
+  "desktopSharedLinkOtherAccountTitle": "Shared Chat on Another Account",
+  "@desktopSharedLinkOtherAccountTitle": {
+    "description": "Title of the sheet shown on the desktop when a shared chat's link is for a server the user uses with another, not active, account."
+  },
+  "desktopSharedLinkOtherAccountMessage": "This chat is on {server}, where you use another account. Switch to it in Settings › Accounts to open the chat here, or open it in your browser.",
+  "@desktopSharedLinkOtherAccountMessage": {
+    "description": "Message of that sheet. {server} is the link's server address. Settings › Accounts is the desktop app's Settings tab.",
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "chat.example.com"
+      }
+    }
+  },
+  "desktopSharedLinkUnavailableTitle": "Can’t Open Shared Chat",
+  "@desktopSharedLinkUnavailableTitle": {
+    "description": "Title of the notice shown on the desktop when the server refuses a shared chat's link (deleted, or not shared with this account)."
+  },
+  "desktopSharedLinkUnavailableMessage": "It may have been deleted, or it isn’t shared with you.",
+  "@desktopSharedLinkUnavailableMessage": {
+    "description": "Message of that notice."
+  },
+  "desktopRatingSheetTitle": "Rate This Answer",
+  "@desktopRatingSheetTitle": {
+    "description": "Title of the sheet that opens after a thumb on an answer (More › Good Answer or Bad Answer): the full rating, as Open WebUI's rating panel."
+  },
+  "desktopRatingSheetQuestion": "How would you rate this answer?",
+  "@desktopRatingSheetQuestion": {
+    "description": "Under the rating sheet's title: what it asks (Open WebUI's \"How would you rate this response?\")."
+  },
+  "desktopRatingScore": "Score",
+  "@desktopRatingScore": {
+    "description": "Accessibility name of the rating sheet's row of scores, 1 to 10."
+  },
+  "desktopRatingScoreOf": "{score} out of 10",
+  "@desktopRatingScoreOf": {
+    "description": "Accessibility name of one score in the rating sheet's row (Open WebUI's \"Rate {{rating}} out of 10\").",
+    "placeholders": {
+      "score": {
+        "type": "int",
+        "example": "8"
+      }
+    }
+  },
+  "desktopRatingAwful": "1 – Awful",
+  "@desktopRatingAwful": {
+    "description": "Under the left end of the rating sheet's scores: what 1 means."
+  },
+  "desktopRatingAmazing": "10 – Amazing",
+  "@desktopRatingAmazing": {
+    "description": "Under the right end of the rating sheet's scores: what 10 means."
+  },
+  "desktopRatingWhy": "Why?",
+  "@desktopRatingWhy": {
+    "description": "Rating sheet: heading over the reasons to choose from."
+  },
+  "desktopRatingReasonAccurate": "Accurate information",
+  "@desktopRatingReasonAccurate": {
+    "description": "Rating sheet: a reason for a good answer."
+  },
+  "desktopRatingReasonFollowedInstructions": "Followed instructions perfectly",
+  "@desktopRatingReasonFollowedInstructions": {
+    "description": "Rating sheet: a reason for a good answer."
+  },
+  "desktopRatingReasonCreative": "Showcased creativity",
+  "@desktopRatingReasonCreative": {
+    "description": "Rating sheet: a reason for a good answer."
+  },
+  "desktopRatingReasonPositive": "Positive attitude",
+  "@desktopRatingReasonPositive": {
+    "description": "Rating sheet: a reason for a good answer."
+  },
+  "desktopRatingReasonDetail": "Attention to detail",
+  "@desktopRatingReasonDetail": {
+    "description": "Rating sheet: a reason for a good answer."
+  },
+  "desktopRatingReasonThorough": "Thorough explanation",
+  "@desktopRatingReasonThorough": {
+    "description": "Rating sheet: a reason for a good answer."
+  },
+  "desktopRatingReasonStyle": "Don't like the style",
+  "@desktopRatingReasonStyle": {
+    "description": "Rating sheet: a reason for a bad answer."
+  },
+  "desktopRatingReasonVerbose": "Too verbose",
+  "@desktopRatingReasonVerbose": {
+    "description": "Rating sheet: a reason for a bad answer."
+  },
+  "desktopRatingReasonNotHelpful": "Not helpful",
+  "@desktopRatingReasonNotHelpful": {
+    "description": "Rating sheet: a reason for a bad answer."
+  },
+  "desktopRatingReasonNotCorrect": "Not factually correct",
+  "@desktopRatingReasonNotCorrect": {
+    "description": "Rating sheet: a reason for a bad answer."
+  },
+  "desktopRatingReasonNotFollowed": "Didn't fully follow instructions",
+  "@desktopRatingReasonNotFollowed": {
+    "description": "Rating sheet: a reason for a bad answer."
+  },
+  "desktopRatingReasonRefused": "Refused when it shouldn't have",
+  "@desktopRatingReasonRefused": {
+    "description": "Rating sheet: a reason for a bad answer: the model refused a request it should have answered."
+  },
+  "desktopRatingReasonLazy": "Lazy answer",
+  "@desktopRatingReasonLazy": {
+    "description": "Rating sheet: a reason for a bad answer."
+  },
+  "desktopRatingComment": "Comment",
+  "@desktopRatingComment": {
+    "description": "Accessibility name of the rating sheet's comment field."
+  },
+  "desktopRatingCommentPlaceholder": "Add specific details (optional)",
+  "@desktopRatingCommentPlaceholder": {
+    "description": "Placeholder of the rating sheet's comment field."
+  },
+  "desktopRemoveRating": "Remove Rating",
+  "@desktopRemoveRating": {
+    "description": "Rating sheet button: takes the answer's rating off (the thumb, score, reason and comment)."
+  },
+  "desktopMultiModelTabs": "Multi-Model Answers in Tabs",
+  "@desktopMultiModelTabs": {
+    "description": "Settings › Interface switch (Open WebUI's \"Display Multi-model Responses in Tabs\"): a Compare Models answer shows one model at a time, under tabs."
+  },
+  "desktopMultiModelTabsDescription": "Show one model's answer at a time, under tabs named by model, instead of side by side.",
+  "@desktopMultiModelTabsDescription": {
+    "description": "Description under Multi-Model Answers in Tabs."
+  },
+  "desktopRateThisAnswer": "Rate This Answer…",
+  "@desktopRateThisAnswer": {
+    "description": "An answer's More menu, beside Good Answer and Bad Answer: opens the rating sheet (score, reason and comment)."
+  },
+  "desktopRatingLoadFailed": "Couldn’t load this answer’s rating.",
+  "@desktopRatingLoadFailed": {
+    "description": "In the rating sheet, when the answer's saved rating could not be read; shown with Try Again, which reads it again. Save and Remove Rating wait until a read succeeds."
+  },
+  "desktopHermesQueueEditStarted": "That message started before your edit was saved. Your words are in the message box.",
+  "@desktopHermesQueueEditStarted": {
+    "description": "Notice when an edit of a message queued in a Hermes chat could not be saved because the message started running first. The edited words are put in the message box (before anything typed there), so nothing is lost."
+  },
+  "desktopHermesQueueEditGone": "That message was no longer queued, so your edit wasn't saved. Your words are in the message box.",
+  "@desktopHermesQueueEditGone": {
+    "description": "Notice when an edit of a message queued in a Hermes chat could not be saved because the message was no longer queued (removed or edited from another window or Hermes client). The edited words are put in the message box."
+  },
+  "desktopHermesQueueEditUnsupported": "Hermes can't change that message, so your edit wasn't saved. Your words are in the message box.",
+  "@desktopHermesQueueEditUnsupported": {
+    "description": "Notice when the Hermes gateway does not take new words for a queued message (for example one with files, queued by another client). The edited words are put in the message box."
+  },
+  "desktopHermesQueueEditUnknown": "Hermes didn't answer, so your edit may not have been saved. Save again to make sure; it won't be made twice.",
+  "@desktopHermesQueueEditUnknown": {
+    "description": "Notice when Hermes did not answer an edit of a queued message (the connection dropped twice), so it may or may not have been saved. The editor stays open; saving again is applied once by the gateway, never twice."
+  },
+  "desktopHermesQueueRemoveStarted": "That message had already started, so Hermes stopped it.",
+  "@desktopHermesQueueRemoveStarted": {
+    "description": "Notice after Remove from Queue in a Hermes chat when the message had started running before the gateway took the removal; the gateway stopped it instead."
+  },
+  "desktopHermesQueueRemoveGone": "That message was no longer queued.",
+  "@desktopHermesQueueRemoveGone": {
+    "description": "Notice after Remove from Queue in a Hermes chat when the message was no longer queued (it had already run, or was removed elsewhere)."
+  },
+  "desktopHermesQueueRemoveUnknown": "Hermes didn't answer, so the message may not have been removed. The queue shows what the gateway has.",
+  "@desktopHermesQueueRemoveUnknown": {
+    "description": "Notice after Remove from Queue in a Hermes chat when Hermes did not answer (the connection dropped twice), so the message may or may not have been removed; the queue card shows what the gateway lists."
+  },
+  "desktopHermesQueueNoLongerQueued": "No longer queued. Saving puts your words in the message box.",
+  "@desktopHermesQueueNoLongerQueued": {
+    "description": "Caption under the editor of a queued Hermes message that is no longer in the queue (it started, or another client changed it) while it was being edited. Saving puts the edited words in the message box."
+  },
+  "desktopMenuShowSidePane": "Show Side Pane",
+  "@desktopMenuShowSidePane": {
+    "description": "View menu item and chat toolbar button (Mac): shows the side pane beside the conversation, where an answer's artifacts (HTML pages, SVG pictures) show."
+  },
+  "desktopMenuHideSidePane": "Hide Side Pane",
+  "@desktopMenuHideSidePane": {
+    "description": "View menu item and chat toolbar button (Mac): hides the side pane beside the conversation."
+  },
+  "desktopOpenInWindow": "Open in Window",
+  "@desktopOpenInWindow": {
+    "description": "Side pane toolbar button: moves the page shown in the side pane to a Preview window of its own."
+  },
+  "desktopDetectArtifacts": "Detect Artifacts Automatically",
+  "@desktopDetectArtifacts": {
+    "description": "Settings switch, as Open WebUI names it (its 'Detect Artifacts Automatically'): the side pane opens by itself when an answer being written completes an HTML or SVG block."
+  },
+  "desktopDetectArtifactsDescription": "Open the side pane when an answer writes an HTML page or an SVG picture.",
+  "@desktopDetectArtifactsDescription": {
+    "description": "Subtitle of the Detect Artifacts Automatically switch."
+  },
+  "desktopRunCode": "Run",
+  "@desktopRunCode": {
+    "description": "Button in a Python code block's header in an answer: runs the code once on the Open WebUI server (only when the server runs code itself). Its output shows under the block."
+  },
+  "desktopRunCodeFailed": "Couldn't run this code.",
+  "@desktopRunCodeFailed": {
+    "description": "Under a Python code block after Run, when the server refused or failed to run it (for example code execution was turned off on the server)."
+  },
+  "desktopRunCodeOutcomeUnknown": "The connection was lost, so it isn't known whether this code ran.",
+  "@desktopRunCodeOutcomeUnknown": {
+    "description": "Under a Python code block after Run, when the connection was lost after the code was sent, so it may or may not have run on the server."
+  },
+  "desktopRunCodeOutputCut": "Some of the output isn't shown.",
+  "@desktopRunCodeOutputCut": {
+    "description": "Under a code block's run output when some of it is not shown: text cut at the limit (100,000 characters), or a picture left out (past ten, past 16 MB together, or too large to decode)."
+  },
+  "desktopAccountApiKeyDescription": "Create, copy, or replace your API key.",
+  "@desktopAccountApiKeyDescription": {"description": "Settings › Profile, under the API Key row: what the key is for (Open WebUI's 'Create, copy, or rotate your API key.')."},
+  "desktopAccountApiKeyCreate": "Create API Key",
+  "@desktopAccountApiKeyCreate": {"description": "Settings › Profile: button that makes the account's first API key."},
+  "desktopAccountApiKeyCreateNew": "Create New Key",
+  "@desktopAccountApiKeyCreateNew": {"description": "Settings › Profile: button that makes a new API key in place of the current one (the old one stops working)."},
+  "desktopAccountApiKeyShow": "Show Key",
+  "@desktopAccountApiKeyShow": {"description": "Settings › Profile: button that shows the hidden API key."},
+  "desktopAccountApiKeyHide": "Hide Key",
+  "@desktopAccountApiKeyHide": {"description": "Settings › Profile: button that hides the shown API key again."},
+  "desktopAccountApiKeyCopy": "Copy API Key",
+  "@desktopAccountApiKeyCopy": {"description": "Settings › Profile: button that copies the API key to the clipboard, shown or hidden."},
+  "desktopAccountApiKeyHidden": "API key, hidden",
+  "@desktopAccountApiKeyHidden": {"description": "Settings › Profile: what VoiceOver reads for the API key while it is hidden (the value itself is not read)."},
+  "desktopAccountApiKeyDeleteTitle": "Delete API Key?",
+  "@desktopAccountApiKeyDeleteTitle": {"description": "Title of the confirmation before the account's API key is deleted."},
+  "desktopAccountApiKeyDeleteMessage": "This revokes the current API key.",
+  "@desktopAccountApiKeyDeleteMessage": {"description": "Body of the confirmation before the account's API key is deleted."},
+  "desktopAccountApiKeyCreated": "API key created.",
+  "@desktopAccountApiKeyCreated": {"description": "Toast after a new API key was made."},
+  "desktopAccountApiKeyDeleted": "API key deleted.",
+  "@desktopAccountApiKeyDeleted": {"description": "Toast after the API key was deleted."},
+  "desktopAccountChangeOutcomeUnknown": "The server didn't confirm the change, so it isn't known whether it was made. This shows what the server has now.",
+  "@desktopAccountChangeOutcomeUnknown": {"description": "Settings › Profile, after creating or deleting an API key, or saving the user variables: the server did not confirm the change (no answer came back, or an error such as a proxy's 502, 503 or 504), so it may or may not have been made. The section has been read again from the server."},
+  "desktopAccountChangeUnverified": "The server didn't confirm the change, so it isn't known whether it was made, and the server couldn't be asked again.",
+  "@desktopAccountChangeUnverified": {"description": "Settings › Profile, in place of the API key section or the user variables: the server did not confirm a change (no answer, or an error), so it may or may not have been made, and reading the server's state again failed too, so nothing is shown as current. Beside Try Again."},
+  "desktopUserVariables": "User Variables",
+  "@desktopUserVariables": {"description": "Settings › Profile, Open WebUI accounts: title of the section listing the account's user variables. A user variable is a name and a value the user keeps on their Open WebUI account; the server puts the value into a model's system prompt wherever the prompt says {{user.variables.<name>}}, so one prompt can carry each person's own details (a team name, a preferred tone)."},
+  "desktopUserVariablesHelp": "Use these in model system prompts as {example}.",
+  "@desktopUserVariablesHelp": {"description": "Settings › Profile, under the User Variables title: how a user variable is used. {example} is the literal placeholder syntax, never translated.", "placeholders": {"example": {"type": "String", "example": "{{user.variables.key_name}}"}}},
+  "desktopUserVariablesEmpty": "No user variables configured.",
+  "@desktopUserVariablesEmpty": {"description": "Settings › Profile, User Variables: shown when the account has no user variables."},
+  "desktopAddUserVariable": "Add Variable",
+  "@desktopAddUserVariable": {"description": "Settings › Profile, User Variables: button that adds an empty row (a name and a value) to fill in. Saved with Save Profile."},
+  "desktopUserVariableName": "Variable Name",
+  "@desktopUserVariableName": {"description": "Settings › Profile, User Variables: accessibility label of a row's name field (the part written after user.variables. in a prompt)."},
+  "desktopUserVariableValue": "Variable Value",
+  "@desktopUserVariableValue": {"description": "Settings › Profile, User Variables: accessibility label of a row's value field (the text the server puts in the prompt)."},
+  "desktopRemoveUserVariable": "Remove Variable",
+  "@desktopRemoveUserVariable": {"description": "Settings › Profile, User Variables: accessibility label of the × button that takes a row away. Saved with Save Profile."},
+  "desktopUserVariableNameRequired": "Give this variable a name, or remove it.",
+  "@desktopUserVariableNameRequired": {"description": "Settings › Profile, User Variables: Save Profile was refused because a row has a value but no name. The row's name field is focused."},
+  "desktopUserVariableNameInvalid": "“{name}” can't be used as a name. Use the letters a to z, digits and underscores, starting with a letter.",
+  "@desktopUserVariableNameInvalid": {"description": "Settings › Profile, User Variables: Save Profile was refused because a name is not allowed (Open WebUI takes only the letters a to z, written lowercase as here, digits and underscores, starting with a letter; capitals and accented letters are refused). Write the range a to z as the language writes a range of letters. {name} is the name as typed. The row's name field is focused.", "placeholders": {"name": {"type": "String", "example": "Team-Name"}}},
+  "desktopUserVariableNameDuplicate": "There's already a variable named “{name}”.",
+  "@desktopUserVariableNameDuplicate": {"description": "Settings › Profile, User Variables: Save Profile was refused because two rows have the same name. {name} is that name. The second row's name field is focused.", "placeholders": {"name": {"type": "String", "example": "team_name"}}},
+  "desktopUserVariableValueTooLong": "The value of “{name}” is longer than 20,000 characters.",
+  "@desktopUserVariableValueTooLong": {"description": "Settings › Profile, User Variables: Save Profile was refused because a value is longer than Open WebUI keeps (20,000 characters). {name} is the variable's name. The row's value field is focused.", "placeholders": {"name": {"type": "String", "example": "style_guide"}}},
+  "desktopUserVariablesTooLarge": "These variables are too long together. Shorten or remove some.",
+  "@desktopUserVariablesTooLarge": {"description": "Settings › Profile, User Variables: Save Profile was refused because all the variables together are larger than Open WebUI keeps (about 100,000 characters). No single row is at fault."},
+  "desktopElicitationDecline": "Decline",
+  "@desktopElicitationDecline": {"description": "Button on the card of an MCP server's request for input (a form the server asks the user to fill in during an answer): says no to the request, telling the server the user declines to give the input. Cancel, beside it, dismisses the request without an answer."},
+  "desktopElicitationYes": "Yes",
+  "@desktopElicitationYes": {"description": "Choice for a yes-or-no field of an MCP server's form, on its request card above the composer."},
+  "desktopElicitationNo": "No",
+  "@desktopElicitationNo": {"description": "Choice for a yes-or-no field of an MCP server's form, on its request card above the composer."},
+  "desktopElicitationUnsupported": "Conduit can't show this form. Decline or cancel it.",
+  "@desktopElicitationUnsupported": {"description": "Shown on the card of an MCP server's request for input when the form uses a kind of field Conduit can't show. Decline and Cancel are the card's two buttons."},
+  "desktopElicitationInvalidValue": "{field}: Invalid value",
+  "@desktopElicitationInvalidValue": {"description": "Under an MCP server's form when Submit finds a field whose value doesn't fit (too long, out of range, not an email address, too many choices). {field} is the field's title as the server wrote it.", "placeholders": {"field": {"type": "String", "example": "Crew size"}}},
+  "desktopElicitationOpenLinkHint": "Open this link to continue:",
+  "@desktopElicitationOpenLinkHint": {"description": "On the card of an MCP server's request that asks the user to open a web page instead of filling in a form; the page's address follows on the next line, and Open in Browser opens it."},
+  "desktopCompactChatMenu": "Compact Chat",
+  "@desktopCompactChatMenu": {"description": "Item in the Chat menu and the toolbar's More menu of an Open WebUI chat whose server can compact chats: the server summarizes the chat's older messages so later requests send the summary instead of them. Typing /compact in the message box does the same."},
+  "desktopCompactRunning": "Compacting the chat…",
+  "@desktopCompactRunning": {"description": "Notice shown when Compact Chat starts on an Open WebUI chat; another notice says how it went when the server answers."},
+  "desktopCompactWait": "Wait for the current response to finish before compacting.",
+  "@desktopCompactWait": {"description": "Notice when Compact Chat (or /compact) is asked while an answer is still being written in that chat; the server refuses it then too."},
+  "desktopContextCompacted": "Context compacted",
+  "@desktopContextCompacted": {"description": "Label in the transcript of an Open WebUI chat, on the message where the chat was compacted (its older messages were replaced by a summary in later requests). Clicking it shows or hides that summary."},
+  "desktopSubAgent": "Sub-agent",
+  "@desktopSubAgent": {"description": "The name of a task an Open WebUI model handed to a sub-agent (a second model run working on it in the background), used in a tool row such as \"Used Sub-agent\" when the task has no title or wording of its own."},
+  "desktopCompactingContext": "Compacting context…",
+  "@desktopCompactingContext": {"description": "Line inside an answer of an Open WebUI chat while the server compacts the conversation (replaces its older messages with a summary) before the model goes on. Shown with a spinner until it is done."},
+  "desktopContextCompactionFailed": "Context compaction failed",
+  "@desktopContextCompactionFailed": {"description": "Line inside an answer of an Open WebUI chat when the server tried to compact the conversation (replace its older messages with a summary) and could not; the model went on with the whole conversation."},
+  "desktopAdminPanelMenu": "Admin Panel…",
+  "@desktopAdminPanelMenu": {"description": "Menu item (the app menu on the Mac, ☰ elsewhere) that opens the Admin Panel window. Shown only when the account in use is an admin on its Open WebUI server."},
+  "desktopAdminPanel": "Admin Panel",
+  "@desktopAdminPanel": {"description": "Title of the Admin Panel window, where an Open WebUI admin manages the people on their server."},
+  "desktopAdminUsers": "Users",
+  "@desktopAdminUsers": {"description": "Admin Panel: the section in its sidebar listing the people who have accounts on the Open WebUI server."},
+  "desktopAdminColumnName": "Name",
+  "@desktopAdminColumnName": {"description": "Admin Panel › Users: heading of the table column with each person’s name (click to sort by it)."},
+  "desktopAdminColumnEmail": "Email",
+  "@desktopAdminColumnEmail": {"description": "Admin Panel › Users: heading of the table column with each person’s email address."},
+  "desktopAdminColumnRole": "Role",
+  "@desktopAdminColumnRole": {"description": "Admin Panel › Users: heading of the table column with each person’s role on the server (Admin, User, Pending)."},
+  "desktopAdminColumnLastActive": "Last Active",
+  "@desktopAdminColumnLastActive": {"description": "Admin Panel › Users: heading of the table column with when each person last used the server."},
+  "desktopAdminColumnCreated": "Created",
+  "@desktopAdminColumnCreated": {"description": "Admin Panel › Users: heading of the table column with the date each person’s account was created."},
+  "desktopAdminUsersRange": "{start}–{end} of {total}",
+  "@desktopAdminUsersRange": {"description": "Admin Panel › Users, under the table: which rows the page shows out of all the matching people, e.g. “31–36 of 36”.", "placeholders": {"start": {"type": "int"}, "end": {"type": "int"}, "total": {"type": "int"}}},
+  "desktopAdminNoUsersMatch": "No users match “{query}”.",
+  "@desktopAdminNoUsersMatch": {"description": "Admin Panel › Users, in place of the table when a search finds nobody. {query} is what was typed.", "placeholders": {"query": {"type": "String", "example": "harbour"}}},
+  "desktopAdminPreviousPage": "Previous Page",
+  "@desktopAdminPreviousPage": {"description": "Admin Panel › Users: button under the table that shows the previous page of people."},
+  "desktopAdminNextPage": "Next Page",
+  "@desktopAdminNextPage": {"description": "Admin Panel › Users: button under the table that shows the next page of people."},
+  "desktopAdminRoleAdmin": "Admin",
+  "@desktopAdminRoleAdmin": {"description": "Admin Panel › Users: the role of a person who administers the Open WebUI server, in the Role column and the person’s details."},
+  "desktopAdminRoleUser": "User",
+  "@desktopAdminRoleUser": {"description": "Admin Panel › Users: the role of a person who uses the Open WebUI server normally."},
+  "desktopAdminRolePending": "Pending",
+  "@desktopAdminRolePending": {"description": "Admin Panel › Users: the role of a person who signed up and is waiting for an admin to approve them."},
+  "desktopAdminActiveNow": "Active now",
+  "@desktopAdminActiveNow": {"description": "Admin Panel › Users: in a person’s details (and the Last Active column) when the server says they are using it at the moment."},
+  "desktopAdminNoGroups": "No groups",
+  "@desktopAdminNoGroups": {"description": "Admin Panel › Users: in a person’s details, in place of their groups when they are in none."},
+  "desktopAdminApprove": "Approve",
+  "@desktopAdminApprove": {"description": "Admin Panel › Users: button in the details of a person waiting for approval (Pending); it lets them use the server (their role becomes User)."},
+  "desktopAdminNotAdmin": "This account isn't an admin on {server} any more.",
+  "@desktopAdminNotAdmin": {"description": "Admin Panel, in place of its contents when the server says the account in use is no longer an admin there. {server} is the server’s address.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
+  "desktopAdminUnreachable": "Couldn't reach {server}.",
+  "@desktopAdminUnreachable": {"description": "Admin Panel › Users, over the table or in a person’s details when the server could not be read; beside Try Again. {server} is the server’s address.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
+  "desktopAdminChangeRefused": "The server didn't accept this change.",
+  "@desktopAdminChangeRefused": {"description": "Admin Panel › Users, in a person’s details after Approve when the server refused the change (the person is still on the server). The details show what the server has now."},
+  "desktopAdminSortedAscending": "Sorted ascending",
+  "@desktopAdminSortedAscending": {"description": "Admin Panel › Users: what VoiceOver says about the column header the table is sorted by, when it is sorted from A to Z or oldest first."},
+  "desktopAdminSortedDescending": "Sorted descending",
+  "@desktopAdminSortedDescending": {"description": "Admin Panel › Users: what VoiceOver says about the column header the table is sorted by, when it is sorted from Z to A or newest first."},
+  "desktopSubAgentFinished": "Sub-agent finished",
+  "@desktopSubAgentFinished": {"description": "A line in a chat: a background sub-agent's report that its run finished, followed by its title (Open WebUI)."},
+  "desktopSubAgentStopped": "Sub-agent stopped",
+  "@desktopSubAgentStopped": {"description": "A line in a chat: a background sub-agent's report that its run was stopped before it finished, followed by its title (Open WebUI)."},
+  "desktopSubAgentFailed": "Sub-agent failed",
+  "@desktopSubAgentFailed": {"description": "A line in a chat: a background sub-agent's report that its run failed, followed by its title (Open WebUI)."},
+  "desktopTimer": "Timer",
+  "@desktopTimer": {"description": "A line in a chat: a timer the model set has fired, followed by the prompt it was set with (Open WebUI)."},
+  "desktopTwoStepTitle": "Two-Step Verification",
+  "@desktopTwoStepTitle": {"description": "Settings › Profile: section title for managing the account's two-step verification (Open WebUI's 'Multi-factor authentication')."},
+  "desktopTwoStepConfigured": "Authenticator set up",
+  "@desktopTwoStepConfigured": {"description": "Settings › Profile › Two-Step Verification: the account has an authenticator app set up."},
+  "desktopTwoStepNotConfigured": "Authenticator not set up",
+  "@desktopTwoStepNotConfigured": {"description": "Settings › Profile › Two-Step Verification: the account has no authenticator app set up yet (it is added at the next sign-in)."},
+  "desktopTwoStepCodesRemaining": "{count, plural, =1{1 recovery code left} other{# recovery codes left}}",
+  "@desktopTwoStepCodesRemaining": {"description": "Settings › Profile › Two-Step Verification: how many of the account's recovery codes are still unused.", "placeholders": {"count": {"type": "int"}}},
+  "desktopTwoStepManagedByAdmin": "Managed by your administrator.",
+  "@desktopTwoStepManagedByAdmin": {"description": "Settings › Profile › Two-Step Verification, when no authenticator is set up: the server's administrator requires it, and it is added at sign-in."},
+  "desktopHermesSettingsChat": "Chat",
+  "@desktopHermesSettingsChat": {"description": "Settings › Hermes Agent's gateway settings: title of the section of chat settings (personality, time zone, reasoning, pictures)."},
+  "desktopHermesSettingsSafety": "Safety",
+  "@desktopHermesSettingsSafety": {"description": "Settings › Hermes Agent's gateway settings: title of the section of safety settings (approvals, allowed commands, secrets, checkpoints)."},
+  "desktopHermesSettingsArchiving": "Archiving",
+  "@desktopHermesSettingsArchiving": {"description": "Settings › Hermes Agent's gateway settings: title of the section about archiving old chats on the gateway."},
+  "desktopHermesSettingsAppliesToNewChats": "Changes apply to new chats.",
+  "@desktopHermesSettingsAppliesToNewChats": {"description": "Settings › Hermes Agent's gateway settings: footer under the Chat and Safety sections; a running chat keeps the old value."},
+  "desktopHermesPersonality": "Personality",
+  "@desktopHermesPersonality": {"description": "Settings › Hermes Agent's gateway settings: the agent's personality (a Hermes personality name)."},
+  "desktopHermesPersonalityHelp": "How the agent talks in new chats.",
+  "@desktopHermesPersonalityHelp": {"description": "Settings › Hermes Agent's gateway settings: description under Personality."},
+  "desktopHermesPersonalityNone": "None",
+  "@desktopHermesPersonalityNone": {"description": "Settings › Hermes Agent's gateway settings: the Personality choice for no personality."},
+  "desktopHermesTimeZone": "Time Zone",
+  "@desktopHermesTimeZone": {"description": "Settings › Hermes Agent's gateway settings: the time zone the agent uses."},
+  "desktopHermesTimeZoneHostDefault": "Same as Hermes’s Computer",
+  "@desktopHermesTimeZoneHostDefault": {"description": "Settings › Hermes Agent's gateway settings: the Time Zone choice that uses the time zone of the computer the Hermes gateway runs on."},
+  "desktopHermesShowReasoning": "Show Reasoning",
+  "@desktopHermesShowReasoning": {"description": "Settings › Hermes Agent's gateway settings: switch: the agent shows its reasoning."},
+  "desktopHermesShowReasoningHelp": "Show the agent’s reasoning with its answers.",
+  "@desktopHermesShowReasoningHelp": {"description": "Settings › Hermes Agent's gateway settings: description under Show Reasoning."},
+  "desktopHermesImageInput": "Attached Pictures",
+  "@desktopHermesImageInput": {"description": "Settings › Hermes Agent's gateway settings: how pictures attached to a message reach the model."},
+  "desktopHermesImageInputAuto": "Automatic",
+  "@desktopHermesImageInputAuto": {"description": "Settings › Hermes Agent's gateway settings: Attached Pictures choice: Hermes decides."},
+  "desktopHermesImageInputNative": "Send as Pictures",
+  "@desktopHermesImageInputNative": {"description": "Settings › Hermes Agent's gateway settings: Attached Pictures choice: the model is sent the pictures."},
+  "desktopHermesImageInputText": "Describe in Words",
+  "@desktopHermesImageInputText": {"description": "Settings › Hermes Agent's gateway settings: Attached Pictures choice: the pictures are described in text for the model."},
+  "desktopHermesApprovalTimeout": "Approval Timeout",
+  "@desktopHermesApprovalTimeout": {"description": "Settings › Hermes Agent's gateway settings: how long Hermes waits for an approval."},
+  "desktopHermesApprovalTimeoutHelp": "How long Hermes waits for an answer before it denies a command.",
+  "@desktopHermesApprovalTimeoutHelp": {"description": "Settings › Hermes Agent's gateway settings: description under Approval Timeout."},
+  "desktopHermesSecondsValue": "{count} s",
+  "@desktopHermesSecondsValue": {"description": "Settings › Hermes Agent's gateway settings: a number of seconds; the unit is shown beside the Approval Timeout field.", "placeholders": {"count": {"type": "int"}}},
+  "desktopHermesAllowedCommands": "Always-Allowed Commands",
+  "@desktopHermesAllowedCommands": {"description": "Settings › Hermes Agent's gateway settings: the list of commands Hermes runs without asking."},
+  "desktopHermesAllowedCommandsHelp": "Hermes runs these without asking.",
+  "@desktopHermesAllowedCommandsHelp": {"description": "Settings › Hermes Agent's gateway settings: description under Always-Allowed Commands."},
+  "desktopHermesAllowedCommandsEmpty": "No commands are always allowed.",
+  "@desktopHermesAllowedCommandsEmpty": {"description": "Settings › Hermes Agent's gateway settings: shown in Always-Allowed Commands when the list is empty."},
+  "desktopHermesAddCommand": "Add Command",
+  "@desktopHermesAddCommand": {"description": "Settings › Hermes Agent's gateway settings: button that adds the typed command to Always-Allowed Commands; also the field's label."},
+  "desktopHermesRemoveCommand": "Remove Command",
+  "@desktopHermesRemoveCommand": {"description": "Settings › Hermes Agent's gateway settings: button that removes one command from Always-Allowed Commands."},
+  "desktopHermesRedactSecrets": "Hide Secrets in Output",
+  "@desktopHermesRedactSecrets": {"description": "Settings › Hermes Agent's gateway settings: switch: Hermes masks keys and tokens in tool output."},
+  "desktopHermesRedactSecretsHelp": "Hermes masks keys and tokens before tool output is shown.",
+  "@desktopHermesRedactSecretsHelp": {"description": "Settings › Hermes Agent's gateway settings: description under Hide Secrets in Output."},
+  "desktopHermesCheckpointsSetting": "Checkpoints",
+  "@desktopHermesCheckpointsSetting": {"description": "Settings › Hermes Agent's gateway settings: switch: Hermes saves files before the agent changes them."},
+  "desktopHermesCheckpointsSettingHelp": "Save files before the agent changes them, so a turn can be restored.",
+  "@desktopHermesCheckpointsSettingHelp": {"description": "Settings › Hermes Agent's gateway settings: description under Checkpoints."},
+  "desktopHermesAutoArchive": "Archive Old Chats",
+  "@desktopHermesAutoArchive": {"description": "Settings › Hermes Agent's gateway settings: switch: the gateway archives chats left idle."},
+  "desktopHermesAutoArchiveAfter": "Archive After",
+  "@desktopHermesAutoArchiveAfter": {"description": "Settings › Hermes Agent's gateway settings: after how many idle days a chat is archived."},
+  "desktopHermesDaysValue": "{count, plural, =1{1 day} other{{count} days}}",
+  "@desktopHermesDaysValue": {"description": "Settings › Hermes Agent's gateway settings: a number of days; the unit is shown beside the Archive After field.", "placeholders": {"count": {"type": "int"}}},
+  "desktopHermesSettingsReadFailed": "Couldn’t read this Hermes connection’s settings.",
+  "@desktopHermesSettingsReadFailed": {"description": "Settings › Hermes Agent's gateway settings: shown with Try Again when the settings could not be read."},
+  "desktopHermesSettingSaveFailed": "Couldn’t change “{setting}”.",
+  "@desktopHermesSettingSaveFailed": {"description": "Settings › Hermes Agent's gateway settings: under a setting whose change Hermes refused or that could not be sent. {setting} is the setting's name.", "placeholders": {"setting": {"type": "String"}}},
+  "desktopHermesSettingOutcomeUnknown": "Hermes didn’t confirm the change, so it isn’t known whether it was made. This shows what Hermes has now.",
+  "@desktopHermesSettingOutcomeUnknown": {"description": "Settings › Hermes Agent's gateway settings: under a setting whose change was not confirmed; the setting shows what the gateway holds now."},
+  "desktopHermesSettingOutcomeUnverified": "Hermes didn’t confirm the change, so it isn’t known whether it was made, and Hermes couldn’t be asked again.",
+  "@desktopHermesSettingOutcomeUnverified": {"description": "Settings › Hermes Agent's gateway settings: under a setting whose change was not confirmed and the gateway could not be read again."},
+  "desktopHermesSettingChangedElsewhere": "“{setting}” was changed on Hermes meanwhile. This shows what Hermes has now.",
+  "@desktopHermesSettingChangedElsewhere": {"description": "Settings › Hermes Agent's gateway settings: under a setting changed on the gateway since it was shown; nothing was sent. {setting} is the setting's name.", "placeholders": {"setting": {"type": "String"}}},
+  "desktopHermesSettingsNotStored": "Hermes didn’t keep the change. Its settings may be managed by the system it’s installed with.",
+  "@desktopHermesSettingsNotStored": {"description": "Settings › Hermes Agent's gateway settings: said once when the gateway answered but kept the old value (a package-managed install); the settings stay read-only until read again."},
+  "desktopHermesTimeZoneUnknown": "“{zone}” isn’t a time zone Hermes knows.",
+  "@desktopHermesTimeZoneUnknown": {"description": "Settings › Hermes Agent's gateway settings: under Time Zone when the chosen zone is not one the gateway lists. {zone} is the zone's name.", "placeholders": {"zone": {"type": "String"}}},
+  "desktopHermesNumberOutOfRange": "Enter a number from {min} to {max}.",
+  "@desktopHermesNumberOutOfRange": {"description": "Settings › Hermes Agent's gateway settings: under a number field whose value is not a whole number within its bounds; nothing was sent.", "placeholders": {"min": {"type": "String"}, "max": {"type": "String"}}},
+  "desktopHermesCommandInvalid": "Enter one command per row.",
+  "@desktopHermesCommandInvalid": {"description": "Settings › Hermes Agent's gateway settings: under Always-Allowed Commands when the typed command is empty, spans lines, or is already listed; nothing was sent."},
+  "desktopHermesApprovalsOffTitle": "Turn Off Approvals?",
+  "@desktopHermesApprovalsOffTitle": {"description": "Settings › Hermes Agent's gateway settings and the composer's approval menu: title of the confirmation before approval mode goes to Off."},
+  "desktopHermesApprovalsOffMessage": "Hermes will run commands on its computer without asking first.",
+  "@desktopHermesApprovalsOffMessage": {"description": "Settings › Hermes Agent's gateway settings and the composer: message of the confirmation before approval mode goes to Off."},
+  "desktopHermesRedactOffTitle": "Show Secrets in Output?",
+  "@desktopHermesRedactOffTitle": {"description": "Settings › Hermes Agent's gateway settings: title of the confirmation before Hide Secrets in Output is turned off."},
+  "desktopHermesRedactOffMessage": "Keys and tokens in tool output will be shown as they are.",
+  "@desktopHermesRedactOffMessage": {"description": "Settings › Hermes Agent's gateway settings: message of the confirmation before Hide Secrets in Output is turned off."},
+  "desktopHermesTurnOff": "Turn Off",
+  "@desktopHermesTurnOff": {"description": "Settings › Hermes Agent's gateway settings and the composer: confirm button of the Turn Off Approvals and Show Secrets confirmations."},
+  "desktopHermesApprovalModeHelp": "Applies at once, also to chats that are running.",
+  "@desktopHermesApprovalModeHelp": {"description": "Settings › Hermes Agent's gateway settings: description under Approval Mode; unlike the other Safety settings it reaches running chats too."},
+  "desktopAdminSetPasswordEllipsis": "Set Password…",
+  "@desktopAdminSetPasswordEllipsis": {"description": "Admin Panel › Users: button in a person’s details that shows a field to type a new password for them."},
+  "desktopAdminSignOutEverywhereEllipsis": "Sign Out All Devices…",
+  "@desktopAdminSignOutEverywhereEllipsis": {"description": "Admin Panel › Users: button in a person’s details that signs them out on every device (asks first)."},
+  "desktopAdminDeleteUserEllipsis": "Delete User…",
+  "@desktopAdminDeleteUserEllipsis": {"description": "Admin Panel › Users: button in a person’s details that deletes them from the server (asks first). Not offered for admins."},
+  "desktopAdminAddUserEllipsis": "Add User…",
+  "@desktopAdminAddUserEllipsis": {"description": "Admin Panel › Users: button beside the search field that shows a form for adding a person to the server."},
+  "desktopAdminAddUser": "Add User",
+  "@desktopAdminAddUser": {"description": "Admin Panel › Users: heading of the form, in the details pane, for adding a person to the server."},
+  "desktopAdminMakeAdminTitle": "Make {name} an Admin?",
+  "@desktopAdminMakeAdminTitle": {"description": "Admin Panel › Users: title of the question asked before a person’s role becomes Admin. {name} is the person’s name.", "placeholders": {"name": {"type": "String", "example": "Nell Brightwater"}}},
+  "desktopAdminMakeAdminMessage": "They’ll be able to change every setting and every person on {server}.",
+  "@desktopAdminMakeAdminMessage": {"description": "Admin Panel › Users: message of the question asked before a person’s role becomes Admin. {server} is the server’s address.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
+  "desktopAdminMakeAdmin": "Make Admin",
+  "@desktopAdminMakeAdmin": {"description": "Admin Panel › Users: the confirming button of the question asked before a person’s role becomes Admin."},
+  "desktopAdminSetPasswordTitle": "Set a New Password for {name}?",
+  "@desktopAdminSetPasswordTitle": {"description": "Admin Panel › Users: title of the question asked before a new password is set for a person. {name} is the person’s name.", "placeholders": {"name": {"type": "String", "example": "Nell Brightwater"}}},
+  "desktopAdminSetPasswordMessage": "They’ll be signed out on every device and need the new password to sign in.",
+  "@desktopAdminSetPasswordMessage": {"description": "Admin Panel › Users: message of the question asked before a new password is set for a person."},
+  "desktopAdminSetPassword": "Set Password",
+  "@desktopAdminSetPassword": {"description": "Admin Panel › Users: the button under a typed new password, and the confirming button of the question asked before it is set."},
+  "desktopAdminSignOutTitle": "Sign {name} Out of Every Device?",
+  "@desktopAdminSignOutTitle": {"description": "Admin Panel › Users: title of the question asked before a person is signed out on every device. {name} is the person’s name.", "placeholders": {"name": {"type": "String", "example": "Nell Brightwater"}}},
+  "desktopAdminSignOutMessage": "They’ll need to sign in again everywhere. Their API keys keep working.",
+  "@desktopAdminSignOutMessage": {"description": "Admin Panel › Users: message of the question asked before a person is signed out on every device."},
+  "desktopAdminDeleteTitle": "Delete {name}?",
+  "@desktopAdminDeleteTitle": {"description": "Admin Panel › Users: title of the question asked before a person is deleted from the server. {name} is the person’s name.", "placeholders": {"name": {"type": "String", "example": "Nell Brightwater"}}},
+  "desktopAdminDeleteMessage": "Their chats on {server} are deleted too. This can’t be undone.",
+  "@desktopAdminDeleteMessage": {"description": "Admin Panel › Users: message of the question asked before a person is deleted. {server} is the server’s address. It names only the chats: Open WebUI’s delete removes a person’s chats for certain, not everything they own, so it claims no more.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
+  "desktopAdminPasswordSet": "Password set.",
+  "@desktopAdminPasswordSet": {"description": "Admin Panel › Users: note in a person’s details after a new password was set for them."},
+  "desktopAdminSignedOut": "Signed out of every device.",
+  "@desktopAdminSignedOut": {"description": "Admin Panel › Users: note in a person’s details after they were signed out on every device."},
+  "desktopAdminDeleted": "{name} was deleted.",
+  "@desktopAdminDeleted": {"description": "Admin Panel › Users: in the details pane after a person was deleted. {name} is the person’s name.", "placeholders": {"name": {"type": "String", "example": "Nell Brightwater"}}},
+  "desktopAdminEmailTaken": "That email is already used by another account.",
+  "@desktopAdminEmailTaken": {"description": "Admin Panel › Users: under a person’s email, or in the Add User form, when the server refused it because another account has it."},
+  "desktopAdminInvalidEmail": "That doesn’t look like an email address.",
+  "@desktopAdminInvalidEmail": {"description": "Admin Panel › Users: in the Add User form when the server did not read the email as an address."},
+  "desktopAdminPasswordRefused": "The server didn’t accept this password.",
+  "@desktopAdminPasswordRefused": {"description": "Admin Panel › Users: under a typed password, or in the Add User form, when the server refused the password (too long, or against the rule an admin set)."},
+  "desktopHermesMcpRunTitle": "Add {name}?",
+  "@desktopHermesMcpRunTitle": {"description": "Settings › Hermes Agent › MCP Servers: title of the question before adding a server that runs something on the computer Hermes runs on. {name} is the server's name.", "placeholders": {"name": {"type": "String"}}},
+  "desktopHermesMcpRunMessage": "Hermes will run this command on its computer: {command}",
+  "@desktopHermesMcpRunMessage": {"description": "Settings › Hermes Agent › MCP Servers: message of that question for a server that runs a command. {command} is the command and its arguments, on one line, as the catalog gives it or as typed.", "placeholders": {"command": {"type": "String"}}},
+  "desktopHermesMcpSetupMessage": "Hermes will download this setup and run it on its computer: {command}",
+  "@desktopHermesMcpSetupMessage": {"description": "Settings › Hermes Agent › MCP Servers: message of that question for a catalog server that is downloaded and set up first. {command} is where it comes from and its setup commands, on one line, as the catalog gives them.", "placeholders": {"command": {"type": "String"}}},
+  "desktopHermesMcpRunUnknownMessage": "Hermes may run a command on its computer. Conduit can’t tell which.",
+  "@desktopHermesMcpRunUnknownMessage": {"description": "Settings › Hermes Agent › MCP Servers: message of the question before adding a server, shown whenever Conduit cannot tell what the server does on the computer Hermes runs on (its transport is not a known web address and no command can be read), so it may or may not run a command."},
+  "desktopTwoStepManageNote": "Verify with a fresh code. Changes sign out all devices.",
+  "@desktopTwoStepManageNote": {"description": "Settings › Profile › Two-Step Verification, above the code field: a current code is needed, and replacing the authenticator or making new recovery codes signs the account out everywhere."},
+  "desktopTwoStepRegenerate": "Generate Recovery Codes",
+  "@desktopTwoStepRegenerate": {"description": "Settings › Profile › Two-Step Verification: button that makes new recovery codes in place of the old ones."},
+  "desktopTwoStepSignInFirst": "Sign in again before changing your authenticator settings.",
+  "@desktopTwoStepSignInFirst": {"description": "Settings › Profile › Two-Step Verification: the server needs a sign-in less than five minutes old before the authenticator or recovery codes change. Shown beside the Sign In Again button."},
+  "desktopTwoStepSignInAgain": "Sign In Again",
+  "@desktopTwoStepSignInAgain": {"description": "Settings › Profile › Two-Step Verification: button beside 'Sign in again before changing your authenticator settings.' It signs the account out so it can sign in again (its chats on this computer stay); the server allows authenticator changes only within five minutes of a sign-in."},
+  "desktopTwoStepCodesNotShown": "Your recovery codes may have been replaced, but the new ones couldn't be shown. Sign in, then generate new ones in Settings.",
+  "@desktopTwoStepCodesNotShown": {"description": "Sign-in page, after Settings › Profile › Two-Step Verification › Generate Recovery Codes signed the account out: new recovery codes may have been made, but this app could not show them (the answer was lost or unreadable)."},
+  "desktopAdminAddUnknown": "The server didn’t confirm this, so it isn’t known whether the person was added. Check the list before trying again.",
+  "@desktopAdminAddUnknown": {"description": "Admin Panel › Users, in the Add User form when the server did not confirm the add (no answer, or an error such as a proxy’s 502): it may or may not have been made. The list of people is read again, so it is the evidence; nothing is read back for a person who may not exist."}
 }

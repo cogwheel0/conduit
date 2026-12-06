@@ -40,6 +40,8 @@
   "notes": true,
   "mentions": true,
   "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
   "imageConversions": [
     ".heic",
     ".bmp"

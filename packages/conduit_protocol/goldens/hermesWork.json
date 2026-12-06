@@ -68,5 +68,24 @@
     "text": "Notice drafted: the pier closes at six.",
     "truncated": true
   },
-  "workingDirectory": "/home/u/projects/harbour"
+  "workingDirectory": "/home/u/projects/harbour",
+  "sideTasks": [
+    {
+      "id": "btw_1a2b3c",
+      "kind": "btw",
+      "prompt": "Which day had the museum?",
+      "running": false,
+      "text": "Day one, in the afternoon.",
+      "failed": false
+    },
+    {
+      "id": "bg_4d5e6f",
+      "kind": "background",
+      "prompt": "List quiet beaches nearby",
+      "running": true,
+      "failed": false
+    }
+  ],
+  "queueListed": false,
+  "queue": []
 }

@@ -970,12 +970,16 @@ jobs:
         with:
           name: desktop-winlinux-release
           path: release-files
-      - name: Install Xvfb, Mesa, GNOME Keyring, secret-tool and desktop-file-utils
+      # What packaging/linux/smoke.sh needs, as desktop.yml's install-linux
+      # installs it: gio and the MIME database for the default-app checks,
+      # xwininfo for the window class.
+      - name: Install Xvfb, Mesa, GNOME Keyring, secret-tool, desktop-file-utils, gio and xwininfo
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             xvfb xauth dbus mesa-vulkan-drivers libegl1 libgl1-mesa-dri \
-            gnome-keyring libsecret-tools desktop-file-utils
+            gnome-keyring libsecret-tools desktop-file-utils \
+            libglib2.0-bin shared-mime-info x11-utils
       - name: Install, smoke-test and remove the .deb
         run: |
           feed=()

@@ -136,6 +136,12 @@ abstract class _ApiServiceBase {
   // Whether the server holds messages sent under a running reply, and reads
   // `regeneration_message_id`: null until its version says.
   bool? _holdsMessages;
+  // Whether the server holds such a message only when its request asks with
+  // `queue`: null until its version says.
+  bool? _queuesMessages;
+  // Whether the server serves its terminals at `/api/v1/machines`: null until
+  // its version says.
+  bool? _servesMachines;
   // Whether `/api/config` has answered with a version that can be told, and
   // the read of it a request is waiting on.
   bool _serverVersionRead = false;
@@ -1285,6 +1291,18 @@ abstract class _ApiServiceBase {
   /// once share one read, and wait at most 5 seconds: one that fails, takes
   /// longer, or finds no version that can be told leaves the version unknown,
   /// and a later request reads it again.
+  /// Whether the server serves its own terminals at `/api/v1/machines`
+  /// (Open WebUI 0.13.5 and later), or null when its version cannot be told.
+  Future<bool?> servesMachines() async {
+    await _readServerVersionIfUnknown();
+    return _servesMachines;
+  }
+
+  /// Whether the server is known to hold a message sent under a reply still
+  /// running only when its request asks with `queue` (Open WebUI 0.13.5 and
+  /// later). False while its version is not known.
+  bool get queuesHeldMessages => _queuesMessages == true;
+
   Future<void> _readServerVersionIfUnknown() async {
     if (_serverVersionRead) return;
     final reading = _serverVersionReading ??= () async {
@@ -1330,6 +1348,16 @@ abstract class _ApiServiceBase {
       _holdsMessages = holdsMessages;
       _serverVersionRead = true;
     }
+    final queuesMessages = ServerVersionCompat.knownAtLeast(
+      rawVersion?.toString(),
+      ServerVersionCompat.queuedMessagesVersion,
+    );
+    if (queuesMessages != null) _queuesMessages = queuesMessages;
+    final servesMachines = ServerVersionCompat.knownAtLeast(
+      rawVersion?.toString(),
+      ServerVersionCompat.machinesVersion,
+    );
+    if (servesMachines != null) _servesMachines = servesMachines;
   }
 
   _ChatRequestMetadataFormat? _inferChatRequestMetadataFormatFromVersion(
@@ -1649,6 +1677,8 @@ abstract class _ApiServiceBase {
     List<Map<String, dynamic>>? files,
     List<ChatCompletionTarget>? messageIds,
     String? regenerationMessageId,
+    String? continuedMessageId,
+    bool queue = false,
     _ChatRequestMetadataFormat metadataFormat =
         _ChatRequestMetadataFormat.modernV09,
     bool includeClientModelFields = true,
@@ -1953,6 +1983,7 @@ abstract class _ApiServiceBase {
         // message object.
         data['parent_id'] = parentId;
         data['user_message'] = userMessage ?? <String, dynamic>{};
+        if (queue) data['queue'] = true;
       case _ChatRequestMetadataFormat.legacyPreV09:
         // OpenWebUI <0.9 expects the full message under `parent_message`,
         // while `parent_id` points at the current user message id.
@@ -1966,6 +1997,10 @@ abstract class _ApiServiceBase {
     }
     if (regenerationMessageId != null) {
       data['regeneration_message_id'] = regenerationMessageId;
+    }
+    // Continue Response: the server appends to this stored answer.
+    if (continuedMessageId != null) {
+      data['assistant_message_id'] = continuedMessageId;
     }
 
     data['background_tasks'] = backgroundTasks ?? <String, dynamic>{};
@@ -2607,4 +2642,17 @@ List<Map<String, dynamic>> _coerceRawMapList(Object? data) {
     }
   }
   return rows;
+}
+
+/// The JSON in a body taken as bytes ([ResponseType.bytes]), or null when
+/// it is not JSON; anything else is given back as it is. A change's answer
+/// is taken this way: an answer that came is the change's outcome, whatever
+/// its body holds.
+Object? _jsonInBytes(Object? body) {
+  if (body is! List<int>) return body;
+  try {
+    return jsonDecode(utf8.decode(body));
+  } on FormatException {
+    return null;
+  }
 }

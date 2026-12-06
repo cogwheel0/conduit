@@ -45,6 +45,107 @@ void main() {
     ]);
   });
 
+  group('an MCP server\'s request for input', () {
+    Map<String, dynamic> request(String interaction) => <String, dynamic>{
+      'mode': 'form',
+      'message': 'Which berth?',
+      'server_name': 'Harbour Desk',
+      'interaction_id': interaction,
+      'requestedSchema': <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'berth': <String, dynamic>{
+            'type': 'string',
+            'enum': <String>['north', 'south'],
+          },
+        },
+      },
+    };
+
+    test('is answered once, in the shape the server reads', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final responses = <dynamic>[];
+      final notifier = container.read(openWebUiLivePromptProvider.notifier);
+      notifier.handleSocketRequest(
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: request('i-1'),
+        acknowledge: responses.add,
+      );
+      final prompt = container.read(openWebUiLivePromptProvider)!.prompt;
+      check(prompt.kind).equals(OpenWebUiComposerPromptKind.elicitation);
+      check(prompt.elicitation!.fields.single.name).equals('berth');
+
+      notifier.respondElicitation(prompt.identity, const {
+        'action': 'accept',
+        'content': {'berth': 'south'},
+      });
+      notifier.respondElicitation(prompt.identity, const {'action': 'decline'});
+      notifier.cancel();
+
+      check(responses).deepEquals([
+        {
+          'action': 'accept',
+          'content': {'berth': 'south'},
+        },
+      ]);
+      check(container.read(openWebUiLivePromptProvider)).isNull();
+    });
+
+    test('withdrawn by the server, it goes without an answer', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final responses = <dynamic>[];
+      final notifier = container.read(openWebUiLivePromptProvider.notifier);
+      notifier.handleSocketRequest(
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: request('i-1'),
+        acknowledge: responses.add,
+      );
+      final identity = container
+          .read(openWebUiLivePromptProvider)!
+          .prompt
+          .identity;
+      // Another request's end leaves this one.
+      notifier.handleSocketRequest(
+        conversationId: 'chat-1',
+        type: 'request:interaction:done',
+        data: const {'interaction_id': 'i-2'},
+        acknowledge: responses.add,
+      );
+      check(container.read(openWebUiLivePromptProvider)).isNotNull();
+      notifier.handleSocketRequest(
+        conversationId: 'chat-1',
+        type: 'request:interaction:done',
+        data: const {'interaction_id': 'i-1'},
+        acknowledge: responses.add,
+      );
+      notifier.respondElicitation(identity, const {'action': 'decline'});
+
+      check(container.read(openWebUiLivePromptProvider)).isNull();
+      check(responses).isEmpty();
+    });
+
+    test('nobody answering it, or the chat closing, cancels it', () {
+      final container = ProviderContainer();
+      final responses = <dynamic>[];
+      container
+          .read(openWebUiLivePromptProvider.notifier)
+          .handleSocketRequest(
+            conversationId: 'chat-1',
+            type: 'request:elicitation',
+            data: request('i-1'),
+            acknowledge: responses.add,
+          );
+      container.dispose();
+      check(responses).deepEquals([
+        {'action': 'cancel'},
+      ]);
+    });
+  });
+
   test('replacement and ownership changes cancel each request once', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);

@@ -1,7 +1,9 @@
 //! Settings › Profile, the phone's Account page for the signed-in Open
 //! WebUI account (`profile.*`): the photo (choose one, use the initials,
 //! remove it), name, bio, gender (with the user's own words), date of
-//! birth, the account's email, role and status, and Change Password.
+//! birth, the account's email, role and status, the status the account
+//! sets (an emoji and a message, where the server lets accounts set one),
+//! and Change Password.
 //!
 //! A saved password signs the account out, as on the phone: sign-in with
 //! the new one follows in the setup window.
@@ -15,7 +17,7 @@ use conduit_components::views::kit::{Button, setting_row};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     NoParams, PasswordChange, PasswordChangeResult, ProfileDto, ProfileEdit, ProfileImageEdit,
-    methods,
+    ProfileStatusEdit, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -50,7 +52,7 @@ pub enum ProfileNote {
 }
 
 pub struct ProfilePane {
-    stores: Stores,
+    pub(super) stores: Stores,
     pub profile: Option<ProfileDto>,
     pub load_failed: bool,
     pub name: Entity<InputState>,
@@ -65,8 +67,18 @@ pub struct ProfilePane {
     pub busy: bool,
     pub details_note: Option<ProfileNote>,
     pub password_note: Option<ProfileNote>,
+    pub status_emoji: Entity<InputState>,
+    pub status_message: Entity<InputState>,
+    /// The last status change: set (`true`) or failed.
+    pub status_note: Option<bool>,
     /// The photo, decoded once per `data:` URL.
     photo: Option<(String, Arc<gpui_kit::Image>)>,
+    /// The API key section: made when drawn, and dropped with the key it
+    /// held when the tab is left
+    /// ([`Self::forget_security`]).
+    pub security: Option<Entity<super::account_security::AccountSecurityPane>>,
+    /// The account's user variables, saved with the details.
+    pub variables: super::user_variables::UserVariables,
 }
 
 impl ProfilePane {
@@ -79,6 +91,20 @@ impl ProfilePane {
         let current_password = forms::input("", true, window, cx);
         let new_password = forms::input("", true, window, cx);
         let confirm_password = forms::input("", true, window, cx);
+        let status_emoji = forms::input("", false, window, cx);
+        let status_message = forms::input(l10n.desktop_status_placeholder(), false, window, cx);
+        for input in [&status_emoji, &status_message] {
+            cx.subscribe_in(
+                input,
+                window,
+                |this: &mut Self, _, e: &InputEvent, window, cx| {
+                    if let InputEvent::PressEnter { .. } = e {
+                        this.set_status(false, window, cx);
+                    }
+                },
+            )
+            .detach();
+        }
         for input in [&name, &bio, &custom_gender, &birth] {
             cx.subscribe_in(
                 input,
@@ -118,14 +144,25 @@ impl ProfilePane {
             busy: false,
             details_note: None,
             password_note: None,
+            status_emoji,
+            status_message,
+            status_note: None,
             photo: None,
+            security: None,
+            variables: Default::default(),
         };
         this.refresh(window, cx);
+        this.refresh_variables(window, cx);
         this
     }
 
-    fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
+    pub(super) fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
         self.stores.connection.read(cx).rpc()
+    }
+
+    /// The tab is left: the API key shown goes with the pane holding it.
+    pub fn forget_security(&mut self) {
+        self.security = None;
     }
 
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -178,8 +215,163 @@ impl ProfilePane {
                 input.update(cx, |s, cx| s.set_value(value, window, cx));
             }
         }
+        // The status has its own Set Status: only the first read fills it,
+        // never a details save over what is being typed there.
+        if self.profile.is_none() {
+            self.fill_status(&profile, window, cx);
+        }
         self.profile = Some(profile);
         cx.notify();
+    }
+
+    /// The status fields as typed.
+    fn typed_status(&self, cx: &App) -> (String, String) {
+        (
+            forms::raw(&self.status_emoji, cx),
+            forms::raw(&self.status_message, cx),
+        )
+    }
+
+    fn fill_status(&self, profile: &ProfileDto, window: &mut Window, cx: &mut Context<Self>) {
+        let values = [
+            (&self.status_emoji, profile.status_emoji.clone()),
+            (&self.status_message, profile.status_message.clone()),
+        ];
+        for (input, value) in values {
+            input.update(cx, |s, cx| {
+                s.set_value(value.unwrap_or_default(), window, cx)
+            });
+        }
+    }
+
+    /// Set Status (the emoji and message as typed), or Clear Status.
+    pub fn set_status(&mut self, clear: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || !self.profile.as_ref().is_some_and(|p| p.status_editable) {
+            return;
+        }
+        let edit = if clear {
+            ProfileStatusEdit::default()
+        } else {
+            ProfileStatusEdit {
+                emoji: forms::text(&self.status_emoji, cx),
+                message: forms::text(&self.status_message, cx),
+            }
+        };
+        let call = self.rpc(cx).call::<methods::ProfileSetStatus>(&edit);
+        let sent = self.typed_status(cx);
+        self.busy = true;
+        self.status_note = None;
+        cx.notify();
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let result = call.await;
+                let _ = this.update_in(cx, |s, window, cx| {
+                    s.busy = false;
+                    match result {
+                        Ok(profile) => {
+                            // Typed over while it was out: the typing stays.
+                            if s.typed_status(cx) == sent {
+                                s.fill_status(&profile, window, cx);
+                            }
+                            s.profile = Some(profile);
+                            s.status_note = Some(true);
+                            s.stores.accounts.update(cx, |a, cx| a.refresh(cx));
+                        }
+                        Err(e) => {
+                            log::warn!("profile.setStatus: {e}");
+                            s.status_note = Some(false);
+                        }
+                    }
+                    cx.notify();
+                });
+            },
+        )
+        .detach();
+    }
+
+    /// Status: its emoji and message, Set Status and Clear Status. Only
+    /// where the server lets accounts set one.
+    fn status_group(
+        &self,
+        p: &ProfileDto,
+        l10n: &L10n,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !p.status_editable {
+            return None;
+        }
+        let rows = vec![
+            field(
+                l10n.desktop_status_emoji(),
+                &self.status_emoji,
+                None,
+                None,
+                window,
+                cx,
+            )
+            .into_any_element(),
+            field(
+                l10n.desktop_status_message(),
+                &self.status_message,
+                None,
+                None,
+                window,
+                cx,
+            )
+            .into_any_element(),
+        ];
+        let view = cx.entity().downgrade();
+        let set = Button::new("profile-status-set", l10n.desktop_set_status())
+            .primary()
+            .disabled(self.busy)
+            .on_click(Rc::new({
+                let view = view.clone();
+                move |_, window, cx| {
+                    let _ = view.update(cx, |v, cx| v.set_status(false, window, cx));
+                }
+            }));
+        let has_status = p
+            .status_emoji
+            .as_deref()
+            .is_some_and(|e| !e.trim().is_empty())
+            || p.status_message
+                .as_deref()
+                .is_some_and(|m| !m.trim().is_empty());
+        let clear = Button::new("profile-status-clear", l10n.desktop_clear_status())
+            .disabled(self.busy || !has_status)
+            .on_click(Rc::new(move |_, window, cx| {
+                let _ = view.update(cx, |v, cx| v.set_status(true, window, cx));
+            }));
+        let note = self.status_note.map(|ok| {
+            let text = if ok {
+                l10n.desktop_status_updated()
+            } else {
+                l10n.desktop_action_failed()
+            };
+            forms::form_note(text, ok, cx)
+        });
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .px(px(12.))
+                        .text_size(px(cx.conduit().metrics.small))
+                        .text_color(cx.conduit().roles.text_subtle)
+                        .child(SharedString::from(l10n.account_status())),
+                )
+                .child(form_group(rows, cx))
+                .children(note)
+                .child(controls::buttons(vec![
+                    clear.into_any_element(),
+                    set.into_any_element(),
+                ]))
+                .into_any_element(),
+        )
     }
 
     /// The gender pop-up's choice.
@@ -233,14 +425,16 @@ impl ProfilePane {
             clear.push("dateOfBirth".to_string());
         }
         let edit = ProfileEdit {
+            // The account it is asked for: the daemon saves nothing for
+            // another one in charge by the time it arrives.
+            account_id: self.stores.accounts.read(cx).in_charge_id(),
             name: Some(name),
             bio: (!bio.is_empty()).then_some(bio),
             gender: (!gender.is_empty()).then_some(gender),
             date_of_birth: (!birth.is_empty()).then_some(birth),
             clear,
         };
-        let call = self.rpc(cx).call::<methods::ProfileUpdate>(&edit);
-        self.run(call, Target::Details, window, cx);
+        self.save_with_variables(edit, window, cx);
     }
 
     /// Choose Photo…: the system's picker, then `profile.setImage`.
@@ -276,11 +470,12 @@ impl ProfilePane {
             path,
         };
         let call = self.rpc(cx).call::<methods::ProfileSetImage>(&edit);
-        self.run(call, Target::Photo, window, cx);
+        let sent = self.typed(cx);
+        self.run(call, Target::Photo, sent, window, cx);
     }
 
     /// What the details fields hold now.
-    fn typed(&self, cx: &App) -> [String; 5] {
+    pub(super) fn typed(&self, cx: &App) -> [String; 5] {
         [
             self.name.read(cx).value().to_string(),
             self.bio.read(cx).value().to_string(),
@@ -295,53 +490,68 @@ impl ProfilePane {
             return;
         }
         let call = self.rpc(cx).call::<methods::ProfileRemoveImage>(&NoParams);
-        self.run(call, Target::Photo, window, cx);
+        let sent = self.typed(cx);
+        self.run(call, Target::Photo, sent, window, cx);
     }
 
-    fn run(
+    /// Sends a profile change. `sent` is what the details fields held when
+    /// it was asked for: the answer fills them only if they still do.
+    pub(super) fn run(
         &mut self,
         call: impl std::future::Future<Output = Result<ProfileDto, conduit_daemon::RpcError>>
         + Send
         + 'static,
         target: Target,
+        sent: [String; 5],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.busy = true;
         self.details_note = None;
-        let sent = self.typed(cx);
         cx.notify();
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let result = call.await;
                 let _ = this.update_in(cx, |s, window, cx| {
-                    s.busy = false;
-                    match result {
-                        Ok(profile) => {
-                            // A photo change keeps what is being typed, and
-                            // so does a save typed over while it was out.
-                            let fill = target == Target::Details && s.typed(cx) == sent;
-                            s.show(profile, fill, window, cx);
-                            if target == Target::Details {
-                                s.details_note = Some(ProfileNote::Saved);
-                            }
-                            // The sidebar's and Settings' account cards follow.
-                            s.stores.accounts.update(cx, |a, cx| a.refresh(cx));
-                        }
-                        Err(e) => {
-                            log::warn!("profile: {e}");
-                            s.details_note = Some(match target {
-                                Target::Photo => ProfileNote::PhotoFailed,
-                                Target::Details => ProfileNote::Failed,
-                            });
-                        }
-                    }
-                    cx.notify();
+                    s.show_result(result, target, &sent, window, cx)
                 });
             },
         )
         .detach();
+    }
+
+    /// Shows what a profile change answered.
+    pub(super) fn show_result(
+        &mut self,
+        result: Result<ProfileDto, conduit_daemon::RpcError>,
+        target: Target,
+        sent: &[String; 5],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.busy = false;
+        match result {
+            Ok(profile) => {
+                // A photo change keeps what is being typed, and so does a
+                // save typed over while it was out.
+                let fill = target == Target::Details && self.typed(cx) == *sent;
+                self.show(profile, fill, window, cx);
+                if target == Target::Details {
+                    self.details_note = Some(ProfileNote::Saved);
+                }
+                // The sidebar's and Settings' account cards follow.
+                self.stores.accounts.update(cx, |a, cx| a.refresh(cx));
+            }
+            Err(e) => {
+                log::warn!("profile: {e}");
+                self.details_note = Some(match target {
+                    Target::Photo => ProfileNote::PhotoFailed,
+                    Target::Details => ProfileNote::Failed,
+                });
+            }
+        }
+        cx.notify();
     }
 
     /// Change Password: the current one, the new one twice.
@@ -627,6 +837,7 @@ impl ProfilePane {
             )
             .into_any_element(),
         );
+        let variables = self.variables_block(l10n, window, cx);
         let view = cx.entity().downgrade();
         let save = Button::new("profile-save", l10n.save_profile())
             .primary()
@@ -656,6 +867,7 @@ impl ProfilePane {
                     .child(SharedString::from(l10n.profile_details())),
             )
             .child(form_group(rows, cx))
+            .child(form_group(vec![variables], cx))
             .children(note)
             .child(controls::buttons(vec![save.into_any_element()]))
             .into_any_element()
@@ -797,7 +1009,7 @@ impl ProfilePane {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Target {
+pub(super) enum Target {
     Details,
     Photo,
 }
@@ -813,24 +1025,35 @@ impl Render for ProfilePane {
             };
             return div().child(controls::lead(text, cx));
         };
+        self.settle_outcome_notice(cx);
         let photo = self.photo_group(&p, &l10n, window, cx);
         let details = self.details_group(&l10n, window, cx);
+        let status = self.status_group(&p, &l10n, window, cx);
         let account = self.account_group(&p, &l10n, cx);
         let password = self.password_group(&p, &l10n, window, cx);
+        let stores = self.stores.clone();
+        let security = self
+            .security
+            .get_or_insert_with(|| {
+                cx.new(|cx| super::account_security::AccountSecurityPane::new(stores, window, cx))
+            })
+            .clone();
         div()
             .flex()
             .flex_col()
             .gap(px(22.))
             .child(photo)
             .child(details)
+            .children(status)
             .child(account)
             .child(password)
+            .child(security)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::TestAppContext;
+    use gpui_kit::{TestAppContext, VisualTestContext};
 
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
@@ -870,6 +1093,114 @@ mod tests {
             );
             assert_eq!(p.details_note, Some(ProfileNote::Saved));
         });
+    }
+
+    /// Set Status sends the emoji and message typed, the fields show the
+    /// answer, and Clear Status sends neither; nothing is offered or sent
+    /// where the server lets no account set a status.
+    /// A status being typed is kept when the details are saved, and when a
+    /// Set Status answers after it was typed over.
+    #[gpui_kit::test]
+    fn a_status_being_typed_is_never_replaced(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let profile = |message: Option<&str>| {
+            serde_json::json!({"id": "u1", "name": "Avery", "statusEditable": true,
+                               "statusMessage": message})
+        };
+        let first = profile(Some("Planting"));
+        daemon.on::<methods::ProfileGet>(move |_| Ok(first.clone()));
+        let saved = profile(Some("Planting"));
+        daemon.on::<methods::ProfileUpdate>(move |_| Ok(saved.clone()));
+        let set = profile(Some("Watering"));
+        daemon.on::<methods::ProfileSetStatus>(move |_| Ok(set.clone()));
+        let scratch =
+            std::env::temp_dir().join(format!("conduit-status-draft-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| ProfilePane::new(stores, window, cx));
+        vcx.run_until_parked();
+        let message = |vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |p, cx| p.status_message.read(cx).value().to_string())
+        };
+        assert_eq!(message(vcx), "Planting");
+        view.update_in(vcx, |p, window, cx| {
+            p.status_message
+                .update(cx, |i, cx| i.set_value("Weeding", window, cx));
+            p.save(window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(message(vcx), "Weeding", "the details save replaced it");
+
+        let held = daemon.hold::<methods::ProfileSetStatus>();
+        view.update_in(vcx, |p, window, cx| {
+            p.status_message
+                .update(cx, |i, cx| i.set_value("Watering", window, cx));
+            p.set_status(false, window, cx);
+            p.status_message
+                .update(cx, |i, cx| i.set_value("Watering the beans", window, cx));
+        });
+        vcx.run_until_parked();
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(message(vcx), "Watering the beans");
+    }
+
+    #[gpui_kit::test]
+    fn a_status_is_set_and_cleared_only_where_the_server_allows(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let profile = |editable: bool, emoji: Option<&str>, message: Option<&str>| {
+            serde_json::json!({"id": "u1", "name": "Avery", "statusEditable": editable,
+                               "statusEmoji": emoji, "statusMessage": message})
+        };
+        let first = profile(true, None, None);
+        daemon.on::<methods::ProfileGet>(move |_| Ok(first.clone()));
+        let set = profile(true, Some("🌱"), Some("Planting"));
+        daemon.once::<methods::ProfileSetStatus>(Ok(serde_json::from_value(set).unwrap()));
+        let cleared = profile(true, None, None);
+        daemon.once::<methods::ProfileSetStatus>(Ok(serde_json::from_value(cleared).unwrap()));
+        let scratch = std::env::temp_dir().join(format!("conduit-status-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| ProfilePane::new(stores, window, cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |p, window, cx| {
+            p.status_emoji
+                .update(cx, |i, cx| i.set_value("🌱", window, cx));
+            p.status_message
+                .update(cx, |i, cx| i.set_value(" Planting ", window, cx));
+            p.set_status(false, window, cx);
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |p, cx| {
+            assert_eq!(p.status_message.read(cx).value(), "Planting");
+            assert_eq!(p.status_note, Some(true));
+        });
+        view.update_in(vcx, |p, window, cx| p.set_status(true, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::ProfileSetStatus>(),
+            [
+                serde_json::json!({"emoji": "🌱", "message": "Planting"}),
+                serde_json::json!({"emoji": "", "message": ""}),
+            ]
+        );
+        view.read_with(vcx, |p, cx| {
+            assert!(p.status_emoji.read(cx).value().is_empty());
+            assert!(p.status_message.read(cx).value().is_empty());
+        });
+        // A server without statuses: Set Status does nothing.
+        view.update_in(vcx, |p, window, cx| {
+            p.profile.as_mut().unwrap().status_editable = false;
+            p.set_status(false, window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ProfileSetStatus>().len(), 2);
     }
 
     #[gpui_kit::test]

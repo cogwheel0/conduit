@@ -21,6 +21,9 @@ base64 = "0.22"
 rand = "0.9"
 percent-encoding = "2"
 log = "0.4"
+# This computer's IANA time zone on every OS (Windows' own zone names are
+# not IANA ones), for the handshake.
+iana-time-zone = "0.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

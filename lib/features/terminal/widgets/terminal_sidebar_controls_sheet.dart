@@ -64,6 +64,10 @@ Future<bool> _tryPresentNativeTerminalSidebarControlsSheet(
   final container = ProviderScope.containerOf(context, listen: false);
   final l10n = AppLocalizations.of(context)!;
   final serversAsync = container.read(terminalAvailableServersProvider);
+  final folderMachine = container.read(chatFolderMachineProvider);
+  final fixed = folderMachine != null && folderMachine.fixed
+      ? folderMachine
+      : null;
 
   if (serversAsync.isLoading) {
     return false;
@@ -119,9 +123,16 @@ Future<bool> _tryPresentNativeTerminalSidebarControlsSheet(
             NativeSheetItemConfig(
               id: '$_nativeServerActionPrefix${Uri.encodeComponent(s.selectionId)}',
               title: sanitizeUtf16(s.displayName),
+              subtitle:
+                  fixed != null &&
+                      (fixed.selectionId == null ||
+                          fixed.selectionId == s.selectionId)
+                  ? l10n.folderMachineOnly(fixed.name)
+                  : null,
               sfSymbol: s.isSystem
                   ? 'server.rack'
                   : 'chevron.left.forwardslash.chevron.right',
+              disabled: fixed != null,
             ),
         ],
       ),
@@ -211,6 +222,10 @@ class TerminalSidebarControlsSheet extends ConsumerWidget {
     final selectedAsync = ref.watch(terminalSelectedServerProvider);
     final selectedServer = selectedAsync.asData?.value;
     final controller = ref.read(terminalSelectionControllerProvider);
+    final folderMachine = ref.watch(chatFolderMachineProvider);
+    final fixed = folderMachine != null && folderMachine.fixed
+        ? folderMachine
+        : null;
 
     final servers = serversAsync.asData?.value ?? const <TerminalServerInfo>[];
     final showServerPicker =
@@ -246,6 +261,9 @@ class TerminalSidebarControlsSheet extends ConsumerWidget {
                   serversAsync: serversAsync,
                   servers: servers,
                   selectedServer: selectedServer,
+                  fixedNote: fixed == null
+                      ? null
+                      : l10n.folderMachineOnly(fixed.name),
                   onChanged: (id) {
                     final server = servers.firstWhere(
                       (s) => s.selectionId == id,
@@ -298,6 +316,7 @@ class _ServerDropdownBlock extends StatelessWidget {
     required this.servers,
     required this.selectedServer,
     required this.onChanged,
+    this.fixedNote,
   });
 
   final AppLocalizations l10n;
@@ -306,6 +325,9 @@ class _ServerDropdownBlock extends StatelessWidget {
   final List<TerminalServerInfo> servers;
   final TerminalServerInfo? selectedServer;
   final ValueChanged<String> onChanged;
+
+  /// Why no other server can be chosen: the chat's folder fixes its machine.
+  final String? fixedNote;
 
   @override
   Widget build(BuildContext context) {
@@ -350,6 +372,7 @@ class _ServerDropdownBlock extends StatelessWidget {
       value: selectedServer?.selectionId,
       decoration: InputDecoration(
         hintText: l10n.terminalSelectServer,
+        helperText: fixedNote,
         border: InputBorder.none,
       ),
       textStyle: textStyle,
@@ -360,11 +383,13 @@ class _ServerDropdownBlock extends StatelessWidget {
             label: sanitizeUtf16(server.displayName),
           ),
       ],
-      onChanged: (next) {
-        if (next != null) {
-          onChanged(next);
-        }
-      },
+      onChanged: fixedNote != null
+          ? null
+          : (next) {
+              if (next != null) {
+                onChanged(next);
+              }
+            },
     );
   }
 }

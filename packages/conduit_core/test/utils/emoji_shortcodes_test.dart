@@ -36,6 +36,35 @@ void main() {
     check(emojiForShortcode('FIRE')).isNull();
   });
 
+  test('an emoji typed or picked is saved as the shortcode the web saves', () {
+    check(shortcodeForEmoji('\u{1F525}')).equals('fire');
+    // Its first shortcode, as Open WebUI's picker saves it.
+    check(shortcodeForEmoji('\u{1F44D}')).equals('+1');
+    // With or without the variation selector, as a keyboard sends it.
+    check(shortcodeForEmoji('❤\u{FE0F}')).equals('heart');
+    check(shortcodeForEmoji('❤')).equals('heart');
+    check(shortcodeForEmoji('\u{1F1FA}\u{1F1F8}')).equals('us');
+    check(shortcodeForEmoji('#\u{FE0F}⃣')).equals('hash');
+    check(shortcodeForEmoji(' \u{1F680} ')).equals('rocket');
+  });
+
+  test('anything but one emoji the web knows has no shortcode', () {
+    check(shortcodeForEmoji('')).isNull();
+    check(shortcodeForEmoji('fire')).isNull();
+    check(shortcodeForEmoji('\u{1F525}\u{1F525}')).isNull();
+  });
+
+  test('every emoji in the table goes back to a shortcode that names it', () {
+    for (final entry in openWebUiEmojiShortcodeTable.split(';')) {
+      final names = entry.substring(entry.indexOf(':') + 1).split(',');
+      final emoji = emojiForShortcode(names.first)!;
+      check(because: entry, shortcodeForEmoji(emoji))
+          .isNotNull()
+          .has((code) => emojiForShortcode(code), 'its emoji')
+          .equals(emoji);
+    }
+  });
+
   test('every shortcode in the table resolves', () {
     final names = [
       for (final entry in openWebUiEmojiShortcodeTable.split(';'))

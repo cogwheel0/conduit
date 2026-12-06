@@ -130,10 +130,10 @@ read, which it never rewrites.
 ## The Flutter binding
 
 [`ProtocolChannelHost`](../../lib/platform/protocol_channel_host.dart) puts
-the host on three platform channels, and only in a build with
-`--dart-define=CONDUIT_PROTOCOL_HOST=true`, on iOS. The call in `main.dart` is
-behind that const, so a build without it does not reach the host and leaves it
-out.
+the host on three platform channels, and only in a build with native screens
+(below), on iOS. The call in `main.dart` is behind the const
+`kNativeScreensBuilt`, so a build without them does not reach the host and
+leaves it out.
 
 - **Control** (standard codec): the client's `hello`, `open` and `close`; the
   host's `ready` (with the protocol version) and `closed`. Dart sends `ready`
@@ -156,9 +156,157 @@ out.
 
 Every send is answered: the reply is the acknowledgement the hold counts. A
 reply that never comes from a handler arrives as `null`, which the binding
-treats as a failed send, so the session ends and the client is told.
+treats as a failed send, so the session ends and the client is told. A
+client answers a message once it has handled it, not when it arrives: one
+that answers at once and queues the work never looks behind, so nothing is
+held and its queue grows instead. The Swift client,
+[`HostConnection`](../../ios/ConduitProtocol/Sources/ConduitProtocol/HostConnection.swift),
+answers after the message's events have been handed on on the main actor.
+
+**Which builds carry native screens.** One name, `CONDUIT_NATIVE_SCREENS`,
+for both sides. The Dart side is `--dart-define=CONDUIT_NATIVE_SCREENS=true`
+(the core's `kNativeScreensBuilt`). The Xcode side is the build setting of
+that name: always `YES` in `ios/Flutter/Debug.xcconfig`, and in a release or
+profile build only when `ios/Flutter/NativeScreens.xcconfig` is passed as
+`XCODE_XCCONFIG_FILE`, as a TestFlight build is (`docs/BUILDING.md`). An App
+Store build has neither, and must stay as it was before native screens: no
+package code, the same size, the same start.
+
+Xcode links a package product the Runner depends on in every configuration,
+and hands the linker each package as one object, so even an unreferenced
+package lands whole in the binary (4.9 MB of a release build for the
+protocol alone). `ios/Flutter/Release.xcconfig`, which the Runner's Release
+and Profile configurations use, therefore turns the setting into two: without
+it each package's object is left out of the link
+(`EXCLUDED_SOURCE_FILE_NAMES`), and with it the Swift condition
+`CONDUIT_NATIVE_SCREENS` is on, which every Swift user of the packages in
+`ios/Runner` is behind. The debug placeholder is behind `DEBUG` as well, so a
+TestFlight build answers it `unavailable`. Excluding an object does not stop
+Xcode copying a package's resource bundle into the app, so the packages have
+no resources: the strings are generated as Swift tables, not `.lproj` files.
+What an App Store build does hold is the native-screen Pigeon call, which
+answers `unavailable` there.
+
+Xcode cannot read a Dart define, so the two sides are given separately, and
+the Runner's first build phase
+([`check_native_screens_build.sh`](../../tool/check_native_screens_build.sh))
+refuses a release or profile build that has one without the other. The trap
+it closes: an Xcode archive uses the defines the last `flutter build` left in
+`Generated.xcconfig`, so archiving after a TestFlight build would carry the
+Dart side without the Swift one. A debug build has the Swift side whether or
+not the define is passed, so a plain `flutter run` passes. Before an upload
+for review,
+[`check_ios_build_has_no_native_screens.dart`](../../tool/check_ios_build_has_no_native_screens.dart)
+refuses a build that holds native-screen code; the release workflow runs it
+on its build.
+
+**Where a screen is chosen.** Each native screen stands for a Flutter one,
+which stays the default. The core decides
+([`native_screen_choice.dart`](../../packages/conduit_core/lib/features/native_screens/native_screen_choice.dart)):
+native screens are offered on an iPhone in a build with them, not on an
+iPad, not to the iPhone app on a Mac, and not on Android; there a screen is
+native once the person chose it, kept device-wide in
+`PreferenceKeys.nativeScreens` by id (`nativeScreenEntries`, ids never
+renamed). A build without them keeps that list and does not follow it. The
+person chooses in Labs, a Settings page listed only where native screens are
+offered. A call site asks `openSwitchableScreen`
+([`native_screen_launch.dart`](../../lib/platform/native_screen_launch.dart)),
+which opens the Flutter screen whenever the native one is not chosen or
+cannot show, so a tap never ends in nothing; a widget that draws differently
+for a native screen watches `nativeScreenChosenProvider`. The device's idiom
+is asked of iOS the first time it matters, when Settings opens in a build
+with native screens or for a screen the person chose, never at a launch
+where nothing is chosen.
+
+The first screen, Archived chats
+([`ios/ConduitScreens`](../../ios/ConduitScreens)), stands for no Flutter
+screen of its own: the archived chats are a section of the sidebar's Chats
+list. With the native screen chosen, the section's row leads to it, and the
+list leaves the archived chats out; where it cannot show, the row expands
+them as before. Search keeps its own Archived group. The screens' models are
+in that package, which a fake host tests on a Mac; the Runner only makes
+them.
+
+## Native screens over Flutter
+
+Flutter opens a native screen with `NativeScreenHostApi.present`
+([`native_screens.dart`](../../lib/platform/native_screens.dart)), naming the
+screen and nothing else; the screen fetches what it shows over the host.
+[`NativeScreenBridge`](../../ios/Runner/NativeScreenBridge.swift) covers the
+window full screen with a navigation controller whose root is a still
+picture of the window, and pushes the screen onto it. That gives the
+system's push, back button and interruptible back swipe without moving
+Flutter's view, which the window keeps as its root. Showing the picture
+again takes the cover away, and only then does `present` complete, so
+Flutter acts on a screen already gone.
+
+A screen hands work back to Flutter as the answer to `present`, not through
+a second router: "open this chat" or "share this chat" goes back, and
+Flutter opens the chat as the sidebar's Chats list does, or shows its share
+sheet for it. That list is `chats.list`'s: the account's chats (Open WebUI or
+LibreChat) and the device's Direct and Apple ones, which it opens alike.
+Hermes sessions are not in it. The core's `handedBackChat` decides, from the
+chats Flutter has listed: while Hermes is the only backend there is no Chats
+list, so no listed chat opens (a native screen shows that from
+`Capabilities.hermesOnly`), and a chat deleted or left with another account
+while the screen was up no longer opens either; Flutter says so.
+
+Archived chats are listed only while the shared list includes them
+(`chats.setArchivedVisible`), which is the sidebar's own choice too: the
+screen includes them and leaves them in, so the chat it hands back is found,
+and the sidebar's call site puts its own choice back only after `present`
+has returned, the chat opened or shared.
+
+**Going somewhere underneath.** A notification tap, a share into the app, a
+link or an intent may move Flutter's router while a screen covers it. The
+screen would then hide where Flutter went, so `NativeScreens` follows the
+router in a build with native screens and calls `NativeScreenHostApi.dismiss`
+for every `go`, push or replace, a `go` to the page already shown included
+(a notification opening another chat on the chat page), and for a location
+the platform reports; not for a `restore`, which is the router redrawing its
+pages (`routeChangeClosesNativeScreen`). The cover goes without the slide,
+since its picture of Flutter is stale, and `present` answers `closed`; a
+chat already handed back still goes to Flutter. The screen itself moves no
+route: what it hands back runs once it has gone. What reaches Flutter without
+moving the router, such as a sheet over the page shown, does not take the
+screen away.
+
+While the cover is up, Flutter's view is out of the window: Flutter draws
+nothing, and its lifecycle follows the view, not the app. It reports
+`paused` although the app is in front, and while the view is out of the
+window it hears nothing of the app going to the background and back. So on
+iOS the app's lifecycle (`appLifecycleProvider`, which the socket, sync, the
+rest of the core, the app's resume refresh and its pause checkpoint follow)
+is a
+[`CoverableAppLifecycle`](../../packages/conduit_core/lib/ports/coverable_app_lifecycle.dart)
+over Flutter's: while a screen opened through `NativeScreens.present` is up,
+Flutter's own changes are not passed on, and the bridge reports the window
+scene's activation instead. A cover that goes while the app is in the
+background leaves it there until Flutter reports `resumed`. A widget that asks
+whether it is seen, such as the chat page keeping its chat read, follows
+Flutter's view instead (`viewLifecycleProvider`).
+
+No frame comes while covered. The chat notifier waits for a frame to publish
+streamed text only while the view draws: it follows `viewLifecycleProvider`
+for that alone, publishes at its cadence without a frame while the view is
+gone, and publishes at once a flush that was waiting for a frame when the
+cover went up. A socket provider that rebuilds connects after a frame, so its
+new socket waits for the cover to go: until then a screen hears of changes
+made elsewhere only through the pulls the core still runs, and pull to
+refresh (`chats.refresh`) pulls at once.
+
+A build without native screens, a screen the build leaves out, and Android
+answer `unavailable`.
+
+**No state restoration.** The app restores none of its own screens: after
+iOS ends it in the background, a launch starts at the splash route. A native
+screen saves nothing either, so it does not come back; the person returns to
+wherever Flutter starts.
 
 **One engine.** The window scene and CarPlay share the app's one engine, and
 CarPlay may start it with no window. Nothing is built until a client opens a
-session or a byte stream, and the debug probe opens one only once a window of
-the app is in front, so a CarPlay-only launch never builds the host.
+session or a byte stream, and the app's one client
+([`ProtocolProbeBridge`](../../ios/Runner/ProtocolProbeBridge.swift)) starts
+only when the first native screen opens, which needs a window. So neither a
+CarPlay-only launch nor a launch whose screens all stay Flutter's builds the
+host.

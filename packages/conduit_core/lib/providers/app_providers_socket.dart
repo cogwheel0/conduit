@@ -25,6 +25,11 @@ final socketServiceFactoryProvider = Provider<SocketServiceFactory>((ref) {
   );
 });
 
+/// Whether this host draws a form for an MCP server's request for input
+/// (`request:elicitation`). Off by default: the request is cancelled, as on
+/// the phone, which has no form for it.
+final socketAnswersElicitationProvider = Provider<bool>((ref) => false);
+
 @Riverpod(keepAlive: true)
 class SocketServiceManager extends _$SocketServiceManager {
   SocketService? _service;
@@ -137,6 +142,7 @@ class SocketServiceManager extends _$SocketServiceManager {
               isActive: isActive,
             );
           };
+      service.answersElicitation = ref.read(socketAnswersElicitationProvider);
       service.tetherDevicesChangedHandler = () {
         if (!ref.mounted || !identical(_service, service)) return;
         unawaited(ref.read(tetherDevicesProvider.notifier).changed());

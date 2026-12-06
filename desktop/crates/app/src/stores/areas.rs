@@ -94,6 +94,9 @@ pub struct AreasStore {
     /// The Hidden Chats last listed, kept through a refresh that fails: an
     /// open hidden session is still found (its title, its More menu).
     hermes_hidden_known: Vec<HermesSessionDto>,
+    /// Hermes sessions marked unread here: their dot shows even while they
+    /// are open, until they are opened again.
+    hermes_unread_here: std::collections::HashSet<String>,
     pub terminals: Option<Vec<TerminalServerDto>>,
     /// The areas whose list could not be read (and none is held): the
     /// sidebar offers Try Again instead of a loading line.
@@ -145,6 +148,22 @@ impl AreasStore {
     /// last listed either.
     pub fn forget_hermes_hidden(&mut self, id: &str) {
         self.hermes_hidden_known.retain(|s| s.id != id);
+    }
+
+    /// Session `id` was marked unread here (`true`), or read or opened
+    /// again (`false`).
+    pub fn hermes_marked_unread_here(&mut self, id: &str, unread: bool) {
+        if unread {
+            self.hermes_unread_here.insert(id.to_string());
+        } else {
+            self.hermes_unread_here.remove(id);
+        }
+    }
+
+    /// Whether session `id` shows its unread dot while open: the gateway
+    /// says it is unread, and it was marked so here.
+    pub fn hermes_unread_while_open(&self, id: &str) -> bool {
+        self.hermes_unread_here.contains(id)
     }
 
     /// The Hermes list as an action on a session answered it.
@@ -223,6 +242,7 @@ impl AreasStore {
                 self.hermes = None;
                 self.hermes_hidden = None;
                 self.hermes_hidden_known.clear();
+                self.hermes_unread_here.clear();
             }
             Area::Terminal => {
                 self.terminals = None;

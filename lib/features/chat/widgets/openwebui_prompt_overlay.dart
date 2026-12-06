@@ -118,6 +118,9 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
           context,
           approval: false,
         ),
+        // Never held here: the phone's socket cancels an MCP server's
+        // request on arrival (`SocketService.answersElicitation` is off).
+        OpenWebUiComposerPromptKind.elicitation => const SizedBox.shrink(),
       },
     );
   }

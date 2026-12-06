@@ -19,8 +19,12 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show appLifecycleProvider;
 
 import 'package:conduit_core/sync/sync_triggers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
@@ -1221,6 +1225,10 @@ class AppStartupFlow extends _$AppStartupFlow {
     // auth, foreground, connectivity-regained, and the periodic timer.
     _keepAlive(syncTriggersProvider);
 
+    // The LibreChat chats its server says are answering, which the Chats
+    // list spins: replies from another device or from before a relaunch.
+    _keepAlive(libreChatServerAnsweringPollProvider);
+
     // Install the remap-route consumer (Wiring C): swaps the active-chat /
     // pending-folder id in place when a local id is remapped to a server id.
     _keepAlive(remapRouteSyncProvider);
@@ -1414,72 +1422,79 @@ final silentLoginCoordinatorProvider = Provider<void>((ref) {
 ///
 /// Rationale: Socket.IO does not replay historical events. If the app was suspended,
 /// we may miss updates. On resume, invalidate conversations to reconcile state.
+///
+/// Follows the app, not Flutter's view: a native screen over Flutter is
+/// neither a pause nor a resume (`CoverableAppLifecycle`).
 final foregroundRefreshProvider = Provider<void>((ref) {
-  final observer = _ForegroundRefreshObserver(ref);
-  WidgetsBinding.instance.addObserver(observer);
-  ref.onDispose(() => WidgetsBinding.instance.removeObserver(observer));
+  final changes = ref.watch(appLifecycleProvider).changes.listen((phase) {
+    switch (phase) {
+      case AppLifecyclePhase.resumed:
+        _refreshOnResume(ref);
+      case AppLifecyclePhase.paused:
+        _persistPauseCheckpoint(ref);
+      case AppLifecyclePhase.inactive:
+      case AppLifecyclePhase.hidden:
+      case AppLifecyclePhase.detached:
+        break;
+    }
+  });
+  ref.onDispose(changes.cancel);
 });
 
-class _ForegroundRefreshObserver extends WidgetsBindingObserver {
-  final Ref _ref;
-  _ForegroundRefreshObserver(this._ref);
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      // Schedule to avoid side-effects during build frames
-      Future.microtask(() {
-        try {
-          // A session from a browser sign-in close to expiry is renewed now,
-          // in the background, before a request finds it expired.
-          unawaited(
-            _ref
-                .read(authStateManagerProvider.notifier)
-                .renewBrowserSessionIfExpiring(),
-          );
-        } catch (_) {}
-        try {
-          refreshConversationsCache(_ref);
-          _ref.invalidate(channelMessagesProvider);
-          _ref.invalidate(threadMessagesProvider);
-          _resetConversationWarmup(_ref);
-          unawaited(_refreshActiveConversationOnResume(_ref));
-          // Events added or changed elsewhere (the web UI) while the app was
-          // away get their reminders now.
-          if (_ref.read(calendarReminderSchedulerProvider.exists)) {
-            unawaited(_ref.read(calendarReminderSchedulerProvider).sync());
-          }
-        } catch (_) {}
-        // Resume already kicked off a forced conversations refresh above; only
-        // finish the warmup work that should run alongside it.
-        _scheduleForcedConversationWarmup(_ref, refreshConversations: false);
-      });
-    } else if (state == AppLifecycleState.paused) {
-      // D-07 pause checkpoint: echo an in-flight streaming turn to the local
-      // database so a background kill cannot lose it.
-      try {
-        unawaited(
-          _ref
-              .read(chatMessagesProvider.notifier)
-              .persistPauseCheckpoint()
-              .catchError((Object error, StackTrace stackTrace) {
-                DebugLogger.error(
-                  'pause-checkpoint-failed',
-                  scope: 'chat/pause-checkpoint',
-                  error: error,
-                  stackTrace: stackTrace,
-                );
-              }),
-        );
-      } catch (error, stackTrace) {
-        DebugLogger.error(
-          'pause-checkpoint-unavailable',
-          scope: 'chat/pause-checkpoint',
-          error: error,
-          stackTrace: stackTrace,
-        );
+void _refreshOnResume(Ref ref) {
+  // Schedule to avoid side-effects during build frames
+  Future.microtask(() {
+    try {
+      // A session from a browser sign-in close to expiry is renewed now,
+      // in the background, before a request finds it expired.
+      unawaited(
+        ref
+            .read(authStateManagerProvider.notifier)
+            .renewBrowserSessionIfExpiring(),
+      );
+    } catch (_) {}
+    try {
+      refreshConversationsCache(ref);
+      ref.invalidate(channelMessagesProvider);
+      ref.invalidate(threadMessagesProvider);
+      _resetConversationWarmup(ref);
+      unawaited(_refreshActiveConversationOnResume(ref));
+      // Events added or changed elsewhere (the web UI) while the app was
+      // away get their reminders now.
+      if (ref.read(calendarReminderSchedulerProvider.exists)) {
+        unawaited(ref.read(calendarReminderSchedulerProvider).sync());
       }
-    }
+    } catch (_) {}
+    // Resume already kicked off a forced conversations refresh above; only
+    // finish the warmup work that should run alongside it.
+    _scheduleForcedConversationWarmup(ref, refreshConversations: false);
+  });
+}
+
+/// D-07 pause checkpoint: echo an in-flight streaming turn to the local
+/// database so a background kill cannot lose it.
+void _persistPauseCheckpoint(Ref ref) {
+  try {
+    unawaited(
+      ref
+          .read(chatMessagesProvider.notifier)
+          .persistPauseCheckpoint()
+          .catchError((Object error, StackTrace stackTrace) {
+            DebugLogger.error(
+              'pause-checkpoint-failed',
+              scope: 'chat/pause-checkpoint',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }),
+    );
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'pause-checkpoint-unavailable',
+      scope: 'chat/pause-checkpoint',
+      error: error,
+      stackTrace: stackTrace,
+    );
   }
 }
 
@@ -1552,38 +1567,20 @@ Future<void> _refreshActiveConversationOnResume(Ref ref) async {
 /// - Missed socket events are reconciled by refreshing foreground state on
 ///   resume.
 final socketPersistenceProvider = Provider<void>((ref) {
-  final observer = _SocketPersistenceObserver();
-  WidgetsBinding.instance.addObserver(observer);
-  ref.onDispose(() => WidgetsBinding.instance.removeObserver(observer));
+  final changes = ref
+      .watch(appLifecycleProvider)
+      .changes
+      .where((phase) => phase == AppLifecyclePhase.resumed)
+      .listen((_) => _reconcileOnResume());
+  ref.onDispose(changes.cancel);
 });
 
-class _SocketPersistenceObserver extends WidgetsBindingObserver {
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    switch (state) {
-      case AppLifecycleState.paused:
-      case AppLifecycleState.inactive:
-        break;
-      case AppLifecycleState.resumed:
-        // Reconcile background state on resume to detect orphaned services
-        // or stale Flutter state from native service crashes
-        _reconcileOnResume();
-        break;
-      case AppLifecycleState.detached:
-      case AppLifecycleState.hidden:
-        break;
-    }
-  }
-
-  void _reconcileOnResume() {
-    // Fire-and-forget reconciliation with error handling
-    BackgroundStreamingHandler.instance.reconcileState().catchError((Object e) {
-      DebugLogger.error(
-        'socket-reconcile-failed',
-        scope: 'background',
-        error: e,
-      );
-      return false; // Return false to satisfy Future<bool> type
-    });
-  }
+/// Reconciles background state on resume to detect orphaned services or
+/// stale Flutter state from native service crashes.
+void _reconcileOnResume() {
+  // Fire-and-forget reconciliation with error handling
+  BackgroundStreamingHandler.instance.reconcileState().catchError((Object e) {
+    DebugLogger.error('socket-reconcile-failed', scope: 'background', error: e);
+    return false; // Return false to satisfy Future<bool> type
+  });
 }

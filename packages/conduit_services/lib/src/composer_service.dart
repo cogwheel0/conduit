@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
@@ -13,11 +15,22 @@ import 'package:conduit_core/features/direct_connections/providers/direct_mcp_pr
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show isHermesModel;
+import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart'
+    show HermesBackendMode;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesSecretsLoadingProvider;
+    show
+        hermesCapabilitiesProvider,
+        hermesConfigProvider,
+        hermesSecretsLoadingProvider;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
     show isTerminalAgentModel, isTerminalAgentModelId;
+import 'package:conduit_core/features/terminal/models/terminal_models.dart'
+    show TerminalServerInfo;
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
+    show folderMachineFor, terminalAvailableServersProvider;
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/model_controls.dart'
     show modelHasReasoningEffortControl;
@@ -121,6 +134,11 @@ final class ComposerService {
     final offer = _container.read(codeInterpreterOfferProvider);
     final block = _container.read(codeInterpreterBlockProvider);
     final kinds = composerAttachmentKinds(read, model);
+    // A Hermes chat's files go to its gateway (`/hermes-files`), never
+    // through the uploads to Open WebUI: offered only where the gateway
+    // takes them. The phone reads a Hermes chat's files on the device.
+    final hermes = model != null && isHermesModel(model);
+    final hermesFiles = await _hermesGatewayTakesFiles(wait: hermes);
     final openWebUi = composerSkillsAvailable(read, model);
     final directModel = model != null && hasReservedDirectIdentity(model);
     final webSearch = _container.read(webSearchAvailableProvider);
@@ -141,12 +159,15 @@ final class ComposerService {
     final chatId = query.chatId;
     // The chat is read for the account that asked, or not at all.
     if (chatId != null) account.require('the chat is read');
-    final agentChat = conversationUsesTerminalAgent(
-      model,
-      chatId == null ? null : await _conversation(chatId),
+    final conversation = chatId == null ? null : await _conversation(chatId);
+    final agentChat = conversationUsesTerminalAgent(model, conversation);
+    final folderTerminal = await _folderTerminal(
+      chatId == null ? query.folderId : conversation?.folderId,
+      account,
     );
     account.require('the composer options are answered');
     return ComposerOptions(
+      folderTerminal: folderTerminal,
       agentChat: agentChat,
       ownEffortControl:
           isTerminalAgentModel(model) || modelHasReasoningEffortControl(model),
@@ -170,9 +191,9 @@ final class ComposerService {
           ? null
           : block.name,
       attachments: AttachmentAvailability(
-        files: kinds.file,
+        files: hermes ? hermesFiles != false : kinds.file,
         serverFiles: kinds.serverFile,
-        images: kinds.image,
+        images: hermes ? hermesFiles != false : kinds.image,
         webPage: kinds.web,
         mcpContent: kinds.mcpContent,
       ),
@@ -185,6 +206,9 @@ final class ComposerService {
       // the server would carry their tokens as plain text.
       mentions: openWebUi && !directModel,
       steer: isHermesDesktopComposer(read, model),
+      redirect: composerRedirectAvailable(read, model),
+      hermesPaths: isHermesDesktopComposer(read, model),
+      hermesFiles: hermesFiles,
       imageConversions: alwaysConvertImageFormats.toList()..sort(),
       compareModels:
           !agentChat && _container.read(comparisonCommandAvailableProvider),
@@ -240,6 +264,71 @@ final class ComposerService {
     }
   }
 
+  /// The machine [folderId]'s folder holds its chats to (Open WebUI 0.13.5),
+  /// as the chat's turns use it ([chatFolderMachineProvider]). The server's
+  /// folder list carries no folder settings, so the folder is read again
+  /// first; its cached settings stand when that fails or is slow.
+  Future<FolderTerminal?> _folderTerminal(
+    String? folderId,
+    AccountScope account,
+  ) async {
+    if (folderId == null || folderId.isEmpty || !account.isCurrent) {
+      return null;
+    }
+    // The asking account's client and credentials, for its own server only.
+    final api = _container.read(apiServiceProvider);
+    final auth = api?.captureAuthSnapshot();
+    final folders = _container.read(foldersProvider.notifier);
+    final owner = folders.captureProjectOwner();
+    Folder? folder;
+    if (owner != null) {
+      try {
+        folder = await folders
+            .refreshProjectData(owner, folderId)
+            .timeout(_folderReadWait);
+      } on Object catch (error) {
+        DebugLogger.log(
+          'folder-read-failed',
+          scope: 'daemon/composer',
+          data: {'error': error.runtimeType.toString()},
+        );
+      }
+    }
+    if (folder == null && api != null && account.isCurrent) {
+      // Not stored here yet (the folder list still syncing): the server's.
+      try {
+        final raw = await api
+            .getFolderById(folderId, authSnapshot: auth)
+            .timeout(_folderReadWait);
+        if (raw != null) folder = Folder.fromJson(raw);
+      } on Object {
+        // Offline or refused: the cached settings below, if any.
+      }
+    }
+    try {
+      folder ??= (await readSettled(
+        _container,
+        foldersProvider.future,
+      )).where((f) => f.id == folderId).firstOrNull;
+    } on Object {
+      return null;
+    }
+    List<TerminalServerInfo>? servers;
+    try {
+      servers = await readSettled(
+        _container,
+        terminalAvailableServersProvider.future,
+      );
+    } on Object {
+      // Unknown: the folder's machine is taken as usable.
+    }
+    final machine = folderMachineFor(folder, servers);
+    if (machine == null || !machine.fixed) return null;
+    return FolderTerminal(id: machine.selectionId, name: machine.name);
+  }
+
+  static const _folderReadWait = Duration(seconds: 3);
+
   /// Whether a voice call may start with [model]: the core's admission, as
   /// the phone's launcher reads it. Hermes' secrets load at start; a Hermes
   /// model waits for them (as the launcher does) rather than reading
@@ -277,6 +366,32 @@ final class ComposerService {
       );
       return const <ToolSummary>[];
     }
+  }
+
+  /// Whether the Hermes connection in use takes files, once a Desktop
+  /// Gateway has said so. Only a Hermes model's options [wait] for it: any
+  /// other chat answers with what the gateway said so far and asks it
+  /// meanwhile, for the next answer (an `@` Hermes agent asks again).
+  Future<bool?> _hermesGatewayTakesFiles({required bool wait}) async {
+    if (_container.read(hermesConfigProvider).mode !=
+        HermesBackendMode.desktopGateway) {
+      return false;
+    }
+    if (!wait) {
+      unawaited(_settle(hermesCapabilitiesProvider.future));
+      return hermesGatewayTakesFiles(_container.read);
+    }
+    // The answer awaited, not the provider's state after it: a session
+    // reporting the contract asks the gateway again meanwhile.
+    final capabilities = await _settle(hermesCapabilitiesProvider.future);
+    final takes = hermesConnectionTakesFiles(
+      _container.read(hermesConfigProvider),
+      capabilities is HermesCapabilities ? capabilities : null,
+    );
+    // The gateway could not say: its discovery runs again when it is next
+    // asked, rather than the fallback it gave being kept.
+    if (takes == null) _container.invalidate(hermesCapabilitiesProvider);
+    return takes;
   }
 
   Future<bool> _voiceCallAdmitted(Model? model) async {

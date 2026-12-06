@@ -7,3 +7,7 @@ desktop/crates/app/assets/** -text
 desktop/crates/components/assets/** -text
 desktop/packaging/macos/widget/Fixtures/** -text
 desktop/crates/app/src/updates/fixtures/** -text
+
+# Shell scripts CI runs with bash on every runner, Windows included: always
+# LF, whatever a Windows checkout's core.autocrlf says (bash stops on CRLF).
+.github/actions/**/*.sh text eol=lf

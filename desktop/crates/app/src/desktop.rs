@@ -329,6 +329,7 @@ fn describe(request: &OpenRequest) -> &'static str {
     match request {
         OpenRequest::Share { .. } => "share",
         OpenRequest::Clipboard => "clipboard",
+        OpenRequest::SharedLink { .. } => "shared chat link",
         OpenRequest::Compose(_) => "new chat with content",
         OpenRequest::Chat { .. } => "chat",
         OpenRequest::NewChat { files, .. } if !files.is_empty() => "new chat with files",
@@ -375,6 +376,10 @@ fn dispatch(request: OpenRequest, cx: &mut App) {
                 log::info!("link to an unknown Settings tab; opening Settings");
             }
             crate::open_settings(resolved, cx);
+        }
+        OpenRequest::SharedLink { url } => {
+            show_main(cx);
+            crate::views::shared_link::open(url, false, cx);
         }
         OpenRequest::Chat { id } => {
             show_main(cx);
@@ -990,8 +995,18 @@ pub fn main_visible(cx: &mut App) -> bool {
 
 /// "Close to menu bar": whether closing the main window only hides it.
 pub fn closes_to_menu_bar(cx: &App) -> bool {
-    cx.try_global::<AppState>()
-        .is_some_and(|s| s.settings.read(cx).prefs.desktop.close_to_menu_bar)
+    close_only_hides(
+        cfg!(target_os = "macos"),
+        cx.try_global::<AppState>()
+            .is_some_and(|s| s.settings.read(cx).prefs.desktop.close_to_menu_bar),
+    )
+}
+
+/// Whether a close only hides the main window: only where a menu-bar item
+/// brings it back (the Mac). Elsewhere the setting's row is hidden, and a
+/// saved "on" would leave a window nothing can show again.
+fn close_only_hides(has_menu_bar_item: bool, close_to_menu_bar: bool) -> bool {
+    has_menu_bar_item && close_to_menu_bar
 }
 
 /// Hides the main window (closing it with "Close to menu bar" on). The
@@ -1595,9 +1610,41 @@ fn main_chat(navigation: &crate::stores::navigation::NavigationStore) -> Option<
     navigation.selection().chat_id()
 }
 
+/// A Hermes session's chat (`local:hermes_<id>`) as the sidebar names it:
+/// a Bot Chat by its bot, as its header does, else the session's row
+/// title. None for any other chat, and while neither list knows it.
+fn hermes_chat_title(
+    chat_id: &str,
+    areas: &crate::stores::areas::AreasStore,
+    rooms: &crate::stores::hermes_rooms::HermesRoomsStore,
+) -> Option<String> {
+    let session = chat_id
+        .strip_prefix("local:hermes_")
+        .filter(|s| !s.is_empty())?;
+    if let Some(bot) = rooms.bot_of_session(session) {
+        let title = bot.title.trim();
+        if !title.is_empty() {
+            return Some(title.to_string());
+        }
+    }
+    // Its own title only: a row falls back to the chat's first words, and
+    // a notification carries nothing said in a chat.
+    areas
+        .hermes_session(session)
+        .and_then(crate::views::sidebar::hermes_session_own_title)
+}
+
 /// A chat's title, from the sidebar's list or an open chat.
 fn chat_title(chat_id: &str, cx: &App) -> Option<String> {
     let state = cx.try_global::<AppState>()?;
+    // The chat list holds no Hermes chats.
+    if let Some(title) = hermes_chat_title(
+        chat_id,
+        state.stores.areas.read(cx),
+        state.stores.hermes_rooms.read(cx),
+    ) {
+        return Some(title);
+    }
     if let Some(title) = state
         .stores
         .chat_list
@@ -2579,6 +2626,23 @@ pub fn menu_bar_item_visible(cx: &App) -> bool {
 }
 
 #[cfg(test)]
+mod close_to_menu_bar_tests {
+    use super::*;
+
+    /// Off the Mac there is no menu-bar item, so a "Close to the Menu Bar"
+    /// saved on (its row is hidden there) never hides the main window.
+    #[test]
+    fn only_a_menu_bar_item_makes_a_close_hide_the_window() {
+        assert!(close_only_hides(true, true), "the Mac keeps the setting");
+        assert!(!close_only_hides(true, false));
+        assert!(
+            !close_only_hides(false, true),
+            "a saved on hid the window where nothing can show it again"
+        );
+    }
+}
+
+#[cfg(test)]
 mod quick_ask_draft_tests {
     use super::*;
 
@@ -2802,6 +2866,120 @@ mod on_screen_tests {
 }
 
 #[cfg(test)]
+mod hermes_title_tests {
+    use conduit_protocol::{HermesBotDto, HermesBots, HermesSessionDto, HermesSessions};
+
+    use super::*;
+    use crate::stores::areas::AreasStore;
+    use crate::stores::hermes_rooms::HermesRoomsStore;
+
+    fn session(id: &str, title: &str) -> HermesSessionDto {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "chatId": format!("local:hermes_{id}"),
+            "title": title,
+        }))
+        .unwrap()
+    }
+
+    fn listed(sessions: Vec<HermesSessionDto>) -> AreasStore {
+        let mut areas = AreasStore::default();
+        areas.hermes = Some(HermesSessions {
+            sessions,
+            ..Default::default()
+        });
+        areas
+    }
+
+    fn roster(bots: Vec<HermesBotDto>) -> HermesRoomsStore {
+        let mut rooms = HermesRoomsStore::default();
+        rooms.bots = Some(HermesBots {
+            available: true,
+            bots,
+            ..Default::default()
+        });
+        rooms
+    }
+
+    /// The notification for chat `chat_id`'s finished answer, titled as
+    /// [`chat_title`] titles a Hermes chat open in no window.
+    fn notified(chat_id: &str, areas: &AreasStore, rooms: &HermesRoomsStore) -> String {
+        notify::notification(
+            NotificationKind::Ready,
+            chat_id,
+            hermes_chat_title(chat_id, areas, rooms).as_deref(),
+            &notify::Words {
+                untitled: "New Chat",
+                ready: "Answer ready",
+                failed: "Answer failed",
+            },
+        )
+        .title
+    }
+
+    /// A Hermes chat open in no window: the chat list holds none, so its
+    /// title is its row's in the Hermes list.
+    #[test]
+    fn a_hermes_chat_is_notified_under_its_session_title() {
+        let areas = listed(vec![session("s1", "Tide pool survey")]);
+        let rooms = HermesRoomsStore::default();
+        assert_eq!(
+            notified("local:hermes_s1", &areas, &rooms),
+            "Tide pool survey"
+        );
+    }
+
+    /// A Bot Chat is named for its bot, as its header and row are, not
+    /// for its session ("Bot Chat").
+    #[test]
+    fn a_bot_chat_is_notified_under_its_bots_name() {
+        let areas = listed(vec![session("s2", "Bot Chat")]);
+        let bot: HermesBotDto = serde_json::from_value(serde_json::json!({
+            "name": "skipper",
+            "title": "Skipper",
+            "sessionId": "s2",
+        }))
+        .unwrap();
+        let rooms = roster(vec![bot]);
+        assert_eq!(notified("local:hermes_s2", &areas, &rooms), "Skipper");
+    }
+
+    /// A session with no title and nothing said yet, or one the list has
+    /// not read: the untitled word, as before.
+    #[test]
+    fn an_untitled_or_unlisted_hermes_chat_keeps_the_untitled_word() {
+        let rooms = HermesRoomsStore::default();
+        let areas = listed(vec![session("s3", "Untitled session")]);
+        assert_eq!(notified("local:hermes_s3", &areas, &rooms), "New Chat");
+        // Its row shows its first words; its notification does not.
+        let mut said = session("s4", "Untitled session");
+        said.preview = Some("Is the tide out?".into());
+        assert_eq!(
+            crate::views::sidebar::hermes_session_name(&said).as_deref(),
+            Some("Is the tide out?")
+        );
+        let areas = listed(vec![said]);
+        assert_eq!(notified("local:hermes_s4", &areas, &rooms), "New Chat");
+        assert_eq!(
+            notified("local:hermes_s3", &AreasStore::default(), &rooms),
+            "New Chat"
+        );
+    }
+
+    /// Any other chat is titled from the chat list and the open chats, as
+    /// before: never from the Hermes list, though a session there has its
+    /// id.
+    #[test]
+    fn another_chat_is_not_titled_from_the_hermes_list() {
+        let areas = listed(vec![session("c1", "Tide pool survey")]);
+        assert_eq!(
+            hermes_chat_title("c1", &areas, &HermesRoomsStore::default()),
+            None
+        );
+    }
+}
+
+#[cfg(test)]
 mod widget_tests {
     use conduit_protocol::{ChatSummary, PrimaryAccount};
     use gpui_kit::TestAppContext;
@@ -2824,6 +3002,9 @@ mod widget_tests {
             shared: false,
             read_only: false,
             unread: false,
+            on_device: false,
+            answering: false,
+            awaiting_approval: false,
             menu: Default::default(),
         }
     }

@@ -8,7 +8,9 @@ offers three models:
 
 - "fake-model" answers from the last *user* message (Open WebUI puts
   hidden tool results after it), case-insensitive, first match wins:
-  - "... the word: X", "... just: X": the word X;
+  - "... the word: X", "... just: X": the word X; asked to continue that
+    answer (the conversation ends with it), a message that also says
+    "nothing to add" gets an empty reply;
   - "what is my favourite colour": the colour an earlier message named;
   - "fail": HTTP 500; "refuse": HTTP 400 with a reason;
   - "time": a call to `get_current_timestamp` (with `__labels__`, and
@@ -30,6 +32,8 @@ offers three models:
   - "alerts": one of each GitHub-style alert;
   - "reason": reasoning (`reasoning_content`) first, then the answer below;
   - "code": python, html and mermaid code blocks;
+  - "tide page": an artifact, html then its css and js blocks ("tide page
+    two": another version of it); "tide picture": an svg block;
   - "math": inline and display math;
   - "long": about 32,000 characters, streamed in small chunks;
   - "slow": one word every 200 ms for a minute (to stop it);
@@ -366,7 +370,32 @@ def answer_for(text):
             'The user wants a short reasoned answer. First, recall that a day on '
             'the synthetic planet lasts 30 hours. Then divide by three. '
         ) * 3
-    if 'code' in t:
+    if 'tide page' in t:
+        two = 'two' in t
+        title = 'Tide board, second draft' if two else 'Tide board'
+        colour = '#0f766e' if two else '#1d4ed8'
+        body = (
+            'Here is a small tide board.\n\n'
+            f'```html\n<main>\n  <h1>{title}</h1>\n  <p id="level">High water at 06:12</p>\n'
+            '  <button id="next">Next tide</button>\n</main>\n```\n\n'
+            f'```css\nbody {{ font-family: sans-serif; margin: 24px; }}\nh1 {{ color: {colour}; }}\n'
+            'button { padding: 6px 12px; }\n```\n\n'
+            '```js\nconst times = ["High water at 06:12", "Low water at 12:25", '
+            '"High water at 18:40"];\nlet i = 0;\ndocument.getElementById("next").onclick = () => {\n'
+            '  i = (i + 1) % times.length;\n  document.getElementById("level").textContent = times[i];\n};\n```\n\n'
+            'Press the button to step through the tides.'
+        )
+    elif 'tide picture' in t:
+        body = (
+            'A tide curve as a picture.\n\n'
+            '```svg\n<svg xmlns="http://www.w3.org/2000/svg" width="320" height="140" viewBox="0 0 320 140">\n'
+            '  <rect width="320" height="140" fill="#e0f2fe"/>\n'
+            '  <path d="M0 70 C 40 10, 80 10, 120 70 S 200 130, 240 70 S 300 10, 320 40" '
+            'stroke="#0369a1" stroke-width="4" fill="none"/>\n'
+            '  <text x="12" y="128" font-family="sans-serif" font-size="14" fill="#075985">Synthetic tides</text>\n'
+            '</svg>\n```\n'
+        )
+    elif 'code' in t:
         body = (
             'Here is a function and two previews.\n\n'
             '```python\ndef orbit(period_hours: float) -> float:\n'
@@ -428,9 +457,18 @@ def direct_answer(text):
     return answer_for(text)
 
 
+# Context compaction's request (Open WebUI's default template), and the
+# summary the fake model gives it.
+COMPACTION_PROMPT = 'summarize the conversation history that will be compacted'
+COMPACTION_SUMMARY = ('The user asked to read the synthetic tide clock twice. '
+                      'The first reading was taken; the second is next.')
+
+
 def task_answer(text):
     """JSON for Open WebUI's background tasks, or None."""
     t = text.lower()
+    if COMPACTION_PROMPT in t:
+        return COMPACTION_SUMMARY
     if 'follow_ups' in t or 'follow-up' in t:
         return json.dumps(
             {'follow_ups': ['How long is a day there?', 'Show it as code', 'Explain the math']}
@@ -473,6 +511,18 @@ def server_fields(tools, name, args, *, labels=None, approval=False):
     if '__approval__' in props:
         args['__approval__'] = {'required': approval}
     return args
+
+
+def interpreter_code(lower, comment=False):
+    """What the fake model asks the code interpreter to run (fake_jupyter.py
+    answers by what the code holds: a picture for `plot`, a traceback for
+    `raise`, else each printed literal and a bare last number)."""
+    head = '# Tide range\n' if comment else ''
+    if 'fail' in lower:
+        return head + 'raise ValueError("no synthetic data")'
+    if 'plot' in lower:
+        return head + 'print("Plotting the synthetic tides")\nplot = "tide curve"'
+    return head + 'print("High water 4.1 m, low water 0.7 m")\n3.4'
 
 
 def called(messages, name):
@@ -996,7 +1046,9 @@ class Handler(BaseHTTPRequestHandler):
         last_user = users[-1] if users else {}
         user_text = text_of(last_user)
         lower = user_text.lower()
-        after_user = messages[messages.index(last_user) + 1:] if last_user else []
+        # By position: a chat may hold an earlier, equal user message.
+        last_index = max((i for i, m in enumerate(messages) if m.get('role') == 'user'), default=-1)
+        after_user = messages[last_index + 1:] if last_index >= 0 else []
         clock_answered = called(after_user, 'get_current_timestamp')
         fetch_answered = called(after_user, 'web_fetch')
         asked = tool_result(after_user, 'ask_user')
@@ -1005,14 +1057,26 @@ class Handler(BaseHTTPRequestHandler):
         ferried = tool_result(after_user, ferry) if ferry else None
         displayed = called(after_user, 'display_file')
         buoy = tool_result(after_user, 'read_buoy')
+        # Open WebUI's builtin tools, offered with native function calling.
+        interpreted = tool_result(after_user, 'execute_code')
+        visualized = tool_result(after_user, 'render_visualization')
+        delegated = tool_result(after_user, 'delegate_task')
+        timed = tool_result(after_user, 'timer')
 
         reasoning = None
         call = None
         task = None if stream else task_answer(user_text)
+        if COMPACTION_PROMPT in lower:
+            # FAKE_COMPACTION_SECONDS holds the summary back, so the
+            # "Compacting context" state can be seen while it runs.
+            time.sleep(float(os.environ.get('FAKE_COMPACTION_SECONDS', '0')))
         notes = NOTES.search(user_text)
         word = WORD.search(user_text)
         if task is not None:
             text = task
+        elif COMPACTION_PROMPT in lower:
+            # Open WebUI's context compaction asks for a summary.
+            text = COMPACTION_SUMMARY
         elif MERGE_PROMPT.search(user_text):
             text = MERGED
         elif 'effort' in lower and body.get('reasoning_effort') is not None:
@@ -1043,6 +1107,35 @@ class Handler(BaseHTTPRequestHandler):
                         f"and {reading['water_temp_c']} degrees water.")
             except (ValueError, KeyError, TypeError, IndexError):
                 text = f'The buoy tool says: {buoy}'
+        elif 'clock twice' in lower and 'calculate_timestamp' in tool_names:
+            # Two tool rounds, so a low compaction threshold
+            # (`params.compact_token_threshold`) compacts inside the loop.
+            compacted = any('[CONVERSATION SUMMARY]' in text_of(m) for m in messages)
+            if compacted:
+                text = 'Both clocks agree.'
+            elif not clock_answered:
+                call = tool_call('get_current_timestamp', server_fields(tools, 'get_current_timestamp', {}))
+                text = ''
+            elif not called(after_user, 'calculate_timestamp'):
+                call = tool_call('calculate_timestamp', server_fields(
+                    tools, 'calculate_timestamp', {'days_ago': 1}))
+                text = ''
+            else:
+                text = 'Both clocks agree.'
+        elif user_text.startswith('[ASYNC SUBAGENT COMPLETE'):
+            # A delegated task's report, put into the chat by the server.
+            text = 'The sub-agent counted 12 harbour markers.'
+        elif 'count the synthetic harbour markers' in lower:
+            # The sub-agent's own chat.
+            text = 'There are 12 synthetic harbour markers.'
+        elif interpreted is not None:
+            text = 'The interpreter has run: the tide range is in its output.'
+        elif visualized is not None:
+            text = 'The tide chart is drawn above.'
+        elif delegated is not None:
+            text = 'A sub-agent is counting the buoys; its report follows.'
+        elif timed is not None:
+            text = 'The timer is set.'
         elif planned:
             text = 'The plan is ready: one task done, one under way.'
         elif displayed:
@@ -1051,12 +1144,50 @@ class Handler(BaseHTTPRequestHandler):
             text = 'The page was not fetched, as expected: it was not in your message.'
         elif clock_answered:
             text = 'It is time for a test. The clock said so.'
+        elif 'nothing to add' in lower and messages and messages[-1].get('role') == 'assistant':
+            # Continue Response asked of an answer whose question says so.
+            text = ''
         elif word:
             text = word.group(1)
         elif COLOUR_QUESTION.search(user_text):
             facts = [COLOUR_FACT.search(text_of(m)) for m in users[:-1]]
             facts = [f.group(1) for f in facts if f]
             text = facts[-1] if facts else 'You have not told me.'
+        elif 'interpreter' in lower and 'execute_code' in tool_names:
+            code = interpreter_code(lower, comment=True)
+            call = tool_call('execute_code', server_fields(tools, 'execute_code', {'code': code}))
+            text = ''
+        elif 'interpreter' in lower and not tools:
+            # Legacy function calling: the code interpreter runs a tag in the
+            # answer's text, then asks again with the run's output in the
+            # answer so far; that second ask gets the closing words.
+            ran = any('code_interpreter' in text_of(m) or '<code_interpreter' in text_of(m)
+                      for m in after_user if m.get('role') == 'assistant')
+            if ran:
+                text = 'The interpreter has run: the tide range is in its output.'
+            else:
+                code = interpreter_code(lower)
+                text = ('Let me work it out.\n\n<code_interpreter type="code" lang="python">\n'
+                        f'{code}\n</code_interpreter>')
+        elif 'visualize' in lower and 'render_visualization' in tool_names:
+            call = tool_call('render_visualization', server_fields(tools, 'render_visualization', {
+                'title': 'Synthetic tide heights',
+                'html': '<svg viewBox="0 0 200 80" xmlns="http://www.w3.org/2000/svg">'
+                        '<rect x="10" y="30" width="30" height="50" fill="#0369a1"/>'
+                        '<rect x="60" y="10" width="30" height="70" fill="#0369a1"/>'
+                        '<rect x="110" y="45" width="30" height="35" fill="#0369a1"/>'
+                        '<rect x="160" y="20" width="30" height="60" fill="#0369a1"/></svg>',
+            }))
+            text = ''
+        elif 'delegate' in lower and 'delegate_task' in tool_names:
+            call = tool_call('delegate_task', server_fields(tools, 'delegate_task', {
+                'task': 'Count the synthetic harbour markers and report the number.',
+                'title': 'Count harbour markers',
+            }))
+            text = ''
+        elif 'egg timer' in lower and 'timer' in tool_names:
+            call = tool_call('timer', server_fields(tools, 'timer', {'prompt': 'Check the synthetic tide gauge.', 'at': '15s'}))
+            text = ''
         elif 'buoy' in lower and 'read_buoy' in tool_names:
             call = tool_call('read_buoy', server_fields(tools, 'read_buoy', {'station': 'North Mole'}))
             text = ''

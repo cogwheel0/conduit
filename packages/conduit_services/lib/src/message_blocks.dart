@@ -5,6 +5,9 @@ import 'package:collection/collection.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
 import 'package:conduit_core/features/chat/views/chat_status_display.dart';
+import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
+    as core_rows
+    show ServerWrittenKind, ServerWrittenRow, SubAgentOutcome;
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -14,7 +17,7 @@ import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show isHeldReplyUnresolvedError;
 import 'package:conduit_core/services/structured_output.dart'
-    show displayedChatFiles;
+    show OutputCompactionStage, displayedChatFiles, outputCompactions;
 import 'package:conduit_core/utils/source_reference_helper.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' as md;
 import 'package:conduit_core/features/tether/tether_relay_failure.dart';
@@ -47,26 +50,36 @@ final class MessageBlocks {
   int misses = 0;
 
   /// [message]'s blocks; empty for anything but an assistant message.
-  List<MessageBlockDto> forMessage(core.ChatMessage message) {
+  /// [carried] are the sources of earlier turns it cites
+  /// (`ConversationCitations.carriedSources`).
+  List<MessageBlockDto> forMessage(
+    core.ChatMessage message, {
+    List<core.ChatSourceReference> carried = const <core.ChatSourceReference>[],
+  }) {
     if (message.role != 'assistant') return const <MessageBlockDto>[];
     return _cached(
       message.id,
       message.content,
-      messageBlockInputsHash(message),
-      () => toDtos(assistantMessageBlocks(message)),
+      _withCarried(messageBlockInputsHash(message), carried),
+      () => toDtos(assistantMessageBlocks(message, carriedSources: carried)),
     );
   }
 
-  /// The blocks of [version], an earlier answer kept on [message].
+  /// The blocks of [version], an earlier answer kept on [message], with the
+  /// sources of earlier turns it cites, [carried].
   List<MessageBlockDto> forVersion(
     core.ChatMessage message,
-    core.ChatMessageVersion version,
-  ) => _cached(
+    core.ChatMessageVersion version, {
+    List<core.ChatSourceReference> carried = const <core.ChatSourceReference>[],
+  }) => _cached(
     '${message.id}#${version.id}',
     version.content,
-    _versionInputsHash(version),
-    () => toDtos(assistantVersionBlocks(version)),
+    _withCarried(_versionInputsHash(version), carried),
+    () => toDtos(assistantVersionBlocks(version, carriedSources: carried)),
   );
+
+  static int _withCarried(int inputs, List<core.ChatSourceReference> carried) =>
+      carried.isEmpty ? inputs : Object.hash(inputs, _deep.hash(carried));
 
   List<MessageBlockDto> _cached(
     String key,
@@ -90,6 +103,23 @@ final class MessageBlocks {
     }
     return blocks;
   }
+
+  /// The artifacts of an answer whose text is [content], as the wire
+  /// carries them ([md.answerArtifacts]).
+  static List<ArtifactDto> artifacts(String content) =>
+      List<ArtifactDto>.unmodifiable(
+        md
+            .answerArtifacts(content)
+            .map(
+              (a) => ArtifactDto(
+                kind: switch (a.kind) {
+                  md.ArtifactKind.html => ArtifactKindDto.html,
+                  md.ArtifactKind.svg => ArtifactKindDto.svg,
+                },
+                content: a.content,
+              ),
+            ),
+      );
 
   /// The core's blocks, as the wire carries them.
   static List<MessageBlockDto> toDtos(List<AssistantBlock> blocks) =>
@@ -192,6 +222,13 @@ final class MessageBlocks {
       kind: MessageBlockKind.followUps,
       followUps: followUps,
     ),
+    AssistantCompactionBlock(:final stage, :final summary) => MessageBlockDto(
+      kind: MessageBlockKind.compaction,
+      summary: summary.isEmpty ? null : summary,
+      pending: stage == OutputCompactionStage.running,
+      done: stage != OutputCompactionStage.running,
+      isError: stage == OutputCompactionStage.failed,
+    ),
   };
 
   static MessageBlockDto _markdownDto(md.MessageBlock block) => switch (block) {
@@ -213,7 +250,7 @@ final class MessageBlocks {
             id: call.id,
             name: call.name,
             arguments: call.arguments,
-            result: call.result,
+            result: call.shownResult,
             done: call.done,
             pending: call.pending,
             status: call.status,
@@ -223,8 +260,24 @@ final class MessageBlocks {
             shownEmbeds: embedDtos(
               assistantEmbeds(call.embeds, argsText: call.arguments),
             ),
+            label: call.shownLabel.isEmpty ? null : call.shownLabel,
+            nameIsTitle: call.nameIsTitle,
           ),
       ],
+    ),
+    md.CodeInterpreterMessageBlock(:final run?) => MessageBlockDto(
+      kind: MessageBlockKind.codeInterpreter,
+      code: block.code,
+      language: block.language,
+      output: run.text,
+      error: run.error.isEmpty ? null : run.error,
+      isError: run.isError,
+      files: chatFileDtos(<Map<String, dynamic>>[
+        for (final image in run.images)
+          <String, dynamic>{'type': 'image', 'url': image},
+      ]),
+      done: block.done,
+      pending: block.pending,
     ),
     md.CodeInterpreterMessageBlock() => MessageBlockDto(
       kind: MessageBlockKind.codeInterpreter,
@@ -289,6 +342,7 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   _deep.hash(message.files),
   _deep.hash(message.embeds),
   _deep.hash(displayedChatFiles(message.output)),
+  _compactionInputsHash(message.output),
   _deep.hash(message.attachmentIds),
   _deep.hash(message.statusHistory),
   message.error,
@@ -299,10 +353,18 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   _deep.hash(message.metadata?[kHermesErrorSurfaceMeta]),
 );
 
+/// What the cut at an answer's compactions reads besides its content: the
+/// whole output, whose render the content is checked against and whose
+/// compactions can change state while the text stays the same. An answer
+/// without a compaction is not cut, so its output is not hashed.
+int _compactionInputsHash(List<Map<String, dynamic>>? output) =>
+    outputCompactions(output).isEmpty ? 0 : _deep.hash(output);
+
 int _versionInputsHash(core.ChatMessageVersion version) => Object.hash(
   _deep.hash(version.files),
   _deep.hash(version.embeds),
   _deep.hash(displayedChatFiles(version.output)),
+  _compactionInputsHash(version.output),
   version.error,
   _deep.hash(version.codeExecutions),
   _deep.hash(version.sources),
@@ -336,6 +398,29 @@ List<ChatSourceDto> chatSourceDtos(List<core.ChatSourceReference> sources) =>
           type: (sources[i].type?.trim().isNotEmpty ?? false)
               ? sources[i].type!.trim()
               : null,
+        ),
+    ];
+
+/// A server-written message's rows ([serverWrittenRows]), as the wire
+/// carries them; empty for null.
+List<ServerWrittenRowDto> serverRowDtos(List<core_rows.ServerWrittenRow>? rows) =>
+    <ServerWrittenRowDto>[
+      for (final row in rows ?? const <core_rows.ServerWrittenRow>[])
+        ServerWrittenRowDto(
+          kind: switch (row.kind) {
+            core_rows.ServerWrittenKind.subagent => ServerWrittenKind.subagent,
+            core_rows.ServerWrittenKind.timer => ServerWrittenKind.timer,
+            core_rows.ServerWrittenKind.message => ServerWrittenKind.message,
+          },
+          outcome: switch (row.outcome) {
+            null => null,
+            core_rows.SubAgentOutcome.finished => SubAgentOutcome.finished,
+            core_rows.SubAgentOutcome.stopped => SubAgentOutcome.stopped,
+            core_rows.SubAgentOutcome.failed => SubAgentOutcome.failed,
+          },
+          title: row.title,
+          duration: row.duration,
+          body: row.body,
         ),
     ];
 
@@ -381,7 +466,20 @@ List<ChatFileDto> chatFileDtos(List<Map<String, dynamic>>? files) =>
     ];
 
 /// One file of [chatFileDtos], or null when there is nothing to load it by.
+/// A file sent to a Hermes agent, or kept on the device, is held by no
+/// server: it is its name alone, a chip with nothing to load.
 ChatFileDto? chatFileDto(Map<String, dynamic> file) {
+  if (const {
+    'hermes_local',
+    'hermes_desktop_file',
+    'hermes_responses_file',
+  }.contains(file['source'])) {
+    final name = (file['name'] ?? file['filename'])?.toString() ?? '';
+    return ChatFileDto(
+      name: name.isEmpty ? 'file' : name,
+      contentType: file['content_type']?.toString(),
+    );
+  }
   final url = file['url']?.toString() ?? '';
   final nested = file['file'] is Map
       ? Map<String, dynamic>.from(file['file'] as Map)

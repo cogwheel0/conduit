@@ -317,6 +317,8 @@ pub enum Hint {
     NoResults,
     /// The search index may still be missing chats.
     SearchIncomplete,
+    /// The Hermes sessions could not be searched.
+    HermesSearchFailed,
     /// The list or the search could not be had.
     Failed,
 }
@@ -487,6 +489,8 @@ pub enum SidebarItem {
         depth: usize,
     },
     LoadMore,
+    /// The next page of archived chats, under the open Archived section.
+    LoadMoreArchived,
     /// The Archived toggle, with how many there are.
     Archived {
         count: i64,
@@ -903,9 +907,23 @@ pub fn flatten(
                 chat: c.clone(),
                 depth: 0,
             }));
+            if more_archived(list) {
+                out.push(SidebarItem::LoadMoreArchived);
+            }
         }
     }
     out
+}
+
+/// Whether archived chats remain beyond those `list` holds: its count
+/// leaves out pinned ones, which are listed whatever the page.
+pub fn more_archived(list: &ChatList) -> bool {
+    let listed = list
+        .chats
+        .iter()
+        .filter(|c| c.archived && !c.pinned)
+        .count();
+    list.archived_count > listed as i64
 }
 
 /// `rows` without the rows of the sections `collapsed` says are closed: a
@@ -920,7 +938,9 @@ pub fn collapse(rows: Vec<SidebarItem>, collapsed: impl Fn(&Section) -> bool) ->
             }
             // The archived toggle and paging close the dated list; they
             // belong to no section.
-            SidebarItem::LoadMore | SidebarItem::Archived { .. } => {
+            SidebarItem::LoadMore
+            | SidebarItem::LoadMoreArchived
+            | SidebarItem::Archived { .. } => {
                 hidden = false;
                 true
             }
@@ -993,6 +1013,9 @@ mod tests {
     fn chat(id: &str) -> ChatSummary {
         ChatSummary {
             unread: false,
+            on_device: false,
+            answering: false,
+            awaiting_approval: false,
             read_only: false,
             id: id.into(),
             title: id.into(),
@@ -1414,6 +1437,34 @@ mod tests {
         assert_eq!(rows.last().and_then(SidebarItem::chat_id), Some("old"));
     }
 
+    /// More archived chats remain while the count is above the listed
+    /// archived chats that are not pinned (a pinned one is never counted),
+    /// and only the open section offers them.
+    #[test]
+    fn archived_chats_beyond_the_page_are_offered_under_the_open_section() {
+        let mut old = chat("old");
+        old.archived = true;
+        let mut kept = chat("kept");
+        kept.archived = true;
+        kept.pinned = true;
+        let mut l = list(vec![chat("today"), old, kept], vec![]);
+        l.archived_visible = true;
+        let last = |l: &ChatList| {
+            let rows = flatten(&build_sidebar(l, &now()), &BTreeSet::new(), l);
+            rows.last().cloned()
+        };
+
+        l.archived_count = 2;
+        assert!(matches!(last(&l), Some(SidebarItem::LoadMoreArchived)));
+        // Every archived chat listed: nothing more, whatever is pinned.
+        l.archived_count = 1;
+        assert!(!matches!(last(&l), Some(SidebarItem::LoadMoreArchived)));
+        // A closed section offers none.
+        l.archived_count = 2;
+        l.archived_visible = false;
+        assert!(matches!(last(&l), Some(SidebarItem::Archived { .. })));
+    }
+
     #[test]
     fn folder_contents_fill_in_past_the_loaded_page() {
         let l = list(vec![filed("a", "f")], vec![folder("f", "F", None)]);
@@ -1692,6 +1743,7 @@ mod tests {
             hidden: false,
             source: None,
             running: false,
+            unread: None,
         };
         let hermes = HermesSessions {
             sessions: vec![session("s1", false)],
@@ -1813,6 +1865,7 @@ mod tests {
             hidden: false,
             source: None,
             running: false,
+            unread: None,
         };
         let hermes = HermesSessions {
             sessions: vec![session("s1")],

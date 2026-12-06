@@ -60,6 +60,7 @@ fn chat_value() -> Value {
                 format!("Show me part {} of the harbour's week.", i / 2)
             };
             ChatMessageDto {
+                context_summary: None,
                 sibling_ids: vec![],
                 parent_id: None,
                 slot: None,
@@ -80,6 +81,7 @@ fn chat_value() -> Value {
                 usage: None,
                 rating: None,
                 files: vec![],
+                artifacts: vec![],
                 blocks: if assistant {
                     vec![text_block(content)]
                 } else {
@@ -87,18 +89,23 @@ fn chat_value() -> Value {
                 },
                 queued: None,
                 held: false,
+                server_rows: vec![],
             }
         })
         .collect();
     serde_json::to_value(ChatResult {
         chat: Some(ChatDetail {
             hermes: None,
+            shared_link: None,
             abilities: Default::default(),
             temporary: false,
             share_id: None,
             read_only: false,
             summary: ChatSummary {
                 unread: false,
+                on_device: false,
+                answering: false,
+                awaiting_approval: false,
                 read_only: false,
                 id: "fixture".into(),
                 title: "Fifty diagrams".into(),

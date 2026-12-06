@@ -552,7 +552,7 @@ async fn compare(chat_id: &str, main: AnyWindowHandle, dir: &Path, cx: &mut Asyn
     };
     in_pane(cx, move |p, _, cx| {
         p.composer_store
-            .update(cx, |c, cx| c.set_compare_with(Some(other), cx))
+            .update(cx, |c, cx| c.toggle_compare_with(other, cx))
     });
     settle(cx, 300).await;
     shoot_both_modes(main, dir, "actions-compare-chip", cx).await;

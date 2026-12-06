@@ -74,6 +74,7 @@ class _FlagsService extends HermesApiService {
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   }) async {
     final flags = {'pinned': ?pinned, 'archived': ?archived, 'hidden': ?hidden};
     edits.add(

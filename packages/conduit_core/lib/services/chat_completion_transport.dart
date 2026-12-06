@@ -211,6 +211,35 @@ final class ChatCompletionHeld implements Exception {
       'running reply ends';
 }
 
+/// Continue Response asked of a server, or in a chat, that does not store
+/// the answer it would append to: an Open WebUI older than 0.9 (which takes
+/// only the older request shape), or an answer with no id. Nothing was sent.
+final class ContinueAnswerUnsupported implements Exception {
+  const ContinueAnswerUnsupported();
+
+  @override
+  String toString() => 'This server cannot continue a stored answer';
+}
+
+/// Continue Response with no live connection to the server: Open WebUI
+/// streams a continuation to the socket session that asked for it. Nothing
+/// was sent.
+final class ContinueAnswerNeedsConnection implements Exception {
+  const ContinueAnswerNeedsConnection();
+
+  @override
+  String toString() => 'Continuing an answer needs a live connection';
+}
+
+/// Continue Response stopped while it prepared: its request never went out
+/// and the answer is as it was.
+final class ContinueAnswerStopped implements Exception {
+  const ContinueAnswerStopped();
+
+  @override
+  String toString() => 'The continuation was stopped before it was sent';
+}
+
 /// Stored as the error of a regeneration the server held
 /// ([ChatCompletionHeld]) whose question already has an answer: Open WebUI
 /// 0.13.4 answers a held message only while nothing answers it, so it never

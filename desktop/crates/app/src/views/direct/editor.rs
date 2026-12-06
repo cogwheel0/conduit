@@ -132,7 +132,10 @@ impl DirectEditorSheet {
             if c.open_web_ui {
                 l10n.open_web_ui_direct_connection_delete_message(&c.name)
             } else {
-                l10n.desktop_direct_delete_message()
+                crate::l10n::mac_or_pc(
+                    l10n.desktop_direct_delete_message(),
+                    l10n.desktop_direct_delete_message_pc(),
+                )
             },
             l10n.delete(),
             l10n.cancel(),
@@ -337,7 +340,10 @@ impl Render for DirectEditorSheet {
         let subtitle = if form.open_web_ui {
             l10n.open_web_ui_direct_connection_editor_description()
         } else {
-            l10n.desktop_direct_editor_subtitle()
+            crate::l10n::mac_or_pc(
+                l10n.desktop_direct_editor_subtitle(),
+                l10n.desktop_direct_editor_subtitle_pc(),
+            )
         };
         let body = self.form.update(cx, |f, cx| {
             // The address as it is now, however it got there.

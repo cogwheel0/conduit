@@ -13,6 +13,10 @@ import 'package:conduit_core/models/chat_comparison.dart'
         kSettledHereMetadataKey,
         kStoppedHereMetadataKey,
         kTakenFromServerMetadataKey;
+import 'package:conduit_core/services/structured_output.dart'
+    show parseOpenWebUIStructuredOutput;
+import 'package:conduit_core/services/structured_output_renderer.dart'
+    show renderStructuredOutputBlocks;
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
@@ -948,6 +952,69 @@ void main() {
       },
     };
 
+    test('a compaction summary the server stored survives a save made here, '
+        'on its message only', () async {
+      final pull = PullSync(
+        client: client,
+        db: db,
+        locks: chatLocks,
+        remapper: remapper,
+      );
+      final blob = beanRows();
+      final messages =
+          (blob['history'] as Map<String, dynamic>)['messages']
+              as Map<String, dynamic>;
+      (messages['a1'] as Map<String, dynamic>)['contextSummary'] =
+          'Bean rows go 45 cm apart.';
+      server.seedChat(
+        id: 'srv-compact',
+        blob: blob,
+        createdAt: 100,
+        updatedAt: 7000,
+      );
+      await pull.pullChat('srv-compact');
+
+      // The answer written again here from a copy read before the
+      // compaction, as a turn's echo writes it, then a save of the chat.
+      await db.messagesDao.upsertLocalEcho(
+        MessageRowData(
+          id: 'a1',
+          chatId: 'srv-compact',
+          parentId: 'q1',
+          role: 'assistant',
+          content: 'About 45 cm, or 50.',
+          createdAt: 100,
+          orderIndex: 0,
+          payload: const <String, dynamic>{
+            'id': 'a1',
+            'parentId': 'q1',
+            'childrenIds': <String>[],
+            'role': 'assistant',
+            'content': 'About 45 cm, or 50.',
+            'done': true,
+          },
+        ),
+      );
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        'srv-compact',
+        title: const Value('Bean rows, spaced'),
+        enqueue: true,
+      );
+      await push.pushUpdateChat('srv-compact');
+
+      final stored =
+          ((server.getChatById('srv-compact')!['chat']
+                      as Map<String, dynamic>)['history']
+                  as Map<String, dynamic>)['messages']
+              as Map<String, dynamic>;
+      final answer = stored['a1'] as Map<String, dynamic>;
+      check(answer['content']).equals('About 45 cm, or 50.');
+      check(answer['contextSummary']).equals('Bean rows go 45 cm apart.');
+      check(
+        (stored['q1'] as Map<String, dynamic>).containsKey('contextSummary'),
+      ).isFalse();
+    });
+
     test('a chat read here stays read when a save made here lands on the '
         'server later', () async {
       var now = 7000;
@@ -1635,6 +1702,75 @@ void main() {
       check((messages['srv-held-m1'] as Map)['meta'])
           .isA<Map>()
           .deepEquals({'status': 'pending'});
+    });
+
+    test('leaves out the answer of a turn that will ask to be held until its '
+        'request takes the ask', () async {
+      // Open WebUI 0.13.5 walks from the question's parent to the newest
+      // message before it holds the question: the answer must not be there.
+      server.seedChat(
+        id: 'srv-queue',
+        blob: {
+          'title': 'Title srv-queue',
+          'history': {'messages': <String, dynamic>{}, 'currentId': null},
+        },
+        createdAt: 100,
+        updatedAt: 150,
+      );
+      await seedLocalChat(db, id: 'srv-queue', messageCount: 1, dirty: true);
+      await db
+          .into(db.messages)
+          .insert(
+            MessagesCompanion.insert(
+              id: 'srv-queue-a1',
+              chatId: 'srv-queue',
+              parentId: const Value('srv-queue-m1'),
+              role: 'assistant',
+              content: '',
+              createdAt: 1002,
+              orderIndex: 1,
+              dirty: const Value(true),
+              payload: jsonEncode(<String, dynamic>{
+                'id': 'srv-queue-a1',
+                'parentId': 'srv-queue-m1',
+                'childrenIds': <String>[],
+                'role': 'assistant',
+                'content': '',
+                'timestamp': 1002,
+              }),
+            ),
+          );
+      await (db.update(db.chats)..where((t) => t.id.equals('srv-queue'))).write(
+        const ChatsCompanion(currentMessageId: Value('srv-queue-a1')),
+      );
+      await db.transaction(
+        () => db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'srv-queue',
+          payload: const RequestCompletionPayload(
+            assistantMessageId: 'srv-queue-a1',
+            model: 'm',
+            queue: true,
+          ).toJson(),
+        ),
+      );
+
+      Map<dynamic, dynamic> storedHistory() =>
+          (server.getChatById('srv-queue')!['chat'] as Map)['history'] as Map;
+
+      await push.pushUpdateChat('srv-queue');
+      check((storedHistory()['messages'] as Map).keys.toSet())
+          .deepEquals({'srv-queue-m1'});
+      check(storedHistory()['currentId']).equals('srv-queue-m1');
+
+      // Taken once, as the first attempt sends: a later one never asks.
+      check(await db.outboxDao.takeQueueAsk('srv-queue', 'srv-queue-a1'))
+          .isTrue();
+      check(await db.outboxDao.takeQueueAsk('srv-queue', 'srv-queue-a1'))
+          .isFalse();
+      await push.pushUpdateChat('srv-queue');
+      check((storedHistory()['messages'] as Map).keys.toSet())
+          .deepEquals({'srv-queue-m1', 'srv-queue-a1'});
     });
 
     test('defers update when the chat body is only an envelope stub', () async {
@@ -2336,6 +2472,65 @@ void main() {
       check(server.chatStops).deepEquals([chatId]);
       check((await answerHere()).dirty).isFalse();
       check(isConversationUnread(await pulled())).isFalse();
+    });
+
+    test('a cut-off answer that holds more than the output stored on the '
+        'server clears that output by name', () async {
+      // Open WebUI 0.13.5 keeps a stored field an update leaves out, and
+      // shows an output's text over the content.
+      await seed(
+        stored: 'Gales',
+        output: [
+          {
+            'type': 'message',
+            'role': 'assistant',
+            'content': [
+              {'type': 'output_text', 'text': 'Gales'},
+            ],
+          },
+        ],
+      );
+      await settleCutOff();
+
+      await push.pushUpdateChat(chatId);
+
+      check(onServer('a1'))
+        ..has((it) => it['content'], 'content').equals(kept)
+        ..has((it) => it.containsKey('output'), 'sends output').isTrue()
+        ..has((it) => it['output'], 'output').isNull();
+    });
+
+    test('a cut-off answer with the same text as the output stored on the '
+        'server but more reasoning clears that output by name', () async {
+      List<Map<String, dynamic>> output(String reasoning) => [
+        {
+          'type': 'reasoning',
+          'summary': [
+            {'type': 'summary_text', 'text': reasoning},
+          ],
+        },
+        {
+          'type': 'message',
+          'role': 'assistant',
+          'content': [
+            {'type': 'output_text', 'text': 'Gales veer'},
+          ],
+        },
+      ];
+      await seed(stored: 'Gales veer', output: output('Fronts turn.'));
+      await settleCutOff(
+        renderStructuredOutputBlocks(
+          parseOpenWebUIStructuredOutput(
+            output('Fronts turn the wind, and the sea answers.'),
+          ),
+        ),
+      );
+
+      await push.pushUpdateChat(chatId);
+
+      check(onServer('a1'))
+        ..has((it) => it.containsKey('output'), 'sends output').isTrue()
+        ..has((it) => it['output'], 'output').isNull();
     });
 
     test('a cut-off answer whose unfinished copy on the server holds more '

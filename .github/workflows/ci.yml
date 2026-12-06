@@ -58,6 +58,10 @@ jobs:
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       # One `pub get` at the workspace root resolves every member.
       - run: flutter pub get
+      # Before anything runs the build hooks: package:sqlite3's hook
+      # downloads its library, and a bad download fails the step that
+      # happened to run the hooks first (see the action).
+      - uses: ./.github/actions/sqlite3-library
       # Every workspace member with codegen, not only this job's own: a
       # package is analyzed against the generated code of what it imports.
       # Each member keeps its own build cache, and the app never waited on
@@ -111,6 +115,9 @@ jobs:
       daemon: ${{ steps.diff.outputs.daemon }}
       swift: ${{ steps.diff.outputs.swift }}
       protocol_swift: ${{ steps.diff.outputs.protocol_swift }}
+      theme_swift: ${{ steps.diff.outputs.theme_swift }}
+      strings_swift: ${{ steps.diff.outputs.strings_swift }}
+      screens_swift: ${{ steps.diff.outputs.screens_swift }}
       macos: ${{ steps.diff.outputs.macos }}
       full: ${{ steps.diff.outputs.full }}
     steps:
@@ -144,6 +151,9 @@ jobs:
             echo "daemon=$(touches apps/daemon packages third_party pubspec.yaml pubspec.lock)"
             echo "swift=$(touches ios/ConduitPushCore push)"
             echo "protocol_swift=$(touches ios/ConduitProtocol packages/conduit_protocol)"
+            echo "theme_swift=$(touches ios/ConduitTheme packages/conduit_theme)"
+            echo "strings_swift=$(touches ios/ConduitStrings tool/generate_ios_strings.dart)"
+            echo "screens_swift=$(touches ios/ConduitScreens ios/ConduitProtocol ios/ConduitStrings ios/ConduitTheme packages/conduit_protocol)"
             echo "macos=$macos"
             echo "full=$FULL"
           } >> "$GITHUB_OUTPUT"
@@ -256,6 +266,8 @@ jobs:
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
+      # Before anything runs the build hooks, as in the mobile job.
+      - uses: ./.github/actions/sqlite3-library
       # Every package with codegen, not only the one being checked: a package
       # is analyzed against the generated code of what it imports. No package
       # imports the app, so the app's codegen is left to the mobile job.
@@ -366,6 +378,8 @@ jobs:
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
+      # Before anything runs the build hooks, as in the mobile job.
+      - uses: ./.github/actions/sqlite3-library
       # The daemon compiles against the core's and the protocol's generated
       # code; the app's is not needed.
       - name: Generate code
@@ -417,6 +431,8 @@ jobs:
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
+      # Before anything runs the build hooks, as in the mobile job.
+      - uses: ./.github/actions/sqlite3-library
       # The daemon compiles against the core's and the protocol's generated
       # code; the app's is not needed.
       - name: Generate code
@@ -459,6 +475,8 @@ jobs:
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
+      # Before anything runs the build hooks, as in the mobile job.
+      - uses: ./.github/actions/sqlite3-library
       - name: Check package boundaries
         run: dart run tool/check_package_boundaries.dart
       # conduit_markdown is meant for a web renderer too: compile it and
@@ -486,10 +504,18 @@ jobs:
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
+      # Before anything runs the build hooks, as in the mobile job.
+      - uses: ./.github/actions/sqlite3-library
       - name: Verify ARB descriptions
         run: dart run tool/verify_arb_descriptions.dart
       - name: Validate ARB locales and placeholders
         run: dart run tool/validate_arb_locales.dart
+      - name: Fail if the iOS strings drifted from the ARBs
+        run: |
+          dart run tool/generate_ios_strings.dart --check || {
+            echo "::error::ios/ConduitStrings is stale or a listed key is missing: run 'dart run tool/generate_ios_strings.dart' and commit what it writes."
+            exit 1
+          }
 
   # The Python half of push notifications: the shared Web Push library, the
   # Open WebUI function and the Hermes plugin. Uses the runner's Python.
@@ -567,3 +593,48 @@ jobs:
           persist-credentials: false
       - name: Test
         run: swift test --package-path ios/ConduitProtocol
+
+  # The palettes for native screens (generated by
+  # packages/conduit_theme/bin/export_theme_swift.dart). The Dart packages
+  # job fails when Generated.swift is stale (conduit_theme's
+  # theme_swift_test.dart).
+  swift-theme:
+    name: Theme Swift
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.theme_swift != 'false' && needs.changes.outputs.macos != 'false')) }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test
+        run: swift test --package-path ios/ConduitTheme
+
+  # The strings native iPhone screens use (generated by
+  # tool/generate_ios_strings.dart from the ARBs), checked with Foundation's
+  # own lookup.
+  swift-strings:
+    name: iOS strings Swift
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.strings_swift != 'false' && needs.changes.outputs.macos != 'false')) }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test
+        run: swift test --package-path ios/ConduitStrings
+
+  # The native iPhone screens' models (ios/ConduitScreens), against a fake
+  # host, over the three packages above.
+  swift-screens:
+    name: Screens Swift
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.screens_swift != 'false' && needs.changes.outputs.macos != 'false')) }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test
+        run: swift test --package-path ios/ConduitScreens

@@ -3279,6 +3279,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "W tym folderze można używać tylko {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Połącz",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -9976,5 +9986,11 @@
   "loadSvgPreview": "Wczytaj podgląd SVG",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
-  }
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes przyjmuje pliki tylko we własnych czatach.",
+  "hermesFilesOnlyForHermesModels": "Pliki dodane dla Hermes trafiają tylko do Hermes. Wybierz model Hermes albo je usuń.",
+  "labsTitle": "Laboratorium",
+  "labsArchivedChats": "Natywne zarchiwizowane czaty",
+  "labsFooter": "Wypróbuj natywne wersje niektórych ekranów. Mogą się zmienić lub zniknąć. Sesje Hermes mają własną listę Archiwum.",
+  "archivedChatsEmpty": "Brak zarchiwizowanych czatów"
 }

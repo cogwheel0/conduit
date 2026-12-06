@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/utils/openwebui_message_payload.dart';
 import 'package:conduit_core/utils/openwebui_source_parser.dart';
 import 'package:test/test.dart';
 
@@ -311,6 +312,63 @@ void main() {
         final docs = result.first.metadata!['documents'] as List<dynamic>;
         check(docs).length.equals(2);
       });
+    });
+
+    // Open WebUI 0.13.5 numbers sources across the whole chat and saves each
+    // document's number in `citation_ids`; a chat pushed back without them is
+    // renumbered, and no longer matches what the model was shown.
+    test('keeps saved citation numbers through the push back', () {
+      final parsed = parseOpenWebUISourceList([
+        {
+          'source': {'id': 'file-tides', 'name': 'Tide tables'},
+          'document': ['High water at 06:12.', 'Low water at 12:30.'],
+          'metadata': [
+            {'source': 'file-tides', 'name': 'Tide tables'},
+            {'source': 'file-tides', 'name': 'Tide tables'},
+          ],
+          'citation_ids': [4, 4],
+        },
+        {
+          'source': {'id': 'web', 'name': 'web_search'},
+          'document': ['Moon phases.', 'Spring tides.'],
+          'metadata': [
+            {'source': 'https://moon.example/phases'},
+            {'source': 'https://tides.example/spring'},
+          ],
+          'citation_ids': [2, 7],
+        },
+        // A source whose document text is empty keeps its number too.
+        {
+          'source': {'id': 'file-blank', 'name': 'Blank page'},
+          'document': [''],
+          'citation_ids': [5],
+        },
+        // An older server's source, and numbers Open WebUI would not use.
+        for (final saved in <Object?>[null, 0, -1, '3', 2.5])
+          {
+            'source': {'id': 'old-$saved'},
+            'document': ['Older text.'],
+            'citation_ids': ?(saved == null ? null : [saved]),
+          },
+      ]);
+
+      final pushed = convertSourcesToOpenWebUIFormat(parsed);
+      check(pushed.map((entry) => entry['citation_ids']).toList()).deepEquals([
+        [4, 4],
+        [2],
+        [7],
+        [5],
+        null,
+        null,
+        null,
+        null,
+        null,
+      ]);
+      check(
+        convertSourcesToOpenWebUIFormat(parseOpenWebUISourceList(pushed))
+            .map((entry) => entry['citation_ids'])
+            .toList(),
+      ).deepEquals(pushed.map((entry) => entry['citation_ids']).toList());
     });
 
     group('type extraction', () {

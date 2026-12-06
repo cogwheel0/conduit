@@ -50,6 +50,10 @@ impl PartialEq for Retry {
     }
 }
 
+/// How long a toast with an action stays at the least, so the action can
+/// be reached (a notification banner's Open, Try Again).
+pub const ACTION_LIFETIME: Duration = Duration::from_secs(10);
+
 /// How long a toast of `level` stays.
 pub fn lifetime(level: NoticeLevel) -> Duration {
     match level {
@@ -122,14 +126,17 @@ impl ToastStore {
             return;
         }
         announce(message.clone(), priority(level), cx);
-        // The same notice twice in a row is one.
-        if self
-            .toasts
-            .last()
-            .is_some_and(|t| t.message == message && t.level == level)
+        // The same notice twice in a row is one, unless it carries an action
+        // (Open, Try Again): each one's action stays reachable.
+        if retry.is_none()
+            && self
+                .toasts
+                .last()
+                .is_some_and(|t| t.message == message && t.level == level)
         {
             return;
         }
+        let has_action = retry.is_some();
         self.next += 1;
         let id = self.next;
         self.toasts.push(Toast {
@@ -143,7 +150,11 @@ impl ToastStore {
             self.toasts.remove(0);
         }
         cx.notify();
-        let after = lifetime(level);
+        let after = if has_action {
+            lifetime(level).max(ACTION_LIFETIME)
+        } else {
+            lifetime(level)
+        };
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             cx.background_executor().timer(after).await;
             let _ = this.update(cx, |s, cx| s.dismiss(id, cx));
@@ -196,6 +207,56 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(3));
         cx.run_until_parked();
         assert!(store.read_with(cx, |s, _| s.toasts.is_empty()));
+    }
+
+    /// A notice with an action stays long enough to use it; one without
+    /// keeps its level's time.
+    #[gpui_kit::test]
+    fn a_notice_with_an_action_stays_ten_seconds(cx: &mut TestAppContext) {
+        let store = cx.new(|_| ToastStore::new());
+        store.update(cx, |s, cx| {
+            s.show(NoticeLevel::Info, "plain", cx);
+            s.show_with_action(NoticeLevel::Info, "offer", "Act", Retry::new(|_| {}), cx);
+        });
+        let left = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.toasts
+                    .iter()
+                    .map(|t| t.message.clone())
+                    .collect::<Vec<_>>()
+            })
+        };
+        cx.executor().advance_clock(Duration::from_secs(6));
+        cx.run_until_parked();
+        assert_eq!(left(cx), ["offer"]);
+        cx.executor().advance_clock(Duration::from_secs(3));
+        cx.run_until_parked();
+        assert_eq!(left(cx), ["offer"], "gone before ten seconds");
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        assert!(left(cx).is_empty());
+    }
+
+    /// Two notices alike, each with an action (two banners for two
+    /// notifications): both actions stay reachable, the older one's too.
+    #[gpui_kit::test]
+    fn repeated_notices_with_actions_keep_every_action(cx: &mut TestAppContext) {
+        let store = cx.new(|_| ToastStore::new());
+        let ran = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let offer = |n: u8| {
+            let ran = ran.clone();
+            Retry::new(move |_| ran.borrow_mut().push(n))
+        };
+        store.update(cx, |s, cx| {
+            s.show(NoticeLevel::Info, "New message", cx);
+            s.show_with_action(NoticeLevel::Info, "New message", "Open", offer(1), cx);
+            s.show_with_action(NoticeLevel::Info, "New message", "Open", offer(2), cx);
+        });
+        let actions: Vec<Retry> = store.read_with(cx, |s, _| {
+            s.toasts.iter().filter_map(|t| t.retry.clone()).collect()
+        });
+        cx.update(|cx| actions.iter().for_each(|a| (a.0)(cx)));
+        assert_eq!(*ran.borrow(), [1, 2]);
     }
 
     #[gpui_kit::test]

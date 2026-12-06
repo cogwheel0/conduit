@@ -121,6 +121,9 @@ pub struct SheetSpec {
     pub cancel: String,
     /// The confirm button draws as destructive (red).
     pub destructive: bool,
+    /// Return never answers yes: the Mac's alert gives the confirm button
+    /// no Return, and the app's prompt opens with the keyboard on Cancel.
+    pub cancel_default: bool,
 }
 
 impl SheetSpec {
@@ -136,11 +139,17 @@ impl SheetSpec {
             confirm: confirm.into(),
             cancel: cancel.into(),
             destructive: false,
+            cancel_default: false,
         }
     }
 
     pub fn destructive(mut self) -> Self {
         self.destructive = true;
+        self
+    }
+
+    pub fn cancel_default(mut self) -> Self {
+        self.cancel_default = true;
         self
     }
 
@@ -202,7 +211,8 @@ pub fn present_sheet_closable(
         return (task, closer);
     }
     if let Some(answer) = cx.try_global::<AutoAnswer>().and_then(|a| a.0) {
-        log::info!("sheet {:?} answered {answer} (auto)", spec.title);
+        // The title can name a person: never logged.
+        log::info!("sheet answered {answer} (auto)");
         #[cfg(feature = "harness")]
         cx.default_global::<AutoAnswered>()
             .0
@@ -270,7 +280,8 @@ pub fn present_sheet(window: &Window, spec: SheetSpec, cx: &mut App) -> Task<boo
         return task;
     }
     if let Some(answer) = cx.try_global::<AutoAnswer>().and_then(|a| a.0) {
-        log::info!("sheet {:?} answered {answer} (auto)", spec.title);
+        // The title can name a person: never logged.
+        log::info!("sheet answered {answer} (auto)");
         #[cfg(feature = "harness")]
         cx.default_global::<AutoAnswered>()
             .0
@@ -340,8 +351,13 @@ fn ask_in_window(
                 window
                     .update(cx, |_, window, cx| {
                         let before = crate::shell::app_prompt::shown_on(window.window_handle(), cx);
+                        if spec.cancel_default {
+                            crate::shell::app_prompt::focus_cancel_next(cx);
+                        }
                         let answer =
                             window.prompt(level, &spec.title, Some(&spec.message), &buttons, cx);
+                        // Spent by the app's prompt; a platform one leaves it.
+                        crate::shell::app_prompt::focus_cancel_next_off(cx);
                         // Weak: a window closed unanswered drops its prompt,
                         // and with it the answer's sender (Cancel).
                         let drawn = crate::shell::app_prompt::shown_on(window.window_handle(), cx)
@@ -349,7 +365,7 @@ fn ask_in_window(
                             .map(|p| p.downgrade());
                         (answer, drawn)
                     })
-                    .map_err(|e| log::warn!("sheet {:?} not shown: {e}", spec.title))
+                    .map_err(|e| log::warn!("sheet not shown: {e}"))
                     .ok()
             })
             .flatten();
@@ -414,6 +430,9 @@ mod macos {
         let confirm = alert.addButtonWithTitle(&NSString::from_str(&spec.confirm));
         if spec.destructive {
             confirm.setHasDestructiveAction(true);
+        }
+        if spec.cancel_default {
+            confirm.setKeyEquivalent(&NSString::from_str(""));
         }
         // Esc cancels; ↩ stays on the first button. A notice has no cancel.
         if !spec.cancel.is_empty() {

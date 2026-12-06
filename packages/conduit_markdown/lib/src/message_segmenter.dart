@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'package:html_unescape/html_unescape.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import 'code_interpreter_runs.dart';
 import 'details_block_syntax.dart';
 import 'linear_inline_syntaxes.dart' show conduitGitHubWebExtensionSet;
 import 'markdown_preprocessor.dart';
 import 'math_spans.dart';
 import 'message_blocks.dart';
 import 'semantic_details.dart';
+import 'tool_results.dart';
 
 final _detailsOpenPattern = RegExp(r'<details\b', caseSensitive: false);
 final _toolCallDetailsOpenPattern = RegExp(
@@ -105,22 +107,10 @@ List<MessageBlock> segmentAssistantMessage(
     return <MessageBlock>[TextMessageBlock(_tidyText(prepared))];
   }
 
-  final tokenizer = MathTokenizer();
-  final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, prepared);
-  final lines = LineSplitter.split(tokenized)
-      .map(md.Line.new)
-      .toList(growable: false);
-  final recorder = _RecordingDetailsSyntax(lines);
-  final document = md.Document(
-    extensionSet: conduitGitHubWebExtensionSet,
-    blockSyntaxes: <md.BlockSyntax>[recorder],
-    encodeHtml: false,
-  );
-  md.BlockParser(lines, document).parseLines();
-
+  final (:tokenizer, :lines, :records) = _parseSections(prepared);
   final builder = _BlockListBuilder(tokenizer);
   var cursor = 0;
-  for (final record in recorder.records) {
+  for (final record in records) {
     builder.addText(_joinLines(lines, cursor, record.start));
     cursor = record.end;
     final node = record.node;
@@ -167,6 +157,90 @@ List<MessageBlock> segmentAssistantMessage(
   }
   builder.addText(_joinLines(lines, cursor, lines.length));
   return builder.build();
+}
+
+/// Steps 2 and 3 of [segmentAssistantMessage] over [prepared] content: the
+/// math tokenizer, its lines, and which top-level lines each `<details>`
+/// block consumed.
+({MathTokenizer tokenizer, List<md.Line> lines, List<_DetailsRecord> records})
+_parseSections(String prepared) {
+  final tokenizer = MathTokenizer();
+  final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, prepared);
+  final lines = LineSplitter.split(tokenized)
+      .map(md.Line.new)
+      .toList(growable: false);
+  final recorder = _RecordingDetailsSyntax(lines);
+  final document = md.Document(
+    extensionSet: conduitGitHubWebExtensionSet,
+    blockSyntaxes: <md.BlockSyntax>[recorder],
+    encodeHtml: false,
+  );
+  md.BlockParser(lines, document).parseLines();
+  return (tokenizer: tokenizer, lines: lines, records: recorder.records);
+}
+
+/// [content] as stored, cut into its top-level `<details>` sections and the
+/// text around them, in order; joined, the pieces are [content] exactly.
+///
+/// The sections are those the segmenter's block syntax finds in the stored
+/// text itself, never in [prepareAssistantMarkdown]'s output, whose
+/// normalizing changes the text. So a tag in code, in running text or never
+/// closed stays text, words after a closing tag on its line are text, and a
+/// section the renderer only finds after normalizing (one opened mid-line)
+/// stays in the text piece it is in, as written. For an edit that replaces
+/// an answer's words and keeps its sections as they are stored.
+List<({bool section, String source})> assistantContentPieces(String content) {
+  final whole = <({bool section, String source})>[
+    if (content.isNotEmpty) (section: false, source: content),
+  ];
+  if (!_detailsTagHint.hasMatch(content)) return whole;
+  final raw = content.split('\n');
+  final starts = <int>[];
+  var at = 0;
+  for (final line in raw) {
+    starts.add(at);
+    at += line.length + 1;
+  }
+  final lines = raw.map(md.Line.new).toList(growable: false);
+  final recorder = _RecordingDetailsSyntax(lines);
+  final document = md.Document(
+    extensionSet: conduitGitHubWebExtensionSet,
+    blockSyntaxes: <md.BlockSyntax>[recorder],
+    encodeHtml: false,
+  );
+  md.BlockParser(lines, document).parseLines();
+
+  final pieces = <({bool section, String source})>[];
+  var cursor = 0;
+  void text(int end) {
+    if (end > cursor) {
+      pieces.add((section: false, source: content.substring(cursor, end)));
+      cursor = end;
+    }
+  }
+
+  for (final record in recorder.records) {
+    final node = record.node;
+    if (node is! md.Element || (node.tag != 'details' && node.tag != 'div')) {
+      continue;
+    }
+    final start = starts[record.start];
+    final last = record.end - 1;
+    var end = starts[last] + raw[last].length;
+    if (node.tag == 'div') {
+      // Words after `</details>` on its line are the answer's text.
+      final closing = content
+          .substring(start, end)
+          .toLowerCase()
+          .lastIndexOf('</details>');
+      end = start + closing + '</details>'.length;
+    }
+    text(start);
+    pieces.add((section: true, source: content.substring(start, end)));
+    cursor = end;
+  }
+  text(content.length);
+  return pieces;
 }
 
 String _joinLines(List<md.Line> lines, int start, int end) =>
@@ -268,6 +342,14 @@ final class _BlockListBuilder {
 
     if (type == 'tool_calls') {
       final call = _toolCall(attributes, isDone: isDone, isPending: isPending);
+      final run = attributes['tool_id'] == 'builtin:execute_code'
+          ? _executeCodeBlock(call)
+          : null;
+      if (run != null) {
+        _closeGroup();
+        _blocks.add(run);
+        return;
+      }
       final group = _openGroup;
       if (groupable && group != null) {
         group.add(call);
@@ -302,6 +384,7 @@ final class _BlockListBuilder {
             output: parts.output,
             done: isDone,
             pending: isPending,
+            run: codeInterpreterRunOf(parts.output),
           ),
         );
       default:
@@ -328,7 +411,7 @@ final class _BlockListBuilder {
     final status = attributes['status'];
     return MessageToolCall(
       id: attributes['id'] ?? '',
-      name: attributes['name']?.trim() ?? '',
+      name: _decode(attributes['name']).trim(),
       arguments: _restore(_decode(attributes['arguments'])),
       result: result,
       done: isDone,
@@ -337,10 +420,43 @@ final class _BlockListBuilder {
       isError: status == 'failed' || _isToolResultError(result, attributes),
       files: files == null || files.isEmpty ? null : _decode(files),
       embeds: embeds == null || embeds.isEmpty ? null : _decode(embeds),
+      runningLabel: _decode(attributes['running_label']).trim(),
+      completedLabel: _decode(attributes['display_label']).trim(),
+      nameIsTitle: attributes['name_is_title'] == 'true',
     );
   }
 
   String _restore(String value) => _tokenizer.restore(value);
+
+  /// Open WebUI's own `execute_code` tool, as the code-interpreter run it
+  /// is: its code from the arguments and its run from the result. Null,
+  /// leaving the tool row, when the arguments hold no code or the result is
+  /// not a run; and, without a result, unless it is running: a call that
+  /// waits on the user, was refused, failed or was cut off keeps the row,
+  /// which says so as the web's `ToolCallDisplay.svelte` does.
+  CodeInterpreterMessageBlock? _executeCodeBlock(MessageToolCall call) {
+    final arguments = parseToolResultJson(call.arguments);
+    final code = arguments is Map ? arguments['code'] : null;
+    if (code is! String) return null;
+    final CodeInterpreterRun? run;
+    if (call.result.isEmpty) {
+      if (!const {null, '', 'in_progress', 'completed'}.contains(call.status)) {
+        return null;
+      }
+      run = null;
+    } else {
+      run = executeCodeRunOf(call);
+      if (run == null) return null;
+    }
+    return CodeInterpreterMessageBlock(
+      code: code,
+      language: 'python',
+      output: '',
+      done: call.done,
+      pending: call.pending,
+      run: run,
+    );
+  }
 
   void _closeGroup() {
     final group = _openGroup;
@@ -393,92 +509,13 @@ final _openingTildeFence = RegExp(r'^ {0,3}(~{3,})(.*)$');
   return (code: lines.sublist(1).join('\n'), language: language, output: '');
 }
 
-// The tool-result helpers below follow the mobile renderer, which follows
-// Open WebUI's `ToolCallDisplay.svelte`.
-
-Object? _parseJsonString(String input) {
-  if (input.isEmpty) return '';
-  try {
-    final decoded = json.decode(input);
-    if (decoded is String && decoded != input) {
-      return _parseJsonString(decoded);
-    }
-    return decoded;
-  } catch (_) {
-    return input;
-  }
-}
-
-const Set<String> _toolResultTextPartTypes = {
-  'input_text',
-  'output_text',
-  'text',
-};
-
-/// The text of a tool result that is a list of content parts, as Open WebUI's
-/// `getToolResultText` shows a `function_call_output`; null for any other
-/// shape.
-String? _toolResultPartsText(
-  Object? result, {
-  required bool structuredOpenWebUi,
-}) {
-  if (result is! List) return null;
-  if (result.isEmpty) return structuredOpenWebUi ? '' : null;
-  final text = StringBuffer();
-  var hasTextPart = false;
-  for (final part in result) {
-    if (part is! Map) {
-      if (structuredOpenWebUi) continue;
-      return null;
-    }
-    final type = part['type'];
-    if (type == 'input_image') continue;
-    if (!structuredOpenWebUi &&
-        !part.containsKey('text') &&
-        !_toolResultTextPartTypes.contains(type)) {
-      return null;
-    }
-    final value = part['text'];
-    if (value is String) {
-      text.write(value);
-    } else if (value is num || value is bool) {
-      text.write(value.toString());
-    } else if (value != null) {
-      return null;
-    }
-    hasTextPart = true;
-  }
-  return hasTextPart || structuredOpenWebUi ? text.toString() : null;
-}
-
 bool _isToolResultError(String resultText, Map<String, String> attributes) {
-  final parsed = _parseJsonString(resultText);
-  return _isErrorValue(
-    _toolResultPartsText(
+  final parsed = parseToolResultJson(resultText);
+  return isToolErrorValue(
+    toolResultPartsText(
           parsed,
           structuredOpenWebUi: attributes.containsKey('status'),
         ) ??
         parsed,
   );
-}
-
-bool _isErrorValue(Object? result) {
-  if (result is String) {
-    final text = result.trim().toLowerCase();
-    if (text.startsWith('error:') ||
-        text.startsWith('exception:') ||
-        text.startsWith('traceback') ||
-        text.startsWith('http error!')) {
-      return true;
-    }
-    result = _parseJsonString(result);
-  }
-  if (result is! Map) return false;
-  bool hasValue(Object? value) =>
-      value is String ? value.trim().isNotEmpty : value is Map || value is List;
-  if (hasValue(result['error'])) return true;
-  final status = result['status']?.toString().trim().toLowerCase();
-  if (status == 'error' || status == 'failed') return true;
-  return (result['success'] == false || result['ok'] == false) &&
-      hasValue(result['message']);
 }

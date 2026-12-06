@@ -72,6 +72,8 @@ pub trait SheetBody: Render + Sized + 'static {
 pub struct SheetHost<V: SheetBody> {
     pub body: Entity<V>,
     focus: FocusHandle,
+    /// The width it was opened at, which fitting keeps.
+    width: f32,
     /// How tall the sheet may grow off the Mac ([`dialog_room`]).
     room: Option<f32>,
     hang: Hang,
@@ -258,6 +260,7 @@ pub(crate) fn open_on<V: SheetBody>(
             let host = cx.new(|cx| SheetHost {
                 body,
                 focus: cx.focus_handle(),
+                width,
                 room,
                 hang,
                 title,
@@ -734,11 +737,23 @@ pub fn ask_for_account(
     spec: crate::shell::sheet::SheetSpec,
     cx: &mut App,
 ) -> gpui_kit::Task<bool> {
+    ask_for_account_closable(stores, window, spec, cx).0
+}
+
+/// [`ask_for_account`], with the closer that settles the question as No
+/// when what it asks about goes away first.
+pub fn ask_for_account_closable(
+    stores: &crate::stores::Stores,
+    window: &Window,
+    spec: crate::shell::sheet::SheetSpec,
+    cx: &mut App,
+) -> (gpui_kit::Task<bool>, crate::shell::sheet::SheetCloser) {
     // The account in charge: one LibreChat account after another changes
     // no Open WebUI id.
     let accounts = stores.accounts.clone();
     let opened = accounts.read(cx).scope_key();
     let (asked, closer) = crate::shell::sheet::present_sheet_closable(window, spec, cx);
+    let handed = closer.clone();
     let watch = {
         let opened = opened.clone();
         cx.observe(&accounts, move |accounts, cx| {
@@ -749,11 +764,12 @@ pub fn ask_for_account(
             }
         })
     };
-    cx.spawn(async move |cx| {
+    let task = cx.spawn(async move |cx| {
         let yes = asked.await;
         drop(watch);
         yes && cx.update(|cx| accounts.read(cx).scope_key() == opened)
-    })
+    });
+    (task, handed)
 }
 
 /// Runs `f` (the next sheet, say) once a sheet window being ended has gone.
@@ -815,6 +831,19 @@ fn end_sheet(cx: &mut App, ending: Ending) {
     }
 }
 
+/// A scroll bar over a sheet's body while it is taller than the sheet, off
+/// the Mac (where a scroll view shows its scroller as it scrolls).
+pub(crate) fn scroll_bar(scroll: &gpui_kit::ScrollHandle) -> Option<gpui_kit::Div> {
+    use gpui_kit::base::{Scrollbar, ScrollbarMode};
+    (!cfg!(target_os = "macos")).then(|| {
+        div().absolute().inset_0().child(
+            Scrollbar::vertical(scroll)
+                .mode(ScrollbarMode::Always)
+                .viewport_from_layout(),
+        )
+    })
+}
+
 impl<V: SheetBody> Focusable for SheetHost<V> {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -829,11 +858,13 @@ fn needs_fit(requested: Option<f32>, measured: f32) -> bool {
 
 /// Fits the sheet's window to the body, `height` points tall, after this
 /// frame (AppKit calls back into GPUI on a resize). The first fit comes as
-/// the sheet drops in, so it doesn't animate on top of AppKit's slide.
-fn fit(height: f32, first: bool, room: Option<f32>, window: &Window, cx: &App) {
+/// the sheet drops in, so it doesn't animate on top of AppKit's slide. Off
+/// the Mac its content takes `width` too (Windows opened it that wide
+/// outside).
+fn fit(height: f32, width: f32, first: bool, room: Option<f32>, window: &Window, cx: &App) {
     #[cfg(target_os = "macos")]
     if let Some(ns) = crate::shell::macos::ns_window(window) {
-        let _ = room;
+        let _ = (room, width);
         let animate = !first && !cx.reduce_motion();
         cx.foreground_executor()
             .spawn(async move {
@@ -849,16 +880,22 @@ fn fit(height: f32, first: bool, room: Option<f32>, window: &Window, cx: &App) {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = first;
-        let handle = window.window_handle();
-        let fitted = size(
-            window.viewport_size().width,
-            px(fitted_height(height, room)),
-        );
-        cx.spawn(async move |cx| {
-            let _ = handle.update(cx, |_, window, _| window.resize(fitted));
-        })
-        .detach();
+        size_content(window, width, fitted_height(height, room), cx);
     }
+}
+
+/// Gives a sheet's window (off the Mac) content `width` by `height`
+/// points, after this update: a resize calls back into GPUI.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn size_content(window: &Window, width: f32, height: f32, cx: &App) {
+    let handle = window.window_handle();
+    let content = size(px(width), px(height));
+    cx.spawn(async move |cx| {
+        let _ = handle.update(cx, |_, window, cx| {
+            conduit_components::frame::set_content_size(window, content, cx)
+        });
+    })
+    .detach();
 }
 
 impl<V: SheetBody> Render for SheetHost<V> {
@@ -867,7 +904,7 @@ impl<V: SheetBody> Render for SheetHost<V> {
         let (page, _) = grouped_tones(&t);
         let requested = self.requested.clone();
         let footer_height = self.footer_height.clone();
-        let room = self.room;
+        let (room, width) = (self.room, self.width);
         let label = self.body.read(cx).label(cx);
         // A label that changes once the body has loaded (a server's sheet
         // names the server) renames the dialog.
@@ -904,7 +941,7 @@ impl<V: SheetBody> Render for SheetHost<V> {
                 let before = requested.get();
                 if needs_fit(before, total) {
                     requested.set(Some(total));
-                    fit(total, before.is_none(), room, window, cx);
+                    fit(total, width, before.is_none(), room, window, cx);
                 }
             },
         )
@@ -964,20 +1001,26 @@ impl<V: SheetBody> Render for SheetHost<V> {
             })
             .child(
                 div()
-                    .id("sheet-body")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&scroll)
                     .child(
                         div()
-                            .relative()
-                            .w_full()
-                            .p(px(PADDING))
-                            .when(has_footer, |d| d.pb(px(PADDING / 2.)))
-                            .child(self.body.clone())
-                            .child(probe),
-                    ),
+                            .id("sheet-body")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .child(
+                                div()
+                                    .relative()
+                                    .w_full()
+                                    .p(px(PADDING))
+                                    .when(has_footer, |d| d.pb(px(PADDING / 2.)))
+                                    .child(self.body.clone())
+                                    .child(probe),
+                            ),
+                    )
+                    .children(scroll_bar(&scroll)),
             )
             .when_some(footer, |d, footer| {
                 d.child(

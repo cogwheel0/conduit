@@ -573,6 +573,30 @@ String? rawMessageParentId(Map<String, dynamic> message) =>
 List<String> rawMessageChildrenIds(Map<String, dynamic> message) =>
     coerceMessageIdList(message['childrenIds']);
 
+/// The message an Open WebUI history shows ([currentId] when it names a
+/// message with a role), as its web client recovers a missing one
+/// (`sanitizeHistory`): the newest message nothing answers, else the first.
+/// Null for a history with no message.
+String? openWebUiShownMessageId(
+  Map<String, Map<String, dynamic>> messagesById,
+  String? currentId,
+) {
+  if (rawMessageRole(messagesById[currentId] ?? const {}) != null) {
+    return currentId;
+  }
+  String? newest;
+  num newestAt = -1;
+  for (final MapEntry(key: id, value: message) in messagesById.entries) {
+    if (rawMessageChildrenIds(message).isNotEmpty) continue;
+    final at = message['timestamp'] is num ? message['timestamp'] as num : 0;
+    if (at > newestAt) {
+      newest = id;
+      newestAt = at;
+    }
+  }
+  return newest ?? messagesById.keys.firstOrNull;
+}
+
 /// Reads an OpenWebUI role from a raw history message.
 String? rawMessageRole(Map<String, dynamic> message) =>
     normalizeMessageId(message['role']);

@@ -50,6 +50,8 @@ pub fn component_strings(l: &L10n) -> Strings {
         copy: s(l.copy()),
         code_copied: s(l.desktop_code_copied()),
         code_block: s(l.desktop_code_block_label(NAME)),
+        expand: s(l.desktop_folder_expand()),
+        collapse: s(l.desktop_folder_collapse()),
         edit: s(l.edit()),
         regenerate: s(l.regenerate()),
         good_response: s(l.desktop_good_response()),

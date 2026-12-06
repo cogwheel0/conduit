@@ -590,7 +590,17 @@ impl RenderOnce for Switch {
         if disabled {
             el
         } else {
+            let pressed = self.on_click.clone();
             el.on_click(on_click_or_noop(self.on_click))
+                // A screen reader's toggle or press (UIA's Toggle, AT-SPI's
+                // "click", VoiceOver's press) switches it here. GPUI's own
+                // answer presses the pointer at the node's place on screen,
+                // which missed a switch scrolled into view (A-B1).
+                .on_a11y_action(gpui_kit::AccessibleAction::Click, move |_, window, cx| {
+                    if let Some(h) = &pressed {
+                        h(&ClickEvent::default(), window, cx)
+                    }
+                })
                 .keyboard_control(Ring::Outset(9.), window, cx)
         }
     }
@@ -769,7 +779,7 @@ impl RenderOnce for Segmented {
                     .id(ElementId::NamedInteger(self.id.clone(), i as u64))
                     .role(Role::RadioButton)
                     .aria_label(seg.label.clone())
-                    .aria_selected(on)
+                    .aria_toggled(Toggled::from(on))
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
                     // VoiceOver hears the chosen segment while the control

@@ -126,6 +126,8 @@ class NativeSheetRoutes {
   /// The Chat Data Controls page, Settings's own.
   static const chatDataControls = 'chat-data-controls';
   static const helpAbout = 'help-about';
+  /// The Labs page, Settings's own; only where native screens are offered.
+  static const labs = 'labs';
   static const about = 'about';
   static const notificationSettings = 'notification-settings';
   static const pushTargets = 'push-targets';

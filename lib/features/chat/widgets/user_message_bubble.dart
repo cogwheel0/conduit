@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +28,7 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 
 import 'chat_backend_not_ready_notice.dart';
+import 'hermes_files_refused_notice.dart';
 import 'enhanced_attachment.dart';
 import 'enhanced_image_attachment.dart';
 import 'image_gallery_scope.dart';
@@ -1128,6 +1130,11 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       // the edit, to send once the backend is signed in or set up.
       keepEditing = true;
       if (mounted) showChatBackendNotReady(context, error.reason);
+    } on HermesFilesRefusedException catch (error) {
+      // Refused before the transcript changed, for the files the edit
+      // would send.
+      keepEditing = true;
+      if (mounted) showHermesFilesRefused(context, error.reason);
     } on LibreChatReplyRunningException {
       keepEditing = true;
       if (mounted) {

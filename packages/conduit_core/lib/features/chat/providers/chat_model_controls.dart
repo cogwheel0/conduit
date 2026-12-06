@@ -36,6 +36,10 @@ final modelControlChoicesProvider =
     );
 
 class ModelControlChoicesNotifier extends AsyncNotifier<ModelControlChoices> {
+  /// Bumped by each [choose]: only the latest one's read back is shown, as
+  /// an earlier one's does not hold the picks made after it.
+  int _chooseRound = 0;
+
   @override
   Future<ModelControlChoices> build() async {
     ref.watch(openWebUiAuthSessionEpochProvider);
@@ -83,15 +87,33 @@ class ModelControlChoicesNotifier extends AsyncNotifier<ModelControlChoices> {
     final previous =
         state.asData?.value ?? loaded ?? const <String, Map<String, String>>{};
     state = AsyncData(_withChoice(previous, model.id, controlKey, value));
+    final round = ++_chooseRound;
     try {
       final stored = await api.updateUserModelControlChoice(
         modelId: model.id,
         controlKey: controlKey,
         value: value,
       );
-      if (ref.mounted) state = AsyncData(stored);
+      // Saved but not read back: the pick shown stays.
+      if (ref.mounted && stored != null && round == _chooseRound) {
+        state = AsyncData(stored);
+      }
     } catch (_) {
-      if (ref.mounted) state = AsyncData(previous);
+      // Only this pick is taken back, and only while it still shows: a pick
+      // made after it may have been saved.
+      final shown = state.value;
+      if (ref.mounted &&
+          shown != null &&
+          shown[model.id]?[controlKey] == value) {
+        state = AsyncData(
+          _withChoice(
+            shown,
+            model.id,
+            controlKey,
+            previous[model.id]?[controlKey],
+          ),
+        );
+      }
       rethrow;
     }
   }
@@ -135,8 +157,10 @@ ModelControlChoices _withChoice(
     forModel[controlKey] = value;
   }
   return Map.unmodifiable({
-    ...choices,
-    modelId: Map<String, String>.unmodifiable(forModel),
+    for (final entry in choices.entries)
+      if (entry.key != modelId) entry.key: entry.value,
+    if (forModel.isNotEmpty)
+      modelId: Map<String, String>.unmodifiable(forModel),
   });
 }
 

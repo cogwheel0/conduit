@@ -1,0 +1,197 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+/// `settings.interface` and `settings.setInterface` over an Open WebUI
+/// account whose settings document lives in memory.
+void main() {
+  test('the Interface settings are read from and written to the '
+      "account's ui, and every window is told", () async {
+    final server = FakeUserSettingsServer(<String, dynamic>{
+      'ui': <String, dynamic>{
+        'theme': 'dark',
+        'chatBubble': false,
+        'title': <String, dynamic>{'auto': false},
+      },
+    });
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'interface',
+        name: 'Interface',
+        url: 'https://example.test',
+      ),
+      workerManager: WorkerManager(),
+      authToken: 'account-a',
+    );
+    api.dio.httpClientAdapter = server;
+    final container = ProviderContainer(
+      overrides: [apiServiceProvider.overrideWith((ref) => api)],
+    );
+    addTearDown(container.dispose);
+    final events = EventBus();
+    final told = Completer<void>();
+    events.attach('window', (envelope) {
+      if (envelope.event == ConduitEvents.settingsInterfaceChanged &&
+          !told.isCompleted) {
+        told.complete();
+      }
+    });
+    final settings = CoreSettingsService(container, events: events);
+    addTearDown(settings.dispose);
+
+    final read = await settings.interface();
+    check(read.available).isTrue();
+    check(read.chatBubble).isFalse();
+    check(read.titleAutoGenerate).isFalse();
+    check(read.autoTags).isTrue();
+    check(read.chatDirection).equals(ChatTextDirectionDto.auto);
+    check(read.detectArtifacts).isTrue();
+
+    final saved = await settings.setInterface(
+      const InterfaceSettingsPatch(
+        autoTags: false,
+        widescreenMode: true,
+        multiModelTabs: true,
+        chatDirection: ChatTextDirectionDto.rightToLeft,
+        responseAutoPlayback: true,
+        setImageCompressionSize: true,
+        imageCompressionWidth: 1024,
+        detectArtifacts: false,
+      ),
+    );
+    await told.future;
+
+    check(server.settings['ui'] as Map<String, dynamic>).deepEquals(
+      <String, dynamic>{
+        'theme': 'dark',
+        'chatBubble': false,
+        'title': <String, dynamic>{'auto': false},
+        'autoTags': false,
+        'widescreenMode': true,
+        'displayMultiModelResponsesInTabs': true,
+        'chatDirection': 'RTL',
+        'responseAutoPlayback': true,
+        'imageCompressionSize': <String, dynamic>{'width': 1024, 'height': ''},
+        'detectArtifacts': false,
+      },
+    );
+    check(saved.detectArtifacts).isFalse();
+    check(saved.autoTags).isFalse();
+    check(saved.widescreenMode).isTrue();
+    check(saved.multiModelTabs).isTrue();
+    check(saved.chatDirection).equals(ChatTextDirectionDto.rightToLeft);
+    check(saved.imageCompressionWidth).equals(1024);
+    check(saved.imageCompressionHeight).isNull();
+    check(await settings.interface()).equals(saved);
+  });
+
+  test(
+    'a change asked under one account is never written under the next '
+    'one, even when it signs in while the server defaults are read',
+    () async {
+      final server = FakeUserSettingsServer(<String, dynamic>{
+        'ui': <String, dynamic>{'chatBubble': true},
+      })..gateFirstGet();
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'interface',
+          name: 'Interface',
+          url: 'https://example.test',
+        ),
+        workerManager: WorkerManager(),
+        authToken: 'account-a',
+      );
+      api.dio.httpClientAdapter = server;
+      final container = ProviderContainer(
+        overrides: [apiServiceProvider.overrideWith((ref) => api)],
+      );
+      addTearDown(container.dispose);
+      final settings = CoreSettingsService(container);
+
+      final change = settings.setInterface(
+        const InterfaceSettingsPatch(chatBubble: false),
+      );
+      await server.firstGetEntered.future;
+      api.updateAuthToken('account-b');
+      server.releaseFirstGet.complete();
+
+      await check(change).throws<Object>();
+      check(server.log.where((r) => r.method == 'POST')).isEmpty();
+      check(server.settings['ui'] as Map<String, dynamic>)
+          .deepEquals(<String, dynamic>{'chatBubble': true});
+    },
+  );
+
+  test('two quick changes are saved in the order they were made', () {
+    fakeAsync((async) {
+      final server = FakeUserSettingsServer(<String, dynamic>{
+        'ui': <String, dynamic>{'chatBubble': true},
+      })..gateFirstGet();
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'interface',
+          name: 'Interface',
+          url: 'https://example.test',
+        ),
+        workerManager: WorkerManager(),
+        authToken: 'account-a',
+      );
+      api.dio.httpClientAdapter = server;
+      final container = ProviderContainer(
+        overrides: [apiServiceProvider.overrideWith((ref) => api)],
+      );
+      addTearDown(container.dispose);
+      final settings = CoreSettingsService(container);
+      final saved = <bool>[];
+
+      settings
+          .setInterface(const InterfaceSettingsPatch(chatBubble: false))
+          .then((s) => saved.add(s.chatBubble));
+      async.elapse(Duration.zero);
+      check(server.firstGetEntered.isCompleted).isTrue();
+      settings
+          .setInterface(const InterfaceSettingsPatch(chatBubble: true))
+          .then((s) => saved.add(s.chatBubble));
+      async.elapse(Duration.zero);
+      // The second change asks nothing while the first is still reading.
+      check(server.log).length.equals(1);
+
+      server.releaseFirstGet.complete();
+      async.elapse(Duration.zero);
+
+      check(saved).deepEquals(<bool>[false, true]);
+      check((server.settings['ui'] as Map)['chatBubble']).equals(true);
+    });
+  });
+
+  test('without an Open WebUI account they do not apply, and a change is '
+      'refused', () async {
+    final container = ProviderContainer(
+      overrides: [apiServiceProvider.overrideWith((ref) => null)],
+    );
+    addTearDown(container.dispose);
+    final settings = CoreSettingsService(container);
+
+    check((await settings.interface()).available).isFalse();
+    await check(
+      settings.setInterface(const InterfaceSettingsPatch(autoTags: false)),
+    ).throws<RpcError>(
+      (e) => e
+          .has((e) => e.code, 'code')
+          .equals(ConduitErrorCodes.unauthenticated),
+    );
+  });
+}

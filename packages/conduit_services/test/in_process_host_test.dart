@@ -16,9 +16,17 @@ import 'package:conduit_core/features/direct_connections/providers/apple_pcc_pro
     show applePccHostProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show DirectModelId;
+import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart'
+    show showFoldersProvider, showPinnedProvider, showRecentProvider;
+import 'package:conduit_core/persistence/persistence_keys.dart'
+    show PreferenceKeys;
+import 'package:conduit_core/persistence/preferences_store.dart'
+    show PreferencesStore;
 import 'package:conduit_core/ports/ports.dart';
 import 'package:conduit_core/providers/host_ports.dart'
     show cookieJarProvider, openExternalUrlProvider, uiRequestPortProvider;
+import 'package:conduit_core/providers/storage_providers.dart'
+    show optimizedStorageServiceProvider;
 import 'package:conduit_core/testing.dart' show FakeAppLifecycle;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -201,6 +209,76 @@ void main() {
     await first.session.close();
     final list = ChatList.fromJson(await second.ask(ConduitMethods.chatsList));
     check(list.chats).isEmpty();
+  });
+
+  test('a screen reads the theme mode the app stored, in the form the app '
+      'writes it', () async {
+    await startApp();
+    await runtime.container
+        .read(optimizedStorageServiceProvider)
+        .setThemeMode('ThemeMode.dark');
+    final (host, _) = await startHost();
+    final phone = connect(host, 'phone');
+    await phone.handshake();
+
+    final prefs = AppPreferences.fromJson(
+      await phone.ask(ConduitMethods.settingsGetApp),
+    );
+    check(prefs.themeMode).equals(AppThemeMode.dark);
+  });
+
+  test('a screen opens and closes the sidebar sections the app shows, and '
+      'reads back a change the app made', () async {
+    await startApp();
+    final app = runtime.container;
+    check(app.read(showPinnedProvider)).isTrue();
+    final (host, _) = await startHost();
+    final phone = connect(host, 'phone');
+    await phone.handshake();
+
+    await phone.ask(
+      ConduitMethods.settingsSetApp,
+      const AppPreferencesPatch(drawerShowPinned: false).toJson(),
+    );
+    check(app.read(showPinnedProvider)).isFalse();
+    check(PreferencesStore.getBool(PreferenceKeys.drawerShowPinned))
+        .equals(false);
+
+    app.read(showFoldersProvider.notifier).toggle();
+    // A patch from a client that knows nothing of the sections.
+    final prefs = AppPreferences.fromJson(
+      await phone.ask(
+        ConduitMethods.settingsSetApp,
+        const AppPreferencesPatch(themeMode: AppThemeMode.dark).toJson(),
+      ),
+    );
+    check(prefs)
+      ..has((p) => p.drawerShowPinned, 'pinned').isFalse()
+      ..has((p) => p.drawerShowFolders, 'folders').isFalse()
+      ..has((p) => p.drawerShowRecent, 'recent').isTrue();
+    check(app.read(showPinnedProvider)).isFalse();
+  });
+
+  test('a section change the store refuses is refused to the screen, and the '
+      'app keeps showing what is stored', () async {
+    await startApp();
+    final app = runtime.container;
+    final (host, _) = await startHost();
+    final phone = connect(host, 'phone');
+    await phone.handshake();
+
+    // A full sign-out refuses preference writes while it clears the app's
+    // data.
+    await PreferencesStore.blockWritesForAppDataClear();
+    addTearDown(PreferencesStore.resumeWritesAfterAppDataClear);
+
+    await check(
+      phone.ask(
+        ConduitMethods.settingsSetApp,
+        const AppPreferencesPatch(drawerShowRecent: false).toJson(),
+      ),
+    ).throws<json_rpc.RpcException>();
+    check(app.read(showRecentProvider)).isTrue();
   });
 
   test("a client that falls behind gets each chat's latest streaming state "

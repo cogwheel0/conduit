@@ -54,15 +54,19 @@ final _newlineRun = RegExp(r'[ \t]*\n[ \t]*');
 ///   [CitationParser]: not footnotes (`[^1]`, `^[1]`), not a link's own text
 ///   (`[1](…)`), not inside a link's or image's destination or title, not in
 ///   a reference definition (`[1]: …`), not a label a definition left in the
-///   text names (`[1]` or `[text][1]` link to it). With [sourceCount],
-///   a marker naming a source past it stays text, as the mobile renderer
-///   draws a chip only when every number it names has a source.
+///   text names (`[1]` or `[text][1]` link to it). [sourceNumbers] gives
+///   the number each source is cited by, in the order the host lists them:
+///   the link then names each source by its place in that list (`[4]` is
+///   `[4](conduit-cite:1)` when the first source is numbered 4, as Open
+///   WebUI numbers sources across a chat), and a marker naming a number no
+///   source has stays text, as the mobile renderer draws a chip only when
+///   every number it names has a source.
 ///
 /// The result is meant only for display; keep the original for copying.
 String normalizeTextForPlainMarkdown(
   String markdown, {
   required bool hasSources,
-  int? sourceCount,
+  List<int>? sourceNumbers,
 }) {
   if (markdown.isEmpty) return markdown;
   final text = markdown.replaceAll('\r\n', '\n');
@@ -71,7 +75,7 @@ String normalizeTextForPlainMarkdown(
   final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, mask.masked);
 
   var prose = _escapeProse(tokenized);
-  if (hasSources) prose = _linkCitations(prose, sourceCount);
+  if (hasSources) prose = _linkCitations(prose, sourceNumbers);
 
   final withMath = tokenizer.replaceTokens(prose, (
     _,
@@ -93,19 +97,19 @@ String normalizeTextForPlainMarkdown(
 
 /// [blocks] with every markdown field run through
 /// [normalizeTextForPlainMarkdown]: text blocks (with [hasSources] and
-/// [sourceCount]), reasoning bodies, code-interpreter output and other
+/// [sourceNumbers]), reasoning bodies, code-interpreter output and other
 /// sections' bodies. Tool-call arguments and results are data, not markdown,
 /// and code is code; both are left as they are.
 List<MessageBlock> normalizeBlocksForPlainMarkdown(
   List<MessageBlock> blocks, {
   required bool hasSources,
-  int? sourceCount,
+  List<int>? sourceNumbers,
 }) {
   String plain(String markdown, {bool sources = false}) =>
       normalizeTextForPlainMarkdown(
         markdown,
         hasSources: sources,
-        sourceCount: sources ? sourceCount : null,
+        sourceNumbers: sources ? sourceNumbers : null,
       );
   return List<MessageBlock>.unmodifiable([
     for (final block in blocks)
@@ -120,6 +124,8 @@ List<MessageBlock> normalizeBlocksForPlainMarkdown(
           pending: block.pending,
           body: plain(block.body),
         ),
+        // A run read from the server's output is plain text already.
+        CodeInterpreterMessageBlock(run: _?) => block,
         CodeInterpreterMessageBlock() => CodeInterpreterMessageBlock(
           code: block.code,
           language: block.language,
@@ -172,7 +178,7 @@ String _escapeProse(String prose) {
   return out.toString();
 }
 
-String _linkCitations(String prose, int? sourceCount) {
+String _linkCitations(String prose, List<int>? sourceNumbers) {
   if (!prose.contains('[')) return prose;
   // A link's destination and title and a reference definition are never
   // shown as text, so the mobile renderer finds no citations in them.
@@ -216,15 +222,17 @@ String _linkCitations(String prose, int? sourceCount) {
           ?int.tryParse(_citationId.firstMatch(part.trim())?.group(1) ?? ''),
     ].where((id) => id > 0).toList(growable: false);
     if (ids.isEmpty) continue;
-    if (sourceCount != null && ids.any((id) => id > sourceCount)) continue;
+    final places = sourceNumbers == null
+        ? ids
+        : [for (final id in ids) sourceNumbers.indexOf(id) + 1];
+    if (places.contains(0)) continue;
     // `\[1]` reads `[1]` once markdown drops the escape, and the mobile
     // renderer finds citations in that text; drop the escape here too.
     if (_escapedAt(prose, start)) start -= 1;
     if (start < cursor) continue;
-    final label = ids.join(',');
     out
       ..write(prose.substring(cursor, start))
-      ..write('[$label](conduit-cite:$label)$tail');
+      ..write('[${ids.join(',')}](conduit-cite:${places.join(',')})$tail');
     cursor = match.end;
   }
   if (cursor == 0) return prose;

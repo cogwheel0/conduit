@@ -16,18 +16,25 @@
 //!   when the list or the sync moves, because the index fills during the
 //!   first sync. The previous answer stays up while the next one runs.
 //!
+//! * **Pinned models.** `models.list` for a new chat, refetched on
+//!   `models.changed`: the models pinned in the picker, which the sidebar
+//!   lists above the chats (Open WebUI's pinned models).
+//!
 //! `chats.tree` is here too ([`ChatListStore::tree`]): the chat view's
 //! branch overview asks for it.
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 use std::time::Duration;
 
 use conduit_daemon::{RpcError, RpcMethod};
 use conduit_protocol::{
-    ArchivedVisibility, BulkChatAction, BulkChats, ChatList, ChatRef, ChatSearchQuery,
-    ChatSearchResults, ChatShare, ChatSummary, ChatTree, ChatView, CreateFolder, Event, FolderRef,
-    FolderSummary, MoveChat, NoParams, RenameChat, RenameFolder, SetChatFlag, ShownChat, SyncState,
-    events, methods,
+    ArchivedVisibility, BulkChatAction, BulkChats, ChatList, ChatRef, ChatSearchHit,
+    ChatSearchQuery, ChatSearchResults, ChatShare, ChatSummary, ChatTree, ChatView, CreateFolder,
+    Event, FolderRef, FolderSummary, HermesSessionSearch, HermesSessionSearchResults,
+    ModelListQuery, ModelSummary, MoveChat, NoParams, RenameChat, RenameFolder, SetChatFlag,
+    SharedChatList, ShownChat, SyncState, TagList, events, methods,
 };
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -37,13 +44,52 @@ use super::rpc::Rpc;
 use super::session::Route;
 use super::toasts::Retry;
 use crate::views::sidebar_model::{
-    SidebarSections, build_sidebar, folder_path_to, with_folder_contents,
+    SidebarSections, build_sidebar, folder_path_to, more_archived, with_folder_contents,
 };
 
 /// How long sidebar search waits after the last keystroke.
 pub const SEARCH_DEBOUNCE: Duration = Duration::from_millis(200);
 /// How many hits sidebar search asks for.
 pub const SEARCH_LIMIT: i64 = 50;
+
+/// The most Hermes sessions a search lists (the gateway's own default).
+pub const HERMES_SEARCH_LIMIT: i64 = 20;
+
+/// What a search shows of the parts that have answered: the account's
+/// hits, then the Hermes sessions found, as chats to open
+/// (`local:hermes_<session>`). Nothing until the account has answered;
+/// with its search failed, the sessions found still show.
+fn merged_search(
+    account: &Option<Result<ChatSearchResults, RpcError>>,
+    hermes: &Option<Result<HermesSessionSearchResults, RpcError>>,
+) -> Option<Result<ChatSearchResults, RpcError>> {
+    let hits: Vec<ChatSearchHit> = match hermes {
+        Some(Ok(found)) if found.offered => found
+            .hits
+            .iter()
+            .map(|hit| ChatSearchHit {
+                chat_id: hit.chat_id.clone(),
+                title: hit.title.clone(),
+                snippet: hit.snippet.clone(),
+                updated_at_ms: hit.updated_at_ms.unwrap_or(0),
+            })
+            .collect(),
+        _ => vec![],
+    };
+    match account.as_ref()? {
+        Ok(results) => {
+            let mut results = results.clone();
+            results.hits.extend(hits);
+            Some(Ok(results))
+        }
+        Err(_) if !hits.is_empty() => Some(Ok(ChatSearchResults {
+            hits,
+            complete: false,
+        })),
+        Err(_) if hermes.is_none() => None,
+        Err(e) => Some(Err(e.clone())),
+    }
+}
 
 /// A chat's read as the app quits ([`ChatListStore::mark_left_on_quit`]).
 pub type QuitRead = futures::future::BoxFuture<'static, Result<(), RpcError>>;
@@ -69,6 +115,8 @@ pub enum ChatAction {
     MarkUnread(bool),
     GenerateTitle,
     Export,
+    /// Tagging a chat, or taking a tag off.
+    Tag,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -85,6 +133,59 @@ pub enum ChatListEvent {
         action: BulkChatAction,
         failed: Vec<String>,
     },
+}
+
+/// A page of the list being loaded, or not.
+#[derive(Default)]
+pub struct Paging {
+    pub loading: bool,
+    /// The last page request failed.
+    pub failed: bool,
+    /// The last page added nothing to its section.
+    pub stalled: bool,
+    task: Option<Task<()>>,
+}
+
+impl Paging {
+    /// Whether reaching the end of the section asks for its next page:
+    /// not while one is out, and not after one failed or added nothing
+    /// (only Load More, or a new list, asks again).
+    pub fn loads_on_reach(&self) -> bool {
+        !self.loading && !self.failed && !self.stalled
+    }
+}
+
+/// One call for the list out (a change, or a refresh), counted until it
+/// ends or its task is let go of: a caller that drops the task (its view
+/// closed) leaves no page waiting for an answer that will never be shown.
+struct ChangeOut(Rc<Cell<usize>>);
+
+impl ChangeOut {
+    fn begin(out: &Rc<Cell<usize>>) -> Self {
+        out.set(out.get() + 1);
+        Self(out.clone())
+    }
+}
+
+impl Drop for ChangeOut {
+    fn drop(&mut self) {
+        self.0.set(self.0.get().saturating_sub(1));
+    }
+}
+
+/// The chats of `list` a page of its section adds to (`archived`: the
+/// archived ones its count counts), by id, in the list's order.
+fn listed(list: &ChatList, archived: bool) -> impl Iterator<Item = &str> {
+    list.chats
+        .iter()
+        .filter(move |c| {
+            if archived {
+                c.archived && !c.pinned
+            } else {
+                !c.archived
+            }
+        })
+        .map(|c| c.id.as_str())
 }
 
 pub struct ChatListStore {
@@ -104,10 +205,13 @@ pub struct ChatListStore {
     /// `None` until the daemon has answered once (for this account).
     pub list: Option<ChatList>,
     pub load_error: Option<RpcError>,
-    pub loading_more: bool,
-    /// The last page request failed: reaching the end does not ask again
-    /// (only Load More, or a new list, does).
-    pub more_failed: bool,
+    /// The list's next page (`chats.loadMore`).
+    pub more: Paging,
+    /// The archived chats' next page (`chats.loadMoreArchived`).
+    pub more_archived: Paging,
+    /// Other calls for the list still out (a refresh, `mutate`, `bulk`, a
+    /// new folder): a page asked meanwhile would drop the answer they show.
+    changes_out: Rc<Cell<usize>>,
     /// Open folders; `None` until seeded from the first list with folders.
     expanded: Option<BTreeSet<String>>,
     /// `chats.folder` answers for the open folders.
@@ -119,6 +223,16 @@ pub struct ChatListStore {
     pub search_error: Option<RpcError>,
     searched: String,
     pub searching: bool,
+    /// The search in progress, part by part as each answers: the
+    /// account's chats, and the Hermes connection's sessions.
+    search_account: Option<Result<ChatSearchResults, RpcError>>,
+    search_hermes: Option<Result<HermesSessionSearchResults, RpcError>>,
+    /// The Hermes sessions could not be searched (the account's hits still
+    /// show).
+    pub hermes_search_failed: bool,
+    /// The Hermes connection the shown Hermes hits came from
+    /// (`hermes.changed`): another one searches again.
+    hermes_connection: Option<String>,
     /// Bumped whenever anything the sidebar draws from changes.
     revision: u64,
     generation: u64,
@@ -129,8 +243,10 @@ pub struct ChatListStore {
     _fetch: Option<Task<()>>,
     _sync: Option<Task<()>>,
     _search: Option<Task<()>>,
-    _more: Option<Task<()>>,
     folder_fetches: HashMap<String, Task<()>>,
+    /// The models pinned in the picker, in its order.
+    pub pinned_models: Vec<ModelSummary>,
+    _pinned_models: Option<Task<()>>,
 }
 
 impl EventEmitter<ChatListEvent> for ChatListStore {}
@@ -145,8 +261,9 @@ impl ChatListStore {
             rpc,
             list: None,
             load_error: None,
-            loading_more: false,
-            more_failed: false,
+            more: Paging::default(),
+            more_archived: Paging::default(),
+            changes_out: Rc::default(),
             expanded: None,
             folder_contents: HashMap::new(),
             sync: None,
@@ -155,6 +272,10 @@ impl ChatListStore {
             search_error: None,
             searched: String::new(),
             searching: false,
+            search_account: None,
+            search_hermes: None,
+            hermes_search_failed: false,
+            hermes_connection: None,
             revision: 0,
             generation: 0,
             account: 0,
@@ -162,9 +283,41 @@ impl ChatListStore {
             _fetch: None,
             _sync: None,
             _search: None,
-            _more: None,
             folder_fetches: HashMap::new(),
+            pinned_models: vec![],
+            _pinned_models: None,
         }
+    }
+
+    /// `models.list` for a new chat: the pinned ones. An answer from before
+    /// another account came in is dropped; a failure keeps what shows.
+    pub fn refresh_pinned_models(&mut self, cx: &mut Context<Self>) {
+        let call = self.rpc.call::<methods::ModelsList>(&ModelListQuery {
+            chat_id: None,
+            temporary: false,
+        });
+        let account = self.account;
+        self._pinned_models = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                this.update(cx, |s, cx| {
+                    if s.account != account {
+                        return;
+                    }
+                    match result {
+                        Ok(list) => {
+                            let pinned = pinned_in_picker_order(list);
+                            if pinned != s.pinned_models {
+                                s.pinned_models = pinned;
+                                s.changed(cx);
+                            }
+                        }
+                        Err(e) => log::warn!("models.list (pinned): {e}"),
+                    }
+                })
+                .ok();
+            },
+        ));
     }
 
     /// Changes whenever anything the sidebar draws from changes.
@@ -188,8 +341,11 @@ impl ChatListStore {
         self.search_generation += 1;
         self.list = None;
         self.load_error = None;
-        self.loading_more = false;
-        self.more_failed = false;
+        self.more = Paging::default();
+        self.more_archived = Paging::default();
+        // A count of its own: a change still out from the account before
+        // holds none of this one's pages back.
+        self.changes_out = Rc::default();
         self.expanded = None;
         self.folder_contents.clear();
         self.folder_fetches.clear();
@@ -201,7 +357,8 @@ impl ChatListStore {
         self.searching = false;
         self._fetch = None;
         self._search = None;
-        self._more = None;
+        self.pinned_models.clear();
+        self._pinned_models = None;
         self.changed(cx);
     }
 
@@ -210,10 +367,17 @@ impl ChatListStore {
         self.generation += 1;
         let generation = self.generation;
         let call = self.rpc.call::<methods::ChatsList>(&NoParams);
+        // No page starts under it: a page would drop this answer, and one
+        // that then failed would leave the list as it was before both.
+        let out = ChangeOut::begin(&self.changes_out);
         self._fetch = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 this.update(cx, |s, cx| {
+                    // Shown or not, its end is told: a row this held back
+                    // gets to ask.
+                    drop(out);
+                    cx.notify();
                     if s.generation != generation {
                         return;
                     }
@@ -275,6 +439,17 @@ impl ChatListStore {
 
     fn adopt(&mut self, list: ChatList, cx: &mut Context<Self>) {
         self.load_error = None;
+        // A row's wait ends only when its own chats change: the list coming
+        // back the same (the other row's page, a refresh) leaves it waiting.
+        for archived in [false, true] {
+            let same = self
+                .list
+                .as_ref()
+                .is_some_and(|old| listed(old, archived).eq(listed(&list, archived)));
+            if !same {
+                self.paging(archived).stalled = false;
+            }
+        }
         if self.expanded.is_none() && !list.folders.is_empty() {
             self.expanded = Some(
                 list.folders
@@ -302,28 +477,71 @@ impl ChatListStore {
 
     /// `chats.loadMore`: the next page, appended.
     pub fn load_more(&mut self, cx: &mut Context<Self>) {
-        if self.loading_more || !self.list.as_ref().is_some_and(|l| l.has_more) {
+        self.load_page::<methods::ChatsLoadMore>(false, cx);
+    }
+
+    /// `chats.loadMoreArchived`: the next page of archived chats, while
+    /// the open section has more ([`more_archived`]).
+    pub fn load_more_archived(&mut self, cx: &mut Context<Self>) {
+        self.load_page::<methods::ChatsLoadMoreArchived>(true, cx);
+    }
+
+    fn paging(&mut self, archived: bool) -> &mut Paging {
+        if archived {
+            &mut self.more_archived
+        } else {
+            &mut self.more
+        }
+    }
+
+    /// The next page of the list (`archived`: of its archived chats), one
+    /// at a time for both rows, while there is more and no other call for
+    /// the list is out.
+    fn load_page<M>(&mut self, archived: bool, cx: &mut Context<Self>)
+    where
+        M: RpcMethod<Params = NoParams, Result = ChatList> + 'static,
+    {
+        let Some(list) = self.list.as_ref() else {
+            return;
+        };
+        let more = if archived {
+            list.archived_visible && more_archived(list)
+        } else {
+            list.has_more
+        };
+        // One page at a time, for both rows: a second would drop the first.
+        if !more || self.changes_out.get() > 0 || self.more.loading || self.more_archived.loading {
             return;
         }
-        self.loading_more = true;
-        self.more_failed = false;
+        let paging = self.paging(archived);
+        paging.loading = true;
+        paging.failed = false;
+        paging.stalled = false;
         self.generation += 1;
         let generation = self.generation;
-        let call = self.rpc.call::<methods::ChatsLoadMore>(&NoParams);
-        self._more = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        let call = self.rpc.call::<M>(&NoParams);
+        self.paging(archived).task = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 this.update(cx, |s, cx| {
-                    s.loading_more = false;
+                    s.paging(archived).loading = false;
+                    // Another list since: this page says nothing.
+                    if s.generation != generation {
+                        s.changed(cx);
+                        return;
+                    }
                     match result {
-                        Ok(list) if s.generation == generation => s.adopt(list, cx),
-                        Ok(_) => s.changed(cx),
+                        Ok(list) => {
+                            let before: std::collections::HashSet<&str> =
+                                s.list.iter().flat_map(|l| listed(l, archived)).collect();
+                            let added = listed(&list, archived).any(|id| !before.contains(id));
+                            s.adopt(list, cx);
+                            // A page that added nothing waits for the user,
+                            // as a failed one does, rather than asking again.
+                            s.paging(archived).stalled = !added;
+                        }
                         Err(error) => {
-                            // Only this list's page: an older one's failure
-                            // never stops the newer list's paging.
-                            if s.generation == generation {
-                                s.more_failed = true;
-                            }
+                            s.paging(archived).failed = true;
                             cx.emit(ChatListEvent::Failed {
                                 action: ChatAction::LoadMore,
                                 error,
@@ -334,8 +552,8 @@ impl ChatListStore {
                     }
                 })
                 .ok();
-            }),
-        );
+            },
+        ));
         cx.notify();
     }
 
@@ -504,6 +722,7 @@ impl ChatListStore {
             self._search = None;
             self.results = None;
             self.search_error = None;
+            self.hermes_search_failed = false;
             self.searched.clear();
             self.searching = false;
         } else {
@@ -518,8 +737,27 @@ impl ChatListStore {
         if trimmed.is_empty() {
             return;
         }
+        // Out again: "No results" waits for its answer.
+        self.searching = true;
         self.search_generation += 1;
         self._search = Some(self.spawn_search(trimmed, None, cx));
+    }
+
+    /// `hermes.changed`: another Hermes connection in use searches again,
+    /// so no hit names the last one's session.
+    pub fn on_hermes_changed(&mut self, connection: Option<String>, cx: &mut Context<Self>) {
+        if connection != self.hermes_connection {
+            self.hermes_connection = connection;
+            if let Some(results) = &mut self.results {
+                results
+                    .hits
+                    .retain(|hit| !crate::stores::areas::is_hermes_chat(&hit.chat_id));
+            }
+        }
+        // Any change of the sessions (a title, a rename) shows in a search
+        // that is up.
+        self.search_again(cx);
+        self.changed(cx);
     }
 
     fn spawn_search(
@@ -529,37 +767,84 @@ impl ChatListStore {
         cx: &mut Context<Self>,
     ) -> Task<()> {
         let generation = self.search_generation;
+        self.search_account = None;
+        self.search_hermes = None;
         let rpc = self.rpc.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Some(delay) = delay {
                 cx.background_executor().timer(delay).await;
             }
-            let result = rpc
-                .call::<methods::ChatsSearch>(&ChatSearchQuery {
-                    query: query.clone(),
-                    limit: SEARCH_LIMIT,
+            // The Hermes connection's sessions in the same list: asked at
+            // once, under the same pause, and shown after the account's own
+            // hits; each part shows as it answers, so a slow gateway holds
+            // nothing back.
+            let chats = rpc.call::<methods::ChatsSearch>(&ChatSearchQuery {
+                query: query.clone(),
+                limit: SEARCH_LIMIT,
+            });
+            let hermes = rpc.call::<methods::HermesSessionsSearch>(&HermesSessionSearch {
+                query: query.clone(),
+                limit: HERMES_SEARCH_LIMIT,
+            });
+            let account = {
+                let (this, query) = (this.clone(), query.clone());
+                cx.spawn(async move |cx: &mut AsyncApp| {
+                    let result = chats.await;
+                    this.update(cx, |s, cx| {
+                        s.search_part(generation, &query, Some(result), None, cx)
+                    })
+                    .ok();
                 })
-                .await;
-            this.update(cx, |s, cx| {
-                if s.search_generation != generation {
-                    return;
-                }
-                s.searching = false;
-                match result {
-                    Ok(results) => {
-                        s.results = Some(results);
-                        s.search_error = None;
-                        s.searched = query;
-                    }
-                    Err(e) => {
-                        log::warn!("chats.search: {e}");
-                        s.search_error = Some(e);
-                    }
-                }
-                s.changed(cx);
-            })
-            .ok();
+            };
+            let sessions = cx.spawn(async move |cx: &mut AsyncApp| {
+                let result = hermes.await;
+                this.update(cx, |s, cx| {
+                    s.search_part(generation, &query, None, Some(result), cx)
+                })
+                .ok();
+            });
+            account.await;
+            sessions.await;
         })
+    }
+
+    /// One part of search `generation` answered: what the sidebar shows is
+    /// what has answered so far.
+    fn search_part(
+        &mut self,
+        generation: u64,
+        query: &str,
+        account: Option<Result<ChatSearchResults, RpcError>>,
+        hermes: Option<Result<HermesSessionSearchResults, RpcError>>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.search_generation != generation {
+            return;
+        }
+        if let Some(account) = account {
+            if let Err(e) = &account {
+                log::warn!("chats.search: {e}");
+            }
+            self.search_account = Some(account);
+        }
+        if let Some(hermes) = hermes {
+            if let Err(e) = &hermes {
+                log::warn!("hermes.sessions.search: {e}");
+            }
+            self.search_hermes = Some(hermes);
+        }
+        self.searching = self.search_account.is_none() || self.search_hermes.is_none();
+        self.hermes_search_failed = matches!(self.search_hermes, Some(Err(_)));
+        match merged_search(&self.search_account, &self.search_hermes) {
+            Some(Ok(results)) => {
+                self.results = Some(results);
+                self.search_error = None;
+                self.searched = query.to_string();
+            }
+            Some(Err(e)) => self.search_error = Some(e),
+            None => {}
+        }
+        self.changed(cx);
     }
 
     // Changes.
@@ -579,35 +864,40 @@ impl ChatListStore {
         let account = self.account;
         self.generation += 1;
         let generation = self.generation;
+        let out = ChangeOut::begin(&self.changes_out);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
-            this.update(cx, |s, cx| match &result {
-                // Another account since: nothing of this one's to show.
-                _ if s.account != account => {}
-                Ok(list) if s.generation == generation => s.adopt(list.clone(), cx),
-                Ok(_) => {}
-                Err(error) => {
-                    log::warn!("{}: {error}", M::NAME);
-                    // The same request again, if it could go through now,
-                    // and only for the account it was made in.
-                    let retry = error.retryable.then(|| {
-                        let store = cx.weak_entity();
-                        let action = action.clone();
-                        Retry::new(move |cx: &mut App| {
-                            let _ = store.update(cx, |s, cx| {
-                                if s.account == account {
-                                    s.mutate::<M>(&again, action.clone(), cx).detach()
-                                }
-                            });
-                        })
-                    });
-                    cx.emit(ChatListEvent::Failed {
-                        action,
-                        error: error.clone(),
-                        retry,
-                    });
-                    // Whatever happened, show what the daemon has now.
-                    s.refresh(cx);
+            this.update(cx, |s, cx| {
+                drop(out);
+                cx.notify();
+                match &result {
+                    // Another account since: nothing of this one's to show.
+                    _ if s.account != account => {}
+                    Ok(list) if s.generation == generation => s.adopt(list.clone(), cx),
+                    Ok(_) => {}
+                    Err(error) => {
+                        log::warn!("{}: {error}", M::NAME);
+                        // The same request again, if it could go through now,
+                        // and only for the account it was made in.
+                        let retry = error.retryable.then(|| {
+                            let store = cx.weak_entity();
+                            let action = action.clone();
+                            Retry::new(move |cx: &mut App| {
+                                let _ = store.update(cx, |s, cx| {
+                                    if s.account == account {
+                                        s.mutate::<M>(&again, action.clone(), cx).detach()
+                                    }
+                                });
+                            })
+                        });
+                        cx.emit(ChatListEvent::Failed {
+                            action,
+                            error: error.clone(),
+                            retry,
+                        });
+                        // Whatever happened, show what the daemon has now.
+                        s.refresh(cx);
+                    }
                 }
             })
             .ok();
@@ -717,29 +1007,37 @@ impl ChatListStore {
             action,
             folder_id,
         });
+        let account = self.account;
         self.generation += 1;
         let generation = self.generation;
+        let out = ChangeOut::begin(&self.changes_out);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
-            this.update(cx, |s, cx| match &result {
-                Ok(done) => {
-                    if s.generation == generation {
-                        s.adopt(done.list.clone(), cx);
+            this.update(cx, |s, cx| {
+                drop(out);
+                cx.notify();
+                match &result {
+                    // Another account since: nothing of this one's to show.
+                    _ if s.account != account => {}
+                    Ok(done) => {
+                        if s.generation == generation {
+                            s.adopt(done.list.clone(), cx);
+                        }
+                        if !done.failed.is_empty() {
+                            cx.emit(ChatListEvent::PartlyFailed {
+                                action,
+                                failed: done.failed.clone(),
+                            });
+                        }
                     }
-                    if !done.failed.is_empty() {
-                        cx.emit(ChatListEvent::PartlyFailed {
-                            action,
-                            failed: done.failed.clone(),
+                    Err(error) => {
+                        cx.emit(ChatListEvent::Failed {
+                            action: ChatAction::Bulk(action),
+                            error: error.clone(),
+                            retry: None,
                         });
+                        s.refresh(cx);
                     }
-                }
-                Err(error) => {
-                    cx.emit(ChatListEvent::Failed {
-                        action: ChatAction::Bulk(action),
-                        error: error.clone(),
-                        retry: None,
-                    });
-                    s.refresh(cx);
                 }
             })
             .ok();
@@ -778,21 +1076,29 @@ impl ChatListStore {
         if let Some(parent) = parent_id {
             self.reveal_folders(&[parent.to_string()], cx);
         }
+        let account = self.account;
         self.generation += 1;
         let generation = self.generation;
+        let out = ChangeOut::begin(&self.changes_out);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
-            this.update(cx, |s, cx| match &result {
-                Ok(made) if s.generation == generation => s.adopt(made.list.clone(), cx),
-                Ok(_) => {}
-                Err(error) => {
-                    log::warn!("folders.create: {error}");
-                    cx.emit(ChatListEvent::Failed {
-                        action: ChatAction::NewFolder,
-                        error: error.clone(),
-                        retry: None,
-                    });
-                    s.refresh(cx);
+            this.update(cx, |s, cx| {
+                drop(out);
+                cx.notify();
+                match &result {
+                    // Another account since: nothing of this one's to show.
+                    _ if s.account != account => {}
+                    Ok(made) if s.generation == generation => s.adopt(made.list.clone(), cx),
+                    Ok(_) => {}
+                    Err(error) => {
+                        log::warn!("folders.create: {error}");
+                        cx.emit(ChatListEvent::Failed {
+                            action: ChatAction::NewFolder,
+                            error: error.clone(),
+                            retry: None,
+                        });
+                        s.refresh(cx);
+                    }
                 }
             })
             .ok();
@@ -1084,6 +1390,62 @@ impl ChatListStore {
         cx.background_spawn(call)
     }
 
+    /// `chats.tags.all`: every tag the account has, by name.
+    pub fn all_tags(&self, cx: &App) -> Task<Result<TagList, RpcError>> {
+        let call = self.rpc.call::<methods::ChatsTagsAll>(&NoParams);
+        cx.background_spawn(call)
+    }
+
+    /// `chats.tags.get`: the chat's tags as its server keeps them.
+    pub fn chat_tags(&self, id: &str, cx: &App) -> Task<Result<TagList, RpcError>> {
+        let call = self
+            .rpc
+            .call::<methods::ChatsTagsGet>(&ChatRef { id: id.into() });
+        cx.background_spawn(call)
+    }
+
+    /// Tags `id` with `name` (`add`), or takes that tag off. The answer is
+    /// the chat's tags; the daemon says `chats.changed`, so the list
+    /// follows. A failure is reported ([`ChatAction::Tag`]).
+    pub fn tag(
+        &mut self,
+        id: &str,
+        name: &str,
+        add: bool,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<TagList, RpcError>> {
+        let edit = conduit_protocol::ChatTagEdit {
+            chat_id: id.into(),
+            name: name.into(),
+        };
+        let call: futures::future::BoxFuture<'static, Result<TagList, RpcError>> = if add {
+            Box::pin(self.rpc.call::<methods::ChatsTagsAdd>(&edit))
+        } else {
+            Box::pin(self.rpc.call::<methods::ChatsTagsRemove>(&edit))
+        };
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            if let Err(error) = &result {
+                log::warn!("chats.tags: {error}");
+                this.update(cx, |_, cx| {
+                    cx.emit(ChatListEvent::Failed {
+                        action: ChatAction::Tag,
+                        error: error.clone(),
+                        retry: None,
+                    })
+                })
+                .ok();
+            }
+            result
+        })
+    }
+
+    /// `chats.shared`: the chats the account has made a link for.
+    pub fn shared(&self, cx: &App) -> Task<Result<SharedChatList, RpcError>> {
+        let call = self.rpc.call::<methods::ChatsShared>(&NoParams);
+        cx.background_spawn(call)
+    }
+
     /// `chats.tree`: every branch of a chat (the chat view's overview).
     pub fn tree(&self, chat_id: &str, cx: &App) -> Task<Result<ChatTree, RpcError>> {
         let call = self
@@ -1091,6 +1453,26 @@ impl ChatListStore {
             .call::<methods::ChatsTree>(&ChatRef { id: chat_id.into() });
         cx.background_executor().spawn(call)
     }
+}
+
+/// The pinned models and coding agents of `list`, in the picker's order
+/// (its first list), then any it leaves out, in the list's.
+fn pinned_in_picker_order(list: conduit_protocol::ModelList) -> Vec<ModelSummary> {
+    let mut pinned: Vec<ModelSummary> = list
+        .models
+        .into_iter()
+        .chain(list.agents)
+        .filter(|m| m.pinned)
+        .collect();
+    let place = |m: &ModelSummary| {
+        list.featured_ids
+            .iter()
+            .position(|id| *id == m.id)
+            .unwrap_or(usize::MAX)
+    };
+    pinned.sort_by_key(place);
+    pinned.dedup_by(|a, b| a.id == b.id);
+    pinned
 }
 
 /// What the list is scoped to: the account in use, and whether the window
@@ -1192,7 +1574,12 @@ pub fn wire(stores: &Stores, cx: &mut App) {
     stores.connection.update(cx, |c, _| {
         c.subscribe(
             "chat-list",
-            &[events::CHATS_CHANGED, events::SYNC_STATUS],
+            &[
+                events::CHATS_CHANGED,
+                events::SYNC_STATUS,
+                events::MODELS_CHANGED,
+                events::HERMES_CHANGED,
+            ],
             vec![],
         )
     });
@@ -1204,11 +1591,20 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 s.chat_list.update(cx, |c, cx| {
                     c.refresh(cx);
                     c.refresh_sync(cx);
+                    c.refresh_pinned_models(cx);
                 });
             }
             ConnectionEvent::Daemon(event) => match event.as_ref() {
+                Event::ModelsChanged if main(&s, cx) => {
+                    s.chat_list.update(cx, |c, cx| c.refresh_pinned_models(cx))
+                }
                 Event::ChatsChanged(_) if main(&s, cx) => {
                     s.chat_list.update(cx, |c, cx| c.on_chats_changed(cx))
+                }
+                Event::HermesChanged(changed) if main(&s, cx) => {
+                    let connection = changed.connection.clone();
+                    s.chat_list
+                        .update(cx, |c, cx| c.on_hermes_changed(connection, cx))
                 }
                 Event::SyncStatus(state) => {
                     let state = state.clone();
@@ -1238,6 +1634,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 s.chat_list.update(cx, |c, cx| {
                     c.refresh(cx);
                     c.refresh_sync(cx);
+                    c.refresh_pinned_models(cx);
                 });
             }
         }
@@ -1266,6 +1663,9 @@ mod tests {
     fn chat(id: &str, folder: Option<&str>) -> ChatSummary {
         ChatSummary {
             unread: false,
+            on_device: false,
+            answering: false,
+            awaiting_approval: false,
             read_only: false,
             id: id.into(),
             title: format!("Chat {id}"),
@@ -1376,6 +1776,35 @@ mod tests {
         });
     }
 
+    /// The sidebar's pinned models are the picker's pinned ones, in its
+    /// order; a list asked for before another account came in is dropped.
+    #[gpui_kit::test]
+    fn pinned_models_are_the_pickers_pins_for_this_account(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        let model =
+            |id: &str, pinned: bool| serde_json::json!({"id": id, "name": id, "pinned": pinned});
+        // The picker lists heron's pin first; an agent is pinned too.
+        let list = serde_json::json!({"models": [
+            model("kestrel", true), model("wren", false), model("heron", true),
+        ], "agents": [model("agent:scout", true)],
+           "featuredIds": ["heron", "agent:scout", "kestrel"]});
+        daemon.on::<methods::ModelsList>(move |_| Ok(list.clone()));
+        store.update(cx, |s, cx| s.refresh_pinned_models(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            let ids: Vec<&str> = s.pinned_models.iter().map(|m| m.id.as_str()).collect();
+            assert_eq!(ids, ["heron", "agent:scout", "kestrel"]);
+        });
+        let held = daemon.hold::<methods::ModelsList>();
+        store.update(cx, |s, cx| s.refresh_pinned_models(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.reset(cx));
+        held.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(s.pinned_models.is_empty()));
+    }
+
     #[gpui_kit::test]
     fn search_waits_for_typing_to_pause(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -1427,6 +1856,126 @@ mod tests {
         store.read_with(cx, |s, _| {
             assert!(!s.is_searching());
             assert!(s.results.is_none());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn search_lists_the_hermes_sessions_found_after_the_accounts_chats(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::ChatsSearch>(|_| {
+            Ok(json!({
+                "hits": [{"chatId": "c1", "title": "Ferry notes", "updatedAtMs": 9}],
+                "complete": true,
+            }))
+        });
+        daemon.on::<methods::HermesSessionsSearch>(|p| {
+            assert_eq!(p["query"], "ferry");
+            Ok(json!({
+                "offered": true,
+                "hits": [{
+                    "sessionId": "s2",
+                    "chatId": "local:hermes_s2",
+                    "title": "Ferry times",
+                    "snippet": "the \u{2068}ferry\u{2069} leaves at nine",
+                    "updatedAtMs": 7,
+                }],
+            }))
+        });
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.set_query("ferry", cx));
+        cx.executor().advance_clock(SEARCH_DEBOUNCE);
+        cx.run_until_parked();
+
+        assert_eq!(daemon.calls::<methods::HermesSessionsSearch>().len(), 1);
+        store.read_with(cx, |s, _| {
+            let hits = &s.results.as_ref().unwrap().hits;
+            assert_eq!(
+                hits.iter().map(|h| h.chat_id.as_str()).collect::<Vec<_>>(),
+                ["c1", "local:hermes_s2"]
+            );
+            assert_eq!(hits[1].updated_at_ms, 7);
+        });
+
+        // A gateway that cannot search adds nothing.
+        daemon.on::<methods::HermesSessionsSearch>(|_| Ok(json!({"offered": false})));
+        store.update(cx, |s, cx| s.set_query("ferries", cx));
+        cx.executor().advance_clock(SEARCH_DEBOUNCE);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            let hits = &s.results.as_ref().unwrap().hits;
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].chat_id, "c1");
+        });
+    }
+
+    /// The account's hits show while the Hermes sessions are still being
+    /// searched; a failed Hermes search is said, not taken for "nothing";
+    /// another Hermes connection searches again, without the last one's
+    /// sessions.
+    #[gpui_kit::test]
+    fn each_part_of_a_search_shows_as_it_answers(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::ChatsSearch>(|_| Ok(json!({"hits": [], "complete": true})));
+        daemon.on::<methods::HermesSessionsSearch>(|_| {
+            Ok(json!({
+                "offered": true,
+                "hits": [{"sessionId": "s2", "chatId": "local:hermes_s2", "title": "Ferry times"}],
+            }))
+        });
+        let held = daemon.hold::<methods::HermesSessionsSearch>();
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.set_query("ferry", cx));
+        cx.executor().advance_clock(SEARCH_DEBOUNCE);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(
+                s.results.is_some(),
+                "the account's answer waited for Hermes"
+            );
+            assert!(s.searching, "the search ended with Hermes still out");
+        });
+        held.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.searching);
+            assert_eq!(s.results.as_ref().unwrap().hits.len(), 1);
+        });
+
+        // A change on the same connection (a session renamed) searches
+        // again too, and "No results" waits for it.
+        store.update(cx, |s, cx| s.on_hermes_changed(None, cx));
+        store.read_with(cx, |s, _| assert!(s.searching));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesSessionsSearch>().len(), 2);
+
+        // Another Hermes connection: its sessions are searched anew.
+        store.update(cx, |s, cx| s.on_hermes_changed(Some("run:1".into()), cx));
+        cx.run_until_parked();
+        let asked = daemon.calls::<methods::HermesSessionsSearch>().len();
+        daemon.on::<methods::HermesSessionsSearch>(|_| {
+            Err(conduit_daemon::protocol::error(
+                "rpc.connectionFailed",
+                "away",
+            ))
+        });
+        store.update(cx, |s, cx| s.on_hermes_changed(Some("run:2".into()), cx));
+        store.read_with(cx, |s, _| {
+            assert!(
+                s.results.as_ref().unwrap().hits.is_empty(),
+                "the last connection's sessions stayed"
+            );
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::HermesSessionsSearch>().len(),
+            asked + 1
+        );
+        store.read_with(cx, |s, _| {
+            assert!(
+                s.hermes_search_failed,
+                "a failed Hermes search read as none"
+            );
+            assert!(s.results.as_ref().unwrap().hits.is_empty());
         });
     }
 
@@ -1764,6 +2313,27 @@ mod tests {
         store.read_with(cx, |s, _| {
             assert_eq!(s.list.as_ref().unwrap().chats.len(), 1)
         });
+
+        // Failing after another account took over, a bulk change and a new
+        // folder say nothing in it and ask for no list of it.
+        let boom = || conduit_daemon::protocol::error("rpc.internal", "boom");
+        let bulk = daemon.hold::<methods::ChatsBulk>();
+        daemon.once::<methods::ChatsBulk>(Err(boom()));
+        let folder = daemon.hold::<methods::FoldersCreate>();
+        daemon.once::<methods::FoldersCreate>(Err(boom()));
+        store.update(cx, |s, cx| {
+            s.bulk(vec!["a".into()], BulkChatAction::Archive, None, cx)
+                .detach();
+            s.create_folder("New", None, cx).detach();
+            s.reset(cx);
+        });
+        cx.run_until_parked();
+        seen.borrow_mut().clear();
+        bulk.release();
+        folder.release();
+        cx.run_until_parked();
+        assert!(seen.borrow().is_empty(), "{:?}", seen.borrow());
+        assert_eq!(daemon.calls::<methods::ChatsList>().len(), 1);
     }
 
     #[gpui_kit::test]
@@ -1781,7 +2351,7 @@ mod tests {
         cx.run_until_parked();
         store.update(cx, |s, cx| s.load_more(cx));
         cx.run_until_parked();
-        assert!(store.read_with(cx, |s, _| s.more_failed && !s.loading_more));
+        assert!(store.read_with(cx, |s, _| s.more.failed && !s.more.loading));
 
         // A page that fails after a newer list came does not stop its paging.
         let held = daemon.hold::<methods::ChatsLoadMore>();
@@ -1794,7 +2364,318 @@ mod tests {
         cx.run_until_parked();
         held.release();
         cx.run_until_parked();
-        assert!(store.read_with(cx, |s, _| !s.more_failed));
+        assert!(store.read_with(cx, |s, _| !s.more.failed));
+    }
+
+    /// Archived pages go one at a time, only while the open section has
+    /// more; an answer after the section closed is dropped, and a failure
+    /// waits for the user.
+    #[gpui_kit::test]
+    fn archived_pages_load_one_at_a_time_and_only_for_the_list_they_extend(
+        cx: &mut TestAppContext,
+    ) {
+        let archived = |id: &str| ChatSummary {
+            archived: true,
+            ..chat(id, None)
+        };
+        let shown = |chats: Vec<ChatSummary>, visible: bool| ChatList {
+            archived_count: 3,
+            archived_visible: visible,
+            ..list(chats, vec![])
+        };
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(shown(vec![archived("a1")], false));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        // The section is closed: nothing to page.
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        assert!(daemon.calls::<methods::ChatsLoadMoreArchived>().is_empty());
+
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![archived("a1")], true));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::ChatsLoadMoreArchived>();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2"), archived("a3")],
+            true,
+        )));
+        store.update(cx, |s, cx| {
+            s.load_more_archived(cx);
+            // A second press while the first is out does nothing.
+            s.load_more_archived(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChatsLoadMoreArchived>().len(), 1);
+        assert!(store.read_with(cx, |s, _| s.more_archived.loading));
+        // Closed before the page came: the page is not shown.
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![], false));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(false, cx))
+            .detach();
+        cx.run_until_parked();
+        held.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.more_archived.loading);
+            let list = s.list.as_ref().unwrap();
+            assert!(!list.archived_visible && list.chats.is_empty());
+        });
+
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![archived("a1")], true));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        // A page that lands with the section open is shown, and the next
+        // is offered only while the count says more remain.
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2")],
+            true,
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.more_archived.loading);
+            let list = s.list.as_ref().unwrap();
+            assert_eq!(list.chats.len(), 2);
+            assert!(more_archived(list));
+        });
+
+        daemon.once::<methods::ChatsLoadMoreArchived>(Err(conduit_daemon::protocol::error(
+            "net.offline",
+            "offline",
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| s.more_archived.failed
+            && !s.more_archived.loading));
+        store.update(cx, |s, cx| s.reset(cx));
+        assert!(store.read_with(cx, |s, _| !s.more_archived.failed));
+
+        // The two rows page the one list: neither asks while the other's
+        // page is out, nor while the list itself is being read again.
+        let both = ChatList {
+            has_more: true,
+            ..shown(vec![archived("a1")], true)
+        };
+        daemon.returns::<methods::ChatsList>(both.clone());
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        let pages = || {
+            (
+                daemon.calls::<methods::ChatsLoadMore>().len(),
+                daemon.calls::<methods::ChatsLoadMoreArchived>().len(),
+            )
+        };
+        let (list_pages, archived_pages) = pages();
+        let held = daemon.hold::<methods::ChatsLoadMore>();
+        daemon.once::<methods::ChatsLoadMore>(Ok(both.clone()));
+        store.update(cx, |s, cx| {
+            s.load_more(cx);
+            s.load_more_archived(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(pages(), (list_pages + 1, archived_pages));
+        held.release();
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::ChatsLoadMoreArchived>();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(both.clone()));
+        store.update(cx, |s, cx| {
+            s.load_more_archived(cx);
+            s.load_more(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(pages(), (list_pages + 1, archived_pages + 1));
+        held.release();
+        cx.run_until_parked();
+        let reading = daemon.hold::<methods::ChatsList>();
+        store.update(cx, |s, cx| {
+            s.refresh(cx);
+            s.load_more(cx);
+            s.load_more_archived(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(pages(), (list_pages + 1, archived_pages + 1));
+        reading.release();
+        cx.run_until_parked();
+        // Read again, the list lets a row ask.
+        daemon.once::<methods::ChatsLoadMore>(Ok(both));
+        store.update(cx, |s, cx| s.load_more(cx));
+        cx.run_until_parked();
+        assert_eq!(pages(), (list_pages + 2, archived_pages + 1));
+
+        // A refresh that ends after a newer list came (its own answer is
+        // dropped) still tells the sidebar: a row it held back asks then.
+        let told = Rc::new(Cell::new(0));
+        let _watch = cx.update(|cx| {
+            let told = told.clone();
+            cx.observe(&store, move |_, _| told.set(told.get() + 1))
+        });
+        let reading = daemon.hold::<methods::ChatsList>();
+        store.update(cx, |s, cx| s.refresh(cx));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        let before = told.get();
+        reading.release();
+        cx.run_until_parked();
+        assert!(told.get() > before);
+    }
+
+    /// A page that adds nothing is not asked for again by reaching the row
+    /// (only by Load More); none is asked while a close of the section is
+    /// out; and one that ends after the close says nothing.
+    #[gpui_kit::test]
+    fn an_archived_page_that_adds_nothing_or_ends_after_a_close_asks_and_says_nothing(
+        cx: &mut TestAppContext,
+    ) {
+        let archived = |id: &str| ChatSummary {
+            archived: true,
+            ..chat(id, None)
+        };
+        let shown = |chats: Vec<ChatSummary>, visible: bool| ChatList {
+            has_more: true,
+            archived_count: 3,
+            archived_visible: visible,
+            ..list(chats, vec![])
+        };
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(shown(vec![archived("a1")], true));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        let seen = events(&store, cx);
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        let calls = || daemon.calls::<methods::ChatsLoadMoreArchived>().len();
+
+        // The same chats again: reaching the row asks nothing more; Load
+        // More does.
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(vec![archived("a1")], true)));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert_eq!(calls(), 1);
+        assert!(store.read_with(cx, |s, _| !s.more_archived.loads_on_reach()));
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(vec![archived("a1")], true)));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert_eq!(calls(), 2);
+        // The other row's page coming back the same ends neither wait: two
+        // rows with nothing new never set each other off.
+        daemon.once::<methods::ChatsLoadMore>(Ok(shown(vec![archived("a1")], true)));
+        store.update(cx, |s, cx| s.load_more(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| {
+            !s.more.loads_on_reach() && !s.more_archived.loads_on_reach()
+        }));
+        // Nor does the list read again and found the same. One whose
+        // archived chats changed (another chat in place of one, as many as
+        // before) lets reaching their row ask again.
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| !s.more_archived.loads_on_reach()));
+        daemon.returns::<methods::ChatsList>(shown(vec![archived("a2")], true));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| {
+            s.more_archived.loads_on_reach() && !s.more.loads_on_reach()
+        }));
+        daemon.returns::<methods::ChatsList>(shown(vec![archived("a1"), archived("a2")], true));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| {
+            s.more_archived.loads_on_reach() && !s.more.loads_on_reach()
+        }));
+
+        // A page out as the section closes: once the page ends, none is
+        // asked while the close is out, and the close shows.
+        let page = daemon.hold::<methods::ChatsLoadMoreArchived>();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2")],
+            true,
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        let closing = daemon.hold::<methods::ChatsSetArchivedVisible>();
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![], false));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(false, cx))
+            .detach();
+        cx.run_until_parked();
+        page.release();
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert_eq!(calls(), 3);
+        closing.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.more_archived.loading);
+            assert!(!s.list.as_ref().unwrap().archived_visible);
+        });
+
+        // A page that fails after the section closed says nothing.
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![archived("a1")], true));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        let page = daemon.hold::<methods::ChatsLoadMoreArchived>();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Err(conduit_daemon::protocol::error(
+            "net.offline",
+            "offline",
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![], false));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(false, cx))
+            .detach();
+        cx.run_until_parked();
+        page.release();
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| !s.more_archived.failed));
+        assert!(seen.borrow().is_empty(), "{:?}", seen.borrow());
+
+        // A change whose caller let go of it (its view closed, say) never
+        // ends: it holds no page back.
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![archived("a1")], true));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        let unanswered = daemon.hold::<methods::ChatsSetArchivedVisible>();
+        drop(store.update(cx, |s, cx| s.set_archived_visible(true, cx)));
+        cx.run_until_parked();
+        let before = calls();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2")],
+            true,
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert_eq!(calls(), before + 1);
+
+        // Nor does one still out from the account before hold back the
+        // next account's pages.
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.reset(cx);
+            s.refresh(cx);
+        });
+        cx.run_until_parked();
+        let before = calls();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2")],
+            true,
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert_eq!(calls(), before + 1);
+        unanswered.release();
     }
 
     #[gpui_kit::test]

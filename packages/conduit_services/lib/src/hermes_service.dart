@@ -14,6 +14,9 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
 import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
+import 'package:conduit_core/features/chat/utils/chat_export_file_name.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeServerProvider;
@@ -71,6 +74,14 @@ final class HermesService {
         }
       },
     );
+    // A title Hermes gives a session (it names a chat during its turn):
+    // the windows read the list, and the chat's header, again.
+    _titleWatch = _container.listen<
+      AsyncValue<({String sessionId, String title})>
+    >(hermesSessionTitleChangesProvider, (_, next) {
+      final sessionId = next.value?.sessionId;
+      if (sessionId != null) unawaited(_announceRetitled(sessionId));
+    });
     // Show Scheduled Runs changes what the lists hold: the windows read
     // them again.
     _scheduledWatch = _container.listen<bool>(
@@ -107,9 +118,26 @@ final class HermesService {
     _transcripts.clear();
     _previous.clear();
     _lastRead.clear();
+    _unreadHere.clear();
+    _opened.clear();
+    _onPage.clear();
   }
 
   ProviderSubscription<bool>? _scheduledWatch;
+  ProviderSubscription<AsyncValue<({String sessionId, String title})>>?
+  _titleWatch;
+
+  /// Tells the windows of [sessionId]'s new title once the list read again
+  /// for it has it: a chat's header reads its title from the list.
+  Future<void> _announceRetitled(String sessionId) async {
+    try {
+      await readSettled(_container, hermesSessionsProvider.future);
+    } on Object {
+      return;
+    }
+    _announce();
+    _announceChat(sessionId);
+  }
 
   /// The bots whose Bot Chats sessions are (`hermes.bots.*`).
   HermesBotChats? botChats;
@@ -120,6 +148,7 @@ final class HermesService {
     _serverWatch?.close();
     connection.dispose();
     _scheduledWatch?.close();
+    _titleWatch?.close();
   }
 
   void _announceChat(String sessionId) => _events?.emit(
@@ -362,9 +391,40 @@ final class HermesService {
   // ---------------------------------------------------------------------------
 
   Future<HermesSessions> sessions() => _guard(() async {
-    if (_container.read(hermesApiServiceProvider) == null) {
-      return const HermesSessions();
+    for (var attempt = 0; ; attempt++) {
+      if (_container.read(hermesApiServiceProvider) == null) {
+        return const HermesSessions();
+      }
+      // Sessions just opened are listed as their rows say.
+      if (_adopting.isNotEmpty) {
+        await Future.wait([
+          for (final reading in _adopting.values)
+            reading.catchError((Object _) {}),
+        ]);
+      }
+      // Both lists are read from one connection: rows read before another
+      // came into use are never kept, shown or read on for it.
+      final generation = _serverGeneration;
+      final read = await _readLists();
+      if (generation == _serverGeneration) return _listed(read);
+      if (attempt == 2) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          retryable: true,
+          debugMessage: 'the Hermes connection changed; try again',
+        );
+      }
     }
+  });
+
+  Future<
+    ({
+      List<HermesSessionSummary> sessions,
+      List<HermesSessionSummary> archived,
+      bool archivedFailed,
+    })
+  >
+  _readLists() async {
     _container
       ..invalidate(hermesSessionsProvider)
       ..invalidate(hermesArchivedSessionsProvider);
@@ -374,41 +434,82 @@ final class HermesService {
     );
     // The archived row has its own failure, as on a phone: it never takes
     // the conversations with it, and says so with Try Again.
-    List<HermesSessionSummary> archived;
-    var archivedFailed = false;
     try {
-      archived = await readSettled(
+      final archived = await readSettled(
         _container,
         hermesArchivedSessionsProvider.future,
       );
+      return (sessions: sessions, archived: archived, archivedFailed: false);
     } on Object {
-      archived = const <HermesSessionSummary>[];
-      archivedFailed = true;
+      return (
+        sessions: sessions,
+        archived: const <HermesSessionSummary>[],
+        archivedFailed: true,
+      );
     }
+  }
+
+  /// The windows' lists from [read], the connection in use's: its rows,
+  /// and the sessions opened past its page ([_opened]) as [_known] has
+  /// them now, through the same filter.
+  HermesSessions _listed(
+    ({
+      List<HermesSessionSummary> sessions,
+      List<HermesSessionSummary> archived,
+      bool archivedFailed,
+    })
+    read,
+  ) {
+    final (:sessions, :archived, :archivedFailed) = read;
+    _onPage
+      ..clear()
+      ..addAll([
+        for (final session in [...sessions, ...archived]) session.id,
+      ]);
     for (final session in <HermesSessionSummary>[...sessions, ...archived]) {
       _known[session.id] = session;
+      // In the gateway's page now: listed as any other.
+      _opened.remove(session.id);
     }
+    // Gone (deleted, or never this connection's): no longer listed.
+    _opened.removeWhere((id) => !_known.containsKey(id));
+    final opened = [
+      for (final id in _opened)
+        if (_known[id] case final session? when !session.hidden) session,
+    ];
+    final active = [
+      ...sessions,
+      for (final session in opened)
+        if (!session.archived) session,
+    ];
+    final archivedRows = [
+      ...archived,
+      for (final session in opened)
+        if (session.archived) session,
+    ];
     // Scheduled agents' runs are left out here, as the phone's list leaves
     // them out, when a server could not leave them out itself; how many
     // is said, so a list of only runs does not read as empty.
     final showScheduled = _container
         .read(appSettingsProvider)
         .hermesShowScheduledSessions;
-    final listed = hermesListedSessions(sessions, showScheduled: showScheduled);
+    final listed = hermesListedSessions(active, showScheduled: showScheduled);
     final archivedListed = hermesListedSessions(
-      archived,
+      archivedRows,
       showScheduled: showScheduled,
     );
     // Read one after the other, a session archived in between is in both:
     // the later read, the archive, has it.
-    final archivedIds = <String>{for (final session in archived) session.id};
-    final active = listed.where((s) => !archivedIds.contains(s.id));
+    final archivedIds = <String>{
+      for (final session in archivedRows) session.id,
+    };
+    final shown = listed.where((s) => !archivedIds.contains(s.id));
     return HermesSessions(
       sessions: <HermesSessionDto>[
         // Pinned first, as the phone's list sections them.
-        for (final session in active)
+        for (final session in shown)
           if (session.pinned) _sessionDto(session),
-        for (final session in active)
+        for (final session in shown)
           if (!session.pinned) _sessionDto(session),
       ],
       archived: <HermesSessionDto>[
@@ -416,12 +517,12 @@ final class HermesService {
       ],
       archivedFailed: archivedFailed,
       hiddenScheduledRuns:
-          sessions.length -
+          active.length -
           listed.length +
-          archived.length -
+          archivedRows.length -
           archivedListed.length,
     );
-  });
+  }
 
   /// Tells the windows' sessions of [session], one no list shows (a
   /// scheduled agent's run), so it opens as any other: its owner decides
@@ -441,7 +542,164 @@ final class HermesService {
         hidden: session.hidden,
         source: session.source,
         running: _isRunning(session.id),
+        unread: session.unread == null
+            ? null
+            : session.unread! && !_readOnScreen(session),
       );
+
+  // ---------------------------------------------------------------------------
+  // Read state
+  // ---------------------------------------------------------------------------
+
+  /// The session each window's view shows on screen, by `<window>/<view>`.
+  final Map<String, String> _shown = <String, String>{};
+
+  /// Sessions marked unread while on screen: they keep their dot until
+  /// shown again.
+  final Set<String> _unreadHere = <String>{};
+
+  /// Each session's automatic read on its way to the gateway: a mark made
+  /// meanwhile waits for it, so the mark is the last write.
+  final Map<String, Future<void>> _reading = <String, Future<void>>{};
+
+  /// [chatId] is what view [view] shows now (null: no chat, or not a
+  /// Hermes one). A session coming on screen is read, as Hermes Desktop
+  /// reads a session it opens, and while on screen it stays read: a turn
+  /// that lands in it is read too.
+  void setShown(String view, String? chatId) {
+    final sessionId = chatId == null ? null : hermesSessionOf(chatId);
+    final before = _shown[view];
+    if (sessionId == null) {
+      _shown.remove(view);
+      return;
+    }
+    if (before == sessionId) return;
+    _shown[view] = sessionId;
+    // Shown again: a mark of unread made while it was on screen is spent.
+    _unreadHere.remove(sessionId);
+    final known = _known[sessionId];
+    if (known != null && _onPage.contains(sessionId)) {
+      _readOnScreen(known);
+    } else {
+      // Not on the gateway's page (never listed, kept past it, or pushed
+      // off it since), where no list read refreshes it: its row is read
+      // from the gateway now, and it is listed from then on.
+      final reading = _adoptOpened(sessionId);
+      _adopting[sessionId] = reading;
+      unawaited(
+        reading.whenComplete(() {
+          if (identical(_adopting[sessionId], reading)) {
+            _adopting.remove(sessionId);
+          }
+        }),
+      );
+    }
+  }
+
+  /// Sessions opened that the list's page does not hold (a search hit past
+  /// the most recent), by id: listed from then on with their row in
+  /// [_known], which every action keeps, so their menu and read state work
+  /// as any other's. An id goes once the page holds it or its row is gone.
+  final Set<String> _opened = <String>{};
+
+  /// The rows of opened sessions being read now ([_adoptOpened]): a list
+  /// read waits for them, so it lists (or leaves out) what they found.
+  final Map<String, Future<void>> _adopting = <String, Future<void>>{};
+
+  /// The sessions the gateway's last page listed (both lists): kept apart
+  /// from [_known], whose rows outlive the page.
+  final Set<String> _onPage = <String>{};
+
+  /// Reads the row of session [sessionId], opened though no list holds it,
+  /// from the connection in use; dropped if the server changes meanwhile.
+  Future<void> _adoptOpened(String sessionId) async {
+    final service = _container.read(hermesApiServiceProvider);
+    if (service == null) return;
+    final generation = _serverGeneration;
+    final changes = _rowChanges[sessionId] ?? 0;
+    final Map<String, dynamic>? row;
+    try {
+      row = await service.getSession(sessionId);
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'opened-session-row-failed',
+        scope: 'hermes/sessions',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return;
+    }
+    if (generation != _serverGeneration ||
+        !identical(_container.read(hermesApiServiceProvider), service) ||
+        // On the page meanwhile: that row is the gateway's.
+        _onPage.contains(sessionId) ||
+        // Deleted, hidden, archived or renamed meanwhile, or still being:
+        // what was read may be older than that, and is never kept.
+        (_rowChanges[sessionId] ?? 0) != changes ||
+        _rowsChanging.containsKey(sessionId)) {
+      return;
+    }
+    if (row == null) {
+      // Gone from the gateway (deleted elsewhere): no longer listed.
+      if (_opened.remove(sessionId)) {
+        _known.remove(sessionId);
+        _announce();
+      }
+      return;
+    }
+    final summary = HermesSessionSummary.fromJson(row);
+    if (summary == null || summary.id != sessionId) return;
+    _known[sessionId] = summary;
+    _opened.add(sessionId);
+    _readOnScreen(summary);
+    _announce();
+  }
+
+  /// How often each session was changed here (deleted, hidden, archived,
+  /// pinned, marked, renamed), counted as each change begins and as it
+  /// lands: a row read meanwhile is older than the change.
+  final Map<String, int> _rowChanges = <String, int>{};
+
+  void _rowChanged(String id) => _rowChanges[id] = (_rowChanges[id] ?? 0) + 1;
+
+  /// The changes to each session's row still out: a row read while one is
+  /// may predate it, whatever the count says at either end.
+  final Map<String, int> _rowsChanging = <String, int>{};
+
+  /// Whether [session] is read because it is on screen; reads it on the
+  /// gateway when the gateway says otherwise.
+  bool _readOnScreen(HermesSessionSummary session) {
+    // Only the row the connection in use gave ([_known], emptied when
+    // another comes into use) is read on: never one an earlier connection
+    // said of a session.
+    if (!identical(_known[session.id], session) ||
+        session.unread != true ||
+        _unreadHere.contains(session.id) ||
+        !_shown.containsValue(session.id)) {
+      return false;
+    }
+    if (!_reading.containsKey(session.id)) {
+      final generation = _serverGeneration;
+      final id = session.id;
+      final read = () async {
+        try {
+          await _sessions().setUnread(session, false);
+          if (generation != _serverGeneration) return;
+          if (_known[id] case final known?) {
+            _known[id] = known.copyWith(unread: false);
+          }
+          // The windows' lists still say unread.
+          _announce();
+        } on Object {
+          // Read again when it next comes on screen or is listed.
+        } finally {
+          _reading.remove(id);
+        }
+      }();
+      _reading[id] = read;
+      unawaited(read);
+    }
+    return true;
+  }
 
   /// The sessions the windows have been told of, by id: what an action on
   /// one changes from.
@@ -471,31 +729,94 @@ final class HermesService {
   /// through the phone's own list controller (which keeps this device's
   /// way back to a session no Hermes list shows).
   Future<HermesSessions> update(HermesSessionUpdate request) =>
-      _guard(() async {
-        var session = await _summary(request.id);
-        final controller = _sessions();
-        if (request.hidden case final hidden?) {
-          await controller.setHidden(session, hidden);
-          session = session.copyWith(
-            hidden: hidden,
-            pinned: hidden && session.pinned ? false : null,
-          );
+      _guard(() => _changingRow(request.id, () => _update(request)));
+
+  /// Runs [change] to session [id]'s row, counted in [_rowChanges] as it
+  /// begins and as it ends.
+  Future<T> _changingRow<T>(String id, Future<T> Function() change) async {
+    _rowChanged(id);
+    _rowsChanging[id] = (_rowsChanging[id] ?? 0) + 1;
+    try {
+      return await change();
+    } finally {
+      final left = (_rowsChanging[id] ?? 1) - 1;
+      if (left > 0) {
+        _rowsChanging[id] = left;
+      } else {
+        _rowsChanging.remove(id);
+      }
+      _rowChanged(id);
+    }
+  }
+
+  Future<HermesSessions> _update(HermesSessionUpdate request) async {
+    final generation = _serverGeneration;
+    var session = await _summary(request.id);
+    _stillServer(generation);
+    final controller = _sessions();
+    if (request.hidden case final hidden?) {
+      await controller.setHidden(session, hidden);
+      _stillServer(generation);
+      session = session.copyWith(
+        hidden: hidden,
+        pinned: hidden && session.pinned ? false : null,
+      );
+    }
+    if (request.archived case final archived?) {
+      await controller.setArchived(session, archived);
+      _stillServer(generation);
+      session = session.copyWith(
+        archived: archived,
+        pinned: archived && session.pinned ? false : null,
+      );
+    }
+    if (request.pinned case final pinned?) {
+      await controller.setPinned(session, pinned);
+      _stillServer(generation);
+      session = session.copyWith(pinned: pinned);
+    }
+    if (request.unread case final unread?) {
+      if (session.unread == null) {
+        throw const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage: 'this Hermes server keeps no read state',
+        );
+      }
+      // Asked of the connection in use now: after each wait, another
+      // connection's gateway is never written to, nor its list filled.
+      final began = connection.current;
+      // A mark made on screen holds until the session is shown again;
+      // a refused one puts back what was there.
+      final markedBefore = _unreadHere.contains(session.id);
+      if (unread && _shown.containsValue(session.id)) {
+        _unreadHere.add(session.id);
+      } else if (!unread) {
+        _unreadHere.remove(session.id);
+      }
+      try {
+        // An automatic read still out lands first, or it would undo a
+        // Mark as Unread made after it.
+        await _reading[session.id];
+        connection.stillCurrent(began);
+        await controller.setUnread(session, unread);
+        connection.stillCurrent(began);
+      } on Object {
+        if (connection.current == began) {
+          if (markedBefore) {
+            _unreadHere.add(session.id);
+          } else {
+            _unreadHere.remove(session.id);
+          }
         }
-        if (request.archived case final archived?) {
-          await controller.setArchived(session, archived);
-          session = session.copyWith(
-            archived: archived,
-            pinned: archived && session.pinned ? false : null,
-          );
-        }
-        if (request.pinned case final pinned?) {
-          await controller.setPinned(session, pinned);
-          session = session.copyWith(pinned: pinned);
-        }
-        _known[session.id] = session;
-        _announce();
-        return sessions();
-      });
+        rethrow;
+      }
+      session = session.copyWith(unread: unread);
+    }
+    _stillServer(generation);
+    _known[session.id] = session;
+    _announce();
+    return sessions();
+  }
 
   /// The sessions hidden from every list, newest first: Hidden Chats.
   Future<HermesSessions> hidden() => _guard(() async {
@@ -515,6 +836,18 @@ final class HermesService {
     );
   });
 
+  /// Refuses what was asked under [generation] once another connection or
+  /// server is in use: nothing it read is kept for the new one.
+  void _stillServer(int generation) {
+    if (generation != _serverGeneration) {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        retryable: true,
+        debugMessage: 'the Hermes connection changed; try again',
+      );
+    }
+  }
+
   /// Session [id] as the windows were last told of it, or as Hermes lists
   /// it now (a hidden one included).
   Future<HermesSessionSummary> _summary(String id) async {
@@ -529,19 +862,30 @@ final class HermesService {
         ));
   }
 
-  Future<HermesSessions> rename(HermesRename request) => _guard(() async {
-    await _sessions().rename(request.id, request.title.trim());
+  Future<HermesSessions> rename(HermesRename request) =>
+      _guard(() => _changingRow(request.id, () => _rename(request)));
+
+  Future<HermesSessions> _rename(HermesRename request) async {
+    final generation = _serverGeneration;
+    final title = request.title.trim();
+    await _sessions().rename(request.id, title);
+    _stillServer(generation);
+    // A session opened past the list keeps its row here.
+    if (_known[request.id] case final known?) {
+      _known[request.id] = known.copyWith(title: title);
+    }
     _announce();
     return sessions();
-  });
+  }
 
-  Future<HermesSessions> delete(String id) => _guard(() async {
+  Future<HermesSessions> delete(String id) =>
+      _guard(() => _changingRow(id, () => _delete(id)));
+
+  Future<HermesSessions> _delete(String id) async {
+    final generation = _serverGeneration;
     final deleted = await _sessions().delete(id);
-    _transcripts.remove(id);
-    _previous.remove(id);
-    _titles.remove(id);
-    _known.remove(id);
-    _running.remove(id);
+    // Refused because another connection came into use: nothing of the
+    // new one's is dropped.
     if (!deleted) {
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
@@ -549,9 +893,16 @@ final class HermesService {
         debugMessage: 'the Hermes connection changed; try again',
       );
     }
+    _stillServer(generation);
+    _transcripts.remove(id);
+    _previous.remove(id);
+    _titles.remove(id);
+    _known.remove(id);
+    _opened.remove(id);
+    _running.remove(id);
     _announce();
     return sessions();
-  });
+  }
 
   /// A read-only session's chat [request.chatId], continued in a session
   /// this app owns; answers with it, to open. Continue Here is Hermes's
@@ -681,13 +1032,180 @@ final class HermesService {
   ChatAbilities abilities(String sessionId) {
     final service = _container.read(hermesApiServiceProvider);
     final readOnly = chatState(sessionId).readOnly;
+    final gateway = service is HermesDesktopApiService;
     return ChatAbilities(
       branchFromHere: !readOnly,
-      undoLastTurn: !readOnly && service is HermesDesktopApiService,
+      undoLastTurn: !readOnly && gateway,
+      // A Desktop Gateway keeps every message of a session, which Hermes
+      // Desktop exports as one JSON file.
+      export: gateway,
+      exportJsonOnly: gateway,
+      // Restoring changes files where the session works; another app's
+      // session is left to it.
+      rollback: !readOnly && gateway,
       hermesWork: service != null,
       hermesContext: service != null,
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Search, export and checkpoints
+  // ---------------------------------------------------------------------------
+
+  /// The Desktop Gateway's full-text search of its sessions. Not offered
+  /// (`offered` false) without one, or when its gateway has no search; an
+  /// answer from a connection no longer in use is dropped.
+  Future<HermesSessionSearchResults> search(HermesSessionSearch request) =>
+      _guard(() async {
+        final service = _container.read(hermesApiServiceProvider);
+        if (service is! HermesDesktopApiService) {
+          return const HermesSessionSearchResults();
+        }
+        final generation = _serverGeneration;
+        final List<HermesSessionSearchHit> hits;
+        try {
+          hits = await service.searchSessions(
+            request.query,
+            limit: request.limit,
+          );
+        } on HermesSessionSearchUnavailable {
+          return const HermesSessionSearchResults();
+        }
+        if (generation != _serverGeneration ||
+            !identical(_container.read(hermesApiServiceProvider), service)) {
+          return const HermesSessionSearchResults();
+        }
+        return HermesSessionSearchResults(
+          offered: true,
+          hits: [
+            for (final hit in hits)
+              HermesSessionSearchHitDto(
+                sessionId: hit.sessionId,
+                chatId: hermesChatId(hit.sessionId),
+                title: hit.title,
+                snippet: hit.snippet,
+                updatedAtMs: hit.updatedAt?.millisecondsSinceEpoch,
+              ),
+          ],
+        );
+      });
+
+  HermesDesktopApiService _gateway() {
+    final service = _container.read(hermesApiServiceProvider);
+    if (service is HermesDesktopApiService) return service;
+    throw const RpcError(
+      code: ConduitErrorCodes.unsupported,
+      debugMessage: 'needs a Desktop Gateway connection',
+    );
+  }
+
+  /// Session [sessionId] as a JSON file, as Hermes Desktop exports one.
+  Future<ChatExportFile> export(String sessionId, {DateTime? now}) =>
+      _guard(() async {
+        final service = _gateway();
+        final title = await titleOf(sessionId);
+        final String content;
+        try {
+          content = await service.exportSession(sessionId, title: title);
+        } on HermesExportTooLarge catch (error) {
+          throw RpcError(
+            code: ConduitErrorCodes.invalidParams,
+            debugMessage: error.toString(),
+          );
+        }
+        return ChatExportFile(
+          fileName: chatExportFileName(
+            title ?? '',
+            now ?? DateTime.now(),
+            'json',
+          ),
+          content: content,
+          mimeType: 'application/json',
+        );
+      });
+
+  /// Hermes chat [request.chatId]'s checkpoints, newest first, from the
+  /// connection the window asks under.
+  Future<HermesCheckpointList> checkpoints(HermesCheckpointsQuery request) =>
+      _guard(() async {
+        connection.require(request.connection);
+        final began = connection.current;
+        final service = _gateway();
+        final list = await service.listCheckpoints(
+          _sessionOfChat(request.chatId),
+        );
+        connection.stillCurrent(began);
+        return HermesCheckpointList(
+          enabled: list.enabled,
+          checkpoints: [
+            for (final checkpoint in list.checkpoints)
+              HermesCheckpointDto(
+                hash: checkpoint.hash,
+                takenAtMs: checkpoint.timestamp?.millisecondsSinceEpoch,
+                message: checkpoint.message,
+              ),
+          ],
+        );
+      });
+
+  /// What restoring a checkpoint of [request.chatId] would change.
+  Future<HermesCheckpointDiffDto> checkpointDiff(HermesCheckpointRef request) =>
+      _guard(() async {
+        connection.require(request.connection);
+        final began = connection.current;
+        final diff = await _gateway().checkpointDiff(
+          _sessionOfChat(request.chatId),
+          request.hash,
+        );
+        connection.stillCurrent(began);
+        return HermesCheckpointDiffDto(
+          stat: diff.stat,
+          diff: diff.diff,
+          files: diff.files,
+        );
+      });
+
+  /// Puts [request.chatId]'s working directory back to a checkpoint, on the
+  /// machine of the connection [request.connection] names, or not at all:
+  /// refused without one, once the connection in use is another, and for
+  /// another app's session. `TurnsService.restoreHermesCheckpoint` calls it
+  /// with the chat idle, and refreshes the chat when the restore also took
+  /// turns off it.
+  Future<HermesCheckpointRestored> restoreCheckpoint(
+    HermesCheckpointRef request,
+  ) => _guard(() async {
+    final sessionId = _sessionOfChat(request.chatId);
+    final asked = request.connection;
+    if (asked == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a restore names the connection it was confirmed for',
+      );
+    }
+    connection.require(asked);
+    if (chatState(sessionId).readOnly) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'another Hermes app owns this session',
+      );
+    }
+    final result = await _gateway().restoreCheckpoint(sessionId, request.hash);
+    return HermesCheckpointRestored(
+      success: result.success,
+      error: result.success ? null : result.error,
+      restoredFiles: result.restoredFiles,
+      skippedUserEdits: result.skippedUserEdits,
+      historyRemoved: result.historyRemoved,
+    );
+  });
+
+  String _sessionOfChat(String chatId) =>
+      hermesSessionOf(chatId) ??
+      (throw RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        args: <String, String>{'chatId': chatId},
+        debugMessage: 'not a Hermes chat',
+      ));
 
   /// A copy of a session to go on from; answers with the copy.
   Future<HermesSessionDto> fork(String id) => _guard(() async {
@@ -719,6 +1237,17 @@ final class HermesService {
   final Map<String, List<ChatMessage>> _transcripts =
       <String, List<ChatMessage>>{};
 
+  /// [transcript] as the gateway answered it, or null when no Hermes
+  /// client is there to ask (Hermes off): never read as an empty chat by
+  /// what only a real read may settle (a chat a restore left stale).
+  Future<List<ChatMessage>?> gatewayTranscript(
+    String sessionId, {
+    bool reload = false,
+  }) async {
+    if (_container.read(hermesApiServiceProvider) == null) return null;
+    return transcript(sessionId, reload: reload);
+  }
+
   Future<List<ChatMessage>> transcript(
     String sessionId, {
     bool reload = false,
@@ -726,6 +1255,7 @@ final class HermesService {
     final cached = _transcripts[sessionId];
     if (cached != null && !reload) return List<ChatMessage>.of(cached);
     final generation = _serverGeneration;
+    final forgotten = _forgets[sessionId] ?? 0;
     final service = _container.read(hermesApiServiceProvider);
     if (service == null) return const <ChatMessage>[];
     final identity = hermesSessionConnectionIdentity(
@@ -764,7 +1294,7 @@ final class HermesService {
         debugMessage: 'the Hermes connection changed during the read',
       );
     }
-    final messages = keepIds(
+    final messages = keepHermesMessageIds(
       read,
       _transcripts[sessionId] ?? _previous.remove(sessionId),
       earlier: _lastRead[sessionId],
@@ -787,20 +1317,32 @@ final class HermesService {
           .read(hermesReadOnlySessionsProvider.notifier)
           .mark(sessionId, source: summary.source);
     }
-    _transcripts[sessionId] = messages;
-    _lastRead[sessionId] = messages;
+    // A read that a forget overtook (a restore took turns off meanwhile)
+    // holds what is gone: returned to its caller, never kept for the next.
+    if ((_forgets[sessionId] ?? 0) == forgotten) {
+      _transcripts[sessionId] = messages;
+      _lastRead[sessionId] = messages;
+    }
     return List<ChatMessage>.of(messages);
   }
+
+  /// How often each session's transcript was forgotten ([forget]).
+  final Map<String, int> _forgets = <String, int>{};
 
   /// Each session's last read, whose ids a tool step's rows keep.
   final Map<String, List<ChatMessage>> _lastRead =
       <String, List<ChatMessage>>{};
+
+  /// How many times [sessionId]'s transcript was dropped ([forget]): a read
+  /// that began before the last of them may hold turns it took off.
+  int forgets(String sessionId) => _forgets[sessionId] ?? 0;
 
   /// Drops what is kept of [sessionId]'s transcript, so the next read is
   /// Hermes's own record: a turn has added to it there. Its messages'
   /// ids -- [latest]'s, the chat scope's, when given -- name the same
   /// messages in that read.
   void forget(String sessionId, {List<ChatMessage>? latest}) {
+    _forgets[sessionId] = (_forgets[sessionId] ?? 0) + 1;
     final kept = latest ?? _transcripts[sessionId];
     _transcripts.remove(sessionId);
     if (kept != null) _previous[sessionId] = List<ChatMessage>.of(kept);
@@ -809,91 +1351,6 @@ final class HermesService {
   /// Transcripts dropped by [forget], until the next read takes their ids.
   final Map<String, List<ChatMessage>> _previous =
       <String, List<ChatMessage>>{};
-
-  /// [read] with the names its messages already have: [known]'s (the
-  /// chat scope's, or the last read), then [earlier]'s (the read before)
-  /// for what [known] does not name. Hermes's rows carry no ids, and a
-  /// turn that used tools is several rows in its record (a step each)
-  /// but one answer in a chat scope, so names are kept turn by turn:
-  ///
-  /// * turns line up by their question, until a question differs;
-  /// * a turn's last row is its answer, the one a window acts on (Retry,
-  ///   Branch from Here), and keeps the answer's name;
-  /// * in turns of as many rows, the earlier rows keep theirs where they
-  ///   say the same (or both are failed answers: the scope's carries the
-  ///   live failure, Hermes's record its own notice).
-  ///
-  /// A name the read already uses is never given to another message.
-  static List<ChatMessage> keepIds(
-    List<ChatMessage> read,
-    List<ChatMessage>? known, {
-    List<ChatMessage>? earlier,
-  }) {
-    final out = List<ChatMessage>.of(read);
-    final named = <int>{};
-    void keep(List<ChatMessage>? source) {
-      if (source == null || source.isEmpty) return;
-      final taken = <String>{for (final m in out) m.id};
-      final ours = _turns(out);
-      final theirs = _turns(source);
-      for (var k = 0; k < ours.length && k < theirs.length; k++) {
-        final (askedHere, rowsHere) = ours[k];
-        final (askedThere, rowsThere) = theirs[k];
-        if ((askedHere == null) != (askedThere == null)) break;
-        if (askedHere != null &&
-            out[askedHere].content.trim() !=
-                source[askedThere!].content.trim()) {
-          break;
-        }
-        final pairs = <(int, int, bool)>[
-          if (askedHere != null) (askedHere, askedThere!, false),
-          if (rowsHere.length == rowsThere.length)
-            for (var i = 0; i < rowsHere.length - 1; i++)
-              (rowsHere[i], rowsThere[i], true),
-          if (rowsHere.isNotEmpty && rowsThere.isNotEmpty)
-            (rowsHere.last, rowsThere.last, false),
-        ];
-        for (final (here, there, strict) in pairs) {
-          if (named.contains(here)) continue;
-          final name = source[there].id;
-          if (out[here].id == name) {
-            named.add(here);
-            continue;
-          }
-          if (taken.contains(name) || out[here].role != source[there].role) {
-            continue;
-          }
-          if (strict && !_saysTheSame(out[here], source[there])) continue;
-          out[here] = out[here].copyWith(id: name);
-          taken.add(name);
-          named.add(here);
-        }
-      }
-    }
-
-    keep(known);
-    keep(earlier);
-    return out;
-  }
-
-  static bool _saysTheSame(ChatMessage a, ChatMessage b) =>
-      a.content.trim() == b.content.trim() ||
-      (a.error != null && b.error != null);
-
-  /// [messages] as turns: each question's index (null for replies before
-  /// any) and its replies' indices.
-  static List<(int?, List<int>)> _turns(List<ChatMessage> messages) {
-    final turns = <(int?, List<int>)>[];
-    for (final (i, m) in messages.indexed) {
-      if (m.role == 'user') {
-        turns.add((i, <int>[]));
-      } else if (m.role == 'assistant') {
-        if (turns.isEmpty) turns.add((null, <int>[]));
-        turns.last.$2.add(i);
-      }
-    }
-    return turns;
-  }
 
   /// Titles of sessions this app made that Hermes leaves untitled (a copy
   /// keeps its chat's title while the list does not).

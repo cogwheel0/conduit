@@ -111,6 +111,10 @@ class OutboxDrainer {
   /// [_claimTail] so a returned op is reserved in this set before any other
   /// worker can claim.
   final Set<String> _busy = <String>{};
+
+  /// Queue domains whose op met an ended session in this drain
+  /// ([_endedSession]): not claimed again until the next drain.
+  final Set<String> _heldThisDrain = <String>{};
   Future<void> _claimTail = Future<void>.value();
 
   bool _draining = false;
@@ -175,6 +179,7 @@ class OutboxDrainer {
       return;
     }
     _draining = true;
+    _heldThisDrain.clear();
     final drained = _drained = Completer<void>();
     try {
       await _recoverStrandedOnce();
@@ -380,7 +385,7 @@ class OutboxDrainer {
       try {
         final op = await _db.outboxDao.claimNextRunnable(
           nowEpochSeconds: _clock.nowEpochSeconds(),
-          busyChatIds: _busy,
+          busyChatIds: {..._busy, ..._heldThisDrain},
         );
         if (op != null) {
           _busy.add(OutboxDao.busyKeyFor(op));
@@ -539,6 +544,21 @@ class OutboxDrainer {
       return;
     }
 
+    if (_endedSession(kind, error)) {
+      DebugLogger.error(
+        'outbox op met an ended session',
+        scope: 'outbox/drain',
+        data: {'seq': op.seq, 'kind': kind.name},
+      );
+      _heldThisDrain.add(OutboxDao.busyKeyFor(op));
+      await _db.outboxDao.markDeferred(
+        op.seq,
+        error: message,
+        nextAttemptAt: _clock.nowEpochSeconds(),
+      );
+      return;
+    }
+
     final newAttempts = op.attempts + 1;
 
     DebugLogger.error(
@@ -582,6 +602,16 @@ class OutboxDrainer {
       nextAttemptAt: nextAttemptAt,
     );
   }
+
+  /// Open WebUI's note and folder routes answer 401 when the session has
+  /// ended (its token revoked or expired), not to refuse the change. The op
+  /// keeps its place and its attempts, waits out the rest of this drain, and
+  /// goes with the next one, which a sign-in asks for. Chat routes also
+  /// answer 401 for a chat that is gone, so chat kinds keep their rules.
+  static bool _endedSession(OutboxKind kind, Object error) =>
+      error is SyncTerminalException &&
+      error.statusCode == 401 &&
+      (kind.isNoteKind || kind.isFolderKind);
 
   /// Per-kind terminal (non-retryable) server-error handling (A7, §B).
   /// Delete 404s are absorbed inside [SyncApiClient] delete methods as

@@ -6,3 +6,19 @@
 FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*] = $(inherited) "$(FLUTTER_ROOT)/bin/cache/artifacts/engine/ios-release/Flutter.xcframework/ios-arm64"
 FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*] = $(inherited) "$(FLUTTER_ROOT)/bin/cache/artifacts/engine/ios-release/Flutter.xcframework/ios-arm64_x86_64-simulator"
 OTHER_LDFLAGS = $(inherited) -framework Flutter
+
+// Native screens are in a release or profile build only when it is made with
+// XCODE_XCCONFIG_FILE=ios/Flutter/NativeScreens.xcconfig, which sets this to
+// YES, and --dart-define=CONDUIT_NATIVE_SCREENS=true (the Runner's "Check
+// Native Screens" phase refuses one without the other).
+CONDUIT_NATIVE_SCREENS = NO
+
+// Xcode links a Swift package product into the app in every configuration.
+// Without native screens the packages' objects (ios/ConduitProtocol,
+// ios/ConduitTheme, ios/ConduitStrings, ios/ConduitScreens) are left out of
+// the link, so no package code is in the build. None of the packages has resources, so
+// nothing of theirs is copied into the app either.
+_NATIVE_SCREENS_EXCLUDED_NO = ConduitProtocol.o ConduitTheme.o ConduitStrings.o ConduitScreens.o
+EXCLUDED_SOURCE_FILE_NAMES = $(inherited) $(_NATIVE_SCREENS_EXCLUDED_$(CONDUIT_NATIVE_SCREENS))
+_NATIVE_SCREENS_CONDITION_YES = CONDUIT_NATIVE_SCREENS
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(_NATIVE_SCREENS_CONDITION_$(CONDUIT_NATIVE_SCREENS))

@@ -10,13 +10,17 @@
       "shared": false,
       "readOnly": false,
       "unread": false,
+      "onDevice": false,
+      "answering": false,
+      "awaitingApproval": false,
       "menu": {
         "share": false,
         "duplicate": false,
         "move": false,
         "markUnread": false,
         "generateTitle": false,
-        "export": false
+        "export": false,
+        "tags": false
       }
     }
   ],

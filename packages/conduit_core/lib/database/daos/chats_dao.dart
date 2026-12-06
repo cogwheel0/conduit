@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -12,7 +13,9 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../sync/chat_merger.dart';
+import '../../utils/message_tree_utils.dart' as message_tree;
 import '../app_database.dart';
+import '../mappers/answer_edit.dart';
 import '../mappers/chat_blob_mapper.dart';
 import '../mappers/conversation_assembler.dart';
 import '../tables/chats.dart';
@@ -97,6 +100,7 @@ class ChatListEntry {
     this.folderId,
     this.lastReadAt,
     this.heldTextUnstored = false,
+    this.readStatesStored = 0,
   });
 
   final String id;
@@ -115,6 +119,10 @@ class ChatListEntry {
   /// Held unread for the server's text no pull has stored here yet
   /// ([Chats.heldTextAt]): a read here now leaves it unread.
   final bool heldTextUnstored;
+
+  /// [ChatsDao.readStatesStored] when this row was read: it shows that many
+  /// of this device's reads and unreads.
+  final int readStatesStored;
 }
 
 /// Minimal local envelope used by full-list server reconciliation.
@@ -173,6 +181,22 @@ class ServerChatBulkScope {
 /// What [ChatsDao.settleHeldTurn] did: whether the question was answered
 /// meanwhile, and the empty answers it removed.
 typedef HeldTurnSettle = ({bool answeredMeanwhile, Set<String> removed});
+
+/// What saving an edited answer did.
+enum AnswerTextSave {
+  /// Written and queued for the server.
+  saved,
+
+  /// The answer already had that text: nothing written.
+  unchanged,
+
+  /// Its text is split around tool calls and cannot be edited as one text.
+  structured,
+
+  /// No such stored answer (absent or tombstoned chat, a question, an
+  /// unknown message): nothing written.
+  unavailable,
+}
 
 /// Chat row accessor (CDT-RFC-001 §6, §7.4, §10).
 @DriftAccessor(tables: [Chats, Messages])
@@ -373,6 +397,62 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     _readStateTouchedAt[chatId] = ++_readStateClock;
   }
 
+  int _readStatesStored = 0;
+
+  /// How many reads and unreads made on this device are stored. A chat list
+  /// read once it got here shows them all ([ChatListEntry.readStatesStored]).
+  int get readStatesStored => _readStatesStored;
+
+  /// Counts a read or unread as stored, then has the chat lists read again:
+  /// drift had them read when the write landed, before this count.
+  void _readStateStored() {
+    _readStatesStored++;
+    notifyUpdates({TableUpdate.onTable(chats, kind: UpdateKind.update)});
+  }
+
+  /// [read]'s result now and after each change to the chats, made after the
+  /// change, as drift's `watch()` does, and given [readStatesStored] from
+  /// when it was made. A result a later change made stale is dropped.
+  Stream<T> _watchChats<T>(Future<T> Function(int readStatesStored) read) {
+    late final StreamController<T> controller;
+    StreamSubscription<Set<TableUpdate>>? changes;
+    var reading = false;
+    var changed = false;
+    Future<void> readLatest() async {
+      if (reading) {
+        changed = true;
+        return;
+      }
+      reading = true;
+      try {
+        do {
+          changed = false;
+          final stored = _readStatesStored;
+          try {
+            final result = await read(stored);
+            if (!changed && !controller.isClosed) controller.add(result);
+          } catch (error, stackTrace) {
+            if (!changed && !controller.isClosed) {
+              controller.addError(error, stackTrace);
+            }
+          }
+        } while (changed && !controller.isClosed);
+      } finally {
+        reading = false;
+      }
+    }
+
+    controller = StreamController<T>(
+      onListen: () {
+        changes = tableUpdates(TableUpdateQuery.onTable(chats))
+            .listen((_) => readLatest(), onDone: controller.close);
+        readLatest();
+      },
+      onCancel: () => changes?.cancel(),
+    );
+    return controller.stream;
+  }
+
   /// Pin, archive and owner of every non-tombstoned chat with a server id.
   Future<Map<String, ({bool pinned, bool archived, String? userId})>>
   serverChatPinsAndArchives() async {
@@ -449,13 +529,19 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         variables: statement.variables,
         readsFrom: {chats},
       );
-      return query.watch().map(
-        (rows) => rows.map(_entryFromCustomRow).toList(growable: false),
+      return _watchChats(
+        (stored) async => [
+          for (final row in await query.get())
+            _entryFromCustomRow(row, readStatesStored: stored),
+        ],
       );
     }
     final query = _activeChatsListQuery();
-    return query.watch().map(
-      (rows) => rows.map(_entryFromProjection).toList(growable: false),
+    return _watchChats(
+      (stored) async => [
+        for (final row in await query.get())
+          _entryFromProjection(row, readStatesStored: stored),
+      ],
     );
   }
 
@@ -630,7 +716,38 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// Returns the [MergeOutcome] and `mustPush`. When the merged result diverges
   /// from the server, this method also reasserts a pending `updateChat` op in
   /// the SAME transaction as the dirty row writes (REQ 4 / outbox atomicity).
+  ///
+  /// A turn whose response is still queued here keeps its rows where it
+  /// can ([_withQueuedTurns]); one whose rows the merge drops all the same
+  /// leaves the outbox, and its question's words are kept for the chat's
+  /// draft ([_settleDroppedTurns]), so nothing waits behind a request no row
+  /// shows.
   Future<ChatMergeWriteResult> mergeServerChat({
+    required ChatRows server,
+    String? shareId,
+    String? userId,
+    Map<String, dynamic>? meta,
+    int? listLastReadAt,
+    int? readStateSince,
+    bool refreshWhenClean = false,
+    bool readBeforeLocalWrite = false,
+  }) => transaction(() async {
+    final queued = await _queuedTurnWords(server.chat.id);
+    final result = await _mergeServerChatRows(
+      server: server,
+      shareId: shareId,
+      userId: userId,
+      meta: meta,
+      listLastReadAt: listLastReadAt,
+      readStateSince: readStateSince,
+      refreshWhenClean: refreshWhenClean,
+      readBeforeLocalWrite: readBeforeLocalWrite,
+    );
+    await _settleDroppedTurns(server.chat.id, queued);
+    return result;
+  });
+
+  Future<ChatMergeWriteResult> _mergeServerChatRows({
     required ChatRows server,
 
     /// The server's `share_id`, as given. Authoritative: null is a deleted
@@ -665,8 +782,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     return transaction(() async {
       // A message whose delete has not landed yet stays out: the server's
       // copy may still hold it, such as a held question's empty answer.
-      final serverRows = server.withoutMessages(
-        await _outboxDao.unsentMessageDeletes(server.chat.id),
+      final unsentDeletes = await _outboxDao.unsentMessageDeletes(
+        server.chat.id,
+      );
+      final serverRows = await _withQueuedTurns(
+        server.withoutMessages(unsentDeletes),
+        unsentDeletes: unsentDeletes,
       );
       final serverChat = serverRows.chat;
       final existing = await getChat(serverChat.id);
@@ -867,6 +988,15 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
             // already (see `PullSync`).
             await _adoptServerModelList(existing, serverChat.rawExtra);
           }
+          // Open WebUI writes a compaction's summary without moving
+          // `updated_at` either: rows with edits of their own keep them, and
+          // take the summary, or the next save of the chat would drop it.
+          await _adoptContextSummaries(serverChat.id, {
+            for (final m in serverRows.messages)
+              if (m.payload['contextSummary'] case final String summary
+                  when summary.isNotEmpty)
+                m.id: summary,
+          });
           // Rows untouched; only re-assert push below when needed. Except
           // `meta`, the share id and `last_read_at`: Open WebUI writes a
           // chat's tags, its share link and its read state to those columns
@@ -929,6 +1059,313 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     });
   }
 
+  /// [server], the server's copy of a chat, with each turn whose response
+  /// this device still has queued, running or failed that the copy lacks:
+  /// its question and answer stay, so the answer keeps its Remove. Another
+  /// device may have deleted the message the turn follows, and its rows with
+  /// it; a clean row the copy lacks is otherwise dropped. Dirty rows are the
+  /// merge's own, and a held turn's answers are meant to go. With no such
+  /// turn, [server] is stored as it came.
+  ///
+  /// A kept question stays under its parent while the copy has it, else it
+  /// follows the message the copy shows ([openWebUiShownMessageId]; a root
+  /// only in an empty history). Its answer becomes current only where the
+  /// turn follows that message, so nothing the server shows is hidden; any
+  /// other kept turn is another version of its question, reached by the
+  /// version arrows. Every message whose children changed lists them again.
+  Future<ChatRows> _withQueuedTurns(
+    ChatRows server, {
+    required Set<String> unsentDeletes,
+  }) async {
+    // A messages container kept as it came (null, not a map) is written back
+    // in place of the rows, which would hide a kept turn: none is kept there.
+    if (!server.blobHadHistory ||
+        !server.historyHadMessages ||
+        server.historyExtra.containsKey('messages')) {
+      return _withTurnsInFlight(server, unsentDeletes: unsentDeletes);
+    }
+    final chatId = server.chat.id;
+    final ops =
+        await (select(_outboxDao.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(chatId) &
+                  t.kind.equals(OutboxKind.requestCompletion.name),
+            ))
+            .get();
+    final have = {for (final m in server.messages) m.id};
+    final kept = <MessageRow>[];
+    for (final op in ops) {
+      if (_decodeJsonObject(op.payload)['held'] == true) continue;
+      for (final answerId in _requestCompletionAssistantIds(op.payload)) {
+        if (have.contains(answerId) || unsentDeletes.contains(answerId)) {
+          continue;
+        }
+        final answer = await attachedDatabase.messagesDao.getMessage(
+          chatId,
+          answerId,
+        );
+        if (answer == null || answer.dirty) continue;
+        final questionId = answer.parentId;
+        if (questionId != null && !have.contains(questionId)) {
+          final question = await attachedDatabase.messagesDao.getMessage(
+            chatId,
+            questionId,
+          );
+          if (question == null || question.dirty) continue;
+          kept.add(question);
+          have.add(question.id);
+        }
+        kept.add(answer);
+        have.add(answer.id);
+      }
+    }
+    final row = kept.isEmpty ? null : await getChat(chatId);
+    if (row == null) return server;
+
+    final serverById = {for (final m in server.messages) m.id: m.payload};
+    final shown = message_tree.openWebUiShownMessageId(
+      serverById,
+      server.chat.currentMessageId,
+    );
+    final byId = <String, MessageRowData>{
+      for (final m in server.messages) m.id: m,
+    };
+    final order = [for (final m in server.messages) m.id];
+    // What the copy shows stays current, also where it named nothing and the
+    // kept turns would have changed what is recovered.
+    String? current = shown;
+    final parentsTouched = <String>{};
+    for (final m in chatRowsFromDb(row, kept).messages) {
+      // A first question kept beside a history the server holds follows
+      // what it shows too: a second root is no version anywhere here.
+      final parent = m.parentId != null && have.contains(m.parentId)
+          ? m.parentId
+          : shown;
+      byId[m.id] = _withParent(m, parent);
+      order.add(m.id);
+      if (parent != null) parentsTouched.add(parent);
+      parentsTouched.add(m.id);
+      // A turn that carries on from the branch's end so far ends it: what
+      // the server shows, then each kept turn that follows on (several sent
+      // while the first still waited).
+      final question = m.role == 'user' ? null : byId[parent];
+      if (question != null &&
+          (parent == current || question.parentId == current)) {
+        current = m.id;
+      }
+    }
+    for (final id in parentsTouched) {
+      final message = byId[id];
+      if (message == null) continue;
+      // A child moved under another parent leaves; one the copy keeps no
+      // row for (an entry that is no message) stays as listed.
+      final listed = [
+        for (final child in message_tree.rawMessageChildrenIds(message.payload))
+          if (byId[child] == null || byId[child]!.parentId == id) child,
+      ];
+      for (final childId in order) {
+        if (byId[childId]!.parentId == id && !listed.contains(childId)) {
+          listed.add(childId);
+        }
+      }
+      byId[id] = _withChildren(message, listed);
+    }
+    final c = server.chat;
+    return ChatRows(
+      chat: ChatRowData(
+        id: c.id,
+        title: c.title,
+        folderId: c.folderId,
+        pinned: c.pinned,
+        archived: c.archived,
+        currentMessageId: current,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+        rawExtra: c.rawExtra,
+      ),
+      messages: [for (final id in order) byId[id]!],
+      unmappableMessages: server.unmappableMessages,
+      unmappableMessageOrder: server.unmappableMessageOrder,
+      blobHadTitle: server.blobHadTitle,
+      blobTitleValue: server.blobTitleValue,
+      blobHadHistory: true,
+      historyHadMessages: true,
+      historyHadCurrentId:
+          server.historyHadCurrentId || current != c.currentMessageId,
+      // A current id kept as it came (not a string) would stand in for the
+      // one set here.
+      historyExtra: current == c.currentMessageId
+          ? server.historyExtra
+          : ({...server.historyExtra}..remove('currentId')),
+    );
+  }
+
+  /// [server], a copy that cannot keep a turn, with the stored rows of each
+  /// turn whose request is being sent, as they are: the drainer owns that
+  /// request, and once it settles the next pull keeps or settles the turn.
+  /// A held turn's answers and those whose delete waits stay out, as in
+  /// [_withQueuedTurns].
+  Future<ChatRows> _withTurnsInFlight(
+    ChatRows server, {
+    required Set<String> unsentDeletes,
+  }) async {
+    final chatId = server.chat.id;
+    final ops =
+        await (select(_outboxDao.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(chatId) &
+                  t.kind.equals(OutboxKind.requestCompletion.name) &
+                  t.status.equals(OutboxStatus.inFlight),
+            ))
+            .get();
+    final have = {for (final m in server.messages) m.id};
+    final kept = <MessageRow>[];
+    for (final op in ops) {
+      if (_decodeJsonObject(op.payload)['held'] == true) continue;
+      for (final answerId in _requestCompletionAssistantIds(op.payload)) {
+        if (unsentDeletes.contains(answerId)) continue;
+        final answer = await attachedDatabase.messagesDao.getMessage(
+          chatId,
+          answerId,
+        );
+        if (answer == null || !have.add(answer.id)) continue;
+        final questionId = answer.parentId;
+        final question = questionId == null
+            ? null
+            : await attachedDatabase.messagesDao.getMessage(chatId, questionId);
+        if (question != null && have.add(question.id)) kept.add(question);
+        kept.add(answer);
+      }
+    }
+    final row = kept.isEmpty ? null : await getChat(chatId);
+    if (row == null) return server;
+    return ChatRows(
+      chat: server.chat,
+      messages: [...server.messages, ...chatRowsFromDb(row, kept).messages],
+      unmappableMessages: server.unmappableMessages,
+      unmappableMessageOrder: server.unmappableMessageOrder,
+      blobHadTitle: server.blobHadTitle,
+      blobTitleValue: server.blobTitleValue,
+      blobHadHistory: server.blobHadHistory,
+      historyHadMessages: server.historyHadMessages,
+      historyHadCurrentId: server.historyHadCurrentId,
+      historyExtra: server.historyExtra,
+    );
+  }
+
+  static MessageRowData _withParent(MessageRowData m, String? parentId) =>
+      m.parentId == parentId
+      ? m
+      : _messageRowWith(
+          m,
+          parentId: parentId,
+          payload: {...m.payload, 'parentId': parentId},
+        );
+
+  static MessageRowData _withChildren(MessageRowData m, List<String> ids) =>
+      const ListEquality<String>().equals(
+            message_tree.rawMessageChildrenIds(m.payload),
+            ids,
+          ) &&
+          m.payload['childrenIds'] is List
+      ? m
+      : _messageRowWith(
+          m,
+          parentId: m.parentId,
+          payload: {...m.payload, 'childrenIds': ids},
+        );
+
+  static MessageRowData _messageRowWith(
+    MessageRowData m, {
+    required String? parentId,
+    required Map<String, dynamic> payload,
+  }) => MessageRowData(
+    id: m.id,
+    chatId: m.chatId,
+    parentId: parentId,
+    role: m.role,
+    content: m.content,
+    model: m.model,
+    createdAt: m.createdAt,
+    orderIndex: m.orderIndex,
+    payload: payload,
+  );
+
+  /// Each response request of chat [chatId] queued here (not held, not
+  /// being sent): its answers, and its question's words.
+  Future<Map<int, ({List<String> answers, String words})>> _queuedTurnWords(
+    String chatId,
+  ) async {
+    final ops =
+        await (select(_outboxDao.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(chatId) &
+                  t.kind.equals(OutboxKind.requestCompletion.name) &
+                  t.status.equals(OutboxStatus.inFlight).not(),
+            ))
+            .get();
+    final queued = <int, ({List<String> answers, String words})>{};
+    for (final op in ops) {
+      if (_decodeJsonObject(op.payload)['held'] == true) continue;
+      final answers = _requestCompletionAssistantIds(op.payload).toList();
+      String? words;
+      for (final answerId in answers) {
+        final answer = await attachedDatabase.messagesDao.getMessage(
+          chatId,
+          answerId,
+        );
+        final questionId = answer?.parentId;
+        if (questionId == null) continue;
+        final question = await attachedDatabase.messagesDao.getMessage(
+          chatId,
+          questionId,
+        );
+        if (question?.role == 'user') words ??= question!.content;
+      }
+      // Only a request whose turn is stored here can lose it.
+      if (words != null) queued[op.seq] = (answers: answers, words: words);
+    }
+    return queued;
+  }
+
+  /// Settles each request in [queued] none of whose answers the merge left
+  /// a row for: a copy with no history to keep them in (written by another
+  /// client without one). The request leaves the outbox, so later sends do
+  /// not wait behind it, and its question's words are kept in storage
+  /// beside the chat's draft ([ComposerDraftsDao.appendRecovered]). Nothing
+  /// shows them yet.
+  Future<void> _settleDroppedTurns(
+    String chatId,
+    Map<int, ({List<String> answers, String words})> queued,
+  ) async {
+    for (final MapEntry(key: seq, value: turn) in queued.entries) {
+      var kept = false;
+      for (final answerId in turn.answers) {
+        if (await attachedDatabase.messagesDao.getMessage(chatId, answerId) !=
+            null) {
+          kept = true;
+        }
+      }
+      if (kept) continue;
+      // The words are kept first, apart from the draft a composer saves
+      // over: a chat that can take none (deleted meanwhile) keeps its
+      // request too, rather than lose both.
+      if (turn.words.trim().isNotEmpty) {
+        try {
+          await attachedDatabase.composerDraftsDao.appendRecovered(
+            chatId,
+            turn.words,
+          );
+        } on StateError {
+          continue;
+        }
+      }
+      await (delete(
+        _outboxDao.outboxOps,
+      )..where((t) => t.seq.equals(seq))).go();
+    }
+  }
+
   /// Completes the envelope after create recovery remaps the local rows.
   /// Caller holds the chat lock; message/dirty/outbox state stays untouched.
   Future<void> refreshServerEnvelope(
@@ -979,6 +1416,54 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         rawExtra: Value(jsonEncode(<String, dynamic>{...local, 'models': models})),
       ),
     );
+  }
+
+  /// Puts Open WebUI's compaction [summaries] (by message id) on [chatId]'s
+  /// stored rows that do not hold them, leaving everything else in each row,
+  /// and whether it is dirty, as it is. Run under the chat's lock, so a save
+  /// of the chat made after it carries them. Returns how many rows changed.
+  Future<int> adoptContextSummaries(
+    String chatId,
+    Map<String, String> summaries,
+  ) => transaction(() => _adoptContextSummaries(chatId, summaries));
+
+  Future<int> _adoptContextSummaries(
+    String chatId,
+    Map<String, String> summaries,
+  ) async {
+    if (summaries.isEmpty) return 0;
+    final rows =
+        await (select(messages)..where(
+              (t) => t.chatId.equals(chatId) & t.id.isIn(summaries.keys),
+            ))
+            .get();
+    var changed = 0;
+    for (final row in rows) {
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(row.payload);
+      } on FormatException {
+        continue;
+      }
+      if (decoded is! Map) continue;
+      final summary = summaries[row.id]!;
+      if (decoded['contextSummary'] == summary) continue;
+      await (update(messages)..where(
+            (t) => t.chatId.equals(chatId) & t.id.equals(row.id),
+          ))
+          .write(
+            MessagesCompanion(
+              payload: Value(
+                jsonEncode(<String, dynamic>{
+                  for (final e in decoded.entries) e.key.toString(): e.value,
+                  'contextSummary': summary,
+                }),
+              ),
+            ),
+          );
+      changed++;
+    }
+    return changed;
   }
 
   Future<void> _refreshEnvelopeIfChanged(
@@ -1756,6 +2241,330 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     });
   }
 
+  /// Save on an edited answer: [messageId]'s text becomes [text] in place
+  /// ([withEditedAnswerText]), the old text kept as `originalContent`, as
+  /// Open WebUI's editor saves it. The row and chat are marked dirty and the
+  /// chat's `updateChat` op queued in the same transaction. Caller holds the
+  /// chat lock.
+  Future<AnswerTextSave> saveAnswerTextWithOutbox(
+    String chatId,
+    String messageId, {
+    required String text,
+    required int updatedAt,
+  }) {
+    return transaction(() async {
+      final found = await _storedAnswer(chatId, messageId);
+      if (found == null) return AnswerTextSave.unavailable;
+      final payload = _decodeJsonObject(found.message.payload);
+      final edited = _withoutRecoveryMarks(
+        withEditedAnswerText(payload, text),
+      );
+      if (edited == null) return AnswerTextSave.structured;
+      if (edited['content'] == payload['content'] &&
+          jsonEncode(edited['output']) == jsonEncode(payload['output'])) {
+        return AnswerTextSave.unchanged;
+      }
+      final old = payload['content'];
+      if (old is String) edited['originalContent'] = old;
+      await (update(messages)
+            ..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId)))
+          .write(
+        MessagesCompanion(
+          content: Value(_contentColumn(edited['content'])),
+          payload: Value(jsonEncode(edited)),
+          dirty: const Value(true),
+        ),
+      );
+      // Never dated back by a clock behind the chat's date.
+      final dated = math.max(found.chat.updatedAt, updatedAt);
+      await keepReadThroughOwnPush(chatId, dated);
+      await (update(chats)..where((t) => t.id.equals(chatId))).write(
+        ChatsCompanion(updatedAt: Value(dated), dirty: const Value(true)),
+      );
+      await _outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId);
+      return AnswerTextSave.saved;
+    });
+  }
+
+  /// [message] without the marks a push reads to keep the server's longer
+  /// text over an answer stopped or cut off here: an edit is the user's
+  /// text, and goes as written.
+  static Map<String, dynamic>? _withoutRecoveryMarks(
+    Map<String, dynamic>? message,
+  ) {
+    final metadata = message?['metadata'];
+    if (message == null || metadata is! Map) return message;
+    final rest = <String, dynamic>{
+      for (final entry in metadata.entries)
+        if (entry.key != kSettledHereMetadataKey &&
+            entry.key != kStoppedHereMetadataKey)
+          '${entry.key}': entry.value,
+    };
+    message.remove('metadata');
+    if (rest.isNotEmpty) message['metadata'] = rest;
+    return message;
+  }
+
+  /// The text an edit of stored answer [messageId] starts from
+  /// ([editableAnswerText]): `found` false when there is no such stored
+  /// answer; `text` null when its words are split around tool calls.
+  Future<({bool found, String? text})> editableAnswerTextOf(
+    String chatId,
+    String messageId,
+  ) async {
+    final found = await _storedAnswer(chatId, messageId);
+    if (found == null) return (found: false, text: null);
+    return (
+      found: true,
+      text: editableAnswerText(_decodeJsonObject(found.message.payload)),
+    );
+  }
+
+  /// Save as Copy on an edited answer: another answer to the same question
+  /// with [text], under [copyId], made the chat's current message; the
+  /// original stays as it was. Queued as a branch edit, so a pull keeps the
+  /// copy current. Caller holds the chat lock.
+  Future<AnswerTextSave> insertAnswerCopyWithOutbox(
+    String chatId,
+    String messageId, {
+    required String copyId,
+    required String text,
+    required int updatedAt,
+  }) {
+    return transaction(() async {
+      final found = await _storedAnswer(chatId, messageId);
+      if (found == null || !_takesNewCurrent(found.chat)) {
+        return AnswerTextSave.unavailable;
+      }
+      final original = found.message;
+      final parentId = original.parentId;
+      if (await _messageRow(chatId, copyId) != null) {
+        return AnswerTextSave.unavailable;
+      }
+      final payload = _decodeJsonObject(original.payload)
+        ..remove('files')
+        ..remove('annotation')
+        ..remove('feedbackId')
+        ..remove('originalContent');
+      final edited = _withoutRecoveryMarks(
+        withEditedAnswerText(payload, text),
+      );
+      if (edited == null) return AnswerTextSave.structured;
+      edited
+        ..['id'] = copyId
+        ..['parentId'] = parentId
+        ..['childrenIds'] = <String>[]
+        ..['timestamp'] = updatedAt;
+      await into(messages).insert(
+        MessagesCompanion.insert(
+          id: copyId,
+          chatId: chatId,
+          parentId: Value(parentId),
+          role: 'assistant',
+          content: _contentColumn(edited['content']),
+          model: Value(original.model),
+          createdAt: updatedAt,
+          orderIndex: await _nextOrderIndex(chatId),
+          payload: jsonEncode(edited),
+          dirty: const Value(true),
+        ),
+      );
+      if (parentId != null) await _appendChild(chatId, parentId, copyId);
+      await _makeCurrentAfterInsert(chatId, found.chat, copyId, updatedAt);
+      return AnswerTextSave.saved;
+    });
+  }
+
+  /// Generate Message Pair: a question with [text] after the chat's current
+  /// message and an empty answer to it by [model], made current, with no
+  /// model asked. Queued as a branch edit. False, writing nothing, when the
+  /// chat is absent, tombstoned or has no stored body. Caller holds the
+  /// chat lock.
+  Future<bool> insertMessagePairWithOutbox(
+    String chatId, {
+    required String questionId,
+    required String answerId,
+    required String text,
+    required String model,
+    required int updatedAt,
+  }) {
+    return transaction(() async {
+      final chat = await getChat(chatId);
+      if (chat == null || chat.deleted || !chat.bodySynced) return false;
+      if (!_takesNewCurrent(chat)) return false;
+      if (await _messageRow(chatId, questionId) != null ||
+          await _messageRow(chatId, answerId) != null) {
+        return false;
+      }
+      final tip = chat.currentMessageId;
+      final parentId = tip != null && await _messageRow(chatId, tip) != null
+          ? tip
+          : null;
+      final order = await _nextOrderIndex(chatId);
+      await into(messages).insert(
+        MessagesCompanion.insert(
+          id: questionId,
+          chatId: chatId,
+          parentId: Value(parentId),
+          role: 'user',
+          content: text,
+          createdAt: updatedAt,
+          orderIndex: order,
+          payload: jsonEncode(<String, dynamic>{
+            'id': questionId,
+            'parentId': parentId,
+            'childrenIds': <String>[answerId],
+            'role': 'user',
+            'content': text,
+            'models': <String>[model],
+            'timestamp': updatedAt,
+          }),
+          dirty: const Value(true),
+        ),
+      );
+      await into(messages).insert(
+        MessagesCompanion.insert(
+          id: answerId,
+          chatId: chatId,
+          parentId: Value(questionId),
+          role: 'assistant',
+          content: '',
+          model: Value(model),
+          createdAt: updatedAt,
+          orderIndex: order + 1,
+          payload: jsonEncode(<String, dynamic>{
+            'id': answerId,
+            'parentId': questionId,
+            'childrenIds': <String>[],
+            'role': 'assistant',
+            'content': '',
+            'model': model,
+            'modelIdx': 0,
+            'timestamp': updatedAt,
+            'done': true,
+          }),
+          dirty: const Value(true),
+        ),
+      );
+      if (parentId != null) await _appendChild(chatId, parentId, questionId);
+      await _makeCurrentAfterInsert(chatId, chat, answerId, updatedAt);
+      return true;
+    });
+  }
+
+  /// [messageId] of [chatId] when it is an assistant message of a stored,
+  /// live chat, with the chat.
+  Future<({ChatRow chat, MessageRow message})?> _storedAnswer(
+    String chatId,
+    String messageId,
+  ) async {
+    final chat = await getChat(chatId);
+    if (chat == null || chat.deleted || !chat.bodySynced) return null;
+    final message = await _messageRow(chatId, messageId);
+    if (message == null || message.role != 'assistant') return null;
+    return (chat: chat, message: message);
+  }
+
+  Future<MessageRow?> _messageRow(String chatId, String messageId) =>
+      (select(messages)
+            ..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId)))
+          .getSingleOrNull();
+
+  Future<int> _nextOrderIndex(String chatId) async {
+    final maxExpr = messages.orderIndex.max();
+    final query = selectOnly(messages)
+      ..addColumns([maxExpr])
+      ..where(messages.chatId.equals(chatId));
+    return ((await query.getSingle()).read(maxExpr) ?? -1) + 1;
+  }
+
+  /// Adds [childId] to [parentId]'s stored `childrenIds`, which a push sends
+  /// as stored.
+  Future<void> _appendChild(
+    String chatId,
+    String parentId,
+    String childId,
+  ) async {
+    final parent = await _messageRow(chatId, parentId);
+    if (parent == null) return;
+    final payload = _decodeJsonObject(parent.payload);
+    final children = payload['childrenIds'];
+    payload['childrenIds'] = <Object?>[
+      if (children is List) ...children.where((id) => id != childId),
+      childId,
+    ];
+    await (update(messages)
+          ..where((t) => t.chatId.equals(chatId) & t.id.equals(parentId)))
+        .write(
+      MessagesCompanion(
+        payload: Value(jsonEncode(payload)),
+        dirty: const Value(true),
+      ),
+    );
+  }
+
+  /// Whether chat [chatId]'s stored copy has a history its message rows are
+  /// kept in. One without (another client's, written with only the
+  /// top-level `messages` list) is read from that list, this device's rows
+  /// after it, until a push gives the server that history.
+  Future<bool> storedCopyHasHistory(String chatId) async {
+    final chat = await getChat(chatId);
+    if (chat == null) return false;
+    final blobMeta = _decodeJsonObject(chat.blobMeta);
+    final extra = blobMeta['historyExtra'];
+    return blobMeta['blobHadHistory'] == true &&
+        blobMeta['historyHadMessages'] == true &&
+        !(extra is Map && extra.containsKey('messages'));
+  }
+
+  /// Whether [chat]'s stored history can take a message made current here:
+  /// it has a history, and no `currentId` or `messages` kept verbatim
+  /// (malformed), which would shadow the rows on every push.
+  bool _takesNewCurrent(ChatRow chat) {
+    final blobMeta = _decodeJsonObject(chat.blobMeta);
+    if (blobMeta['blobHadHistory'] != true) return false;
+    final extra = blobMeta['historyExtra'];
+    return !(extra is Map &&
+        (extra.containsKey('currentId') || extra.containsKey('messages')));
+  }
+
+  /// Points [chatId]'s current message at [messageId], just written, and
+  /// queues the chat as a branch edit, so a pull keeps it current.
+  Future<void> _makeCurrentAfterInsert(
+    String chatId,
+    ChatRow chat,
+    String messageId,
+    int updatedAt,
+  ) async {
+    final blobMeta = _decodeJsonObject(chat.blobMeta);
+    // A history without these keys yet gets them: the new rows and the
+    // choice are emitted only where the blob says it had them.
+    final complete =
+        blobMeta['historyHadCurrentId'] == true &&
+        blobMeta['historyHadMessages'] == true;
+    blobMeta['historyHadCurrentId'] = true;
+    blobMeta['historyHadMessages'] = true;
+    // Never dated back by a clock behind the chat's date.
+    final dated = math.max(chat.updatedAt, updatedAt);
+    await keepReadThroughOwnPush(chatId, dated);
+    await (update(chats)..where((t) => t.id.equals(chatId))).write(
+      ChatsCompanion(
+        currentMessageId: Value(messageId),
+        blobMeta: complete ? const Value.absent() : Value(jsonEncode(blobMeta)),
+        updatedAt: Value(dated),
+        dirty: const Value(true),
+      ),
+    );
+    await _outboxDao.enqueue(
+      kind: OutboxKind.updateChat,
+      chatId: chatId,
+      payload: const <String, dynamic>{kUpdateChatBranchEditKey: true},
+    );
+  }
+
+  static String _contentColumn(Object? content) =>
+      content is String ? content : jsonEncode(content);
+
   /// Merges a realtime call's [voice] record into one message's `meta`, as
   /// Open WebUI stores it, keeping the message's other `meta` keys and the
   /// rest of the row as stored.
@@ -2172,8 +2981,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
             createdAt: message.createdAt,
             orderIndex: orderIndex,
             payload: jsonEncode(
-              withStoredTetherRecord(
-                withStoredMessageMeta(message.payload, existing?.payload),
+              withStoredContextSummary(
+                withStoredTetherRecord(
+                  withStoredMessageMeta(message.payload, existing?.payload),
+                  existing?.payload,
+                ),
                 existing?.payload,
               ),
             ),
@@ -2818,10 +3630,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     String chatId,
     int epochSeconds, {
     bool explicit = false,
-  }) {
+  }) async {
     _touchReadState(chatId);
     if (explicit) {
-      return customUpdate(
+      await customUpdate(
         'UPDATE chats SET last_read_at = '
         'max(coalesce(last_read_at, 0), ?, coalesce(held_text_at, 0)), '
         'held_unread = 0 WHERE id = ?',
@@ -2832,14 +3644,19 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         updates: {chats},
         updateKind: UpdateKind.update,
       );
+    } else {
+      await customUpdate(
+        'UPDATE chats SET last_read_at = max(coalesce(last_read_at, 0), ?), '
+        'held_unread = held_unread AND held_text_at IS NOT NULL WHERE id = ?',
+        variables: [
+          Variable.withInt(epochSeconds),
+          Variable.withString(chatId),
+        ],
+        updates: {chats},
+        updateKind: UpdateKind.update,
+      );
     }
-    return customUpdate(
-      'UPDATE chats SET last_read_at = max(coalesce(last_read_at, 0), ?), '
-      'held_unread = held_unread AND held_text_at IS NOT NULL WHERE id = ?',
-      variables: [Variable.withInt(epochSeconds), Variable.withString(chatId)],
-      updates: {chats},
-      updateKind: UpdateKind.update,
-    );
+    _readStateStored();
   }
 
   /// A change of chat [chatId] made by this device dated it [at], adding
@@ -2942,7 +3759,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     _unreadMarksInFlight.update(chatId, (n) => n + 1, ifAbsent: () => 1);
     _touchReadState(chatId);
     try {
-      return await transaction(() async {
+      final previous = await transaction(() async {
         final existing = await getChat(chatId);
         if (existing == null) return null;
         await (update(chats)..where((t) => t.id.equals(chatId))).write(
@@ -2950,6 +3767,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         );
         return existing.lastReadAt;
       });
+      _readStateStored();
+      return previous;
     } catch (_) {
       _endUnreadMark(chatId);
       rethrow;
@@ -2972,6 +3791,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         updates: {chats},
         updateKind: UpdateKind.update,
       );
+      _readStateStored();
     } finally {
       _endUnreadMark(chatId);
     }
@@ -3180,7 +4000,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     ]);
   }
 
-  ChatListEntry _entryFromProjection(TypedResult row) {
+  ChatListEntry _entryFromProjection(
+    TypedResult row, {
+    int readStatesStored = 0,
+  }) {
     return ChatListEntry(
       id: row.read(chats.id)!,
       title: row.read(chats.title)!,
@@ -3196,10 +4019,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       ),
       heldTextUnstored:
           row.read(chats.heldUnread)! && row.read(chats.heldTextAt) != null,
+      readStatesStored: readStatesStored,
     );
   }
 
-  ChatListEntry _entryFromCustomRow(QueryRow row) {
+  ChatListEntry _entryFromCustomRow(QueryRow row, {int readStatesStored = 0}) {
     return ChatListEntry(
       id: row.read<String>('id'),
       title: row.read<String>('title'),
@@ -3216,6 +4040,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       heldTextUnstored:
           row.read<bool>('held_unread') &&
           row.readNullable<int>('held_text_at') != null,
+      readStatesStored: readStatesStored,
     );
   }
 }

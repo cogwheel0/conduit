@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:conduit_core/features/hermes/models/hermes_config.dart'
+    show hermesConnectionIdentity;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
@@ -48,6 +50,21 @@ final class HermesConnectionKey {
     _last = service;
     _number++;
   }
+
+  /// The gateway in use, whatever client reaches it: a client rebuilt for
+  /// the same saved connection (other credentials, a certificate) is the
+  /// same gateway. What is kept for a gateway across a wait (a chat a
+  /// restore left stale) is keyed by this, so a rebuilt client never
+  /// strands it; another gateway is still another.
+  String get gateway =>
+      hermesConnectionIdentity(_container.read(hermesConfigProvider));
+
+  /// Refuses work kept for another gateway than the one in use; names
+  /// neither, as a gateway's identity holds its address.
+  static RpcError otherGateway() => const RpcError(
+    code: ConduitErrorCodes.sessionExpired,
+    debugMessage: 'another Hermes connection is in use',
+  );
 
   /// Refuses [asked] when it names a connection other than the one in use.
   /// A request without one (an older window) is not checked.

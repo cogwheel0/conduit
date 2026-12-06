@@ -4,5 +4,6 @@
   "role": "assistant",
   "preview": "Oldest first.",
   "timestampMs": 1758412800000,
-  "model": "gpt-4o"
+  "model": "gpt-4o",
+  "serverRows": []
 }

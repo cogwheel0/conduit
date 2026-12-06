@@ -79,13 +79,15 @@ pub fn search_chats_stroke() -> KeyStroke {
 /// apply (Remove from Folder for a chat in none, Select in the menu bar).
 /// Fork and Hide are a Hermes session's (its chat menus fill the slots
 /// they share with every chat: Pin, Rename…, Archive and Delete…);
-/// Duplicate is a LibreChat chat's.
-pub const CHAT_COMMAND_ORDER: [ChatCommandSlot; 14] = [
+/// Duplicate is a server's copy of the chat (Open WebUI's Clone,
+/// LibreChat's duplicate), offered as the core says.
+pub const CHAT_COMMAND_ORDER: [ChatCommandSlot; 15] = [
     ChatCommandSlot::Pin,
     ChatCommandSlot::MarkUnread,
     ChatCommandSlot::Rename,
     ChatCommandSlot::Duplicate,
     ChatCommandSlot::GenerateTitle,
+    ChatCommandSlot::Tags,
     ChatCommandSlot::Share,
     ChatCommandSlot::Export,
     ChatCommandSlot::Fork,
@@ -108,6 +110,8 @@ pub enum ChatCommandSlot {
     /// Duplicate Chat (a LibreChat chat's copy, on its server).
     Duplicate,
     GenerateTitle,
+    /// Tags… (an Open WebUI chat's).
+    Tags,
     Share,
     /// The Export submenu (Backup, Transcript).
     Export,
@@ -132,6 +136,7 @@ impl ChatCommandSlot {
             ChatCommand::Duplicate => Self::Duplicate,
             ChatCommand::MarkUnread | ChatCommand::MarkRead => Self::MarkUnread,
             ChatCommand::GenerateTitle => Self::GenerateTitle,
+            ChatCommand::Tags => Self::Tags,
             ChatCommand::Export(_) => Self::Export,
             ChatCommand::Share => Self::Share,
             ChatCommand::MoveTo(_) => Self::MoveTo,
@@ -576,6 +581,9 @@ pub struct MenuState {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub sidebar_visible: bool,
+    /// View › Show or Hide Side Pane: whether it is open; `None` where the
+    /// side pane is not offered (off the Mac).
+    pub side_pane: Option<bool>,
     pub full_screen: bool,
     /// The open chat, when it takes changes (not another user's).
     pub chat: Option<ChatMenuState>,
@@ -596,6 +604,15 @@ pub struct MenuState {
     pub save_chat: bool,
     /// The open chat is a Hermes session: Chat › Context & Usage….
     pub hermes_context: bool,
+    /// The open chat is an Open WebUI chat its server compacts: Chat ›
+    /// Compact Chat.
+    pub compact: bool,
+    /// The open Hermes chat's checkpoints can be looked at and restored:
+    /// Chat › Checkpoints….
+    pub hermes_checkpoints: bool,
+    /// The Hermes connection in use is a Desktop Gateway: its sessions
+    /// offer Export Chat….
+    pub hermes_gateway: bool,
     /// The composer is dictating: Chat › Stop Dictation.
     pub dictating: bool,
     /// The main window shows a chat whose composer takes Chat › Ask
@@ -612,6 +629,9 @@ pub struct MenuState {
     /// A call can start in the open chat (Chat › Start Voice Call): the
     /// composer's call button is ready, and the window online.
     pub call_ready: bool,
+    /// The account in use is an admin on its Open WebUI server: Admin
+    /// Panel… after Settings….
+    pub admin_panel: bool,
 }
 
 impl Default for MenuState {
@@ -621,6 +641,7 @@ impl Default for MenuState {
             can_go_back: false,
             can_go_forward: false,
             sidebar_visible: true,
+            side_pane: None,
             full_screen: false,
             chat: None,
             hermes: None,
@@ -631,12 +652,16 @@ impl Default for MenuState {
             tool_settings: false,
             save_chat: false,
             hermes_context: false,
+            compact: false,
+            hermes_checkpoints: false,
+            hermes_gateway: false,
             dictating: false,
             ask_conduit: false,
             read_aloud: false,
             speaking: false,
             in_call: false,
             call_ready: false,
+            admin_panel: false,
         }
     }
 }
@@ -671,6 +696,8 @@ pub fn menu_state(cx: &App) -> MenuState {
         };
     };
     let sidebar_visible = state.layout.read(cx).state.sidebar_visible;
+    let side_pane =
+        crate::views::side_pane::OFFERED.then(|| state.layout.read(cx).state.side_pane_open);
     let zoom = ZoomState::of(&state.settings.read(cx).prefs.appearance);
     let chat_list = state.stores.chat_list.read(cx);
     let branches = state
@@ -750,6 +777,7 @@ pub fn menu_state(cx: &App) -> MenuState {
         can_go_back,
         can_go_forward,
         sidebar_visible,
+        side_pane,
         full_screen,
         chat,
         hermes,
@@ -768,6 +796,17 @@ pub fn menu_state(cx: &App) -> MenuState {
             .as_ref()
             .filter(|_| main)
             .is_some_and(|v| v.read(cx).chat_pane.read(cx).hermes_context(cx)),
+        compact: state
+            .main_view
+            .as_ref()
+            .filter(|_| main)
+            .is_some_and(|v| v.read(cx).chat_pane.read(cx).can_compact(cx)),
+        hermes_checkpoints: state
+            .main_view
+            .as_ref()
+            .filter(|_| main)
+            .is_some_and(|v| v.read(cx).chat_pane.read(cx).hermes_checkpoints(cx)),
+        hermes_gateway: crate::views::sidebar::hermes_gateway(&state.stores, cx),
         dictating,
         ask_conduit: state
             .main_view
@@ -786,6 +825,9 @@ pub fn menu_state(cx: &App) -> MenuState {
             .as_ref()
             .filter(|_| main)
             .is_some_and(|v| v.read(cx).chat_pane.read(cx).call_startable(cx)),
+        admin_panel: state.stores.session.read(cx).capabilities().admin_panel
+            && !state.stores.session.read(cx).hermes_only(cx)
+            && state.stores.accounts.read(cx).active().is_some(),
     }
 }
 
@@ -868,20 +910,26 @@ pub fn move_to_disabled(state: &MenuState) -> bool {
 pub fn build_menus(l10n: &L10n, state: &MenuState) -> Vec<Menu> {
     let notes = state.areas.contains(&Area::Notes);
     let mut menus = vec![
-        Menu::new("Conduit").items([
-            MenuItem::action(l10n.about_conduit(), About),
-            MenuItem::action(l10n.desktop_check_for_updates(), CheckForUpdates),
-            MenuItem::separator(),
-            MenuItem::action(l10n.desktop_menu_settings(), OpenSettings),
-            MenuItem::separator(),
-            MenuItem::os_submenu(l10n.desktop_menu_services(), SystemMenuType::Services),
-            MenuItem::separator(),
-            MenuItem::action(l10n.desktop_menu_hide(), Hide),
-            MenuItem::action(l10n.desktop_menu_hide_others(), HideOthers),
-            MenuItem::action(l10n.desktop_menu_show_all(), ShowAll),
-            MenuItem::separator(),
-            MenuItem::action(l10n.desktop_menu_quit(), Quit),
-        ]),
+        Menu::new("Conduit").items(
+            [
+                MenuItem::action(l10n.about_conduit(), About),
+                MenuItem::action(l10n.desktop_check_for_updates(), CheckForUpdates),
+                MenuItem::separator(),
+                MenuItem::action(l10n.desktop_menu_settings(), OpenSettings),
+            ]
+            .into_iter()
+            .chain(admin_item(l10n, state))
+            .chain([
+                MenuItem::separator(),
+                MenuItem::os_submenu(l10n.desktop_menu_services(), SystemMenuType::Services),
+                MenuItem::separator(),
+                MenuItem::action(l10n.desktop_menu_hide(), Hide),
+                MenuItem::action(l10n.desktop_menu_hide_others(), HideOthers),
+                MenuItem::action(l10n.desktop_menu_show_all(), ShowAll),
+                MenuItem::separator(),
+                MenuItem::action(l10n.desktop_menu_quit(), Quit),
+            ]),
+        ),
         Menu::new(l10n.file()).items(file_menu_items(l10n, state)),
         Menu::new(l10n.edit()).items(edit_menu_items(l10n)),
         Menu::new(l10n.desktop_menu_view()).items(view_menu_items(l10n, state)),
@@ -903,6 +951,18 @@ pub fn build_menus(l10n: &L10n, state: &MenuState) -> Vec<Menu> {
         menus.insert(3, format_menu(l10n));
     }
     menus
+}
+
+/// Admin Panel…, for an admin of the Open WebUI account in use.
+fn admin_item(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
+    if state.admin_panel {
+        vec![MenuItem::action(
+            l10n.desktop_admin_panel_menu(),
+            crate::actions::OpenAdminPanel,
+        )]
+    } else {
+        vec![]
+    }
 }
 
 /// File: the new items, then Close Window.
@@ -977,15 +1037,26 @@ fn edit_menu_items(l10n: &L10n) -> Vec<MenuItem> {
 
 fn view_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
     let zoom = state.zoom;
-    vec![
+    vec![MenuItem::action(
+        if state.sidebar_visible {
+            l10n.desktop_menu_hide_sidebar()
+        } else {
+            l10n.desktop_menu_show_sidebar()
+        },
+        ToggleSidebar,
+    )]
+    .into_iter()
+    .chain(state.side_pane.map(|open| {
         MenuItem::action(
-            if state.sidebar_visible {
-                l10n.desktop_menu_hide_sidebar()
+            if open {
+                l10n.desktop_menu_hide_side_pane()
             } else {
-                l10n.desktop_menu_show_sidebar()
+                l10n.desktop_menu_show_side_pane()
             },
-            ToggleSidebar,
-        ),
+            ToggleSidePane,
+        )
+    }))
+    .chain([
         MenuItem::separator(),
         MenuItem::action(l10n.desktop_menu_search_chats_and_commands(), OpenPalette),
         MenuItem::separator(),
@@ -1001,7 +1072,8 @@ fn view_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
             },
             ToggleFullScreen,
         ),
-    ]
+    ])
+    .collect()
 }
 
 fn help_menu_items(l10n: &L10n) -> Vec<MenuItem> {
@@ -1046,6 +1118,9 @@ pub fn primary_menu(
                 ChromeMenuItem::Separator,
                 ChromeMenuItem::action(l10n.desktop_tray_quick_ask(), ToggleQuickAsk),
                 ChromeMenuItem::action(l10n.desktop_menu_settings(), OpenSettings),
+            ]);
+            items.extend(from_gpui(admin_item(l10n, state)));
+            items.extend([
                 submenu(
                     l10n.desktop_menu_help(),
                     help_menu_items(l10n)
@@ -1097,6 +1172,9 @@ pub fn primary_menu(
                 }),
                 ChromeMenuItem::Separator,
                 ChromeMenuItem::action(l10n.desktop_menu_preferences(), OpenSettings),
+            ]);
+            items.extend(from_gpui(admin_item(l10n, state)));
+            items.extend([
                 ChromeMenuItem::action(l10n.desktop_menu_keyboard_shortcuts(), ShowShortcuts),
                 ChromeMenuItem::action(l10n.desktop_menu_help(), OpenHelp),
                 ChromeMenuItem::action(l10n.about_conduit(), About),
@@ -1107,9 +1185,19 @@ pub fn primary_menu(
     tidy(items)
 }
 
-/// ☰'s items as they stand, each with the chord the app writes for the
-/// first binding of its action (as GPUI's Mac menus show the first).
-pub fn chrome_menu_items(style: ChromeStyle, cx: &mut App) -> Vec<ChromeMenuItem> {
+/// ☰'s items as they stand, with focus where it is in `window` (☰ hasn't
+/// taken it yet): each with the chord its action has there, and Edit ›
+/// Copy greyed where it would copy nothing.
+pub fn chrome_menu_items(
+    style: ChromeStyle,
+    window: &mut gpui_kit::Window,
+    cx: &mut App,
+) -> Vec<ChromeMenuItem> {
+    let contexts = window.context_stack();
+    let copies = copy_available(
+        &contexts,
+        gpui_kit::base::TextSelection::has_selection(window, cx),
+    );
     let l = cx.l10n().clone();
     let state = menu_state(cx);
     let percent = cx
@@ -1118,11 +1206,8 @@ pub fn chrome_menu_items(style: ChromeStyle, cx: &mut App) -> Vec<ChromeMenuItem
     let items = primary_menu(&l, &state, style, percent);
     let keymap = cx.key_bindings();
     let keymap = keymap.borrow();
-    conduit_components::chrome::menu::with_shortcuts(items, &mut |action| {
-        let binding = keymap
-            .bindings_for_action(action)
-            .find(|b| b.predicate().is_none())
-            .or_else(|| keymap.bindings_for_action(action).next())?;
+    let items = conduit_components::chrome::menu::with_shortcuts(items, &mut |action| {
+        let binding = shown_binding(&keymap, action, &contexts)?;
         let [stroke] = binding.keystrokes() else {
             return None;
         };
@@ -1134,7 +1219,49 @@ pub fn chrome_menu_items(style: ChromeStyle, cx: &mut App) -> Vec<ChromeMenuItem
             key_char: None,
         };
         from_gpui(&shown).map(|s| describe(&s, cfg!(target_os = "macos")).into())
-    })
+    });
+    conduit_components::chrome::menu::grey(items, &mut |action| copies || !action.partial_eq(&Copy))
+}
+
+/// The binding ☰ writes beside `action`, with focus where `contexts` say:
+/// its first chord (one bound everywhere first) that does `action` there,
+/// or does nothing else there (a key of one area, as the Format menu's,
+/// which the Mac's menu bar shows too). A chord another command answers
+/// there is that command's: ⌘N is New Chat outside Notes and New Note in
+/// it, as the Mac binds them.
+fn shown_binding(
+    keymap: &gpui_kit::Keymap,
+    action: &dyn gpui_kit::Action,
+    contexts: &[gpui_kit::KeyContext],
+) -> Option<KeyBinding> {
+    let mut bindings: Vec<&KeyBinding> = keymap.bindings_for_action(action).collect();
+    bindings.sort_by_key(|b| b.predicate().is_some());
+    bindings
+        .into_iter()
+        .find(|b| {
+            let [stroke] = b.keystrokes() else {
+                return false;
+            };
+            let (answers, _) = keymap.bindings_for_input(&[stroke.inner().clone()], contexts);
+            answers
+                .first()
+                .is_none_or(|first| first.action().partial_eq(action))
+        })
+        .cloned()
+}
+
+/// Whether Edit › Copy would copy anything with focus where `contexts`
+/// say, `selection` telling whether text is selected in the window: a text
+/// field, the terminal's console and a note copy their own selection, and
+/// GPUI Kit's root copies selected text. Elsewhere only the root answers
+/// Copy, on every window, and finds nothing to copy.
+fn copy_available(contexts: &[gpui_kit::KeyContext], selection: bool) -> bool {
+    use crate::views::notes::editor::EDITOR_CONTEXT;
+    use crate::views::terminal::console::CONSOLE_CONTEXT;
+    selection
+        || contexts.iter().any(|c| {
+            c.contains("Input") || c.contains(CONSOLE_CONTEXT) || c.contains(EDITOR_CONTEXT)
+        })
 }
 
 /// GNOME's zoom row's size: the message text size against the density's
@@ -1233,7 +1360,7 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
     let hermes = state.hermes.as_ref().map(|session| {
         (
             session.id.clone(),
-            crate::views::hermes_sessions::commands(session),
+            crate::views::hermes_sessions::commands(session, state.hermes_gateway),
         )
     });
     for slot in CHAT_COMMAND_ORDER {
@@ -1244,13 +1371,19 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
                     // The open session's own sheet, as the toolbar's More
                     // has it before Delete….
                     if state.hermes_context {
-                        items.extend([
-                            MenuItem::action(
-                                l10n.desktop_hermes_context_usage_menu(),
-                                crate::actions::ShowContextUsage,
-                            ),
-                            MenuItem::separator(),
-                        ]);
+                        items.push(MenuItem::action(
+                            l10n.desktop_hermes_context_usage_menu(),
+                            crate::actions::ShowContextUsage,
+                        ));
+                    }
+                    if state.hermes_checkpoints {
+                        items.push(MenuItem::action(
+                            l10n.desktop_hermes_checkpoints_menu(),
+                            crate::actions::ShowCheckpoints,
+                        ));
+                    }
+                    if state.hermes_context || state.hermes_checkpoints {
+                        items.push(MenuItem::separator());
                     }
                 }
                 items.push(MenuItem::action(
@@ -1354,8 +1487,12 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
                 )
             }
             // Selecting is the sidebar's own mode: its menus only. Fork and
-            // Hide are a Hermes session's.
-            ChatCommandSlot::Select | ChatCommandSlot::Fork | ChatCommandSlot::Hide => {}
+            // Hide are a Hermes session's. Tags… is in the chat's own
+            // menus (the sidebar's and the toolbar's More).
+            ChatCommandSlot::Select
+            | ChatCommandSlot::Fork
+            | ChatCommandSlot::Hide
+            | ChatCommandSlot::Tags => {}
             ChatCommandSlot::Delete => {
                 items.extend([
                     MenuItem::separator(),
@@ -1372,11 +1509,25 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
                     MenuItem::action(l10n.desktop_menu_show_branches(), ShowBranches)
                         .disabled(!chat.as_ref().is_some_and(|c| c.branches)),
                 ]);
-                // Only a Hermes chat has a context window to show.
+                // Only a Hermes chat has a context window to show, and
+                // checkpoints.
                 if state.hermes_context {
                     items.push(MenuItem::action(
                         l10n.desktop_hermes_context_usage_menu(),
                         crate::actions::ShowContextUsage,
+                    ));
+                }
+                // An Open WebUI chat its server compacts.
+                if state.compact {
+                    items.push(MenuItem::action(
+                        l10n.desktop_compact_chat_menu(),
+                        crate::actions::CompactChat,
+                    ));
+                }
+                if state.hermes_checkpoints {
+                    items.push(MenuItem::action(
+                        l10n.desktop_hermes_checkpoints_menu(),
+                        crate::actions::ShowCheckpoints,
                     ));
                 }
                 items.extend([
@@ -1501,6 +1652,7 @@ mod tests {
                     mark_unread: true,
                     generate_title: true,
                     export: true,
+                    tags: true,
                 },
                 branches: true,
             }),
@@ -1611,6 +1763,33 @@ mod tests {
                 "About Conduit",
             ]
         );
+    }
+
+    /// Admin Panel… follows Settings… for an admin of the account in use,
+    /// in the Mac's app menu and in ☰ on Windows and GNOME; nobody else
+    /// sees it at all.
+    #[test]
+    fn admin_panel_is_offered_only_to_an_admin_after_settings() {
+        let l = L10n::new("en");
+        let admin = MenuState {
+            admin_panel: true,
+            ..MenuState::default()
+        };
+        let member = MenuState::default();
+        let app = |state: &MenuState| titles(menu(&build_menus(&l, state), "Conduit"));
+        let settings = app(&admin).iter().position(|t| t == "Settings…").unwrap();
+        assert_eq!(app(&admin)[settings + 1], "Admin Panel…");
+        assert!(!app(&member).iter().any(|t| t == "Admin Panel…"));
+        for style in [ChromeStyle::Windows, ChromeStyle::Gnome] {
+            let rows = drawn(&primary_menu(&l, &admin, style, 100));
+            let at = rows
+                .iter()
+                .position(|r| r == "Settings…" || r == "Preferences")
+                .unwrap();
+            assert_eq!(rows[at + 1], "Admin Panel…", "{style:?}");
+            let rows = drawn(&primary_menu(&l, &member, style, 100));
+            assert!(!rows.iter().any(|r| r == "Admin Panel…"), "{style:?}");
+        }
     }
 
     /// ☰'s own words come from the catalogs, in each platform's terms.
@@ -1753,6 +1932,26 @@ mod tests {
             titles(menu(&hidden, "View")).last().map(String::as_str),
             Some("Exit Full Screen")
         );
+    }
+
+    /// View › Show or Hide Side Pane, after the sidebar's, only where the
+    /// side pane is offered.
+    #[test]
+    fn view_offers_the_side_pane_only_where_it_is_offered() {
+        let l = L10n::new("en");
+        let view = |side_pane| {
+            let menus = build_menus(
+                &l,
+                &MenuState {
+                    side_pane,
+                    ..MenuState::default()
+                },
+            );
+            titles(menu(&menus, "View"))
+        };
+        assert_eq!(view(Some(false))[1], "Show Side Pane");
+        assert_eq!(view(Some(true))[1], "Hide Side Pane");
+        assert!(!view(None).iter().any(|t| t.contains("Side Pane")));
     }
 
     #[test]
@@ -1996,6 +2195,7 @@ mod tests {
                     hidden: false,
                     source: None,
                     running: false,
+                    unread: None,
                 }),
                 hermes_context: true,
                 ..MenuState::default()
@@ -2054,13 +2254,58 @@ mod tests {
     }
 
     #[test]
-    fn only_a_librechat_chat_offers_duplicate() {
+    fn a_gateways_session_adds_read_state_export_and_checkpoints() {
         let l = L10n::new("en");
-        let owui = titles(menu(&build_menus(&l, &open_chat(None)), "Chat"));
-        assert!(!owui.iter().any(|t| t == "Duplicate Chat"));
+        let session: conduit_protocol::HermesSessionDto =
+            serde_json::from_value(serde_json::json!({
+                "id": "s1",
+                "chatId": "local:hermes_s1",
+                "title": "Tide tables",
+                "unread": true,
+            }))
+            .expect("a session");
+        let state = MenuState {
+            hermes: Some(session),
+            hermes_context: true,
+            hermes_checkpoints: true,
+            hermes_gateway: true,
+            ..open_chat(None)
+        };
+        let items = titles(menu(&build_menus(&l, &state), "Chat"));
+        let head: Vec<&str> = items
+            .iter()
+            .take_while(|t| *t != "Previous Chat")
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            head,
+            [
+                "Pin",
+                "Mark as Read",
+                "Rename…",
+                "Export Chat…",
+                "Fork",
+                "Archive",
+                "Hide",
+                "—",
+                "Context & Usage…",
+                "Checkpoints…",
+                "—",
+                "Delete…",
+                "—"
+            ]
+        );
+    }
+
+    #[test]
+    fn duplicate_is_offered_only_as_the_core_says() {
+        let l = L10n::new("en");
+        let none = titles(menu(&build_menus(&l, &open_chat(None)), "Chat"));
+        assert!(!none.iter().any(|t| t == "Duplicate Chat"));
         let mut lc = open_chat(None);
         if let Some(chat) = lc.chat.as_mut() {
-            // A LibreChat chat's, as the core offers them.
+            // As the core offers them (a LibreChat chat, or an Open WebUI
+            // one the account may clone).
             chat.offered = conduit_protocol::ChatMenuAbilities {
                 share: true,
                 duplicate: true,
@@ -2089,6 +2334,7 @@ mod tests {
             ChatCommand::MarkUnread,
             ChatCommand::MarkRead,
             ChatCommand::GenerateTitle,
+            ChatCommand::Tags,
             ChatCommand::Export(conduit_protocol::ChatExportFormat::Json),
             ChatCommand::Share,
             ChatCommand::MoveTo("f".into()),
@@ -2446,6 +2692,76 @@ mod tests {
             // Elsewhere the table's own.
             assert_eq!(winner("cmd-n", &["Window"]), NewChat.name());
         });
+    }
+
+    fn contexts(stack: &[&str]) -> Vec<gpui_kit::KeyContext> {
+        stack
+            .iter()
+            .map(|c| gpui_kit::KeyContext::parse(c).unwrap())
+            .collect()
+    }
+
+    /// ☰ writes a chord beside a command only where the chord does that
+    /// command: New Chat's outside Notes and New Note's in it, as the Mac
+    /// binds them (C-3: ☰ wrote Ctrl+N beside both).
+    #[gpui_kit::test]
+    fn the_main_menu_writes_a_chord_only_where_it_does_that_command(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::views::notes::{NewNote, editor, list, pane};
+        cx.update(|cx| {
+            cx.set_global(L10n::new("en"));
+            bind_keys(&Keymap::default(), cx);
+            let keymap = cx.key_bindings();
+            let keymap = keymap.borrow();
+            let chord = |action: &dyn gpui_kit::Action, stack: &[&str]| {
+                shown_binding(&keymap, action, &contexts(stack))
+                    .and_then(|b| from_gpui(b.keystrokes().first()?.inner()))
+            };
+            let shows =
+                |action: &dyn gpui_kit::Action, stack: &[&str]| chord(action, stack).is_some();
+            let new_chat = Keymap::default().stroke(ShortcutAction::NewChat);
+            let chat = ["Window"];
+            let notes = ["Window", list::NOTES_LIST_CONTEXT];
+            let note = ["Window", pane::NOTE_PANE_CONTEXT, editor::EDITOR_CONTEXT];
+            assert_eq!(chord(&NewChat, &chat), Some(new_chat.clone()));
+            assert!(!shows(&NewNote, &chat), "New Note wrote New Chat's chord");
+            assert_eq!(chord(&NewNote, &notes), Some(new_chat));
+            // There ⌘N makes a note; New Chat's other chord still works.
+            assert_eq!(
+                chord(&NewChat, &notes),
+                Some(crate::keymap::new_chat_alias()),
+                "in Notes the chord makes a note"
+            );
+            // The palette's chord is the editor's Add Link in a note.
+            assert!(shows(&editor::AddLink, &note));
+            assert!(!shows(&editor::AddLink, &chat));
+            // A chord no other command takes stays beside its command.
+            assert!(shows(&editor::ToggleStrike, &chat));
+        });
+    }
+
+    /// ☰'s Edit › Copy is offered only where it would copy something: in a
+    /// text field, the terminal's console or a note, or with text selected
+    /// (C5: with nothing focused it was enabled and did nothing).
+    #[test]
+    fn copy_is_offered_only_where_it_would_copy_something() {
+        use crate::views::notes::editor::EDITOR_CONTEXT;
+        use crate::views::terminal::console::CONSOLE_CONTEXT;
+        assert!(!copy_available(&contexts(&["Window"]), false));
+        assert!(
+            copy_available(&contexts(&["Window"]), true),
+            "selected text"
+        );
+        assert!(copy_available(&contexts(&["Window", "Input"]), false));
+        assert!(copy_available(
+            &contexts(&["Window", CONSOLE_CONTEXT]),
+            false
+        ));
+        assert!(copy_available(
+            &contexts(&["Window", EDITOR_CONTEXT]),
+            false
+        ));
     }
 
     /// Settings › Keyboard's fixed chords are the ones bound (it shows

@@ -403,8 +403,11 @@ class _CallbackLog {
     messages = [...messages.take(index), updated, ...messages.skip(index + 1)];
   }
 
+  final finished = Completer<void>();
+
   void finishStreaming() {
     finishCount++;
+    if (!finished.isCompleted) finished.complete();
     if (messages.isNotEmpty && messages.last.role == 'assistant') {
       final last = messages.last;
       messages = [
@@ -454,6 +457,12 @@ ActiveChatStream _attach({
   Future<Conversation?> Function(String chatId)? pullChatSnapshot,
   void Function(String Function())? bufferProgressiveLastMessageSnapshot,
   void Function(String type, Map<String, dynamic> data)? onTerminalEvent,
+  void Function(
+    String type,
+    Map<String, dynamic> data,
+    void Function(dynamic response) acknowledge,
+  )?
+  onInteractivePrompt,
   UiRequestPort uiRequests = const NullUiRequestPort(),
   DateTime Function() clock = DateTime.now,
 }) {
@@ -487,6 +496,7 @@ ActiveChatStream _attach({
     ownsStreamContext: ownsStreamContext,
     pullChatSnapshot: pullChatSnapshot,
     onTerminalEvent: onTerminalEvent,
+    onInteractivePrompt: onInteractivePrompt,
     uiRequests: uiRequests,
   );
 }
@@ -525,6 +535,15 @@ class FakeSocketInjector {
       'message_id': ?messageId,
       'session_id': ?sessionId,
     };
+    _handler?.call(raw, acknowledge);
+  }
+
+  /// Injects [raw] as it is, so a test can read what the handler wrote on
+  /// it.
+  void emitRawChatEvent(
+    Map<String, dynamic> raw, {
+    void Function(dynamic)? acknowledge,
+  }) {
     _handler?.call(raw, acknowledge);
   }
 
@@ -673,6 +692,9 @@ void main() {
         'terminal:write_file',
         'terminal:replace_file_content',
         'terminal:run_command',
+        // Open WebUI 0.13.5 names them after machines.
+        'machine:display_file',
+        'machine:write_file',
       ]) {
         registrar.emitChatEvent(
           type,
@@ -687,6 +709,8 @@ void main() {
         'terminal:write_file',
         'terminal:replace_file_content',
         'terminal:run_command',
+        'terminal:display_file',
+        'terminal:write_file',
       ]);
     });
 
@@ -816,6 +840,162 @@ void main() {
       check(log.messages.last.statusHistory.last.description)
           .equals('Context compaction failed');
       check(log.finishCount).equals(0);
+    });
+
+    test('an MCP form reaches only the answer whose tool asked', () {
+      // Compare Models runs one stream per answer in one chat and session.
+      final asked = <String>[];
+      final registrar = FakeSocketInjector();
+      final stream = _attach(
+        session: ChatCompletionSession.taskSocket(
+          messageId: 'msg-1',
+          sessionId: 'sess-1',
+          taskId: 'task-1',
+        ),
+        log: _CallbackLog(),
+        socketService: _MockSocketService(registrar),
+        onInteractivePrompt: (type, _, _) => asked.add(type),
+      );
+      addTearDown(stream.disposeWatchdog);
+      for (final message in ['msg-2', 'msg-1']) {
+        for (final type in [
+          'request:elicitation',
+          'request:interaction:done',
+        ]) {
+          registrar.emitChatEvent(
+            type,
+            {'interaction_id': 'i-$message'},
+            messageId: message,
+            sessionId: 'sess-1',
+            acknowledge: (_) {},
+          );
+        }
+      }
+      check(asked)
+          .deepEquals(['request:elicitation', 'request:interaction:done']);
+    });
+
+    test(
+      'an MCP form naming the server id bound to the answer reaches it',
+      () async {
+        final asked = <String>[];
+        final registrar = FakeSocketInjector();
+        final stream = _attach(
+          session: ChatCompletionSession.taskSocket(
+            messageId: 'msg-1',
+            sessionId: 'sess-1',
+            taskId: 'task-1',
+          ),
+          log: _CallbackLog(),
+          socketService: _MockSocketService(registrar),
+          onInteractivePrompt: (type, _, _) => asked.add(type),
+        );
+        addTearDown(stream.disposeWatchdog);
+        // The server names the answer by its own id from its first chunk on.
+        registrar.emitChatEvent(
+          'chat:completion',
+          {
+            'choices': [
+              {
+                'delta': {'content': 'Checking the berths.'},
+              },
+            ],
+          },
+          messageId: 'server-msg-1',
+          sessionId: 'sess-1',
+        );
+        await pumpMicrotasks();
+        final request = <String, dynamic>{
+          'data': {
+            'type': 'request:elicitation',
+            'data': {'interaction_id': 'i-1'},
+          },
+          'message_id': 'server-msg-1',
+          'session_id': 'sess-1',
+        };
+        registrar.emitRawChatEvent(request, acknowledge: (_) {});
+
+        check(asked).deepEquals(['request:elicitation']);
+        check(SocketService.interactionTaken(request)).isTrue();
+      },
+    );
+
+    test('a compaction summary goes on its checkpoint message', () {
+      final log = _CallbackLog(
+        initialMessages: [
+          ChatMessage(
+            id: 'q-1',
+            role: 'user',
+            content: 'Plan the trip.',
+            timestamp: DateTime.utc(2026),
+          ),
+          ...fakeStreamingAssistantMessages(),
+        ],
+      );
+      final registrar = FakeSocketInjector();
+      final stream = _attach(
+        session: ChatCompletionSession.taskSocket(
+          messageId: 'msg-1',
+          sessionId: 'sess-1',
+          taskId: 'task-1',
+        ),
+        log: log,
+        socketService: _MockSocketService(registrar),
+      );
+      addTearDown(stream.disposeWatchdog);
+      registrar.emitChatEvent(
+        'context_compaction',
+        {
+          'checkpoint_message_id': 'q-1',
+          'context_summary': 'The crew sails at dawn.',
+        },
+        messageId: 'msg-1',
+        sessionId: 'sess-1',
+      );
+      check(log.messages.first.contextSummary)
+          .equals('The crew sails at dawn.');
+      check(log.messages.last.contextSummary).isNull();
+      check(log.finishCount).equals(0);
+    });
+
+    test('a compaction summary from an HTTP stream goes on its checkpoint '
+        'message', () async {
+      final log = _CallbackLog(
+        initialMessages: [
+          ChatMessage(
+            id: 'q-1',
+            role: 'user',
+            content: 'Plan the trip.',
+            timestamp: DateTime.utc(2026),
+          ),
+          ...fakeStreamingAssistantMessages(),
+        ],
+      );
+      _attach(
+        session: ChatCompletionSession.httpStream(
+          messageId: 'msg-1',
+          sessionId: 'sess-1',
+          byteStream: Stream<List<int>>.fromIterable([
+            _sseFrame({
+              'type': 'context_compaction',
+              'data': {
+                'checkpoint_message_id': 'q-1',
+                'context_summary': 'The crew sails at dawn.',
+              },
+            }),
+            _sseDone(),
+          ]),
+          abort: () async {},
+        ),
+        log: log,
+        activeConversationId: 'local:temp',
+      );
+
+      await log.finished.future;
+
+      check(log.messages.first.contextSummary)
+          .equals('The crew sails at dawn.');
+      check(log.messages.last.contextSummary).isNull();
     });
 
     for (final type in ['password', 'select']) {
