@@ -5357,9 +5357,9 @@ class OptimizedStorageService {
   ///   cleared in this hold and the marker kept;
   /// - whose the live slots are cannot be told (the saved servers or the
   ///   live token unread, the server unknown): they are deleted, as a
-  ///   sign-out of the account in use deletes them, and it stops there with
-  ///   the marker kept, for the next refresh, start or sign-out to clear
-  ///   every saved sign-in.
+  ///   sign-out of the account in use deletes them, and so is [accountId]'s
+  ///   own vault, by its id; it stops there with the marker kept, for the
+  ///   next refresh, start or sign-out to clear every saved sign-in.
   ///
   /// Either way the result carries the error.
   Future<SignOutSessionResult> signOutSession({
@@ -5498,12 +5498,19 @@ class OptimizedStorageService {
             !liveRead ||
             (server == null && accountId != null)) {
           // Whose the live slots are cannot be told: deleted as a sign-out of
-          // the account in use deletes them, and no further.
+          // the account in use deletes them. The account's own vault is its
+          // by its id, with nothing to attribute: it goes too (empty while
+          // the account is in use; its session after a switch or a park).
           try {
             await _clearActiveAccountAuthDataUnlocked(
               onBrowserSessionDropped: dropped.add,
             );
           } catch (_) {}
+          if (accountId != null) {
+            try {
+              await _clearVaultedAccountUnlocked(accountId, dropped);
+            } catch (_) {}
+          }
           return (
             inUse: true,
             token: token,
