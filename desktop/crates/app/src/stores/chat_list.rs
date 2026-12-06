@@ -23,7 +23,9 @@
 //! `chats.tree` is here too ([`ChatListStore::tree`]): the chat view's
 //! branch overview asks for it.
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 use std::time::Duration;
 
 use conduit_daemon::{RpcError, RpcMethod};
@@ -153,6 +155,24 @@ impl Paging {
     }
 }
 
+/// One list change out, counted until its call ends or its task is let go
+/// of: a caller that drops the task (its view closed) leaves no page waiting
+/// for an answer that will never be shown.
+struct ChangeOut(Rc<Cell<usize>>);
+
+impl ChangeOut {
+    fn begin(out: &Rc<Cell<usize>>) -> Self {
+        out.set(out.get() + 1);
+        Self(out.clone())
+    }
+}
+
+impl Drop for ChangeOut {
+    fn drop(&mut self) {
+        self.0.set(self.0.get().saturating_sub(1));
+    }
+}
+
 /// The chats of `list` a page of its section adds to (`archived`: the
 /// archived ones its count counts).
 fn listed(list: &ChatList, archived: bool) -> usize {
@@ -191,7 +211,7 @@ pub struct ChatListStore {
     pub more_archived: Paging,
     /// List changes still out (`mutate`, `bulk`, a new folder): a page
     /// asked meanwhile would drop the answer they show.
-    changes_out: usize,
+    changes_out: Rc<Cell<usize>>,
     /// Open folders; `None` until seeded from the first list with folders.
     expanded: Option<BTreeSet<String>>,
     /// `chats.folder` answers for the open folders.
@@ -243,7 +263,7 @@ impl ChatListStore {
             load_error: None,
             more: Paging::default(),
             more_archived: Paging::default(),
-            changes_out: 0,
+            changes_out: Rc::default(),
             expanded: None,
             folder_contents: HashMap::new(),
             sync: None,
@@ -469,7 +489,7 @@ impl ChatListStore {
         } else {
             list.has_more
         };
-        if !more || self.changes_out > 0 || self.paging(archived).loading {
+        if !more || self.changes_out.get() > 0 || self.paging(archived).loading {
             return;
         }
         let paging = self.paging(archived);
@@ -822,11 +842,11 @@ impl ChatListStore {
         let account = self.account;
         self.generation += 1;
         let generation = self.generation;
-        self.changes_out += 1;
+        let out = ChangeOut::begin(&self.changes_out);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             this.update(cx, |s, cx| {
-                s.changes_out = s.changes_out.saturating_sub(1);
+                drop(out);
                 match &result {
                     // Another account since: nothing of this one's to show.
                     _ if s.account != account => {}
@@ -966,11 +986,11 @@ impl ChatListStore {
         });
         self.generation += 1;
         let generation = self.generation;
-        self.changes_out += 1;
+        let out = ChangeOut::begin(&self.changes_out);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             this.update(cx, |s, cx| {
-                s.changes_out = s.changes_out.saturating_sub(1);
+                drop(out);
                 match &result {
                     Ok(done) => {
                         if s.generation == generation {
@@ -1031,11 +1051,11 @@ impl ChatListStore {
         }
         self.generation += 1;
         let generation = self.generation;
-        self.changes_out += 1;
+        let out = ChangeOut::begin(&self.changes_out);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             this.update(cx, |s, cx| {
-                s.changes_out = s.changes_out.saturating_sub(1);
+                drop(out);
                 match &result {
                     Ok(made) if s.generation == generation => s.adopt(made.list.clone(), cx),
                     Ok(_) => {}
@@ -2471,6 +2491,26 @@ mod tests {
         cx.run_until_parked();
         assert!(store.read_with(cx, |s, _| !s.more_archived.failed));
         assert!(seen.borrow().is_empty(), "{:?}", seen.borrow());
+
+        // A change whose caller let go of it (its view closed, say) never
+        // ends: it holds no page back.
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![archived("a1")], true));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        let unanswered = daemon.hold::<methods::ChatsSetArchivedVisible>();
+        drop(store.update(cx, |s, cx| s.set_archived_visible(true, cx)));
+        cx.run_until_parked();
+        let before = calls();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2")],
+            true,
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert_eq!(calls(), before + 1);
+        unanswered.release();
     }
 
     #[gpui_kit::test]
