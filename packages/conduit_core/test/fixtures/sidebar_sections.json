@@ -1,0 +1,190 @@
+{
+  "about": "Shared cases for the sidebar's sections (the core's sidebarChatSections). Chats and folders use the protocol's ChatSummary and FolderSummary field names; only the fields the rule reads are given, and absent ones take the protocol's defaults. Expected sections list chat ids in order; each folder lists its id, its chats and its subfolders. Every name and id is invented.",
+  "cases": [
+    {
+      "name": "an empty list has empty sections",
+      "foldersEnabled": true,
+      "chats": [],
+      "folders": [],
+      "expected": { "pinned": [], "folders": [], "recent": [], "archived": [] }
+    },
+    {
+      "name": "chats keep the list's order in each section",
+      "foldersEnabled": true,
+      "chats": [
+        { "id": "c3", "title": "Tide tables" },
+        { "id": "c1", "title": "Bread starter", "pinned": true },
+        { "id": "c2", "title": "Kite knots" },
+        { "id": "c4", "title": "Old receipts", "archived": true },
+        { "id": "c5", "title": "Moss garden", "pinned": true },
+        { "id": "c6", "title": "Paper boats", "archived": true }
+      ],
+      "folders": [],
+      "expected": {
+        "pinned": ["c1", "c5"],
+        "folders": [],
+        "recent": ["c3", "c2"],
+        "archived": ["c4", "c6"]
+      }
+    },
+    {
+      "name": "a chat in an unknown folder stays in Recent",
+      "foldersEnabled": true,
+      "chats": [
+        { "id": "c1", "title": "Lantern repair", "folderId": "gone" },
+        { "id": "c2", "title": "Seed swap", "folderId": "f1" },
+        { "id": "c3", "title": "Empty folder id", "folderId": "" }
+      ],
+      "folders": [{ "id": "f1", "name": "Garden" }],
+      "expected": {
+        "pinned": [],
+        "folders": [{ "id": "f1", "chats": ["c2"], "children": [] }],
+        "recent": ["c1", "c3"],
+        "archived": []
+      }
+    },
+    {
+      "name": "an archived and pinned chat stays in Pinned",
+      "foldersEnabled": true,
+      "chats": [
+        { "id": "c1", "title": "Star chart", "pinned": true, "archived": true },
+        { "id": "c2", "title": "Pinned in a folder", "pinned": true, "folderId": "f1" },
+        { "id": "c3", "title": "Archived in a folder", "archived": true, "folderId": "f1" }
+      ],
+      "folders": [{ "id": "f1", "name": "Sky" }],
+      "expected": {
+        "pinned": ["c1", "c2"],
+        "folders": [{ "id": "f1", "chats": [], "children": [] }],
+        "recent": [],
+        "archived": ["c3"]
+      }
+    },
+    {
+      "name": "folders nest and sort A to Z ignoring case, at every level",
+      "foldersEnabled": true,
+      "chats": [
+        { "id": "c1", "title": "Pebble sorting", "folderId": "f-beach" },
+        { "id": "c2", "title": "Fern list", "folderId": "f-ferns" },
+        { "id": "c3", "title": "Shell list", "folderId": "f-beach" }
+      ],
+      "folders": [
+        { "id": "f-walks", "name": "walks" },
+        { "id": "f-ferns", "name": "Ferns", "parentId": "f-woods" },
+        { "id": "f-woods", "name": "Woods", "parentId": "f-walks" },
+        { "id": "f-beach", "name": "beach", "parentId": "f-walks" },
+        { "id": "f-attic", "name": "Attic" },
+        { "id": "f-cliffs", "name": "Cliffs", "parentId": "f-walks" }
+      ],
+      "expected": {
+        "pinned": [],
+        "folders": [
+          { "id": "f-attic", "chats": [], "children": [] },
+          {
+            "id": "f-walks",
+            "chats": [],
+            "children": [
+              { "id": "f-beach", "chats": ["c1", "c3"], "children": [] },
+              { "id": "f-cliffs", "chats": [], "children": [] },
+              {
+                "id": "f-woods",
+                "chats": [],
+                "children": [{ "id": "f-ferns", "chats": ["c2"], "children": [] }]
+              }
+            ]
+          }
+        ],
+        "recent": [],
+        "archived": []
+      }
+    },
+    {
+      "name": "a folder whose parent is unknown or empty is top level",
+      "foldersEnabled": true,
+      "chats": [],
+      "folders": [
+        { "id": "f2", "name": "Orphan", "parentId": "gone" },
+        { "id": "f1", "name": "Blank parent", "parentId": "" }
+      ],
+      "expected": {
+        "pinned": [],
+        "folders": [
+          { "id": "f1", "chats": [], "children": [] },
+          { "id": "f2", "chats": [], "children": [] }
+        ],
+        "recent": [],
+        "archived": []
+      }
+    },
+    {
+      "name": "folders that are each other's parent stop, and are left out with their chats",
+      "foldersEnabled": true,
+      "chats": [
+        { "id": "c1", "title": "Looped note", "folderId": "f-loop-a" },
+        { "id": "c2", "title": "Self-parented note", "folderId": "f-self" },
+        { "id": "c3", "title": "Plain chat" }
+      ],
+      "folders": [
+        { "id": "f-loop-a", "name": "Loop A", "parentId": "f-loop-b" },
+        { "id": "f-loop-b", "name": "Loop B", "parentId": "f-loop-a" },
+        { "id": "f-self", "name": "Self", "parentId": "f-self" },
+        { "id": "f-root", "name": "Root" }
+      ],
+      "expected": {
+        "pinned": [],
+        "folders": [{ "id": "f-root", "chats": [], "children": [] }],
+        "recent": ["c3"],
+        "archived": []
+      }
+    },
+    {
+      "name": "a folder listed twice does not nest inside itself",
+      "foldersEnabled": true,
+      "chats": [{ "id": "c1", "title": "Twice-filed", "folderId": "f1" }],
+      "folders": [
+        { "id": "f1", "name": "First copy" },
+        { "id": "f1", "name": "Second copy", "parentId": "f1" }
+      ],
+      "expected": {
+        "pinned": [],
+        "folders": [{ "id": "f1", "chats": ["c1"], "children": [] }],
+        "recent": [],
+        "archived": []
+      }
+    },
+    {
+      "name": "folders with the same name keep the list's order",
+      "foldersEnabled": true,
+      "chats": [],
+      "folders": [
+        { "id": "f2", "name": "Notes" },
+        { "id": "f1", "name": "notes" },
+        { "id": "f3", "name": "NOTES" }
+      ],
+      "expected": {
+        "pinned": [],
+        "folders": [
+          { "id": "f2", "chats": [], "children": [] },
+          { "id": "f1", "chats": [], "children": [] },
+          { "id": "f3", "chats": [], "children": [] }
+        ],
+        "recent": [],
+        "archived": []
+      }
+    },
+    {
+      "name": "with folders off there is no folder tree",
+      "foldersEnabled": false,
+      "chats": [
+        { "id": "c1", "title": "Weather log" },
+        { "id": "c2", "title": "Pinned recipe", "pinned": true }
+      ],
+      "folders": [{ "id": "f1", "name": "Kitchen" }],
+      "expected": {
+        "pinned": ["c2"],
+        "folders": [],
+        "recent": ["c1"],
+        "archived": []
+      }
+    }
+  ]
+}
