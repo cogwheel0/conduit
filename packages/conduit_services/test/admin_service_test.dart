@@ -551,6 +551,148 @@ void main() {
     check(owui.bodies.single).equals('{"password":" harbour lantern "}');
   });
 
+  // An invented group stored with a permission key this app doesn't know.
+  Map<String, Object?> group(String id, {int updatedAt = 100}) => {
+    'id': id,
+    'name': 'Night Shift',
+    'description': 'Overnight crew',
+    'parent_group_id': 'g-harbour',
+    'data': {
+      'config': {'share': 'members'},
+    },
+    'permissions': {
+      'chat': {'temporary_enforced': true},
+      'features': {'some_future_switch': true},
+    },
+    'member_count': 2,
+    'updated_at': updatedAt,
+  };
+
+  test('a group edit reads the group first, sends only what changed with '
+      'the name and description as just read, never permissions, and is '
+      'refused with nothing sent if the group changed since', () async {
+    owui.answer('GET', '/api/v1/groups/id/g-night', 200, group('g-night'));
+    owui.answer('POST', '/api/v1/groups/id/g-night/update', 200, true);
+    owui.bodies.clear();
+    final made = await admin.updateGroup(
+      const AdminGroupEdit(
+        accountId: _account,
+        groupId: 'g-night',
+        seenUpdatedAt: 100,
+        share: AdminGroupShare.noOne,
+      ),
+    );
+    check(made.outcome).equals(AdminChangeOutcome.made);
+    check(made.detail?.group?.name).equals('Night Shift');
+    final sent = jsonDecode(owui.bodies.single) as Map<String, Object?>;
+    check(sent).deepEquals({
+      'name': 'Night Shift',
+      'description': 'Overnight crew',
+      'data': {
+        'config': {'share': false},
+      },
+    });
+    check(sent.containsKey('permissions')).isFalse();
+    check(sent.containsKey('parent_group_id')).isFalse();
+    // Moved to the top level: the parent is sent, as null.
+    owui.bodies.clear();
+    await admin.updateGroup(
+      const AdminGroupEdit(
+        accountId: _account,
+        groupId: 'g-night',
+        seenUpdatedAt: 100,
+        move: true,
+      ),
+    );
+    check(
+      (jsonDecode(owui.bodies.single) as Map).containsKey('parent_group_id'),
+    ).isTrue();
+    // Changed elsewhere since editing began: refused, nothing sent.
+    owui.answer(
+      'GET',
+      '/api/v1/groups/id/g-night',
+      200,
+      group('g-night', updatedAt: 101),
+    );
+    owui.asked.clear();
+    final stale = await admin.updateGroup(
+      const AdminGroupEdit(
+        accountId: _account,
+        groupId: 'g-night',
+        seenUpdatedAt: 100,
+        name: 'Night Crew',
+      ),
+    );
+    check(stale.outcome).equals(AdminChangeOutcome.refused);
+    check(stale.refusal).equals(AdminRefusal.changedElsewhere);
+    check(owui.asked.where((r) => r.startsWith('POST'))).isEmpty();
+  });
+
+  test('a group made, deleted, and given members: each read back, and an '
+      'add names the people the server dropped', () async {
+    owui.answer('POST', '/api/v1/groups/create', 200, group('g-new'));
+    owui.answer('GET', '/api/v1/groups/id/g-new', 200, group('g-new'));
+    final created = await admin.createGroup(
+      const AdminGroupNew(accountId: _account, name: 'Night Shift'),
+    );
+    check(created.outcome).equals(AdminChangeOutcome.made);
+    check(created.groupId).equals('g-new');
+    check(created.detail?.group?.id).equals('g-new');
+    owui.answer('POST', '/api/v1/groups/id/g-new/users/add', 200, true);
+    owui.answer('GET', '/api/v1/groups/id/g-new/export', 200, {
+      'id': 'g-new',
+      'user_ids': ['u-wren'],
+    });
+    final added = await admin.addGroupMembers(
+      const AdminGroupMemberChange(
+        accountId: _account,
+        groupId: 'g-new',
+        userIds: ['u-wren', 'u-nobody'],
+      ),
+    );
+    check(added.outcome).equals(AdminChangeOutcome.made);
+    check(added.droppedUserIds).deepEquals(['u-nobody']);
+    owui.answer('DELETE', '/api/v1/groups/id/g-new/delete', 200, true);
+    owui.answer('GET', '/api/v1/groups/id/g-new', 404, {
+      'detail': "We could not find what you're looking for :/",
+    });
+    final deleted = await admin.deleteGroup(
+      const AdminGroupKey(accountId: _account, groupId: 'g-new'),
+    );
+    check(deleted.outcome).equals(AdminChangeOutcome.made);
+    check(deleted.detail?.failure).equals(AdminReadFailure.notFound);
+    // Another account's group changes are refused with nothing sent.
+    owui.asked.clear();
+    for (final call in <Future<Object?> Function()>[
+      () => admin.listGroups(
+        const AdminGroupListQuery(accountId: 'account-riley'),
+      ),
+      () => admin.createGroup(
+        const AdminGroupNew(accountId: 'account-riley', name: 'x'),
+      ),
+      () => admin.updateGroup(
+        const AdminGroupEdit(
+          accountId: 'account-riley',
+          groupId: 'g-new',
+          seenUpdatedAt: 1,
+        ),
+      ),
+      () => admin.deleteGroup(
+        const AdminGroupKey(accountId: 'account-riley', groupId: 'g-new'),
+      ),
+      () => admin.addGroupMembers(
+        const AdminGroupMemberChange(
+          accountId: 'account-riley',
+          groupId: 'g-new',
+          userIds: ['u-wren'],
+        ),
+      ),
+    ]) {
+      await expired(call());
+    }
+    check(owui.asked).isEmpty();
+  });
+
   test('a person is added once, one change at a time; only the new id comes '
       'back, and a refusal says why', () async {
     const person = AdminUserNew(

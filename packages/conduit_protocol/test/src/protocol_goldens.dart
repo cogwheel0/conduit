@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.108.0",
+  "protocolVersion": "1.109.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.108.0",
+  "protocolVersion": "1.109.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -10952,6 +10952,161 @@ const Map<String, String> protocolGoldens = <String, String>{
   "outcome": "made",
   "userId": "user-2",
   "notAdmin": false
+}''',
+
+  'adminGroup': r'''
+{
+  "id": "group-1",
+  "name": "Harbour Crew",
+  "description": "",
+  "share": "members",
+  "memberCount": 3,
+  "updatedAt": 1796452828,
+  "customPermissions": true
+}''',
+
+  'adminGroupListQuery': r'''
+{
+  "accountId": "account-1"
+}''',
+
+  'adminGroupList': r'''
+{
+  "accountId": "account-1",
+  "groups": [
+    {
+      "id": "group-1",
+      "name": "Harbour Crew",
+      "description": "",
+      "memberCount": 0,
+      "updatedAt": 0,
+      "customPermissions": false
+    },
+    {
+      "id": "group-2",
+      "name": "Night Shift",
+      "description": "",
+      "parentGroupId": "group-1",
+      "share": "noOne",
+      "memberCount": 0,
+      "updatedAt": 0,
+      "customPermissions": false
+    }
+  ]
+}''',
+
+  'adminGroupKey': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1"
+}''',
+
+  'adminGroupDetail': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1",
+  "group": {
+    "id": "group-1",
+    "name": "Harbour Crew",
+    "description": "",
+    "memberCount": 0,
+    "updatedAt": 0,
+    "customPermissions": false
+  }
+}''',
+
+  'adminGroupNew': r'''
+{
+  "accountId": "account-1",
+  "name": "Night Shift",
+  "description": "",
+  "parentGroupId": "group-1",
+  "share": "members"
+}''',
+
+  'adminGroupEdit': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-2",
+  "seenUpdatedAt": 1796452828,
+  "name": "Night Crew",
+  "move": true
+}''',
+
+  'adminGroupChangeResult': r'''
+{
+  "accountId": "account-1",
+  "outcome": "made",
+  "groupId": "group-1",
+  "notAdmin": false,
+  "detail": {
+    "accountId": "account-1",
+    "groupId": "group-1",
+    "group": {
+      "id": "group-1",
+      "name": "Harbour Crew",
+      "description": "",
+      "memberCount": 0,
+      "updatedAt": 0,
+      "customPermissions": false
+    }
+  },
+  "droppedUserIds": [
+    "user-9"
+  ]
+}''',
+
+  'adminGroupMembersQuery': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1",
+  "membership": "inherited",
+  "query": "wren",
+  "page": 2
+}''',
+
+  'adminGroupMembersPage': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1",
+  "membership": "direct",
+  "query": "",
+  "page": 1,
+  "pageSize": 30,
+  "total": 1,
+  "direct": 2,
+  "inherited": 1,
+  "items": [
+    {
+      "id": "user-1",
+      "name": "Wren Abernathy",
+      "email": "",
+      "role": "",
+      "direct": false,
+      "viaGroupIds": [
+        "group-2"
+      ]
+    }
+  ]
+}''',
+
+  'adminGroupMember': r'''
+{
+  "id": "user-1",
+  "name": "Wren Abernathy",
+  "email": "",
+  "role": "",
+  "direct": true,
+  "viaGroupIds": []
+}''',
+
+  'adminGroupMemberChange': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1",
+  "userIds": [
+    "user-1"
+  ]
 }''',
 
   'automationList': r'''

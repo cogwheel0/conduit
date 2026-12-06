@@ -1,0 +1,251 @@
+part of 'api_service.dart';
+
+/// Open WebUI's admin group calls (`/api/v1/groups/`), for the admin panel.
+///
+/// Writes go through the user calls' change path: bound to the asking
+/// account's credentials, their outcome by `openWebUiChangeOutcome`, never
+/// retried, nothing about a group or a person logged. An update never sends
+/// `permissions`: the server keeps a field it isn't sent, so no permission
+/// is changed or dropped by an edit here.
+mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
+  static const String _groups = '/api/v1/groups';
+
+  /// Every group on the server (an admin sees them all).
+  Future<List<OpenWebUiAdminGroup>> getAdminGroups({
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.get(
+        '$_groups/',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
+    } on DioException catch (e) {
+      throw await _adminError('groups', e, authSnapshot, changes: false);
+    }
+    final body = response.data;
+    if (body is! List) {
+      throw _adminFailure('groups', OpenWebUiAdminFailure.unreachable, 200);
+    }
+    return List<OpenWebUiAdminGroup>.unmodifiable(
+      body.map(OpenWebUiAdminGroup.fromServer).nonNulls,
+    );
+  }
+
+  /// One group. The server answers an unknown id with 404.
+  Future<OpenWebUiAdminGroup> getAdminGroup(
+    String id, {
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.get(
+        '$_groups/id/${Uri.encodeComponent(id)}',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 400 || status == 404) {
+        throw _adminFailure('group', OpenWebUiAdminFailure.notFound, status);
+      }
+      throw await _adminError('group', e, authSnapshot, changes: false);
+    }
+    return OpenWebUiAdminGroup.fromServer(response.data) ??
+        (throw _adminFailure('group', OpenWebUiAdminFailure.unreachable, 200));
+  }
+
+  /// The ids of a group's direct members (the server's export of it).
+  Future<Set<String>> getAdminGroupMemberIds(
+    String id, {
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.get(
+        '$_groups/id/${Uri.encodeComponent(id)}/export',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 400 || status == 404) {
+        throw _adminFailure(
+          'group-ids',
+          OpenWebUiAdminFailure.notFound,
+          status,
+        );
+      }
+      throw await _adminError('group-ids', e, authSnapshot, changes: false);
+    }
+    final body = response.data;
+    final ids = body is Map ? body['user_ids'] : null;
+    if (ids is! List) {
+      throw _adminFailure('group-ids', OpenWebUiAdminFailure.unreachable, 200);
+    }
+    return Set<String>.unmodifiable(ids.whereType<String>());
+  }
+
+  /// One page of a group's members, 30 at a time, by name.
+  Future<OpenWebUiAdminGroupMembersPage> getAdminGroupMembers(
+    String id, {
+    OpenWebUiGroupMembership membership = OpenWebUiGroupMembership.direct,
+    String query = '',
+    int page = 1,
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final search = query.trim();
+    final at = page < 1 ? 1 : page;
+    final Response<dynamic> response;
+    try {
+      response = await _dio.get(
+        '$_groups/id/${Uri.encodeComponent(id)}/members',
+        queryParameters: <String, Object>{
+          'membership': membership.wire,
+          if (search.isNotEmpty) 'query': search,
+          'page': at,
+        },
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 404) {
+        throw _adminFailure('members', OpenWebUiAdminFailure.notFound, status);
+      }
+      throw await _adminError('members', e, authSnapshot, changes: false);
+    }
+    final body = response.data;
+    final items = body is Map ? body['items'] : null;
+    final total = body is Map ? body['total'] : null;
+    final counts = body is Map ? body['counts'] : null;
+    if (items is! List || total is! int) {
+      throw _adminFailure('members', OpenWebUiAdminFailure.unreachable, 200);
+    }
+    int count(String key) =>
+        counts is Map && counts[key] is int ? counts[key] as int : 0;
+    return OpenWebUiAdminGroupMembersPage(
+      members: List<OpenWebUiAdminGroupMember>.unmodifiable(
+        items.map(OpenWebUiAdminGroupMember.fromServer).nonNulls,
+      ),
+      total: total,
+      page: at,
+      direct: count('direct'),
+      inherited: count('inherited'),
+    );
+  }
+
+  /// Makes a group; its id, or null when the answer named none (made all
+  /// the same). No permissions are sent: it uses the defaults.
+  Future<String?> createAdminGroup({
+    required String name,
+    required String description,
+    String? parentGroupId,
+    required OpenWebUiGroupShare share,
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    Response<dynamic>? response;
+    await _adminChange(
+      'group-create',
+      () async => response = await _dio.post(
+        '$_groups/create',
+        data: <String, Object?>{
+          'name': name,
+          'description': description,
+          'parent_group_id': ?parentGroupId,
+          'data': <String, Object>{
+            'config': <String, Object>{'share': share.wire},
+          },
+        },
+        options: _withAuthSnapshot(
+          Options(responseType: ResponseType.bytes),
+          authSnapshot,
+        ),
+      ),
+      authSnapshot,
+    );
+    final body = _jsonInBytes(response?.data);
+    final id = body is Map ? body['id'] : null;
+    return id is String && id.isNotEmpty ? id : null;
+  }
+
+  /// Changes a group's name, description, parent or sharing. The server
+  /// needs the name and description every time; the parent is sent only
+  /// with [moveTo] (null: to the top level), the sharing only when given.
+  /// `permissions` is never sent, so the server keeps them as stored.
+  Future<void> updateAdminGroup(
+    String id, {
+    required String name,
+    required String description,
+    bool move = false,
+    String? moveTo,
+    OpenWebUiGroupShare? share,
+    required ApiAuthSnapshot authSnapshot,
+  }) => _adminChange(
+    'group-update',
+    () => _dio.post(
+      '$_groups/id/${Uri.encodeComponent(id)}/update',
+      data: <String, Object?>{
+        'name': name,
+        'description': description,
+        if (move) 'parent_group_id': moveTo,
+        if (share != null)
+          'data': <String, Object>{
+            'config': <String, Object>{'share': share.wire},
+          },
+      },
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    ),
+    authSnapshot,
+  );
+
+  /// Deletes a group: its subgroups move up to its parent, its direct
+  /// memberships and every access grant naming it are removed.
+  Future<void> deleteAdminGroup(
+    String id, {
+    required ApiAuthSnapshot authSnapshot,
+  }) => _adminChange(
+    'group-delete',
+    () => _dio.delete(
+      '$_groups/id/${Uri.encodeComponent(id)}/delete',
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    ),
+    authSnapshot,
+  );
+
+  /// Adds people to a group directly. The server drops ids it has no
+  /// person for and answers made all the same.
+  Future<void> addAdminGroupMembers(
+    String id,
+    List<String> userIds, {
+    required ApiAuthSnapshot authSnapshot,
+  }) => _groupMembers('add', id, userIds, authSnapshot);
+
+  /// Removes direct members (ids that aren't are ignored by the server).
+  Future<void> removeAdminGroupMembers(
+    String id,
+    List<String> userIds, {
+    required ApiAuthSnapshot authSnapshot,
+  }) => _groupMembers('remove', id, userIds, authSnapshot);
+
+  Future<void> _groupMembers(
+    String verb,
+    String id,
+    List<String> userIds,
+    ApiAuthSnapshot authSnapshot,
+  ) => _adminChange(
+    'group-members-$verb',
+    () => _dio.post(
+      '$_groups/id/${Uri.encodeComponent(id)}/users/$verb',
+      data: <String, Object>{'user_ids': userIds},
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    ),
+    authSnapshot,
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "status": 400,
+  "body": {
+    "detail": "A group cannot be its own parent or a descendant of itself."
+  }
+}

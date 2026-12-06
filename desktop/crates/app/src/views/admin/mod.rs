@@ -8,6 +8,8 @@
 //! it, and the window closes when another account takes over or the
 //! session ends. What it holds apart from drawing is in [`state`].
 
+pub mod groups;
+mod groups_view;
 pub mod state;
 
 use std::rc::Rc;
@@ -33,6 +35,7 @@ use gpui_kit::{
     SharedString, Subscription, Task, Window, div, px,
 };
 
+use self::groups::GroupsState;
 use self::state::{Action, AskedChange, Listing, Notice, UsersState};
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -56,9 +59,40 @@ const GROWS: [f32; 5] = [2.6, 1.2, 3.4, 1.6, 2.0];
 /// now (the web's rule).
 const ACTIVE_NOW_SECS: i64 = 180;
 
+/// The sidebar's sections.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section {
+    Users,
+    Groups,
+}
+
+/// A group's details' tabs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GroupTab {
+    General,
+    Members,
+}
+
 pub struct AdminWindow {
     stores: Stores,
     users: UsersState,
+    section: Section,
+    groups: GroupsState,
+    group_tab: GroupTab,
+    group_search: Entity<InputState>,
+    group_name: Entity<InputState>,
+    group_description: Entity<InputState>,
+    new_group_name: Entity<InputState>,
+    new_group_description: Entity<InputState>,
+    member_search: Entity<InputState>,
+    picker_search: Entity<InputState>,
+    /// The people Add Members offers, as the latest search answered.
+    picker_people: Option<AdminUserPage>,
+    picker_generation: u64,
+    _groups_list: Option<Task<()>>,
+    _group: Option<Task<()>>,
+    _members: Option<Task<()>>,
+    _picker: Option<Task<()>>,
     search: Entity<InputState>,
     edit_name: Entity<InputState>,
     edit_email: Entity<InputState>,
@@ -133,6 +167,13 @@ impl AdminWindow {
                     let request = this.users.admin_back();
                     this.read_list(cx);
                     this.read_detail(request, cx);
+                    this.groups.not_admin = false;
+                    if this.section == Section::Groups {
+                        this.read_groups(cx);
+                        let request = this.groups.detail_request();
+                        this.read_group(request, cx);
+                        this.read_members(cx);
+                    }
                 }
             },
         ));
@@ -171,13 +212,77 @@ impl AdminWindow {
                 },
             ));
         }
+        let group_search = forms::input(l.desktop_search(), false, window, cx);
+        let group_name = forms::input(l.desktop_admin_column_name(), false, window, cx);
+        let group_description =
+            forms::input(l.desktop_admin_group_description(), false, window, cx);
+        let new_group_name = forms::input(l.desktop_admin_column_name(), false, window, cx);
+        let new_group_description =
+            forms::input(l.desktop_admin_group_description(), false, window, cx);
+        let member_search = forms::input(l.desktop_search(), false, window, cx);
+        let picker_search = forms::input(l.desktop_search(), false, window, cx);
+        subscriptions.push(
+            cx.subscribe(&group_search, |this, input, e: &InputEvent, cx| {
+                if let InputEvent::Change = e {
+                    this.groups.query = input.read(cx).value().to_string();
+                    cx.notify();
+                }
+            }),
+        );
+        subscriptions.push(
+            cx.subscribe(&member_search, |this, input, e: &InputEvent, cx| {
+                if let InputEvent::Change = e {
+                    this.groups.member_query = input.read(cx).value().to_string();
+                    this.groups.member_page = 1;
+                    this.read_members(cx);
+                }
+            }),
+        );
+        subscriptions.push(cx.subscribe(&picker_search, |this, _, e: &InputEvent, cx| {
+            if let InputEvent::Change = e {
+                this.picker_search_changed(cx);
+            }
+        }));
+        for (input, create) in [
+            (&group_name, false),
+            (&group_description, false),
+            (&new_group_name, true),
+            (&new_group_description, true),
+        ] {
+            subscriptions.push(cx.subscribe_in(
+                input,
+                window,
+                move |this: &mut Self, _, e: &InputEvent, window, cx| match e {
+                    InputEvent::PressEnter { .. } if create => this.create_group(window, cx),
+                    InputEvent::PressEnter { .. } => this.save_general(window, cx),
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
+                },
+            ));
+        }
         let offered = stores.session.read(cx).capabilities().admin_panel;
         let focus = cx.focus_handle();
         let table_focus = cx.focus_handle().tab_stop(true);
         window.focus(&table_focus, cx);
         let mut this = Self {
             stores,
-            users: UsersState::new(account_id),
+            users: UsersState::new(account_id.clone()),
+            section: Section::Users,
+            groups: GroupsState::new(account_id),
+            group_tab: GroupTab::General,
+            group_search,
+            group_name,
+            group_description,
+            new_group_name,
+            new_group_description,
+            member_search,
+            picker_search,
+            picker_people: None,
+            picker_generation: 0,
+            _groups_list: None,
+            _group: None,
+            _members: None,
+            _picker: None,
             search,
             edit_name,
             edit_email,
@@ -570,6 +675,9 @@ impl AdminWindow {
 
     /// A pick in one of the panel's pop-up buttons.
     fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        if self.choose_group(choice, cx) {
+            return;
+        }
         let role = match choice.value.as_str() {
             "admin" => AdminRole::Admin,
             "user" => AdminRole::User,
@@ -729,6 +837,17 @@ impl Render for AdminWindow {
         }
         // A draft lives only while its form is drawn: ended here, before
         // drawing, whatever took the form away; then its fields are emptied.
+        // One change at a time in the window, the Users pane's or the
+        // Groups pane's; either learning the admin role is gone ends both.
+        self.users.busy_elsewhere = self.groups.changing.is_some();
+        self.groups.busy_elsewhere = self.users.changing.is_some();
+        if self.groups.not_admin {
+            self.users.not_admin = true;
+        }
+        if self.users.not_admin {
+            self.groups.not_admin = true;
+        }
+        self.tidy_group_forms(window, cx);
         self.users.settle_drafts();
         if self.users.adding.is_none()
             && let Some(sheet) = self.add_sheet.take()
@@ -740,6 +859,14 @@ impl Render for AdminWindow {
         let server = self.server(cx);
         let content = if self.users.not_admin {
             message_pane(l.desktop_admin_not_admin(&server), None, &t).into_any_element()
+        } else if self.section == Section::Groups {
+            div()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .flex()
+                .child(self.groups_pane(&server, window, cx))
+                .into_any_element()
         } else {
             // The space under the toolbar, and no more: the table scrolls
             // inside it and the pager stays in view.
@@ -766,7 +893,7 @@ impl Render for AdminWindow {
             .font_family(conduit_components::theme::ui_font())
             .text_color(r.text)
             .bg(conduit_components::views::kit::grouped_tones(&t).0)
-            .child(self.sidebar(&t, &l, cx))
+            .child(self.sidebar(&t, &l, cx.entity().downgrade(), cx))
             .child(
                 div()
                     .flex_1()
@@ -798,7 +925,71 @@ impl Render for AdminWindow {
 }
 
 impl AdminWindow {
-    fn sidebar(&self, t: &ConduitTheme, l: &L10n, cx: &App) -> impl IntoElement {
+    #[allow(clippy::too_many_arguments)]
+    fn section_tab(
+        &self,
+        id: &'static str,
+        label: String,
+        glyph: conduit_components::assets::IconName,
+        section: Section,
+        position: usize,
+        view: gpui_kit::WeakEntity<Self>,
+        t: &ConduitTheme,
+    ) -> impl IntoElement {
+        let r = t.roles;
+        let m = t.metrics;
+        let on = self.section == section;
+        div()
+            .id(id)
+            .role(Role::Tab)
+            .aria_label(SharedString::from(label.clone()))
+            .aria_selected(on)
+            .aria_position_in_set(position)
+            .aria_size_of_set(2)
+            .h(px(m.row_height + 2.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .rounded(t.row_radius())
+            .cursor_pointer()
+            .when(on, |d| {
+                d.bg(conduit_components::views::focus::selection_fill(t, false))
+            })
+            .child(conduit_components::assets::icon(
+                glyph,
+                15.,
+                if on { r.selected_icon } else { r.text_subtle },
+            ))
+            .child(
+                div()
+                    .text_size(px(m.control))
+                    .text_color(r.sidebar_text)
+                    .child(label),
+            )
+            .on_click(move |_, _, cx| {
+                let _ = view.update(cx, |v, cx| v.show_section(section, cx));
+            })
+    }
+
+    fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        if self.section == section {
+            return;
+        }
+        self.section = section;
+        if section == Section::Groups && self.groups.groups().is_empty() {
+            self.read_groups(cx);
+        }
+        cx.notify();
+    }
+
+    fn sidebar(
+        &self,
+        t: &ConduitTheme,
+        l: &L10n,
+        view: gpui_kit::WeakEntity<Self>,
+        cx: &App,
+    ) -> impl IntoElement {
         let r = t.roles;
         let m = t.metrics;
         let account = crate::views::sidebar::footer_account(&self.stores, cx);
@@ -825,33 +1016,24 @@ impl AdminWindow {
                     .aria_label(SharedString::from(l.desktop_admin_panel()))
                     .px(px(10.))
                     .flex_1()
-                    .child(
-                        div()
-                            .id("admin-section-users")
-                            .role(Role::Tab)
-                            .aria_label(SharedString::from(l.desktop_admin_users()))
-                            .aria_selected(true)
-                            .aria_position_in_set(1)
-                            .aria_size_of_set(1)
-                            .h(px(m.row_height + 2.))
-                            .px(px(8.))
-                            .flex()
-                            .items_center()
-                            .gap(px(9.))
-                            .rounded(t.row_radius())
-                            .bg(conduit_components::views::focus::selection_fill(t, false))
-                            .child(conduit_components::assets::icon(
-                                conduit_components::assets::IconName::Users,
-                                15.,
-                                r.selected_icon,
-                            ))
-                            .child(
-                                div()
-                                    .text_size(px(m.control))
-                                    .text_color(r.sidebar_text)
-                                    .child(l.desktop_admin_users()),
-                            ),
-                    ),
+                    .child(self.section_tab(
+                        "admin-section-users",
+                        l.desktop_admin_users(),
+                        conduit_components::assets::IconName::Users,
+                        Section::Users,
+                        1,
+                        view.clone(),
+                        t,
+                    ))
+                    .child(self.section_tab(
+                        "admin-section-groups",
+                        l.desktop_admin_groups(),
+                        conduit_components::assets::IconName::Network,
+                        Section::Groups,
+                        2,
+                        view,
+                        t,
+                    )),
             )
             // Whose server this is, always in view.
             .child(

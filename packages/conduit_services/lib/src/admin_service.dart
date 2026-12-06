@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
+import 'package:conduit_core/admin/openwebui_admin_groups.dart';
 import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
@@ -289,6 +290,328 @@ final class AdminService {
     );
   }
 
+  /// Every group on the server.
+  Future<AdminGroupList> listGroups(AdminGroupListQuery q) => _guard(() async {
+    final (session, api, snapshot) = _begin(q.accountId);
+    await _afterChanges(q.accountId, session, api, snapshot);
+    if (!_offered()) {
+      return AdminGroupList(
+        accountId: q.accountId,
+        failure: AdminReadFailure.notAdmin,
+      );
+    }
+    try {
+      final groups = await api.getAdminGroups(authSnapshot: snapshot);
+      _stillIn(q.accountId, session, api, snapshot);
+      return AdminGroupList(
+        accountId: q.accountId,
+        groups: [for (final g in groups) _group(g)],
+      );
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(q.accountId, session, api, snapshot);
+      return AdminGroupList(
+        accountId: q.accountId,
+        failure: _readFailure(e, session),
+      );
+    }
+  });
+
+  /// One group.
+  Future<AdminGroupDetail> getGroup(AdminGroupKey key) => _guard(() async {
+    final (session, api, snapshot) = _begin(key.accountId);
+    await _afterChanges(key.accountId, session, api, snapshot);
+    if (!_offered()) {
+      return AdminGroupDetail(
+        accountId: key.accountId,
+        groupId: key.groupId,
+        failure: AdminReadFailure.notAdmin,
+      );
+    }
+    return _readGroup(key.accountId, key.groupId, session, api, snapshot);
+  });
+
+  /// One page of a group's members.
+  Future<AdminGroupMembersPage> groupMembers(AdminGroupMembersQuery q) =>
+      _guard(() async {
+        final (session, api, snapshot) = _begin(q.accountId);
+        await _afterChanges(q.accountId, session, api, snapshot);
+        AdminGroupMembersPage failed(AdminReadFailure f) =>
+            AdminGroupMembersPage(
+              accountId: q.accountId,
+              groupId: q.groupId,
+              membership: q.membership,
+              query: q.query,
+              page: q.page,
+              failure: f,
+            );
+        if (!_offered()) return failed(AdminReadFailure.notAdmin);
+        try {
+          final page = await api.getAdminGroupMembers(
+            q.groupId,
+            membership: q.membership == AdminGroupMembership.inherited
+                ? OpenWebUiGroupMembership.inherited
+                : OpenWebUiGroupMembership.direct,
+            query: q.query,
+            page: q.page,
+            authSnapshot: snapshot,
+          );
+          _stillIn(q.accountId, session, api, snapshot);
+          return AdminGroupMembersPage(
+            accountId: q.accountId,
+            groupId: q.groupId,
+            membership: q.membership,
+            query: q.query,
+            page: page.page,
+            pageSize: openWebUiGroupMembersPageSize,
+            total: page.total,
+            direct: page.direct,
+            inherited: page.inherited,
+            items: [
+              for (final m in page.members)
+                AdminGroupMember(
+                  id: m.id,
+                  name: m.name,
+                  email: m.email,
+                  role: m.role,
+                  direct: m.direct,
+                  viaGroupIds: m.viaGroupIds,
+                ),
+            ],
+          );
+        } on OpenWebUiAdminException catch (e) {
+          _stillIn(q.accountId, session, api, snapshot);
+          return failed(_readFailure(e, session));
+        }
+      });
+
+  /// Makes a group; it is read back by the id the answer named.
+  Future<AdminGroupChangeResult> createGroup(AdminGroupNew g) => _groupChange(
+    g.accountId,
+    null,
+    'admin-group-create',
+    (api, snapshot) => api.createAdminGroup(
+      name: g.name,
+      description: g.description,
+      parentGroupId: g.parentGroupId,
+      share: _shares[g.share]!,
+      authSnapshot: snapshot,
+    ),
+  );
+
+  /// Changes a group: read first, and refused with nothing sent if it
+  /// changed since editing began (its `updatedAt`; the server keeps no
+  /// version). The server needs the name and description every time: those
+  /// not edited are sent as just read. Permissions are never sent.
+  Future<AdminGroupChangeResult> updateGroup(AdminGroupEdit e) => _groupChange(
+    e.accountId,
+    e.groupId,
+    'admin-group-update',
+    (api, snapshot) async {
+      final now = await api.getAdminGroup(e.groupId, authSnapshot: snapshot);
+      if (now.updatedAt != e.seenUpdatedAt) {
+        throw const _ChangedElsewhere();
+      }
+      await api.updateAdminGroup(
+        e.groupId,
+        name: e.name ?? now.name,
+        description: e.description ?? now.description,
+        move: e.move,
+        moveTo: e.parentGroupId,
+        share: e.share == null ? null : _shares[e.share],
+        authSnapshot: snapshot,
+      );
+      return e.groupId;
+    },
+  );
+
+  Future<AdminGroupChangeResult> deleteGroup(AdminGroupKey key) => _groupChange(
+    key.accountId,
+    key.groupId,
+    'admin-group-delete',
+    (api, snapshot) async {
+      await api.deleteAdminGroup(key.groupId, authSnapshot: snapshot);
+      return key.groupId;
+    },
+  );
+
+  /// Adds people directly; those the group still lacks after it (the
+  /// server drops ids it has no person for) come back as dropped.
+  Future<AdminGroupChangeResult> addGroupMembers(AdminGroupMemberChange c) =>
+      _groupChange(c.accountId, c.groupId, 'admin-group-members-add', (
+        api,
+        snapshot,
+      ) async {
+        await api.addAdminGroupMembers(
+          c.groupId,
+          c.userIds,
+          authSnapshot: snapshot,
+        );
+        return c.groupId;
+      }, asked: c.userIds);
+
+  Future<AdminGroupChangeResult> removeGroupMembers(AdminGroupMemberChange c) =>
+      _groupChange(c.accountId, c.groupId, 'admin-group-members-remove', (
+        api,
+        snapshot,
+      ) async {
+        await api.removeAdminGroupMembers(
+          c.groupId,
+          c.userIds,
+          authSnapshot: snapshot,
+        );
+        return c.groupId;
+      });
+
+  /// One group change, behind the change before it: its outcome by the one
+  /// rule, then the group read back (after a refusal too). [send] answers
+  /// the group's id (null when a create named none). With [asked], an add's
+  /// people still missing after it are named.
+  Future<AdminGroupChangeResult> _groupChange(
+    String accountId,
+    String? groupId,
+    String event,
+    Future<String?> Function(ApiService api, ApiAuthSnapshot snapshot) send, {
+    List<String> asked = const <String>[],
+  }) {
+    final (Object, ApiService, ApiAuthSnapshot) begun;
+    try {
+      begun = _begin(accountId);
+    } on RpcError catch (e) {
+      return Future<AdminGroupChangeResult>.error(e);
+    }
+    return _oneAtATime(
+      () => _guard(() async {
+        final (session, api, snapshot) = begun;
+        _stillIn(accountId, session, api, snapshot);
+        AdminGroupChangeResult result(
+          AdminChangeOutcome outcome, {
+          String? id,
+          AdminRefusal? refusal,
+          bool notAdmin = false,
+          AdminGroupDetail? detail,
+          List<String> dropped = const <String>[],
+        }) => AdminGroupChangeResult(
+          accountId: accountId,
+          outcome: outcome,
+          groupId: id ?? groupId ?? '',
+          refusal: refusal,
+          notAdmin: notAdmin,
+          detail: detail,
+          droppedUserIds: dropped,
+        );
+        if (!_offered()) {
+          return result(AdminChangeOutcome.refused, notAdmin: true);
+        }
+        AdminChangeOutcome outcome;
+        AdminRefusal? refusal;
+        String? id = groupId;
+        try {
+          id = await send(api, snapshot) ?? groupId;
+          outcome = AdminChangeOutcome.made;
+        } on _ChangedElsewhere {
+          outcome = AdminChangeOutcome.refused;
+          refusal = AdminRefusal.changedElsewhere;
+        } on OpenWebUiAdminException catch (e) {
+          _stillIn(accountId, session, api, snapshot);
+          _learn(e, session);
+          switch (e.failure) {
+            case OpenWebUiAdminFailure.notAdmin:
+              return result(AdminChangeOutcome.refused, notAdmin: true);
+            case OpenWebUiAdminFailure.sessionExpired:
+              throw _sessionExpired;
+            case OpenWebUiAdminFailure.outcomeUnknown:
+              outcome = AdminChangeOutcome.unknown;
+            case OpenWebUiAdminFailure.notFound:
+              outcome = AdminChangeOutcome.refused;
+              refusal = AdminRefusal.notFound;
+            case _:
+              outcome = AdminChangeOutcome.refused;
+              refusal = _refusals[e.refusal ?? OpenWebUiAdminRefusal.other];
+          }
+        }
+        _stillIn(accountId, session, api, snapshot);
+        DebugLogger.info(
+          event,
+          scope: 'admin/groups',
+          data: {'outcome': outcome.name},
+        );
+        if (id == null || id.isEmpty) return result(outcome, refusal: refusal);
+        final detail = await _readGroup(accountId, id, session, api, snapshot);
+        var dropped = const <String>[];
+        if (asked.isNotEmpty && outcome == AdminChangeOutcome.made) {
+          try {
+            final present = await api.getAdminGroupMemberIds(
+              id,
+              authSnapshot: snapshot,
+            );
+            _stillIn(accountId, session, api, snapshot);
+            dropped = [
+              for (final u in asked)
+                if (!present.contains(u)) u,
+            ];
+          } on OpenWebUiAdminException catch (_) {
+            _stillIn(accountId, session, api, snapshot);
+          }
+        }
+        return result(
+          outcome,
+          id: id,
+          refusal: refusal,
+          detail: detail,
+          dropped: dropped,
+        );
+      }),
+    );
+  }
+
+  Future<AdminGroupDetail> _readGroup(
+    String accountId,
+    String groupId,
+    Object session,
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) async {
+    try {
+      final g = await api.getAdminGroup(groupId, authSnapshot: snapshot);
+      _stillIn(accountId, session, api, snapshot);
+      return AdminGroupDetail(
+        accountId: accountId,
+        groupId: groupId,
+        group: _group(g),
+      );
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(accountId, session, api, snapshot);
+      return AdminGroupDetail(
+        accountId: accountId,
+        groupId: groupId,
+        failure: _readFailure(e, session),
+      );
+    }
+  }
+
+  static AdminGroup _group(OpenWebUiAdminGroup g) => AdminGroup(
+    id: g.id,
+    name: g.name,
+    description: g.description,
+    parentGroupId: g.parentGroupId,
+    share: g.share == null ? null : _sharesBack[g.share],
+    memberCount: g.memberCount,
+    updatedAt: g.updatedAt,
+    customPermissions: g.customPermissions,
+  );
+
+  static const _shares = <AdminGroupShare, OpenWebUiGroupShare>{
+    AdminGroupShare.noOne: OpenWebUiGroupShare.noOne,
+    AdminGroupShare.members: OpenWebUiGroupShare.members,
+    AdminGroupShare.anyone: OpenWebUiGroupShare.anyone,
+  };
+
+  static const _sharesBack = <OpenWebUiGroupShare, AdminGroupShare>{
+    OpenWebUiGroupShare.noOne: AdminGroupShare.noOne,
+    OpenWebUiGroupShare.members: AdminGroupShare.members,
+    OpenWebUiGroupShare.anyone: AdminGroupShare.anyone,
+  };
+
   /// One change at a time, as `ProfileService._oneAtATime` chains them: the
   /// next starts once the previous is over, whatever it ended in.
   Future<T> _oneAtATime<T>(Future<T> Function() change) {
@@ -443,6 +766,8 @@ final class AdminService {
     OpenWebUiAdminRefusal.emailTaken: AdminRefusal.emailTaken,
     OpenWebUiAdminRefusal.invalidEmail: AdminRefusal.invalidEmail,
     OpenWebUiAdminRefusal.password: AdminRefusal.password,
+    OpenWebUiAdminRefusal.parentNotFound: AdminRefusal.parentNotFound,
+    OpenWebUiAdminRefusal.parentCycle: AdminRefusal.parentCycle,
     OpenWebUiAdminRefusal.other: AdminRefusal.other,
   };
 
@@ -451,4 +776,9 @@ final class AdminService {
     AdminRole.user: OpenWebUiUserRole.user,
     AdminRole.pending: OpenWebUiUserRole.pending,
   };
+}
+
+/// A group update found the group changed since editing began.
+final class _ChangedElsewhere implements Exception {
+  const _ChangedElsewhere();
 }

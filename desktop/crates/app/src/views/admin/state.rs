@@ -209,6 +209,9 @@ pub struct UsersState {
     pub shown: Option<Shown>,
     /// The change out, until its call ends.
     pub changing: Option<Change>,
+    /// The Groups pane's change is out: one change at a time in the window,
+    /// so none here meanwhile (set by the window).
+    pub busy_elsewhere: bool,
     /// The account is no longer an admin: nothing more is asked.
     pub not_admin: bool,
     pub editing: Option<EditDraft>,
@@ -242,6 +245,7 @@ impl UsersState {
             selected: None,
             shown: None,
             changing: None,
+            busy_elsewhere: false,
             not_admin: false,
             editing: None,
             adding: None,
@@ -472,7 +476,7 @@ impl UsersState {
     /// the account still an admin. This decides whether a control is
     /// enabled.
     pub fn can_change(&self, action: Action) -> bool {
-        self.changing.is_none() && !self.not_admin && self.offered(action)
+        self.changing.is_none() && !self.busy_elsewhere && !self.not_admin && self.offered(action)
     }
 
     /// Whether `action`'s control is drawn for the person shown: offered, or

@@ -100,6 +100,14 @@ void main() {
               (_) => null,
               {'password': secret},
             ),
+            // A search of a group's members (it may be an email).
+            (
+              'group search refused',
+              ConduitMethodSpecs.adminGroupsMembers,
+              (_) =>
+                  throw const RpcError(code: ConduitErrorCodes.sessionExpired),
+              {'accountId': 'a', 'groupId': 'g-harbour', 'query': secret},
+            ),
           ]) {
         final pipe = StreamChannelController<String>(sync: true);
         final server = json_rpc.Peer(pipe.local);
