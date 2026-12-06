@@ -529,7 +529,7 @@ void main() {
       final (outcome, why) = switch (result) {
         AdminChangeResult r => (r.outcome, r.refusal),
         AdminAddResult r => (r.outcome, r.refusal),
-        _ => throw StateError('$name'),
+        _ => throw StateError(name),
       };
       check(because: name, outcome).equals(AdminChangeOutcome.refused);
       check(because: name, why).equals(refusal);
