@@ -114,9 +114,11 @@ final class ChatSearchAnswer {
 /// tags), and a failure is thrown, as there is nothing here to fall back to;
 /// with no Open WebUI account in charge it throws [TagSearchUnavailable].
 ///
-/// An `archived:true` or `archived:false` word filters, as on the server:
-/// this device's chats are matched by the other words and kept only when
-/// they are archived, or not, as the word says.
+/// An `archived:true` or `archived:false` word filters, as in Open WebUI's
+/// search box: this device's chats are matched by the other words and kept
+/// only when they are archived, or not, as the word says. Open WebUI reads
+/// the word itself; LibreChat is asked for that list only, by the other
+/// words.
 ///
 /// [limit] bounds each part searched on this device and is passed to the
 /// server, which may answer a page of its own (Open WebUI's is 60). With
@@ -166,7 +168,10 @@ Future<ChatSearchAnswer> searchChats(
       null => null,
     },
     ChatStorageKind.libreChat => switch (sources.libreChat) {
-      final api? => (api, () => _askLibreChat(api, text, limit)),
+      final api? => (
+        api,
+        () => _askLibreChat(api, localText, limit, archived),
+      ),
       null => null,
     },
     _ => null,
@@ -307,11 +312,14 @@ Future<List<Conversation>> _askOpenWebUi(
 }
 
 /// LibreChat's search, like its list, answers live conversations or, asked
-/// for them, archived ones only: both are asked at once.
+/// for them, archived ones only: both are asked at once, or the one an
+/// `archived:` word chose. It has no such word of its own, so [text] comes
+/// without it.
 Future<List<Conversation>> _askLibreChat(
   LibreChatApiService api,
   String text,
   int limit,
+  bool? only,
 ) {
   Future<List<Conversation>> ask({required bool archived}) => api
       .conversations(search: text, limit: limit, archived: archived)
@@ -324,6 +332,7 @@ Future<List<Conversation>> _askLibreChat(
             ),
         ],
       );
+  if (only != null) return ask(archived: only);
   return _liveThenArchived(ask(archived: false), ask(archived: true));
 }
 

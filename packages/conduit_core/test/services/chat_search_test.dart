@@ -621,6 +621,27 @@ void main() {
           openWebUi: api,
         );
 
+    test('an archived: word asks its server for that list only, by the '
+        'other words', () async {
+      final shelved = await searchChats(
+        sources(serverSearches: true),
+        'harbour archived:true',
+      );
+      check([
+        for (final id in _ids(shelved))
+          if (id.startsWith('lc-')) id,
+      ]).deepEquals(['lc-shelved']);
+
+      final live = await searchChats(
+        sources(serverSearches: true),
+        'harbour archived:false',
+      );
+      check([
+        for (final id in _ids(live))
+          if (id.startsWith('lc-')) id,
+      ]).unorderedEquals(['lc-pulled', 'lc-elsewhere']);
+    });
+
     test('its server answers when it can search, then the on-device '
         'chat', () async {
       final answer = await searchChats(
