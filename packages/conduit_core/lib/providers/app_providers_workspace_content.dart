@@ -423,17 +423,13 @@ class Folders extends _$Folders {
     // An open chat writes its own copy back to the list and the database
     // with each message action, so each copy leaves the folder too: the
     // app's, and each chat scope's. Only this account's chats: an
-    // on-device or LibreChat chat may share the id. A new chat started in
-    // the folder is not made there either.
+    // on-device or LibreChat chat may share the id.
     final reads = <T Function<T>(ProviderListenable<T>)>[
       ref.read,
       for (final scope in ref.read(chatSessionRegistryProvider).scopes)
         if (!scope.isDisposed) scope.container.read,
     ];
     for (final read in reads) {
-      if (subtree.contains(read(pendingFolderIdProvider))) {
-        read(pendingFolderIdProvider.notifier).clear();
-      }
       final open = read(activeConversationProvider);
       if (open == null ||
           !subtree.contains(open.folderId) ||

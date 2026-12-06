@@ -872,16 +872,5 @@ void main() {
       check(await folderOf('y')).equals('shared');
       check(await folderOf('x')).isNull();
     });
-
-    test('a new chat started in it is not made there', () async {
-      await seedTree();
-      final folders = container.read(foldersProvider.notifier);
-      await container.read(foldersProvider.future);
-      container.read(pendingFolderIdProvider.notifier).set('child');
-
-      await deleteP(folders);
-
-      check(container.read(pendingFolderIdProvider)).isNull();
-    });
   });
 }
