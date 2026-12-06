@@ -1925,8 +1925,13 @@ void main() {
       await secure.write(key: 'auth_token_server_v1:b', value: 'token-a');
       await storage.saveAuthToken('token-a');
 
-      await signOut(accountId: 'a', token: 'token-a');
+      // Its vault is not even read: a read of it that fails cannot fail A's
+      // sign-out, and with it every other account's sign-in.
+      secure.unreadableKey = 'auth_token_server_v1:b';
+      final result = await signOut(accountId: 'a', token: 'token-a');
+      secure.unreadableKey = null;
 
+      check(result.error).isNull();
       check(await storage.getAuthTokenStrict()).isNull();
       check(await vaultedToken('b')).equals('token-a');
       check(await vaultedCredentials('b')).isNotNull().containsKey('password');

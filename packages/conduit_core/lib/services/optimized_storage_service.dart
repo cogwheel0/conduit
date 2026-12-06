@@ -5571,7 +5571,9 @@ class OptimizedStorageService {
           if (hasToken) {
             live = isThisSession(activeId, liveToken, live: true);
             for (final config in configs) {
-              if (server == null) break;
+              // Only that server's vaults are read: another account's read
+              // failing must not fail this sign-out.
+              if (!_onSignedOutServer(server, registry, config.id)) continue;
               if (isThisSession(
                 config.id,
                 await _secureCredentialStorage.getServerToken(config.id),
@@ -5657,8 +5659,17 @@ class OptimizedStorageService {
   }) {
     if (token == null || token.isEmpty || held != token) return false;
     if (server == null || id == null) return live;
-    return registry.account(id)?.serverId == server;
+    return _onSignedOutServer(server, registry, id);
   }
+
+  /// Whether [id] is an account on the signed-out session's [server]: the
+  /// one test of it, for the session match and for which vaults are read at
+  /// all.
+  static bool _onSignedOutServer(
+    String? server,
+    OpenWebUiRegistry registry,
+    String? id,
+  ) => server != null && id != null && registry.account(id)?.serverId == server;
 
   /// A sign-out a newer sign-in overtook: the live slots when they hold
   /// [token] for an account that has not signed in since, [token]'s copies
@@ -5729,6 +5740,7 @@ class OptimizedStorageService {
       }
       if (token != null) {
         for (final config in configs) {
+          if (!_onSignedOutServer(server, registry, config.id)) continue;
           try {
             if (!isThisSession(
               config.id,
