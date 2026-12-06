@@ -182,7 +182,16 @@ void main() {
               .singleWhere((item) => item.id == 'voice-barge-in');
 
           check(bargeIn.kind).equals(NativeSheetItemKind.toggle);
-          check(bargeIn.value).equals(enabled);
+          if (stt == SttPreference.serverOnly) {
+            check(bargeIn.disabled).isTrue();
+            check(bargeIn.value).equals(false);
+            check(bargeIn.subtitle)
+                .equals(l10n.voiceBargeInDeviceOnlyDescription);
+          } else {
+            check(bargeIn.disabled).isFalse();
+            check(bargeIn.value).equals(enabled);
+            check(bargeIn.subtitle).equals(l10n.voiceBargeInDescription);
+          }
         });
       }
     }
