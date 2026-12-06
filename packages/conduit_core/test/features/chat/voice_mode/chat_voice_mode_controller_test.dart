@@ -254,6 +254,51 @@ void main() {
     },
   );
 
+  test(
+    'Stop Speaking leaves alone a turn that began while playback stopped',
+    () async {
+      final call = await _startBargeInCall();
+      await _until(() => call.state.phase == ChatVoiceModePhase.speaking);
+      final stopGate = Completer<void>();
+      call.tts.firstStopStreamingGate = stopGate;
+
+      final stopping = call.controller.cancelSpeaking();
+      await _until(() => call.tts.stopStreamingCalls == 1);
+      await call.input.completeCurrent('second barge in turn', close: false);
+      await _until(() => call.tts.finishedTexts.length == 2);
+      await _until(() => call.state.phase == ChatVoiceModePhase.speaking);
+      final stopsBefore = call.stopGenerationCalls;
+      final ttsStopsBefore = call.tts.stopCalls;
+
+      stopGate.complete();
+      await stopping;
+
+      check(call.stopGenerationCalls).equals(stopsBefore);
+      check(call.tts.stopCalls).equals(ttsStopsBefore);
+      check(call.state.phase).equals(ChatVoiceModePhase.speaking);
+      check(call.state.canStopSpeaking).isTrue();
+      await call.controller.stop();
+    },
+  );
+
+  test('muting as a reply finishes does not keep Stop Speaking', () async {
+    final call = await _startBargeInCall();
+    await _until(() => call.state.phase == ChatVoiceModePhase.speaking);
+    final handoffGate = Completer<void>();
+    call.input.nextResponseWaitHandoffGate = handoffGate;
+
+    final muting = call.controller.toggleMute();
+    await _until(() => call.input.responseWaitHandoffCalls == 1);
+    call.tts.emitCompleted();
+    await pumpEventQueue();
+    handoffGate.complete();
+    await muting;
+
+    check(call.state.phase).equals(ChatVoiceModePhase.muted);
+    check(call.state.canStopSpeaking).isFalse();
+    await call.controller.stop();
+  });
+
   test('cancelSpeaking while listening is an idempotent no-op', () async {
     final input = _FakeVoiceInputService();
     final tts = _FakeTextToSpeechService();

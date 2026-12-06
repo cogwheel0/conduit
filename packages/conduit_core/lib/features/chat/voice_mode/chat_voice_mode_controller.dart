@@ -244,6 +244,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   VoiceCallKitPort? _callKit;
   Set<String> _assistantMessageIdsBeforeTurn = <String>{};
   bool _awaitingAssistant = false;
+
+  /// Changes when a turn is sent or barge-in takes over the reply, so a stop
+  /// still waiting on playback can tell the turn it stopped has been replaced.
+  int _assistantTurn = 0;
   bool _assistantFinalized = false;
   bool _streamingTtsStarted = false;
   bool _iosAudioSessionManagedExternally = false;
@@ -1044,7 +1048,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           state = state.copyWith(
             phase: ChatVoiceModePhase.muted,
             isMuted: true,
-            isSpeaking: keepAssistantAlive && _mutedDuringSpeech,
+            isSpeaking:
+                keepAssistantAlive && _awaitingAssistant && _mutedDuringSpeech,
             intensity: 0,
           );
         } catch (error, stackTrace) {
@@ -1133,9 +1138,12 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         return;
       }
       final token = _token;
+      final turn = _assistantTurn;
+      bool stillThisTurn() => _isCurrent(token) && turn == _assistantTurn;
       await tts.stopStreamingTts();
+      if (!stillThisTurn()) return;
       await tts.stop();
-      if (!_isCurrent(token)) return;
+      if (!stillThisTurn()) return;
       _assistantFinalized = true;
       _pausedDuringSpeech = false;
       _pausedDuringAssistantTurn = false;
@@ -1781,6 +1789,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   Future<void> _sendTranscript(String transcript, int token) async {
     if (!_isCurrent(token)) return;
+    _assistantTurn++;
 
     try {
       final input = _voiceInput!;
@@ -1871,6 +1880,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   Future<void> _interruptAssistantForBargeIn(int token) async {
     if (!_isCurrent(token)) return;
+    _assistantTurn++;
 
     DebugLogger.info('barge-in', scope: 'chat/voice_mode');
     final tts = _textToSpeech!;
