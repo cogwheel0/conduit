@@ -28,6 +28,18 @@ class ComposerDraftBinding {
   bool _edited = false;
   bool _failureShown = false;
 
+  /// The last prefill applied, while the input still holds it untouched, and
+  /// which other new chats it may follow ([applyPrefill]).
+  ({String snapshot, bool Function(ComposerDraftContext) follows})? _prefill;
+
+  /// New-chat drafts a prefill moved out of ([bind]), each with the draft it
+  /// moved [to]. Each keeps its copy until that draft is saved.
+  final _movedFrom =
+      <
+        ComposerDraftKey,
+        ({ComposerDraftContext from, String snapshot, ComposerDraftKey to})
+      >{};
+
   void _changed() {
     if (_disposed || _restoring) return;
     final snapshot = _controller.snapshotDraft();
@@ -35,6 +47,7 @@ class ComposerDraftBinding {
       _observed = snapshot;
       _revision++;
       _edited = true;
+      _prefill = null;
     }
     if (_scheduled) return;
     _scheduled = true;
@@ -77,6 +90,10 @@ class ComposerDraftBinding {
     final ready = !_loading && !_loadFailed;
     final edited = _edited;
     final snapshot = _controller.snapshotDraft();
+    final prefill = _prefill;
+    if (!sameKey) _prefill = null;
+    // Back on a draft a prefill left, the input shows that draft again.
+    _movedFrom.remove(composerDraftKey(next));
     if (previous != null) {
       unawaited(_save());
       if (sameKey && !previous.temporary && next.temporary) {
@@ -128,6 +145,43 @@ class ComposerDraftBinding {
     // its stored identity. Keep that input until admission returns.
     if (preserveInput && previous?.owner == next.owner) {
       _edited = edited;
+      return;
+    }
+    // A new chat can change backend after a prefill lands, as when the
+    // default model loads late. An untouched prefill moves with it, out of
+    // the draft it first went into.
+    if (prefill != null &&
+        previous != null &&
+        !sameKey &&
+        previous.chatId.isEmpty &&
+        next.chatId.isEmpty &&
+        previous.temporary == next.temporary &&
+        snapshot == prefill.snapshot &&
+        prefill.follows(next)) {
+      _prefill = prefill;
+      _edited = true;
+      final previousKey = composerDraftKey(previous);
+      final nextKey = composerDraftKey(next);
+      _memory.remove(previousKey);
+      // Drafts the prompt left earlier now wait for this one instead.
+      _movedFrom.updateAll(
+        (_, moved) => moved.to == previousKey
+            ? (from: moved.from, snapshot: moved.snapshot, to: nextKey)
+            : moved,
+      );
+      final sameRow =
+          identical(previous.store, next.store) && previous.scope == next.scope;
+      if (previous.store != null && !sameRow) {
+        // The old draft is the prompt's only copy on disk until the new one
+        // is, so it is cleared once the new one is saved.
+        _movedFrom[previousKey] = (
+          from: previous,
+          snapshot: snapshot,
+          to: nextKey,
+        );
+      }
+      await _save();
+      if (next.store == null) _clearMovedFrom(next);
       return;
     }
     final modeChanged = sameKey && previous.temporary != next.temporary;
@@ -192,11 +246,31 @@ class ComposerDraftBinding {
     try {
       await context.store?.save(context.scope, context.chatId, snapshot);
       if (context == _context) _failureShown = false;
+      _clearMovedFrom(context);
     } catch (_) {
       if (!_disposed && context == _context && context == _requested) {
         _queued = null;
         _report(context, loading: false);
       }
+    }
+  }
+
+  /// Clears the drafts a prefill moved out of into [savedTo], now that
+  /// [savedTo] is saved. One the composer is going back to stays.
+  void _clearMovedFrom(ComposerDraftContext savedTo) {
+    if (_disposed || _movedFrom.isEmpty) return;
+    final savedKey = composerDraftKey(savedTo);
+    final requested = _requested;
+    final requestedKey = requested == null ? null : composerDraftKey(requested);
+    for (final entry in _movedFrom.entries.toList()) {
+      if (entry.value.to != savedKey || entry.key == requestedKey) continue;
+      _movedFrom.remove(entry.key);
+      final (:from, :snapshot, to: _) = entry.value;
+      unawaited(
+        from.store!
+            .clearIfUnchanged(from.scope, from.chatId, snapshot)
+            .catchError((Object _) {}),
+      );
     }
   }
 
@@ -216,11 +290,13 @@ class ComposerDraftBinding {
 
   /// Replaces [target]'s input with [text] once any pending switch to [target]
   /// has saved the outgoing chat. Drops the prefill if the composer has moved
-  /// on to another chat.
+  /// on to another chat. Until it is edited, the text moves with the input
+  /// from one new chat to another that [follows] accepts.
   Future<bool> applyPrefill(
     ComposerDraftContext target,
     String text, {
     bool Function(ComposerDraftContext current)? matchesTarget,
+    bool Function(ComposerDraftContext next)? follows,
   }) async {
     // Let pending provider binds finish saving any outgoing input first.
     await Future<void>.value();
@@ -242,6 +318,7 @@ class ComposerDraftBinding {
     } finally {
       _restoring = false;
     }
+    _prefill = follows == null ? null : (snapshot: _observed, follows: follows);
     _revision++;
     _edited = true;
     _loadFailed = false;
@@ -281,6 +358,7 @@ class ComposerDraftBinding {
         if (!_restore(nextSnapshot)) return false;
         _revision++;
         _edited = true;
+        _prefill = null;
         _memory[key] = nextSnapshot;
         await _save();
         return true;
