@@ -246,7 +246,7 @@ impl GroupsState {
             }
         }
         let mut sorted: Vec<&AdminGroup> = groups.iter().collect();
-        sorted.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        sorted.sort_by_key(|g| g.name.to_lowercase());
         let mut out = Vec::new();
         let mut placed = BTreeSet::new();
         fn walk<'a>(

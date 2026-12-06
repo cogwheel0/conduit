@@ -697,7 +697,7 @@ impl AdminWindow {
     fn parent_choices(&self, group_id: Option<&str>, l: &L10n) -> Vec<Choice> {
         let mut choices = vec![Choice::new(NO_PARENT, l.desktop_admin_group_no_parent())];
         let mut groups = self.groups.parent_choices(group_id);
-        groups.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        groups.sort_by_key(|g| g.name.to_lowercase());
         choices.extend(
             groups
                 .into_iter()
