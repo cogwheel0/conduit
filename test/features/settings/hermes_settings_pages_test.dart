@@ -40,6 +40,7 @@ HermesConnectionsDocument _connections({
   String? workBaseUrl,
   bool workDesktop = false,
   HermesDesktopAuthKind workAuth = HermesDesktopAuthKind.nativePkce,
+  String workProfile = 'default',
   bool onlyHome = false,
 }) => HermesConnectionsDocument(
   connections: [
@@ -60,6 +61,7 @@ HermesConnectionsDocument _connections({
         desktopAuthKind: workDesktop
             ? workAuth
             : HermesDesktopAuthKind.legacyToken,
+        desktopProfile: workProfile,
         documentTrustPrincipalId: 'bbbbbbbb-0000-4000-8000-000000000000',
       ),
   ],
@@ -177,6 +179,8 @@ final class _DashboardEditor {
         workBaseUrl: gateway.baseUrl,
         workDesktop: true,
         workAuth: HermesDesktopAuthKind.dashboardCookie,
+        // One the gateway does not list: a switch keeps it all the same.
+        workProfile: 'travel',
       ),
     );
     final browser = _ScriptedBrowser();
@@ -427,6 +431,7 @@ void main() {
     check(
       saved.desktopCredentials?.nativeTokens?.refreshToken,
     ).equals('refresh-native');
+    check(saved.desktopProfile).equals('travel');
     check(editor.row(offer)).isNull();
   });
 

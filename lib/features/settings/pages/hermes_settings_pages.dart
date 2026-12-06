@@ -2109,10 +2109,17 @@ class HermesSettingsPages extends SettingsPageModule {
     }
     editor
       ..authChosen = true
-      ..nativeSignInOffered = false;
+      ..nativeSignInOffered = false
+      ..edited = true;
     controller.setDesktopAuthKind(HermesDesktopAuthKind.nativePkce);
-    await _draftChanged(key, editor);
+    // Saved before anything lists profiles with the new sign-in: a listing
+    // can replace the profile the connection keeps, and a token renewal it
+    // causes is refused until the connection is the switched one.
     if (await _save(l10n, key, editor)) {
+      editor.lastProfileIdentity = _authIdentity(
+        editor,
+        controller.buildDraft(_saved(editor)).config,
+      );
       await _test(l10n, key, editor);
     }
     await _applyEditor(l10n, key, editor, withPages: false);
