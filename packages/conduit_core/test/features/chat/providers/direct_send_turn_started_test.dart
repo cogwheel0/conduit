@@ -19,9 +19,11 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
     show DirectChatInputException;
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider;
@@ -198,6 +200,9 @@ final class _SyncWithOpenWebUiPolicy extends DirectHistoryPolicyController {
   DirectHistoryPolicy build() => DirectHistoryPolicy.syncWithOpenWebUI;
 }
 
+bool _answering(ProviderContainer container, Conversation chat) =>
+    conversationIsAmong(chat, container.read(answeringChatIdsProvider));
+
 void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
@@ -222,6 +227,10 @@ void main() {
     check(adapter.runs).equals(1);
     check(steps).deepEquals(['placeholder', 'started']);
     check(sent).isFalse();
+    // The chat list spins the chat, kept on this device, while it answers.
+    final chat = container.read(activeConversationProvider)!;
+    check(isDirectLocalConversation(chat)).isTrue();
+    check(_answering(container, chat)).isTrue();
 
     adapter.events
       ..add(const DirectContentDelta('Done.'))
@@ -229,6 +238,24 @@ void main() {
     await adapter.finish();
     await send;
     check(steps).deepEquals(['placeholder', 'started']);
+    check(_answering(container, chat)).isFalse();
+  });
+
+  // Sign-out and an app data clear cancel every run this way.
+  test('a Direct reply cancelled from outside its chat stops showing as '
+      'answering', () async {
+    final adapter = _WaitingAdapter();
+    final container = _directContainer(adapter);
+    final send = durableSend(container, 'Draft a synthetic poem', null);
+    await adapter.asked.future;
+    final chat = container.read(activeConversationProvider)!;
+    check(_answering(container, chat)).isTrue();
+
+    final cancelled = container.read(directRunRegistryProvider).cancelAll();
+    await send;
+    await adapter.finish();
+    await Future.wait(cancelled);
+    check(_answering(container, chat)).isFalse();
   });
 
   // A chat begun with only a picture is named for it, not "New Chat".
@@ -398,6 +425,7 @@ void main() {
       // What the phone does once the user agrees to switch.
       container.read(accountChangeStopRepliesProvider)();
       await send;
+      check(_answering(container, chat)).isFalse();
       resetOpenWebUiAccountState(container);
 
       check(container.read(activeConversationProvider)?.id).equals(chat.id);
@@ -678,6 +706,9 @@ void main() {
       ChatStorageKind.openWebUi,
     );
     container.read(activeConversationProvider.notifier).set(remappedActive);
+    // The row that spins follows the chat to the server's id.
+    check(_answering(container, remappedActive)).isTrue();
+    check(_answering(container, localActive)).isFalse();
 
     check(handle!.ownsActiveChat(container)).isTrue();
     check(
@@ -701,5 +732,6 @@ void main() {
     adapter.events.add(const DirectStreamDone());
     await adapter.finish();
     await send;
+    check(_answering(container, remappedActive)).isFalse();
   });
 }

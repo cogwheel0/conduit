@@ -22,6 +22,7 @@ import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -450,19 +451,33 @@ void main() {
     check(watched.first).startsWith('conn-1 ');
   });
 
-  test('a Hermes turn in an Open WebUI chat is never watched', () async {
+  test('a Hermes turn in an Open WebUI chat is never watched, and shows '
+      'that chat answering until it ends', () async {
     final watched = <String>[];
-    final container = _container(
-      _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
-      watched: watched,
-    );
+    final service = _ScriptedHermesApi(null);
+    final container = _container(service, watched: watched);
     addTearDown(container.dispose);
 
-    final announced = await _runTurn(container, inOpenWebUiChat: true);
+    var answeringWhileRunning = false;
+    final announced = await _runTurn(
+      container,
+      inOpenWebUiChat: true,
+      whileRunning: (registry) async {
+        final events = await service.streaming.future;
+        answeringWhileRunning = conversationIsAmong(
+          container.read(activeConversationProvider)!,
+          container.read(answeringChatIdsProvider),
+        );
+        events.add(const HermesRunDone());
+        await events.close();
+      },
+    );
 
     // It belongs to that chat, which Open WebUI notifies about.
     check(watched).isEmpty();
     check(announced).isEmpty();
+    check(answeringWhileRunning).isTrue();
+    check(container.read(answeringChatIdsProvider)).isEmpty();
   });
 
   test('a failed turn is announced as failed', () async {
@@ -491,6 +506,8 @@ void main() {
       container,
       whileRunning: (registry) async {
         await service.started.future;
+        // A Hermes session's own chat is listed in the Hermes tab.
+        check(container.read(answeringHereChatsProvider)).isEmpty();
         await Future<void>.delayed(Duration.zero);
         await Future.wait(registry.cancelAll());
       },

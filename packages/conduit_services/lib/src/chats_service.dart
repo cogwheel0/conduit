@@ -69,6 +69,7 @@ import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/folder_icons.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart'
     show kChatParamSystem;
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart'
     show connectivityPortProvider;
@@ -441,8 +442,8 @@ final class ChatsService {
     follow(foldersAvailableProvider);
     follow(isOnlineProvider);
     // A chat that starts or stops answering, or waiting for an approval.
-    follow(activeChatIdsProvider);
-    follow(pendingApprovalChatIdsProvider);
+    follow(answeringChatIdsProvider);
+    follow(awaitingApprovalChatIdsProvider);
   }
 
   final ProviderContainer _container;
@@ -2876,11 +2877,11 @@ final class ChatsService {
         (turns?.isRunning(conversation.id) ?? false) ||
         conversationIsAmong(
           conversation,
-          _container.read(activeChatIdsProvider),
+          _container.read(answeringChatIdsProvider),
         ),
     awaitingApproval: conversationIsAmong(
       conversation,
-      _container.read(pendingApprovalChatIdsProvider),
+      _container.read(awaitingApprovalChatIdsProvider),
     ),
     menu: chatMenuAbilitiesOf(_container, conversation),
   );

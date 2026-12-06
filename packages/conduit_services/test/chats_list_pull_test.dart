@@ -12,11 +12,16 @@ import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, directLocalDatabaseProvider;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart'
+    show libreChatAwaitingApprovalProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
-    show libreChatDatabaseProvider;
+    show activeLibreChatAccountProvider, libreChatDatabaseProvider;
+import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
+    show libreChatActiveGenerationsProvider;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show primaryAccountKindProvider, PrimaryAccountKind;
@@ -395,37 +400,61 @@ void main() {
           conversationsProvider.overrideWith(() => _Conversations(chats)),
           foldersProvider.overrideWith(_Folders.new),
           currentUserProvider2.overrideWithValue(null),
+          activeLibreChatAccountProvider.overrideWithValue(null),
         ],
       );
       addTearDown(scoped.dispose);
       return scoped;
     }
 
+    String onDevice(String id) =>
+        ChatStorageIdentity(rawId: id, storage: ChatStorageKind.directLocal)
+            .scopedId;
+
     test('an answer the app writes, which the turns here never see, shows '
-        'the chat answering and not unread', () async {
-      final scoped = listing([_listed('chat-a', ChatStorageKind.openWebUi)]);
+        'the chat answering and not unread, whichever backend writes '
+        'it', () async {
+      final scoped = listing([
+        _listed('chat-a', ChatStorageKind.openWebUi),
+        _listed('chat-b', ChatStorageKind.libreChat),
+        _listed('chat-c', ChatStorageKind.directLocal),
+        _listed('chat-d', ChatStorageKind.directLocal),
+      ]);
       // As the socket reports a chat a server holds: by its raw id.
       scoped.read(activeChatIdsProvider.notifier).setActive('chat-a');
+      scoped.read(libreChatActiveGenerationsProvider.notifier).add('chat-b');
+      holdAnsweringChat(scoped, onDevice('chat-c'));
 
-      final chat = (await ChatsService(scoped).list()).chats.single;
+      final chats = (await ChatsService(scoped).list()).chats;
 
-      expect((chat.answering, chat.unread), (true, false));
+      expect(chats.map((chat) => (chat.id, chat.answering, chat.unread)), [
+        ('chat-a', true, false),
+        ('chat-b', true, false),
+        ('chat-c', true, false),
+        ('chat-d', false, true),
+      ]);
     });
 
     test('a chat waiting for an approval says so', () async {
       final scoped = listing([
         _listed('chat-a', ChatStorageKind.openWebUi),
         _listed('chat-b', ChatStorageKind.openWebUi),
+        _listed('chat-c', ChatStorageKind.libreChat),
       ]);
       scoped
           .read(pendingApprovalChatIdsProvider.notifier)
           .set('chat-b', pending: true);
+      // A LibreChat reply this app runs, paused on a tool approval.
+      scoped.read(libreChatAwaitingApprovalProvider.notifier).publish([
+        (accountId: null, conversationId: 'chat-c'),
+      ]);
 
       final chats = (await ChatsService(scoped).list()).chats;
 
       expect(chats.map((chat) => (chat.id, chat.awaitingApproval)), [
         ('chat-a', false),
         ('chat-b', true),
+        ('chat-c', true),
       ]);
     });
 
@@ -468,6 +497,13 @@ void main() {
         scoped.read(activeChatIdsProvider.notifier).setInactive('chat-a');
         time.elapse(const Duration(milliseconds: 250));
         expect(announced, List.filled(3, ConduitEvents.chatsChanged));
+
+        // A turn this app runs, in a chat kept on this device.
+        final hold = holdAnsweringChat(scoped, onDevice('chat-b'));
+        time.elapse(const Duration(milliseconds: 250));
+        hold.release();
+        time.elapse(const Duration(milliseconds: 250));
+        expect(announced, List.filled(5, ConduitEvents.chatsChanged));
       });
     });
   });

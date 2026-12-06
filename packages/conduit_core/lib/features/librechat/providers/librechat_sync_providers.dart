@@ -145,6 +145,18 @@ final class LibreChatAccountChangedException implements Exception {
       'while a chat was loading';
 }
 
+/// How many pulls of the LibreChat chat list have run, whoever asked for
+/// them (the sync triggers, a refresh, a list read over the protocol).
+final libreChatListPullsProvider =
+    NotifierProvider<LibreChatListPulls, int>(LibreChatListPulls.new);
+
+class LibreChatListPulls extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void _ran() => state++;
+}
+
 /// The [PrimarySync] of a LibreChat account that owns the Chats tab.
 final libreChatPrimarySyncProvider = Provider<PrimarySync>(
   (ref) => LibreChatPrimarySync(ref),
@@ -158,6 +170,10 @@ final class LibreChatPrimarySync implements PrimarySync {
   final Ref _ref;
 
   LibreChatSyncEngine? get _engine => _ref.read(libreChatSyncEngineProvider);
+
+  void _notePulled() {
+    if (_ref.mounted) _ref.read(libreChatListPullsProvider.notifier)._ran();
+  }
 
   @override
   bool get canSync => _engine != null;
@@ -173,6 +189,7 @@ final class LibreChatPrimarySync implements PrimarySync {
     );
     try {
       final result = await engine.pull();
+      _notePulled();
       // A sync cycle also retries changes still queued from an earlier
       // attempt, as Open WebUI's does.
       await engine.drain();
@@ -201,6 +218,7 @@ final class LibreChatPrimarySync implements PrimarySync {
     if (engine == null) return;
     try {
       await engine.pull(forceReconcile: true);
+      _notePulled();
     } catch (error, stackTrace) {
       DebugLogger.error(
         'reconcile-failed',
