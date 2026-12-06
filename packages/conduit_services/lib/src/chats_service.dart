@@ -527,11 +527,14 @@ final class ChatsService {
       // back the next one. The daemon has no trigger of its own for "the
       // server is back", so the window's next list after that is what
       // catches up. Without the floor it had to wait 30 s after the failed
-      // pull at launch. Only a failed pull that changed nothing: it
+      // pull at launch. Only a failed pull that stored no chat: it
       // announces nothing, so this cannot loop. One that failed in part and
       // still brought chats in announces them, and the list that follows
       // would pull again for as long as that part keeps failing.
-      if (result case PullResult(success: false, changedChats: 0)) {
+      // `changedChats` counts the chats a pull set out to fetch.
+      if (result != null &&
+          !result.success &&
+          result.changedChats <= result.failedFetches) {
         _lastRefresh = null;
       }
     } finally {

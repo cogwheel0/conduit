@@ -165,7 +165,7 @@ void main() {
   Future<void> list() async {
     await chats.list();
     // The pull runs in the background.
-    await Future<void>.delayed(Duration.zero);
+    await pumpEventQueue();
   }
 
   test('a list soon after a successful pull does not pull again', () async {
@@ -220,7 +220,7 @@ void main() {
 
     Future<void> listLibreChat() async {
       await service.list();
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
     }
 
     test('a list after its failed pull pulls again, whatever Open WebUI\'s '
@@ -252,6 +252,21 @@ void main() {
       now = now.add(const Duration(seconds: 5));
       await listLibreChat();
       expect(sync.pulls, ['chats.list']);
+    });
+
+    test('a pull whose list arrived but whose every chat failed to download '
+        'stored nothing, so the next list pulls again', () async {
+      sync.result = const PullResult(
+        success: false,
+        changedChats: 2,
+        failedFetches: 2,
+        watermarkAdvanced: false,
+      );
+      await listLibreChat();
+
+      now = now.add(const Duration(seconds: 5));
+      await listLibreChat();
+      expect(sync.pulls, ['chats.list', 'chats.list']);
     });
 
     test('a list soon after its successful pull does not pull again, though '
