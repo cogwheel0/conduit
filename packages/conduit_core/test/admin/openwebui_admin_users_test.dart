@@ -510,6 +510,9 @@ void main() {
             .equals('00f21d88-c941-4376-ae8a-26eb4d43ea44');
         check(night.share).isNull();
         check(night.memberCount).equals(1);
+        check(night.data).deepEquals({
+          'config': {'share': 'friends-of-friends'},
+        });
         server.answer('GET', '/api/v1/groups/id/gone', 404, {
           'detail': "We could not find what you're looking for :/",
         });
@@ -586,6 +589,36 @@ void main() {
                   'description': '',
                   'data': {
                     'config': {'share': false},
+                  },
+                },
+              ),
+              (
+                // Open WebUI 0.11 writes `data` whole: what else the group
+                // stores goes back as read, only the sharing changed.
+                'sharing, keeping the rest of data',
+                () => api.updateAdminGroup(
+                  'g1',
+                  name: 'Night Shift',
+                  description: '',
+                  share: OpenWebUiGroupShare.anyone,
+                  data: const {
+                    'config': {
+                      'share': 'members',
+                      'default_models': ['model-lark'],
+                    },
+                    'badge': 'harbour',
+                  },
+                  authSnapshot: snapshot,
+                ),
+                {
+                  'name': 'Night Shift',
+                  'description': '',
+                  'data': {
+                    'config': {
+                      'share': true,
+                      'default_models': ['model-lark'],
+                    },
+                    'badge': 'harbour',
                   },
                 },
               ),

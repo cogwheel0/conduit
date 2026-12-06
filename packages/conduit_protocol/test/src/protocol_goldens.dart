@@ -11053,7 +11053,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "droppedUserIds": [
     "user-9"
-  ]
+  ],
+  "membersUnchecked": false
 }''',
 
   'adminGroupMembersQuery': r'''

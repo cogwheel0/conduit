@@ -60,10 +60,37 @@ const GROWS: [f32; 5] = [2.6, 1.2, 3.4, 1.6, 2.0];
 const ACTIVE_NOW_SECS: i64 = 180;
 
 /// The sidebar's sections.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Section {
     Users,
     Groups,
+}
+
+/// One rule for the window: a change that ended, in either section, makes
+/// every read older than it stale, so the other section reads again when
+/// it is next shown (the section making it reads again at once). A person's
+/// groups change with a group change, a group's members with a person's.
+#[derive(Clone, Copy, Default)]
+struct Freshness {
+    users_behind: bool,
+    groups_behind: bool,
+}
+
+impl Freshness {
+    fn change_ended(&mut self, made_in: Section) {
+        match made_in {
+            Section::Users => self.groups_behind = true,
+            Section::Groups => self.users_behind = true,
+        }
+    }
+
+    /// Whether `shown` must read again, now that it is shown.
+    fn take_behind(&mut self, shown: Section) -> bool {
+        std::mem::take(match shown {
+            Section::Users => &mut self.users_behind,
+            Section::Groups => &mut self.groups_behind,
+        })
+    }
 }
 
 /// A group's details' tabs.
@@ -87,8 +114,6 @@ pub struct AdminWindow {
     member_search: Entity<InputState>,
     picker_search: Entity<InputState>,
     /// The people Add Members offers, as the latest search answered.
-    picker_people: Option<AdminUserPage>,
-    picker_generation: u64,
     _groups_list: Option<Task<()>>,
     _group: Option<Task<()>>,
     _members: Option<Task<()>>,
@@ -107,12 +132,19 @@ pub struct AdminWindow {
     add_sheet: Option<crate::shell::sheet::SheetCloser>,
     focus: FocusHandle,
     table_focus: FocusHandle,
+    /// The section tabs, the group list and the members list: each one Tab
+    /// stop, the arrows moving inside it (as the Users table and the
+    /// Settings sidebar).
+    sections_focus: FocusHandle,
+    groups_focus: FocusHandle,
+    members_focus: FocusHandle,
     /// The capability as last seen.
     offered: bool,
     _subscriptions: Vec<Subscription>,
     _list: Option<Task<()>>,
     _detail: Option<Task<()>>,
     _change: Option<Task<()>>,
+    fresh: Freshness,
     /// The rows' scroll, so a row the keys select is brought into view.
     rows_scroll: gpui_kit::ScrollHandle,
 }
@@ -167,7 +199,7 @@ impl AdminWindow {
                     let request = this.users.admin_back();
                     this.read_list(cx);
                     this.read_detail(request, cx);
-                    this.groups.not_admin = false;
+                    this.groups.admin_back();
                     if this.section == Section::Groups {
                         this.read_groups(cx);
                         let request = this.groups.detail_request();
@@ -232,9 +264,12 @@ impl AdminWindow {
         subscriptions.push(
             cx.subscribe(&member_search, |this, input, e: &InputEvent, cx| {
                 if let InputEvent::Change = e {
-                    this.groups.member_query = input.read(cx).value().to_string();
-                    this.groups.member_page = 1;
-                    this.read_members(cx);
+                    let text = input.read(cx).value().to_string();
+                    if text.trim() != this.groups.member_query {
+                        let membership = this.groups.membership;
+                        let request = this.groups.view_members(membership, &text, 1);
+                        this.read_members_for(request, cx);
+                    }
                 }
             }),
         );
@@ -263,6 +298,9 @@ impl AdminWindow {
         let offered = stores.session.read(cx).capabilities().admin_panel;
         let focus = cx.focus_handle();
         let table_focus = cx.focus_handle().tab_stop(true);
+        let sections_focus = cx.focus_handle().tab_stop(true);
+        let groups_focus = cx.focus_handle().tab_stop(true);
+        let members_focus = cx.focus_handle().tab_stop(true);
         window.focus(&table_focus, cx);
         let mut this = Self {
             stores,
@@ -277,8 +315,6 @@ impl AdminWindow {
             new_group_description,
             member_search,
             picker_search,
-            picker_people: None,
-            picker_generation: 0,
             _groups_list: None,
             _group: None,
             _members: None,
@@ -293,11 +329,15 @@ impl AdminWindow {
             add_sheet: None,
             focus,
             table_focus,
+            sections_focus,
+            groups_focus,
+            members_focus,
             offered,
             _subscriptions: subscriptions,
             _list: None,
             _detail: None,
             _change: None,
+            fresh: Freshness::default(),
             rows_scroll: gpui_kit::ScrollHandle::new(),
         };
         this.read_list(cx);
@@ -420,9 +460,13 @@ impl AdminWindow {
         cx: &mut Context<Self>,
     ) {
         let call = cx.background_spawn(call);
+        // One change at a time in the window, from this moment, not from
+        // the next draw.
+        self.groups.busy_elsewhere = true;
         self._change = Some(cx.spawn(async move |this, cx| {
             let result = call.await;
             let _ = this.update(cx, |this, cx| {
+                this.fresh.change_ended(Section::Users);
                 match result {
                     Ok(result) => {
                         if this.users.adopt_change(result) {
@@ -650,9 +694,11 @@ impl AdminWindow {
     ) {
         clear(&self.add_password, window, cx);
         let call = cx.background_spawn(self.rpc(cx).call::<methods::AdminUsersAdd>(&person));
+        self.groups.busy_elsewhere = true;
         self._change = Some(cx.spawn_in(window, async move |this, cx| {
             let result: Result<AdminAddResult, RpcError> = call.await;
             let _ = this.update_in(cx, |this, window, cx| {
+                this.fresh.change_ended(Section::Users);
                 match result {
                     Ok(result) => {
                         let request = this.users.adopt_add(result);
@@ -893,7 +939,13 @@ impl Render for AdminWindow {
             .font_family(conduit_components::theme::ui_font())
             .text_color(r.text)
             .bg(conduit_components::views::kit::grouped_tones(&t).0)
-            .child(self.sidebar(&t, &l, cx.entity().downgrade(), cx))
+            .child(self.sidebar(
+                &t,
+                &l,
+                cx.entity().downgrade(),
+                self.sections_focus.is_focused(window),
+                cx,
+            ))
             .child(
                 div()
                     .flex_1()
@@ -912,7 +964,10 @@ impl Render for AdminWindow {
                             .items_center()
                             .child(conduit_components::views::kit::heading(
                                 "admin-title",
-                                l.desktop_admin_users(),
+                                match self.section {
+                                    Section::Users => l.desktop_admin_users(),
+                                    Section::Groups => l.desktop_admin_groups(),
+                                },
                                 1,
                                 t.metrics.body + 2.,
                                 FontWeight::SEMIBOLD,
@@ -933,12 +988,14 @@ impl AdminWindow {
         glyph: conduit_components::assets::IconName,
         section: Section,
         position: usize,
+        key: bool,
         view: gpui_kit::WeakEntity<Self>,
         t: &ConduitTheme,
     ) -> impl IntoElement {
         let r = t.roles;
         let m = t.metrics;
         let on = self.section == section;
+        let lit = on && key;
         div()
             .id(id)
             .role(Role::Tab)
@@ -946,6 +1003,8 @@ impl AdminWindow {
             .aria_selected(on)
             .aria_position_in_set(position)
             .aria_size_of_set(2)
+            // VoiceOver follows the selection as the arrows move it.
+            .when(lit, |d| d.aria_active_descendant())
             .h(px(m.row_height + 2.))
             .px(px(8.))
             .flex()
@@ -954,22 +1013,52 @@ impl AdminWindow {
             .rounded(t.row_radius())
             .cursor_pointer()
             .when(on, |d| {
-                d.bg(conduit_components::views::focus::selection_fill(t, false))
+                d.bg(conduit_components::views::focus::selection_fill(t, key))
             })
             .child(conduit_components::assets::icon(
                 glyph,
                 15.,
-                if on { r.selected_icon } else { r.text_subtle },
+                if lit {
+                    conduit_components::views::focus::selection_ink(t)
+                } else if on {
+                    r.selected_icon
+                } else {
+                    r.text_subtle
+                },
             ))
             .child(
                 div()
                     .text_size(px(m.control))
-                    .text_color(r.sidebar_text)
+                    .text_color(conduit_components::views::focus::on_selection(
+                        r.sidebar_text,
+                        t,
+                        lit,
+                    ))
                     .child(label),
             )
-            .on_click(move |_, _, cx| {
-                let _ = view.update(cx, |v, cx| v.show_section(section, cx));
+            .on_click(move |_, window, cx| {
+                let _ = view.update(cx, |v, cx| {
+                    window.focus(&v.sections_focus, cx);
+                    v.show_section(section, cx);
+                });
             })
+    }
+
+    /// The section tabs' own keys: ↑ and Home choose Users, ↓ and End
+    /// Groups (as the Settings sidebar's).
+    fn section_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        if ev.keystroke.modifiers.modified() {
+            return false;
+        }
+        let order = [Section::Users, Section::Groups];
+        let at = order.iter().position(|s| *s == self.section);
+        match row_step(ev.keystroke.key.as_str(), at, order.len()) {
+            Some(i) => {
+                self.show_section(order[i], cx);
+                true
+            }
+            None => matches!(ev.keystroke.key.as_str(), "up" | "down" | "home" | "end"),
+        }
     }
 
     fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
@@ -977,8 +1066,21 @@ impl AdminWindow {
             return;
         }
         self.section = section;
-        if section == Section::Groups && self.groups.groups().is_empty() {
-            self.read_groups(cx);
+        let behind = self.fresh.take_behind(section);
+        match section {
+            Section::Groups if behind => {
+                self.read_groups(cx);
+                let request = self.groups.detail_request();
+                self.read_group(request, cx);
+                self.read_members(cx);
+            }
+            Section::Groups if self.groups.groups().is_empty() => self.read_groups(cx),
+            Section::Users if behind => {
+                self.read_list(cx);
+                let request = self.users.detail_request();
+                self.read_detail(request, cx);
+            }
+            _ => {}
         }
         cx.notify();
     }
@@ -988,11 +1090,13 @@ impl AdminWindow {
         t: &ConduitTheme,
         l: &L10n,
         view: gpui_kit::WeakEntity<Self>,
+        key: bool,
         cx: &App,
     ) -> impl IntoElement {
         let r = t.roles;
         let m = t.metrics;
         let account = crate::views::sidebar::footer_account(&self.stores, cx);
+        let keys = view.clone();
         div()
             .id("admin-sidebar")
             .role(Role::Navigation)
@@ -1010,30 +1114,39 @@ impl AdminWindow {
                     .pl(px(TRAFFIC_LIGHTS_WIDTH)),
             )
             .child(
-                div()
-                    .id("admin-sections")
-                    .role(Role::TabList)
-                    .aria_label(SharedString::from(l.desktop_admin_panel()))
-                    .px(px(10.))
-                    .flex_1()
-                    .child(self.section_tab(
-                        "admin-section-users",
-                        l.desktop_admin_users(),
-                        conduit_components::assets::IconName::Users,
-                        Section::Users,
-                        1,
-                        view.clone(),
-                        t,
-                    ))
-                    .child(self.section_tab(
-                        "admin-section-groups",
-                        l.desktop_admin_groups(),
-                        conduit_components::assets::IconName::Network,
-                        Section::Groups,
-                        2,
-                        view,
-                        t,
-                    )),
+                table::own_keys(
+                    div()
+                        .id("admin-sections")
+                        .role(Role::TabList)
+                        .aria_label(SharedString::from(l.desktop_admin_panel())),
+                    &self.sections_focus,
+                    move |ev, _, cx| {
+                        keys.update(cx, |v, cx| v.section_key(ev, cx))
+                            .unwrap_or(false)
+                    },
+                )
+                .px(px(10.))
+                .flex_1()
+                .child(self.section_tab(
+                    "admin-section-users",
+                    l.desktop_admin_users(),
+                    conduit_components::assets::IconName::Users,
+                    Section::Users,
+                    1,
+                    key,
+                    view.clone(),
+                    t,
+                ))
+                .child(self.section_tab(
+                    "admin-section-groups",
+                    l.desktop_admin_groups(),
+                    conduit_components::assets::IconName::Network,
+                    Section::Groups,
+                    2,
+                    key,
+                    view,
+                    t,
+                )),
             )
             // Whose server this is, always in view.
             .child(
@@ -1845,6 +1958,27 @@ mod tests {
         let mut s = AccountsStore::new(crate::stores::rpc::fake::FakeDaemon::new().rpc());
         s.list = l;
         s
+    }
+
+    #[test]
+    fn a_change_that_ended_in_one_section_makes_the_other_read_again_when_shown() {
+        use Section::{Groups, Users};
+        // (changes ended, in order; section shown) → reads again
+        let rows: [(&[Section], Section, bool); 5] = [
+            (&[], Users, false),
+            (&[Groups], Users, true),
+            (&[Groups], Groups, false),
+            (&[Users], Groups, true),
+            (&[Users, Groups], Users, true),
+        ];
+        for (ended, shown, again) in rows {
+            let mut f = Freshness::default();
+            for s in ended {
+                f.change_ended(*s);
+            }
+            assert_eq!(f.take_behind(shown), again, "{ended:?} then {shown:?}");
+            assert!(!f.take_behind(shown), "read once: {ended:?} {shown:?}");
+        }
     }
 
     #[test]

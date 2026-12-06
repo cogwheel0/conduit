@@ -2257,6 +2257,9 @@ public struct AdminGroupChangeResult: Codable, Equatable, Sendable, CustomString
   public var notAdmin: Bool
   public var detail: AdminGroupDetail?
   public var droppedUserIds: [String]
+  /// An add was made, but who is in the group couldn't be read after it:
+  /// [droppedUserIds] is then empty and says nothing.
+  public var membersUnchecked: Bool
 
   public init(
     accountId: String,
@@ -2265,7 +2268,8 @@ public struct AdminGroupChangeResult: Codable, Equatable, Sendable, CustomString
     refusal: AdminRefusal? = nil,
     notAdmin: Bool = false,
     detail: AdminGroupDetail? = nil,
-    droppedUserIds: [String] = []
+    droppedUserIds: [String] = [],
+    membersUnchecked: Bool = false
   ) {
     self.accountId = accountId
     self.outcome = outcome
@@ -2274,6 +2278,7 @@ public struct AdminGroupChangeResult: Codable, Equatable, Sendable, CustomString
     self.notAdmin = notAdmin
     self.detail = detail
     self.droppedUserIds = droppedUserIds
+    self.membersUnchecked = membersUnchecked
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -2284,6 +2289,7 @@ public struct AdminGroupChangeResult: Codable, Equatable, Sendable, CustomString
     case notAdmin
     case detail
     case droppedUserIds
+    case membersUnchecked
   }
 
   public init(from decoder: Decoder) throws {
@@ -2295,6 +2301,7 @@ public struct AdminGroupChangeResult: Codable, Equatable, Sendable, CustomString
     self.notAdmin = try container.decodeIfPresent(Bool.self, forKey: .notAdmin) ?? false
     self.detail = try container.decodeIfPresent(AdminGroupDetail.self, forKey: .detail)
     self.droppedUserIds = try container.decodeIfPresent([String].self, forKey: .droppedUserIds) ?? []
+    self.membersUnchecked = try container.decodeIfPresent(Bool.self, forKey: .membersUnchecked) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -2306,6 +2313,7 @@ public struct AdminGroupChangeResult: Codable, Equatable, Sendable, CustomString
     try container.encode(self.notAdmin, forKey: .notAdmin)
     try container.encodeIfPresent(self.detail, forKey: .detail)
     try container.encode(self.droppedUserIds, forKey: .droppedUserIds)
+    try container.encode(self.membersUnchecked, forKey: .membersUnchecked)
   }
 }
 

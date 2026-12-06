@@ -552,13 +552,21 @@ void main() {
   });
 
   // An invented group stored with a permission key this app doesn't know.
-  Map<String, Object?> group(String id, {int updatedAt = 100}) => {
+  Map<String, Object?> group(
+    String id, {
+    int updatedAt = 100,
+    Object share = 'members',
+  }) => {
     'id': id,
     'name': 'Night Shift',
     'description': 'Overnight crew',
     'parent_group_id': 'g-harbour',
     'data': {
-      'config': {'share': 'members'},
+      'config': {
+        'share': share,
+        'default_models': ['model-lark'],
+      },
+      'badge': 'harbour',
     },
     'permissions': {
       'chat': {'temporary_enforced': true},
@@ -573,6 +581,14 @@ void main() {
       'refused with nothing sent if the group changed since', () async {
     owui.answer('GET', '/api/v1/groups/id/g-night', 200, group('g-night'));
     owui.answer('POST', '/api/v1/groups/id/g-night/update', 200, true);
+    // The server's group after the write, as the result must show it.
+    owui.answerAfter(
+      'POST /api/v1/groups/id/g-night/update',
+      'GET',
+      '/api/v1/groups/id/g-night',
+      200,
+      group('g-night', share: false),
+    );
     owui.bodies.clear();
     final made = await admin.updateGroup(
       const AdminGroupEdit(
@@ -583,13 +599,16 @@ void main() {
       ),
     );
     check(made.outcome).equals(AdminChangeOutcome.made);
-    check(made.detail?.group?.name).equals('Night Shift');
+    check(made.detail?.group?.share).equals(AdminGroupShare.noOne);
     final sent = jsonDecode(owui.bodies.single) as Map<String, Object?>;
+    // The group's other data goes back as read (Open WebUI 0.11 writes the
+    // column whole).
     check(sent).deepEquals({
       'name': 'Night Shift',
       'description': 'Overnight crew',
       'data': {
-        'config': {'share': false},
+        'config': {'share': false, 'default_models': <String>['model-lark']},
+        'badge': 'harbour',
       },
     });
     check(sent.containsKey('permissions')).isFalse();
@@ -604,9 +623,9 @@ void main() {
         move: true,
       ),
     );
-    check(
-      (jsonDecode(owui.bodies.single) as Map).containsKey('parent_group_id'),
-    ).isTrue();
+    final moved = jsonDecode(owui.bodies.single) as Map<String, Object?>;
+    check(moved.containsKey('parent_group_id')).isTrue();
+    check(moved['parent_group_id']).isNull();
     // Changed elsewhere since editing began: refused, nothing sent.
     owui.answer(
       'GET',
@@ -626,6 +645,37 @@ void main() {
     check(stale.outcome).equals(AdminChangeOutcome.refused);
     check(stale.refusal).equals(AdminRefusal.changedElsewhere);
     check(owui.asked.where((r) => r.startsWith('POST'))).isEmpty();
+  });
+
+  test('a members page past the last, after members left, comes back as '
+      'the last page there is', () async {
+    const path = '/api/v1/groups/id/g-night/members';
+    Map<String, Object?> members(int count) => {
+      'items': [
+        for (var i = 0; i < count; i++)
+          {
+            'id': 'u-$i',
+            'name': 'Crew $i',
+            'email': 'crew$i@example.test',
+            'role': 'user',
+            'membership_type': 'direct',
+            'via_group_ids': <String>[],
+          },
+      ],
+      'total': 30,
+      'counts': {'direct': 30, 'inherited': 0},
+    };
+    owui.answerAt(path, 2, 200, members(0));
+    owui.answerAt(path, 1, 200, members(30));
+    final page = await admin.groupMembers(
+      const AdminGroupMembersQuery(
+        accountId: _account,
+        groupId: 'g-night',
+        page: 2,
+      ),
+    );
+    check(page.page).equals(1);
+    check(page.items).length.equals(30);
   });
 
   test('a group made, deleted, and given members: each read back, and an '
@@ -652,6 +702,20 @@ void main() {
     );
     check(added.outcome).equals(AdminChangeOutcome.made);
     check(added.droppedUserIds).deepEquals(['u-nobody']);
+    check(added.membersUnchecked).isFalse();
+    // Who is in couldn't be read after the add: made, and said unchecked
+    // rather than all added.
+    owui.lose('GET', '/api/v1/groups/id/g-new/export');
+    final unread = await admin.addGroupMembers(
+      const AdminGroupMemberChange(
+        accountId: _account,
+        groupId: 'g-new',
+        userIds: ['u-wren', 'u-nobody'],
+      ),
+    );
+    check(unread.outcome).equals(AdminChangeOutcome.made);
+    check(unread.membersUnchecked).isTrue();
+    check(unread.droppedUserIds).isEmpty();
     owui.answer('DELETE', '/api/v1/groups/id/g-new/delete', 200, true);
     owui.answer('GET', '/api/v1/groups/id/g-new', 404, {
       'detail': "We could not find what you're looking for :/",
@@ -940,6 +1004,7 @@ final class _Owui implements HttpClientAdapter {
   final _answers = <String, (int, Object)>{};
   final _lost = <String>{};
   final _held = <String, _Held>{};
+  final _after = <String, (String, int, Object)>{};
   final asked = <String>[];
   final queries = <Map<String, String>>[];
   final bodies = <String>[];
@@ -953,6 +1018,19 @@ final class _Owui implements HttpClientAdapter {
       _answers['GET /api/v1/users/ $page'] = (status, body);
 
   void lose(String method, String path) => _lost.add('$method $path');
+
+  /// From the request [after] (method and path) on, [method] [path]
+  /// answers this instead.
+  void answerAfter(
+    String after,
+    String method,
+    String path,
+    int status,
+    Object body,
+  ) => _after[after] = ('$method $path', status, body);
+
+  void answerAt(String path, int page, int status, Object body) =>
+      _answers['GET $path $page'] = (status, body);
 
   _Held hold(String method, String path, int status, Object body) {
     answer(method, path, status, body);
@@ -988,6 +1066,9 @@ final class _Owui implements HttpClientAdapter {
         _answers['$key ${options.uri.queryParameters['page']}'] ??
         _answers[key] ??
         (404, {'detail': 'Not Found'});
+    if (_after.remove(key) case (final next, final s, final b)) {
+      _answers[next] = (s, b);
+    }
     return ResponseBody.fromString(
       body is String ? body : jsonEncode(body),
       status,

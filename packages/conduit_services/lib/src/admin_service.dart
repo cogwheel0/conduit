@@ -346,16 +346,34 @@ final class AdminService {
             );
         if (!_offered()) return failed(AdminReadFailure.notAdmin);
         try {
-          final page = await api.getAdminGroupMembers(
-            q.groupId,
-            membership: q.membership == AdminGroupMembership.inherited
-                ? OpenWebUiGroupMembership.inherited
-                : OpenWebUiGroupMembership.direct,
-            query: q.query,
-            page: q.page,
-            authSnapshot: snapshot,
-          );
+          Future<OpenWebUiAdminGroupMembersPage> read(int page) =>
+              api.getAdminGroupMembers(
+                q.groupId,
+                membership: q.membership == AdminGroupMembership.inherited
+                    ? OpenWebUiGroupMembership.inherited
+                    : OpenWebUiGroupMembership.direct,
+                query: q.query,
+                page: page,
+                authSnapshot: snapshot,
+              );
+          var page = await read(q.page);
           _stillIn(q.accountId, session, api, snapshot);
+          // Members gone since the page was asked for: the last page there
+          // is now, as the people list does, at most four asks.
+          for (
+            var retries = 0;
+            page.members.isEmpty &&
+                page.page > 1 &&
+                page.total > 0 &&
+                retries < 4;
+            retries++
+          ) {
+            final last =
+                (page.total + openWebUiGroupMembersPageSize - 1) ~/
+                openWebUiGroupMembersPageSize;
+            page = await read(math.min(last, page.page - 1));
+            _stillIn(q.accountId, session, api, snapshot);
+          }
           return AdminGroupMembersPage(
             accountId: q.accountId,
             groupId: q.groupId,
@@ -418,6 +436,7 @@ final class AdminService {
         move: e.move,
         moveTo: e.parentGroupId,
         share: e.share == null ? null : _shares[e.share],
+        data: now.data,
         authSnapshot: snapshot,
       );
       return e.groupId;
@@ -490,6 +509,7 @@ final class AdminService {
           bool notAdmin = false,
           AdminGroupDetail? detail,
           List<String> dropped = const <String>[],
+          bool unchecked = false,
         }) => AdminGroupChangeResult(
           accountId: accountId,
           outcome: outcome,
@@ -498,6 +518,7 @@ final class AdminService {
           notAdmin: notAdmin,
           detail: detail,
           droppedUserIds: dropped,
+          membersUnchecked: unchecked,
         );
         if (!_offered()) {
           return result(AdminChangeOutcome.refused, notAdmin: true);
@@ -538,6 +559,7 @@ final class AdminService {
         if (id == null || id.isEmpty) return result(outcome, refusal: refusal);
         final detail = await _readGroup(accountId, id, session, api, snapshot);
         var dropped = const <String>[];
+        var unchecked = false;
         if (asked.isNotEmpty && outcome == AdminChangeOutcome.made) {
           try {
             final present = await api.getAdminGroupMemberIds(
@@ -551,6 +573,7 @@ final class AdminService {
             ];
           } on OpenWebUiAdminException catch (_) {
             _stillIn(accountId, session, api, snapshot);
+            unchecked = true;
           }
         }
         return result(
@@ -559,6 +582,7 @@ final class AdminService {
           refusal: refusal,
           detail: detail,
           dropped: dropped,
+          unchecked: unchecked,
         );
       }),
     );

@@ -8,15 +8,19 @@
 //! | State | Fields | Allows |
 //! |---|---|---|
 //! | idle | `changing` none | the changes [`GroupsState::can`] offers for the group shown, read after its last change ended |
-//! | editing General | `general` = the group, the `updated_at` and values shown when editing began | Save sends only the fields changed, with that `updated_at` (the daemon refuses, sending nothing, if the group changed since) |
+//! | editing General | `general` = the group, the `updated_at` and values the form began from | nothing typed: the form follows every read; typed: kept, taking only the `updated_at` of this window's own member change ([`GroupsState::follow_read`]). Save sends only the fields changed, with that `updated_at` (the daemon refuses, sending nothing, if the group changed since) |
 //! | creating | `creating` some, nothing selected | Create sends the new group |
-//! | picking members | `picker` = the group and the people chosen | Add sends all chosen in one change |
+//! | picking members | `picker` = the group, the people chosen (kept across pages and searches), the page asked and its answer | Add sends all chosen in one change; a new search or page shows nothing of the old one until it comes |
+//! | members asked | `membership`, `member_query`, `member_page` | rows and the pick are of that ask only ([`GroupsState::view_members`]) |
 //! | asking | a sheet's [`AskedDelete`] out | nothing sent until Yes, then only if [`GroupsState::confirmed`] still holds |
-//! | change out | `changing` = action and group | no other change in the window; reads go on; a read of the group asked before the change is dropped |
+//! | change out | `changing` = action and group | no other change in the window, and no choosing in the picker; reads go on; a read of the group asked before the change is dropped |
+//! | not answered | `unconfirmed` = the read a change with no answer asked for | that read says the change isn't known, with or without the group |
 //!
 //! A change ends with its answer or its error; either way the hold goes,
 //! the list and the members page are asked for again, and the group is
 //! shown as the read the answer carries (or, with no answer, read again).
+//! A failed read draws what is true of it ([`ReadFailed`]): gone only when
+//! the server said so, otherwise Try Again; not-admin replaces the panel.
 //! A draft lives only while its form is drawn ([`GroupsState::settle_drafts`]).
 
 use std::collections::BTreeSet;
@@ -25,7 +29,7 @@ use conduit_protocol::{
     AdminChangeOutcome, AdminGroup, AdminGroupChangeResult, AdminGroupDetail, AdminGroupEdit,
     AdminGroupKey, AdminGroupList, AdminGroupMemberChange, AdminGroupMembersPage,
     AdminGroupMembersQuery, AdminGroupMembership, AdminGroupNew, AdminGroupShare, AdminReadFailure,
-    AdminRefusal,
+    AdminRefusal, AdminUserPage, AdminUserQuery, AdminUserSort,
 };
 
 /// A notice beside a group after a change, true only while the group shown
@@ -46,8 +50,10 @@ pub enum GroupNotice {
     ParentGone,
     /// The group changed elsewhere since editing began: nothing was sent.
     ChangedElsewhere,
-    /// An add left out people the server no longer has.
+    /// People chosen weren't in the group when it was read after an add.
     Dropped(usize),
+    /// An add was made, but who is in the group couldn't be read after it.
+    MembersUnchecked,
 }
 
 impl GroupNotice {
@@ -93,6 +99,39 @@ pub struct GeneralDraft {
     pub share_now: Option<AdminGroupShare>,
 }
 
+impl GeneralDraft {
+    fn of(g: &AdminGroup) -> Self {
+        Self {
+            group_id: g.id.clone(),
+            seen_updated_at: g.updated_at,
+            name: g.name.clone(),
+            description: g.group_description.clone(),
+            parent: g.parent_group_id.clone(),
+            share: g.share,
+            parent_now: g.parent_group_id.clone(),
+            share_now: g.share,
+        }
+    }
+
+    /// Whether the form differs from what it began with, given the fields'
+    /// text.
+    pub fn typed(&self, name: &str, description: &str) -> bool {
+        name != self.name
+            || description != self.description
+            || self.parent_now != self.parent
+            || self.share_now != self.share
+    }
+
+    /// Whether `g` shows what the form began from, `updated_at` aside.
+    fn began_from(&self, g: &AdminGroup) -> bool {
+        self.group_id == g.id
+            && self.name == g.name
+            && self.description == g.group_description
+            && self.parent == g.parent_group_id
+            && self.share == g.share
+    }
+}
+
 /// The New Group form.
 #[derive(Clone, Default, PartialEq)]
 pub struct CreateDraft {
@@ -101,11 +140,60 @@ pub struct CreateDraft {
     pub notice: Option<GroupNotice>,
 }
 
-/// Add Members: the people chosen for the group it was opened on.
+/// Add Members: the people chosen for the group it was opened on, kept
+/// across pages and searches, and the page of people shown.
 #[derive(Clone, PartialEq)]
 pub struct Picker {
     pub group_id: String,
     pub chosen: BTreeSet<String>,
+    pub query: String,
+    pub page: usize,
+    /// The latest page read for `query` and `page`; None while the first
+    /// is out.
+    pub people: Option<AdminUserPage>,
+}
+
+/// What a failed read draws in place of what it would have shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadFailed {
+    /// The panel gives way to "not an admin" (as the Users pane's).
+    NotAdmin,
+    /// "That group no longer exists."
+    Gone,
+    /// "Couldn't reach {server}." with Try Again.
+    Unreachable,
+}
+
+/// The reads the Groups pane makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupRead {
+    List,
+    Group,
+    Members,
+    People,
+}
+
+impl ReadFailed {
+    /// Gone only where the server said the group isn't there; any other
+    /// failure is one Try Again may get past.
+    pub fn of(read: GroupRead, failure: AdminReadFailure) -> Self {
+        match (read, failure) {
+            (_, AdminReadFailure::NotAdmin) => Self::NotAdmin,
+            (GroupRead::Group | GroupRead::Members, AdminReadFailure::NotFound) => Self::Gone,
+            _ => Self::Unreachable,
+        }
+    }
+}
+
+/// Where a deleted group's subgroups go, as the Delete sheet says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SubgroupsGo {
+    /// The group is top-level: they become top-level groups.
+    Top,
+    /// Up to its parent, by name.
+    To(String),
+    /// Up to its parent, which isn't in the list read: not named.
+    Up,
 }
 
 /// The Delete sheet's question: good for the group it named, while no
@@ -114,8 +202,7 @@ pub struct Picker {
 pub struct AskedDelete {
     pub group_id: String,
     pub name: String,
-    /// The parent its subgroups move to, by name (None: the top level).
-    pub parent_name: Option<String>,
+    pub subgroups: SubgroupsGo,
     ended: u64,
 }
 
@@ -161,6 +248,11 @@ pub struct GroupsState {
     list_generation: u64,
     detail_generation: u64,
     members_generation: u64,
+    people_generation: u64,
+    /// The detail read a change with no answer asked for: its answer says
+    /// the change isn't known ([`GroupNotice::OutcomeUnknown`] with a group
+    /// read, [`GroupNotice::Unverified`] without).
+    unconfirmed: Option<u64>,
     refresh: bool,
     ended: u64,
 }
@@ -188,9 +280,20 @@ impl GroupsState {
             list_generation: 0,
             detail_generation: 0,
             members_generation: 0,
+            people_generation: 0,
+            unconfirmed: None,
             refresh: false,
             ended: 0,
         }
+    }
+
+    /// The admin role is back: no read asked before it may say otherwise.
+    pub fn admin_back(&mut self) {
+        self.not_admin = false;
+        self.list_generation += 1;
+        self.detail_generation += 1;
+        self.members_generation += 1;
+        self.people_generation += 1;
     }
 
     // ---- reads ----
@@ -354,10 +457,17 @@ impl GroupsState {
         if detail.failure == Some(AdminReadFailure::NotAdmin) {
             self.not_admin = true;
         }
+        let notice = (self.unconfirmed.take() == Some(generation)).then(|| {
+            if detail.group.is_some() {
+                GroupNotice::OutcomeUnknown
+            } else {
+                GroupNotice::Unverified
+            }
+        });
         self.shown = Some(ShownGroup {
             group_id: detail.group_id.clone(),
             detail: Some(detail),
-            notice: None,
+            notice,
         });
         true
     }
@@ -368,6 +478,33 @@ impl GroupsState {
         (self.selected.as_deref() == Some(shown.group_id.as_str()))
             .then_some(())
             .and(shown.detail.as_ref()?.group.as_ref())
+    }
+
+    /// The members list asked for differently (Direct or Inherited, a
+    /// search, a page): the rows of the old ask are not drawn or acted on
+    /// while the new one is out.
+    pub fn view_members(
+        &mut self,
+        membership: AdminGroupMembership,
+        query: &str,
+        page: usize,
+    ) -> Option<(u64, AdminGroupMembersQuery)> {
+        let query = query.trim();
+        let page = page.max(1);
+        if (membership, query, page)
+            != (
+                self.membership,
+                self.member_query.as_str(),
+                self.member_page,
+            )
+        {
+            self.membership = membership;
+            self.member_query = query.to_string();
+            self.member_page = page;
+            self.members = None;
+            self.member = None;
+        }
+        self.members_request()
     }
 
     pub fn members_request(&mut self) -> Option<(u64, AdminGroupMembersQuery)> {
@@ -432,18 +569,29 @@ impl GroupsState {
         if self.general.as_ref().is_some_and(|d| d.group_id == g.id) {
             return self.general.clone();
         }
-        let draft = GeneralDraft {
-            group_id: g.id,
-            seen_updated_at: g.updated_at,
-            name: g.name,
-            description: g.group_description,
-            parent: g.parent_group_id.clone(),
-            share: g.share,
-            parent_now: g.parent_group_id,
-            share_now: g.share,
-        };
+        let draft = GeneralDraft::of(&g);
         self.general = Some(draft.clone());
         Some(draft)
+    }
+
+    /// Before each draw. With nothing typed the form isn't an edit yet: it
+    /// follows every read of the group, its values and `updated_at`. With
+    /// something typed it keeps what was typed and the `updated_at` it
+    /// began from (see [`Self::adopt_change`] for this window's own member
+    /// changes). Returns the draft when the fields should show it afresh.
+    pub fn follow_read(&mut self, typed: bool) -> Option<GeneralDraft> {
+        if self.not_admin {
+            return None;
+        }
+        let g = self.group()?;
+        let fresh = GeneralDraft::of(g);
+        match &self.general {
+            Some(d) if d.group_id == g.id && (typed || *d == fresh) => None,
+            _ => {
+                self.general = Some(fresh.clone());
+                Some(fresh)
+            }
+        }
     }
 
     /// Save: only the fields that differ from what the form began with.
@@ -498,6 +646,7 @@ impl GroupsState {
         self.general = None;
         self.picker = None;
         self.members = None;
+        self.member = None;
         self.deleted = None;
         self.creating = Some(CreateDraft::default());
         true
@@ -530,15 +679,17 @@ impl GroupsState {
             return None;
         }
         let g = self.group()?;
-        let parent_name = g
-            .parent_group_id
-            .as_deref()
-            .and_then(|p| self.groups().iter().find(|x| x.id == p))
-            .map(|p| p.name.clone());
+        let subgroups = match g.parent_group_id.as_deref() {
+            None => SubgroupsGo::Top,
+            Some(p) => match self.groups().iter().find(|x| x.id == p) {
+                Some(parent) => SubgroupsGo::To(parent.name.clone()),
+                None => SubgroupsGo::Up,
+            },
+        };
         Some(AskedDelete {
             group_id: g.id.clone(),
             name: g.name.clone(),
-            parent_name,
+            subgroups,
             ended: self.ended,
         })
     }
@@ -572,11 +723,65 @@ impl GroupsState {
         self.picker = Some(Picker {
             group_id: id,
             chosen: BTreeSet::new(),
+            query: String::new(),
+            page: 1,
+            people: None,
         });
         true
     }
 
+    /// A read of the picker's people: `query` as typed (a new search starts
+    /// at page 1) and the page moved by `step`.
+    pub fn people_request(&mut self, query: &str, step: isize) -> Option<(u64, AdminUserQuery)> {
+        let picker = self.picker.as_mut()?;
+        let query = query.trim();
+        let page = if picker.query != query {
+            1
+        } else {
+            picker.page.saturating_add_signed(step).max(1)
+        };
+        if (query, page) != (picker.query.as_str(), picker.page) {
+            // The old page isn't shown, or chosen from, under the new ask.
+            picker.query = query.to_string();
+            picker.page = page;
+            picker.people = None;
+        }
+        self.people_generation += 1;
+        Some((
+            self.people_generation,
+            AdminUserQuery {
+                account_id: self.account_id.clone(),
+                query: picker.query.clone(),
+                sort: AdminUserSort::Name,
+                descending: false,
+                page: picker.page as i64,
+            },
+        ))
+    }
+
+    pub fn adopt_people(&mut self, generation: u64, page: AdminUserPage) -> bool {
+        if generation != self.people_generation || page.account_id != self.account_id {
+            return false;
+        }
+        let Some(picker) = self.picker.as_mut() else {
+            return false;
+        };
+        if page.failure == Some(AdminReadFailure::NotAdmin) {
+            self.not_admin = true;
+        }
+        if page.failure.is_none() {
+            picker.page = page.page.max(1) as usize;
+        }
+        picker.people = Some(page);
+        true
+    }
+
+    /// Choose or unchoose a person; not while a change is out, which would
+    /// not carry it.
     pub fn toggle_chosen(&mut self, user_id: &str) {
+        if self.changing.is_some() {
+            return;
+        }
         if let Some(p) = self.picker.as_mut()
             && !p.chosen.remove(user_id)
         {
@@ -702,16 +907,36 @@ impl GroupsState {
             }
             (AdminChangeOutcome::Unknown, _) => Some(GroupNotice::Unverified),
             (AdminChangeOutcome::Refused, _) => Some(GroupNotice::refused(result.refusal)),
+            (AdminChangeOutcome::Made, _) if result.members_unchecked => {
+                Some(GroupNotice::MembersUnchecked)
+            }
             (AdminChangeOutcome::Made, _) if !result.dropped_user_ids.is_empty() => {
                 Some(GroupNotice::Dropped(result.dropped_user_ids.len()))
             }
             _ => None,
         };
         match change.action {
-            GroupAction::Edit if made => self.general = None,
+            // Made, or not known: the form shows what the server has now
+            // (the notice says which). Refused: kept, to be corrected.
+            GroupAction::Edit if result.outcome != AdminChangeOutcome::Refused => {
+                self.general = None
+            }
             GroupAction::AddMembers if made => self.picker = None,
             GroupAction::RemoveMembers if made => self.member = None,
             _ => {}
+        }
+        // A member change of ours moves the group's `updated_at`; its read
+        // is what the General form now stands beside, so the form takes it,
+        // unless that read shows the General values changed elsewhere.
+        if matches!(
+            change.action,
+            GroupAction::AddMembers | GroupAction::RemoveMembers
+        ) && let (Some(draft), Some(g)) = (
+            self.general.as_mut(),
+            result.detail.as_ref().and_then(|d| d.group.as_ref()),
+        ) && draft.began_from(g)
+        {
+            draft.seen_updated_at = g.updated_at;
         }
         // An edit refused because the group changed: the form starts over
         // from the read below.
@@ -746,7 +971,9 @@ impl GroupsState {
             detail: None,
             notice: Some(GroupNotice::Unverified),
         });
-        self.detail_request()
+        let request = self.detail_request();
+        self.unconfirmed = request.as_ref().map(|(g, _)| *g);
+        request
     }
 
     pub fn take_refresh(&mut self) -> bool {
@@ -814,6 +1041,7 @@ mod tests {
             not_admin: false,
             detail,
             dropped_user_ids: vec![],
+            members_unchecked: false,
         }
     }
 
@@ -921,7 +1149,7 @@ mod tests {
         // Yes as asked: sent for the group named; the pane says it went.
         let mut s = showing(vec![group("p", None), group("a", Some("p"))], "a");
         let asked = s.ask_delete().unwrap();
-        assert_eq!(asked.parent_name.as_deref(), Some("Group p"));
+        assert_eq!(asked.subgroups, SubgroupsGo::To("Group p".into()));
         let key = s.delete_request(&asked).unwrap();
         assert_eq!(key.group_id, "a");
         assert!(s.adopt_change(result(AdminChangeOutcome::Made, "a", None)));
@@ -1059,5 +1287,338 @@ mod tests {
             s.settle_drafts();
             assert!(s.general.is_none() && s.picker.is_none(), "{label}");
         }
+    }
+
+    fn people(
+        page: i64,
+        total: i64,
+        query: &str,
+        failure: Option<AdminReadFailure>,
+    ) -> AdminUserPage {
+        AdminUserPage {
+            account_id: ME.into(),
+            query: query.into(),
+            sort: AdminUserSort::Name,
+            descending: false,
+            page,
+            page_size: 30,
+            total,
+            items: vec![],
+            failure,
+        }
+    }
+
+    #[test]
+    fn the_delete_sheet_names_where_the_subgroups_go_only_when_it_knows() {
+        // (the group's parent, the groups listed) → what the sheet says
+        let rows: [(Option<&str>, bool, SubgroupsGo); 3] = [
+            (None, true, SubgroupsGo::Top),
+            (Some("p"), true, SubgroupsGo::To("Group p".into())),
+            // The list read failed after the group was: the parent is
+            // there, but not by name.
+            (Some("p"), false, SubgroupsGo::Up),
+        ];
+        for (parent, listed, says) in rows {
+            let mut s = showing(vec![group("p", None), group("a", parent)], "a");
+            if !listed {
+                let g = s.list_request();
+                s.adopt_list(
+                    g,
+                    AdminGroupList {
+                        account_id: ME.into(),
+                        groups: vec![],
+                        failure: Some(AdminReadFailure::Unreachable),
+                    },
+                );
+            }
+            assert_eq!(
+                s.ask_delete().unwrap().subgroups,
+                says,
+                "{parent:?} {listed}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_general_form_follows_reads_until_typed_in_and_takes_our_own_member_changes() {
+        fn read_back(name: &str, updated_at: i64) -> AdminGroupDetail {
+            let mut g = group("a", None);
+            g.name = name.into();
+            g.updated_at = updated_at;
+            detail(g)
+        }
+        // (typed in?, what came: our member change's read or a plain read,
+        // its name and updated_at) → the updated_at a save sends, the name
+        // the form began from
+        enum Came {
+            OurAdd(&'static str, i64),
+            Read(&'static str, i64),
+        }
+        let rows: [(&str, bool, Came, i64, &str); 6] = [
+            (
+                "nothing typed, our add",
+                false,
+                Came::OurAdd("Group a", 105),
+                105,
+                "Group a",
+            ),
+            (
+                "nothing typed, a read",
+                false,
+                Came::Read("Renamed elsewhere", 110),
+                110,
+                "Renamed elsewhere",
+            ),
+            (
+                "typed, our add",
+                true,
+                Came::OurAdd("Group a", 105),
+                105,
+                "Group a",
+            ),
+            // Our add's read shows the name changed elsewhere too: the
+            // save is still checked against what the form began from.
+            (
+                "typed, our add over a rename",
+                true,
+                Came::OurAdd("Renamed elsewhere", 105),
+                100,
+                "Group a",
+            ),
+            (
+                "typed, a read",
+                true,
+                Came::Read("Renamed elsewhere", 110),
+                100,
+                "Group a",
+            ),
+            (
+                "typed, our add refused",
+                true,
+                Came::OurAdd("Group a", 100),
+                100,
+                "Group a",
+            ),
+        ];
+        for (label, typed, came, sends, began) in rows {
+            let mut s = showing(vec![group("a", None)], "a");
+            s.follow_read(false).unwrap();
+            match came {
+                Came::OurAdd(name, at) => {
+                    assert!(s.begin_picker());
+                    s.toggle_chosen("u-wren");
+                    s.add_request().unwrap();
+                    s.adopt_change(result(
+                        AdminChangeOutcome::Made,
+                        "a",
+                        Some(read_back(name, at)),
+                    ));
+                }
+                Came::Read(name, at) => {
+                    let (g, _) = s.detail_request().unwrap();
+                    s.adopt_detail(g, read_back(name, at));
+                }
+            }
+            s.settle_drafts();
+            s.follow_read(typed);
+            let d = s.general.clone().unwrap();
+            assert_eq!(d.name, began, "{label}");
+            let edit = s
+                .edit_request("Night Crew", &d.description, d.parent.clone(), d.share)
+                .unwrap();
+            assert_eq!(edit.seen_updated_at, sends, "{label}");
+        }
+    }
+
+    #[test]
+    fn the_picker_pages_and_searches_keeping_who_is_chosen() {
+        let mut s = showing(vec![group("a", None)], "a");
+        assert!(s.begin_picker());
+        let (g1, q) = s.people_request("", 0).unwrap();
+        assert_eq!(q.page, 1);
+        assert!(s.adopt_people(g1, people(1, 75, "", None)));
+        s.toggle_chosen("u-wren");
+        // Next, then a search: a new search starts at page 1.
+        let (g2, q) = s.people_request("", 1).unwrap();
+        assert_eq!(q.page, 2);
+        // The old page isn't shown, or chosen from, under the new ask.
+        assert!(s.picker.as_ref().unwrap().people.is_none());
+        // An answer to an older ask is dropped.
+        assert!(!s.adopt_people(g1, people(1, 75, "", None)));
+        assert!(s.adopt_people(g2, people(2, 75, "", None)));
+        s.toggle_chosen("u-nell");
+        let (_, q) = s.people_request(" ne ", 0).unwrap();
+        assert_eq!((q.query.as_str(), q.page), ("ne", 1));
+        // Everyone chosen on any page or search goes in the one add.
+        assert_eq!(
+            s.add_request().unwrap().user_ids,
+            vec!["u-nell".to_string(), "u-wren".into()]
+        );
+        // While the add is out, nobody can be chosen or unchosen: the add
+        // would not carry it.
+        s.toggle_chosen("u-avery");
+        s.toggle_chosen("u-wren");
+        assert_eq!(
+            s.picker.as_ref().unwrap().chosen,
+            BTreeSet::from(["u-nell".to_string(), "u-wren".into()])
+        );
+    }
+
+    #[test]
+    fn each_failed_read_draws_what_is_true_of_it() {
+        use AdminReadFailure::{NotAdmin, NotFound, Unreachable};
+        use GroupRead::{Group, List, Members, People};
+        // (the read, how it failed) → what is drawn in its place
+        let rows = [
+            (List, Unreachable, ReadFailed::Unreachable),
+            (List, NotAdmin, ReadFailed::NotAdmin),
+            (List, NotFound, ReadFailed::Unreachable),
+            (Group, Unreachable, ReadFailed::Unreachable),
+            (Group, NotFound, ReadFailed::Gone),
+            (Group, NotAdmin, ReadFailed::NotAdmin),
+            (Members, Unreachable, ReadFailed::Unreachable),
+            (Members, NotFound, ReadFailed::Gone),
+            (Members, NotAdmin, ReadFailed::NotAdmin),
+            (People, Unreachable, ReadFailed::Unreachable),
+            (People, NotFound, ReadFailed::Unreachable),
+            (People, NotAdmin, ReadFailed::NotAdmin),
+        ];
+        for (read, failure, drawn) in rows {
+            assert_eq!(ReadFailed::of(read, failure), drawn, "{read:?} {failure:?}");
+        }
+        // Not-admin from any read replaces the panel.
+        let mut s = showing(vec![group("a", None)], "a");
+        assert!(s.begin_picker());
+        let (g, _) = s.people_request("", 0).unwrap();
+        s.adopt_people(g, people(1, 0, "", Some(NotAdmin)));
+        assert!(s.not_admin);
+    }
+
+    #[test]
+    fn a_change_with_no_answer_keeps_saying_so_through_the_read_after_it() {
+        let gone = |s: &mut GroupsState, g: u64, group: Option<AdminGroup>| {
+            s.adopt_detail(
+                g,
+                AdminGroupDetail {
+                    account_id: ME.into(),
+                    group_id: "a".into(),
+                    failure: group.is_none().then_some(AdminReadFailure::Unreachable),
+                    group,
+                },
+            );
+        };
+        // (the read after it found the group?) → the notice
+        for (found, notice) in [
+            (true, GroupNotice::OutcomeUnknown),
+            (false, GroupNotice::Unverified),
+        ] {
+            let mut s = showing(vec![group("a", None)], "a");
+            s.member = Some("u-wren".into());
+            s.remove_request().unwrap();
+            let (g, _) = s.change_failed().unwrap();
+            gone(&mut s, g, found.then(|| group("a", None)));
+            assert_eq!(s.shown.as_ref().unwrap().notice, Some(notice), "{found}");
+            // A read after that one is an ordinary read.
+            let (g, _) = s.detail_request().unwrap();
+            gone(&mut s, g, Some(group("a", None)));
+            assert_eq!(s.shown.as_ref().unwrap().notice, None);
+        }
+    }
+
+    #[test]
+    fn an_edit_not_known_closes_its_form_and_one_refused_keeps_it() {
+        for (outcome, kept) in [
+            (AdminChangeOutcome::Unknown, false),
+            (AdminChangeOutcome::Made, false),
+            (AdminChangeOutcome::Refused, true),
+        ] {
+            let mut s = showing(vec![group("a", None)], "a");
+            let d = s.begin_general().unwrap();
+            s.edit_request("Night Crew", &d.description, d.parent.clone(), d.share)
+                .unwrap();
+            s.adopt_change(result(outcome, "a", Some(detail(group("a", None)))));
+            assert_eq!(s.general.is_some(), kept, "{outcome:?}");
+        }
+    }
+
+    #[test]
+    fn members_asked_differently_drop_the_old_rows_and_the_pick() {
+        let page = |q: &AdminGroupMembersQuery| AdminGroupMembersPage {
+            account_id: ME.into(),
+            group_id: q.group_id.clone(),
+            membership: q.membership,
+            query: q.query.clone(),
+            page: q.page,
+            page_size: 30,
+            total: 31,
+            direct: 31,
+            inherited: 0,
+            items: vec![conduit_protocol::AdminGroupMember {
+                id: "u-wren".into(),
+                name: "Wren Hollis".into(),
+                email: "wren@example.test".into(),
+                role: "user".into(),
+                direct: true,
+                via_group_ids: vec![],
+            }],
+            failure: None,
+        };
+        let mut s = showing(vec![group("a", None)], "a");
+        let (g, q) = s.members_request().unwrap();
+        s.adopt_members(g, page(&q));
+        s.member = Some("u-wren".into());
+        // The same ask again (a refresh after a change): kept meanwhile.
+        s.view_members(AdminGroupMembership::Direct, "", 1);
+        assert!(s.members.is_some() && s.member.is_some());
+        type Ask = (AdminGroupMembership, &'static str, usize);
+        let asks: [(&str, Ask); 3] = [
+            ("Inherited", (AdminGroupMembership::Inherited, "", 1)),
+            ("a search", (AdminGroupMembership::Direct, "wr", 1)),
+            ("the next page", (AdminGroupMembership::Direct, "", 2)),
+        ];
+        for (label, (m, q, n)) in asks {
+            let mut s = s.clone();
+            s.view_members(m, q, n).unwrap();
+            assert!(s.members.is_none() && s.member.is_none(), "{label}");
+            assert!(!s.can(GroupAction::RemoveMembers), "{label}");
+        }
+    }
+
+    #[test]
+    fn small_resets_new_group_and_the_admin_role_back() {
+        // New Group drops the member picked in the last group.
+        let mut s = showing(vec![group("a", None)], "a");
+        s.member = Some("u-wren".into());
+        assert!(s.begin_create());
+        assert!(s.member.is_none());
+        // A read out before the admin role came back can't take it away.
+        let mut s = showing(vec![group("a", None)], "a");
+        let g = s.list_request();
+        s.admin_back();
+        assert!(!s.adopt_list(
+            g,
+            AdminGroupList {
+                account_id: ME.into(),
+                groups: vec![],
+                failure: Some(AdminReadFailure::NotAdmin),
+            },
+        ));
+        assert!(!s.not_admin);
+        // An add made but not checked says so, not "all added".
+        let mut s = showing(vec![group("a", None)], "a");
+        assert!(s.begin_picker());
+        s.toggle_chosen("u-wren");
+        s.add_request().unwrap();
+        let mut made = result(
+            AdminChangeOutcome::Made,
+            "a",
+            Some(detail(group("a", None))),
+        );
+        made.members_unchecked = true;
+        s.adopt_change(made);
+        assert_eq!(
+            s.shown.as_ref().unwrap().notice,
+            Some(GroupNotice::MembersUnchecked)
+        );
     }
 }

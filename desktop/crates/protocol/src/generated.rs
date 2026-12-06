@@ -1003,6 +1003,10 @@ pub struct AdminGroupChangeResult {
     pub detail: Option<AdminGroupDetail>,
     #[serde(default)]
     pub dropped_user_ids: Vec<String>,
+    /// An add was made, but who is in the group couldn't be read after it:
+    /// `droppedUserIds` is then empty and says nothing.
+    #[serde(default)]
+    pub members_unchecked: bool,
 }
 
 impl std::fmt::Debug for AdminGroupChangeResult {

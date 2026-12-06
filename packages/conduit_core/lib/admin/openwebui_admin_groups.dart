@@ -35,6 +35,7 @@ final class OpenWebUiAdminGroup {
     required this.memberCount,
     required this.updatedAt,
     required this.customPermissions,
+    this.data = const <String, Object?>{},
   });
 
   final String id;
@@ -54,6 +55,10 @@ final class OpenWebUiAdminGroup {
   /// The group has permissions of its own (else it uses the defaults).
   final bool customPermissions;
 
+  /// The group's `data` as read, sent back with only the sharing changed:
+  /// Open WebUI 0.11 writes the column whole (0.12 on merge it).
+  final Map<String, Object?> data;
+
   static OpenWebUiAdminGroup? fromServer(Object? json) {
     if (json is! Map) return null;
     final id = json['id'];
@@ -71,6 +76,7 @@ final class OpenWebUiAdminGroup {
       memberCount: _int(json['member_count']),
       updatedAt: _int(json['updated_at']),
       customPermissions: permissions is Map && permissions.isNotEmpty,
+      data: data is Map ? Map<String, Object?>.from(data) : const {},
     );
   }
 

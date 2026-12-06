@@ -5,17 +5,18 @@
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::views::focus::{ControlExt as _, Ring, on_selection};
 use conduit_components::views::kit::{Button, Segment, Segmented};
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     AdminGroupChangeResult, AdminGroupKey, AdminGroupListQuery, AdminGroupMembership,
-    AdminGroupShare, AdminReadFailure, AdminUserQuery, methods,
+    AdminGroupShare, AdminReadFailure, AdminUserPage, methods,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, FontWeight, Role, SharedString, Window, div, px};
 
-use super::groups::{GroupAction, GroupListing, GroupNotice};
-use super::{AdminWindow, GroupTab, clear, edit_field, message_pane, note, set};
+use super::groups::{GroupAction, GroupListing, GroupNotice, GroupRead, ReadFailed, SubgroupsGo};
+use super::{AdminWindow, GroupTab, Section, clear, edit_field, message_pane, note, set};
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
@@ -99,10 +100,19 @@ impl AdminWindow {
     }
 
     pub(super) fn read_members(&mut self, cx: &mut Context<Self>) {
+        let request = self.groups.members_request();
+        self.read_members_for(request, cx);
+    }
+
+    pub(super) fn read_members_for(
+        &mut self,
+        request: Option<(u64, conduit_protocol::AdminGroupMembersQuery)>,
+        cx: &mut Context<Self>,
+    ) {
         if self.groups.not_admin {
             return;
         }
-        let Some((generation, query)) = self.groups.members_request() else {
+        let Some((generation, query)) = request else {
             return;
         };
         let call = cx.background_spawn(self.rpc(cx).call::<methods::AdminGroupsMembers>(&query));
@@ -138,37 +148,120 @@ impl AdminWindow {
         }));
     }
 
-    /// The people Add Members offers: the server's list, searched.
-    fn read_picker(&mut self, cx: &mut Context<Self>) {
-        self.picker_generation += 1;
-        let generation = self.picker_generation;
-        let query = AdminUserQuery {
-            account_id: self.groups.account_id.clone(),
-            query: forms::text(&self.picker_search, cx),
-            sort: conduit_protocol::AdminUserSort::Name,
-            descending: false,
-            page: 1,
+    /// The people Add Members offers: the server's list, searched, a page
+    /// at a time (`step` moves the page; a new search starts at 1).
+    fn read_people(&mut self, step: isize, cx: &mut Context<Self>) {
+        if self.groups.not_admin {
+            return;
+        }
+        let text = forms::text(&self.picker_search, cx);
+        let Some((generation, query)) = self.groups.people_request(&text, step) else {
+            return;
         };
         let call = cx.background_spawn(self.rpc(cx).call::<methods::AdminUsersList>(&query));
         self._picker = Some(cx.spawn(async move |this, cx| {
             let result = call.await;
             let _ = this.update(cx, |this, cx| {
-                if generation != this.picker_generation {
-                    return;
+                let page = match result {
+                    Ok(page) => page,
+                    Err(e) => {
+                        log::warn!("admin.users.list: {}", e.code.as_str());
+                        if super::session_ended(&e) {
+                            return;
+                        }
+                        AdminUserPage {
+                            account_id: query.account_id.clone(),
+                            query: query.query.clone(),
+                            sort: query.sort,
+                            descending: query.descending,
+                            page: query.page,
+                            page_size: 30,
+                            total: 0,
+                            items: vec![],
+                            failure: Some(AdminReadFailure::Unreachable),
+                        }
+                    }
+                };
+                if this.groups.adopt_people(generation, page) {
+                    cx.notify();
                 }
-                if let Ok(page) = result
-                    && page.account_id == this.groups.account_id
-                {
-                    this.picker_people = Some(page);
-                }
-                cx.notify();
             });
         }));
+        cx.notify();
     }
 
-    pub(super) fn select_group(&mut self, id: String, cx: &mut Context<Self>) {
+    /// The group list's own keys: the arrows, Home and End move the
+    /// selection (as the Users table's).
+    fn group_key(
+        &mut self,
+        ev: &gpui_kit::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if ev.keystroke.modifiers.modified() {
+            return false;
+        }
+        let key = ev.keystroke.key.as_str();
+        let ids: Vec<String> = self
+            .groups
+            .tree()
+            .iter()
+            .map(|(g, _)| g.id.clone())
+            .collect();
+        let at = self
+            .groups
+            .selected
+            .as_ref()
+            .and_then(|s| ids.iter().position(|i| i == s));
+        match conduit_components::views::table::row_step(key, at, ids.len()) {
+            Some(i) => {
+                self.select_group(ids[i].clone(), window, cx);
+                true
+            }
+            None => matches!(key, "up" | "down" | "home" | "end"),
+        }
+    }
+
+    /// The members list's own keys: the arrows, Home and End move among the
+    /// direct members (only they can be picked, for Remove).
+    fn member_key(&mut self, ev: &gpui_kit::KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        if ev.keystroke.modifiers.modified() {
+            return false;
+        }
+        let key = ev.keystroke.key.as_str();
+        let ids: Vec<String> = self
+            .groups
+            .members
+            .as_ref()
+            .filter(|p| p.failure.is_none())
+            .map(|p| {
+                p.items
+                    .iter()
+                    .filter(|m| m.direct)
+                    .map(|m| m.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let at = self
+            .groups
+            .member
+            .as_ref()
+            .and_then(|s| ids.iter().position(|i| i == s));
+        match conduit_components::views::table::row_step(key, at, ids.len()) {
+            Some(i) => {
+                self.groups.member = Some(ids[i].clone());
+                cx.notify();
+                true
+            }
+            None => matches!(key, "up" | "down" | "home" | "end"),
+        }
+    }
+
+    pub(super) fn select_group(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let request = self.groups.select(id);
         if request.is_some() {
+            // The search ends with the query it asked.
+            clear(&self.member_search, window, cx);
             self.group_tab = GroupTab::General;
             self.read_members(cx);
         }
@@ -186,9 +279,13 @@ impl AdminWindow {
         cx: &mut Context<Self>,
     ) {
         let call = cx.background_spawn(call);
+        // One change at a time in the window, from this moment, not from
+        // the next draw.
+        self.users.busy_elsewhere = true;
         self._change = Some(cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
             let _ = this.update_in(cx, |this, window, cx| {
+                this.fresh.change_ended(Section::Groups);
                 match result {
                     Ok(result) => {
                         this.groups.adopt_change(result);
@@ -254,9 +351,10 @@ impl AdminWindow {
             return;
         };
         let l = cx.l10n().clone();
-        let message = match &asked.parent_name {
-            Some(parent) => l.desktop_admin_delete_group_message(parent),
-            None => l.desktop_admin_delete_group_message_top(),
+        let message = match &asked.subgroups {
+            SubgroupsGo::To(parent) => l.desktop_admin_delete_group_message(parent),
+            SubgroupsGo::Up => l.desktop_admin_delete_group_message_parent(),
+            SubgroupsGo::Top => l.desktop_admin_delete_group_message_top(),
         };
         let spec = SheetSpec::new(
             l.desktop_admin_delete_group_title(&asked.name),
@@ -286,14 +384,18 @@ impl AdminWindow {
             return;
         }
         clear(&self.picker_search, window, cx);
-        self.picker_people = None;
-        self.read_picker(cx);
+        self.read_people(0, cx);
         cx.notify();
     }
 
     pub(super) fn picker_search_changed(&mut self, cx: &mut Context<Self>) {
-        if self.groups.picker.is_some() {
-            self.read_picker(cx);
+        if self
+            .groups
+            .picker
+            .as_ref()
+            .is_some_and(|p| p.query != forms::text(&self.picker_search, cx).trim())
+        {
+            self.read_people(0, cx);
         }
     }
 
@@ -353,9 +455,13 @@ impl AdminWindow {
     /// General form starts from the group shown; ended forms are emptied.
     pub(super) fn tidy_group_forms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.groups.settle_drafts();
-        if self.groups.general.is_none()
-            && let Some(draft) = self.groups.begin_general()
-        {
+        let typed = self.groups.general.as_ref().is_some_and(|d| {
+            d.typed(
+                &forms::raw(&self.group_name, cx),
+                &forms::raw(&self.group_description, cx),
+            )
+        });
+        if let Some(draft) = self.groups.follow_read(typed) {
             set(&self.group_name, &draft.name, window, cx);
             set(&self.group_description, &draft.description, window, cx);
         }
@@ -365,7 +471,6 @@ impl AdminWindow {
         }
         if self.groups.picker.is_none() {
             clear(&self.picker_search, window, cx);
-            self.picker_people = None;
         }
     }
 
@@ -380,11 +485,13 @@ impl AdminWindow {
         let r = t.roles;
         let m = t.metrics;
         let view = cx.entity().downgrade();
-        let rows: Vec<AnyElement> = self
-            .groups
-            .tree()
+        let key = self.groups_focus.is_focused(window);
+        let tree = self.groups.tree();
+        let count = tree.len();
+        let rows: Vec<AnyElement> = tree
             .into_iter()
-            .map(|(g, depth)| {
+            .enumerate()
+            .map(|(i, (g, depth))| {
                 let selected = self.groups.selected.as_deref() == Some(g.id.as_str());
                 let id = g.id.clone();
                 let view = view.clone();
@@ -393,58 +500,52 @@ impl AdminWindow {
                 } else {
                     l.desktop_admin_group_uses_defaults()
                 };
-                let count = l.desktop_admin_group_direct_members(g.member_count);
-                div()
-                    .id(SharedString::from(format!("admin-group-{}", g.id)))
-                    .role(Role::Row)
-                    .aria_label(SharedString::from(format!("{}, {count}, {kind}", g.name)))
-                    .aria_selected(selected)
-                    .pl(px(8. + 16. * depth as f32))
-                    .pr(px(8.))
-                    .py(px(5.))
-                    .rounded(t.row_radius())
-                    .when(selected, |d| {
-                        d.bg(conduit_components::views::focus::selection_fill(&t, false))
-                    })
-                    .cursor_pointer()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .text_size(px(m.control))
-                            .text_color(r.text)
-                            .truncate()
-                            .child(g.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(m.small))
-                            .text_color(r.text_subtle)
-                            .child(format!("{count} · {kind}")),
-                    )
-                    .on_click(move |_, _, cx| {
-                        let _ = view.update(cx, |v, cx| v.select_group(id.clone(), cx));
-                    })
-                    .into_any_element()
+                let members = l.desktop_admin_group_direct_members(g.member_count);
+                list_row(
+                    SharedString::from(format!("admin-group-{}", g.id)),
+                    format!("{}, {members}, {kind}", g.name),
+                    (i, count),
+                    selected,
+                    key,
+                    &t,
+                )
+                .pl(px(8. + 16. * depth as f32))
+                .pr(px(8.))
+                .child(
+                    div()
+                        .text_size(px(m.control))
+                        .text_color(on_selection(r.text, &t, selected && key))
+                        .truncate()
+                        .child(g.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(m.small))
+                        .text_color(on_selection(r.text_subtle, &t, selected && key))
+                        .child(format!("{members} · {kind}")),
+                )
+                .on_click(move |_, window, cx| {
+                    let _ = view.update(cx, |v, cx| {
+                        window.focus(&v.groups_focus, cx);
+                        v.select_group(id.clone(), window, cx);
+                    });
+                })
+                .into_any_element()
             })
             .collect();
         let empty = match &self.groups.listing {
-            GroupListing::Failed(_) => Some(
-                message_pane(
-                    l.desktop_admin_unreachable(server),
-                    Some((
-                        l.desktop_try_again(),
-                        Rc::new({
-                            let view = view.clone();
-                            move |_, _, cx| {
-                                let _ = view.update(cx, |v, cx| v.read_groups(cx));
-                            }
-                        }),
-                    )),
-                    &t,
-                )
-                .into_any_element(),
-            ),
+            GroupListing::Failed(f) => Some(failed_pane(
+                ReadFailed::of(GroupRead::List, *f),
+                server,
+                Rc::new({
+                    let view = view.clone();
+                    move |_, _, cx| {
+                        let _ = view.update(cx, |v, cx| v.read_groups(cx));
+                    }
+                }),
+                &l,
+                &t,
+            )),
             GroupListing::Groups(g) if g.is_empty() => {
                 Some(message_pane(l.desktop_admin_groups_empty(), None, &t).into_any_element())
             }
@@ -452,8 +553,6 @@ impl AdminWindow {
         };
         let list = div()
             .id("admin-groups-list")
-            .role(Role::List)
-            .aria_label(SharedString::from(l.desktop_admin_groups()))
             .w(px(280.))
             .flex_none()
             .h_full()
@@ -484,18 +583,31 @@ impl AdminWindow {
                     }),
             )
             .child(
-                div()
-                    .id("admin-groups-rows")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .children(empty)
-                    .children(rows),
+                conduit_components::views::table::own_keys(
+                    div()
+                        .id("admin-groups-rows")
+                        .role(Role::Table)
+                        .aria_label(SharedString::from(l.desktop_admin_groups()))
+                        .aria_row_count(count),
+                    &self.groups_focus,
+                    {
+                        let view = view.clone();
+                        move |ev, window, cx| {
+                            view.update(cx, |v, cx| v.group_key(ev, window, cx))
+                                .unwrap_or(false)
+                        }
+                    },
+                )
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .children(empty)
+                .children(rows),
             );
-        let detail = self.group_detail(window, cx);
+        let detail = self.group_detail(server, window, cx);
         div()
             .flex_1()
             .min_w_0()
@@ -523,7 +635,12 @@ impl AdminWindow {
             .into_any_element()
     }
 
-    fn group_detail(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn group_detail(
+        &mut self,
+        server: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let l = cx.l10n().clone();
         let t = cx.conduit().clone();
         let busy = self.groups.changing.is_some() || self.groups.busy_elsewhere;
@@ -623,25 +740,28 @@ impl AdminWindow {
         };
         let notice = shown.notice.map(|n| notice_text(n, &l));
         let Some(group) = self.groups.group().cloned() else {
-            let failed = shown.detail.as_ref().is_some_and(|d| d.failure.is_some());
+            let failed = shown
+                .detail
+                .as_ref()
+                .and_then(|d| d.failure)
+                .map(|f| ReadFailed::of(GroupRead::Group, f));
+            let retry = view.clone();
             return div()
                 .flex()
                 .flex_col()
                 .gap(px(10.))
                 .when_some(notice, |d, n| d.child(note("admin-group-notice", n, &t)))
-                .when(failed, |d| {
-                    let view = view.clone();
-                    d.child(message_pane(
-                        l.desktop_admin_group_gone(),
-                        Some((
-                            l.desktop_try_again(),
-                            Rc::new(move |_, _, cx| {
-                                let _ = view.update(cx, |v, cx| {
-                                    let request = v.groups.detail_request();
-                                    v.read_group(request, cx);
-                                });
-                            }),
-                        )),
+                .when_some(failed, |d, failed| {
+                    d.child(failed_pane(
+                        failed,
+                        server,
+                        Rc::new(move |_, _, cx| {
+                            let _ = retry.update(cx, |v, cx| {
+                                let request = v.groups.detail_request();
+                                v.read_group(request, cx);
+                            });
+                        }),
+                        &l,
                         &t,
                     ))
                 })
@@ -671,7 +791,7 @@ impl AdminWindow {
         }));
         let body = match self.group_tab {
             GroupTab::General => self.general_form(&group, busy, window, cx),
-            GroupTab::Members => self.members_list(busy, window, cx),
+            GroupTab::Members => self.members_list(server, busy, window, cx),
         };
         div()
             .id("admin-group-body")
@@ -722,10 +842,10 @@ impl AdminWindow {
             .unwrap_or_default();
         let share = draft.as_ref().and_then(|d| d.share_now);
         let changed = draft.as_ref().is_some_and(|d| {
-            forms::raw(&self.group_name, cx) != d.name
-                || forms::raw(&self.group_description, cx) != d.description
-                || d.parent_now != d.parent
-                || d.share_now != d.share
+            d.typed(
+                &forms::raw(&self.group_name, cx),
+                &forms::raw(&self.group_description, cx),
+            )
         });
         let view = cx.entity().downgrade();
         let revert = view.clone();
@@ -817,6 +937,7 @@ impl AdminWindow {
 
     fn members_list(
         &mut self,
+        server: &str,
         busy: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -827,66 +948,48 @@ impl AdminWindow {
         let m = t.metrics;
         let view = cx.entity().downgrade();
         if let Some(picker) = self.groups.picker.clone() {
-            let people: Vec<AnyElement> = self
-                .picker_people
+            let people = picker.people.clone();
+            let failed = people
                 .as_ref()
+                .and_then(|p| p.failure)
+                .map(|f| ReadFailed::of(GroupRead::People, f));
+            let rows: Vec<AnyElement> = people
+                .as_ref()
+                .filter(|p| p.failure.is_none())
                 .map(|p| p.items.clone())
                 .unwrap_or_default()
                 .into_iter()
                 .map(|u| {
                     let on = picker.chosen.contains(&u.id);
-                    let id = u.id.clone();
-                    let view = view.clone();
-                    div()
-                        .id(SharedString::from(format!("admin-pick-{}", u.id)))
-                        .role(Role::CheckBox)
-                        .aria_label(SharedString::from(format!("{}, {}", u.name, u.email)))
-                        .aria_toggled(if on {
-                            gpui_kit::Toggled::True
-                        } else {
-                            gpui_kit::Toggled::False
-                        })
-                        .px(px(6.))
-                        .py(px(4.))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .cursor_pointer()
-                        .child(crate::views::settings::controls::checkbox(
-                            SharedString::from(format!("admin-pick-box-{}", u.id)),
-                            u.name.clone(),
-                            on,
-                            Rc::new({
-                                let id = id.clone();
-                                let view = view.clone();
-                                move |_, _, cx| {
-                                    let _ = view.update(cx, |v, cx| {
-                                        v.groups.toggle_chosen(&id);
-                                        cx.notify();
-                                    });
-                                }
-                            }),
-                            window,
-                            cx,
-                        ))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(m.control))
-                                .child(format!("{}  {}", u.name, u.email)),
-                        )
-                        .on_click(move |_, _, cx| {
+                    let toggle: Rc<dyn Fn(&mut gpui_kit::App)> = Rc::new({
+                        let id = u.id.clone();
+                        let view = view.clone();
+                        move |cx| {
                             let _ = view.update(cx, |v, cx| {
                                 v.groups.toggle_chosen(&id);
                                 cx.notify();
                             });
-                        })
-                        .into_any_element()
+                        }
+                    });
+                    pick_row(
+                        &u.id,
+                        format!("{}, {}", u.name, u.email),
+                        format!("{}  {}", u.name, u.email),
+                        (on, busy),
+                        toggle,
+                        window,
+                        cx,
+                    )
+                    .into_any_element()
                 })
                 .collect();
+            let range = people
+                .as_ref()
+                .filter(|p| p.failure.is_none())
+                .map(|p| page_info(p.page, p.page_size, p.total));
+            let retry = view.clone();
             let cancel = view.clone();
+            let chosen = picker.chosen.len();
             return div()
                 .flex()
                 .flex_col()
@@ -896,8 +999,41 @@ impl AdminWindow {
                     l.desktop_search(),
                     &t,
                 ))
-                .children(people)
+                .when_some(failed, |d, failed| {
+                    d.child(failed_pane(
+                        failed,
+                        server,
+                        Rc::new(move |_, _, cx| {
+                            let _ = retry.update(cx, |v, cx| v.read_people(0, cx));
+                        }),
+                        &l,
+                        &t,
+                    ))
+                })
+                .children(rows)
+                .when_some(range, |d, range| {
+                    let (back, next) = (view.clone(), view.clone());
+                    d.child(page_bar(
+                        "admin-pick",
+                        range,
+                        Rc::new(move |_, _, cx| {
+                            let _ = back.update(cx, |v, cx| v.read_people(-1, cx));
+                        }),
+                        Rc::new(move |_, _, cx| {
+                            let _ = next.update(cx, |v, cx| v.read_people(1, cx));
+                        }),
+                        &l,
+                        &t,
+                    ))
+                })
                 .child(forms::form_buttons(vec![
+                    div()
+                        .text_size(px(m.small))
+                        .text_color(r.text_subtle)
+                        .when(chosen > 0, |d| {
+                            d.child(l.desktop_selected_count(chosen as i64))
+                        })
+                        .into_any_element(),
                     Button::new("admin-pick-cancel", l.cancel())
                         .disabled(busy)
                         .on_click(Rc::new(move |_, window, cx| {
@@ -910,7 +1046,7 @@ impl AdminWindow {
                         .into_any_element(),
                     Button::new("admin-pick-add", l.desktop_admin_add_members())
                         .primary()
-                        .disabled(busy || picker.chosen.is_empty())
+                        .disabled(busy || chosen == 0)
                         .on_click(Rc::new(move |_, window, cx| {
                             let _ = view.update(cx, |v, cx| v.add_members(window, cx));
                         }))
@@ -932,14 +1068,14 @@ impl AdminWindow {
             let view = view.clone();
             move |i, _, cx| {
                 let _ = view.update(cx, |v, cx| {
-                    v.groups.membership = if i == 1 {
+                    let membership = if i == 1 {
                         AdminGroupMembership::Inherited
                     } else {
                         AdminGroupMembership::Direct
                     };
-                    v.groups.member_page = 1;
-                    v.groups.member = None;
-                    v.read_members(cx);
+                    let query = v.groups.member_query.clone();
+                    let request = v.groups.view_members(membership, &query, 1);
+                    v.read_members_for(request, cx);
                     cx.notify();
                 });
             }
@@ -952,69 +1088,67 @@ impl AdminWindow {
                 .map(|g| g.name.clone())
         };
         let page = self.groups.members.clone();
-        let rows: Vec<AnyElement> = page
+        let failed = page
             .as_ref()
-            .map(|p| p.items.clone())
-            .unwrap_or_default()
+            .and_then(|p| p.failure)
+            .map(|f| ReadFailed::of(GroupRead::Members, f));
+        let page = page.filter(|p| p.failure.is_none());
+        let key = self.members_focus.is_focused(window);
+        let items = page.as_ref().map(|p| p.items.clone()).unwrap_or_default();
+        let count = items.len();
+        let rows: Vec<AnyElement> = items
             .into_iter()
-            .map(|member| {
+            .enumerate()
+            .map(|(i, member)| {
                 let picked = self.groups.member.as_deref() == Some(member.id.as_str());
                 let through = member
                     .via_group_ids
                     .first()
                     .and_then(|g| groups_by_id(g))
                     .map(|g| l.desktop_admin_group_inherited_through(&g));
+                let second = through.unwrap_or(member.email.clone());
                 let id = member.id.clone();
                 let direct = member.direct;
                 let view = view.clone();
-                div()
-                    .id(SharedString::from(format!("admin-member-{}", member.id)))
-                    .role(Role::Row)
-                    .aria_label(SharedString::from(format!(
-                        "{}, {}",
-                        member.name, member.email
-                    )))
-                    .aria_selected(picked)
-                    .px(px(8.))
-                    .py(px(4.))
-                    .rounded(t.row_radius())
-                    .when(picked, |d| {
-                        d.bg(conduit_components::views::focus::selection_fill(&t, false))
-                    })
-                    .when(direct, |d| d.cursor_pointer())
-                    .flex()
-                    .flex_col()
-                    .child(div().text_size(px(m.control)).child(member.name.clone()))
-                    .child(
-                        div()
-                            .text_size(px(m.small))
-                            .text_color(r.text_subtle)
-                            .child(through.unwrap_or(member.email.clone())),
-                    )
-                    .on_click(move |_, _, cx| {
+                list_row(
+                    SharedString::from(format!("admin-member-{}", member.id)),
+                    format!("{}, {second}", member.name),
+                    (i, count),
+                    picked,
+                    key,
+                    &t,
+                )
+                .px(px(8.))
+                .when(!direct, |d| d.cursor_default())
+                .child(
+                    div()
+                        .text_size(px(m.control))
+                        .text_color(on_selection(r.text, &t, picked && key))
+                        .child(member.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(m.small))
+                        .text_color(on_selection(r.text_subtle, &t, picked && key))
+                        .child(second),
+                )
+                .on_click(move |_, window, cx| {
+                    let _ = view.update(cx, |v, cx| {
+                        window.focus(&v.members_focus, cx);
+                        // Only a direct member can be picked (for Remove).
                         if direct {
-                            let _ = view.update(cx, |v, cx| {
-                                v.groups.member = Some(id.clone());
-                                cx.notify();
-                            });
+                            v.groups.member = Some(id.clone());
+                            cx.notify();
                         }
-                    })
-                    .into_any_element()
+                    });
+                })
+                .into_any_element()
             })
             .collect();
-        let (start, end, total, has_next) = page
+        let range = page
             .as_ref()
-            .map(|p| {
-                let (s, e) = conduit_components::views::table::page_range(
-                    p.page.max(1) as usize,
-                    p.page_size.max(1) as usize,
-                    p.total.max(0) as usize,
-                );
-                (s, e, p.total.max(0) as usize, e < p.total.max(0) as usize)
-            })
-            .unwrap_or((0, 0, 0, false));
-        let has_previous = self.groups.member_page > 1;
-        let (back, next) = (view.clone(), view.clone());
+            .map(|p| page_info(p.page, p.page_size, p.total));
+        let retry = view.clone();
         let (add, remove) = (view.clone(), view.clone());
         div()
             .flex()
@@ -1033,45 +1167,63 @@ impl AdminWindow {
                     &t,
                 ))
             })
-            .children(rows)
+            .when_some(failed, |d, failed| {
+                d.child(failed_pane(
+                    failed,
+                    server,
+                    Rc::new(move |_, _, cx| {
+                        let _ = retry.update(cx, |v, cx| v.read_members(cx));
+                    }),
+                    &l,
+                    &t,
+                ))
+            })
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(m.small))
-                            .text_color(r.text_subtle)
-                            .child(l.desktop_admin_users_range(
-                                start as i64,
-                                end as i64,
-                                total as i64,
-                            )),
-                    )
-                    .child(
-                        Button::new("admin-members-previous", l.desktop_admin_previous_page())
-                            .disabled(!has_previous)
-                            .on_click(Rc::new(move |_, _, cx| {
-                                let _ = back.update(cx, |v, cx| {
-                                    v.groups.member_page =
-                                        v.groups.member_page.saturating_sub(1).max(1);
-                                    v.read_members(cx);
-                                });
-                            })),
-                    )
-                    .child(
-                        Button::new("admin-members-next", l.desktop_admin_next_page())
-                            .disabled(!has_next)
-                            .on_click(Rc::new(move |_, _, cx| {
-                                let _ = next.update(cx, |v, cx| {
-                                    v.groups.member_page += 1;
-                                    v.read_members(cx);
-                                });
-                            })),
-                    ),
+                conduit_components::views::table::own_keys(
+                    div()
+                        .id("admin-members-rows")
+                        .role(Role::Table)
+                        .aria_label(SharedString::from(l.desktop_admin_group_members_tab()))
+                        .aria_row_count(count),
+                    &self.members_focus,
+                    {
+                        let view = view.clone();
+                        move |ev, _, cx| {
+                            view.update(cx, |v, cx| v.member_key(ev, cx))
+                                .unwrap_or(false)
+                        }
+                    },
+                )
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .children(rows),
             )
+            .when_some(range, |d, range| {
+                let (back, next) = (view.clone(), view.clone());
+                d.child(page_bar(
+                    "admin-members",
+                    range,
+                    Rc::new(move |_, _, cx| {
+                        let _ = back.update(cx, |v, cx| {
+                            let (m, q) = (v.groups.membership, v.groups.member_query.clone());
+                            let page = v.groups.member_page.saturating_sub(1);
+                            let request = v.groups.view_members(m, &q, page);
+                            v.read_members_for(request, cx);
+                        });
+                    }),
+                    Rc::new(move |_, _, cx| {
+                        let _ = next.update(cx, |v, cx| {
+                            let (m, q) = (v.groups.membership, v.groups.member_query.clone());
+                            let page = v.groups.member_page + 1;
+                            let request = v.groups.view_members(m, &q, page);
+                            v.read_members_for(request, cx);
+                        });
+                    }),
+                    &l,
+                    &t,
+                ))
+            })
             .when(membership == AdminGroupMembership::Direct, |d| {
                 d.child(forms::form_buttons(vec![
                     Button::new("admin-member-remove", l.desktop_admin_remove_member())
@@ -1090,6 +1242,147 @@ impl AdminWindow {
             })
             .into_any_element()
     }
+}
+
+/// A person in Add Members. The row is the checkbox, one control, so a
+/// click, Space and VoiceOver's press each toggle once; the box only draws.
+fn pick_row(
+    id: &str,
+    label: String,
+    text: String,
+    (on, disabled): (bool, bool),
+    toggle: Rc<dyn Fn(&mut gpui_kit::App)>,
+    window: &mut Window,
+    cx: &mut gpui_kit::App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let t = cx.conduit().clone();
+    let pressed = toggle.clone();
+    div()
+        .id(SharedString::from(format!("admin-pick-{id}")))
+        .role(Role::CheckBox)
+        .aria_label(SharedString::from(label))
+        .aria_toggled(if on {
+            gpui_kit::Toggled::True
+        } else {
+            gpui_kit::Toggled::False
+        })
+        .px(px(6.))
+        .py(px(4.))
+        .rounded(t.row_radius())
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        // While the add is out nobody can be chosen (the state refuses it
+        // too): the rows say so.
+        .when(disabled, |d| d.opacity(0.5))
+        .when(!disabled, |d| d.cursor_pointer())
+        .child(crate::views::settings::controls::check_mark(on, &t))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(t.metrics.control))
+                .child(text),
+        )
+        .on_click(move |_, _, cx| toggle(cx))
+        // Answered here, so GPUI's own answer (a pointer press at the
+        // node's place) never comes as well.
+        .on_a11y_action(gpui_kit::AccessibleAction::Click, move |_, _, cx| {
+            pressed(cx)
+        })
+        .keyboard_list_item(Ring::Inset(f32::from(t.row_radius())), window, cx)
+}
+
+/// A row of the group or member list, as the Users table's: its selection
+/// darker while the list has the keyboard, and VoiceOver told which row the
+/// arrows are on.
+fn list_row(
+    id: SharedString,
+    label: String,
+    (index, count): (usize, usize),
+    selected: bool,
+    key: bool,
+    t: &conduit_components::theme::ConduitTheme,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let fill = conduit_components::views::focus::selection_fill(t, key);
+    div()
+        .id(id)
+        .role(Role::Row)
+        .aria_label(SharedString::from(label))
+        .aria_row_index(index + 1)
+        .aria_row_count(count)
+        .aria_selected(selected)
+        .when(selected && key, |d| d.aria_active_descendant())
+        .py(px(5.))
+        .rounded(t.row_radius())
+        .when(selected, |d| d.bg(fill))
+        .when(!selected, |d| d.hover(|s| s.bg(t.roles.hover)))
+        .cursor_pointer()
+        .flex()
+        .flex_col()
+}
+
+/// Where a page sits in its list.
+#[derive(Clone, Copy)]
+struct PageInfo {
+    start: usize,
+    end: usize,
+    total: usize,
+    has_previous: bool,
+    has_next: bool,
+}
+
+fn page_info(page: i64, page_size: i64, total: i64) -> PageInfo {
+    let total = total.max(0) as usize;
+    let page = page.max(1) as usize;
+    let size = page_size.max(1) as usize;
+    let (start, end) = conduit_components::views::table::page_range(page, size, total);
+    PageInfo {
+        start,
+        end,
+        total,
+        has_previous: page > 1,
+        has_next: page < conduit_components::views::table::last_page(size, total),
+    }
+}
+
+/// "1–30 of 75" with Previous and Next, as the Users table has them.
+fn page_bar(
+    id: &'static str,
+    p: PageInfo,
+    back: conduit_components::views::kit::ClickHandler,
+    next: conduit_components::views::kit::ClickHandler,
+    l: &L10n,
+    t: &conduit_components::theme::ConduitTheme,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(t.metrics.small))
+                .text_color(t.roles.text_subtle)
+                .child(l.desktop_admin_users_range(p.start as i64, p.end as i64, p.total as i64)),
+        )
+        .child(
+            Button::new(
+                SharedString::from(format!("{id}-previous")),
+                l.desktop_admin_previous_page(),
+            )
+            .disabled(!p.has_previous)
+            .on_click(back),
+        )
+        .child(
+            Button::new(
+                SharedString::from(format!("{id}-next")),
+                l.desktop_admin_next_page(),
+            )
+            .disabled(!p.has_next)
+            .on_click(next),
+        )
 }
 
 fn labelled(
@@ -1126,6 +1419,27 @@ fn share_choices(l: &L10n) -> Vec<Choice> {
     ]
 }
 
+/// A failed read in place of what it would have shown. Not-admin draws
+/// nothing here: the whole panel gives way to it.
+fn failed_pane(
+    failed: ReadFailed,
+    server: &str,
+    retry: conduit_components::views::kit::ClickHandler,
+    l: &L10n,
+    t: &conduit_components::theme::ConduitTheme,
+) -> AnyElement {
+    match failed {
+        ReadFailed::NotAdmin => div().into_any_element(),
+        ReadFailed::Gone => message_pane(l.desktop_admin_group_gone(), None, t).into_any_element(),
+        ReadFailed::Unreachable => message_pane(
+            l.desktop_admin_unreachable(server),
+            Some((l.desktop_try_again(), retry)),
+            t,
+        )
+        .into_any_element(),
+    }
+}
+
 /// What a group notice says.
 fn notice_text(notice: GroupNotice, l: &L10n) -> String {
     match notice {
@@ -1137,5 +1451,111 @@ fn notice_text(notice: GroupNotice, l: &L10n) -> String {
         GroupNotice::ParentGone => l.desktop_admin_group_parent_gone(),
         GroupNotice::ChangedElsewhere => l.desktop_admin_group_changed_elsewhere(),
         GroupNotice::Dropped(n) => l.desktop_admin_members_dropped(n as i64),
+        GroupNotice::MembersUnchecked => l.desktop_admin_members_unchecked(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use conduit_components::theme::{ConduitTheme, DesignPrefs, install};
+    use gpui_kit::{Modifiers, TestAppContext, VisualTestContext, point};
+
+    use super::*;
+
+    /// One person in Add Members, its row 300 pt wide at (20, 20): the box
+    /// at 26…42 across, the name to its right.
+    struct Bench {
+        toggles: Rc<Cell<usize>>,
+    }
+
+    impl Render for Bench {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let toggles = self.toggles.clone();
+            div().size_full().child(
+                div()
+                    .absolute()
+                    .top(px(20.))
+                    .left(px(20.))
+                    .w(px(300.))
+                    .child(pick_row(
+                        "u-wren",
+                        "Wren Hollis, wren@example.test".into(),
+                        "Wren Hollis  wren@example.test".into(),
+                        (false, false),
+                        Rc::new(move |_| toggles.set(toggles.get() + 1)),
+                        window,
+                        cx,
+                    )),
+            )
+        }
+    }
+
+    fn draw(vcx: &mut VisualTestContext) {
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked();
+    }
+
+    #[test]
+    fn next_and_previous_come_from_the_page_and_the_total() {
+        // (page, total) of 30 a page → (Previous, Next)
+        let rows = [
+            ((1, 0), (false, false)),
+            ((1, 30), (false, false)),
+            ((1, 31), (false, true)),
+            ((2, 31), (true, false)),
+            // The last member of page 2 removed: 30 left, page 2 empty.
+            ((2, 30), (true, false)),
+        ];
+        for ((page, total), (previous, next)) in rows {
+            let p = page_info(page, 30, total);
+            assert_eq!(
+                (p.has_previous, p.has_next),
+                (previous, next),
+                "{page} of {total}"
+            );
+        }
+    }
+
+    #[gpui_kit::test]
+    fn each_way_of_choosing_a_person_toggles_once(cx: &mut TestAppContext) {
+        type Way = fn(&mut VisualTestContext);
+        let ways: [(&str, Way); 3] = [
+            ("a click on the box", |vcx| {
+                vcx.simulate_click(point(px(34.), px(32.)), Modifiers::none())
+            }),
+            ("a click on the name", |vcx| {
+                vcx.simulate_click(point(px(160.), px(32.)), Modifiers::none())
+            }),
+            ("Space on the row", |vcx| {
+                vcx.update(|window, cx| window.focus_next(cx));
+                draw(vcx);
+                assert!(vcx.update(|window, cx| window.focused(cx)).is_some());
+                let space = gpui_kit::Keystroke::parse("space").unwrap();
+                vcx.simulate_event(gpui_kit::KeyDownEvent {
+                    keystroke: space.clone(),
+                    is_held: false,
+                    prefer_character_input: false,
+                });
+                vcx.simulate_event(gpui_kit::KeyUpEvent { keystroke: space });
+            }),
+        ];
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            install(
+                ConduitTheme::new("conduit", false, DesignPrefs::default(), gpui_kit::black()),
+                cx,
+            );
+        });
+        for (label, way) in ways {
+            let toggles: Rc<Cell<usize>> = Rc::default();
+            let shared = toggles.clone();
+            let (_, vcx) = cx.add_window_view(move |_, _| Bench { toggles: shared });
+            draw(vcx);
+            way(vcx);
+            draw(vcx);
+            assert_eq!(toggles.get(), 1, "{label}");
+        }
     }
 }

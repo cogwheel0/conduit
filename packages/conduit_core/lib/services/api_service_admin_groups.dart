@@ -168,8 +168,9 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
 
   /// Changes a group's name, description, parent or sharing. The server
   /// needs the name and description every time; the parent is sent only
-  /// with [moveTo] (null: to the top level), the sharing only when given.
-  /// `permissions` is never sent, so the server keeps them as stored.
+  /// with [moveTo] (null: to the top level), the sharing only when given,
+  /// inside the group's [data] as read. `permissions` is never sent, so the
+  /// server keeps them as stored.
   Future<void> updateAdminGroup(
     String id, {
     required String name,
@@ -177,6 +178,7 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
     bool move = false,
     String? moveTo,
     OpenWebUiGroupShare? share,
+    Map<String, Object?> data = const <String, Object?>{},
     required ApiAuthSnapshot authSnapshot,
   }) => _adminChange(
     'group-update',
@@ -187,8 +189,13 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
         'description': description,
         if (move) 'parent_group_id': moveTo,
         if (share != null)
-          'data': <String, Object>{
-            'config': <String, Object>{'share': share.wire},
+          'data': <String, Object?>{
+            ...data,
+            'config': <String, Object?>{
+              if (data['config'] case final Map<Object?, Object?> config)
+                for (final e in config.entries) '${e.key}': e.value,
+              'share': share.wire,
+            },
           },
       },
       options: _withAuthSnapshot(

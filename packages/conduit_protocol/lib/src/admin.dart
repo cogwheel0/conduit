@@ -518,6 +518,10 @@ abstract class AdminGroupChangeResult with _$AdminGroupChangeResult {
     @Default(false) bool notAdmin,
     AdminGroupDetail? detail,
     @Default(<String>[]) List<String> droppedUserIds,
+
+    /// An add was made, but who is in the group couldn't be read after it:
+    /// [droppedUserIds] is then empty and says nothing.
+    @Default(false) bool membersUnchecked,
   }) = _AdminGroupChangeResult;
 
   factory AdminGroupChangeResult.fromJson(Map<String, dynamic> json) =>
