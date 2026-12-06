@@ -2290,5 +2290,10 @@
   "desktopHermesMcpRunTitle": "{name}을(를) 추가하시겠습니까?",
   "desktopHermesMcpRunMessage": "Hermes가 자신의 컴퓨터에서 이 명령을 실행합니다: {command}",
   "desktopHermesMcpSetupMessage": "Hermes가 이 설치를 내려받아 자신의 컴퓨터에서 실행합니다: {command}",
-  "desktopHermesMcpRunUnknownMessage": "Hermes가 자신의 컴퓨터에서 명령을 실행합니다. 어떤 명령인지는 게이트웨이가 알려 주지 않습니다."
+  "desktopHermesMcpRunUnknownMessage": "Hermes가 자신의 컴퓨터에서 명령을 실행합니다. 어떤 명령인지는 게이트웨이가 알려 주지 않습니다.",
+  "desktopTwoStepManageNote": "새 코드로 확인하세요. 변경하면 모든 기기에서 로그아웃됩니다.",
+  "desktopTwoStepRegenerate": "복구 코드 생성",
+  "desktopTwoStepSignInFirst": "인증 앱 설정을 변경하기 전에 다시 로그인하세요.",
+  "desktopTwoStepSignInAgain": "다시 로그인",
+  "desktopTwoStepCodesNotShown": "복구 코드가 교체되었을 수 있지만 새 코드를 표시할 수 없었습니다. 로그인한 다음 설정에서 새 코드를 생성하세요."
 }

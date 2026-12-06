@@ -1,5 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'redacted.dart';
+
 part 'auth.freezed.dart';
 part 'auth.g.dart';
 
@@ -63,6 +65,12 @@ abstract class AuthSnapshot with _$AuthSnapshot {
     /// cookie the account keeps, so an expired proxy session can be signed
     /// in to again in place (`auth.renewProxy`) rather than signed out of.
     @Default(false) bool canRenewProxy,
+
+    /// Shown on the sign-in page until the next sign-in begins: why the
+    /// session ended, as a code the UI words (`twoStepCodesNotShown`: new
+    /// recovery codes may have been made, but could not be shown). Unknown
+    /// to an older reader, which shows the sign-in page without it.
+    String? notice,
   }) = _AuthSnapshot;
 
   factory AuthSnapshot.fromJson(Map<String, dynamic> json) =>
@@ -184,9 +192,13 @@ enum TwoStepStage {
 }
 
 /// A sign-in waiting on its second step. Carries no challenge token: that
-/// stays in the daemon, as every token does.
+/// stays in the daemon, as every token does. Its recovery codes are secret:
+/// no description of it prints them.
 @freezed
+@redactedOutsideDart
 abstract class TwoStepChallenge with _$TwoStepChallenge {
+  const TwoStepChallenge._();
+
   const factory TwoStepChallenge({
     required TwoStepStage stage,
 
@@ -204,6 +216,9 @@ abstract class TwoStepChallenge with _$TwoStepChallenge {
 
   factory TwoStepChallenge.fromJson(Map<String, dynamic> json) =>
       _$TwoStepChallengeFromJson(json);
+
+  @override
+  String toString() => 'TwoStepChallenge(${stage.name}, <redacted>)';
 }
 
 /// Reply to `auth.twoStep.setup`: what to add to an authenticator app.

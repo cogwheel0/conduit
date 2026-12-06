@@ -2290,5 +2290,10 @@
   "desktopHermesMcpRunTitle": "{name} hinzufügen?",
   "desktopHermesMcpRunMessage": "Hermes führt diesen Befehl auf seinem Computer aus: {command}",
   "desktopHermesMcpSetupMessage": "Hermes lädt diese Einrichtung herunter und führt sie auf seinem Computer aus: {command}",
-  "desktopHermesMcpRunUnknownMessage": "Hermes führt einen Befehl auf seinem Computer aus. Das Gateway sagt nicht, welchen."
+  "desktopHermesMcpRunUnknownMessage": "Hermes führt einen Befehl auf seinem Computer aus. Das Gateway sagt nicht, welchen.",
+  "desktopTwoStepManageNote": "Mit einem neuen Code bestätigen. Änderungen melden alle Geräte ab.",
+  "desktopTwoStepRegenerate": "Wiederherstellungscodes erzeugen",
+  "desktopTwoStepSignInFirst": "Melde dich erneut an, bevor du die Authenticator-Einstellungen änderst.",
+  "desktopTwoStepSignInAgain": "Erneut anmelden",
+  "desktopTwoStepCodesNotShown": "Deine Wiederherstellungscodes wurden möglicherweise ersetzt, aber die neuen konnten nicht angezeigt werden. Melde dich an und erzeuge dann in den Einstellungen neue."
 }

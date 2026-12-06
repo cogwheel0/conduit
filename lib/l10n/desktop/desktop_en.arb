@@ -7724,5 +7724,15 @@
   "desktopHermesMcpSetupMessage": "Hermes will download this setup and run it on its computer: {command}",
   "@desktopHermesMcpSetupMessage": {"description": "Settings › Hermes Agent › MCP Servers: message of that question for a catalog server that is downloaded and set up first. {command} is where it comes from and its setup commands, on one line, as the catalog gives them.", "placeholders": {"command": {"type": "String"}}},
   "desktopHermesMcpRunUnknownMessage": "Hermes will run a command on its computer. The gateway doesn’t say which.",
-  "@desktopHermesMcpRunUnknownMessage": {"description": "Settings › Hermes Agent › MCP Servers: message of that question when the gateway's catalog does not say which command the server runs."}
+  "@desktopHermesMcpRunUnknownMessage": {"description": "Settings › Hermes Agent › MCP Servers: message of that question when the gateway's catalog does not say which command the server runs."},
+  "desktopTwoStepManageNote": "Verify with a fresh code. Changes sign out all devices.",
+  "@desktopTwoStepManageNote": {"description": "Settings › Profile › Two-Step Verification, above the code field: a current code is needed, and replacing the authenticator or making new recovery codes signs the account out everywhere."},
+  "desktopTwoStepRegenerate": "Generate Recovery Codes",
+  "@desktopTwoStepRegenerate": {"description": "Settings › Profile › Two-Step Verification: button that makes new recovery codes in place of the old ones."},
+  "desktopTwoStepSignInFirst": "Sign in again before changing your authenticator settings.",
+  "@desktopTwoStepSignInFirst": {"description": "Settings › Profile › Two-Step Verification: the server needs a sign-in less than five minutes old before the authenticator or recovery codes change. Shown beside the Sign In Again button."},
+  "desktopTwoStepSignInAgain": "Sign In Again",
+  "@desktopTwoStepSignInAgain": {"description": "Settings › Profile › Two-Step Verification: button beside 'Sign in again before changing your authenticator settings.' It signs the account out so it can sign in again (its chats on this computer stay); the server allows authenticator changes only within five minutes of a sign-in."},
+  "desktopTwoStepCodesNotShown": "Your recovery codes may have been replaced, but the new ones couldn't be shown. Sign in, then generate new ones in Settings.",
+  "@desktopTwoStepCodesNotShown": {"description": "Sign-in page, after Settings › Profile › Two-Step Verification › Generate Recovery Codes signed the account out: new recovery codes may have been made, but this app could not show them (the answer was lost or unreadable)."}
 }

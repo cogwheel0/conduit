@@ -2290,5 +2290,10 @@
   "desktopHermesMcpRunTitle": "Ajouter {name} ?",
   "desktopHermesMcpRunMessage": "Hermes exécutera cette commande sur son ordinateur : {command}",
   "desktopHermesMcpSetupMessage": "Hermes téléchargera cette installation et l’exécutera sur son ordinateur : {command}",
-  "desktopHermesMcpRunUnknownMessage": "Hermes exécutera une commande sur son ordinateur. La passerelle n’indique pas laquelle."
+  "desktopHermesMcpRunUnknownMessage": "Hermes exécutera une commande sur son ordinateur. La passerelle n’indique pas laquelle.",
+  "desktopTwoStepManageNote": "Validez avec un nouveau code. Les modifications déconnectent tous les appareils.",
+  "desktopTwoStepRegenerate": "Générer des codes de récupération",
+  "desktopTwoStepSignInFirst": "Reconnectez-vous avant de modifier les réglages de l’authentificateur.",
+  "desktopTwoStepSignInAgain": "Se reconnecter",
+  "desktopTwoStepCodesNotShown": "Vos codes de récupération ont peut-être été remplacés, mais les nouveaux n'ont pas pu être affichés. Connectez-vous, puis générez-en de nouveaux dans les Réglages."
 }

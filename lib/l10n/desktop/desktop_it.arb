@@ -2290,5 +2290,10 @@
   "desktopHermesMcpRunTitle": "Aggiungere {name}?",
   "desktopHermesMcpRunMessage": "Hermes eseguirà questo comando sul suo computer: {command}",
   "desktopHermesMcpSetupMessage": "Hermes scaricherà questa installazione e la eseguirà sul suo computer: {command}",
-  "desktopHermesMcpRunUnknownMessage": "Hermes eseguirà un comando sul suo computer. Il gateway non dice quale."
+  "desktopHermesMcpRunUnknownMessage": "Hermes eseguirà un comando sul suo computer. Il gateway non dice quale.",
+  "desktopTwoStepManageNote": "Verifica con un codice nuovo. Le modifiche disconnettono tutti i dispositivi.",
+  "desktopTwoStepRegenerate": "Genera codici di recupero",
+  "desktopTwoStepSignInFirst": "Accedi di nuovo prima di modificare le impostazioni dell’autenticatore.",
+  "desktopTwoStepSignInAgain": "Accedi di nuovo",
+  "desktopTwoStepCodesNotShown": "I tuoi codici di recupero potrebbero essere stati sostituiti, ma non è stato possibile mostrare quelli nuovi. Accedi, poi generane di nuovi nelle Impostazioni."
 }

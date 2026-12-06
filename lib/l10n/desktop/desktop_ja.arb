@@ -2290,5 +2290,10 @@
   "desktopHermesMcpRunTitle": "{name} を追加しますか？",
   "desktopHermesMcpRunMessage": "Hermes は自身のコンピュータでこのコマンドを実行します：{command}",
   "desktopHermesMcpSetupMessage": "Hermes はこのセットアップをダウンロードし、自身のコンピュータで実行します：{command}",
-  "desktopHermesMcpRunUnknownMessage": "Hermes は自身のコンピュータでコマンドを実行します。どのコマンドかはゲートウェイからは示されません。"
+  "desktopHermesMcpRunUnknownMessage": "Hermes は自身のコンピュータでコマンドを実行します。どのコマンドかはゲートウェイからは示されません。",
+  "desktopTwoStepManageNote": "新しいコードで確認してください。変更するとすべてのデバイスからサインアウトします。",
+  "desktopTwoStepRegenerate": "リカバリーコードを生成",
+  "desktopTwoStepSignInFirst": "認証アプリの設定を変更する前に、もう一度サインインしてください。",
+  "desktopTwoStepSignInAgain": "もう一度サインイン",
+  "desktopTwoStepCodesNotShown": "リカバリーコードが置き換えられた可能性がありますが、新しいコードを表示できませんでした。サインインしてから、設定で新しいコードを生成してください。"
 }
