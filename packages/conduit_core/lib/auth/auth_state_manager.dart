@@ -5257,15 +5257,25 @@ class AuthStateManager extends _$AuthStateManager {
         ? null
         : _holdBrowserRenewals([accountId]);
 
-    SignOutSessionResult? cleared;
+    // Nothing before the clear can keep it from running: each wait here is
+    // guarded on its own.
     try {
       // While the session is still stored: the push subscription is removed
-      // from its server with the account's own token. Bounded; never throws.
+      // from its server with the account's own token. Bounded.
       final pushHook = ref.read(pushSignOutHookProvider);
       if (serverConfig != null && pushHook.inUse) {
         await pushHook.beforeOpenWebUiSignOut(serverConfig.id);
       }
+    } catch (error) {
+      _logAuthenticationFailure('push-sign-out-failed', error);
+    }
+    try {
       await renewalsHeld;
+    } catch (error) {
+      _logAuthenticationFailure('browser-renewal-hold-failed', error);
+    }
+    SignOutSessionResult? cleared;
+    try {
       cleared = await storage.signOutSession(
         accountId: accountId,
         token: token,
@@ -5276,9 +5286,22 @@ class AuthStateManager extends _$AuthStateManager {
       );
     } catch (error) {
       _logAuthenticationFailure('logout-clear-failed', error);
+      // Storage could not say what it cleared. Fail safe, as a sign-out
+      // always has: the marker kept, so a refresh or the next start clears
+      // every saved sign-in rather than restoring this one.
+      try {
+        await fence.persist(true, publishState: false);
+      } catch (persistError) {
+        _logAuthenticationFailure('logout-fence-persist-failed', persistError);
+      }
     } finally {
       if (renewalsHeld != null) {
-        unawaited(renewalsHeld.then((release) => release()));
+        unawaited(
+          renewalsHeld.then(
+            (release) => release(),
+            onError: (Object _, StackTrace _) {},
+          ),
+        );
       }
     }
 
