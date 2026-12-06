@@ -2290,7 +2290,7 @@
   "desktopHermesMcpRunTitle": "Pridať {name}?",
   "desktopHermesMcpRunMessage": "Hermes na svojom počítači spustí tento príkaz: {command}",
   "desktopHermesMcpSetupMessage": "Hermes túto inštaláciu stiahne a spustí na svojom počítači: {command}",
-  "desktopHermesMcpRunUnknownMessage": "Hermes na svojom počítači spustí príkaz. Brána neuvádza aký.",
+  "desktopHermesMcpRunUnknownMessage": "Hermes môže na svojom počítači spustiť príkaz. Conduit nevie zistiť aký.",
   "desktopTwoStepManageNote": "Overte novým kódom. Zmeny odhlásia všetky zariadenia.",
   "desktopTwoStepRegenerate": "Vygenerovať záchranné kódy",
   "desktopTwoStepSignInFirst": "Pred zmenou nastavení overovacej aplikácie sa znova prihláste.",

@@ -2290,7 +2290,7 @@
   "desktopHermesMcpRunTitle": "Добавить {name}?",
   "desktopHermesMcpRunMessage": "Hermes выполнит эту команду на своём компьютере: {command}",
   "desktopHermesMcpSetupMessage": "Hermes загрузит эту установку и выполнит её на своём компьютере: {command}",
-  "desktopHermesMcpRunUnknownMessage": "Hermes выполнит команду на своём компьютере. Шлюз не сообщает, какую.",
+  "desktopHermesMcpRunUnknownMessage": "Hermes может выполнить команду на своём компьютере. Conduit не может определить, какую.",
   "desktopTwoStepManageNote": "Подтвердите свежим кодом. Изменения завершат сеанс на всех устройствах.",
   "desktopTwoStepRegenerate": "Создать коды восстановления",
   "desktopTwoStepSignInFirst": "Войдите снова, прежде чем менять настройки аутентификатора.",

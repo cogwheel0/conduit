@@ -2290,7 +2290,7 @@
   "desktopHermesMcpRunTitle": "¿Añadir {name}?",
   "desktopHermesMcpRunMessage": "Hermes ejecutará este comando en su ordenador: {command}",
   "desktopHermesMcpSetupMessage": "Hermes descargará esta configuración y la ejecutará en su ordenador: {command}",
-  "desktopHermesMcpRunUnknownMessage": "Hermes ejecutará un comando en su ordenador. El gateway no dice cuál.",
+  "desktopHermesMcpRunUnknownMessage": "Puede que Hermes ejecute un comando en su ordenador. Conduit no puede saber cuál.",
   "desktopTwoStepManageNote": "Verifica con un código nuevo. Los cambios cierran la sesión en todos los dispositivos.",
   "desktopTwoStepRegenerate": "Generar códigos de recuperación",
   "desktopTwoStepSignInFirst": "Vuelve a iniciar sesión antes de cambiar la configuración del autenticador.",

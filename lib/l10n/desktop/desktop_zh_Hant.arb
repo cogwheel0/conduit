@@ -2290,7 +2290,7 @@
   "desktopHermesMcpRunTitle": "新增 {name}？",
   "desktopHermesMcpRunMessage": "Hermes 將在其電腦上執行此指令：{command}",
   "desktopHermesMcpSetupMessage": "Hermes 將下載此安裝程式並在其電腦上執行：{command}",
-  "desktopHermesMcpRunUnknownMessage": "Hermes 將在其電腦上執行一個指令。閘道未說明是哪個。",
+  "desktopHermesMcpRunUnknownMessage": "Hermes 可能會在其電腦上執行一個指令。Conduit 無法判斷是哪個。",
   "desktopTwoStepManageNote": "請使用新的驗證碼確認。變更會讓所有裝置登出。",
   "desktopTwoStepRegenerate": "產生復原碼",
   "desktopTwoStepSignInFirst": "變更驗證器設定前，請重新登入。",

@@ -2290,7 +2290,7 @@
   "desktopHermesMcpRunTitle": "{name} toevoegen?",
   "desktopHermesMcpRunMessage": "Hermes voert deze opdracht uit op zijn computer: {command}",
   "desktopHermesMcpSetupMessage": "Hermes downloadt deze installatie en voert die uit op zijn computer: {command}",
-  "desktopHermesMcpRunUnknownMessage": "Hermes voert een opdracht uit op zijn computer. De gateway zegt niet welke.",
+  "desktopHermesMcpRunUnknownMessage": "Hermes voert mogelijk een opdracht uit op zijn computer. Conduit kan niet zien welke.",
   "desktopTwoStepManageNote": "Bevestig met een nieuwe code. Wijzigingen melden alle apparaten af.",
   "desktopTwoStepRegenerate": "Herstelcodes genereren",
   "desktopTwoStepSignInFirst": "Log opnieuw in voordat je de authenticatorinstellingen wijzigt.",
