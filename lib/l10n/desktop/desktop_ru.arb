@@ -2286,5 +2286,10 @@
   "desktopHermesRedactOffTitle": "Показывать секреты в выводе?",
   "desktopHermesRedactOffMessage": "Ключи и токены в выводе инструментов будут показаны как есть.",
   "desktopHermesTurnOff": "Отключить",
-  "desktopHermesApprovalModeHelp": "Применяется сразу, в том числе к уже идущим чатам."
+  "desktopHermesApprovalModeHelp": "Применяется сразу, в том числе к уже идущим чатам.",
+  "desktopTwoStepManageNote": "Подтвердите свежим кодом. Изменения завершат сеанс на всех устройствах.",
+  "desktopTwoStepRegenerate": "Создать коды восстановления",
+  "desktopTwoStepSignInFirst": "Войдите снова, прежде чем менять настройки аутентификатора.",
+  "desktopTwoStepSignInAgain": "Войти снова",
+  "desktopTwoStepCodesNotShown": "Ваши коды восстановления могли быть заменены, но новые не удалось показать. Войдите, затем создайте новые в настройках."
 }

@@ -2286,5 +2286,10 @@
   "desktopHermesRedactOffTitle": "在输出中显示机密？",
   "desktopHermesRedactOffMessage": "工具输出中的密钥和令牌将按原样显示。",
   "desktopHermesTurnOff": "关闭",
-  "desktopHermesApprovalModeHelp": "立即生效，也适用于正在进行的聊天。"
+  "desktopHermesApprovalModeHelp": "立即生效，也适用于正在进行的聊天。",
+  "desktopTwoStepManageNote": "请使用新的验证码确认。更改会让所有设备退出登录。",
+  "desktopTwoStepRegenerate": "生成恢复码",
+  "desktopTwoStepSignInFirst": "更改身份验证器设置前，请重新登录。",
+  "desktopTwoStepSignInAgain": "重新登录",
+  "desktopTwoStepCodesNotShown": "你的恢复码可能已被替换，但无法显示新的恢复码。请登录，然后在设置中生成新的恢复码。"
 }

@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.105.0"
+public let protocolVersion = "1.106.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -2475,6 +2475,11 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
   /// cookie the account keeps, so an expired proxy session can be signed
   /// in to again in place (`auth.renewProxy`) rather than signed out of.
   public var canRenewProxy: Bool
+  /// Shown on the sign-in page until the next sign-in begins: why the
+  /// session ended, as a code the UI words (`twoStepCodesNotShown`: new
+  /// recovery codes may have been made, but could not be shown). Unknown
+  /// to an older reader, which shows the sign-in page without it.
+  public var notice: String?
 
   public init(
     phase: AuthPhase,
@@ -2486,7 +2491,8 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     errorArgs: [String: String] = [:],
     isReviewerMode: Bool = false,
     twoStep: TwoStepChallenge? = nil,
-    canRenewProxy: Bool = false
+    canRenewProxy: Bool = false,
+    notice: String? = nil
   ) {
     self.phase = phase
     self.isAuthenticated = isAuthenticated
@@ -2498,6 +2504,7 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     self.isReviewerMode = isReviewerMode
     self.twoStep = twoStep
     self.canRenewProxy = canRenewProxy
+    self.notice = notice
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -2511,6 +2518,7 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     case isReviewerMode
     case twoStep
     case canRenewProxy
+    case notice
   }
 
   public init(from decoder: Decoder) throws {
@@ -2525,6 +2533,7 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     self.isReviewerMode = try container.decodeIfPresent(Bool.self, forKey: .isReviewerMode) ?? false
     self.twoStep = try container.decodeIfPresent(TwoStepChallenge.self, forKey: .twoStep)
     self.canRenewProxy = try container.decodeIfPresent(Bool.self, forKey: .canRenewProxy) ?? false
+    self.notice = try container.decodeIfPresent(String.self, forKey: .notice)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -2539,6 +2548,7 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     try container.encode(self.isReviewerMode, forKey: .isReviewerMode)
     try container.encodeIfPresent(self.twoStep, forKey: .twoStep)
     try container.encode(self.canRenewProxy, forKey: .canRenewProxy)
+    try container.encodeIfPresent(self.notice, forKey: .notice)
   }
 }
 
@@ -2811,8 +2821,12 @@ public enum TwoStepStage: Codable, Hashable, Sendable {
 }
 
 /// A sign-in waiting on its second step. Carries no challenge token: that
-/// stays in the daemon, as every token does.
-public struct TwoStepChallenge: Codable, Equatable, Sendable {
+/// stays in the daemon, as every token does. Its recovery codes are secret:
+/// no description of it prints them.
+public struct TwoStepChallenge: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "TwoStepChallenge(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var stage: TwoStepStage
   /// The username or email the sign-in began with, which labels the entry
   /// in the authenticator app.
@@ -31094,6 +31108,49 @@ public struct AccountChangeRef: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `profile.twoStep.regenerate`: a current authenticator code,
+/// or one of the account's recovery codes, for the account it was typed for
+/// (refused, with nothing changed, unless that account is the one in use).
+public struct AccountTwoStepCode: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AccountTwoStepCode(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var code: String
+  /// [code] is one of the account's recovery codes.
+  public var recovery: Bool
+
+  public init(
+    accountId: String,
+    code: String,
+    recovery: Bool = false
+  ) {
+    self.accountId = accountId
+    self.code = code
+    self.recovery = recovery
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case code
+    case recovery
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.code = try container.decode(String.self, forKey: .code)
+    self.recovery = try container.decodeIfPresent(Bool.self, forKey: .recovery) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.code, forKey: .code)
+    try container.encode(self.recovery, forKey: .recovery)
+  }
+}
+
 /// Reply to `profile.apiKey.get`: the key. The window keeps it only while
 /// it shows or copies it.
 public struct ApiKeyValue: Codable, Equatable, Sendable {
@@ -41965,6 +42022,11 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
   case twoStepTooManyAttempts
   /// `auth.twoStepFailed`
   case twoStepFailed
+  /// A two-step change from Settings needs a sign-in less than five minutes
+  /// old: sign in again first (`profile.signInAgain`).
+  ///
+  /// `auth.twoStepSignInFirst`
+  case twoStepSignInFirst
   /// `resource.notFound`
   case notFound
   /// `resource.conflict`
@@ -42006,6 +42068,7 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
     case "auth.twoStepExpired": self = .twoStepExpired
     case "auth.twoStepTooManyAttempts": self = .twoStepTooManyAttempts
     case "auth.twoStepFailed": self = .twoStepFailed
+    case "auth.twoStepSignInFirst": self = .twoStepSignInFirst
     case "resource.notFound": self = .notFound
     case "resource.conflict": self = .conflict
     case "capability.unsupported": self = .unsupported
@@ -42045,6 +42108,7 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
     case .twoStepExpired: return "auth.twoStepExpired"
     case .twoStepTooManyAttempts: return "auth.twoStepTooManyAttempts"
     case .twoStepFailed: return "auth.twoStepFailed"
+    case .twoStepSignInFirst: return "auth.twoStepSignInFirst"
     case .notFound: return "resource.notFound"
     case .conflict: return "resource.conflict"
     case .unsupported: return "capability.unsupported"
@@ -42653,6 +42717,31 @@ public enum Methods {
   /// `profile.apiKey.delete`: AccountChangeRef -> OkResult.
   public enum ProfileApiKeyDelete: ConduitMethod {
     public static let name = "profile.apiKey.delete"
+    public typealias Params = ConduitProtocol.AccountChangeRef
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// New recovery codes, checked with a current code
+  /// ([AccountTwoStepCode]). The server signs out every session of the
+  /// account: this one ends too (its data stays), and the sign-in shows the
+  /// codes once. Not known (`net.connectionFailed`, `reason:
+  /// outcomeUnknown`): the session ends all the same, and the sign-in says
+  /// the codes may have been replaced.
+  ///
+  /// `profile.twoStep.regenerate`: AccountTwoStepCode -> OkResult.
+  public enum ProfileTwoStepRegenerate: ConduitMethod {
+    public static let name = "profile.twoStep.regenerate"
+    public typealias Params = ConduitProtocol.AccountTwoStepCode
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// Ends the account's session so it can sign in again, as two-step
+  /// changes need a recent sign-in ([AccountChangeRef]). Nothing stored on
+  /// this computer for it is removed.
+  ///
+  /// `profile.signInAgain`: AccountChangeRef -> OkResult.
+  public enum ProfileSignInAgain: ConduitMethod {
+    public static let name = "profile.signInAgain"
     public typealias Params = ConduitProtocol.AccountChangeRef
     public typealias Result = ConduitProtocol.OkResult
   }
@@ -46348,6 +46437,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "profile.apiKey.get", params: nil, result: "ApiKeyValue"),
   MethodSpec(name: "profile.apiKey.create", params: "AccountChangeRef", result: "OkResult"),
   MethodSpec(name: "profile.apiKey.delete", params: "AccountChangeRef", result: "OkResult"),
+  MethodSpec(name: "profile.twoStep.regenerate", params: "AccountTwoStepCode", result: "OkResult"),
+  MethodSpec(name: "profile.signInAgain", params: "AccountChangeRef", result: "OkResult"),
   MethodSpec(name: "profile.variables", params: nil, result: "UserVariablesDto"),
   MethodSpec(name: "profile.variables.update", params: "UserVariablesEdit", result: "OkResult"),
   MethodSpec(name: "memories.list", params: nil, result: "MemoryList"),
@@ -47451,6 +47542,7 @@ public enum Conformance {
     "AccountSettingsPatch",
     "AccountSignOut",
     "AccountSummary",
+    "AccountTwoStepCode",
     "AccountUser",
     "AccountsChanged",
     "AddAccount",
@@ -48192,6 +48284,7 @@ public enum Conformance {
     case "AccountSettingsPatch": return try json.roundTrip(AccountSettingsPatch.self)
     case "AccountSignOut": return try json.roundTrip(AccountSignOut.self)
     case "AccountSummary": return try json.roundTrip(AccountSummary.self)
+    case "AccountTwoStepCode": return try json.roundTrip(AccountTwoStepCode.self)
     case "AccountUser": return try json.roundTrip(AccountUser.self)
     case "AccountsChanged": return try json.roundTrip(AccountsChanged.self)
     case "AddAccount": return try json.roundTrip(AddAccount.self)
