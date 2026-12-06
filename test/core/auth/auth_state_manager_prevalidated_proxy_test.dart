@@ -1990,7 +1990,7 @@ void main() {
     check(settled.token).isNull();
     check(settled.user).isNull();
     check(settled.isLoading).isFalse();
-    check(container.read(incompleteLogoutFenceProvider)).isTrue();
+    check(container.read(incompleteLogoutFenceProvider)).isFalse();
     final adapter = _RecordingAdapter();
     api.dio.httpClientAdapter = adapter;
     await api.dio.get<void>('/health');

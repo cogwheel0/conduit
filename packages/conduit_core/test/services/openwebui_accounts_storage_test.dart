@@ -1475,6 +1475,49 @@ void main() {
     check(await vaultedToken('b')).equals('token-b');
   });
 
+  // A sign-out asked for one account clears that account, whichever is in
+  // use by the time it runs: never the one switched to meanwhile.
+  test(
+    'signing out of an account by id clears it alone, in use or not',
+    () async {
+      await storage.saveServerConfigs([account('a'), account('b')]);
+      await signIn('b');
+      await storage.switchActiveServer(fromServerId: 'b', toServerId: 'a');
+      await storage.saveAuthToken('token-a');
+      // Another account came into use while the sign-out of A waited.
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+      check(await vaultedToken('a')).equals('token-a');
+
+      var toldInUse = <bool>[];
+      check(
+        await storage.clearAccountAuthDataIf(
+          accountId: 'a',
+          canClear: (inUse) {
+            toldInUse.add(inUse);
+            return true;
+          },
+        ),
+      ).isTrue();
+      check(toldInUse).deepEquals([false]);
+      check(await vaultedToken('a')).isNull();
+      check(await storage.getAuthTokenStrict()).equals('token-b');
+
+      // In use: as the active account's sign-out.
+      toldInUse = [];
+      check(
+        await storage.clearAccountAuthDataIf(
+          accountId: 'b',
+          canClear: (inUse) {
+            toldInUse.add(inUse);
+            return true;
+          },
+        ),
+      ).isTrue();
+      check(toldInUse).deepEquals([true]);
+      check(await storage.getAuthTokenStrict()).isNull();
+    },
+  );
+
   test('recording the proven user does not invalidate a sign-in', () async {
     await storage.saveServerConfigs([account('a')]);
     await storage.setActiveServerId('a');

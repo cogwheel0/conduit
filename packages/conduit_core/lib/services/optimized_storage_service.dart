@@ -5297,6 +5297,72 @@ class OptimizedStorageService {
     return cleared;
   }
 
+  /// Clears [accountId]'s sign-in, as a sign-out of it does, whether or not
+  /// it is still the account in use. In use, as [clearActiveAccountAuthDataIf]
+  /// does. Not in use (another came into use meanwhile): its vaulted session,
+  /// saved sign-in and browser sign-in session, and its captured cookies, and
+  /// nothing of the account in use.
+  ///
+  /// [canClear] is told whether [accountId] is the account in use, decided
+  /// under the lock a switch of the account in use takes.
+  Future<bool> clearAccountAuthDataIf({
+    required String accountId,
+    required bool Function(bool inUse) canClear,
+  }) async {
+    StoredBrowserSignInSession? droppedBrowserSession;
+    final bool cleared;
+    try {
+      cleared = await _authStateLock.synchronized(() async {
+        final configs = await _serverConfigsLock.synchronized(
+          _getServerConfigsStrictUnlockedBypassingSuppression,
+        );
+        final inUse =
+            _effectiveActiveServerId(
+              configs: configs,
+              rawActiveServerId: _rawStoredActiveServerId(
+                bypassReadSuppression: true,
+              ),
+            ) ==
+            accountId;
+        if (!canClear(inUse)) return false;
+        if (inUse) {
+          await _clearActiveAccountAuthDataUnlocked(
+            onBrowserSessionDropped: (session) =>
+                droppedBrowserSession = session,
+          );
+          return true;
+        }
+        await _serverConfigsLock.synchronized(() async {
+          StoredBrowserSignInSession? session;
+          try {
+            if (BrowserSignInSession.tryDecode(
+                  await _secureCredentialStorage.getBrowserSignInSession(
+                    accountId,
+                  ),
+                )
+                case final read?) {
+              session = (accountId: accountId, session: read);
+            }
+          } catch (_) {}
+          await _deleteVaultedSessionUnlocked(accountId);
+          droppedBrowserSession = session;
+          await _scrubServerConfigAuthArtifactsUnlocked(accountId: accountId);
+        });
+        _sessionRevocationRevision++;
+        return true;
+      });
+    } finally {
+      _notifyBrowserSessionsDropped([?droppedBrowserSession]);
+    }
+    if (cleared) {
+      DebugLogger.log(
+        'Account auth data conditionally cleared',
+        scope: 'storage/optimized',
+      );
+    }
+    return cleared;
+  }
+
   Future<void> _clearActiveAccountAuthDataUnlocked({
     void Function(StoredBrowserSignInSession session)? onBrowserSessionDropped,
   }) async {

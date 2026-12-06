@@ -514,9 +514,12 @@ final socketTransportOptionsProvider = Provider<SocketTransportAvailability>((
 /// While this process's own plain logout runs, the account it signs out
 /// (any account, when it signs out none known) is never restored: it
 /// settles signed out, for the logout to clear. Any other account restores
-/// as usual. And nothing moves the active account until the logout ends, so
-/// it clears the account it was asked for and no other
-/// (`AuthStateManager._initialize`, `AuthStateManager._afterPlainLogouts`).
+/// as usual. The logout clears the account it was asked for, by id, never
+/// the one in use by then. On every ending, a logout whose own clear
+/// finished retires the fence before it returns, unless another logout of
+/// this process still needs it; one whose clear did not finish leaves it
+/// set, for the next start to finish (`AuthStateManager._initialize`,
+/// `AuthStateManager._logoutInternal`).
 @Riverpod(keepAlive: true)
 final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
   Future<void> _writeTail = Future<void>.value();

@@ -424,21 +424,8 @@ class AuthStateManager extends _$AuthStateManager {
   /// The plain logouts (one account) this process is running, by the account
   /// each signs out (null when none was in use). While one runs, the
   /// incomplete-logout fence it wrote is not a crash: see [_initialize].
-  final _plainLogoutsRunning = <({String? account, Future<void> done})>[];
+  final _plainLogoutsRunning = <({String? account})>[];
 
-  /// Waits for every plain logout this process is running. A plain logout
-  /// clears the account in use once the server has answered: had the active
-  /// account moved meanwhile, it would clear that one. So every method that
-  /// moves the active account calls this first, before it reads or claims
-  /// anything. A logout never calls one of them, nor awaits one, so this
-  /// never waits on itself.
-  Future<void> _afterPlainLogouts() async {
-    while (_plainLogoutsRunning.isNotEmpty) {
-      await Future.wait([
-        for (final logout in _plainLogoutsRunning) logout.done,
-      ]);
-    }
-  }
   AuthState _lastSettledState = const AuthState(status: AuthStatus.initial);
 
   // Prevent infinite retry loops
@@ -2037,7 +2024,6 @@ class AuthStateManager extends _$AuthStateManager {
   /// Returns whether the new account is signed in. False means it needs a
   /// sign-in, the ordinary case for an account that was signed out of.
   Future<bool> switchToAccount(String accountId) async {
-    await _afterPlainLogouts();
     final storage = ref.read(optimizedStorageServiceProvider);
     // Taken before anything is awaited: a sign-in started meanwhile owns
     // what comes next.
@@ -2110,7 +2096,6 @@ class AuthStateManager extends _$AuthStateManager {
   /// unannounced server change; then it is closed for real, since no Open
   /// WebUI account will open another while parked.
   Future<void> parkActiveAccount() async {
-    await _afterPlainLogouts();
     final storage = ref.read(optimizedStorageServiceProvider);
     final previousActiveId = await storage.getEffectiveActiveServerId();
     final attemptRevision = _enterAccountBoundary();
@@ -2148,7 +2133,6 @@ class AuthStateManager extends _$AuthStateManager {
   ///
   /// Returns whether an account is signed in afterwards.
   Future<bool> signOutAccount(String accountId, {String? thenActivate}) async {
-    await _afterPlainLogouts();
     _activeLogoutOperations++;
     // Released once the account is removed, and before anything settles on
     // the account in use next.
@@ -2280,7 +2264,6 @@ class AuthStateManager extends _$AuthStateManager {
     String accountId, {
     required String thenActivate,
   }) async {
-    await _afterPlainLogouts();
     final storage = ref.read(optimizedStorageServiceProvider);
     // As for a sign-out, recorded before the account goes; when it cannot
     // be, the account stays.
@@ -2337,7 +2320,6 @@ class AuthStateManager extends _$AuthStateManager {
     required String expectedSourceAccountId,
     String? expectedToken,
   }) async {
-    await _afterPlainLogouts();
     // Taken before anything is awaited: a sign-in started meanwhile owns
     // what comes next, and the boundary below would cancel it.
     final revision = _authAttemptRevision;
@@ -2706,7 +2688,6 @@ class AuthStateManager extends _$AuthStateManager {
     bool Function()? canCommit,
     bool Function(OpenWebUiRegistry stored)? joins,
   }) async {
-    await _afterPlainLogouts();
     // The attempt is claimed only as storage begins to write: a selection
     // declined before that ([joins], [canCommit]) supersedes nothing, so an
     // account still settling (a refresh, its start) finishes as it would
@@ -5201,8 +5182,9 @@ class AuthStateManager extends _$AuthStateManager {
   }
 
   /// Publishes a tokenless state after logout cleanup.
-  void _publishTokenlessLogout({
+  Future<void>? _publishTokenlessLogout({
     required bool durableAuthDataCleared,
+    bool retireFence = true,
     String? error,
   }) {
     final safeState = AuthState(
@@ -5215,14 +5197,16 @@ class AuthStateManager extends _$AuthStateManager {
     _cacheManager.clearAuthCache();
     _set(safeState);
     _updateApiServiceToken(null);
-    if (durableAuthDataCleared) {
-      _clearIncompleteLogoutFenceAfterTokenlessCleanup();
+    Future<void>? fenceRetired;
+    if (durableAuthDataCleared && retireFence) {
+      fenceRetired = _clearIncompleteLogoutFenceAfterTokenlessCleanup();
     } else {
       _setIncompleteLogoutFenceInMemory(true);
     }
     ref.invalidate(serverConfigsProvider);
     ref.invalidate(activeServerProvider);
     ref.invalidate(apiServiceProvider);
+    return fenceRetired;
   }
 
   /// Signs out of the account in use, keeping its record to sign in to
@@ -5281,10 +5265,9 @@ class AuthStateManager extends _$AuthStateManager {
     // this logout's cleanup and ownership arbitration have fully settled.
     _activeLogoutOperations++;
     // Read before anything is awaited, as [_logoutInternal] reads it.
-    final finished = Completer<void>();
     final plain = clearAllAppData
         ? null
-        : (account: _accountLeftByPlainLogout(), done: finished.future);
+        : (account: _accountLeftByPlainLogout());
     if (plain != null) _plainLogoutsRunning.add(plain);
     try {
       return await _logoutInternal(
@@ -5295,7 +5278,6 @@ class AuthStateManager extends _$AuthStateManager {
     } finally {
       _activeLogoutOperations--;
       if (plain != null) _plainLogoutsRunning.remove(plain);
-      finished.complete();
     }
   }
 
@@ -5314,6 +5296,18 @@ class AuthStateManager extends _$AuthStateManager {
     final loggedOutAccountId = clearAllAppData
         ? null
         : _accountLeftByPlainLogout();
+    // Whether the account this logout signs out (none, when none was in use)
+    // is still the one in use: no other account is. A sign-out of everything
+    // always is.
+    bool stillInUse() {
+      if (clearAllAppData) return true;
+      final active = PreferencesStore.getString(PreferenceKeys.activeServerId);
+      return active == null || active.isEmpty || active == loggedOutAccountId;
+    }
+
+    // Whether no other plain logout of this process still needs the fence.
+    bool lastLogout() =>
+        _plainLogoutsRunning.length <= (clearAllAppData ? 0 : 1);
     // A plain logout ends the account's browser sign-in session too: storage
     // tells of the session its clear takes, which is revoked then. Signing
     // out of every account revokes them all itself.
@@ -5360,10 +5354,14 @@ class AuthStateManager extends _$AuthStateManager {
           attemptRevision,
           remotelyRevokedToken: revokedToken,
         );
-        if (_newerCommittedSessionOwnsAuthData(
-          attemptRevision,
-          remotelyRevokedToken: revokedToken,
-        )) {
+        // A newer session owns the live slots only while the account this
+        // logout signs out is still the one in use: once another is, this
+        // logout clears its own account by id and touches nothing of it.
+        if (stillInUse() &&
+            _newerCommittedSessionOwnsAuthData(
+              attemptRevision,
+              remotelyRevokedToken: revokedToken,
+            )) {
           return false;
         }
 
@@ -5381,14 +5379,17 @@ class AuthStateManager extends _$AuthStateManager {
         // The checked fence write yields. A different-token transaction may
         // have committed while it was queued, and owns both durable auth data
         // and the live API client. Re-evaluate before mutating either one.
-        if (_newerCommittedSessionOwnsAuthData(
-          attemptRevision,
-          remotelyRevokedToken: revokedToken,
-        )) {
+        if (stillInUse() &&
+            _newerCommittedSessionOwnsAuthData(
+              attemptRevision,
+              remotelyRevokedToken: revokedToken,
+            )) {
           return false;
         }
-        _updateApiServiceToken(null);
-        _setIncompleteLogoutFenceInMemory(true);
+        if (stillInUse()) {
+          _updateApiServiceToken(null);
+          _setIncompleteLogoutFenceInMemory(true);
+        }
 
         if (clearAllAppData && !fullAppDataClearPrepared) {
           await beforeFullAppDataClear!.call();
@@ -5422,14 +5423,40 @@ class AuthStateManager extends _$AuthStateManager {
             ),
             preserveServerDetails: keepServerDetails,
           );
+        } else if (loggedOutAccountId case final account?) {
+          // The plain logout signs out the account it was asked for, by id,
+          // and leaves every other saved account signed in: the one in use
+          // too, when another came into use while the server answered.
+          bool newerOwns() => _newerCommittedSessionOwnsAuthData(
+            attemptRevision,
+            remotelyRevokedToken: revokedToken,
+          );
+          var moved = !stillInUse();
+          cleared =
+              (!moved &&
+                  await storage.clearActiveAccountAuthDataIf(
+                    canClear: () {
+                      moved = !stillInUse();
+                      return !moved && !newerOwns();
+                    },
+                  )) ||
+              (moved &&
+                  await storage.clearAccountAuthDataIf(
+                    accountId: account,
+                    canClear: (inUse) => !inUse || !newerOwns(),
+                  ));
+        } else if (!stillInUse()) {
+          // No account was in use, and one is now: nothing of it is this
+          // logout's to clear.
+          cleared = true;
         } else {
-          // The plain logout signs the active account out and leaves every
-          // other saved account signed in.
           cleared = await storage.clearActiveAccountAuthDataIf(
-            canClear: () => !_newerCommittedSessionOwnsAuthData(
-              attemptRevision,
-              remotelyRevokedToken: revokedToken,
-            ),
+            canClear: () =>
+                stillInUse() &&
+                !_newerCommittedSessionOwnsAuthData(
+                  attemptRevision,
+                  remotelyRevokedToken: revokedToken,
+                ),
           );
         }
         if (!cleared) return false;
@@ -5570,11 +5597,34 @@ class AuthStateManager extends _$AuthStateManager {
       // that cleanup fails. Only a genuinely newer revision owns final state.
       final superseded =
           !ref.mounted || _authAttemptRevision != attemptRevision;
-      final newerCommitted = _newerCommittedSessionOwnsAuthData(
-        attemptRevision,
-        remotelyRevokedToken: remoteLogoutAttempted ? logoutToken : null,
-      );
-      if (newerCommitted) {
+      final inUse = stillInUse();
+      final newerCommitted =
+          inUse &&
+          _newerCommittedSessionOwnsAuthData(
+            attemptRevision,
+            remotelyRevokedToken: remoteLogoutAttempted ? logoutToken : null,
+          );
+      // On every ending, the fence this logout wrote is retired once its own
+      // clear has finished and no other logout of this process needs it:
+      // left set, the next read would take it for another process's crash
+      // and clear every account. A clear that did not finish keeps it set,
+      // for the crash recovery to finish.
+      Future<void>? fenceRetired;
+      void settleFence() {
+        if (completeLocalCleanup && lastLogout()) {
+          fenceRetired = _clearIncompleteLogoutFenceAfterTokenlessCleanup();
+        } else if (inUse) {
+          _setIncompleteLogoutFenceInMemory(true);
+        }
+      }
+
+      if (!inUse) {
+        // Another account came into use while the server answered: its
+        // state, client and token are not this logout's to touch. The
+        // logout's own account was cleared by id.
+        completeLocalCleanup = durableAuthDataCleared && webViewDataCleared;
+        settleFence();
+      } else if (newerCommitted) {
         finalizationYieldedOwnership = true;
         DebugLogger.auth('Logout finalization yielded to a newer auth attempt');
       } else if (superseded) {
@@ -5605,19 +5655,34 @@ class AuthStateManager extends _$AuthStateManager {
           );
         });
         _updateApiServiceToken(null);
-        _setIncompleteLogoutFenceInMemory(true);
+        completeLocalCleanup = durableAuthDataCleared && webViewDataCleared;
+        settleFence();
         ref.invalidate(serverConfigsProvider);
         ref.invalidate(activeServerProvider);
         ref.invalidate(apiServiceProvider);
       } else {
         completeLocalCleanup = durableAuthDataCleared && webViewDataCleared;
         final fullyFenced = completeLocalCleanup || suppressionMarkerPersisted;
-        _publishTokenlessLogout(
+        fenceRetired = _publishTokenlessLogout(
           durableAuthDataCleared: completeLocalCleanup,
+          retireFence: lastLogout(),
           error: terminalFailure == null && fullyFenced
               ? null
               : 'Sign out did not finish. Please try again.',
         );
+      }
+      // Settled before the logout ends: no read after it sees a fence it
+      // retired as still set.
+      await fenceRetired;
+      // Retiring the fence lets the client in use send its config's Cookie
+      // header again. Overtaken, this logout leaves its own client in place
+      // when nothing rebuilt it, and that client still carries the signed-out
+      // session's proxy cookie.
+      if (superseded && inUse && fenceRetired != null && ref.mounted) {
+        final liveApi = ref.read(apiServiceProvider);
+        if (identical(liveApi, logoutApi)) {
+          liveApi?.setCookieCustomHeaderSuppressed(true);
+        }
       }
     }
     if (finalizationYieldedOwnership) {
@@ -5733,7 +5798,10 @@ class AuthStateManager extends _$AuthStateManager {
     ref.read(incompleteLogoutFenceProvider.notifier).setSuppressed(suppressed);
   }
 
-  void _clearIncompleteLogoutFenceAfterTokenlessCleanup() {
+  /// Retires the fence, durably then in memory; a failed write sets it again.
+  /// The returned future ends once that is settled: a logout awaits it, so no
+  /// read after the logout sees a fence it retired as still set.
+  Future<void> _clearIncompleteLogoutFenceAfterTokenlessCleanup() {
     final fence = ref.read(incompleteLogoutFenceProvider.notifier);
 
     Future<void> restoreFailedClear(
@@ -5765,26 +5833,26 @@ class AuthStateManager extends _$AuthStateManager {
 
     final clearOperation = fence.persist(false, publishState: false);
     final clearGeneration = fence.requestGeneration;
-    unawaited(
-      clearOperation.then<void>(
-        (cleared) async {
-          if (cleared && ref.mounted && !fence.desiredSuppressed) {
-            _setIncompleteLogoutFenceInMemory(false);
-            return;
-          }
-          if (!cleared && fence.ownsRequest(clearGeneration)) {
-            await restoreFailedClear(
-              StateError('Incomplete logout fence could not be cleared.'),
-              StackTrace.current,
-              clearGeneration,
-            );
-          }
-        },
-        onError: (error, stack) {
-          return restoreFailedClear(error, stack, clearGeneration);
-        },
-      ),
+    final settled = clearOperation.then<void>(
+      (cleared) async {
+        if (cleared && ref.mounted && !fence.desiredSuppressed) {
+          _setIncompleteLogoutFenceInMemory(false);
+          return;
+        }
+        if (!cleared && fence.ownsRequest(clearGeneration)) {
+          await restoreFailedClear(
+            StateError('Incomplete logout fence could not be cleared.'),
+            StackTrace.current,
+            clearGeneration,
+          );
+        }
+      },
+      onError: (error, stack) {
+        return restoreFailedClear(error, stack, clearGeneration);
+      },
     );
+    unawaited(settled);
+    return settled;
   }
 
   /// Removes a durable incomplete-logout fence before exposing a newly
