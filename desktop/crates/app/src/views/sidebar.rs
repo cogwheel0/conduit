@@ -1279,13 +1279,14 @@ impl SidebarView {
             SidebarItem::Chat { chat, depth } => self.chat(chat, *depth, now, t, cx),
             SidebarItem::SearchHit(hit) => self.search_hit(hit, now, t, cx),
             SidebarItem::LoadMore => {
-                let (loading, failed) = {
+                let (loading, reach) = {
                     let c = self.stores.chat_list.read(cx);
-                    (c.loading_more, c.more_failed)
+                    (c.more.loading, c.more.loads_on_reach())
                 };
                 // Reaching the end of the loaded page loads the next one,
-                // but not again after a failure (Load More asks again).
-                if !loading && !failed {
+                // but not again after a page that failed or added nothing
+                // (Load More asks again).
+                if reach {
                     let chat_list = self.stores.chat_list.clone();
                     cx.defer(move |cx| chat_list.update(cx, |c, cx| c.load_more(cx)));
                 }
@@ -1313,13 +1314,12 @@ impl SidebarView {
                 .into_any_element()
             }
             SidebarItem::LoadMoreArchived => {
-                let (loading, failed) = {
+                let (loading, reach) = {
                     let c = self.stores.chat_list.read(cx);
-                    (c.loading_more_archived, c.more_archived_failed)
+                    (c.more_archived.loading, c.more_archived.loads_on_reach())
                 };
-                // As the list's own Load More: reaching it loads the next
-                // page, but not again after a failure.
-                if !loading && !failed {
+                // As the list's own Load More.
+                if reach {
                     let chat_list = self.stores.chat_list.clone();
                     cx.defer(move |cx| chat_list.update(cx, |c, cx| c.load_more_archived(cx)));
                 }
