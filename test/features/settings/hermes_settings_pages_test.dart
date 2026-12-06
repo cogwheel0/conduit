@@ -193,8 +193,15 @@ final class _DashboardEditor {
     );
     addTearDown(container.dispose);
     final editor = _DashboardEditor._(container, browser);
-    // Hermes has read its connections and their secrets.
+    // Hermes has read its connections and their secrets, and settled on the
+    // one in use: the editors redraw when it changes.
     await editor.saved();
+    final settled = Completer<void>();
+    final active = container.listen(hermesActiveConnectionIdProvider, (_, id) {
+      if (id == _home && !settled.isCompleted) settled.complete();
+    }, fireImmediately: true);
+    await settled.future;
+    active.close();
     container.read(settingsPagesProvider.notifier).register([
       NativeSheetDetailConfig(id: page, title: ''),
     ]);
@@ -424,9 +431,35 @@ void main() {
     check(saved.desktopCredentials?.nativeTokens).isNull();
     check(editor.row(offer)).isNotNull();
 
+    // A name typed first is saved with the switch. The switch is shown
+    // edited before it is shown saved: a renderer clears its own edits only
+    // on that change, so leaving the page asks nothing.
+    await editor.module.handleChange(
+      _row('name', _work),
+      'Synthetic work agent',
+      _l10n,
+    );
+    final shown = <({bool edited, Object? auth})>[];
+    final watching = editor.container.listen(settingsPagesProvider, (_, next) {
+      if (next[_DashboardEditor.page] case final page?) {
+        shown.add((
+          edited: page.edited,
+          auth: editor.row(_row('auth', _work))?.value,
+        ));
+      }
+    });
+    addTearDown(watching.close);
     editor.browser.signsIn = true;
     await editor.module.handleChange(offer, true, _l10n);
+    final switched = shown.indexWhere(
+      (page) =>
+          page.edited && page.auth == HermesDesktopAuthKind.nativePkce.name,
+    );
+    check(switched).isGreaterOrEqual(0);
+    check(shown.skip(switched).any((page) => !page.edited)).isTrue();
+    check(shown.last.edited).isFalse();
     saved = await editor.saved();
+    check(saved.name).equals('Synthetic work agent');
     check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.nativePkce);
     check(
       saved.desktopCredentials?.nativeTokens?.refreshToken,

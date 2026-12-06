@@ -2112,6 +2112,10 @@ class HermesSettingsPages extends SettingsPageModule {
       ..nativeSignInOffered = false
       ..edited = true;
     controller.setDesktopAuthKind(HermesDesktopAuthKind.nativePkce);
+    // The switch is shown, edited, before it is saved: a renderer clears the
+    // edits it holds only when the page turns from edited to saved, so Back
+    // after the save asks nothing. A save that fails leaves it edited.
+    await _applyEditor(l10n, key, editor, withPages: false);
     // Saved before anything lists profiles with the new sign-in: a listing
     // can replace the profile the connection keeps, and a token renewal it
     // causes is refused until the connection is the switched one.
