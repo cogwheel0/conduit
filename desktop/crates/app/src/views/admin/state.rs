@@ -171,6 +171,20 @@ pub struct EditDraft {
 pub struct AddDraft {
     pub role: Option<AdminRole>,
     pub notice: Option<Notice>,
+    /// Bumped by every edit of the form (a field, the role): a sheet asked
+    /// about one version of it is good for that version only. The password
+    /// itself is never kept here.
+    version: u64,
+}
+
+/// The sheet asked before an admin is added: good only for the form as it
+/// stood (its version), while no change ended since.
+#[derive(Clone, PartialEq)]
+pub struct AddAsked {
+    /// The name typed, for the sheet.
+    pub name: String,
+    version: u64,
+    ended: u64,
 }
 
 /// The inspector's person.
@@ -589,17 +603,18 @@ impl UsersState {
     /// that this edit didn't touch is never sent over it.
     pub fn edit_request(&mut self, name: &str, email: &str) -> Option<AdminUserEdit> {
         let draft = self.editing.clone()?;
-        if name.trim().is_empty()
-            || email.trim().is_empty()
-            || self.selected.as_deref() != Some(draft.user_id.as_str())
-        {
+        if self.selected.as_deref() != Some(draft.user_id.as_str()) {
             return None;
         }
         // Edited means the field's text is not what was filled in when the
-        // form opened (compared as it stands); only what is sent is trimmed.
-        let name = (name != draft.name).then(|| name.trim().to_string());
-        let email = (email != draft.email).then(|| email.trim().to_string());
-        if name.is_none() && email.is_none() {
+        // form opened (compared as it stands); only an edited field is
+        // checked (never blank) and sent, trimmed.
+        let edited = |now: &str, then: &str| (now != then).then(|| now.trim().to_string());
+        let (name, email) = (edited(name, &draft.name), edited(email, &draft.email));
+        if name.as_deref().is_some_and(str::is_empty)
+            || email.as_deref().is_some_and(str::is_empty)
+            || (name.is_none() && email.is_none())
+        {
             return None;
         }
         let id = self.start(Action::Edit)?;
@@ -642,11 +657,77 @@ impl UsersState {
         self.adding = None;
     }
 
+    /// The Add User form was edited (a field typed in).
+    pub fn add_changed(&mut self) {
+        if let Some(draft) = self.adding.as_mut() {
+            draft.version += 1;
+            draft.notice = None;
+        }
+    }
+
+    /// The role picked in the Add User form.
+    pub fn set_add_role(&mut self, role: AdminRole) {
+        if let Some(draft) = self.adding.as_mut() {
+            draft.role = Some(role);
+            draft.version += 1;
+        }
+    }
+
+    fn add_role(&self) -> AdminRole {
+        self.adding
+            .as_ref()
+            .and_then(|d| d.role)
+            .unwrap_or(AdminRole::User)
+    }
+
     /// Create pressed: the new person, with the role picked (User unless
-    /// another was, as on the web).
+    /// another was, as on the web). An admin is asked first ([`Self::add_ask`]).
     pub fn add_request(&mut self, name: &str, email: &str, password: &str) -> Option<AdminUserNew> {
+        if self.add_role() == AdminRole::Admin {
+            return None;
+        }
+        self.build_add(name, email, password)
+    }
+
+    /// Create pressed with Admin picked: the sheet's question, for the form
+    /// as it stands.
+    pub fn add_ask(&self, name: &str, email: &str, password: &str) -> Option<AddAsked> {
+        let draft = self.adding.as_ref()?;
+        (self.add_role() == AdminRole::Admin
+            && self.can_change(Action::Add)
+            && !name.trim().is_empty()
+            && !email.trim().is_empty()
+            && !password.trim().is_empty())
+        .then(|| AddAsked {
+            name: name.trim().to_string(),
+            version: draft.version,
+            ended: self.ended,
+        })
+    }
+
+    /// The new admin a Yes sends: only for the form as it was asked about
+    /// (same version, nothing ended since, still offered), from the fields
+    /// as they stand.
+    pub fn add_asked_request(
+        &mut self,
+        asked: &AddAsked,
+        name: &str,
+        email: &str,
+        password: &str,
+    ) -> Option<AdminUserNew> {
+        let draft = self.adding.as_ref()?;
+        if draft.version != asked.version
+            || self.ended != asked.ended
+            || self.add_role() != AdminRole::Admin
+        {
+            return None;
+        }
+        self.build_add(name, email, password)
+    }
+
+    fn build_add(&mut self, name: &str, email: &str, password: &str) -> Option<AdminUserNew> {
         let (name, email) = (name.trim(), email.trim());
-        let draft = self.adding.clone()?;
+        self.adding.as_ref()?;
         if name.is_empty()
             || email.is_empty()
             || password.trim().is_empty()
@@ -663,7 +744,7 @@ impl UsersState {
             name: name.to_string(),
             email: email.to_string(),
             password: password.to_string(),
-            role: draft.role.unwrap_or(AdminRole::User),
+            role: self.add_role(),
         })
     }
 
@@ -1848,10 +1929,14 @@ mod tests {
             assert!(s.password_for.is_none(), "{label}: password");
             assert!(s.editing.is_none(), "{label}: edit");
         }
-        // Add User's form goes when the panel is replaced.
+        // Add User's form (and with it its password field) goes when a page
+        // says the account is no longer an admin and the panel is replaced.
         let mut s = UsersState::new(ME.into());
         s.begin_add();
-        s.not_admin = true;
+        let (g, _) = s.list_request();
+        let mut refused = page(vec![], 1, 0);
+        refused.failure = Some(AdminReadFailure::NotAdmin);
+        s.adopt_page(g, refused);
         s.settle_drafts();
         assert!(s.adding.is_none());
         // And a draft on screen stays.
@@ -1859,6 +1944,84 @@ mod tests {
         s.begin_password();
         s.settle_drafts();
         assert_eq!(s.password_for.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn an_admin_added_is_asked_first_and_sent_only_for_the_draft_asked_about() {
+        fn new_admin() -> UsersState {
+            let mut s = UsersState::new(ME.into());
+            s.begin_add();
+            s.set_add_role(AdminRole::Admin);
+            s
+        }
+        let (name, email, pw) = ("Wren", "wren@example.test", "harbour-lantern-42");
+        // Create with Admin sends nothing until Yes.
+        let mut s = new_admin();
+        assert!(s.add_request(name, email, pw).is_none());
+        assert!(s.changing.is_none());
+        let asked = s.add_ask(name, email, pw).unwrap();
+        assert_eq!(asked.name, "Wren");
+        // A No sends nothing and leaves the form as it was.
+        assert!(s.adding.is_some() && s.changing.is_none());
+        // Yes sends the person, as an admin.
+        let new = s.add_asked_request(&asked, name, email, pw).unwrap();
+        assert_eq!((new.role, new.name.as_str()), (AdminRole::Admin, "Wren"));
+        // Anything changed under the sheet: the Yes sends nothing, and the
+        // form stays.
+        type Meanwhile = fn(&mut UsersState);
+        let meanwhile: [(&str, Meanwhile); 5] = [
+            ("a field edited", |s| s.add_changed()),
+            ("the role changed", |s| s.set_add_role(AdminRole::User)),
+            ("the form cancelled", |s| s.cancel_add()),
+            ("the admin role lost", |s| s.not_admin = true),
+            ("another change out", |s| {
+                s.changing = Some(Change {
+                    action: Action::Approve,
+                    target: Some("a".into()),
+                })
+            }),
+        ];
+        for (label, change) in meanwhile {
+            let mut s = new_admin();
+            let asked = s.add_ask(name, email, pw).unwrap();
+            change(&mut s);
+            assert!(
+                s.add_asked_request(&asked, name, email, pw).is_none(),
+                "{label}"
+            );
+            assert_ne!(
+                s.changing.as_ref().map(|c| c.action),
+                Some(Action::Add),
+                "{label}"
+            );
+        }
+        // User and Pending are sent at once, as before; nothing to ask.
+        for role in [AdminRole::User, AdminRole::Pending] {
+            let mut s = UsersState::new(ME.into());
+            s.begin_add();
+            s.set_add_role(role);
+            assert!(s.add_ask(name, email, pw).is_none());
+            assert_eq!(s.add_request(name, email, pw).unwrap().role, role);
+        }
+    }
+
+    #[test]
+    fn an_edit_checks_and_sends_only_the_fields_it_changed() {
+        // Stored with an empty name: changing the email alone sends it.
+        let mut s = UsersState::new(ME.into());
+        let (g, _) = s.select("a".into()).unwrap();
+        let mut unnamed = detail("a", "user");
+        unnamed.user.as_mut().unwrap().name = String::new();
+        s.adopt_detail(g, unnamed);
+        let (name, _) = s.begin_edit().unwrap();
+        let edit = s.edit_request(&name, "a.new@example.test").unwrap();
+        assert_eq!(edit.name, None);
+        assert_eq!(edit.email.as_deref(), Some("a.new@example.test"));
+        // A name changed to blank is still refused.
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        let (_, email) = s.begin_edit().unwrap();
+        assert!(s.edit_request("  ", &email).is_none());
+        assert!(s.changing.is_none());
     }
 
     #[test]

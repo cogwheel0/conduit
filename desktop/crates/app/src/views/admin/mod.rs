@@ -68,6 +68,9 @@ pub struct AdminWindow {
     add_name: Entity<InputState>,
     add_email: Entity<InputState>,
     add_password: Entity<InputState>,
+    /// The Make Admin question for Add User, while it is up: it closes
+    /// (answering no) if the form goes away under it.
+    add_sheet: Option<crate::shell::sheet::SheetCloser>,
     focus: FocusHandle,
     table_focus: FocusHandle,
     /// The capability as last seen.
@@ -153,6 +156,11 @@ impl AdminWindow {
                 input,
                 window,
                 move |this: &mut Self, _, e: &InputEvent, window, cx| {
+                    // Any edit of Add User's form makes a question asked about
+                    // it no longer good.
+                    if let (InputEvent::Change, Form::Add) = (e, form) {
+                        this.users.add_changed();
+                    }
                     if let InputEvent::PressEnter { .. } = e {
                         match form {
                             Form::Edit => this.save_edit(cx),
@@ -177,6 +185,7 @@ impl AdminWindow {
             add_name,
             add_email,
             add_password,
+            add_sheet: None,
             focus,
             table_focus,
             offered,
@@ -476,16 +485,64 @@ impl AdminWindow {
         cx.notify();
     }
 
-    /// Create in Add User: one completion path, as a person change's.
+    /// Create in Add User. An admin is asked first (Make Admin, naming the
+    /// person typed); the Yes sends only the form it was asked about.
     fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (name, email, password) = (
             forms::text(&self.add_name, cx),
             forms::text(&self.add_email, cx),
             forms::raw(&self.add_password, cx),
         );
-        let Some(person) = self.users.add_request(&name, &email, &password) else {
+        if let Some(asked) = self.users.add_ask(&name, &email, &password) {
+            let l = cx.l10n().clone();
+            let server = self.server(cx);
+            let spec = SheetSpec::new(
+                l.desktop_admin_make_admin_title(&asked.name),
+                l.desktop_admin_make_admin_message(&server),
+                l.desktop_admin_make_admin(),
+                l.cancel(),
+            )
+            .cancel_default();
+            let (ask, closer) =
+                crate::views::sheet::ask_for_account_closable(&self.stores, window, spec, cx);
+            self.add_sheet = Some(closer);
+            cx.spawn_in(window, async move |this, cx| {
+                let yes = ask.await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.add_sheet = None;
+                    if !yes {
+                        return;
+                    }
+                    // Read as they stand: the version check refuses a form
+                    // changed since it was asked about.
+                    let (name, email, password) = (
+                        forms::text(&this.add_name, cx),
+                        forms::text(&this.add_email, cx),
+                        forms::raw(&this.add_password, cx),
+                    );
+                    if let Some(person) = this
+                        .users
+                        .add_asked_request(&asked, &name, &email, &password)
+                    {
+                        this.send_add(person, window, cx);
+                    }
+                });
+            })
+            .detach();
             return;
-        };
+        }
+        if let Some(person) = self.users.add_request(&name, &email, &password) {
+            self.send_add(person, window, cx);
+        }
+    }
+
+    /// Add User's one completion path, as a person change's.
+    fn send_add(
+        &mut self,
+        person: conduit_protocol::AdminUserNew,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         clear(&self.add_password, window, cx);
         let call = cx.background_spawn(self.rpc(cx).call::<methods::AdminUsersAdd>(&person));
         self._change = Some(cx.spawn_in(window, async move |this, cx| {
@@ -521,11 +578,7 @@ impl AdminWindow {
         };
         match choice.menu.as_str() {
             "admin-role" => self.pick_role(role, window, cx),
-            "admin-add-role" => {
-                if let Some(draft) = self.users.adding.as_mut() {
-                    draft.role = Some(role);
-                }
-            }
+            "admin-add-role" => self.users.set_add_role(role),
             _ => {}
         }
         cx.notify();
@@ -677,6 +730,12 @@ impl Render for AdminWindow {
         // A draft lives only while its form is drawn: ended here, before
         // drawing, whatever took the form away; then its fields are emptied.
         self.users.settle_drafts();
+        if self.users.adding.is_none()
+            && let Some(sheet) = self.add_sheet.take()
+        {
+            // The form went away under its question: it answers no.
+            sheet.close(cx);
+        }
         self.tidy_forms(window, cx);
         let server = self.server(cx);
         let content = if self.users.not_admin {
