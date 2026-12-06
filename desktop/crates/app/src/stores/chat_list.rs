@@ -23,7 +23,9 @@
 //! `chats.tree` is here too ([`ChatListStore::tree`]): the chat view's
 //! branch overview asks for it.
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 use std::time::Duration;
 
 use conduit_daemon::{RpcError, RpcMethod};
@@ -42,7 +44,7 @@ use super::rpc::Rpc;
 use super::session::Route;
 use super::toasts::Retry;
 use crate::views::sidebar_model::{
-    SidebarSections, build_sidebar, folder_path_to, with_folder_contents,
+    SidebarSections, build_sidebar, folder_path_to, more_archived, with_folder_contents,
 };
 
 /// How long sidebar search waits after the last keystroke.
@@ -133,6 +135,59 @@ pub enum ChatListEvent {
     },
 }
 
+/// A page of the list being loaded, or not.
+#[derive(Default)]
+pub struct Paging {
+    pub loading: bool,
+    /// The last page request failed.
+    pub failed: bool,
+    /// The last page added nothing to its section.
+    pub stalled: bool,
+    task: Option<Task<()>>,
+}
+
+impl Paging {
+    /// Whether reaching the end of the section asks for its next page:
+    /// not while one is out, and not after one failed or added nothing
+    /// (only Load More, or a new list, asks again).
+    pub fn loads_on_reach(&self) -> bool {
+        !self.loading && !self.failed && !self.stalled
+    }
+}
+
+/// One call for the list out (a change, or a refresh), counted until it
+/// ends or its task is let go of: a caller that drops the task (its view
+/// closed) leaves no page waiting for an answer that will never be shown.
+struct ChangeOut(Rc<Cell<usize>>);
+
+impl ChangeOut {
+    fn begin(out: &Rc<Cell<usize>>) -> Self {
+        out.set(out.get() + 1);
+        Self(out.clone())
+    }
+}
+
+impl Drop for ChangeOut {
+    fn drop(&mut self) {
+        self.0.set(self.0.get().saturating_sub(1));
+    }
+}
+
+/// The chats of `list` a page of its section adds to (`archived`: the
+/// archived ones its count counts), by id, in the list's order.
+fn listed(list: &ChatList, archived: bool) -> impl Iterator<Item = &str> {
+    list.chats
+        .iter()
+        .filter(move |c| {
+            if archived {
+                c.archived && !c.pinned
+            } else {
+                !c.archived
+            }
+        })
+        .map(|c| c.id.as_str())
+}
+
 pub struct ChatListStore {
     /// Chats marked unread here while they were open: leaving them, from
     /// any view, keeps the dot until they are shown again
@@ -150,10 +205,13 @@ pub struct ChatListStore {
     /// `None` until the daemon has answered once (for this account).
     pub list: Option<ChatList>,
     pub load_error: Option<RpcError>,
-    pub loading_more: bool,
-    /// The last page request failed: reaching the end does not ask again
-    /// (only Load More, or a new list, does).
-    pub more_failed: bool,
+    /// The list's next page (`chats.loadMore`).
+    pub more: Paging,
+    /// The archived chats' next page (`chats.loadMoreArchived`).
+    pub more_archived: Paging,
+    /// Other calls for the list still out (a refresh, `mutate`, `bulk`, a
+    /// new folder): a page asked meanwhile would drop the answer they show.
+    changes_out: Rc<Cell<usize>>,
     /// Open folders; `None` until seeded from the first list with folders.
     expanded: Option<BTreeSet<String>>,
     /// `chats.folder` answers for the open folders.
@@ -185,7 +243,6 @@ pub struct ChatListStore {
     _fetch: Option<Task<()>>,
     _sync: Option<Task<()>>,
     _search: Option<Task<()>>,
-    _more: Option<Task<()>>,
     folder_fetches: HashMap<String, Task<()>>,
     /// The models pinned in the picker, in its order.
     pub pinned_models: Vec<ModelSummary>,
@@ -204,8 +261,9 @@ impl ChatListStore {
             rpc,
             list: None,
             load_error: None,
-            loading_more: false,
-            more_failed: false,
+            more: Paging::default(),
+            more_archived: Paging::default(),
+            changes_out: Rc::default(),
             expanded: None,
             folder_contents: HashMap::new(),
             sync: None,
@@ -225,7 +283,6 @@ impl ChatListStore {
             _fetch: None,
             _sync: None,
             _search: None,
-            _more: None,
             folder_fetches: HashMap::new(),
             pinned_models: vec![],
             _pinned_models: None,
@@ -284,8 +341,11 @@ impl ChatListStore {
         self.search_generation += 1;
         self.list = None;
         self.load_error = None;
-        self.loading_more = false;
-        self.more_failed = false;
+        self.more = Paging::default();
+        self.more_archived = Paging::default();
+        // A count of its own: a change still out from the account before
+        // holds none of this one's pages back.
+        self.changes_out = Rc::default();
         self.expanded = None;
         self.folder_contents.clear();
         self.folder_fetches.clear();
@@ -297,7 +357,6 @@ impl ChatListStore {
         self.searching = false;
         self._fetch = None;
         self._search = None;
-        self._more = None;
         self.pinned_models.clear();
         self._pinned_models = None;
         self.changed(cx);
@@ -308,10 +367,17 @@ impl ChatListStore {
         self.generation += 1;
         let generation = self.generation;
         let call = self.rpc.call::<methods::ChatsList>(&NoParams);
+        // No page starts under it: a page would drop this answer, and one
+        // that then failed would leave the list as it was before both.
+        let out = ChangeOut::begin(&self.changes_out);
         self._fetch = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 this.update(cx, |s, cx| {
+                    // Shown or not, its end is told: a row this held back
+                    // gets to ask.
+                    drop(out);
+                    cx.notify();
                     if s.generation != generation {
                         return;
                     }
@@ -373,6 +439,17 @@ impl ChatListStore {
 
     fn adopt(&mut self, list: ChatList, cx: &mut Context<Self>) {
         self.load_error = None;
+        // A row's wait ends only when its own chats change: the list coming
+        // back the same (the other row's page, a refresh) leaves it waiting.
+        for archived in [false, true] {
+            let same = self
+                .list
+                .as_ref()
+                .is_some_and(|old| listed(old, archived).eq(listed(&list, archived)));
+            if !same {
+                self.paging(archived).stalled = false;
+            }
+        }
         if self.expanded.is_none() && !list.folders.is_empty() {
             self.expanded = Some(
                 list.folders
@@ -400,28 +477,71 @@ impl ChatListStore {
 
     /// `chats.loadMore`: the next page, appended.
     pub fn load_more(&mut self, cx: &mut Context<Self>) {
-        if self.loading_more || !self.list.as_ref().is_some_and(|l| l.has_more) {
+        self.load_page::<methods::ChatsLoadMore>(false, cx);
+    }
+
+    /// `chats.loadMoreArchived`: the next page of archived chats, while
+    /// the open section has more ([`more_archived`]).
+    pub fn load_more_archived(&mut self, cx: &mut Context<Self>) {
+        self.load_page::<methods::ChatsLoadMoreArchived>(true, cx);
+    }
+
+    fn paging(&mut self, archived: bool) -> &mut Paging {
+        if archived {
+            &mut self.more_archived
+        } else {
+            &mut self.more
+        }
+    }
+
+    /// The next page of the list (`archived`: of its archived chats), one
+    /// at a time for both rows, while there is more and no other call for
+    /// the list is out.
+    fn load_page<M>(&mut self, archived: bool, cx: &mut Context<Self>)
+    where
+        M: RpcMethod<Params = NoParams, Result = ChatList> + 'static,
+    {
+        let Some(list) = self.list.as_ref() else {
+            return;
+        };
+        let more = if archived {
+            list.archived_visible && more_archived(list)
+        } else {
+            list.has_more
+        };
+        // One page at a time, for both rows: a second would drop the first.
+        if !more || self.changes_out.get() > 0 || self.more.loading || self.more_archived.loading {
             return;
         }
-        self.loading_more = true;
-        self.more_failed = false;
+        let paging = self.paging(archived);
+        paging.loading = true;
+        paging.failed = false;
+        paging.stalled = false;
         self.generation += 1;
         let generation = self.generation;
-        let call = self.rpc.call::<methods::ChatsLoadMore>(&NoParams);
-        self._more = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        let call = self.rpc.call::<M>(&NoParams);
+        self.paging(archived).task = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 this.update(cx, |s, cx| {
-                    s.loading_more = false;
+                    s.paging(archived).loading = false;
+                    // Another list since: this page says nothing.
+                    if s.generation != generation {
+                        s.changed(cx);
+                        return;
+                    }
                     match result {
-                        Ok(list) if s.generation == generation => s.adopt(list, cx),
-                        Ok(_) => s.changed(cx),
+                        Ok(list) => {
+                            let before: std::collections::HashSet<&str> =
+                                s.list.iter().flat_map(|l| listed(l, archived)).collect();
+                            let added = listed(&list, archived).any(|id| !before.contains(id));
+                            s.adopt(list, cx);
+                            // A page that added nothing waits for the user,
+                            // as a failed one does, rather than asking again.
+                            s.paging(archived).stalled = !added;
+                        }
                         Err(error) => {
-                            // Only this list's page: an older one's failure
-                            // never stops the newer list's paging.
-                            if s.generation == generation {
-                                s.more_failed = true;
-                            }
+                            s.paging(archived).failed = true;
                             cx.emit(ChatListEvent::Failed {
                                 action: ChatAction::LoadMore,
                                 error,
@@ -432,8 +552,8 @@ impl ChatListStore {
                     }
                 })
                 .ok();
-            }),
-        );
+            },
+        ));
         cx.notify();
     }
 
@@ -744,35 +864,40 @@ impl ChatListStore {
         let account = self.account;
         self.generation += 1;
         let generation = self.generation;
+        let out = ChangeOut::begin(&self.changes_out);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
-            this.update(cx, |s, cx| match &result {
-                // Another account since: nothing of this one's to show.
-                _ if s.account != account => {}
-                Ok(list) if s.generation == generation => s.adopt(list.clone(), cx),
-                Ok(_) => {}
-                Err(error) => {
-                    log::warn!("{}: {error}", M::NAME);
-                    // The same request again, if it could go through now,
-                    // and only for the account it was made in.
-                    let retry = error.retryable.then(|| {
-                        let store = cx.weak_entity();
-                        let action = action.clone();
-                        Retry::new(move |cx: &mut App| {
-                            let _ = store.update(cx, |s, cx| {
-                                if s.account == account {
-                                    s.mutate::<M>(&again, action.clone(), cx).detach()
-                                }
-                            });
-                        })
-                    });
-                    cx.emit(ChatListEvent::Failed {
-                        action,
-                        error: error.clone(),
-                        retry,
-                    });
-                    // Whatever happened, show what the daemon has now.
-                    s.refresh(cx);
+            this.update(cx, |s, cx| {
+                drop(out);
+                cx.notify();
+                match &result {
+                    // Another account since: nothing of this one's to show.
+                    _ if s.account != account => {}
+                    Ok(list) if s.generation == generation => s.adopt(list.clone(), cx),
+                    Ok(_) => {}
+                    Err(error) => {
+                        log::warn!("{}: {error}", M::NAME);
+                        // The same request again, if it could go through now,
+                        // and only for the account it was made in.
+                        let retry = error.retryable.then(|| {
+                            let store = cx.weak_entity();
+                            let action = action.clone();
+                            Retry::new(move |cx: &mut App| {
+                                let _ = store.update(cx, |s, cx| {
+                                    if s.account == account {
+                                        s.mutate::<M>(&again, action.clone(), cx).detach()
+                                    }
+                                });
+                            })
+                        });
+                        cx.emit(ChatListEvent::Failed {
+                            action,
+                            error: error.clone(),
+                            retry,
+                        });
+                        // Whatever happened, show what the daemon has now.
+                        s.refresh(cx);
+                    }
                 }
             })
             .ok();
@@ -882,29 +1007,37 @@ impl ChatListStore {
             action,
             folder_id,
         });
+        let account = self.account;
         self.generation += 1;
         let generation = self.generation;
+        let out = ChangeOut::begin(&self.changes_out);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
-            this.update(cx, |s, cx| match &result {
-                Ok(done) => {
-                    if s.generation == generation {
-                        s.adopt(done.list.clone(), cx);
+            this.update(cx, |s, cx| {
+                drop(out);
+                cx.notify();
+                match &result {
+                    // Another account since: nothing of this one's to show.
+                    _ if s.account != account => {}
+                    Ok(done) => {
+                        if s.generation == generation {
+                            s.adopt(done.list.clone(), cx);
+                        }
+                        if !done.failed.is_empty() {
+                            cx.emit(ChatListEvent::PartlyFailed {
+                                action,
+                                failed: done.failed.clone(),
+                            });
+                        }
                     }
-                    if !done.failed.is_empty() {
-                        cx.emit(ChatListEvent::PartlyFailed {
-                            action,
-                            failed: done.failed.clone(),
+                    Err(error) => {
+                        cx.emit(ChatListEvent::Failed {
+                            action: ChatAction::Bulk(action),
+                            error: error.clone(),
+                            retry: None,
                         });
+                        s.refresh(cx);
                     }
-                }
-                Err(error) => {
-                    cx.emit(ChatListEvent::Failed {
-                        action: ChatAction::Bulk(action),
-                        error: error.clone(),
-                        retry: None,
-                    });
-                    s.refresh(cx);
                 }
             })
             .ok();
@@ -943,21 +1076,29 @@ impl ChatListStore {
         if let Some(parent) = parent_id {
             self.reveal_folders(&[parent.to_string()], cx);
         }
+        let account = self.account;
         self.generation += 1;
         let generation = self.generation;
+        let out = ChangeOut::begin(&self.changes_out);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
-            this.update(cx, |s, cx| match &result {
-                Ok(made) if s.generation == generation => s.adopt(made.list.clone(), cx),
-                Ok(_) => {}
-                Err(error) => {
-                    log::warn!("folders.create: {error}");
-                    cx.emit(ChatListEvent::Failed {
-                        action: ChatAction::NewFolder,
-                        error: error.clone(),
-                        retry: None,
-                    });
-                    s.refresh(cx);
+            this.update(cx, |s, cx| {
+                drop(out);
+                cx.notify();
+                match &result {
+                    // Another account since: nothing of this one's to show.
+                    _ if s.account != account => {}
+                    Ok(made) if s.generation == generation => s.adopt(made.list.clone(), cx),
+                    Ok(_) => {}
+                    Err(error) => {
+                        log::warn!("folders.create: {error}");
+                        cx.emit(ChatListEvent::Failed {
+                            action: ChatAction::NewFolder,
+                            error: error.clone(),
+                            retry: None,
+                        });
+                        s.refresh(cx);
+                    }
                 }
             })
             .ok();
@@ -2172,6 +2313,27 @@ mod tests {
         store.read_with(cx, |s, _| {
             assert_eq!(s.list.as_ref().unwrap().chats.len(), 1)
         });
+
+        // Failing after another account took over, a bulk change and a new
+        // folder say nothing in it and ask for no list of it.
+        let boom = || conduit_daemon::protocol::error("rpc.internal", "boom");
+        let bulk = daemon.hold::<methods::ChatsBulk>();
+        daemon.once::<methods::ChatsBulk>(Err(boom()));
+        let folder = daemon.hold::<methods::FoldersCreate>();
+        daemon.once::<methods::FoldersCreate>(Err(boom()));
+        store.update(cx, |s, cx| {
+            s.bulk(vec!["a".into()], BulkChatAction::Archive, None, cx)
+                .detach();
+            s.create_folder("New", None, cx).detach();
+            s.reset(cx);
+        });
+        cx.run_until_parked();
+        seen.borrow_mut().clear();
+        bulk.release();
+        folder.release();
+        cx.run_until_parked();
+        assert!(seen.borrow().is_empty(), "{:?}", seen.borrow());
+        assert_eq!(daemon.calls::<methods::ChatsList>().len(), 1);
     }
 
     #[gpui_kit::test]
@@ -2189,7 +2351,7 @@ mod tests {
         cx.run_until_parked();
         store.update(cx, |s, cx| s.load_more(cx));
         cx.run_until_parked();
-        assert!(store.read_with(cx, |s, _| s.more_failed && !s.loading_more));
+        assert!(store.read_with(cx, |s, _| s.more.failed && !s.more.loading));
 
         // A page that fails after a newer list came does not stop its paging.
         let held = daemon.hold::<methods::ChatsLoadMore>();
@@ -2202,7 +2364,318 @@ mod tests {
         cx.run_until_parked();
         held.release();
         cx.run_until_parked();
-        assert!(store.read_with(cx, |s, _| !s.more_failed));
+        assert!(store.read_with(cx, |s, _| !s.more.failed));
+    }
+
+    /// Archived pages go one at a time, only while the open section has
+    /// more; an answer after the section closed is dropped, and a failure
+    /// waits for the user.
+    #[gpui_kit::test]
+    fn archived_pages_load_one_at_a_time_and_only_for_the_list_they_extend(
+        cx: &mut TestAppContext,
+    ) {
+        let archived = |id: &str| ChatSummary {
+            archived: true,
+            ..chat(id, None)
+        };
+        let shown = |chats: Vec<ChatSummary>, visible: bool| ChatList {
+            archived_count: 3,
+            archived_visible: visible,
+            ..list(chats, vec![])
+        };
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(shown(vec![archived("a1")], false));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        // The section is closed: nothing to page.
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        assert!(daemon.calls::<methods::ChatsLoadMoreArchived>().is_empty());
+
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![archived("a1")], true));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::ChatsLoadMoreArchived>();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2"), archived("a3")],
+            true,
+        )));
+        store.update(cx, |s, cx| {
+            s.load_more_archived(cx);
+            // A second press while the first is out does nothing.
+            s.load_more_archived(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChatsLoadMoreArchived>().len(), 1);
+        assert!(store.read_with(cx, |s, _| s.more_archived.loading));
+        // Closed before the page came: the page is not shown.
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![], false));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(false, cx))
+            .detach();
+        cx.run_until_parked();
+        held.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.more_archived.loading);
+            let list = s.list.as_ref().unwrap();
+            assert!(!list.archived_visible && list.chats.is_empty());
+        });
+
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![archived("a1")], true));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        // A page that lands with the section open is shown, and the next
+        // is offered only while the count says more remain.
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2")],
+            true,
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.more_archived.loading);
+            let list = s.list.as_ref().unwrap();
+            assert_eq!(list.chats.len(), 2);
+            assert!(more_archived(list));
+        });
+
+        daemon.once::<methods::ChatsLoadMoreArchived>(Err(conduit_daemon::protocol::error(
+            "net.offline",
+            "offline",
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| s.more_archived.failed
+            && !s.more_archived.loading));
+        store.update(cx, |s, cx| s.reset(cx));
+        assert!(store.read_with(cx, |s, _| !s.more_archived.failed));
+
+        // The two rows page the one list: neither asks while the other's
+        // page is out, nor while the list itself is being read again.
+        let both = ChatList {
+            has_more: true,
+            ..shown(vec![archived("a1")], true)
+        };
+        daemon.returns::<methods::ChatsList>(both.clone());
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        let pages = || {
+            (
+                daemon.calls::<methods::ChatsLoadMore>().len(),
+                daemon.calls::<methods::ChatsLoadMoreArchived>().len(),
+            )
+        };
+        let (list_pages, archived_pages) = pages();
+        let held = daemon.hold::<methods::ChatsLoadMore>();
+        daemon.once::<methods::ChatsLoadMore>(Ok(both.clone()));
+        store.update(cx, |s, cx| {
+            s.load_more(cx);
+            s.load_more_archived(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(pages(), (list_pages + 1, archived_pages));
+        held.release();
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::ChatsLoadMoreArchived>();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(both.clone()));
+        store.update(cx, |s, cx| {
+            s.load_more_archived(cx);
+            s.load_more(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(pages(), (list_pages + 1, archived_pages + 1));
+        held.release();
+        cx.run_until_parked();
+        let reading = daemon.hold::<methods::ChatsList>();
+        store.update(cx, |s, cx| {
+            s.refresh(cx);
+            s.load_more(cx);
+            s.load_more_archived(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(pages(), (list_pages + 1, archived_pages + 1));
+        reading.release();
+        cx.run_until_parked();
+        // Read again, the list lets a row ask.
+        daemon.once::<methods::ChatsLoadMore>(Ok(both));
+        store.update(cx, |s, cx| s.load_more(cx));
+        cx.run_until_parked();
+        assert_eq!(pages(), (list_pages + 2, archived_pages + 1));
+
+        // A refresh that ends after a newer list came (its own answer is
+        // dropped) still tells the sidebar: a row it held back asks then.
+        let told = Rc::new(Cell::new(0));
+        let _watch = cx.update(|cx| {
+            let told = told.clone();
+            cx.observe(&store, move |_, _| told.set(told.get() + 1))
+        });
+        let reading = daemon.hold::<methods::ChatsList>();
+        store.update(cx, |s, cx| s.refresh(cx));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        let before = told.get();
+        reading.release();
+        cx.run_until_parked();
+        assert!(told.get() > before);
+    }
+
+    /// A page that adds nothing is not asked for again by reaching the row
+    /// (only by Load More); none is asked while a close of the section is
+    /// out; and one that ends after the close says nothing.
+    #[gpui_kit::test]
+    fn an_archived_page_that_adds_nothing_or_ends_after_a_close_asks_and_says_nothing(
+        cx: &mut TestAppContext,
+    ) {
+        let archived = |id: &str| ChatSummary {
+            archived: true,
+            ..chat(id, None)
+        };
+        let shown = |chats: Vec<ChatSummary>, visible: bool| ChatList {
+            has_more: true,
+            archived_count: 3,
+            archived_visible: visible,
+            ..list(chats, vec![])
+        };
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(shown(vec![archived("a1")], true));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        let seen = events(&store, cx);
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        let calls = || daemon.calls::<methods::ChatsLoadMoreArchived>().len();
+
+        // The same chats again: reaching the row asks nothing more; Load
+        // More does.
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(vec![archived("a1")], true)));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert_eq!(calls(), 1);
+        assert!(store.read_with(cx, |s, _| !s.more_archived.loads_on_reach()));
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(vec![archived("a1")], true)));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert_eq!(calls(), 2);
+        // The other row's page coming back the same ends neither wait: two
+        // rows with nothing new never set each other off.
+        daemon.once::<methods::ChatsLoadMore>(Ok(shown(vec![archived("a1")], true)));
+        store.update(cx, |s, cx| s.load_more(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| {
+            !s.more.loads_on_reach() && !s.more_archived.loads_on_reach()
+        }));
+        // Nor does the list read again and found the same. One whose
+        // archived chats changed (another chat in place of one, as many as
+        // before) lets reaching their row ask again.
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| !s.more_archived.loads_on_reach()));
+        daemon.returns::<methods::ChatsList>(shown(vec![archived("a2")], true));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| {
+            s.more_archived.loads_on_reach() && !s.more.loads_on_reach()
+        }));
+        daemon.returns::<methods::ChatsList>(shown(vec![archived("a1"), archived("a2")], true));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| {
+            s.more_archived.loads_on_reach() && !s.more.loads_on_reach()
+        }));
+
+        // A page out as the section closes: once the page ends, none is
+        // asked while the close is out, and the close shows.
+        let page = daemon.hold::<methods::ChatsLoadMoreArchived>();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2")],
+            true,
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        let closing = daemon.hold::<methods::ChatsSetArchivedVisible>();
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![], false));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(false, cx))
+            .detach();
+        cx.run_until_parked();
+        page.release();
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert_eq!(calls(), 3);
+        closing.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.more_archived.loading);
+            assert!(!s.list.as_ref().unwrap().archived_visible);
+        });
+
+        // A page that fails after the section closed says nothing.
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![archived("a1")], true));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        let page = daemon.hold::<methods::ChatsLoadMoreArchived>();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Err(conduit_daemon::protocol::error(
+            "net.offline",
+            "offline",
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![], false));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(false, cx))
+            .detach();
+        cx.run_until_parked();
+        page.release();
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| !s.more_archived.failed));
+        assert!(seen.borrow().is_empty(), "{:?}", seen.borrow());
+
+        // A change whose caller let go of it (its view closed, say) never
+        // ends: it holds no page back.
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![archived("a1")], true));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        let unanswered = daemon.hold::<methods::ChatsSetArchivedVisible>();
+        drop(store.update(cx, |s, cx| s.set_archived_visible(true, cx)));
+        cx.run_until_parked();
+        let before = calls();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2")],
+            true,
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert_eq!(calls(), before + 1);
+
+        // Nor does one still out from the account before hold back the
+        // next account's pages.
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.reset(cx);
+            s.refresh(cx);
+        });
+        cx.run_until_parked();
+        let before = calls();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2")],
+            true,
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert_eq!(calls(), before + 1);
+        unanswered.release();
     }
 
     #[gpui_kit::test]

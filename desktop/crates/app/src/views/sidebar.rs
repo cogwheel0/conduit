@@ -1279,13 +1279,14 @@ impl SidebarView {
             SidebarItem::Chat { chat, depth } => self.chat(chat, *depth, now, t, cx),
             SidebarItem::SearchHit(hit) => self.search_hit(hit, now, t, cx),
             SidebarItem::LoadMore => {
-                let (loading, failed) = {
+                let (loading, reach) = {
                     let c = self.stores.chat_list.read(cx);
-                    (c.loading_more, c.more_failed)
+                    (c.more.loading, c.more.loads_on_reach())
                 };
                 // Reaching the end of the loaded page loads the next one,
-                // but not again after a failure (Load More asks again).
-                if !loading && !failed {
+                // but not again after a page that failed or added nothing
+                // (Load More asks again).
+                if reach {
                     let chat_list = self.stores.chat_list.clone();
                     cx.defer(move |cx| chat_list.update(cx, |c, cx| c.load_more(cx)));
                 }
@@ -1309,6 +1310,42 @@ impl SidebarView {
                 })
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.stores.chat_list.update(cx, |c, cx| c.load_more(cx))
+                }))
+                .into_any_element()
+            }
+            SidebarItem::LoadMoreArchived => {
+                let (loading, reach) = {
+                    let c = self.stores.chat_list.read(cx);
+                    (c.more_archived.loading, c.more_archived.loads_on_reach())
+                };
+                // As the list's own Load More.
+                if reach {
+                    let chat_list = self.stores.chat_list.clone();
+                    cx.defer(move |cx| chat_list.update(cx, |c, cx| c.load_more_archived(cx)));
+                }
+                footer_button(
+                    "load-more-archived",
+                    if loading {
+                        l.loading_short()
+                    } else {
+                        l.desktop_load_more()
+                    },
+                    None,
+                    None,
+                    self.is_selection(&KeyRow::LoadMoreArchived),
+                    self.list_focused,
+                    t,
+                )
+                .when(self.areas_shown, |d| {
+                    d.pl(px(ROW_CONTENT_INSET + ROW_STATUS_GUTTER))
+                })
+                // Two Load More buttons can show: this one says it is the
+                // archived chats'.
+                .aria_description(SharedString::from(l.archived()))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.stores
+                        .chat_list
+                        .update(cx, |c, cx| c.load_more_archived(cx))
                 }))
                 .into_any_element()
             }
@@ -2973,6 +3010,11 @@ impl SidebarView {
             }
             Some(KeyRow::LoadMore) => {
                 self.stores.chat_list.update(cx, |c, cx| c.load_more(cx));
+            }
+            Some(KeyRow::LoadMoreArchived) => {
+                self.stores
+                    .chat_list
+                    .update(cx, |c, cx| c.load_more_archived(cx));
             }
             Some(KeyRow::Archived) => {
                 let visible = self
