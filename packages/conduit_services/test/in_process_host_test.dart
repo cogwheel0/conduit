@@ -281,6 +281,20 @@ void main() {
     check(app.read(showRecentProvider)).isTrue();
   });
 
+  test("a tap in the app's sidebar while a screen's section change is being "
+      'stored is the one that stays', () async {
+    await startApp();
+    final pinned = runtime.container.read(showPinnedProvider.notifier);
+
+    final storing = pinned.set(true);
+    pinned.toggle();
+    await storing;
+
+    check(runtime.container.read(showPinnedProvider)).isFalse();
+    check(PreferencesStore.getBool(PreferenceKeys.drawerShowPinned))
+        .equals(false);
+  });
+
   test("a client that falls behind gets each chat's latest streaming state "
       'and every other event, numbered without a gap', () async {
     await startApp();

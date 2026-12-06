@@ -72,11 +72,18 @@ class ShowPinnedNotifier extends Notifier<bool> {
     PreferencesStore.put(PreferenceKeys.drawerShowPinned, state);
   }
 
-  /// Stores [value], then shows it. A store that refuses the write throws,
-  /// and the section stays as it was.
+  /// Shows [value] at once and stores it, in the order of the calls, as
+  /// [toggle] does. A store that refuses the write throws, and the section
+  /// goes back to what it was unless it has changed since.
   Future<void> set(bool value) async {
-    await PreferencesStore.put(PreferenceKeys.drawerShowPinned, value);
-    if (ref.mounted) state = value;
+    final previous = state;
+    state = value;
+    try {
+      await PreferencesStore.put(PreferenceKeys.drawerShowPinned, value);
+    } catch (_) {
+      if (ref.mounted && state == value) state = previous;
+      rethrow;
+    }
   }
 }
 
@@ -95,11 +102,18 @@ class ShowFoldersNotifier extends Notifier<bool> {
     PreferencesStore.put(PreferenceKeys.drawerShowFolders, state);
   }
 
-  /// Stores [value], then shows it. A store that refuses the write throws,
-  /// and the section stays as it was.
+  /// Shows [value] at once and stores it, in the order of the calls, as
+  /// [toggle] does. A store that refuses the write throws, and the section
+  /// goes back to what it was unless it has changed since.
   Future<void> set(bool value) async {
-    await PreferencesStore.put(PreferenceKeys.drawerShowFolders, value);
-    if (ref.mounted) state = value;
+    final previous = state;
+    state = value;
+    try {
+      await PreferencesStore.put(PreferenceKeys.drawerShowFolders, value);
+    } catch (_) {
+      if (ref.mounted && state == value) state = previous;
+      rethrow;
+    }
   }
 }
 
@@ -118,11 +132,18 @@ class ShowRecentNotifier extends Notifier<bool> {
     PreferencesStore.put(PreferenceKeys.drawerShowRecent, state);
   }
 
-  /// Stores [value], then shows it. A store that refuses the write throws,
-  /// and the section stays as it was.
+  /// Shows [value] at once and stores it, in the order of the calls, as
+  /// [toggle] does. A store that refuses the write throws, and the section
+  /// goes back to what it was unless it has changed since.
   Future<void> set(bool value) async {
-    await PreferencesStore.put(PreferenceKeys.drawerShowRecent, value);
-    if (ref.mounted) state = value;
+    final previous = state;
+    state = value;
+    try {
+      await PreferencesStore.put(PreferenceKeys.drawerShowRecent, value);
+    } catch (_) {
+      if (ref.mounted && state == value) state = previous;
+      rethrow;
+    }
   }
 }
 
