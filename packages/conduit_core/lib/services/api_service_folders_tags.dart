@@ -224,11 +224,6 @@ mixin _FoldersTagsApi on _ApiServiceBase {
     );
   }
 
-  Future<void> deleteFolder(String id) async {
-    _traceApi('Deleting folder: $id');
-    await _dio.delete('/api/v1/folders/$id');
-  }
-
   Future<void> moveConversationToFolder(
     String conversationId,
     String? folderId,

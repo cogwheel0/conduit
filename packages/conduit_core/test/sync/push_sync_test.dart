@@ -952,6 +952,35 @@ void main() {
       },
     };
 
+    // A folder deleted elsewhere, or by a delete whose cleanup an older
+    // read undid: Open WebUI answers the move 404 and keeps the chat where
+    // it is.
+    test('a move into a folder the server no longer has leaves the chat '
+        'where the server keeps it', () async {
+      server.seedChat(
+        id: 'srv-moved',
+        blob: beanRows(),
+        createdAt: 100,
+        updatedAt: 7000,
+      );
+      await PullSync(
+        client: client,
+        db: db,
+        locks: chatLocks,
+        remapper: remapper,
+      ).pullChat('srv-moved');
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        'srv-moved',
+        folderId: const Value('gone-folder'),
+        enqueue: true,
+      );
+
+      await push.pushUpdateChat('srv-moved');
+
+      check(server.getChatById('srv-moved')!['folder_id']).isNull();
+      check((await db.chatsDao.getChat('srv-moved'))!.folderId).isNull();
+    });
+
     test('a compaction summary the server stored survives a save made here, '
         'on its message only', () async {
       final pull = PullSync(
