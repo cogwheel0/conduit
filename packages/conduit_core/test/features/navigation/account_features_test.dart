@@ -202,6 +202,7 @@ void main() {
           ],
           workspaceCapabilitiesProvider.overrideWith((ref) async => workspace),
           openWebUiAdminPanelOfferedProvider.overrideWithValue(flags),
+          openWebUiAdminGroupsOfferedProvider.overrideWithValue(flags),
         ],
       );
       addTearDown(c.dispose);
@@ -235,6 +236,7 @@ void main() {
       check(features.imageGeneration).isTrue();
       check(features.webSearch).isTrue();
       check(features.adminPanel).isTrue();
+      check(features.adminGroups).isTrue();
       check(features.workspaceSections).deepEquals(<WorkspaceSection>[
         WorkspaceSection.models,
         WorkspaceSection.prompts,
@@ -318,6 +320,7 @@ void main() {
       check(on == await settled(container())).isTrue();
       check(off.memories).isFalse();
       check(off.adminPanel).isFalse();
+      check(off.adminGroups).isFalse();
     });
   });
 }

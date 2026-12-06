@@ -11,6 +11,7 @@ import 'package:http_parser/http_parser.dart';
 import 'package:uuid/uuid.dart';
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 
+import 'package:conduit_core/admin/openwebui_admin_groups.dart';
 import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/features/integrations/personal_connection_edits.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
@@ -105,6 +106,7 @@ export 'package:conduit_core/network/io/public_health_probe.dart'
         isPublicHealthRedirectAddressWithNat64DiscoveryForTest,
         requestUsesServerConnectivityOrigin;
 part 'api_service_admin_users.dart';
+part 'api_service_admin_groups.dart';
 part 'api_service_auth.dart';
 part 'api_service_automations.dart';
 part 'api_service_base.dart';
@@ -364,7 +366,8 @@ class ApiService extends _ApiServiceBase
         _MediaRetrievalApi,
         _EvaluationsApi,
         _CodeExecutionApi,
-        _AdminUsersApi {
+        _AdminUsersApi,
+        _AdminGroupsApi {
   ApiService({
     required super.serverConfig,
     required super.workerManager,

@@ -35,6 +35,6 @@ void main() {
     for (final c in classes) {
       expect(c.group(1), contains('@redactedOutsideDart'), reason: c.group(2));
     }
-    expect(classes.map((c) => c.group(2)), hasLength(12));
+    expect(classes.map((c) => c.group(2)), hasLength(24));
   });
 }
