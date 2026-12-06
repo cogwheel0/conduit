@@ -1772,8 +1772,8 @@ final class ChatsService {
   Future<ChatForked> clone(String chatId) async {
     final account = AccountScope.capture(_container);
     if (_moved(chatId) case final moved?) chatId = await moved;
-    _refuseWhileAnswering(chatId);
     if (_isLibreChat(chatId)) {
+      _refuseWhileAnswering(chatId);
       try {
         final copy = await copyLibreChatConversation(_container, chatId);
         // The copy is the asking account's: another in charge since hears
@@ -1790,12 +1790,14 @@ final class ChatsService {
         );
       }
     }
-    // What this device changed goes first: the server copies its own copy.
-    await _drain();
     final conversation = await _loadFor(account, chatId);
     final String copyId;
     try {
-      copyId = await cloneChatOnServer(_container, conversation: conversation);
+      copyId = await cloneChatOnServer(
+        _container,
+        conversation: conversation,
+        answering: turns?.isRunning(chatId) ?? false,
+      );
     } on ChatBranchException catch (error) {
       throw branchError(error);
     }

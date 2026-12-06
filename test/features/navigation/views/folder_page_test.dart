@@ -1146,7 +1146,10 @@ void main() {
     },
   );
 
-  testWidgets('folder conversation rows reuse the shared chat context menu', (
+  for (final foldersOn in [true, false]) {
+  testWidgets('folder conversation rows reuse the shared chat context menu, '
+      '${foldersOn ? 'with' : 'without'} Move as the server '
+      '${foldersOn ? 'keeps' : 'turned off'} folders', (
     tester,
   ) async {
     final originalErrorWidgetBuilder = ErrorWidget.builder;
@@ -1188,6 +1191,7 @@ void main() {
         codeInterpreterOfferProvider.overrideWithValue(null),
         // So does the menu's Duplicate, which needs a connection.
         isOnlineProvider.overrideWithValue(true),
+        foldersAvailableProvider.overrideWithValue(foldersOn),
       ],
     );
     addTearDown(container.dispose);
@@ -1208,11 +1212,16 @@ void main() {
         });
     expect(menu.actions.map((action) => action.label), contains('Pin'));
     expect(menu.actions.map((action) => action.label), contains('Rename'));
+    expect(
+      menu.actions.map((action) => action.label),
+      foldersOn ? contains('Move') : isNot(contains('Move')),
+    );
 
     await tester.pumpWidget(const SizedBox.shrink());
     ErrorWidget.builder = originalErrorWidgetBuilder;
     FlutterError.onError = originalFlutterErrorOnError;
   });
+  }
 
   testWidgets('folder conversation open uses the shared full loader', (
     tester,

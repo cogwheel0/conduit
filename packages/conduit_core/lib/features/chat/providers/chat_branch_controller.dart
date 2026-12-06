@@ -370,17 +370,26 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
 }
 
 /// Copies the whole of [conversation] on the server, as Open WebUI's Clone
-/// does ("Clone of …", every branch, the same folder), and stores the copy.
+/// does ("Clone of …", every branch, the same folder), and stores the copy:
+/// Duplicate Chat, on every host.
 ///
-/// Uses the exact upstream request, sent once with the credentials captured
-/// with [owner] (or captured now); needs the account's `chat.import`, as a
-/// fork does. Nothing is opened: the caller opens the copy. Throws
-/// [ChatBranchException] as [forkChatAtMessage] does.
+/// Refused ([ChatBranchFailure.responseRunning]) while [answering], which
+/// the host knows: the server would copy a half-written answer. What this
+/// device queued for the account goes first, for a few seconds at most, so
+/// the server copies its own copy with it. Uses the exact upstream request,
+/// sent once with the credentials captured with [owner] (or captured now);
+/// needs the account's `chat.import`, as a fork does. Nothing is opened: the
+/// caller opens the copy. Throws [ChatBranchException] as
+/// [forkChatAtMessage] does.
 Future<String> cloneChatOnServer(
   dynamic ref, {
   required Conversation conversation,
+  required bool answering,
   ChatMutationOwnerToken? owner,
 }) async {
+  if (answering) {
+    throw const ChatBranchException(ChatBranchFailure.responseRunning);
+  }
   final token = owner ?? captureChatMutationOwner(ref, conversation);
   final database = _requireBranchableChat(ref, token, conversation);
   final api = token.openWebUiApi as ApiService;
@@ -389,6 +398,17 @@ Future<String> cloneChatOnServer(
   }
   if (await ref.read(openWebUiChatImportAllowedProvider.future) != true) {
     throw const ChatBranchException(ChatBranchFailure.forkForbidden);
+  }
+  if (!_branchMutationContextIsCurrent(ref, token)) {
+    throw const ChatBranchException(ChatBranchFailure.ownerChanged);
+  }
+  try {
+    await (ref.read(syncEngineProvider.notifier) as SyncEngine)
+        .drainNowForDatabase(database)
+        .timeout(const Duration(seconds: 5));
+  } on Object catch (error) {
+    // What is still queued keeps the clone below from being asked for.
+    DebugLogger.error('clone-drain-failed', scope: 'chat/branch', error: error);
   }
   if (!_branchMutationContextIsCurrent(ref, token)) {
     throw const ChatBranchException(ChatBranchFailure.ownerChanged);

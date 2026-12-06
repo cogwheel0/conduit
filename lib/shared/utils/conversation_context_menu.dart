@@ -20,6 +20,10 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
+import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
+    show ChatBranchException, ChatBranchFailure;
+import 'package:conduit_core/providers/answering_chats.dart'
+    show answeringChatIdsProvider;
 import 'package:conduit/features/chat/widgets/chat_share_sheet.dart';
 import 'package:conduit/features/navigation/widgets/create_folder_dialog.dart';
 import 'package:conduit/features/navigation/widgets/folder_tree_guides.dart';
@@ -248,7 +252,6 @@ List<ConduitContextMenuAction> buildConversationActions({
     context: context,
     ref: ref,
     conversation: conversation,
-    foldersEnabled: foldersEnabled,
     folders: folders,
   );
 }
@@ -260,7 +263,6 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   required BuildContext context,
   required WidgetRef ref,
   required dynamic conversation,
-  required bool foldersEnabled,
   required List<Folder> folders,
   bool canMarkUnread = false,
 }) {
@@ -278,7 +280,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   // Folder, which is also how the first folder gets made once the sidebar
   // hides an empty Folders group.
   final offered = chat.chatMenuAvailability(
-    _WatchedMenuReads(ref, foldersEnabled: foldersEnabled),
+    _WatchedMenuReads(ref),
     conversation as Conversation,
   );
   final selectionId = conversationScopedId(conversation);
@@ -350,9 +352,17 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
     // listed.
     final startedSelection = ref.read(conversationSelectionProvider).generation;
     final startedFor = ref.read(primaryAccountProvider);
+    final answering = conversationIsAmong(
+      conversation,
+      ref.read(answeringChatIdsProvider),
+    );
     try {
       final Conversation copy;
       if (isLibreChat) {
+        // Refused while it answers, as the desktop's Duplicate refuses it.
+        if (answering) {
+          throw const ChatBranchException(ChatBranchFailure.responseRunning);
+        }
         copy = await chat.copyLibreChatConversation(ref, selectionId);
       } else {
         // Open WebUI's Clone, as the desktop's Duplicate makes it: the
@@ -360,6 +370,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         final copyId = await chat.cloneChatOnServer(
           ref,
           conversation: conversation,
+          answering: answering,
         );
         refreshConversationsCache(ref);
         final now = DateTime.now();
@@ -388,6 +399,14 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
           // Another chat was chosen meanwhile: nothing to report.
           break;
       }
+    } on ChatBranchException catch (error) {
+      if (!context.mounted) return;
+      await _showConversationError(
+        context,
+        error.reason == ChatBranchFailure.responseRunning
+            ? l10n.chatBranchWaitForResponse
+            : failed,
+      );
     } catch (_) {
       if (!context.mounted) return;
       await _showConversationError(context, failed);
@@ -494,18 +513,13 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
 
 /// What [chat.chatMenuAvailability] reads, watched: the actions are built
 /// with the menu, and a permission that loads (or a connection that comes
-/// back) afterwards must show in it. [foldersEnabled] is the caller's: the
-/// folder page offers Move for the chats it lists.
+/// back) afterwards must show in it.
 final class _WatchedMenuReads {
-  const _WatchedMenuReads(this.ref, {required this.foldersEnabled});
+  const _WatchedMenuReads(this.ref);
 
   final WidgetRef ref;
-  final bool foldersEnabled;
 
-  Object? read(ProviderListenable<Object?> provider) =>
-      identical(provider, foldersAvailableProvider)
-      ? foldersEnabled
-      : ref.watch(provider);
+  Object? read(ProviderListenable<Object?> provider) => ref.watch(provider);
 }
 
 String? _conversationFolderId(dynamic conversation) {
