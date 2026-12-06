@@ -589,6 +589,25 @@ void main() {
       expect(controller.text, '');
     });
 
+    test('keeps the old draft when the new one fails to save', () async {
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      final accountNew = newChat('account', 'new:', store);
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        matchesTarget: anyNewChat,
+      );
+      store.failWrite = true;
+
+      await binding.bind(accountNew);
+      await tick();
+
+      expect(controller.text, 'Shared prompt');
+      expect(hermesStore.values[''], snapshot('Shared prompt'));
+      expect(failures, hasLength(1));
+    });
+
     test('leaves an edited prefill where it was edited', () async {
       final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
       final accountNew = newChat('account', 'new:', store);

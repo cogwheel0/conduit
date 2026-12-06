@@ -150,18 +150,29 @@ class ComposerDraftBinding {
         prefill.follows(next)) {
       _prefill = prefill;
       _edited = true;
-      _memory.remove(composerDraftKey(previous));
+      final previousKey = composerDraftKey(previous);
+      _memory.remove(previousKey);
+      _memory[composerDraftKey(next)] = snapshot;
+      _queued = snapshot;
+      // The old draft is the prompt's only copy on disk until the new one is.
+      if (next.store != null && !await _write(next, snapshot)) return;
+      bool showsPrevious(ComposerDraftContext? context) =>
+          context != null && composerDraftKey(context) == previousKey;
       final store = previous.store;
       final sameRow =
           identical(store, next.store) && previous.scope == next.scope;
-      if (store != null && !sameRow) {
-        unawaited(
-          store
-              .clearIfUnchanged(previous.scope, previous.chatId, snapshot)
-              .catchError((Object _) {}),
-        );
+      if (_disposed ||
+          store == null ||
+          sameRow ||
+          showsPrevious(_requested) ||
+          showsPrevious(_context)) {
+        return;
       }
-      await _save();
+      unawaited(
+        store
+            .clearIfUnchanged(previous.scope, previous.chatId, snapshot)
+            .catchError((Object _) {}),
+      );
       return;
     }
     final modeChanged = sameKey && previous.temporary != next.temporary;
@@ -222,15 +233,17 @@ class ComposerDraftBinding {
     if (context.store != null) await _write(context, snapshot);
   }
 
-  Future<void> _write(ComposerDraftContext context, String snapshot) async {
+  Future<bool> _write(ComposerDraftContext context, String snapshot) async {
     try {
       await context.store?.save(context.scope, context.chatId, snapshot);
       if (context == _context) _failureShown = false;
+      return true;
     } catch (_) {
       if (!_disposed && context == _context && context == _requested) {
         _queued = null;
         _report(context, loading: false);
       }
+      return false;
     }
   }
 
