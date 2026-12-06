@@ -3172,6 +3172,8 @@
   "hermesConversationsTitle": "Conversations",
   "hermesBotsTitle": "Bots",
   "hermesConversationsLoadError": "Impossible de charger les conversations Hermes.\nVérifiez la connexion dans Réglages → Agent Hermes.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Cette connexion Hermes ne peut pas chercher dans le contenu des discussions : seuls les titres sont recherchés.",
+  "hermesSearchTitlesOnlyUnreachable": "La recherche Hermes est injoignable pour le moment : seuls les titres des discussions déjà chargées sont recherchés.",
   "hermesSchedulesLoading": "Chargement des planifications…",
   "hermesSchedulesUnavailable": "Planifications indisponibles",
   "hermesNoSchedulesYet": "Aucune planification pour le moment",

@@ -3172,6 +3172,8 @@
   "hermesConversationsTitle": "Unterhaltungen",
   "hermesBotsTitle": "Bots",
   "hermesConversationsLoadError": "Hermes-Unterhaltungen konnten nicht geladen werden.\nPrüfe die Verbindung unter Einstellungen → Hermes Agent.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Diese Hermes-Verbindung kann Chats nicht durchsuchen, daher werden nur Chat-Titel durchsucht.",
+  "hermesSearchTitlesOnlyUnreachable": "Die Hermes-Suche ist gerade nicht erreichbar, daher werden nur die Titel der bereits geladenen Chats durchsucht.",
   "hermesSchedulesLoading": "Zeitpläne werden geladen…",
   "hermesSchedulesUnavailable": "Zeitpläne nicht verfügbar",
   "hermesNoSchedulesYet": "Keine Zeitpläne",

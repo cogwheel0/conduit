@@ -16,6 +16,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -192,6 +194,57 @@ void main() {
     check(
       HermesSetAsideSessionStore.forScope(_scope).map((r) => r.sessionId),
     ).deepEquals(['two', 'one']);
+  });
+
+  testWidgets('the search field searches the chats; without a chat search on '
+      'the connection, titles are matched and the tab says so', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final service = _FlagsService(
+      sessions: [
+        {'id': 'ferry', 'title': 'Synthetic ferry times', 'last_active': 2},
+        {'id': 'garden', 'title': 'Synthetic garden plan', 'last_active': 1},
+      ],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        hermesApiServiceProvider.overrideWithValue(service),
+        isOnlineProvider.overrideWithValue(true),
+      ],
+    );
+    addTearDown(container.dispose);
+    final search = TextEditingController();
+    addTearDown(search.dispose);
+    await tester.pumpWidget(
+      _host(
+        container,
+        HermesSessionsTab(
+          showBottomNavigationBar: false,
+          searchController: search,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final notice = find.text(_l10n.hermesSearchTitlesOnlyNoServerSearch);
+
+    search.text = 'FERRY';
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic ferry times'), findsOneWidget);
+    expect(find.text('Synthetic garden plan'), findsNothing);
+    expect(notice, findsOneWidget);
+
+    search.text = 'tide';
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text(_l10n.noResults), findsOneWidget);
+    expect(notice, findsOneWidget);
+
+    search.clear();
+    await tester.pump();
+    expect(find.text('Synthetic garden plan'), findsOneWidget);
+    expect(notice, findsNothing);
   });
 
   testWidgets('the sessions tab lists pinned chats first and archived ones '

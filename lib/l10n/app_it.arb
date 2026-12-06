@@ -3172,6 +3172,8 @@
   "hermesConversationsTitle": "Conversazioni",
   "hermesBotsTitle": "Bot",
   "hermesConversationsLoadError": "Impossibile caricare le conversazioni Hermes.\nControlla la connessione in Impostazioni → Hermes Agent.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Questa connessione Hermes non può cercare nel contenuto delle chat, quindi vengono cercati solo i titoli.",
+  "hermesSearchTitlesOnlyUnreachable": "La ricerca di Hermes non è raggiungibile al momento, quindi vengono cercati solo i titoli delle chat già caricate.",
   "hermesSchedulesLoading": "Caricamento delle pianificazioni…",
   "hermesSchedulesUnavailable": "Pianificazioni non disponibili",
   "hermesNoSchedulesYet": "Nessuna pianificazione",
