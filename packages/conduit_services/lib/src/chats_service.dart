@@ -1489,14 +1489,15 @@ final class ChatsService {
     // start: under the id asked for, or the one the chat has since.
     _refuseWhileAnswering(request.chatId);
     _refuseWhileAnswering(loadedAs);
-    var conversation = await _load(loadedAs);
+    account.require('reading the chat');
+    var conversation = await _loadFor(account, loadedAs);
     Future<String> select() async {
       // Made again after a drain, which moves a chat made here to its
       // server id: the chat as it goes now.
       final chatId = await _current(request.chatId);
       if (chatId != loadedAs) {
         loadedAs = chatId;
-        conversation = await _load(chatId);
+        conversation = await _loadFor(account, chatId);
       }
       try {
         return (await selectChatBranch(
