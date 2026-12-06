@@ -379,6 +379,45 @@ void main() {
         ),
       ),
     );
+
+    // The gateway's own settings, the same way.
+    HermesSettingSet timeout(String? connection) => HermesSettingSet(
+      key: 'approvals.timeout',
+      value: const HermesSettingValueDto(number: 60),
+      seen: const HermesSettingValueDto(number: 300),
+      connection: connection,
+    );
+    await expectLater(
+      admin.setGatewaySetting(timeout(null)),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.args['reason'],
+          'reason',
+          'connectionRequired',
+        ),
+      ),
+    );
+    await expectLater(
+      admin.setGatewaySetting(timeout('$now-before')),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.sessionExpired,
+        ),
+      ),
+    );
+    await expectLater(
+      admin.setGatewaySetting(timeout(now)),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.unsupported,
+        ),
+      ),
+    );
+    expect(await admin.gatewaySettings(), const HermesSettingsDto());
   });
 
   test('a dashboard sign-in is kept once the dashboard accepts it', () async {

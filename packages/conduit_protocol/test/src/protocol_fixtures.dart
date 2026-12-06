@@ -1968,6 +1968,52 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     mode: 'manual',
     connection: '0a1b2c3d:2',
   ),
+  'hermesSettingsDto': const HermesSettingsDto(
+    available: true,
+    settings: <HermesSettingDto>[
+      HermesSettingDto(
+        key: 'timezone',
+        value: HermesSettingValueDto(text: 'Europe/Lisbon'),
+        choices: <String>['', 'Asia/Tokyo', 'Europe/Lisbon'],
+      ),
+      HermesSettingDto(
+        key: 'approvals.timeout',
+        value: HermesSettingValueDto(
+          unreadable: true,
+          fingerprint: '3f1c9a0b7d2e4f65',
+        ),
+      ),
+      HermesSettingDto(
+        key: 'command_allowlist',
+        value: HermesSettingValueDto(items: <String>['ls', 'git status']),
+      ),
+    ],
+  ),
+  'hermesSettingsUnavailable': const HermesSettingsDto(),
+  'hermesSettingDto': const HermesSettingDto(
+    key: 'checkpoints.enabled',
+    value: HermesSettingValueDto(flag: true),
+  ),
+  'hermesSettingValueDto': const HermesSettingValueDto(number: 300),
+  'hermesSettingSet': const HermesSettingSet(
+    key: 'approvals.mode',
+    value: HermesSettingValueDto(text: 'off'),
+    seen: HermesSettingValueDto(text: 'smart'),
+    connection: '0a1b2c3d:2',
+  ),
+  'hermesSettingChange': const HermesSettingChange(
+    outcome: HermesSettingOutcome.refused,
+    reason: HermesSettingReason.notStored,
+    setting: HermesSettingDto(
+      key: 'approvals.mode',
+      value: HermesSettingValueDto(text: 'smart'),
+      choices: <String>['manual', 'smart', 'off'],
+    ),
+  ),
+  'hermesSettingChangeUnverified': const HermesSettingChange(
+    outcome: HermesSettingOutcome.unknown,
+    reason: HermesSettingReason.unverified,
+  ),
   'hermesJobDtoScheduled': const HermesJobDto(
     id: 'j3',
     name: 'Standup',
@@ -5922,6 +5968,13 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesCompletionsSlash': HermesCompletions.fromJson,
       'hermesApprovalMode': HermesApprovalModeDto.fromJson,
       'hermesApprovalModeUnavailable': HermesApprovalModeDto.fromJson,
+      'hermesSettingsDto': HermesSettingsDto.fromJson,
+      'hermesSettingsUnavailable': HermesSettingsDto.fromJson,
+      'hermesSettingDto': HermesSettingDto.fromJson,
+      'hermesSettingValueDto': HermesSettingValueDto.fromJson,
+      'hermesSettingSet': HermesSettingSet.fromJson,
+      'hermesSettingChange': HermesSettingChange.fromJson,
+      'hermesSettingChangeUnverified': HermesSettingChange.fromJson,
       'hermesApprovalModeSet': HermesApprovalModeSet.fromJson,
       'hermesJobDtoScheduled': HermesJobDto.fromJson,
       'hermesJobsScheduling': HermesJobs.fromJson,

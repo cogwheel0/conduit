@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.103.0"
+public let protocolVersion = "1.104.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -20978,6 +20978,320 @@ public struct HermesMcpTestResultDto: Codable, Equatable, Sendable {
     try container.encode(self.prompts, forKey: .prompts)
     try container.encodeIfPresent(self.error, forKey: .error)
     try container.encode(self.toolNames, forKey: .toolNames)
+  }
+}
+
+/// How a change to a gateway setting ended (`hermes.gatewaySettings.set`).
+public enum HermesSettingOutcome: Codable, Hashable, Sendable {
+  /// The read after it shows the value asked for.
+  case made
+  /// Not made: [HermesSettingChange.reason] says why.
+  case refused
+  /// It isn't known whether it was made; [HermesSettingChange.setting] is
+  /// what the gateway holds now, or null when it couldn't be read again.
+  ///
+  /// Also what a value this build does not know decodes as, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "made": self = .made
+    case "refused": self = .refused
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .made: return "made"
+    case .refused: return "refused"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Why a gateway setting's change was refused, or, for an unknown one,
+/// [unverified] when the gateway couldn't be read again.
+public enum HermesSettingReason: Codable, Hashable, Sendable {
+  /// The gateway held another value than the one shown: nothing was sent.
+  case changedElsewhere
+  /// The gateway answered but kept the old value (its settings may be
+  /// managed by the system it is installed with).
+  case notStored
+  /// The value can't be sent: a time zone the gateway doesn't list, a
+  /// number out of bounds, a command list with an empty, multi-line or
+  /// repeated command, or a value the setting doesn't take.
+  case timeZoneUnknown
+  case outOfRange
+  case commandInvalid
+  case notAllowed
+  /// The gateway refused the request, or couldn't be read before it.
+  case failed
+  case unverified
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "changedElsewhere": self = .changedElsewhere
+    case "notStored": self = .notStored
+    case "timeZoneUnknown": self = .timeZoneUnknown
+    case "outOfRange": self = .outOfRange
+    case "commandInvalid": self = .commandInvalid
+    case "notAllowed": self = .notAllowed
+    case "failed": self = .failed
+    case "unverified": self = .unverified
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .changedElsewhere: return "changedElsewhere"
+    case .notStored: return "notStored"
+    case .timeZoneUnknown: return "timeZoneUnknown"
+    case .outOfRange: return "outOfRange"
+    case .commandInvalid: return "commandInvalid"
+    case .notAllowed: return "notAllowed"
+    case .failed: return "failed"
+    case .unverified: return "unverified"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// A gateway setting's value: one of [flag], [number], [text] or [items],
+/// or [unreadable] when what the gateway holds is not of the setting's kind.
+public struct HermesSettingValueDto: Codable, Equatable, Sendable {
+  public var flag: Bool?
+  public var number: Int?
+  public var text: String?
+  public var items: [String]?
+  public var unreadable: Bool
+  /// For an unreadable value: an opaque hash of what the gateway holds,
+  /// so a change made where it was shown is refused if the gateway now
+  /// holds another. Never the value itself.
+  public var fingerprint: String?
+
+  public init(
+    flag: Bool? = nil,
+    number: Int? = nil,
+    text: String? = nil,
+    items: [String]? = nil,
+    unreadable: Bool = false,
+    fingerprint: String? = nil
+  ) {
+    self.flag = flag
+    self.number = number
+    self.text = text
+    self.items = items
+    self.unreadable = unreadable
+    self.fingerprint = fingerprint
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case flag
+    case number
+    case text
+    case items
+    case unreadable
+    case fingerprint
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.flag = try container.decodeIfPresent(Bool.self, forKey: .flag)
+    self.number = try container.decodeIfPresent(Int.self, forKey: .number)
+    self.text = try container.decodeIfPresent(String.self, forKey: .text)
+    self.items = try container.decodeIfPresent([String].self, forKey: .items)
+    self.unreadable = try container.decodeIfPresent(Bool.self, forKey: .unreadable) ?? false
+    self.fingerprint = try container.decodeIfPresent(String.self, forKey: .fingerprint)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.flag, forKey: .flag)
+    try container.encodeIfPresent(self.number, forKey: .number)
+    try container.encodeIfPresent(self.text, forKey: .text)
+    try container.encodeIfPresent(self.items, forKey: .items)
+    try container.encode(self.unreadable, forKey: .unreadable)
+    try container.encodeIfPresent(self.fingerprint, forKey: .fingerprint)
+  }
+}
+
+/// One of the gateway's settings Conduit edits (its key in the gateway's
+/// config, such as `approvals.mode`), with the names a choice can take.
+public struct HermesSettingDto: Codable, Equatable, Sendable {
+  public var key: String
+  public var value: HermesSettingValueDto
+  public var choices: [String]
+
+  public init(
+    key: String,
+    value: HermesSettingValueDto,
+    choices: [String] = []
+  ) {
+    self.key = key
+    self.value = value
+    self.choices = choices
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case key
+    case value
+    case choices
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.key = try container.decode(String.self, forKey: .key)
+    self.value = try container.decode(HermesSettingValueDto.self, forKey: .value)
+    self.choices = try container.decodeIfPresent([String].self, forKey: .choices) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.key, forKey: .key)
+    try container.encode(self.value, forKey: .value)
+    try container.encode(self.choices, forKey: .choices)
+  }
+}
+
+/// Reply to `hermes.gatewaySettings.get`: the connection in use's gateway
+/// settings, in the order they are shown. Unavailable on an API server.
+public struct HermesSettingsDto: Codable, Equatable, Sendable {
+  public var available: Bool
+  public var settings: [HermesSettingDto]
+
+  public init(
+    available: Bool = false,
+    settings: [HermesSettingDto] = []
+  ) {
+    self.available = available
+    self.settings = settings
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case available
+    case settings
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+    self.settings = try container.decodeIfPresent([HermesSettingDto].self, forKey: .settings) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.available, forKey: .available)
+    try container.encode(self.settings, forKey: .settings)
+  }
+}
+
+/// Params for `hermes.gatewaySettings.set`: set [key] to [value] if the
+/// gateway still holds [seen], the value shown when it was changed. A list
+/// is sent whole.
+public struct HermesSettingSet: Codable, Equatable, Sendable {
+  public var key: String
+  public var value: HermesSettingValueDto
+  public var seen: HermesSettingValueDto
+  /// The Hermes connection the request was made under
+  /// (`HermesChanged.connection`): refused when none, or once another is
+  /// in use.
+  public var connection: String?
+
+  public init(
+    key: String,
+    value: HermesSettingValueDto,
+    seen: HermesSettingValueDto,
+    connection: String? = nil
+  ) {
+    self.key = key
+    self.value = value
+    self.seen = seen
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case key
+    case value
+    case seen
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.key = try container.decode(String.self, forKey: .key)
+    self.value = try container.decode(HermesSettingValueDto.self, forKey: .value)
+    self.seen = try container.decode(HermesSettingValueDto.self, forKey: .seen)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.key, forKey: .key)
+    try container.encode(self.value, forKey: .value)
+    try container.encode(self.seen, forKey: .seen)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// Reply to `hermes.gatewaySettings.set`: the outcome, decided from a read
+/// of the gateway made after the change, and that read's setting.
+public struct HermesSettingChange: Codable, Equatable, Sendable {
+  public var outcome: HermesSettingOutcome
+  public var reason: HermesSettingReason?
+  public var setting: HermesSettingDto?
+
+  public init(
+    outcome: HermesSettingOutcome,
+    reason: HermesSettingReason? = nil,
+    setting: HermesSettingDto? = nil
+  ) {
+    self.outcome = outcome
+    self.reason = reason
+    self.setting = setting
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case reason
+    case setting
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(HermesSettingOutcome.self, forKey: .outcome)
+    self.reason = try container.decodeIfPresent(HermesSettingReason.self, forKey: .reason)
+    self.setting = try container.decodeIfPresent(HermesSettingDto.self, forKey: .setting)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.reason, forKey: .reason)
+    try container.encodeIfPresent(self.setting, forKey: .setting)
   }
 }
 
@@ -45045,6 +45359,23 @@ public enum Methods {
     public typealias Result = ConduitProtocol.HermesApprovalModeDto
   }
 
+  /// The gateway's own Chat, Safety and Archiving settings (a Desktop
+  /// Gateway's `config.yaml`), read and changed one at a time.
+  ///
+  /// `hermes.gatewaySettings.get`: no params -> HermesSettingsDto.
+  public enum HermesGatewaySettingsGet: ConduitMethod {
+    public static let name = "hermes.gatewaySettings.get"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.HermesSettingsDto
+  }
+
+  /// `hermes.gatewaySettings.set`: HermesSettingSet -> HermesSettingChange.
+  public enum HermesGatewaySettingsSet: ConduitMethod {
+    public static let name = "hermes.gatewaySettings.set"
+    public typealias Params = ConduitProtocol.HermesSettingSet
+    public typealias Result = ConduitProtocol.HermesSettingChange
+  }
+
   /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
   /// Gateway's).
   ///
@@ -46268,6 +46599,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.completePath", params: "HermesCompleteRequest", result: "HermesCompletions"),
   MethodSpec(name: "hermes.approvalMode.get", params: nil, result: "HermesApprovalModeDto"),
   MethodSpec(name: "hermes.approvalMode.set", params: "HermesApprovalModeSet", result: "HermesApprovalModeDto"),
+  MethodSpec(name: "hermes.gatewaySettings.get", params: nil, result: "HermesSettingsDto"),
+  MethodSpec(name: "hermes.gatewaySettings.set", params: "HermesSettingSet", result: "HermesSettingChange"),
   MethodSpec(name: "hermes.jobs.runs", params: "HermesJobRef", result: "HermesSessions"),
   MethodSpec(name: "hermes.jobs.stop", params: "HermesJobRef", result: "HermesJobs"),
   MethodSpec(name: "hermes.jobs.delivery", params: nil, result: "HermesDeliveryOptions"),
@@ -47414,7 +47747,12 @@ public enum Conformance {
     "HermesSessionSearchResults",
     "HermesSessionUpdate",
     "HermesSessions",
+    "HermesSettingChange",
+    "HermesSettingDto",
+    "HermesSettingSet",
+    "HermesSettingValueDto",
     "HermesSettings",
+    "HermesSettingsDto",
     "HermesSettingsEdit",
     "HermesSideTaskDto",
     "HermesSideTaskRef",
@@ -48149,7 +48487,12 @@ public enum Conformance {
     case "HermesSessionSearchResults": return try json.roundTrip(HermesSessionSearchResults.self)
     case "HermesSessionUpdate": return try json.roundTrip(HermesSessionUpdate.self)
     case "HermesSessions": return try json.roundTrip(HermesSessions.self)
+    case "HermesSettingChange": return try json.roundTrip(HermesSettingChange.self)
+    case "HermesSettingDto": return try json.roundTrip(HermesSettingDto.self)
+    case "HermesSettingSet": return try json.roundTrip(HermesSettingSet.self)
+    case "HermesSettingValueDto": return try json.roundTrip(HermesSettingValueDto.self)
     case "HermesSettings": return try json.roundTrip(HermesSettings.self)
+    case "HermesSettingsDto": return try json.roundTrip(HermesSettingsDto.self)
     case "HermesSettingsEdit": return try json.roundTrip(HermesSettingsEdit.self)
     case "HermesSideTaskDto": return try json.roundTrip(HermesSideTaskDto.self)
     case "HermesSideTaskRef": return try json.roundTrip(HermesSideTaskRef.self)
