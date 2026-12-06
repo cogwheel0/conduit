@@ -334,6 +334,16 @@ impl UsersState {
                 return None;
             }
         } else {
+            // A form whose change is out belongs to that change until it
+            // ends: its answer is shown on it, so nobody else is selected
+            // meanwhile.
+            if self
+                .changing
+                .as_ref()
+                .is_some_and(|c| matches!(c.action, Action::Add | Action::Edit | Action::Password))
+            {
+                return None;
+            }
             self.unverified = None;
             self.editing = None;
             self.adding = None;
@@ -674,7 +684,8 @@ impl UsersState {
             }
             AdminChangeOutcome::Refused if result.not_admin => None,
             AdminChangeOutcome::Refused => Some(Notice::refused(result.refusal)),
-            AdminChangeOutcome::Unknown => Some(Notice::OutcomeUnknown),
+            // No person to read back: nothing on screen is the server's.
+            AdminChangeOutcome::Unknown => Some(Notice::Unverified),
         };
         if let Some(draft) = self.adding.as_mut() {
             draft.notice = notice;
@@ -690,7 +701,7 @@ impl UsersState {
         }
         self.end_change();
         if let Some(draft) = self.adding.as_mut() {
-            draft.notice = Some(Notice::OutcomeUnknown);
+            draft.notice = Some(Notice::Unverified);
         }
     }
 
@@ -838,6 +849,8 @@ impl UsersState {
         if gone {
             self.selected = None;
             self.shown = None;
+            self.editing = None;
+            self.password_for = None;
         }
         gone
     }
@@ -1670,6 +1683,64 @@ mod tests {
     }
 
     #[test]
+    fn a_form_whose_change_is_out_keeps_its_answer_through_a_click_on_a_row() {
+        // Create out, a row clicked, Create refused: the form is still
+        // there, saying why.
+        let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+        s.begin_add();
+        s.add_request("Wren", "wren@example.test", "harbour-lantern-42")
+            .unwrap();
+        assert!(s.select("b".into()).is_none());
+        assert!(s.selected.is_none());
+        s.adopt_add(AdminAddResult {
+            account_id: ME.into(),
+            outcome: AdminChangeOutcome::Refused,
+            user_id: None,
+            refusal: Some(AdminRefusal::EmailTaken),
+            not_admin: false,
+        });
+        assert_eq!(s.adding.as_ref().unwrap().notice, Some(Notice::EmailTaken));
+        // Not known, with no answer at all: the same, saying it isn't known.
+        s.add_request("Wren", "wren@example.test", "harbour-lantern-42")
+            .unwrap();
+        s.add_failed();
+        assert_eq!(s.adding.as_ref().unwrap().notice, Some(Notice::Unverified));
+        // Once nothing is out, a row can be picked again.
+        assert!(s.select("b".into()).is_some());
+
+        // An edit's Save out: the same.
+        let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+        s.begin_edit();
+        s.edit_request("Person a", "b@example.test").unwrap();
+        assert!(s.select("b".into()).is_none());
+        assert!(s.adopt_change(refused(AdminRefusal::EmailTaken, detail("a", "user"))));
+        assert!(s.editing.is_some());
+        assert_eq!(s.shown.as_ref().unwrap().notice, Some(Notice::EmailTaken));
+
+        // Set Password out: the same.
+        let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+        s.begin_password();
+        let asked = s.ask(Action::Password).unwrap();
+        s.asked_request(&asked, "x".repeat(80)).unwrap();
+        assert!(s.select("b".into()).is_none());
+        assert!(s.adopt_change(refused(AdminRefusal::Password, detail("a", "user"))));
+        assert_eq!(s.password_for.as_deref(), Some("a"));
+
+        // Any other change out: a row can be picked.
+        let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+        s.role_request(AdminRole::Pending).unwrap();
+        assert!(s.select("b".into()).is_some());
+
+        // A person found gone takes their drafts with them.
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        s.begin_password();
+        let (g, _) = s.detail_request().unwrap();
+        s.adopt_detail(g, gone("a"));
+        assert!(s.take_gone());
+        assert!(s.password_for.is_none() && s.editing.is_none());
+    }
+
+    #[test]
     fn add_user_selects_the_new_person_or_keeps_the_form_saying_why() {
         fn added(outcome: AdminChangeOutcome, refusal: Option<AdminRefusal>) -> AdminAddResult {
             AdminAddResult {
@@ -1709,7 +1780,8 @@ mod tests {
                 Some(AdminRefusal::Password),
                 Notice::Password,
             ),
-            (AdminChangeOutcome::Unknown, None, Notice::OutcomeUnknown),
+            // No person to read back: the notice claims nothing on screen.
+            (AdminChangeOutcome::Unknown, None, Notice::Unverified),
         ] {
             assert!(s.adopt_add(added(outcome, refusal)).is_none());
             assert_eq!(s.adding.as_ref().unwrap().notice, Some(notice));

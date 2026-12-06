@@ -669,6 +669,9 @@ impl Render for AdminWindow {
         if window.focused(cx).is_none() {
             window.focus(&self.table_focus, cx);
         }
+        // Whatever ended a draft (a delete, a person found gone), its fields
+        // never stay filled behind the form they belonged to.
+        self.tidy_forms(window, cx);
         let server = self.server(cx);
         let content = if self.users.not_admin {
             message_pane(l.desktop_admin_not_admin(&server), None, &t).into_any_element()
@@ -1453,7 +1456,9 @@ enum Form {
 }
 
 fn clear(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
-    set(input, "", window, cx);
+    if !input.read(cx).value().is_empty() {
+        set(input, "", window, cx);
+    }
 }
 
 fn set(input: &Entity<InputState>, text: &str, window: &mut Window, cx: &mut App) {
