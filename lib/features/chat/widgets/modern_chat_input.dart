@@ -750,6 +750,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (text != null && text.isNotEmpty) {
         final target = ref.read(composerDraftContextProvider);
         final matchesTarget = _prefillTargetMatcher(target);
+        _prefillAccount = _currentAccount();
         // Clear after applying so it doesn't re-apply on rebuilds
         ref.read(prefilledInputTextProvider.notifier).clear();
         unawaited(
@@ -3705,17 +3706,30 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     await _hideNativeKeyboardAttachmentPanel();
   }
 
+  /// The account the last prefill was applied under. A settlement keeps it; an
+  /// account change does not, and a prompt never follows that switch.
+  ({String? serverId, String? userId, Object? session})? _prefillAccount;
+
+  ({String? serverId, String? userId, Object? session}) _currentAccount() => (
+    serverId: ref.read(activeServerProvider).value?.id,
+    userId: ref.read(currentUserProvider2)?.id,
+    session: ref.read(openWebUiAuthSessionEpochProvider),
+  );
+
   /// Whether the composer is opening the same new chat under another backend,
   /// as when the default model settles after an App Intent or share prefilled
   /// it. A switch to another chat, folder, user, or session is not this.
   bool _newChatSettlement(
     ComposerDraftContext? previous,
     ComposerDraftContext next,
-  ) => isNewChatSettlement(
-    previous: previous,
-    next: next,
-    pendingFolderId: ref.read(pendingFolderIdProvider),
-  );
+  ) {
+    if (_prefillAccount != _currentAccount()) return false;
+    return isNewChatSettlement(
+      previous: previous,
+      next: next,
+      pendingFolderId: ref.read(pendingFolderIdProvider),
+    );
+  }
 
   bool Function(ComposerDraftContext current) _prefillTargetMatcher(
     ComposerDraftContext target,
@@ -3766,6 +3780,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (incoming == null || incoming.isEmpty) return;
       final target = ref.read(composerDraftContextProvider);
       final matchesTarget = _prefillTargetMatcher(target);
+      _prefillAccount = _currentAccount();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _isDeactivated) return;
         if (ref.read(prefilledInputTextProvider) != next) return;

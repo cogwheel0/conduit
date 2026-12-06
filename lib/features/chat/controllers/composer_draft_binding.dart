@@ -167,6 +167,9 @@ class ComposerDraftBinding {
       await _save();
       return;
     }
+    // Only a prefill this switch carried keeps its provenance: any other text
+    // the composer shows from here on belongs to the chat it is opening.
+    _prefilled = null;
     final modeChanged = sameKey && previous.temporary != next.temporary;
     if (!reload &&
         ((previous == null && snapshot.isNotEmpty) ||

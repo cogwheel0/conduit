@@ -628,6 +628,26 @@ void main() {
     expect(settles(hermes, otherAccount), isTrue);
   });
 
+  test('a draft that only matches a prefill does not follow the composer', () async {
+    final first = _Store(database);
+    final second = _Store(database);
+    final third = _Store(database);
+    second.values[''] = snapshot('Handoff prompt');
+    final origin = context('', scope: 'new:first', storage: first);
+    final same = context('', scope: 'new:same', storage: second);
+    final next = context('', scope: 'new:next', storage: third);
+    await binding.bind(origin);
+    expect(await binding.applyPrefill(origin, 'Handoff prompt'), isTrue);
+
+    // Another chat already holding the same text is not the prefill.
+    await binding.bind(same);
+    expect(controller.text, 'Handoff prompt');
+    await binding.bind(next, preservePrefill: true);
+
+    expect(controller.text, isEmpty);
+    expect(third.values, isEmpty);
+  });
+
   test(
     'prefill after a first send keeps the input bound to the created chat',
     () async {
