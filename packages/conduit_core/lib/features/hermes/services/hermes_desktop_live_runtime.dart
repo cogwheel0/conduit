@@ -667,6 +667,9 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         _bindingSocketGenerations[id] == _rpc.socketGeneration) {
       return (rows: const <Map<String, dynamic>>[], complete: true);
     }
+    if (_sessionProfiles.containsKey(_bindings[id]?.storedId ?? id)) {
+      return null;
+    }
     // Resumed as the whole read resumes it, so a running reply and the
     // session's next turn find it bound; events it buffers stay for that
     // read.
@@ -709,7 +712,15 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       final pagination = page['pagination'];
       if (pagination is! Map || pagination['order'] != 'latest') return null;
       final rows = _objects(page, 'messages');
-      if (rows.length < pageSize) return (rows: rows, complete: true);
+      if (rows.length < pageSize) {
+        // The whole history, but the session moved while it was read: the
+        // whole read re-reads until it holds still.
+        final runtimeId = binding?.runtimeId;
+        if (runtimeId != null && _eventBuffer.hasPending(runtimeId)) {
+          return null;
+        }
+        return (rows: rows, complete: true);
+      }
       final firstQuestion = rows.indexWhere(
         (row) => hermesTranscriptUserContent(row) != null,
       );
