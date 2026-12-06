@@ -1055,6 +1055,18 @@ NativeSheetDetailConfig buildHermesHiddenChatsPage(
   );
 }
 
+/// How a read of an editor's stored baseline ended.
+enum _Reload {
+  /// It is the baseline now.
+  installed,
+
+  /// A read begun after it decides the baseline instead.
+  superseded,
+
+  /// It failed, and no read begun after it was out.
+  failed,
+}
+
 /// One connection being edited, kept until its page is left.
 final class _Editor {
   _Editor(this.variant);
@@ -1497,8 +1509,8 @@ class HermesSettingsPages extends SettingsPageModule {
   }
 
   /// Reads the stored baseline again after an inactive connection was saved
-  /// or its stored state changed. False when the read failed.
-  Future<bool> _refreshStored(String key, _Editor editor) async {
+  /// or its stored state changed.
+  Future<_Reload> _refreshStored(String key, _Editor editor) async {
     final controller = editor.controller;
     final id = controller?.connectionId;
     final reload = ++editor.storedReloads;
@@ -1506,33 +1518,31 @@ class HermesSettingsPages extends SettingsPageModule {
       editor
         ..stored = null
         ..loadFailed = false;
-      return true;
+      return _Reload.installed;
     }
+    // Reloads can overlap and finish out of order; the latest read wins.
+    bool latest() =>
+        identical(_editors[key], editor) && reload == editor.storedReloads;
     try {
       final stored = await _ref
           .read(hermesConfigProvider.notifier)
           .savedConnectionConfig(id);
-      // Reloads can overlap and finish out of order; the latest read wins.
-      if (identical(_editors[key], editor) && reload == editor.storedReloads) {
-        editor
-          ..stored = stored
-          ..loadFailed = false;
-      }
-      return true;
+      if (!latest()) return _Reload.superseded;
+      editor
+        ..stored = stored
+        ..loadFailed = false;
+      return _Reload.installed;
     } catch (error) {
       DebugLogger.warning(
         'connection-reload-failed',
         scope: 'settings/hermes',
         data: {'errorType': error.runtimeType.toString()},
       );
+      if (!latest()) return _Reload.superseded;
       // A stale baseline still guards a save; without one, Done and Test
       // are refused, so the page says why and offers to read it again.
-      if (identical(_editors[key], editor) &&
-          reload == editor.storedReloads &&
-          editor.stored == null) {
-        editor.loadFailed = true;
-      }
-      return false;
+      if (editor.stored == null) editor.loadFailed = true;
+      return _Reload.failed;
     }
   }
 
@@ -2105,12 +2115,16 @@ class HermesSettingsPages extends SettingsPageModule {
       return;
     }
     if (!signedIn || !identical(_editors[key], editor)) return;
-    final reloaded = await _refreshStored(key, editor);
+    // Saved from a read that landed after the sign-in stored its tokens, and
+    // after anything that changed the connection while it was read: an older
+    // baseline would write over them. A failed read leaves the switch to a
+    // retry that reads the connection again, and the offer is back after it.
+    var reload = await _refreshStored(key, editor);
+    while (reload == _Reload.superseded && identical(_editors[key], editor)) {
+      reload = await _refreshStored(key, editor);
+    }
     if (!identical(_editors[key], editor)) return;
-    // A save from the baseline read before the sign-in would write over the
-    // tokens it stored. Without a fresh one the page reads it again first,
-    // and the offer is back once it has.
-    if (!reloaded) {
+    if (reload == _Reload.failed) {
       editor
         ..stored = null
         ..loadFailed = true;

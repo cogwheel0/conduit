@@ -489,6 +489,41 @@ void main() {
     check(editor.row(offer)).isNull();
   });
 
+  test('the switch to native sign-in saves from a read taken after the '
+      'connection changed during it', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final blockedHttp = HttpOverrides.current;
+    HttpOverrides.global = _RealHttpOverrides();
+    addTearDown(() => HttpOverrides.global = blockedHttp);
+    final gateway = await _OpenGateway.start();
+    addTearDown(gateway.close);
+    final storage = _RotatesWhileSwitching({
+      'hermes_api_key_v1:$_home': 'home-key',
+      'hermes_api_key_v1:$_work': 'work-key',
+    }, credentials: 'hermes_desktop_credentials_v1:$_work');
+    final editor = await _DashboardEditor.open(
+      gateway: gateway,
+      secrets: storage,
+    );
+    // Another client rotates the tokens as the switch reads them, which
+    // reads the connection again.
+    storage.rotated = () => editor.container
+        .read(hermesConnectionsRevisionProvider.notifier)
+        .bump();
+    final token = _row('legacy-token', _work);
+    await editor.module.handleChange(token, 'typed', _l10n);
+    await editor.module.handleChange(token, '', _l10n);
+    editor.browser.signsIn = true;
+
+    await editor.module.handleChange(_DashboardEditor.offer, true, _l10n);
+
+    final saved = await editor.saved();
+    check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.nativePkce);
+    check(
+      saved.desktopCredentials?.nativeTokens?.refreshToken,
+    ).equals('refresh-rotated');
+  });
+
   test('a new address sent with the tap withdraws the native sign-in offer '
       'before any browser opens', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -1202,6 +1237,36 @@ final class _RecordingGateway implements HermesConnectionGateway {
 
   @override
   Future<String?> suggestDisplayName(HermesConfig draft) async => null;
+}
+
+/// Secure storage whose [credentials] get rotated native tokens, as another
+/// client's renewal stores them, the first time the switch to native sign-in
+/// reads them; [rotated] is told.
+final class _RotatesWhileSwitching extends InMemorySecureKeyValueStore {
+  _RotatesWhileSwitching(super.seed, {required this.credentials});
+
+  final String credentials;
+  void Function()? rotated;
+  bool _done = false;
+
+  @override
+  Future<String?> read({required String key}) async {
+    final switching = StackTrace.current.toString().contains(
+      '_switchToNativeSignIn',
+    );
+    final value = await super.read(key: key);
+    if (_done || !switching || key != credentials || value == null) {
+      return value;
+    }
+    if (!value.contains('refresh-native')) return value;
+    _done = true;
+    await super.write(
+      key: key,
+      value: value.replaceAll('refresh-native', 'refresh-rotated'),
+    );
+    rotated?.call();
+    return value;
+  }
 }
 
 /// Secure storage that locks as native tokens are first written to
