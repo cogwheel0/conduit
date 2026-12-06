@@ -245,17 +245,30 @@ a second router: "open this chat" or "share this chat" goes back, and
 Flutter opens the chat as the sidebar's Chats list does, or shows its share
 sheet for it. That list is `chats.list`'s: the account's chats (Open WebUI or
 LibreChat) and the device's Direct and Apple ones, which it opens alike.
-Hermes sessions are not in it. The core's `handedBackChat` decides, from the
-chats Flutter has listed: while Hermes is the only backend there is no Chats
-list, so no listed chat opens (a native screen shows that from
-`Capabilities.hermesOnly`), and a chat deleted or left with another account
-while the screen was up no longer opens either; Flutter says so.
+Hermes sessions are not in it. The core's `resolveHandedBackChat` decides.
+While Hermes is the only backend there is no Chats list, so nothing opens (a
+native screen shows that from `Capabilities.hermesOnly`). A chat in the list
+Flutter has loaded opens at once. Any other, such as one past the loaded
+page, a folder's, or another user's in a shared folder, is named as the
+sidebar would hold it: from the row stored here, else as its account's chat.
+Nothing is read in full until the open, which reads it once as it reads any
+chat (this device's copy, else the account's server), so a shared folder's
+chat is fetched once, as from the sidebar. A chat that is neither stored
+here nor on the account's server any more (deleted, or left with another
+account, while the screen was up) fails to open and says so, as any failed
+open does; so does one not stored here while offline. One deleted only on
+the server still opens from the copy stored here, as it does from the
+sidebar, until a sync removes that copy. An on-device chat
+not stored here does not open. Sharing reads nothing after, so a chat not
+stored here is read in full before its sheet shows. If another chat is picked
+or the router moves while a lookup waits, it is dropped without a word
+(`present`'s `whereShown`).
 
 Archived chats are listed only while the shared list includes them
 (`chats.setArchivedVisible`), which is the sidebar's own choice too: the
-screen includes them and leaves them in, so the chat it hands back is found,
-and the sidebar's call site puts its own choice back only after `present`
-has returned, the chat opened or shared.
+screen includes them and leaves them in, so the chat it hands back is found
+without a read, and the sidebar's call site puts its own choice back only
+after `present` has returned, the chat opened or shared.
 
 **Going somewhere underneath.** A notification tap, a share into the app, a
 link or an intent may move Flutter's router while a screen covers it. The

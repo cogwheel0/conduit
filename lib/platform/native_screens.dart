@@ -215,28 +215,49 @@ class NativeScreens implements NativeScreenFlutterApi {
   /// Shows [screen] and completes once it has gone, saying how.
   ///
   /// A chat the screen picks, to open or to share, is looked up by
-  /// [resolveChat] once the screen has gone (the core's `handedBackChat`),
-  /// and opens through [openChat] or is shared through [shareChat]; one that
-  /// cannot be found here goes to [cannotOpen]. A screen that cannot show
-  /// runs [orElse], the Flutter screen it stands for.
+  /// [resolveChat] once the screen has gone (the core's
+  /// `resolveHandedBackChat`), and opens through [openChat] or is shared
+  /// through [shareChat]; one that cannot be found here goes to [cannotOpen].
+  /// A screen that cannot show runs [orElse], the Flutter screen it stands
+  /// for.
+  ///
+  /// A lookup that has to wait (a chat past the loaded list) is dropped,
+  /// found or not, when [whereShown], what Flutter shows as compared by
+  /// `==`, has changed by the time it answers: the person picked another
+  /// chat or went somewhere else meanwhile, and that stays.
   Future<NativeScreenOutcome> present(
     NativeScreen screen, {
-    required Conversation? Function(String chatId) resolveChat,
+    required FutureOr<Conversation?> Function(
+      String chatId, {
+      required bool sharing,
+    })
+    resolveChat,
     required Future<void> Function(Conversation chat) openChat,
     required void Function() cannotOpen,
+    Object? Function()? whereShown,
     Future<void> Function(Conversation chat)? shareChat,
     Future<void> Function()? orElse,
   }) async {
     final outcome = await _show(screen);
     if (outcome is NativeScreenUnavailable) await orElse?.call();
-    final (String chatId, Future<void> Function(Conversation)? act)? handed =
+    final (String, Future<void> Function(Conversation)?, bool)? handed =
         switch (outcome) {
-          NativeScreenOpensChat(:final chatId) => (chatId, openChat),
-          NativeScreenSharesChat(:final chatId) => (chatId, shareChat),
+          NativeScreenOpensChat(:final chatId) => (chatId, openChat, false),
+          NativeScreenSharesChat(:final chatId) => (chatId, shareChat, true),
           _ => null,
         };
-    if (handed case (final chatId, final act?)) {
-      if (resolveChat(chatId) case final chat?) {
+    if (handed case (final chatId, final act?, final sharing)) {
+      final shownAsked = whereShown?.call();
+      final resolving = resolveChat(chatId, sharing: sharing);
+      // A listed chat answers at once: no wait before it opens.
+      final Conversation? resolved;
+      if (resolving is Future<Conversation?>) {
+        resolved = await resolving;
+        if (whereShown?.call() != shownAsked) return outcome;
+      } else {
+        resolved = resolving;
+      }
+      if (resolved case final chat?) {
         await act(chat);
       } else {
         cannotOpen();

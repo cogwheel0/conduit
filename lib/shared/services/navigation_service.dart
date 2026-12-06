@@ -154,6 +154,16 @@ class NavigationService {
     return router.routeInformationProvider.value.uri.toString();
   }
 
+  /// The location of the top-most page, a page pushed through the router
+  /// included: a push leaves [currentRoute] as it was.
+  static String? get topMatchedLocation {
+    final router = _router;
+    if (router == null || router.routerDelegate.currentConfiguration.isEmpty) {
+      return null;
+    }
+    return router.state.matchedLocation;
+  }
+
   /// The current folder ID when the active route is `/folder/:id`.
   static String? get currentFolderId {
     final current = currentRoute;

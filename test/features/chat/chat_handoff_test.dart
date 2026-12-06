@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:conduit/features/chat/services/chat_handoff_host.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -6,11 +8,14 @@ import 'package:conduit/shared/services/flutter_ui_requests.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
@@ -19,6 +24,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -99,6 +105,142 @@ void main() {
     expect(container.read(attachedFilesProvider), isEmpty);
   });
 
+  testWidgets(
+    'agreeing puts the prompt in the new chat on the same frame and keeps the source draft',
+    (tester) async {
+      final database = AppDatabase(NativeDatabase.memory());
+      try {
+        await tester.runAsync(
+          () => database
+              .into(database.chats)
+              .insert(
+                ChatsCompanion.insert(
+                  id: 'chat-1',
+                  title: 'Routing',
+                  createdAt: 1,
+                  updatedAt: 1,
+                ),
+              ),
+        );
+        final sent = <String>[];
+        final container = await _pumpChat(
+          tester,
+          onSend: sent.add,
+          database: database,
+        );
+        await tester.enterText(
+          find.byType(TextField),
+          'Existing source draft',
+        );
+        await tester.pumpAndSettle();
+
+        final reply = container
+            .read(chatHandoffCoordinatorProvider)
+            .handle(
+              chatId: 'chat-1',
+              messageId: 'message-1',
+              data: const {'model_id': 'coder', 'prompt': 'Review this diff'},
+            );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Start New Chat'));
+        // Advance a single immediate frame (0ms) so the dialog animation frame
+        // runs build() and post-frame callbacks before any fallback timer fires.
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        expect(await reply, {'handled': true});
+        expect(_composerText(tester), 'Review this diff');
+        final sourceDraft = await tester.runAsync(
+          () => database.composerDraftsDao.readDraft('chat', 'chat-1'),
+        );
+        final destinationDraft = await tester.runAsync(
+          () => database.composerDraftsDao.readDraft('new:', ''),
+        );
+        expect(
+          (jsonDecode(sourceDraft!.content) as Map<String, dynamic>)['text'],
+          'Existing source draft',
+        );
+        expect(
+          (jsonDecode(destinationDraft!.content)
+              as Map<String, dynamic>)['text'],
+          'Review this diff',
+        );
+
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              Conversation(
+                id: 'chat-1',
+                title: 'Routing',
+                createdAt: DateTime(2026),
+                updatedAt: DateTime(2026),
+              ),
+            );
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(_composerText(tester), 'Existing source draft');
+
+        container.read(activeConversationProvider.notifier).clear();
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(_composerText(tester), 'Review this diff');
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await tester.runAsync(database.close);
+      }
+    },
+  );
+
+  testWidgets(
+    'prefill survives default-model settlement from Hermes to Open WebUI on a new chat',
+    (tester) async {
+      final database = AppDatabase(NativeDatabase.memory());
+      try {
+        await tester.runAsync(
+          () => database
+              .into(database.chats)
+              .insert(
+                ChatsCompanion.insert(
+                  id: 'chat-1',
+                  title: 'Routing',
+                  createdAt: 1,
+                  updatedAt: 1,
+                ),
+              ),
+        );
+        final container = await _pumpChat(
+          tester,
+          onSend: (_) {},
+          database: database,
+        );
+        container
+            .read(selectedModelProvider.notifier)
+            .set(hermesSyntheticModel());
+        await tester.pumpAndSettle();
+
+        // Simulate startNewChat() clearing the active chat before its async
+        // default-model restore completes: prefill fires while selectedModel is
+        // still Hermes, then default resolution switches to Open WebUI before
+        // the frame's post-frame callback runs.
+        container.read(activeConversationProvider.notifier).clear();
+        container
+            .read(prefilledInputTextProvider.notifier)
+            .set('Shared prompt');
+        container.read(selectedModelProvider.notifier).set(_general);
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        expect(_composerText(tester), 'Shared prompt');
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await tester.runAsync(database.close);
+      }
+    },
+  );
+
   testWidgets('declining leaves the chat and composer as they were', (
     tester,
   ) async {
@@ -145,11 +287,16 @@ String _composerText(WidgetTester tester) =>
 Future<ProviderContainer> _pumpChat(
   WidgetTester tester, {
   required ValueChanged<String> onSend,
+  AppDatabase? database,
 }) async {
   final api = _Api();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (database != null) ...[
+          openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
+          appDatabaseProvider.overrideWithValue(database),
+        ],
         selectedModelProvider.overrideWith(_SeededSelectedModel.new),
         activeConversationProvider.overrideWith(_ActiveConversation.new),
         apiServiceProvider.overrideWithValue(api),
@@ -192,6 +339,11 @@ Future<ProviderContainer> _pumpChat(
   return ProviderScope.containerOf(
     tester.element(find.byType(ModernChatInput)),
   );
+}
+
+final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
+  @override
+  OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
 }
 
 final class _Settings extends AppSettingsNotifier {
