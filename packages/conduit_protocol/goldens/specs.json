@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.111.0",
+  "protocolVersion": "1.113.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -609,6 +609,16 @@
     {
       "name": "folders.delete",
       "params": "FolderRef",
+      "result": "ChatList"
+    },
+    {
+      "name": "folders.move",
+      "params": "MoveFolder",
+      "result": "ChatList"
+    },
+    {
+      "name": "folders.setExpanded",
+      "params": "SetFolderExpanded",
       "result": "ChatList"
     },
     {
@@ -1345,6 +1355,46 @@
       "name": "admin.users.add",
       "params": "AdminUserNew",
       "result": "AdminAddResult"
+    },
+    {
+      "name": "admin.groups.list",
+      "params": "AdminGroupListQuery",
+      "result": "AdminGroupList"
+    },
+    {
+      "name": "admin.groups.get",
+      "params": "AdminGroupKey",
+      "result": "AdminGroupDetail"
+    },
+    {
+      "name": "admin.groups.create",
+      "params": "AdminGroupNew",
+      "result": "AdminGroupChangeResult"
+    },
+    {
+      "name": "admin.groups.update",
+      "params": "AdminGroupEdit",
+      "result": "AdminGroupChangeResult"
+    },
+    {
+      "name": "admin.groups.delete",
+      "params": "AdminGroupKey",
+      "result": "AdminGroupChangeResult"
+    },
+    {
+      "name": "admin.groups.members",
+      "params": "AdminGroupMembersQuery",
+      "result": "AdminGroupMembersPage"
+    },
+    {
+      "name": "admin.groups.addMembers",
+      "params": "AdminGroupMemberChange",
+      "result": "AdminGroupChangeResult"
+    },
+    {
+      "name": "admin.groups.removeMembers",
+      "params": "AdminGroupMemberChange",
+      "result": "AdminGroupChangeResult"
     },
     {
       "name": "automations.list",

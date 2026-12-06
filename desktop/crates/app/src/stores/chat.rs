@@ -2533,19 +2533,47 @@ impl ChatStore {
                         detail.messages = page.messages;
                         self.window = detail.messages.len().max(PAGE);
                     } else if !page.messages.is_empty() {
-                        let existing: std::collections::HashSet<&str> =
-                            detail.messages.iter().map(|m| m.id.as_str()).collect();
-                        let mut prepended: Vec<ChatMessageDto> = page
-                            .messages
-                            .into_iter()
-                            .filter(|m| !existing.contains(m.id.as_str()))
+                        // The reply's rows in its own order (a page is older
+                        // rows, a terminal answer is the whole window), with
+                        // what only this window holds where it showed it:
+                        // before the first reply row that followed it.
+                        let held = std::mem::take(&mut detail.messages);
+                        let rows = page.messages;
+                        let page_len = rows.len();
+                        let named: std::collections::HashMap<String, usize> = rows
+                            .iter()
+                            .enumerate()
+                            .map(|(index, m)| (m.id.clone(), index))
                             .collect();
-                        let added = prepended.len();
-                        if added > 0 {
-                            prepended.append(&mut detail.messages);
-                            detail.messages = prepended;
-                            self.window += added;
+                        let held_named = held.iter().filter(|m| named.contains_key(&m.id)).count();
+                        let mut slots: std::collections::HashMap<usize, Vec<ChatMessageDto>> =
+                            std::collections::HashMap::new();
+                        let mut tail: Vec<ChatMessageDto> = Vec::new();
+                        for (index, message) in held.iter().enumerate() {
+                            if named.contains_key(&message.id) {
+                                continue;
+                            }
+                            match held
+                                .iter()
+                                .skip(index + 1)
+                                .find_map(|next| named.get(&next.id).copied())
+                            {
+                                Some(slot) => slots.entry(slot).or_default().push(message.clone()),
+                                None => tail.push(message.clone()),
+                            }
                         }
+                        // Rows the reply brings that this window did not hold.
+                        let mut merged: Vec<ChatMessageDto> =
+                            Vec::with_capacity(page_len + held.len());
+                        for (index, message) in rows.into_iter().enumerate() {
+                            if let Some(extra) = slots.remove(&index) {
+                                merged.extend(extra);
+                            }
+                            merged.push(message);
+                        }
+                        merged.append(&mut tail);
+                        self.window += page_len.saturating_sub(held_named);
+                        detail.messages = merged;
                     }
                 }
                 self.rebuild(cx);
@@ -8419,6 +8447,47 @@ mod tests {
                 json!({"id": "local:hermes_s1"}),
             ]
         );
+    }
+
+    // A row only this window holds (a prompt kept off a declined model
+    // switch, or its note) stays where the window showed it when a terminal
+    // reply brings every row of the chat back.
+    #[gpui_kit::test]
+    fn remote_terminal_page_keeps_local_rows_in_place(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let mut initial = chat(
+            "local:hermes_s1",
+            vec![
+                message("m3", "user", "Latest question"),
+                message("kept", "assistant", "Kept on this model"),
+                message("m4", "assistant", "Latest answer"),
+            ],
+        );
+        initial.chat.as_mut().unwrap().has_older = true;
+        daemon.returns::<methods::ChatsGet>(initial);
+        daemon.once::<methods::ChatsLoadOlder>(Ok(conduit_protocol::ChatOlderResult {
+            messages: vec![
+                message("m2", "user", "Earlier question"),
+                message("m3", "user", "Latest question"),
+                message("m4", "assistant", "Latest answer"),
+            ],
+            has_older: false,
+            reset: false,
+        }));
+
+        let (store, _) = open(&daemon, "local:hermes_s1", cx);
+        store.update(cx, |s, cx| {
+            s.load_older(cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.has_older());
+            assert_eq!(s.rows().len(), 4);
+            assert_eq!(s.row_key(s.rows()[0]), "m2");
+            assert_eq!(s.row_key(s.rows()[1]), "m3");
+            assert_eq!(s.row_key(s.rows()[2]), "kept");
+            assert_eq!(s.row_key(s.rows()[3]), "m4");
+        });
     }
 
     #[gpui_kit::test]

@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.111.0"
+public let protocolVersion = "1.113.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -1161,6 +1161,16 @@ public enum AdminRefusal: Codable, Hashable, Sendable {
   case invalidEmail
   /// The password breaks the server's rule.
   case password
+  /// The parent picked for a group is not on the server (any more).
+  case parentNotFound
+  /// The parent picked for a group is the group or one of its subgroups.
+  case parentCycle
+  /// The group changed on the server since editing began: nothing was
+  /// sent (the server keeps no version to merge against).
+  case changedElsewhere
+  /// Nothing was sent: the group couldn't be read before the change (an
+  /// edit reads it first), so the server never saw it.
+  case notSent
   /// Any other refusal.
   case other
   /// A value this build does not know, from a newer core, kept as it came.
@@ -1173,6 +1183,10 @@ public enum AdminRefusal: Codable, Hashable, Sendable {
     case "emailTaken": self = .emailTaken
     case "invalidEmail": self = .invalidEmail
     case "password": self = .password
+    case "parentNotFound": self = .parentNotFound
+    case "parentCycle": self = .parentCycle
+    case "changedElsewhere": self = .changedElsewhere
+    case "notSent": self = .notSent
     case "other": self = .other
     default: self = .unknown(rawValue)
     }
@@ -1186,6 +1200,10 @@ public enum AdminRefusal: Codable, Hashable, Sendable {
     case .emailTaken: return "emailTaken"
     case .invalidEmail: return "invalidEmail"
     case .password: return "password"
+    case .parentNotFound: return "parentNotFound"
+    case .parentCycle: return "parentCycle"
+    case .changedElsewhere: return "changedElsewhere"
+    case .notSent: return "notSent"
     case .other: return "other"
     case .unknown(let raw): return raw
     }
@@ -1812,6 +1830,735 @@ public struct AdminChangeResult: Codable, Equatable, Sendable, CustomStringConve
     try container.encode(self.detail, forKey: .detail)
     try container.encodeIfPresent(self.refusal, forKey: .refusal)
     try container.encode(self.notAdmin, forKey: .notAdmin)
+  }
+}
+
+/// Who may share things to a group.
+public enum AdminGroupShare: Codable, Hashable, Sendable {
+  case noOne
+  case members
+  case anyone
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "noOne": self = .noOne
+    case "members": self = .members
+    case "anyone": self = .anyone
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .noOne: return "noOne"
+    case .members: return "members"
+    case .anyone: return "anyone"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// How the members a group's list shows belong to it.
+public enum AdminGroupMembership: Codable, Hashable, Sendable {
+  case direct
+  case inherited
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "direct": self = .direct
+    case "inherited": self = .inherited
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .direct: return "direct"
+    case .inherited: return "inherited"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// One group, as the panel shows it. Its permissions are not carried.
+public struct AdminGroup: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroup(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var id: String
+  public var name: String
+  public var groupDescription: String
+  public var parentGroupId: String?
+  /// Null for a setting this app does not know.
+  public var share: AdminGroupShare?
+  /// Direct members only.
+  public var memberCount: Int
+  /// Seconds since the epoch; moves on every update and membership change.
+  public var updatedAt: Int
+  /// The group has permissions of its own (else it uses the defaults).
+  public var customPermissions: Bool
+
+  public init(
+    id: String,
+    name: String = "",
+    groupDescription: String = "",
+    parentGroupId: String? = nil,
+    share: AdminGroupShare? = nil,
+    memberCount: Int = 0,
+    updatedAt: Int = 0,
+    customPermissions: Bool = false
+  ) {
+    self.id = id
+    self.name = name
+    self.groupDescription = groupDescription
+    self.parentGroupId = parentGroupId
+    self.share = share
+    self.memberCount = memberCount
+    self.updatedAt = updatedAt
+    self.customPermissions = customPermissions
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case groupDescription
+    case parentGroupId
+    case share
+    case memberCount
+    case updatedAt
+    case customPermissions
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+    self.groupDescription = try container.decodeIfPresent(String.self, forKey: .groupDescription) ?? ""
+    self.parentGroupId = try container.decodeIfPresent(String.self, forKey: .parentGroupId)
+    self.share = try container.decodeIfPresent(AdminGroupShare.self, forKey: .share)
+    self.memberCount = try container.decodeIfPresent(Int.self, forKey: .memberCount) ?? 0
+    self.updatedAt = try container.decodeIfPresent(Int.self, forKey: .updatedAt) ?? 0
+    self.customPermissions = try container.decodeIfPresent(Bool.self, forKey: .customPermissions) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.groupDescription, forKey: .groupDescription)
+    try container.encodeIfPresent(self.parentGroupId, forKey: .parentGroupId)
+    try container.encodeIfPresent(self.share, forKey: .share)
+    try container.encode(self.memberCount, forKey: .memberCount)
+    try container.encode(self.updatedAt, forKey: .updatedAt)
+    try container.encode(self.customPermissions, forKey: .customPermissions)
+  }
+}
+
+/// Params for `admin.groups.list`.
+public struct AdminGroupListQuery: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupListQuery(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+
+  public init(
+    accountId: String
+  ) {
+    self.accountId = accountId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+  }
+}
+
+/// Reply to `admin.groups.list`: every group on the server.
+public struct AdminGroupList: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupList(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var groups: [AdminGroup]
+  public var failure: AdminReadFailure?
+
+  public init(
+    accountId: String,
+    groups: [AdminGroup] = [],
+    failure: AdminReadFailure? = nil
+  ) {
+    self.accountId = accountId
+    self.groups = groups
+    self.failure = failure
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case groups
+    case failure
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.groups = try container.decodeIfPresent([AdminGroup].self, forKey: .groups) ?? []
+    self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.groups, forKey: .groups)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
+  }
+}
+
+/// Params naming one group.
+public struct AdminGroupKey: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupKey(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var groupId: String
+
+  public init(
+    accountId: String,
+    groupId: String
+  ) {
+    self.accountId = accountId
+    self.groupId = groupId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case groupId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.groupId = try container.decode(String.self, forKey: .groupId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.groupId, forKey: .groupId)
+  }
+}
+
+/// One group read; null with a [failure].
+public struct AdminGroupDetail: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupDetail(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var groupId: String
+  public var group: AdminGroup?
+  public var failure: AdminReadFailure?
+
+  public init(
+    accountId: String,
+    groupId: String,
+    group: AdminGroup? = nil,
+    failure: AdminReadFailure? = nil
+  ) {
+    self.accountId = accountId
+    self.groupId = groupId
+    self.group = group
+    self.failure = failure
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case groupId
+    case group
+    case failure
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.groupId = try container.decode(String.self, forKey: .groupId)
+    self.group = try container.decodeIfPresent(AdminGroup.self, forKey: .group)
+    self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.groupId, forKey: .groupId)
+    try container.encodeIfPresent(self.group, forKey: .group)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
+  }
+}
+
+/// Params for `admin.groups.create`. No permissions: it uses the defaults.
+public struct AdminGroupNew: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupNew(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var name: String
+  public var groupDescription: String
+  public var parentGroupId: String?
+  public var share: AdminGroupShare
+
+  public init(
+    accountId: String,
+    name: String,
+    groupDescription: String = "",
+    parentGroupId: String? = nil,
+    share: AdminGroupShare = .members
+  ) {
+    self.accountId = accountId
+    self.name = name
+    self.groupDescription = groupDescription
+    self.parentGroupId = parentGroupId
+    self.share = share
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case name
+    case groupDescription
+    case parentGroupId
+    case share
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.groupDescription = try container.decodeIfPresent(String.self, forKey: .groupDescription) ?? ""
+    self.parentGroupId = try container.decodeIfPresent(String.self, forKey: .parentGroupId)
+    self.share = try container.decodeIfPresent(AdminGroupShare.self, forKey: .share) ?? .members
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.groupDescription, forKey: .groupDescription)
+    try container.encodeIfPresent(self.parentGroupId, forKey: .parentGroupId)
+    try container.encode(self.share, forKey: .share)
+  }
+}
+
+/// Params for `admin.groups.update`: only what changed, with the `updatedAt` seen when editing began. Never permissions.
+public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupEdit(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var groupId: String
+  public var seenUpdatedAt: Int
+  public var name: String?
+  public var groupDescription: String?
+  /// Move the group: to [parentGroupId], or to the top level when null.
+  public var move: Bool
+  public var parentGroupId: String?
+  public var share: AdminGroupShare?
+
+  public init(
+    accountId: String,
+    groupId: String,
+    seenUpdatedAt: Int,
+    name: String? = nil,
+    groupDescription: String? = nil,
+    move: Bool = false,
+    parentGroupId: String? = nil,
+    share: AdminGroupShare? = nil
+  ) {
+    self.accountId = accountId
+    self.groupId = groupId
+    self.seenUpdatedAt = seenUpdatedAt
+    self.name = name
+    self.groupDescription = groupDescription
+    self.move = move
+    self.parentGroupId = parentGroupId
+    self.share = share
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case groupId
+    case seenUpdatedAt
+    case name
+    case groupDescription
+    case move
+    case parentGroupId
+    case share
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.groupId = try container.decode(String.self, forKey: .groupId)
+    self.seenUpdatedAt = try container.decode(Int.self, forKey: .seenUpdatedAt)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name)
+    self.groupDescription = try container.decodeIfPresent(String.self, forKey: .groupDescription)
+    self.move = try container.decodeIfPresent(Bool.self, forKey: .move) ?? false
+    self.parentGroupId = try container.decodeIfPresent(String.self, forKey: .parentGroupId)
+    self.share = try container.decodeIfPresent(AdminGroupShare.self, forKey: .share)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.groupId, forKey: .groupId)
+    try container.encode(self.seenUpdatedAt, forKey: .seenUpdatedAt)
+    try container.encodeIfPresent(self.name, forKey: .name)
+    try container.encodeIfPresent(self.groupDescription, forKey: .groupDescription)
+    try container.encode(self.move, forKey: .move)
+    try container.encodeIfPresent(self.parentGroupId, forKey: .parentGroupId)
+    try container.encodeIfPresent(self.share, forKey: .share)
+  }
+}
+
+/// Reply to a group change: its outcome by the one rule, then the group read back (after a refusal too). [droppedUserIds] are people an add asked for whom the group still lacks after it.
+public struct AdminGroupChangeResult: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupChangeResult(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var outcome: AdminChangeOutcome
+  /// The group changed; empty when an add's answer named none.
+  public var groupId: String
+  public var refusal: AdminRefusal?
+  public var notAdmin: Bool
+  public var detail: AdminGroupDetail?
+  public var droppedUserIds: [String]
+  /// An add was made, but who is in the group couldn't be read after it:
+  /// [droppedUserIds] is then empty and says nothing.
+  public var membersUnchecked: Bool
+
+  public init(
+    accountId: String,
+    outcome: AdminChangeOutcome,
+    groupId: String = "",
+    refusal: AdminRefusal? = nil,
+    notAdmin: Bool = false,
+    detail: AdminGroupDetail? = nil,
+    droppedUserIds: [String] = [],
+    membersUnchecked: Bool = false
+  ) {
+    self.accountId = accountId
+    self.outcome = outcome
+    self.groupId = groupId
+    self.refusal = refusal
+    self.notAdmin = notAdmin
+    self.detail = detail
+    self.droppedUserIds = droppedUserIds
+    self.membersUnchecked = membersUnchecked
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case outcome
+    case groupId
+    case refusal
+    case notAdmin
+    case detail
+    case droppedUserIds
+    case membersUnchecked
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.outcome = try container.decode(AdminChangeOutcome.self, forKey: .outcome)
+    self.groupId = try container.decodeIfPresent(String.self, forKey: .groupId) ?? ""
+    self.refusal = try container.decodeIfPresent(AdminRefusal.self, forKey: .refusal)
+    self.notAdmin = try container.decodeIfPresent(Bool.self, forKey: .notAdmin) ?? false
+    self.detail = try container.decodeIfPresent(AdminGroupDetail.self, forKey: .detail)
+    self.droppedUserIds = try container.decodeIfPresent([String].self, forKey: .droppedUserIds) ?? []
+    self.membersUnchecked = try container.decodeIfPresent(Bool.self, forKey: .membersUnchecked) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encode(self.groupId, forKey: .groupId)
+    try container.encodeIfPresent(self.refusal, forKey: .refusal)
+    try container.encode(self.notAdmin, forKey: .notAdmin)
+    try container.encodeIfPresent(self.detail, forKey: .detail)
+    try container.encode(self.droppedUserIds, forKey: .droppedUserIds)
+    try container.encode(self.membersUnchecked, forKey: .membersUnchecked)
+  }
+}
+
+/// Params for `admin.groups.members`.
+public struct AdminGroupMembersQuery: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupMembersQuery(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var groupId: String
+  public var membership: AdminGroupMembership
+  public var query: String
+  public var page: Int
+
+  public init(
+    accountId: String,
+    groupId: String,
+    membership: AdminGroupMembership = .direct,
+    query: String = "",
+    page: Int = 1
+  ) {
+    self.accountId = accountId
+    self.groupId = groupId
+    self.membership = membership
+    self.query = query
+    self.page = page
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case groupId
+    case membership
+    case query
+    case page
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.groupId = try container.decode(String.self, forKey: .groupId)
+    self.membership = try container.decodeIfPresent(AdminGroupMembership.self, forKey: .membership) ?? .direct
+    self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
+    self.page = try container.decodeIfPresent(Int.self, forKey: .page) ?? 1
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.groupId, forKey: .groupId)
+    try container.encode(self.membership, forKey: .membership)
+    try container.encode(self.query, forKey: .query)
+    try container.encode(self.page, forKey: .page)
+  }
+}
+
+/// One member of a group.
+public struct AdminGroupMember: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupMember(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var id: String
+  public var name: String
+  public var email: String
+  public var role: String
+  public var direct: Bool
+  /// The subgroups that make an inherited member one.
+  public var viaGroupIds: [String]
+
+  public init(
+    id: String,
+    name: String = "",
+    email: String = "",
+    role: String = "",
+    direct: Bool = true,
+    viaGroupIds: [String] = []
+  ) {
+    self.id = id
+    self.name = name
+    self.email = email
+    self.role = role
+    self.direct = direct
+    self.viaGroupIds = viaGroupIds
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case email
+    case role
+    case direct
+    case viaGroupIds
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+    self.email = try container.decodeIfPresent(String.self, forKey: .email) ?? ""
+    self.role = try container.decodeIfPresent(String.self, forKey: .role) ?? ""
+    self.direct = try container.decodeIfPresent(Bool.self, forKey: .direct) ?? true
+    self.viaGroupIds = try container.decodeIfPresent([String].self, forKey: .viaGroupIds) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.email, forKey: .email)
+    try container.encode(self.role, forKey: .role)
+    try container.encode(self.direct, forKey: .direct)
+    try container.encode(self.viaGroupIds, forKey: .viaGroupIds)
+  }
+}
+
+/// Reply to `admin.groups.members`.
+public struct AdminGroupMembersPage: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupMembersPage(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var groupId: String
+  public var membership: AdminGroupMembership
+  public var query: String
+  public var page: Int
+  public var pageSize: Int
+  public var total: Int
+  /// The group's direct and inherited member counts.
+  public var direct: Int
+  public var inherited: Int
+  public var items: [AdminGroupMember]
+  public var failure: AdminReadFailure?
+
+  public init(
+    accountId: String,
+    groupId: String,
+    membership: AdminGroupMembership = .direct,
+    query: String = "",
+    page: Int = 1,
+    pageSize: Int = 30,
+    total: Int = 0,
+    direct: Int = 0,
+    inherited: Int = 0,
+    items: [AdminGroupMember] = [],
+    failure: AdminReadFailure? = nil
+  ) {
+    self.accountId = accountId
+    self.groupId = groupId
+    self.membership = membership
+    self.query = query
+    self.page = page
+    self.pageSize = pageSize
+    self.total = total
+    self.direct = direct
+    self.inherited = inherited
+    self.items = items
+    self.failure = failure
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case groupId
+    case membership
+    case query
+    case page
+    case pageSize
+    case total
+    case direct
+    case inherited
+    case items
+    case failure
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.groupId = try container.decode(String.self, forKey: .groupId)
+    self.membership = try container.decodeIfPresent(AdminGroupMembership.self, forKey: .membership) ?? .direct
+    self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
+    self.page = try container.decodeIfPresent(Int.self, forKey: .page) ?? 1
+    self.pageSize = try container.decodeIfPresent(Int.self, forKey: .pageSize) ?? 30
+    self.total = try container.decodeIfPresent(Int.self, forKey: .total) ?? 0
+    self.direct = try container.decodeIfPresent(Int.self, forKey: .direct) ?? 0
+    self.inherited = try container.decodeIfPresent(Int.self, forKey: .inherited) ?? 0
+    self.items = try container.decodeIfPresent([AdminGroupMember].self, forKey: .items) ?? []
+    self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.groupId, forKey: .groupId)
+    try container.encode(self.membership, forKey: .membership)
+    try container.encode(self.query, forKey: .query)
+    try container.encode(self.page, forKey: .page)
+    try container.encode(self.pageSize, forKey: .pageSize)
+    try container.encode(self.total, forKey: .total)
+    try container.encode(self.direct, forKey: .direct)
+    try container.encode(self.inherited, forKey: .inherited)
+    try container.encode(self.items, forKey: .items)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
+  }
+}
+
+/// Params for `admin.groups.addMembers` and `removeMembers`.
+public struct AdminGroupMemberChange: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupMemberChange(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var groupId: String
+  public var userIds: [String]
+
+  public init(
+    accountId: String,
+    groupId: String,
+    userIds: [String] = []
+  ) {
+    self.accountId = accountId
+    self.groupId = groupId
+    self.userIds = userIds
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case groupId
+    case userIds
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.groupId = try container.decode(String.self, forKey: .groupId)
+    self.userIds = try container.decodeIfPresent([String].self, forKey: .userIds) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.groupId, forKey: .groupId)
+    try container.encode(self.userIds, forKey: .userIds)
   }
 }
 
@@ -6927,6 +7674,10 @@ public struct Capabilities: Codable, Equatable, Sendable {
   /// The account in use is an admin on its Open WebUI server: the Admin
   /// Panel (`admin.*`) is offered.
   public var adminPanel: Bool
+  /// The Admin Panel offers groups (`admin.groups.*`): not on a server
+  /// known to be older than Open WebUI 0.12, which has no group hierarchy
+  /// and no members route.
+  public var adminGroups: Bool
   /// Hermes is the only backend: its sessions take the chats' place, and
   /// Open WebUI's own sections are hidden.
   public var hermesOnly: Bool
@@ -6977,6 +7728,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     automations: Bool = false,
     scheduledTasks: Bool = false,
     adminPanel: Bool = false,
+    adminGroups: Bool = false,
     hermesOnly: Bool = false,
     workspaceModels: Bool = false,
     workspaceKnowledge: Bool = false,
@@ -7014,6 +7766,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.automations = automations
     self.scheduledTasks = scheduledTasks
     self.adminPanel = adminPanel
+    self.adminGroups = adminGroups
     self.hermesOnly = hermesOnly
     self.workspaceModels = workspaceModels
     self.workspaceKnowledge = workspaceKnowledge
@@ -7053,6 +7806,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     case automations
     case scheduledTasks
     case adminPanel
+    case adminGroups
     case hermesOnly
     case workspaceModels
     case workspaceKnowledge
@@ -7093,6 +7847,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.automations = try container.decodeIfPresent(Bool.self, forKey: .automations) ?? false
     self.scheduledTasks = try container.decodeIfPresent(Bool.self, forKey: .scheduledTasks) ?? false
     self.adminPanel = try container.decodeIfPresent(Bool.self, forKey: .adminPanel) ?? false
+    self.adminGroups = try container.decodeIfPresent(Bool.self, forKey: .adminGroups) ?? false
     self.hermesOnly = try container.decodeIfPresent(Bool.self, forKey: .hermesOnly) ?? false
     self.workspaceModels = try container.decodeIfPresent(Bool.self, forKey: .workspaceModels) ?? false
     self.workspaceKnowledge = try container.decodeIfPresent(Bool.self, forKey: .workspaceKnowledge) ?? false
@@ -7133,6 +7888,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     try container.encode(self.automations, forKey: .automations)
     try container.encode(self.scheduledTasks, forKey: .scheduledTasks)
     try container.encode(self.adminPanel, forKey: .adminPanel)
+    try container.encode(self.adminGroups, forKey: .adminGroups)
     try container.encode(self.hermesOnly, forKey: .hermesOnly)
     try container.encode(self.workspaceModels, forKey: .workspaceModels)
     try container.encode(self.workspaceKnowledge, forKey: .workspaceKnowledge)
@@ -10839,7 +11595,8 @@ public struct FolderSummary: Codable, Equatable, Sendable {
   /// Folders nest. Null is the top level.
   public var parentId: String?
   /// Whether the account last left it open, which is where a new window
-  /// should start.
+  /// should start. `folders.setExpanded` changes it; on a phone it is what
+  /// the phone's sidebar shows now.
   public var expanded: Bool
   /// Owned by another user and shared with this account (issue #710). Its
   /// chats are listed by `chats.folder` only, never by `chats.list`, and
@@ -13036,6 +13793,69 @@ public struct RenameFolder: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `folders.move`.
+public struct MoveFolder: Codable, Equatable, Sendable {
+  public var id: String
+  /// Another of the account's own folders, or null for the top level.
+  public var parentId: String?
+
+  public init(
+    id: String,
+    parentId: String? = nil
+  ) {
+    self.id = id
+    self.parentId = parentId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case parentId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.parentId = try container.decodeIfPresent(String.self, forKey: .parentId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.parentId, forKey: .parentId)
+  }
+}
+
+/// Params for `folders.setExpanded`.
+public struct SetFolderExpanded: Codable, Equatable, Sendable {
+  public var id: String
+  public var expanded: Bool
+
+  public init(
+    id: String,
+    expanded: Bool
+  ) {
+    self.id = id
+    self.expanded = expanded
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case expanded
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.expanded = try container.decode(Bool.self, forKey: .expanded)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.expanded, forKey: .expanded)
+  }
+}
+
 /// Params for `chats.setSystemPrompt`.
 public struct ChatSystemPrompt: Codable, Equatable, Sendable {
   public var chatId: String
@@ -14046,8 +14866,15 @@ public struct ChatResult: Codable, Equatable, Sendable {
   }
 }
 
-/// Reply to `chats.loadOlder`: an older page of messages in chronological
-/// order and whether even older messages remain on the server.
+/// Reply to `chats.loadOlder`: the older messages to add before the ones the
+/// window holds, in chronological order, and whether even older messages
+/// remain on the server.
+///
+/// With [hasOlder] false the page used up the older rows, and [messages] is
+/// the whole window the chat now holds rather than only the rows just read:
+/// a window that missed pages while another one paged takes them from this
+/// reply. Consumers prepend what they do not already hold, by id, unless
+/// [reset] is set, in which case [messages] replaces the window.
 public struct ChatOlderResult: Codable, Equatable, Sendable {
   public var messages: [ChatMessageDto]
   public var hasOlder: Bool
@@ -43626,6 +44453,27 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatList
   }
 
+  /// Moves a folder the account owns into another of its own folders, or to
+  /// the top level. Never into the folder itself or one of its subfolders.
+  ///
+  /// `folders.move`: MoveFolder -> ChatList.
+  public enum FoldersMove: ConduitMethod {
+    public static let name = "folders.move"
+    public typealias Params = ConduitProtocol.MoveFolder
+    public typealias Result = ConduitProtocol.ChatList
+  }
+
+  /// Opens or closes a folder in the sidebar, and keeps that on the server
+  /// for the account's next launch and its other clients. A folder shared
+  /// with the account keeps it on this device only.
+  ///
+  /// `folders.setExpanded`: SetFolderExpanded -> ChatList.
+  public enum FoldersSetExpanded: ConduitMethod {
+    public static let name = "folders.setExpanded"
+    public typealias Params = ConduitProtocol.SetFolderExpanded
+    public typealias Result = ConduitProtocol.ChatList
+  }
+
   /// A folder's settings: name, icon, system prompt, default models and
   /// project knowledge, read from the server as its page shows them.
   ///
@@ -45005,6 +45853,79 @@ public enum Methods {
     public static let name = "admin.users.add"
     public typealias Params = ConduitProtocol.AdminUserNew
     public typealias Result = ConduitProtocol.AdminAddResult
+  }
+
+  /// Every group on the server.
+  ///
+  /// `admin.groups.list`: AdminGroupListQuery -> AdminGroupList.
+  public enum AdminGroupsList: ConduitMethod {
+    public static let name = "admin.groups.list"
+    public typealias Params = ConduitProtocol.AdminGroupListQuery
+    public typealias Result = ConduitProtocol.AdminGroupList
+  }
+
+  /// One group.
+  ///
+  /// `admin.groups.get`: AdminGroupKey -> AdminGroupDetail.
+  public enum AdminGroupsGet: ConduitMethod {
+    public static let name = "admin.groups.get"
+    public typealias Params = ConduitProtocol.AdminGroupKey
+    public typealias Result = ConduitProtocol.AdminGroupDetail
+  }
+
+  /// Makes a group (it uses the default permissions).
+  ///
+  /// `admin.groups.create`: AdminGroupNew -> AdminGroupChangeResult.
+  public enum AdminGroupsCreate: ConduitMethod {
+    public static let name = "admin.groups.create"
+    public typealias Params = ConduitProtocol.AdminGroupNew
+    public typealias Result = ConduitProtocol.AdminGroupChangeResult
+  }
+
+  /// Changes a group's name, description, parent or sharing, never its
+  /// permissions; refused with nothing sent if it changed since editing began.
+  ///
+  /// `admin.groups.update`: AdminGroupEdit -> AdminGroupChangeResult.
+  public enum AdminGroupsUpdate: ConduitMethod {
+    public static let name = "admin.groups.update"
+    public typealias Params = ConduitProtocol.AdminGroupEdit
+    public typealias Result = ConduitProtocol.AdminGroupChangeResult
+  }
+
+  /// Deletes a group.
+  ///
+  /// `admin.groups.delete`: AdminGroupKey -> AdminGroupChangeResult.
+  public enum AdminGroupsDelete: ConduitMethod {
+    public static let name = "admin.groups.delete"
+    public typealias Params = ConduitProtocol.AdminGroupKey
+    public typealias Result = ConduitProtocol.AdminGroupChangeResult
+  }
+
+  /// One page of a group's members.
+  ///
+  /// `admin.groups.members`: AdminGroupMembersQuery -> AdminGroupMembersPage.
+  public enum AdminGroupsMembers: ConduitMethod {
+    public static let name = "admin.groups.members"
+    public typealias Params = ConduitProtocol.AdminGroupMembersQuery
+    public typealias Result = ConduitProtocol.AdminGroupMembersPage
+  }
+
+  /// Adds people to a group directly.
+  ///
+  /// `admin.groups.addMembers`: AdminGroupMemberChange -> AdminGroupChangeResult.
+  public enum AdminGroupsAddMembers: ConduitMethod {
+    public static let name = "admin.groups.addMembers"
+    public typealias Params = ConduitProtocol.AdminGroupMemberChange
+    public typealias Result = ConduitProtocol.AdminGroupChangeResult
+  }
+
+  /// Removes direct members from a group.
+  ///
+  /// `admin.groups.removeMembers`: AdminGroupMemberChange -> AdminGroupChangeResult.
+  public enum AdminGroupsRemoveMembers: ConduitMethod {
+    public static let name = "admin.groups.removeMembers"
+    public typealias Params = ConduitProtocol.AdminGroupMemberChange
+    public typealias Result = ConduitProtocol.AdminGroupChangeResult
   }
 
   /// The tasks, newest first, for a search and a status.
@@ -46926,6 +47847,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "folders.create", params: "CreateFolder", result: "FolderCreated"),
   MethodSpec(name: "folders.rename", params: "RenameFolder", result: "ChatList"),
   MethodSpec(name: "folders.delete", params: "FolderRef", result: "ChatList"),
+  MethodSpec(name: "folders.move", params: "MoveFolder", result: "ChatList"),
+  MethodSpec(name: "folders.setExpanded", params: "SetFolderExpanded", result: "ChatList"),
   MethodSpec(name: "folders.get", params: "FolderRef", result: "FolderSettings"),
   MethodSpec(name: "folders.update", params: "FolderUpdate", result: "FolderSettings"),
   MethodSpec(name: "folders.draftModel", params: "FolderRef", result: "FolderDraftModel"),
@@ -47073,6 +47996,14 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "admin.users.revokeSessions", params: "AdminUserRef", result: "AdminChangeResult"),
   MethodSpec(name: "admin.users.delete", params: "AdminUserRef", result: "AdminChangeResult"),
   MethodSpec(name: "admin.users.add", params: "AdminUserNew", result: "AdminAddResult"),
+  MethodSpec(name: "admin.groups.list", params: "AdminGroupListQuery", result: "AdminGroupList"),
+  MethodSpec(name: "admin.groups.get", params: "AdminGroupKey", result: "AdminGroupDetail"),
+  MethodSpec(name: "admin.groups.create", params: "AdminGroupNew", result: "AdminGroupChangeResult"),
+  MethodSpec(name: "admin.groups.update", params: "AdminGroupEdit", result: "AdminGroupChangeResult"),
+  MethodSpec(name: "admin.groups.delete", params: "AdminGroupKey", result: "AdminGroupChangeResult"),
+  MethodSpec(name: "admin.groups.members", params: "AdminGroupMembersQuery", result: "AdminGroupMembersPage"),
+  MethodSpec(name: "admin.groups.addMembers", params: "AdminGroupMemberChange", result: "AdminGroupChangeResult"),
+  MethodSpec(name: "admin.groups.removeMembers", params: "AdminGroupMemberChange", result: "AdminGroupChangeResult"),
   MethodSpec(name: "automations.list", params: "AutomationQuery", result: "AutomationList"),
   MethodSpec(name: "automations.loadMore", params: nil, result: "AutomationList"),
   MethodSpec(name: "automations.get", params: "AutomationRef", result: "AutomationDetail"),
@@ -47986,6 +48917,18 @@ public enum Conformance {
     "AddMessagePair",
     "AdminAddResult",
     "AdminChangeResult",
+    "AdminGroup",
+    "AdminGroupChangeResult",
+    "AdminGroupDetail",
+    "AdminGroupEdit",
+    "AdminGroupKey",
+    "AdminGroupList",
+    "AdminGroupListQuery",
+    "AdminGroupMember",
+    "AdminGroupMemberChange",
+    "AdminGroupMembersPage",
+    "AdminGroupMembersQuery",
+    "AdminGroupNew",
     "AdminGroupRef",
     "AdminPasswordChange",
     "AdminRoleChange",
@@ -48447,6 +49390,7 @@ public enum Conformance {
     "ModelSection",
     "ModelSummary",
     "MoveChat",
+    "MoveFolder",
     "NetworkReport",
     "NoteAi",
     "NoteAttach",
@@ -48556,6 +49500,7 @@ public enum Conformance {
     "ServersChanged",
     "SetChatFlag",
     "SetFastTier",
+    "SetFolderExpanded",
     "SetModelControl",
     "SetModelPinned",
     "SetReasoningEffort",
@@ -48733,6 +49678,18 @@ public enum Conformance {
     case "AddMessagePair": return try json.roundTrip(AddMessagePair.self)
     case "AdminAddResult": return try json.roundTrip(AdminAddResult.self)
     case "AdminChangeResult": return try json.roundTrip(AdminChangeResult.self)
+    case "AdminGroup": return try json.roundTrip(AdminGroup.self)
+    case "AdminGroupChangeResult": return try json.roundTrip(AdminGroupChangeResult.self)
+    case "AdminGroupDetail": return try json.roundTrip(AdminGroupDetail.self)
+    case "AdminGroupEdit": return try json.roundTrip(AdminGroupEdit.self)
+    case "AdminGroupKey": return try json.roundTrip(AdminGroupKey.self)
+    case "AdminGroupList": return try json.roundTrip(AdminGroupList.self)
+    case "AdminGroupListQuery": return try json.roundTrip(AdminGroupListQuery.self)
+    case "AdminGroupMember": return try json.roundTrip(AdminGroupMember.self)
+    case "AdminGroupMemberChange": return try json.roundTrip(AdminGroupMemberChange.self)
+    case "AdminGroupMembersPage": return try json.roundTrip(AdminGroupMembersPage.self)
+    case "AdminGroupMembersQuery": return try json.roundTrip(AdminGroupMembersQuery.self)
+    case "AdminGroupNew": return try json.roundTrip(AdminGroupNew.self)
     case "AdminGroupRef": return try json.roundTrip(AdminGroupRef.self)
     case "AdminPasswordChange": return try json.roundTrip(AdminPasswordChange.self)
     case "AdminRoleChange": return try json.roundTrip(AdminRoleChange.self)
@@ -49194,6 +50151,7 @@ public enum Conformance {
     case "ModelSection": return try json.roundTrip(ModelSection.self)
     case "ModelSummary": return try json.roundTrip(ModelSummary.self)
     case "MoveChat": return try json.roundTrip(MoveChat.self)
+    case "MoveFolder": return try json.roundTrip(MoveFolder.self)
     case "NetworkReport": return try json.roundTrip(NetworkReport.self)
     case "NoteAi": return try json.roundTrip(NoteAi.self)
     case "NoteAttach": return try json.roundTrip(NoteAttach.self)
@@ -49303,6 +50261,7 @@ public enum Conformance {
     case "ServersChanged": return try json.roundTrip(ServersChanged.self)
     case "SetChatFlag": return try json.roundTrip(SetChatFlag.self)
     case "SetFastTier": return try json.roundTrip(SetFastTier.self)
+    case "SetFolderExpanded": return try json.roundTrip(SetFolderExpanded.self)
     case "SetModelControl": return try json.roundTrip(SetModelControl.self)
     case "SetModelPinned": return try json.roundTrip(SetModelPinned.self)
     case "SetReasoningEffort": return try json.roundTrip(SetReasoningEffort.self)

@@ -1117,20 +1117,49 @@ List<ChatMessage> mergeHermesTranscriptResetPage(
       ];
     }
   }
+  return _withLocalOnly(
+    named,
+    shown,
+    (index, message) =>
+        message.metadata?['restoredDesktopDecision'] == true ||
+        message.metadata?[kHermesModelSwitchKeptKey] == true ||
+        (message.role == 'user' && hermesUserTurnNeverSent(shown, index)) ||
+        isRestoredHermesDesktopRunningPlaceholder(message) ||
+        (inFlightFrom >= 0 && index >= inFlightFrom),
+  );
+}
+
+/// [read], a page of the transcript read again while the chat shows [shown],
+/// with the prompts it holds that never reached Hermes kept where [shown] has
+/// them: a prompt kept off a declined model switch, and its note. No read of
+/// the server can hold them, so a refresh that takes the page alone would
+/// drop words the user typed.
+List<ChatMessage> keepUnsentHermesPrompts(
+  List<ChatMessage> read,
+  List<ChatMessage> shown,
+) => _withLocalOnly(
+  keepShownHermesMessageIds(read, shown),
+  shown,
+  (index, message) =>
+      message.metadata?[kHermesModelSwitchKeptKey] == true ||
+      (message.role == 'user' && hermesUserTurnNeverSent(shown, index)),
+);
+
+/// [named], a read named as [shown] names it, with the messages [keep] holds
+/// that the read does not, each before the first message after it that the
+/// read names (and at the end where it names none after).
+List<ChatMessage> _withLocalOnly(
+  List<ChatMessage> named,
+  List<ChatMessage> shown,
+  bool Function(int index, ChatMessage message) keep,
+) {
   final positions = <String, int>{
     for (final (index, message) in named.indexed) message.id: index,
   };
   final kept = <int, List<ChatMessage>>{};
   final tail = <ChatMessage>[];
   for (final (index, message) in shown.indexed) {
-    if (positions.containsKey(message.id)) continue;
-    if (message.metadata?['restoredDesktopDecision'] != true &&
-        message.metadata?[kHermesModelSwitchKeptKey] != true &&
-        !(message.role == 'user' && hermesUserTurnNeverSent(shown, index)) &&
-        !isRestoredHermesDesktopRunningPlaceholder(message) &&
-        !(inFlightFrom >= 0 && index >= inFlightFrom)) {
-      continue;
-    }
+    if (positions.containsKey(message.id) || !keep(index, message)) continue;
     int? before;
     for (var next = index + 1; next < shown.length; next++) {
       final position = positions[shown[next].id];

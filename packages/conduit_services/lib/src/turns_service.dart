@@ -602,6 +602,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     String chatId,
     List<ChatMessage> messages, {
     bool reset = false,
+    bool wholeWindow = false,
   }) {
     final session = _sessionOf(chatId);
     if (session == null || session.scope.isDisposed) return;
@@ -617,15 +618,31 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     if (messages.isEmpty) return;
     final current = session.scope.messages;
-    final existingIds = <String>{for (final m in current) m.id};
-    final added = <ChatMessage>[
-      for (final m in messages)
-        if (!existingIds.contains(m.id)) m,
+    if (wholeWindow) {
+      // Every row the chat holds, so what only this scope has (a prompt kept
+      // off a declined model switch, its note, the turn still running) stays
+      // where the chat shows it rather than after the newest answer.
+      session.scope.container
+          .read(chatMessagesProvider.notifier)
+          .setMessages(mergeHermesTranscriptResetPage(messages, current));
+      return;
+    }
+    final addedIds = <String>{for (final m in messages) m.id};
+    // The reply's own order first (a page is older rows, a terminal answer is
+    // the whole window), then what only this window holds: a local turn, a
+    // decision, a prompt never sent.
+    final merged = <ChatMessage>[
+      ...messages,
+      for (final m in current)
+        if (!addedIds.contains(m.id)) m,
     ];
-    if (added.isEmpty) return;
+    if (merged.length == current.length &&
+        merged.indexed.every((entry) => entry.$2.id == current[entry.$1].id)) {
+      return;
+    }
     session.scope.container
         .read(chatMessagesProvider.notifier)
-        .setMessages(<ChatMessage>[...added, ...current]);
+        .setMessages(merged);
   }
 
   /// Lets go of [chatId]'s scope when nothing runs in it: its transcript was

@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.111.0",
+  "protocolVersion": "1.113.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -12,6 +12,7 @@
     "automations": false,
     "scheduledTasks": false,
     "adminPanel": false,
+    "adminGroups": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,

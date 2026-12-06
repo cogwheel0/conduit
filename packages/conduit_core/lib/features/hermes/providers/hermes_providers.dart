@@ -2301,6 +2301,11 @@ final hermesOnlyModeProvider = Provider<bool>((ref) {
   // unset preference. A deliberate Direct primary must never inherit Hermes'
   // sidebar/profile presentation merely because Hermes is also configured.
   if (preferredBackend == PreferredBackend.direct) return false;
+  // A LibreChat account in charge owns the Chats tab, and is not an
+  // OpenWebUI server: the active server below reads null while it is.
+  if (ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
+    return false;
+  }
   final activeServer = ref.watch(activeServerProvider);
   if (activeServer.hasValue && activeServer.requireValue == null) return true;
   if (preferredBackend != PreferredBackend.hermes) {
@@ -2698,6 +2703,7 @@ final class HermesTranscriptPagingState {
     this.nextCursor,
     this.honoredLatest = false,
     this.isLoadingOlder = false,
+    this.olderRequest,
   });
 
   final String sessionId;
@@ -2708,6 +2714,10 @@ final class HermesTranscriptPagingState {
   final bool honoredLatest;
   final bool isLoadingOlder;
 
+  /// The older-page read the spinner belongs to: a read that started before
+  /// the window moved still finishes, and only its own spinner is its to end.
+  final int? olderRequest;
+
   HermesTranscriptPagingState copyWith({
     List<Map<String, dynamic>>? loadedRaw,
     bool? hasOlder,
@@ -2717,6 +2727,8 @@ final class HermesTranscriptPagingState {
     bool clearNextCursor = false,
     bool? honoredLatest,
     bool? isLoadingOlder,
+    int? olderRequest,
+    bool clearOlderRequest = false,
   }) => HermesTranscriptPagingState(
     sessionId: sessionId,
     loadedRaw: loadedRaw ?? this.loadedRaw,
@@ -2725,6 +2737,7 @@ final class HermesTranscriptPagingState {
     nextCursor: clearNextCursor ? null : (nextCursor ?? this.nextCursor),
     honoredLatest: honoredLatest ?? this.honoredLatest,
     isLoadingOlder: isLoadingOlder ?? this.isLoadingOlder,
+    olderRequest: clearOlderRequest ? null : (olderRequest ?? this.olderRequest),
   );
 }
 
@@ -2762,6 +2775,7 @@ HermesTranscriptPagingState? shiftHermesPagingAfterUndo(
     nextCursor: paging.nextCursor,
     honoredLatest: paging.honoredLatest,
     isLoadingOlder: paging.isLoadingOlder,
+    olderRequest: paging.olderRequest,
   );
 }
 
@@ -2777,18 +2791,32 @@ class HermesTranscriptPaging extends Notifier<HermesTranscriptPagingState?> {
     if (state != null) state = null;
   }
 
-  /// Ends a pending older-page read's spinner for [sessionId], leaving a
-  /// window that already moved on alone. Safe to call after the widget that
-  /// started the read has gone.
-  void clearLoadingOlder(String sessionId) {
+  /// Starts an older-page read for [sessionId] and answers a token naming it:
+  /// the spinner a read ends is the one it set, even when the window moved in
+  /// the meantime.
+  int beginLoadingOlder(String sessionId) {
+    final current = state;
+    final token = ++_olderRequests;
+    if (current != null && current.sessionId == sessionId) {
+      state = current.copyWith(isLoadingOlder: true, olderRequest: token);
+    }
+    return token;
+  }
+
+  /// Ends an older-page read's spinner for [sessionId], leaving a newer read's
+  /// alone. Safe to call after the widget that started the read has gone.
+  void clearLoadingOlder(String sessionId, {int? request}) {
     final current = state;
     if (current == null ||
         current.sessionId != sessionId ||
-        !current.isLoadingOlder) {
+        !current.isLoadingOlder ||
+        (request != null && current.olderRequest != request)) {
       return;
     }
-    state = current.copyWith(isLoadingOlder: false);
+    state = current.copyWith(isLoadingOlder: false, clearOlderRequest: true);
   }
+
+  int _olderRequests = 0;
 }
 
 /// Earlier messages of REST copies of other apps' chats, saved on this device.

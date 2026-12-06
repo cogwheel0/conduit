@@ -76,14 +76,14 @@ bool isSidebarTabVisible(
 }
 
 /// The chat a native screen hands back as [chatId], an id as `chats.list`
-/// gives it, to open the way the sidebar's Chats list opens one; null when it
-/// cannot open here.
+/// gives it, to open the way the sidebar's Chats list opens one, found in
+/// [listed], the list loaded so far; null when it is not there or cannot
+/// open here (`resolveHandedBackChat` reads one past the loaded list).
 ///
 /// That list holds the account's chats (Open WebUI or LibreChat) and the
 /// device's Direct and Apple ones, and opens every kind alike. It does not
 /// exist while Hermes is the only backend, whose sessions take its place and
-/// are not in `chats.list`. A chat deleted since the screen listed it, or
-/// left with another account, is no longer in [listed].
+/// are not in `chats.list`.
 Conversation? handedBackChat(
   String chatId, {
   required Iterable<Conversation> listed,

@@ -116,7 +116,8 @@ abstract class FolderSummary with _$FolderSummary {
     String? parentId,
 
     /// Whether the account last left it open, which is where a new window
-    /// should start.
+    /// should start. `folders.setExpanded` changes it; on a phone it is what
+    /// the phone's sidebar shows now.
     @Default(false) bool expanded,
 
     /// Owned by another user and shared with this account (issue #710). Its
@@ -1029,6 +1030,32 @@ abstract class RenameFolder with _$RenameFolder {
       _$RenameFolderFromJson(json);
 }
 
+/// Params for `folders.move`.
+@freezed
+abstract class MoveFolder with _$MoveFolder {
+  const factory MoveFolder({
+    required String id,
+
+    /// Another of the account's own folders, or null for the top level.
+    String? parentId,
+  }) = _MoveFolder;
+
+  factory MoveFolder.fromJson(Map<String, dynamic> json) =>
+      _$MoveFolderFromJson(json);
+}
+
+/// Params for `folders.setExpanded`.
+@freezed
+abstract class SetFolderExpanded with _$SetFolderExpanded {
+  const factory SetFolderExpanded({
+    required String id,
+    required bool expanded,
+  }) = _SetFolderExpanded;
+
+  factory SetFolderExpanded.fromJson(Map<String, dynamic> json) =>
+      _$SetFolderExpandedFromJson(json);
+}
+
 /// Params for `chats.setSystemPrompt`.
 @freezed
 abstract class ChatSystemPrompt with _$ChatSystemPrompt {
@@ -1429,8 +1456,15 @@ abstract class ChatResult with _$ChatResult {
       _$ChatResultFromJson(json);
 }
 
-/// Reply to `chats.loadOlder`: an older page of messages in chronological
-/// order and whether even older messages remain on the server.
+/// Reply to `chats.loadOlder`: the older messages to add before the ones the
+/// window holds, in chronological order, and whether even older messages
+/// remain on the server.
+///
+/// With [hasOlder] false the page used up the older rows, and [messages] is
+/// the whole window the chat now holds rather than only the rows just read:
+/// a window that missed pages while another one paged takes them from this
+/// reply. Consumers prepend what they do not already hold, by id, unless
+/// [reset] is set, in which case [messages] replaces the window.
 @freezed
 abstract class ChatOlderResult with _$ChatOlderResult {
   const factory ChatOlderResult({

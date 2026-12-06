@@ -3225,6 +3225,54 @@ void main() {
       check(queries[1]['offset']).equals('50');
     });
 
+    // A legacy server that caps a page below what was asked says so in its
+    // own `pagination.limit`: a page full at that cap is not the end.
+    test('reads the whole chat from a legacy server that caps a page', () async {
+      final queries = <Map<String, String>>[];
+      final gateway = _Authority();
+      final totalRows = [
+        for (var i = 1; i <= 70; i++)
+          {'id': i, 'role': i.isOdd ? 'user' : 'assistant', 'content': 'row-$i'},
+      ];
+      const cap = 25;
+      final service = _service(
+        gateway,
+        rest: _Rest({
+          'GET /api/sessions/local-1/messages': (request) {
+            queries.add(Map<String, String>.from(request.uri.queryParameters));
+            final asked = int.parse(request.uri.queryParameters['limit'] ?? '50');
+            final limit = asked < cap ? asked : cap;
+            final offset = int.parse(request.uri.queryParameters['offset'] ?? '0');
+            final end = (offset + limit).clamp(0, totalRows.length);
+            final slice = offset >= totalRows.length
+                ? const <Map<String, Object?>>[]
+                : totalRows.sublist(offset, end);
+            return (
+              200,
+              {
+                'session_id': 'local-1',
+                'messages': slice,
+                'pagination': {
+                  'limit': limit,
+                  'offset': offset,
+                  'returned': slice.length,
+                },
+              },
+            );
+          },
+        }),
+      );
+
+      final page = await service.getSessionMessagesPage('local-1');
+      check(page.hasOlder).isFalse();
+      check(page.messages.length).equals(70);
+      check(page.messages.first['id']).equals(1);
+      check(page.messages.last['id']).equals(70);
+      check(queries.first['offset']).equals('0');
+      // Every page asked for the cap the server answered with.
+      check(queries.skip(1).every((q) => q['limit'] == '$cap')).isTrue();
+    });
+
     test('canonical Bot Chat pages via session.transcript and falls back to session.history on legacy', () async {
       final gateway = _Authority();
       gateway.handler = (method, params) {
@@ -3350,6 +3398,43 @@ void main() {
       check(legacyPage.messages.length).equals(1);
       check(legacy.calls('session.transcript')).isEmpty();
       check(legacy.calls('session.history')).length.equals(1);
+    });
+
+    // Pages that cycle back to a cursor already read never end: the whole
+    // read stops rather than spinning.
+    test('canonical Bot Chat stops a whole read whose cursors cycle', () async {
+      final gateway = _Authority();
+      var calls = 0;
+      gateway.handler = (method, params) {
+        if (method == 'session.transcript') {
+          calls++;
+          final cursor = params['cursor'];
+          return {
+            'rows': const <Object?>[],
+            'next_cursor': cursor == 'c1' ? 'c2' : 'c1',
+            'reset': false,
+          };
+        }
+        if (method == 'session.history') {
+          return {
+            'messages': [
+              {'row_id': 1, 'role': 'user', 'text': 'Q'},
+            ],
+          };
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+      final stored = await service.openBotChat(
+        const HermesBot(name: 'default', title: 'Synthetic bot'),
+      );
+
+      // A complete read cannot be proven whole, so it says so rather than
+      // handing an undo a prefix.
+      await check(
+        service.getCurrentSessionMessages(stored),
+      ).throws<StateError>();
+      check(calls < 10).isTrue();
     });
 
     // A page that holds no row but says more follows is gone on, not taken

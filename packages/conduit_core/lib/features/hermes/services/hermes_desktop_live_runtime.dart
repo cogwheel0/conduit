@@ -773,6 +773,8 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     final messages = <Map<String, dynamic>>[];
     String? cursor;
     var resets = 0;
+    // Cursors already read: pages that cycle back to one would never end.
+    final seen = <String>{};
     var limit = pageLimit;
     try {
       while (true) {
@@ -821,12 +823,25 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         if (result['reset'] == true && cursor != null) {
           if (++resets > 2) return null;
           messages.clear();
+          seen.clear();
         }
-        // An empty page ends the read unless its cursor moved: a page that
-        // says there is more is gone on to, so a whole read is never a
-        // prefix, and one that repeats its cursor is the end.
+        // An empty page that hands back the cursor it was given is the end,
+        // as a gateway that has nothing more answers.
+        if (rows.isEmpty && nextCursor == cursor) break;
+        // A cursor read again is a page cycle: empty pages that come back to
+        // one would never end.
+        if (nextCursor != null && !seen.add(nextCursor)) {
+          if (complete) {
+            throw StateError(
+              'This Hermes chat could not be read whole. Try again.',
+            );
+          }
+          break;
+        }
+        // An empty page ends the read unless it says there is more: then it
+        // is gone on to, so a whole read is never a prefix.
         if (rows.isEmpty) {
-          if (nextCursor == null || nextCursor == cursor) break;
+          if (nextCursor == null) break;
           cursor = nextCursor;
           continue;
         }
@@ -842,14 +857,6 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         }
         messages.addAll(rows);
         if (nextCursor == null) break;
-        if (nextCursor == cursor) {
-          if (complete) {
-            throw StateError(
-              'This Hermes chat could not be read whole. Try again.',
-            );
-          }
-          break;
-        }
         cursor = nextCursor;
       }
       return messages;
@@ -870,6 +877,9 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     CancelToken? cancelToken,
   }) async {
     final isInitialTail = offset == 0 && cursor == null;
+    // Asked before the empty page below: a read that was given up is not a
+    // chat with no messages.
+    if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
     if (isInitialTail &&
         _freshSessionIds.contains(id) &&
         _bindings.containsKey(id) &&
@@ -1002,7 +1012,14 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
           honoredLatest: false,
         );
       }
-      if (response['pagination'] is! Map || rows.length < fetched.usedLimit) {
+      // A gateway that caps a page below what was asked says so in its own
+      // `pagination.limit`: a page that is full at that cap is not the end.
+      final pagination = response['pagination'];
+      final rawLimit = pagination is Map ? pagination['limit'] : null;
+      final effectiveLimit = rawLimit is int && rawLimit > 0
+          ? rawLimit
+          : fetched.usedLimit;
+      if (rows.length < effectiveLimit) {
         return HermesTranscriptPage(
           messages: rows,
           hasOlder: false,
@@ -1025,6 +1042,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
           ),
           'messages',
         ),
+        pageSize: effectiveLimit,
         initialMessages: rows,
       );
       return HermesTranscriptPage(

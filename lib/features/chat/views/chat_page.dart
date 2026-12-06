@@ -1298,12 +1298,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               sessionId: storedId,
             );
       var messages =
-          keepShownHermesMessageIds(
-            hermesMessagesToChatMessages(
-              merged.raw,
-              modelId: model.id,
-              trustedLocalDocumentKeys: trustedKeys,
-              sensitiveValues: service.config.sensitiveValues,
+          keepUnsentHermesPrompts(
+            keepShownHermesMessageIds(
+              hermesMessagesToChatMessages(
+                merged.raw,
+                modelId: model.id,
+                trustedLocalDocumentKeys: trustedKeys,
+                sensitiveValues: service.config.sensitiveValues,
+              ),
+              shownBefore,
             ),
             shownBefore,
           )..addAll(
@@ -1370,6 +1373,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           nextCursor: merged.nextCursor,
           honoredLatest: page.honoredLatest,
           isLoadingOlder: existingPaging?.isLoadingOlder ?? false,
+          olderRequest: existingPaging?.olderRequest,
         ),
       );
       ref.read(chatMessagesProvider.notifier).setMessages(messages);
@@ -1407,7 +1411,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // Held rather than read again: the page can leave the tree while this
     // read is pending, and the spinner belongs to the chat, not the widget.
     final pagingNotifier = ref.read(hermesTranscriptPagingProvider.notifier);
-    pagingNotifier.set(paging.copyWith(isLoadingOlder: true));
+    final request = pagingNotifier.beginLoadingOlder(sessionId);
     try {
       final olderPage = await service.getSessionMessagesPage(
         sessionId,
@@ -1417,7 +1421,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (!mounted ||
           !identical(ref.read(hermesApiServiceProvider), service) ||
           ref.read(activeConversationProvider)?.id != active.id) {
-        _releaseOlderLoading(sessionId, notifier: pagingNotifier);
+        _releaseOlderLoading(sessionId, notifier: pagingNotifier, request: request);
         return;
       }
       final latestPaging = ref.read(hermesTranscriptPagingProvider);
@@ -1428,7 +1432,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (latestPaging == null ||
           latestPaging.sessionId != sessionId ||
           !identical(latestPaging.loadedRaw, paging.loadedRaw)) {
-        _releaseOlderLoading(sessionId, notifier: pagingNotifier);
+        _releaseOlderLoading(sessionId, notifier: pagingNotifier, request: request);
         return;
       }
       final prepended = prependHermesOlderTranscriptPage(
@@ -1443,7 +1447,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         askedCursor: paging.nextCursor,
         addedRows: prepended.keptOlder.isNotEmpty,
       )) {
-        _releaseOlderLoading(sessionId, notifier: pagingNotifier);
+        _releaseOlderLoading(sessionId, notifier: pagingNotifier, request: request);
         UiUtils.showMessage(
           context,
           AppLocalizations.of(context)!.chatShowEarlierFailed,
@@ -1546,7 +1550,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         scope: 'hermes/transcript',
         data: {'errorType': error.runtimeType.toString()},
       );
-      _releaseOlderLoading(sessionId, notifier: pagingNotifier);
+      _releaseOlderLoading(sessionId, notifier: pagingNotifier, request: request);
       if (!mounted) return;
       final latestPaging = ref.read(hermesTranscriptPagingProvider);
       final stillThisWindow =
@@ -1570,8 +1574,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void _releaseOlderLoading(
     String sessionId, {
     required HermesTranscriptPaging notifier,
+    required int request,
   }) {
-    notifier.clearLoadingOlder(sessionId);
+    notifier.clearLoadingOlder(sessionId, request: request);
   }
 
   Widget? _buildHermesShowEarlierHeader(BuildContext context) {

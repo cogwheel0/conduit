@@ -354,8 +354,15 @@ class PushSync {
             ? resp['folder_id'] as String
             : null;
         final movedFolder = chat.folderId != serverFolderId;
-        if (movedFolder) {
-          await client.moveChatToFolder(chatId, chat.folderId);
+        if (movedFolder &&
+            await client.moveChatToFolder(chatId, chat.folderId) == null) {
+          // Open WebUI answers 404 for a folder it no longer has (a missing
+          // chat is a 401): the chat stays where the server keeps it, here
+          // too, or every later push would ask again.
+          await _db.chatsDao.updateEnvelope(
+            chatId,
+            folderId: Value(serverFolderId),
+          );
         }
 
         // pin/archive toggle-delta (B1): the server only exposes stateless

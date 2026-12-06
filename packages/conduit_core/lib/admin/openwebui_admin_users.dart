@@ -224,6 +224,12 @@ enum OpenWebUiAdminRefusal {
   /// admin set).
   password,
 
+  /// The parent picked for a group is not on the server (any more).
+  parentNotFound,
+
+  /// The parent picked for a group is the group or one of its subgroups.
+  parentCycle,
+
   /// Any other refusal.
   other,
 }
@@ -242,7 +248,15 @@ OpenWebUiAdminRefusal openWebUiAdminRefusal(
       ? (body['detail'] as String).toLowerCase()
       : '';
   if (status == 403) return OpenWebUiAdminRefusal.prohibited;
-  if (status == 404 || detail.contains('could not find')) {
+  if (detail.contains('parent group not found')) {
+    return OpenWebUiAdminRefusal.parentNotFound;
+  }
+  if (detail.contains('descendant of itself')) {
+    return OpenWebUiAdminRefusal.parentCycle;
+  }
+  if (status == 404 ||
+      detail.contains('could not find') ||
+      detail.contains('group not found')) {
     return OpenWebUiAdminRefusal.notFound;
   }
   if (detail.contains('email is already registered')) {

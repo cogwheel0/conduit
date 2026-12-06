@@ -3,9 +3,11 @@
 //! and nothing else.
 
 use conduit_protocol::{
-    AdminAddResult, AdminChangeResult, AdminGroupRef, AdminPasswordChange, AdminRoleChange,
-    AdminUserDetail, AdminUserEdit, AdminUserNew, AdminUserPage, AdminUserQuery, AdminUserRef,
-    AdminUserRow,
+    AdminAddResult, AdminChangeResult, AdminGroup, AdminGroupChangeResult, AdminGroupDetail,
+    AdminGroupEdit, AdminGroupKey, AdminGroupList, AdminGroupListQuery, AdminGroupMember,
+    AdminGroupMemberChange, AdminGroupMembersPage, AdminGroupMembersQuery, AdminGroupNew,
+    AdminGroupRef, AdminPasswordChange, AdminRoleChange, AdminUserDetail, AdminUserEdit,
+    AdminUserNew, AdminUserPage, AdminUserQuery, AdminUserRef, AdminUserRow,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -95,6 +97,75 @@ fn every_admin_type_prints_its_name_and_nothing_else() {
                 json!({"accountId": "a", "outcome": "made", "userId": "u-nell"}),
             ),
         ),
+        (
+            "AdminGroup",
+            printed::<AdminGroup>(json!({"id": "g-harbour", "name": "Harbour Crew"})),
+        ),
+        (
+            "AdminGroupListQuery",
+            printed::<AdminGroupListQuery>(json!({"accountId": "a"})),
+        ),
+        (
+            "AdminGroupList",
+            printed::<AdminGroupList>(
+                json!({"accountId": "a", "groups": [{"id": "g-harbour", "name": "Harbour Crew"}]}),
+            ),
+        ),
+        (
+            "AdminGroupKey",
+            printed::<AdminGroupKey>(json!({"accountId": "a", "groupId": "g-harbour"})),
+        ),
+        (
+            "AdminGroupDetail",
+            printed::<AdminGroupDetail>(json!({
+                "accountId": "a",
+                "groupId": "g-harbour",
+                "group": {"id": "g-harbour", "name": "Harbour Crew"},
+            })),
+        ),
+        (
+            "AdminGroupNew",
+            printed::<AdminGroupNew>(json!({"accountId": "a", "name": "Harbour Crew"})),
+        ),
+        (
+            "AdminGroupEdit",
+            printed::<AdminGroupEdit>(json!({
+                "accountId": "a",
+                "groupId": "g-harbour",
+                "seenUpdatedAt": 1,
+                "name": "Harbour Crew",
+            })),
+        ),
+        (
+            "AdminGroupChangeResult",
+            printed::<AdminGroupChangeResult>(json!({
+                "accountId": "a",
+                "outcome": "made",
+                "groupId": "g-harbour",
+                "droppedUserIds": ["u-nell"],
+            })),
+        ),
+        (
+            "AdminGroupMembersQuery",
+            printed::<AdminGroupMembersQuery>(json!({
+                "accountId": "a",
+                "groupId": "g-harbour",
+                "query": "nell.brightwater@example.test",
+            })),
+        ),
+        ("AdminGroupMember", printed::<AdminGroupMember>(row())),
+        (
+            "AdminGroupMembersPage",
+            printed::<AdminGroupMembersPage>(
+                json!({"accountId": "a", "groupId": "g-harbour", "items": [row()]}),
+            ),
+        ),
+        (
+            "AdminGroupMemberChange",
+            printed::<AdminGroupMemberChange>(
+                json!({"accountId": "a", "groupId": "g-harbour", "userIds": ["u-nell"]}),
+            ),
+        ),
     ];
     for (name, text) in &all {
         assert_eq!(text, &format!("{name}(<redacted>)"));
@@ -114,7 +185,7 @@ fn every_generated_admin_struct_is_redacted() {
         .filter_map(|l| l.strip_prefix("pub struct Admin"))
         .map(|rest| rest.trim_end_matches(" {"))
         .collect();
-    assert_eq!(structs.len(), 12, "{structs:?}");
+    assert_eq!(structs.len(), 24, "{structs:?}");
     for name in structs {
         assert!(
             source.contains(&format!("impl std::fmt::Debug for Admin{name} {{")),

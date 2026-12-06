@@ -263,6 +263,15 @@ abstract final class ConduitMethods {
   /// engine's own folder delete leaves them.
   static const String foldersDelete = 'folders.delete';
 
+  /// Moves a folder the account owns into another of its own folders, or to
+  /// the top level. Never into the folder itself or one of its subfolders.
+  static const String foldersMove = 'folders.move';
+
+  /// Opens or closes a folder in the sidebar, and keeps that on the server
+  /// for the account's next launch and its other clients. A folder shared
+  /// with the account keeps it on this device only.
+  static const String foldersSetExpanded = 'folders.setExpanded';
+
   /// A folder's settings: name, icon, system prompt, default models and
   /// project knowledge, read from the server as its page shows them.
   static const String foldersGet = 'folders.get';
@@ -1066,6 +1075,31 @@ abstract final class ConduitMethods {
 
   /// Adds a person.
   static const String adminUsersAdd = 'admin.users.add';
+
+  /// Every group on the server.
+  static const String adminGroupsList = 'admin.groups.list';
+
+  /// One group.
+  static const String adminGroupsGet = 'admin.groups.get';
+
+  /// Makes a group (it uses the default permissions).
+  static const String adminGroupsCreate = 'admin.groups.create';
+
+  /// Changes a group's name, description, parent or sharing, never its
+  /// permissions; refused with nothing sent if it changed since editing began.
+  static const String adminGroupsUpdate = 'admin.groups.update';
+
+  /// Deletes a group.
+  static const String adminGroupsDelete = 'admin.groups.delete';
+
+  /// One page of a group's members.
+  static const String adminGroupsMembers = 'admin.groups.members';
+
+  /// Adds people to a group directly.
+  static const String adminGroupsAddMembers = 'admin.groups.addMembers';
+
+  /// Removes direct members from a group.
+  static const String adminGroupsRemoveMembers = 'admin.groups.removeMembers';
 
   // automations.* -- the account's Open WebUI scheduled tasks (core's
   // Automations), behind Settings' Advanced as on the phone.

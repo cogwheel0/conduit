@@ -745,6 +745,17 @@ abstract final class ConduitMethodSpecs {
     params: FolderRef.fromJson,
     result: ChatList.fromJson,
   );
+  static const foldersMove = ConduitMethodSpec<MoveFolder, ChatList>(
+    ConduitMethods.foldersMove,
+    params: MoveFolder.fromJson,
+    result: ChatList.fromJson,
+  );
+  static const foldersSetExpanded =
+      ConduitMethodSpec<SetFolderExpanded, ChatList>(
+        ConduitMethods.foldersSetExpanded,
+        params: SetFolderExpanded.fromJson,
+        result: ChatList.fromJson,
+      );
   static const foldersGet = ConduitMethodSpec<FolderRef, FolderSettings>(
     ConduitMethods.foldersGet,
     params: FolderRef.fromJson,
@@ -1584,6 +1595,54 @@ abstract final class ConduitMethodSpecs {
     params: AdminUserNew.fromJson,
     result: AdminAddResult.fromJson,
   );
+  static const adminGroupsList =
+      ConduitMethodSpec<AdminGroupListQuery, AdminGroupList>(
+        ConduitMethods.adminGroupsList,
+        params: AdminGroupListQuery.fromJson,
+        result: AdminGroupList.fromJson,
+      );
+  static const adminGroupsGet =
+      ConduitMethodSpec<AdminGroupKey, AdminGroupDetail>(
+        ConduitMethods.adminGroupsGet,
+        params: AdminGroupKey.fromJson,
+        result: AdminGroupDetail.fromJson,
+      );
+  static const adminGroupsCreate =
+      ConduitMethodSpec<AdminGroupNew, AdminGroupChangeResult>(
+        ConduitMethods.adminGroupsCreate,
+        params: AdminGroupNew.fromJson,
+        result: AdminGroupChangeResult.fromJson,
+      );
+  static const adminGroupsUpdate =
+      ConduitMethodSpec<AdminGroupEdit, AdminGroupChangeResult>(
+        ConduitMethods.adminGroupsUpdate,
+        params: AdminGroupEdit.fromJson,
+        result: AdminGroupChangeResult.fromJson,
+      );
+  static const adminGroupsDelete =
+      ConduitMethodSpec<AdminGroupKey, AdminGroupChangeResult>(
+        ConduitMethods.adminGroupsDelete,
+        params: AdminGroupKey.fromJson,
+        result: AdminGroupChangeResult.fromJson,
+      );
+  static const adminGroupsMembers =
+      ConduitMethodSpec<AdminGroupMembersQuery, AdminGroupMembersPage>(
+        ConduitMethods.adminGroupsMembers,
+        params: AdminGroupMembersQuery.fromJson,
+        result: AdminGroupMembersPage.fromJson,
+      );
+  static const adminGroupsAddMembers =
+      ConduitMethodSpec<AdminGroupMemberChange, AdminGroupChangeResult>(
+        ConduitMethods.adminGroupsAddMembers,
+        params: AdminGroupMemberChange.fromJson,
+        result: AdminGroupChangeResult.fromJson,
+      );
+  static const adminGroupsRemoveMembers =
+      ConduitMethodSpec<AdminGroupMemberChange, AdminGroupChangeResult>(
+        ConduitMethods.adminGroupsRemoveMembers,
+        params: AdminGroupMemberChange.fromJson,
+        result: AdminGroupChangeResult.fromJson,
+      );
 
   // automations.*
 
@@ -2868,6 +2927,8 @@ abstract final class ConduitMethodSpecs {
         foldersCreate,
         foldersRename,
         foldersDelete,
+        foldersMove,
+        foldersSetExpanded,
         foldersGet,
         foldersUpdate,
         foldersDraftModel,
@@ -3015,6 +3076,14 @@ abstract final class ConduitMethodSpecs {
         adminUsersRevokeSessions,
         adminUsersDelete,
         adminUsersAdd,
+        adminGroupsList,
+        adminGroupsGet,
+        adminGroupsCreate,
+        adminGroupsUpdate,
+        adminGroupsDelete,
+        adminGroupsMembers,
+        adminGroupsAddMembers,
+        adminGroupsRemoveMembers,
         automationsList,
         automationsLoadMore,
         automationsGet,

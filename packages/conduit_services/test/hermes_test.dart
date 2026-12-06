@@ -1098,12 +1098,16 @@ void main() {
     hermes.forget('sess-1');
     expect((await chats.get(chatId))!.hasOlder, isTrue);
 
+    // The page that uses up the older rows answers with the whole window: a
+    // second window that missed pages while this one paged fills them from
+    // this answer rather than on a later reread.
     final older = await chats.loadOlder(chatId);
     expect(older.hasOlder, isFalse);
     expect(older.reset, isFalse);
-    expect(older.messages.length, 20);
+    expect(older.messages.length, 70);
     expect(older.messages.first.content, 'Message 1');
-    expect(older.messages.last.content, 'Message 20');
+    expect(older.messages.last.content, 'Message 70');
+    expect(older.messages[20].id, firstTailId);
 
     final combined = await chats.get(chatId);
     expect(combined!.hasOlder, isFalse);

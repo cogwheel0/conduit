@@ -1447,7 +1447,9 @@ final class HermesService {
     );
     if (hermesOlderPageStalled(
       olderPage,
-      askedCursor: latestPaging.nextCursor,
+      // The cursor this call sent: a second call asking the same one is
+      // answered the page the first already took, which is no stall.
+      askedCursor: paging.nextCursor,
       addedRows: prepended.keptOlder.isNotEmpty,
     )) {
       throw const RpcError(
@@ -1458,39 +1460,41 @@ final class HermesService {
     final existing = _transcripts[sessionId] ?? const <ChatMessage>[];
     final List<ChatMessage> returned;
     final List<ChatMessage> updated;
-    if (prepended.reset) {
-      final mapped = hermesMessagesToChatMessages(
-        prepended.raw,
-        modelId: kHermesDefaultModelId,
-        trustedLocalDocumentKeys: trustedKeys,
-        sensitiveValues: service.config.sensitiveValues,
+    // Mapped as one record: an older page can end with the call whose
+    // result opens the page already read, and only a whole read pairs the
+    // two.
+    final mapped = hermesMessagesToChatMessages(
+      prepended.raw,
+      modelId: kHermesDefaultModelId,
+      trustedLocalDocumentKeys: trustedKeys,
+      sensitiveValues: service.config.sensitiveValues,
+    );
+    if (prepended.reset || !prepended.hasOlder) {
+      // Nothing older remains (or the server reset its rows): the answer is
+      // the whole window in its own order, so a window that missed pages
+      // while another paged takes them now, and one whose rows were
+      // forgotten gets the window rather than the page alone.
+      updated = keepHermesMessageIds(
+        mapped,
+        existing,
+        earlier: _lastRead[sessionId],
       );
-      updated = keepIds(mapped, existing, earlier: _lastRead[sessionId]);
       returned = updated;
     } else {
-      // Mapped as one record: an older page can end with the call whose
-      // result opens the page already read, and only a whole read pairs the
-      // two.
-      final mapped = keepHermesMessageIds(
-        hermesMessagesToChatMessages(
-          prepended.raw,
-          modelId: kHermesDefaultModelId,
-          trustedLocalDocumentKeys: trustedKeys,
-          sensitiveValues: service.config.sensitiveValues,
-        ),
+      final named = keepHermesMessageIds(
+        mapped,
         existing,
         earlier: _lastRead[sessionId],
       );
       final existingIds = <String>{for (final message in existing) message.id};
-      // The page's own rows, not the window's: a forget leaves no cached
-      // transcript to compare with, and the caller prepends what it is
-      // given, so handing back the whole window would show it twice.
+      // The page's own rows, not the window's: the caller adds what it is
+      // given before what it holds, so the rows it already has are already
+      // there.
       final olderRowIds = <int>{
-        for (final row in prepended.keptOlder)
-          ?hermesTranscriptRowId(row),
+        for (final row in prepended.keptOlder) ?hermesTranscriptRowId(row),
       };
       final olderMessages = <ChatMessage>[
-        for (final message in mapped)
+        for (final message in named)
           if (!existingIds.contains(message.id) &&
               (olderRowIds.isEmpty ||
                   hermesChatMessageRowId(message) == null ||
@@ -1500,7 +1504,7 @@ final class HermesService {
       returned = olderMessages;
       updated = <ChatMessage>[...olderMessages, ...existing];
     }
-    _paging[sessionId] = HermesTranscriptPagingState(
+    final nextPaging = HermesTranscriptPagingState(
       sessionId: sessionId,
       loadedRaw: prepended.raw,
       hasOlder: prepended.hasOlder,
@@ -1508,6 +1512,12 @@ final class HermesService {
       nextCursor: prepended.nextCursor,
       honoredLatest: latestPaging.honoredLatest,
     );
+    // A window that already used up the older rows is not walked back by a
+    // page another window asked for earlier.
+    _paging[sessionId] =
+        !latestPaging.hasOlder && nextPaging.hasOlder
+        ? latestPaging
+        : nextPaging;
     // A settle or an undo drops the kept transcript, and the window this page
     // came from predates the reply: the next read fetches Hermes's own record
     // rather than this page's rows standing in for it. Read here, not when
@@ -1545,113 +1555,6 @@ final class HermesService {
   /// Transcripts dropped by [forget], until the next read takes their ids.
   final Map<String, List<ChatMessage>> _previous =
       <String, List<ChatMessage>>{};
-
-  /// [read] with the names its messages already have: [known]'s (the
-  /// chat scope's, or the last read), then [earlier]'s (the read before)
-  /// for what [known] does not name. Hermes's rows carry no ids, and a
-  /// turn that used tools is several rows in its record (a step each)
-  /// but one answer in a chat scope, so names are kept turn by turn:
-  ///
-  /// * turns line up by their question, until a question differs;
-  /// * a turn's last row is its answer, the one a window acts on (Retry,
-  ///   Branch from Here), and keeps the answer's name;
-  /// * in turns of as many rows, the earlier rows keep theirs where they
-  ///   say the same (or both are failed answers: the scope's carries the
-  ///   live failure, Hermes's record its own notice).
-  ///
-  /// A name the read already uses is never given to another message.
-  static List<ChatMessage> keepIds(
-    List<ChatMessage> read,
-    List<ChatMessage>? known, {
-    List<ChatMessage>? earlier,
-  }) {
-    final out = List<ChatMessage>.of(read);
-    final named = <int>{};
-    void keep(List<ChatMessage>? source) {
-      if (source == null || source.isEmpty) return;
-      final taken = <String>{for (final m in out) m.id};
-      final byRowId = <int, ChatMessage>{};
-      for (final m in source) {
-        final rowId = hermesChatMessageRowId(m);
-        if (rowId != null) byRowId[rowId] = m;
-      }
-      if (byRowId.isNotEmpty) {
-        for (var i = 0; i < out.length; i++) {
-          if (named.contains(i)) continue;
-          final rowId = hermesChatMessageRowId(out[i]);
-          if (rowId == null) continue;
-          final match = byRowId[rowId];
-          if (match == null || match.role != out[i].role) continue;
-          if (out[i].id == match.id) {
-            named.add(i);
-            continue;
-          }
-          if (taken.contains(match.id)) continue;
-          out[i] = out[i].copyWith(id: match.id);
-          taken.add(match.id);
-          named.add(i);
-        }
-      }
-      final ours = _turns(out);
-      final theirs = _turns(source);
-      for (var k = 0; k < ours.length && k < theirs.length; k++) {
-        final (askedHere, rowsHere) = ours[k];
-        final (askedThere, rowsThere) = theirs[k];
-        if ((askedHere == null) != (askedThere == null)) break;
-        if (askedHere != null &&
-            out[askedHere].content.trim() !=
-                source[askedThere!].content.trim()) {
-          break;
-        }
-        final pairs = <(int, int, bool)>[
-          if (askedHere != null) (askedHere, askedThere!, false),
-          if (rowsHere.length == rowsThere.length)
-            for (var i = 0; i < rowsHere.length - 1; i++)
-              (rowsHere[i], rowsThere[i], true),
-          if (rowsHere.isNotEmpty && rowsThere.isNotEmpty)
-            (rowsHere.last, rowsThere.last, false),
-        ];
-        for (final (here, there, strict) in pairs) {
-          if (named.contains(here)) continue;
-          final name = source[there].id;
-          if (out[here].id == name) {
-            named.add(here);
-            continue;
-          }
-          if (taken.contains(name) || out[here].role != source[there].role) {
-            continue;
-          }
-          if (strict && !_saysTheSame(out[here], source[there])) continue;
-          out[here] = out[here].copyWith(id: name);
-          taken.add(name);
-          named.add(here);
-        }
-      }
-    }
-
-    keep(known);
-    keep(earlier);
-    return out;
-  }
-
-  static bool _saysTheSame(ChatMessage a, ChatMessage b) =>
-      a.content.trim() == b.content.trim() ||
-      (a.error != null && b.error != null);
-
-  /// [messages] as turns: each question's index (null for replies before
-  /// any) and its replies' indices.
-  static List<(int?, List<int>)> _turns(List<ChatMessage> messages) {
-    final turns = <(int?, List<int>)>[];
-    for (final (i, m) in messages.indexed) {
-      if (m.role == 'user') {
-        turns.add((i, <int>[]));
-      } else if (m.role == 'assistant') {
-        if (turns.isEmpty) turns.add((null, <int>[]));
-        turns.last.$2.add(i);
-      }
-    }
-    return turns;
-  }
 
   /// Titles of sessions this app made that Hermes leaves untitled (a copy
   /// keeps its chat's title while the list does not).

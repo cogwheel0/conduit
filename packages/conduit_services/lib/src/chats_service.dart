@@ -49,6 +49,8 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
     show directContextLengthOverridesProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show directModelAdvertisedContextLength;
+import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart'
+    show expandedFoldersProvider;
 import 'package:conduit_core/features/sharing/models/resource_access.dart';
 import 'package:conduit_core/features/sharing/providers/resource_access_controller.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart'
@@ -212,10 +214,13 @@ abstract interface class ChatTurns {
   });
 
   /// Updates [chatId]'s open scope when older pages are fetched remotely.
+  /// [wholeWindow] marks a reply that is every row the chat holds, whose
+  /// scope-only messages stay where the chat shows them.
   void prependOpenMessages(
     String chatId,
     List<core.ChatMessage> messages, {
     bool reset = false,
+    bool wholeWindow = false,
   });
 }
 
@@ -234,26 +239,6 @@ FolderSummary folderSummaryOf(Folder folder) => FolderSummary(
   // web, such as `fire`).
   icon: folderIconEmoji(folder.meta?['icon']?.toString()),
 );
-
-/// [rootId] and every folder under it, at any depth: what deleting it
-/// deletes on the server. A parent cycle, which a half-applied sync can
-/// briefly produce, ends the walk rather than looping.
-Set<String> folderSubtree(List<FolderSummary> folders, String rootId) {
-  final subtree = <String>{rootId};
-  var grew = true;
-  while (grew) {
-    grew = false;
-    for (final folder in folders) {
-      final parent = folder.parentId;
-      if (parent != null &&
-          subtree.contains(parent) &&
-          subtree.add(folder.id)) {
-        grew = true;
-      }
-    }
-  }
-  return subtree;
-}
 
 /// [chats] as `chats.folder` lists the folder [folderId]: each in it (the
 /// server's shared-chats route does not always name the folder) and, when
@@ -558,8 +543,12 @@ final class ChatsService {
   Future<List<FolderSummary>> _folders() async {
     try {
       final folders = await readSettled(_container, foldersProvider.future);
+      // Open or closed as the phone's sidebar shows it now, where one is.
+      final shown = _container.read(expandedFoldersProvider);
       return <FolderSummary>[
-        for (final folder in folders) folderSummaryOf(folder),
+        for (final folder in folders)
+          folderSummaryOf(folder)
+              .copyWith(expanded: shown[folder.id] ?? folder.isExpanded),
       ];
     } on Object catch (error) {
       DebugLogger.error('folders-failed', scope: 'daemon/chats', error: error);
@@ -617,7 +606,12 @@ final class ChatsService {
     if (_moved(id) case final moved?) id = await moved;
     if (hermesSessionOf(id) case final sessionId? when _hermes != null) {
       final page = await _hermes.loadOlder(sessionId);
-      turns?.prependOpenMessages(id, page.messages, reset: page.reset);
+      turns?.prependOpenMessages(
+        id,
+        page.messages,
+        reset: page.reset,
+        wholeWindow: !page.hasOlder,
+      );
       return ChatOlderResult(
         messages: _messages(page.messages),
         hasOlder: page.hasOlder,
@@ -2541,59 +2535,78 @@ final class ChatsService {
 
   /// Renames a folder the account owns.
   Future<ChatList> renameFolder(RenameFolder request) async {
-    final name = _folderName(request.name);
-    final folders = await _folders();
-    final folder = _ownFolder(folders, request.id);
-    if (folder.name == name) return list();
-    _refuseTakenName(
-      folders,
-      name: name,
-      parentId: folder.parentId,
-      except: folder.id,
+    final changed = await _folderAction(
+      (folders) => folders.renameFolder(request.id, request.name),
     );
-    await _api.updateFolder(folder.id, name: name);
-    _container
-        .read(foldersProvider.notifier)
-        .updateFolderFromRemote(
-          folder.id,
-          (current) => current.copyWith(name: name, updatedAt: _now()),
-        );
-    _afterFolderChange();
+    if (changed) _folderChanged();
     return list();
   }
 
-  /// Deletes a folder the account owns, and its subfolders with it.
-  ///
-  /// Their chats are kept, out of any folder: the sync engine's own folder
-  /// delete asks the server for exactly that (`delete_contents=false`), and
-  /// a folder is a way of filing chats, not a reason to lose them. Open
-  /// WebUI moves them without touching their `updated_at`, so no pull would
-  /// notice; the loaded ones are moved here too.
-  Future<ChatList> deleteFolder(String folderId) async {
-    final folders = await _folders();
-    final folder = _ownFolder(folders, folderId);
-    final subtree = folderSubtree(folders, folder.id);
-    final conversations = await readSettled(
-      _container,
-      conversationsProvider.future,
+  /// Moves a folder the account owns into another of its own, or to the top
+  /// level.
+  Future<ChatList> moveFolder(MoveFolder request) async {
+    final changed = await _folderAction(
+      (folders) => folders.moveFolder(request.id, request.parentId),
     );
-    final kept = <String>[
-      for (final chat in conversations)
-        if (subtree.contains(chat.folderId)) chat.id,
-    ];
-    await _api.deleteFolderRaw(folder.id, deleteContents: false);
-    final notifier = _container.read(foldersProvider.notifier);
-    for (final id in subtree) {
-      notifier.removeFolderFromRemote(id);
-    }
-    for (final id in kept) {
-      _conversations.updateConversationFromRemote(
-        id,
-        (chat) => chat.copyWith(folderId: null),
-      );
-    }
-    _afterFolderChange();
+    if (changed) _folderChanged();
     return list();
+  }
+
+  /// Deletes a folder the account owns, and its subfolders with it. Their
+  /// chats are kept, out of any folder (the core's `Folders.deleteFolder`).
+  Future<ChatList> deleteFolder(String folderId) async {
+    await _folderAction((folders) => folders.deleteFolder(folderId));
+    _folderChanged();
+    return list();
+  }
+
+  /// Opens or closes a folder, as the phone's sidebar does: on the phone's
+  /// own host that sidebar follows, and the choice is kept on the server.
+  Future<ChatList> setFolderExpanded(SetFolderExpanded request) async {
+    await _folderAction((folders) async {
+      // Loaded first, so a folder that is not there is refused.
+      await _folders();
+      await folders.setFolderExpanded(request.id, request.expanded);
+    });
+    _folderChanged();
+    return list();
+  }
+
+  /// Runs a folder action of the core, with its refusals as the errors the
+  /// other `folders.*` methods answer with.
+  Future<T> _folderAction<T>(Future<T> Function(Folders folders) run) async {
+    try {
+      return await run(_container.read(foldersProvider.notifier));
+    } on FolderActionException catch (error) {
+      throw switch (error.reason) {
+        FolderActionFailure.unavailable => const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage: 'folders are off for this account or server',
+        ),
+        FolderActionFailure.notFound => const RpcError(
+          code: ConduitErrorCodes.notFound,
+          debugMessage: 'no such folder',
+        ),
+        FolderActionFailure.notOwner => const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage:
+              "only a folder's owner may rename, move or delete it, "
+              'and only into its own folders',
+        ),
+        FolderActionFailure.emptyName => const RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          debugMessage: 'a folder name must not be empty',
+        ),
+        FolderActionFailure.nameTaken => const RpcError(
+          code: ConduitErrorCodes.conflict,
+          debugMessage: 'a folder of that name is already there',
+        ),
+        FolderActionFailure.intoItself => const RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          debugMessage: 'a folder cannot go into itself or a subfolder',
+        ),
+      };
+    }
   }
 
   /// [name] trimmed, or refused when that leaves nothing.
@@ -2606,25 +2619,6 @@ final class ChatsService {
       );
     }
     return trimmed;
-  }
-
-  /// The account's own folder [id]: another user's, shared with it, takes
-  /// no rename or delete from anyone but its owner.
-  static FolderSummary _ownFolder(List<FolderSummary> folders, String id) {
-    final folder = folders.where((f) => f.id == id).firstOrNull;
-    if (folder == null) {
-      throw RpcError(
-        code: ConduitErrorCodes.notFound,
-        debugMessage: 'no folder $id',
-      );
-    }
-    if (folder.shared) {
-      throw const RpcError(
-        code: ConduitErrorCodes.unsupported,
-        debugMessage: "only a folder's owner may rename or delete it",
-      );
-    }
-    return folder;
   }
 
   /// Open WebUI keeps one folder of a name (in any case) per parent, and
@@ -2657,6 +2651,11 @@ final class ChatsService {
     refreshConversationsCache(_container, includeFolders: true);
     _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
   }
+
+  /// After a folder action of the core, which refreshed what it caches:
+  /// every window lists again.
+  void _folderChanged() =>
+      _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
 
   Future<ChatList> move(MoveChat request) async {
     if (_moved(request.chatId) case final moved?) {
