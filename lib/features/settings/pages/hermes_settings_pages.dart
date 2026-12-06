@@ -1076,9 +1076,9 @@ final class _Editor {
   /// server's recommendation never replaces their choice.
   bool authChosen = false;
 
-  /// The saved connection signs in through the dashboard, and its server
-  /// recommends native sign-in instead.
-  bool nativeSignInOffered = false;
+  /// The endpoint of a saved connection that signs in through the
+  /// dashboard, whose server recommends native sign-in instead.
+  String? nativeSignInOfferedFor;
   String? notice;
 
   /// Work that can rotate an inactive connection's stored tokens; a switch
@@ -2034,7 +2034,9 @@ class HermesSettingsPages extends SettingsPageModule {
           recommended != HermesDesktopAuthKind.nativePkce) {
         return;
       }
-      editor.nativeSignInOffered = true;
+      editor.nativeSignInOfferedFor = HermesConfig.connectionEndpoint(
+        saved.baseUrl,
+      );
       final l10n = _l10n;
       if (l10n != null) await _applyEditor(l10n, key, editor, withPages: false);
     } catch (_) {
@@ -2046,15 +2048,16 @@ class HermesSettingsPages extends SettingsPageModule {
   /// while the draft still signs in to it as saved.
   bool _offersNativeSignIn(_Editor editor) {
     final controller = editor.controller;
-    if (controller == null || !editor.nativeSignInOffered) return false;
+    final offeredFor = editor.nativeSignInOfferedFor;
+    if (controller == null || offeredFor == null) return false;
     final saved = _saved(editor);
     return saved.connectionId != null &&
         controller.mode == HermesBackendMode.desktopGateway &&
         controller.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
         saved.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
         controller.accessHeaders.isEmpty &&
-        HermesConfig.connectionEndpoint(controller.url.text) ==
-            HermesConfig.connectionEndpoint(saved.baseUrl);
+        HermesConfig.connectionEndpoint(controller.url.text) == offeredFor &&
+        HermesConfig.connectionEndpoint(saved.baseUrl) == offeredFor;
   }
 
   /// Moves a connection that signs in through the dashboard to native
@@ -2109,7 +2112,7 @@ class HermesSettingsPages extends SettingsPageModule {
     }
     editor
       ..authChosen = true
-      ..nativeSignInOffered = false
+      ..nativeSignInOfferedFor = null
       ..edited = true;
     controller.setDesktopAuthKind(HermesDesktopAuthKind.nativePkce);
     // The switch is shown, edited, before it is saved: a renderer clears the

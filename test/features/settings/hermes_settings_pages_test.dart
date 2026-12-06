@@ -494,6 +494,20 @@ void main() {
     final saved = await editor.saved();
     check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.dashboardCookie);
     check(saved.baseUrl).equals(gateway.baseUrl);
+
+    // Saved there by a dashboard sign-in, which keeps the editor open, the
+    // offer the first server made is not the new one's.
+    await editor.module.handleChange(
+      _row('sign-in-dashboard', _work),
+      true,
+      _l10n,
+    );
+    check(
+      (await editor.saved()).baseUrl,
+    ).equals('${gateway.baseUrl}/elsewhere');
+    check(editor.row(offer)).isNull();
+    await editor.module.handleChange(offer, true, _l10n);
+    check(editor.browser.opened).equals(0);
   });
 
   testWidgets('a change on the Advanced page marks the editor edited', (
