@@ -391,7 +391,7 @@ final class AdminService {
     'admin-group-create',
     (api, snapshot) => api.createAdminGroup(
       name: g.name,
-      description: g.description,
+      description: g.groupDescription,
       parentGroupId: g.parentGroupId,
       share: _shares[g.share]!,
       authSnapshot: snapshot,
@@ -414,7 +414,7 @@ final class AdminService {
       await api.updateAdminGroup(
         e.groupId,
         name: e.name ?? now.name,
-        description: e.description ?? now.description,
+        description: e.groupDescription ?? now.description,
         move: e.move,
         moveTo: e.parentGroupId,
         share: e.share == null ? null : _shares[e.share],
@@ -592,7 +592,7 @@ final class AdminService {
   static AdminGroup _group(OpenWebUiAdminGroup g) => AdminGroup(
     id: g.id,
     name: g.name,
-    description: g.description,
+    groupDescription: g.description,
     parentGroupId: g.parentGroupId,
     share: g.share == null ? null : _sharesBack[g.share],
     memberCount: g.memberCount,

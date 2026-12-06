@@ -436,7 +436,7 @@ impl GroupsState {
             group_id: g.id,
             seen_updated_at: g.updated_at,
             name: g.name,
-            description: g.description,
+            description: g.group_description,
             parent: g.parent_group_id.clone(),
             share: g.share,
             parent_now: g.parent_group_id,
@@ -476,7 +476,7 @@ impl GroupsState {
             group_id: draft.group_id,
             seen_updated_at: draft.seen_updated_at,
             name,
-            description,
+            group_description: description,
             r#move: moved,
             parent_group_id: if moved { parent } else { None },
             share,
@@ -517,7 +517,7 @@ impl GroupsState {
         Some(AdminGroupNew {
             account_id: self.account_id.clone(),
             name: name.to_string(),
-            description: description.trim().to_string(),
+            group_description: description.trim().to_string(),
             parent_group_id: draft.parent,
             share: draft.share.unwrap_or(AdminGroupShare::Members),
         })
@@ -783,7 +783,7 @@ mod tests {
         AdminGroup {
             id: id.into(),
             name: format!("Group {id}"),
-            description: String::new(),
+            group_description: String::new(),
             parent_group_id: parent.map(Into::into),
             share: Some(AdminGroupShare::Members),
             member_count: 1,
@@ -893,7 +893,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(edit.seen_updated_at, 100);
-        assert_eq!((edit.name, edit.description), (None, None));
+        assert_eq!((edit.name, edit.group_description), (None, None));
         assert!(edit.r#move);
         assert_eq!(edit.parent_group_id.as_deref(), Some("b"));
         assert_eq!(edit.share, Some(AdminGroupShare::NoOne));

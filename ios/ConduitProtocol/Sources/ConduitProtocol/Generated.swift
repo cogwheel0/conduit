@@ -1906,7 +1906,7 @@ public struct AdminGroup: Codable, Equatable, Sendable, CustomStringConvertible,
 
   public var id: String
   public var name: String
-  public var description: String
+  public var groupDescription: String
   public var parentGroupId: String?
   /// Null for a setting this app does not know.
   public var share: AdminGroupShare?
@@ -1920,7 +1920,7 @@ public struct AdminGroup: Codable, Equatable, Sendable, CustomStringConvertible,
   public init(
     id: String,
     name: String = "",
-    description: String = "",
+    groupDescription: String = "",
     parentGroupId: String? = nil,
     share: AdminGroupShare? = nil,
     memberCount: Int = 0,
@@ -1929,7 +1929,7 @@ public struct AdminGroup: Codable, Equatable, Sendable, CustomStringConvertible,
   ) {
     self.id = id
     self.name = name
-    self.description = description
+    self.groupDescription = groupDescription
     self.parentGroupId = parentGroupId
     self.share = share
     self.memberCount = memberCount
@@ -1940,7 +1940,7 @@ public struct AdminGroup: Codable, Equatable, Sendable, CustomStringConvertible,
   private enum CodingKeys: String, CodingKey {
     case id
     case name
-    case description
+    case groupDescription
     case parentGroupId
     case share
     case memberCount
@@ -1952,7 +1952,7 @@ public struct AdminGroup: Codable, Equatable, Sendable, CustomStringConvertible,
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
-    self.description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
+    self.groupDescription = try container.decodeIfPresent(String.self, forKey: .groupDescription) ?? ""
     self.parentGroupId = try container.decodeIfPresent(String.self, forKey: .parentGroupId)
     self.share = try container.decodeIfPresent(AdminGroupShare.self, forKey: .share)
     self.memberCount = try container.decodeIfPresent(Int.self, forKey: .memberCount) ?? 0
@@ -1964,7 +1964,7 @@ public struct AdminGroup: Codable, Equatable, Sendable, CustomStringConvertible,
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encode(self.name, forKey: .name)
-    try container.encode(self.description, forKey: .description)
+    try container.encode(self.groupDescription, forKey: .groupDescription)
     try container.encodeIfPresent(self.parentGroupId, forKey: .parentGroupId)
     try container.encodeIfPresent(self.share, forKey: .share)
     try container.encode(self.memberCount, forKey: .memberCount)
@@ -2128,20 +2128,20 @@ public struct AdminGroupNew: Codable, Equatable, Sendable, CustomStringConvertib
 
   public var accountId: String
   public var name: String
-  public var description: String
+  public var groupDescription: String
   public var parentGroupId: String?
   public var share: AdminGroupShare
 
   public init(
     accountId: String,
     name: String,
-    description: String = "",
+    groupDescription: String = "",
     parentGroupId: String? = nil,
     share: AdminGroupShare = .members
   ) {
     self.accountId = accountId
     self.name = name
-    self.description = description
+    self.groupDescription = groupDescription
     self.parentGroupId = parentGroupId
     self.share = share
   }
@@ -2149,7 +2149,7 @@ public struct AdminGroupNew: Codable, Equatable, Sendable, CustomStringConvertib
   private enum CodingKeys: String, CodingKey {
     case accountId
     case name
-    case description
+    case groupDescription
     case parentGroupId
     case share
   }
@@ -2158,7 +2158,7 @@ public struct AdminGroupNew: Codable, Equatable, Sendable, CustomStringConvertib
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.accountId = try container.decode(String.self, forKey: .accountId)
     self.name = try container.decode(String.self, forKey: .name)
-    self.description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
+    self.groupDescription = try container.decodeIfPresent(String.self, forKey: .groupDescription) ?? ""
     self.parentGroupId = try container.decodeIfPresent(String.self, forKey: .parentGroupId)
     self.share = try container.decodeIfPresent(AdminGroupShare.self, forKey: .share) ?? .members
   }
@@ -2167,7 +2167,7 @@ public struct AdminGroupNew: Codable, Equatable, Sendable, CustomStringConvertib
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.accountId, forKey: .accountId)
     try container.encode(self.name, forKey: .name)
-    try container.encode(self.description, forKey: .description)
+    try container.encode(self.groupDescription, forKey: .groupDescription)
     try container.encodeIfPresent(self.parentGroupId, forKey: .parentGroupId)
     try container.encode(self.share, forKey: .share)
   }
@@ -2182,7 +2182,7 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
   public var groupId: String
   public var seenUpdatedAt: Int
   public var name: String?
-  public var description: String?
+  public var groupDescription: String?
   /// Move the group: to [parentGroupId], or to the top level when null.
   public var move: Bool
   public var parentGroupId: String?
@@ -2193,7 +2193,7 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     groupId: String,
     seenUpdatedAt: Int,
     name: String? = nil,
-    description: String? = nil,
+    groupDescription: String? = nil,
     move: Bool = false,
     parentGroupId: String? = nil,
     share: AdminGroupShare? = nil
@@ -2202,7 +2202,7 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     self.groupId = groupId
     self.seenUpdatedAt = seenUpdatedAt
     self.name = name
-    self.description = description
+    self.groupDescription = groupDescription
     self.move = move
     self.parentGroupId = parentGroupId
     self.share = share
@@ -2213,7 +2213,7 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     case groupId
     case seenUpdatedAt
     case name
-    case description
+    case groupDescription
     case move
     case parentGroupId
     case share
@@ -2225,7 +2225,7 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     self.groupId = try container.decode(String.self, forKey: .groupId)
     self.seenUpdatedAt = try container.decode(Int.self, forKey: .seenUpdatedAt)
     self.name = try container.decodeIfPresent(String.self, forKey: .name)
-    self.description = try container.decodeIfPresent(String.self, forKey: .description)
+    self.groupDescription = try container.decodeIfPresent(String.self, forKey: .groupDescription)
     self.move = try container.decodeIfPresent(Bool.self, forKey: .move) ?? false
     self.parentGroupId = try container.decodeIfPresent(String.self, forKey: .parentGroupId)
     self.share = try container.decodeIfPresent(AdminGroupShare.self, forKey: .share)
@@ -2237,7 +2237,7 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     try container.encode(self.groupId, forKey: .groupId)
     try container.encode(self.seenUpdatedAt, forKey: .seenUpdatedAt)
     try container.encodeIfPresent(self.name, forKey: .name)
-    try container.encodeIfPresent(self.description, forKey: .description)
+    try container.encodeIfPresent(self.groupDescription, forKey: .groupDescription)
     try container.encode(self.move, forKey: .move)
     try container.encodeIfPresent(self.parentGroupId, forKey: .parentGroupId)
     try container.encodeIfPresent(self.share, forKey: .share)

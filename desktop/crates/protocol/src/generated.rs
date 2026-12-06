@@ -851,7 +851,7 @@ pub struct AdminGroup {
     #[serde(default)]
     pub name: String,
     #[serde(default)]
-    pub description: String,
+    pub group_description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_group_id: Option<String>,
     /// Null for a setting this app does not know.
@@ -943,7 +943,7 @@ pub struct AdminGroupNew {
     pub account_id: String,
     pub name: String,
     #[serde(default)]
-    pub description: String,
+    pub group_description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_group_id: Option<String>,
     #[serde(default = "default_admin_group_new_share")]
@@ -970,7 +970,7 @@ pub struct AdminGroupEdit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
+    pub group_description: Option<String>,
     /// Move the group: to `parentGroupId`, or to the top level when null.
     #[serde(default)]
     pub r#move: bool,

@@ -4,7 +4,7 @@
     {
       "id": "group-1",
       "name": "Harbour Crew",
-      "description": "",
+      "groupDescription": "",
       "memberCount": 0,
       "updatedAt": 0,
       "customPermissions": false
@@ -12,7 +12,7 @@
     {
       "id": "group-2",
       "name": "Night Shift",
-      "description": "",
+      "groupDescription": "",
       "parentGroupId": "group-1",
       "share": "noOne",
       "memberCount": 0,

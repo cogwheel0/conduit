@@ -359,7 +359,7 @@ abstract class AdminGroup with _$AdminGroup {
   const factory AdminGroup({
     required String id,
     @Default('') String name,
-    @Default('') String description,
+    @Default('') String groupDescription,
     String? parentGroupId,
 
     /// Null for a setting this app does not know.
@@ -464,7 +464,7 @@ abstract class AdminGroupNew with _$AdminGroupNew {
   const factory AdminGroupNew({
     required String accountId,
     required String name,
-    @Default('') String description,
+    @Default('') String groupDescription,
     String? parentGroupId,
     @Default(AdminGroupShare.members) AdminGroupShare share,
   }) = _AdminGroupNew;
@@ -487,7 +487,7 @@ abstract class AdminGroupEdit with _$AdminGroupEdit {
     required String groupId,
     required int seenUpdatedAt,
     String? name,
-    String? description,
+    String? groupDescription,
 
     /// Move the group: to [parentGroupId], or to the top level when null.
     @Default(false) bool move,

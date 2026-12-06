@@ -1,7 +1,7 @@
 {
   "accountId": "account-1",
   "name": "Night Shift",
-  "description": "",
+  "groupDescription": "",
   "parentGroupId": "group-1",
   "share": "members"
 }

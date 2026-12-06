@@ -10958,7 +10958,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "id": "group-1",
   "name": "Harbour Crew",
-  "description": "",
+  "groupDescription": "",
   "share": "members",
   "memberCount": 3,
   "updatedAt": 1796452828,
@@ -10977,7 +10977,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "id": "group-1",
       "name": "Harbour Crew",
-      "description": "",
+      "groupDescription": "",
       "memberCount": 0,
       "updatedAt": 0,
       "customPermissions": false
@@ -10985,7 +10985,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "id": "group-2",
       "name": "Night Shift",
-      "description": "",
+      "groupDescription": "",
       "parentGroupId": "group-1",
       "share": "noOne",
       "memberCount": 0,
@@ -11008,7 +11008,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "group": {
     "id": "group-1",
     "name": "Harbour Crew",
-    "description": "",
+    "groupDescription": "",
     "memberCount": 0,
     "updatedAt": 0,
     "customPermissions": false
@@ -11019,7 +11019,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "accountId": "account-1",
   "name": "Night Shift",
-  "description": "",
+  "groupDescription": "",
   "parentGroupId": "group-1",
   "share": "members"
 }''',
@@ -11045,7 +11045,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "group": {
       "id": "group-1",
       "name": "Harbour Crew",
-      "description": "",
+      "groupDescription": "",
       "memberCount": 0,
       "updatedAt": 0,
       "customPermissions": false
