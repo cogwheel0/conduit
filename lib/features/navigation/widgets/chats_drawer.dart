@@ -497,11 +497,11 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   /// The user opened or closed a folder: shown at once, and kept on the
   /// server for the next launch and other clients.
   void _toggleFolderExpanded(String folderId, bool isExpanded) {
-    _setFolderExpanded(folderId, isExpanded);
     unawaited(
       ref
           .read(foldersProvider.notifier)
-          .saveFolderExpanded(folderId, isExpanded),
+          .setFolderExpanded(folderId, isExpanded)
+          .catchError((Object _) {}),
     );
   }
 
@@ -1421,25 +1421,15 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     }
 
     try {
-      final api = ref.read(apiServiceProvider);
-      if (api == null) throw Exception('No API service');
-      await api.updateFolderParent(folder.id, nextParentId);
+      await ref
+          .read(foldersProvider.notifier)
+          .moveFolder(folder.id, nextParentId);
       if (!mounted) return;
 
       ConduitHaptics.selectionClick();
-      ref
-          .read(foldersProvider.notifier)
-          .updateFolderFromRemote(
-            folder.id,
-            (current) => current.copyWith(
-              parentId: nextParentId,
-              updatedAt: DateTime.now(),
-            ),
-          );
       if (nextParentId != null) {
         _setFolderExpanded(nextParentId, true);
       }
-      refreshConversationsCache(ref, includeFolders: true);
     } catch (e, stackTrace) {
       if (!mounted) return;
       DebugLogger.error(
@@ -1580,18 +1570,8 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     if (newName.isEmpty || newName == folder.name) return;
 
     try {
-      final api = ref.read(apiServiceProvider);
-      if (api == null) throw Exception('No API service');
-      await api.updateFolder(folder.id, name: newName);
+      await ref.read(foldersProvider.notifier).renameFolder(folder.id, newName);
       ConduitHaptics.selectionClick();
-      ref
-          .read(foldersProvider.notifier)
-          .updateFolderFromRemote(
-            folder.id,
-            (current) =>
-                current.copyWith(name: newName, updatedAt: DateTime.now()),
-          );
-      refreshConversationsCache(ref, includeFolders: true);
     } catch (e, stackTrace) {
       if (!mounted) return;
       DebugLogger.error(
