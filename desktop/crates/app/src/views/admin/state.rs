@@ -496,8 +496,17 @@ impl UsersState {
         self.changing.is_none()
             && !self.busy_elsewhere
             && !self.not_admin
-            && !self.shown.as_ref().is_some_and(|s| s.refresh_failed)
+            // A failed refresh holds the person's changes, not Add User.
+            && (action == Action::Add || !self.shown.as_ref().is_some_and(|s| s.refresh_failed))
             && self.offered(action)
+    }
+
+    /// The role menu is enabled exactly when some role picked from it
+    /// would be sent (or asked about, for Admin).
+    pub fn role_menu_offered(&self) -> bool {
+        [AdminRole::Admin, AdminRole::User, AdminRole::Pending]
+            .iter()
+            .any(|r| self.can_change(Action::Role(*r)) && self.person().is_some())
     }
 
     /// Whether `action`'s control is drawn for the person shown: offered, or
@@ -627,6 +636,19 @@ impl UsersState {
     /// server has no version for a person, so a field changed elsewhere
     /// that this edit didn't touch is never sent over it.
     pub fn edit_request(&mut self, name: &str, email: &str) -> Option<AdminUserEdit> {
+        let (name, email) = self.edited(name, email)?;
+        let id = self.start(Action::Edit)?;
+        Some(AdminUserEdit {
+            account_id: self.account_id.clone(),
+            user_id: id,
+            name,
+            email,
+        })
+    }
+
+    /// The fields an edit would send (each trimmed, None when unchanged),
+    /// if it would be sent at all.
+    fn edited(&self, name: &str, email: &str) -> Option<(Option<String>, Option<String>)> {
         let draft = self.editing.clone()?;
         if self.selected.as_deref() != Some(draft.user_id.as_str()) {
             return None;
@@ -642,13 +664,14 @@ impl UsersState {
         {
             return None;
         }
-        let id = self.start(Action::Edit)?;
-        Some(AdminUserEdit {
-            account_id: self.account_id.clone(),
-            user_id: id,
-            name,
-            email,
-        })
+        Some((name, email))
+    }
+
+    /// Save is enabled exactly when the edit would be sent.
+    pub fn save_offered(&self, name: &str, email: &str) -> bool {
+        self.edited(name, email).is_some()
+            && self.can_change(Action::Edit)
+            && self.person().is_some()
     }
 
     /// Set Password pressed: a field for the person shown.
@@ -750,16 +773,29 @@ impl UsersState {
         self.build_add(name, email, password)
     }
 
+    /// Create is enabled exactly when it would send the new person, or
+    /// ask about them first (an admin).
+    pub fn create_offered(&self, name: &str, email: &str, password: &str) -> bool {
+        if self.add_role() == AdminRole::Admin {
+            self.add_ask(name, email, password).is_some()
+        } else {
+            self.add_ready(name, email, password)
+        }
+    }
+
+    fn add_ready(&self, name: &str, email: &str, password: &str) -> bool {
+        self.adding.is_some()
+            && !name.trim().is_empty()
+            && !email.trim().is_empty()
+            && !password.trim().is_empty()
+            && self.can_change(Action::Add)
+    }
+
     fn build_add(&mut self, name: &str, email: &str, password: &str) -> Option<AdminUserNew> {
-        let (name, email) = (name.trim(), email.trim());
-        self.adding.as_ref()?;
-        if name.is_empty()
-            || email.is_empty()
-            || password.trim().is_empty()
-            || !self.can_change(Action::Add)
-        {
+        if !self.add_ready(name, email, password) {
             return None;
         }
+        let (name, email) = (name.trim(), email.trim());
         self.changing = Some(Change {
             action: Action::Add,
             target: None,
@@ -2184,5 +2220,132 @@ mod tests {
         s.adopt_detail(g, detail("a", "user"));
         s.settle_drafts();
         assert!(s.edit_shown() && s.can_change(Action::Edit));
+    }
+
+    #[test]
+    fn a_control_is_offered_exactly_when_its_request_would_be_made() {
+        type Way = fn(&mut UsersState);
+        let ways: [(&str, Way); 6] = [
+            ("as read", |_| {}),
+            ("a refresh failed", |s| {
+                let (g, _) = s.detail_request().unwrap();
+                s.adopt_detail(
+                    g,
+                    AdminUserDetail {
+                        user: None,
+                        failure: Some(AdminReadFailure::Unreachable),
+                        ..detail("a", "pending")
+                    },
+                );
+            }),
+            ("the Groups pane's change out", |s| s.busy_elsewhere = true),
+            ("a change out here", |s| {
+                s.changing = Some(Change {
+                    action: Action::SignOut,
+                    target: Some("a".into()),
+                });
+            }),
+            ("the admin role lost", |s| s.not_admin = true),
+            ("nothing typed", |_| {}),
+        ];
+        for (label, way) in ways {
+            let mut s = showing_pending(vec![person("a", "pending")], "a");
+            let filled = s.begin_edit().unwrap();
+            way(&mut s);
+            let typed = if label == "nothing typed" {
+                (filled.0.clone(), filled.1.clone())
+            } else {
+                ("Wren Hollis".to_string(), "wren@example.test".to_string())
+            };
+            let typed = (typed.0.as_str(), typed.1.as_str());
+            // Save is never offered with nothing changed, or a field blank.
+            if label == "nothing typed" {
+                assert!(
+                    !s.save_offered(typed.0, typed.1),
+                    "Save with nothing changed"
+                );
+            }
+            assert!(
+                !s.save_offered("  ", typed.1),
+                "{label}: Save with a blank name"
+            );
+            let same = |offer: bool, made: bool, control: &str| {
+                assert_eq!(offer, made, "{label}: {control}");
+            };
+            // The role menu: offered when some role would be sent.
+            let roles = [AdminRole::Admin, AdminRole::User];
+            same(
+                s.role_menu_offered(),
+                roles.iter().any(|r| {
+                    let mut c = s.clone();
+                    match r {
+                        AdminRole::Admin => c.ask(Action::Role(*r)).is_some(),
+                        _ => c.role_request(*r).is_some(),
+                    }
+                }),
+                "role menu",
+            );
+            same(
+                s.can_change(Action::Approve),
+                s.clone().approve_request().is_some(),
+                "Approve",
+            );
+            same(
+                s.can_change(Action::Edit),
+                s.clone().begin_edit().is_some(),
+                "Edit…",
+            );
+            same(
+                s.save_offered(typed.0, typed.1),
+                s.clone().edit_request(typed.0, typed.1).is_some(),
+                "Save",
+            );
+            same(
+                s.can_change(Action::Password),
+                s.clone().begin_password(),
+                "Set Password…",
+            );
+            for action in [Action::Password, Action::SignOut, Action::Delete] {
+                same(
+                    s.can_change(action),
+                    s.ask(action).is_some(),
+                    &format!("{action:?}"),
+                );
+            }
+            same(
+                s.can_change(Action::Add),
+                s.clone().begin_add(),
+                "Add User…",
+            );
+            // Create, in the Add User form.
+            let mut adding = s.clone();
+            let opened = adding.can_change(Action::Add);
+            if opened {
+                adding.begin_add();
+            } else {
+                adding.adding = Some(AddDraft::default());
+            }
+            same(
+                adding.create_offered("Nell Brightwater", "nell@example.test", "harbour lantern"),
+                adding
+                    .clone()
+                    .add_request("Nell Brightwater", "nell@example.test", "harbour lantern")
+                    .is_some(),
+                "Create",
+            );
+            // Create is held by whatever holds Add: a change out anywhere,
+            // the admin role lost.
+            assert_eq!(
+                adding.create_offered("Nell Brightwater", "nell@example.test", "harbour lantern"),
+                adding.can_change(Action::Add),
+                "{label}: Create follows Add"
+            );
+            // A failed refresh of the person shown keeps Add User: it
+            // doesn't act on them.
+            if label == "a refresh failed" {
+                assert!(s.can_change(Action::Add), "Add User over a failed read");
+                assert!(!s.role_menu_offered(), "role menu over a failed read");
+            }
+        }
     }
 }

@@ -1624,7 +1624,10 @@ impl AdminWindow {
                         let view = view.clone();
                         Button::new("admin-edit-save", l.save())
                             .primary()
-                            .disabled(!self.users.can_change(Action::Edit))
+                            .disabled(!self.users.save_offered(
+                                &forms::raw(&self.edit_name, cx),
+                                &forms::raw(&self.edit_email, cx),
+                            ))
                             .on_click(Rc::new(move |_, _, cx| {
                                 let _ = view.update(cx, |v, cx| v.save_edit(cx));
                             }))
@@ -1673,7 +1676,9 @@ impl AdminWindow {
                         &l.desktop_admin_column_role(),
                         choices,
                         &user.role,
-                        busy,
+                        // Enabled exactly when a role picked would be sent;
+                        // the current role is its checkmark, no change.
+                        !self.users.role_menu_offered(),
                         window,
                         cx,
                     )),
@@ -1820,8 +1825,12 @@ impl AdminWindow {
             .iter()
             .map(|r| Choice::new(state::role_name(*r), role_label(state::role_name(*r), &l)))
             .collect();
-        let filled = forms::filled(&[&self.add_name, &self.add_email], cx)
-            && !forms::raw(&self.add_password, cx).trim().is_empty();
+        // Create is enabled exactly when it would send (or ask about) them.
+        let filled = self.users.create_offered(
+            &forms::raw(&self.add_name, cx),
+            &forms::raw(&self.add_email, cx),
+            &forms::raw(&self.add_password, cx),
+        );
         let view = cx.entity().downgrade();
         let cancel = view.clone();
         frame
@@ -1889,7 +1898,7 @@ impl AdminWindow {
                     .into_any_element(),
                 Button::new("admin-add-create", l.create())
                     .primary()
-                    .disabled(busy || !filled)
+                    .disabled(!filled)
                     .on_click(Rc::new(move |_, window, cx| {
                         let _ = view.update(cx, |v, cx| v.create(window, cx));
                     }))
