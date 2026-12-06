@@ -1,8 +1,14 @@
 part of 'chat_providers.dart';
 
+// A run whose chat has no id yet takes "no chat open" for its own chat, so
+// it would answer into the new chat; New Chat stops only those. A run in a
+// chat with an id keeps going, as when another chat is opened.
 void resetHermesForNewChat(dynamic ref) {
   final registry = ref.read(hermesRunRegistryProvider) as HermesRunRegistry;
-  for (final stop in registry.cancelAll()) {
+  final unstored = registry.cancelWhere(
+    (key) => key.ownerConversationId.startsWith(_hermesPendingRunOwnerPrefix),
+  );
+  for (final stop in unstored) {
     _observeDetachedCancellation(stop, scope: 'hermes/cancel');
   }
   ref.read(hermesActiveSessionProvider.notifier).set(null);
@@ -10,7 +16,10 @@ void resetHermesForNewChat(dynamic ref) {
 
 void resetDirectRunsForNewChat(dynamic ref) {
   final DirectRunRegistry registry = ref.read(directRunRegistryProvider);
-  for (final stop in registry.cancelAll()) {
+  final unstored = registry.cancelWhere(
+    (key) => key.ownerConversationId.startsWith(_directPendingRunOwnerPrefix),
+  );
+  for (final stop in unstored) {
     _observeDetachedCancellation(stop, scope: 'direct-connections/cancel');
   }
 }

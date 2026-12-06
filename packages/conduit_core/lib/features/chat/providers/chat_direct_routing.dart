@@ -266,7 +266,7 @@ ProviderSubscription<Object> _listenForDirectOwnerAuthSessionChanges(
 
 final class _DirectConversationOwner {
   _DirectConversationOwner({
-    required this.conversationId,
+    required String conversationId,
     required this.location,
     this.persistenceOwnerId,
     this.databaseLease,
@@ -277,9 +277,18 @@ final class _DirectConversationOwner {
     this.openWebUiAuthSessionEpoch,
     this.openWebUiSyncEngine,
     String? unstoredOwnerScope,
-  }) : _unstoredOwnerScope = unstoredOwnerScope;
+  }) : _conversationId = conversationId,
+       _unstoredOwnerScope = unstoredOwnerScope;
 
-  String conversationId;
+  String _conversationId;
+  String get conversationId => _conversationId;
+  set conversationId(String value) {
+    _conversationId = value;
+    answering?.moveTo(mutationOwnerScope);
+  }
+
+  /// The run's place among the chats answering here, while it runs.
+  AnsweringHereHold? answering;
   final ChatDatabaseLocation? location;
   final String? persistenceOwnerId;
   DatabaseLifetimeLease? databaseLease;
@@ -524,8 +533,10 @@ DirectRunKey _directRunKeyForOwner(
   assistantMessageId: assistantMessageId,
 );
 
+const _directPendingRunOwnerPrefix = 'conduit-direct-pending://';
+
 String _pendingDirectRunOwner(String assistantMessageId) =>
-    'conduit-direct-pending://${Uri.encodeComponent(assistantMessageId)}';
+    '$_directPendingRunOwnerPrefix${Uri.encodeComponent(assistantMessageId)}';
 
 bool _isDirectConversationOwnerActive(
   dynamic ref,

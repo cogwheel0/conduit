@@ -69,6 +69,7 @@ import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/folder_icons.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart'
     show kChatParamSystem;
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart'
     show connectivityPortProvider;
@@ -83,6 +84,7 @@ import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/sync/primary_sync_provider.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart'
     show libreChatFileBaseUrlProvider;
@@ -440,8 +442,8 @@ final class ChatsService {
     follow(foldersAvailableProvider);
     follow(isOnlineProvider);
     // A chat that starts or stops answering, or waiting for an approval.
-    follow(activeChatIdsProvider);
-    follow(pendingApprovalChatIdsProvider);
+    follow(answeringChatIdsProvider);
+    follow(awaitingApprovalChatIdsProvider);
   }
 
   final ProviderContainer _container;
@@ -501,6 +503,10 @@ final class ChatsService {
   /// list would pull again, forever.
   static const Duration _refreshFloor = Duration(seconds: 30);
 
+  /// How long a failed pull suppresses the next: past the list its own
+  /// announcement prompts, well short of [_refreshFloor].
+  static const Duration _retryFloor = Duration(seconds: 3);
+
   DateTime? _lastRefresh;
   bool _refreshing = false;
 
@@ -521,24 +527,19 @@ final class ChatsService {
 
   Future<void> _pullForList() async {
     try {
-      await _pull('chats.list');
-      // A pull that failed, with the server out of reach, does not hold
-      // back the next one. The daemon has no trigger of its own for "the
+      final result = await _pull('chats.list');
+      // A pull that failed, with the server out of reach, holds the next one
+      // back only briefly. The daemon has no trigger of its own for "the
       // server is back", so the window's next list after that is what
-      // catches up. Without the floor it had to wait 30 s after the failed
-      // pull at launch. A failed pull changes nothing and announces nothing,
-      // so this cannot loop.
-      if (_lastPullFailed()) _lastRefresh = null;
+      // catches up; with the whole floor it had to wait 30 s after the
+      // failed pull at launch. Briefly rather than not at all: a pull that
+      // failed in part may still have stored chats and announced them, and
+      // the list that announcement prompts must not pull again.
+      if (result?.success == false) {
+        _lastRefresh = _now().subtract(_refreshFloor - _retryFloor);
+      }
     } finally {
       _refreshing = false;
-    }
-  }
-
-  bool _lastPullFailed() {
-    try {
-      return _container.read(syncEngineProvider).lastError != null;
-    } on Object {
-      return false;
     }
   }
 
@@ -570,13 +571,16 @@ final class ChatsService {
   /// `requestPull` returns null when the engine is inert -- no database, no
   /// server, reviewer mode -- and that is a legitimate state, not an error:
   /// the local list is then simply what there is.
-  Future<void> _pull(String reason) async {
+  Future<PullResult?> _pull(String reason) async {
     try {
       // The account that owns the chats: Open WebUI's engine, or the
       // LibreChat account's.
-      await _container.read(primarySyncProvider).requestPull(reason: reason);
+      return await _container
+          .read(primarySyncProvider)
+          .requestPull(reason: reason);
     } on Object catch (error) {
       DebugLogger.error('pull-failed', scope: 'daemon/chats', error: error);
+      return null;
     }
   }
 
@@ -2871,11 +2875,11 @@ final class ChatsService {
         (turns?.isRunning(conversation.id) ?? false) ||
         conversationIsAmong(
           conversation,
-          _container.read(activeChatIdsProvider),
+          _container.read(answeringChatIdsProvider),
         ),
     awaitingApproval: conversationIsAmong(
       conversation,
-      _container.read(pendingApprovalChatIdsProvider),
+      _container.read(awaitingApprovalChatIdsProvider),
     ),
     menu: chatMenuAbilitiesOf(_container, conversation),
   );

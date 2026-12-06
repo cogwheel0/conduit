@@ -74,6 +74,10 @@ public final class ArchivedChatsModel: ObservableObject {
   private var watching: AnyObject?
   /// Counts the lists asked for: only the latest is shown.
   private var lists = 0
+  /// The list on its way, which asks once more when `listAgain` is set
+  /// meanwhile: a burst of changes costs two lists, not one each.
+  private var listing: Task<Void, Never>?
+  private var listAgain = false
   /// Chats this screen's own actions took off the list, kept off until a
   /// list no longer holds them as archived.
   private var departed: Set<String> = []
@@ -107,7 +111,7 @@ public final class ArchivedChatsModel: ObservableObject {
 
   private func take(_ event: HostConnectionEvent) {
     guard let client else { return }
-    connection = client.state
+    if connection != client.state { connection = client.state }
     switch event {
     // A new session numbers its events afresh: everything is read again.
     case .connected:
@@ -143,19 +147,38 @@ public final class ArchivedChatsModel: ObservableObject {
   private func loadCapabilities() async {
     guard let client, let capabilities = try? await client.call(Methods.SystemCapabilities.self)
     else { return }
-    hermesOnly = capabilities.hermesOnly
+    if hermesOnly != capabilities.hermesOnly { hermesOnly = capabilities.hermesOnly }
   }
 
   private func loadAppearance() async {
     guard let client, let app = try? await client.call(Methods.SettingsGetApp.self) else { return }
     let read = ScreenAppearance(app)
-    appearance = read
-    palette = read.palette
-    strings = read.strings
+    if read != appearance {
+      appearance = read
+      palette = read.palette
+      strings = read.strings
+    }
     onAppearance?(read)
   }
 
   private func loadList() async {
+    guard client != nil else { return }
+    if let listing {
+      listAgain = true
+      return await listing.value
+    }
+    let task = Task {
+      repeat {
+        listAgain = false
+        await listOnce()
+      } while listAgain
+      listing = nil
+    }
+    listing = task
+    await task.value
+  }
+
+  private func listOnce() async {
     guard let client else { return }
     lists += 1
     let list = lists
@@ -164,7 +187,7 @@ public final class ArchivedChatsModel: ObservableObject {
         Methods.ChatsSetArchivedVisible.self, ArchivedVisibility(visible: true))
       guard list == lists else { return }
       show(answer)
-      loadError = nil
+      if loadError != nil { loadError = nil }
     } catch {
       guard list == lists else { return }
       loadError = Self.code(of: error)
@@ -209,7 +232,7 @@ public final class ArchivedChatsModel: ObservableObject {
       } else {
         await loadList()
       }
-      loadError = nil
+      if loadError != nil { loadError = nil }
     } catch {
       guard list == lists else { return }
       loadError = Self.code(of: error)
@@ -224,13 +247,15 @@ public final class ArchivedChatsModel: ObservableObject {
     show(answer)
   }
 
+  /// Sets only what changed: a list that repeats the rows redraws nothing.
   private func show(_ answer: ChatList) {
     let archived = answer.chats.filter { $0.archived && !$0.pinned }
     departed.formIntersection(archived.map(\.id))
     let shown = archived.filter { !departed.contains($0.id) }
-    chats = shown
-    folders = answer.folders
-    hasMore = answer.archivedVisible && answer.archivedCount > archived.count
+    if chats != shown { chats = shown }
+    if folders != answer.folders { folders = answer.folders }
+    let more = answer.archivedVisible && answer.archivedCount > archived.count
+    if hasMore != more { hasMore = more }
   }
 
   // MARK: Actions
@@ -340,9 +365,11 @@ public final class ArchivedChatsModel: ObservableObject {
 
   // MARK: Folders
 
-  /// Where `chat` can move: writable folders, parents before children, the
-  /// one it is in left out.
-  public func moveTargets(for chat: ChatSummary) -> [FolderTarget] {
+  /// Where `chat` can move among `folders`: writable ones, parents before
+  /// children, the one it is in left out.
+  public nonisolated static func moveTargets(
+    for chat: ChatSummary, in folders: [FolderSummary]
+  ) -> [FolderTarget] {
     let writable = folders.filter(\.canWrite)
     let known = Set(writable.map(\.id))
     var children: [String?: [FolderSummary]] = [:]

@@ -19,8 +19,11 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
     show DirectChatInputException;
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider;
@@ -139,7 +142,7 @@ ProviderContainer _directContainer(
       }),
       apiServiceProvider.overrideWithValue(null),
       socketServiceProvider.overrideWithValue(null),
-      selectedModelProvider.overrideWithValue(model),
+      selectedModelProvider.overrideWith(() => _FixedSelectedModel(model)),
       reviewerModeProvider.overrideWithValue(false),
       directConnectionProfilesProvider.overrideWith(
         () => _FixedProfiles(profile),
@@ -157,6 +160,15 @@ ProviderContainer _directContainer(
   );
   addTearDown(container.dispose);
   return container;
+}
+
+final class _FixedSelectedModel extends SelectedModel {
+  _FixedSelectedModel(this.model);
+
+  final Model model;
+
+  @override
+  Model? build() => model;
 }
 
 final class _Tray extends AttachedFilesNotifier {
@@ -188,6 +200,9 @@ final class _SyncWithOpenWebUiPolicy extends DirectHistoryPolicyController {
   DirectHistoryPolicy build() => DirectHistoryPolicy.syncWithOpenWebUI;
 }
 
+bool _answering(ProviderContainer container, Conversation chat) =>
+    conversationIsAmong(chat, container.read(answeringChatIdsProvider));
+
 void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
@@ -212,6 +227,10 @@ void main() {
     check(adapter.runs).equals(1);
     check(steps).deepEquals(['placeholder', 'started']);
     check(sent).isFalse();
+    // The chat list spins the chat, kept on this device, while it answers.
+    final chat = container.read(activeConversationProvider)!;
+    check(isDirectLocalConversation(chat)).isTrue();
+    check(_answering(container, chat)).isTrue();
 
     adapter.events
       ..add(const DirectContentDelta('Done.'))
@@ -219,6 +238,24 @@ void main() {
     await adapter.finish();
     await send;
     check(steps).deepEquals(['placeholder', 'started']);
+    check(_answering(container, chat)).isFalse();
+  });
+
+  // Sign-out and an app data clear cancel every run this way.
+  test('a Direct reply cancelled from outside its chat stops showing as '
+      'answering', () async {
+    final adapter = _WaitingAdapter();
+    final container = _directContainer(adapter);
+    final send = durableSend(container, 'Draft a synthetic poem', null);
+    await adapter.asked.future;
+    final chat = container.read(activeConversationProvider)!;
+    check(_answering(container, chat)).isTrue();
+
+    final cancelled = container.read(directRunRegistryProvider).cancelAll();
+    await send;
+    await adapter.finish();
+    await Future.wait(cancelled);
+    check(_answering(container, chat)).isFalse();
   });
 
   // A chat begun with only a picture is named for it, not "New Chat".
@@ -293,6 +330,61 @@ void main() {
     check(container.read(activeConversationProvider)?.title).equals('scan.png');
   });
 
+  group('New Chat while a Direct reply runs', () {
+    test('leaves the reply running in its own chat, which stores it', () async {
+      final adapter = _WaitingAdapter();
+      final container = _directContainer(adapter);
+      final send = durableSend(container, 'Describe the invented reef', null);
+      await adapter.asked.future;
+      adapter.events.add(const DirectContentDelta('Coral'));
+      await pumpEventQueue();
+      final chat = container.read(activeConversationProvider)!;
+
+      startNewChat(
+        container,
+        modelForNewConversation: container.read(selectedModelProvider),
+      );
+
+      adapter.events
+        ..add(const DirectContentDelta(' and kelp'))
+        ..add(const DirectStreamDone());
+      await adapter.finish();
+      await send;
+
+      check(container.read(activeConversationProvider)).isNull();
+      check(container.read(chatMessagesProvider)).isEmpty();
+      final rows = await container
+          .read(directLocalDatabaseProvider)
+          .messagesDao
+          .getForChat(chat.id);
+      check(rows.singleWhere((row) => row.role == 'assistant').content)
+          .equals('Coral and kelp');
+    });
+
+    // Until its chat is stored, the run takes "no chat open" for its own
+    // chat, so left running it would answer into the new one.
+    test('stops a reply whose chat is not stored yet', () async {
+      final adapter = _WaitingAdapter();
+      final container = _directContainer(adapter);
+      final model = container.read(selectedModelProvider);
+      final send = durableSend(
+        container,
+        'Describe the invented lagoon',
+        null,
+        onAssistantPlaceholderCreated: (_) => scheduleMicrotask(
+          () => startNewChat(container, modelForNewConversation: model),
+        ),
+      );
+      // The send ending, or the adapter being asked: whichever comes first.
+      await Future.any<void>([send, adapter.asked.future]);
+
+      check(adapter.runs).equals(0);
+      await send;
+      check(container.read(chatMessagesProvider).where((m) => m.isStreaming))
+          .isEmpty();
+    });
+  });
+
   // The phone keeps a chat no account owns open across an Open WebUI
   // account change (the shared reset), its reply with it.
   group('a Direct reply in a chat kept on this device, across an Open WebUI '
@@ -333,6 +425,7 @@ void main() {
       // What the phone does once the user agrees to switch.
       container.read(accountChangeStopRepliesProvider)();
       await send;
+      check(_answering(container, chat)).isFalse();
       resetOpenWebUiAccountState(container);
 
       check(container.read(activeConversationProvider)?.id).equals(chat.id);
@@ -613,6 +706,9 @@ void main() {
       ChatStorageKind.openWebUi,
     );
     container.read(activeConversationProvider.notifier).set(remappedActive);
+    // The row that spins follows the chat to the server's id.
+    check(_answering(container, remappedActive)).isTrue();
+    check(_answering(container, localActive)).isFalse();
 
     check(handle!.ownsActiveChat(container)).isTrue();
     check(
@@ -636,5 +732,6 @@ void main() {
     adapter.events.add(const DirectStreamDone());
     await adapter.finish();
     await send;
+    check(_answering(container, remappedActive)).isFalse();
   });
 }

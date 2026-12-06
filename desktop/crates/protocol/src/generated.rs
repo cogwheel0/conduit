@@ -4569,17 +4569,19 @@ pub struct ChatSummary {
     #[serde(default)]
     pub on_device: bool,
     /// An answer is being written in it: a turn this host's turns run, or a
-    /// chat the core lists as answering (one a server holds, as the server
-    /// reports it or as the app marked it on sending). A LibreChat, Direct
-    /// or Apple turn the phone app runs itself is not listed, as its own
-    /// sidebar shows none. `chats.changed` is announced again when it
+    /// chat the core lists as answering (`answeringChatIdsProvider`): an
+    /// Open WebUI chat as its server reports it or as the app marked it on
+    /// sending, a LibreChat reply the app runs or its server lists, and a
+    /// Direct, Apple or Hermes turn the app runs. A LibreChat chat its
+    /// server lists may be paused on an approval the app cannot see, and
+    /// shows as answering. `chats.changed` is announced again when it
     /// starts or stops.
     #[serde(default)]
     pub answering: bool,
-    /// It waits for the user to approve a tool call, as the core lists it
-    /// for an Open WebUI chat; a LibreChat run's paused tool call and a
-    /// Direct connection's own tool approvals are not listed.
-    /// `chats.changed` is announced again when that changes.
+    /// It waits for the user to approve a tool call: an Open WebUI chat as
+    /// its server reports it, or a LibreChat reply the app runs that paused
+    /// on one. A Direct or Apple tool approval is not listed; its chat shows
+    /// as answering. `chats.changed` is announced again when that changes.
     #[serde(default)]
     pub awaiting_approval: bool,
     /// What its menus offer (the sidebar's context menu, the Chat menu), by
