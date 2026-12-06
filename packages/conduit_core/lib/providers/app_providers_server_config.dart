@@ -515,9 +515,11 @@ final socketTransportOptionsProvider = Provider<SocketTransportAvailability>((
 /// set only when a process died in that hold, or a step of the clear failed.
 /// Read set, it means a crash only once storage confirms it under that lock
 /// and no sign-out of this process failed: then every saved sign-in is
-/// cleared. After this process's own failed clear it stays set; the
-/// account's leftovers read as none here, nothing else is cleared, and the
-/// next start finishes the clear
+/// cleared. After this process's own failed clear, or a WebView purge that
+/// failed, it stays set: the account's leftovers read as none here, nothing
+/// else is cleared, no later sign-in or sign-out of this process clears it
+/// until what was left is finished (a sign-in's commit tries again first),
+/// and the next start finishes the clear
 /// (`OptimizedStorageService.clearAuthDataAfterCrash`). Signing out of every
 /// account (Reset) sets it before asking the servers and wipes everything.
 @Riverpod(keepAlive: true)

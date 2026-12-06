@@ -1722,6 +1722,96 @@ void main() {
       check(await storage.getSavedCredentialsStrict()).isNull();
     });
 
+    test('the account in use unreadable, found live by token: its vault '
+        'copy and browser session go too, and the marker stays', () async {
+      await twoAccounts();
+      // A copy of A's session left in its vault by a move cut short.
+      await secure.write(key: 'auth_token_server_v1:a', value: 'token-a');
+      secure.unreadableKey = 'openwebui_registry_v1';
+
+      final result = await signOut(accountId: 'a', token: 'token-a');
+
+      secure.unreadableKey = null;
+      check(result.error).isNotNull();
+      check(marker).deepEquals(['set']);
+      check(await storage.getAuthTokenStrict()).isNull();
+      check(await vaultedToken('a')).isNull();
+      check(await storedBrowserSession('a')).isNull();
+      await checkBKept();
+    });
+
+    test('the live token unreadable: nothing of another account goes, the '
+        'live slots read as none here, and the marker stays', () async {
+      await twoAccounts();
+      secure.unreadableKey = 'auth_token_v2';
+
+      final result = await signOut(accountId: 'a', token: 'token-a');
+
+      secure.unreadableKey = null;
+      check(result.error).isNotNull();
+      check(marker).deepEquals(['set']);
+      check(await secure.read(key: 'auth_token_v2')).equals('token-a');
+      check(await storage.getAuthTokenStrict()).isNull();
+      await checkBKept();
+    });
+
+    test('the same token held by an account on another server is left '
+        'alone', () async {
+      await storage.saveServerConfigs([
+        account('a'),
+        account('b', url: 'https://other.example.com'),
+      ]);
+      await signIn('b', password: 'pw-b');
+      await saveBrowserSession('b');
+      await storage.switchActiveServer(fromServerId: 'b', toServerId: 'a');
+      // Both servers accepted the same bearer.
+      await secure.write(key: 'auth_token_server_v1:b', value: 'token-a');
+      await storage.saveAuthToken('token-a');
+
+      await signOut(accountId: 'a', token: 'token-a');
+
+      check(await storage.getAuthTokenStrict()).isNull();
+      check(await vaultedToken('b')).equals('token-a');
+      check(await vaultedCredentials('b')).isNotNull().containsKey('password');
+      check(await storedBrowserSession('b')).isNotNull();
+    });
+
+    test('a stale copy beside a newer sign-in of the same account: only the '
+        'copy goes', () async {
+      await twoAccounts();
+      // An interrupted move left the old session's copy in A's vault; A has
+      // signed in since, with another token.
+      await secure.write(key: 'auth_token_server_v1:a', value: 'token-old');
+
+      final result = await signOut(accountId: 'a', token: 'token-old');
+
+      check(result.error).isNull();
+      check(result.inUse).isFalse();
+      check(await vaultedToken('a')).isNull();
+      check(await storage.getAuthTokenStrict()).equals('token-a');
+      check((await storage.getSavedCredentialsStrict())?['password'])
+          .equals('pw-a');
+      check(await storedBrowserSession('a')).isNotNull();
+      await checkBKept();
+    });
+
+    test('after a failed clear, a full wipe finishes it: the next sign-out '
+        'clears its marker', () async {
+      await twoAccounts();
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+      secure.refusedDeleteKey = 'auth_token_server_v1:a';
+      await signOut(accountId: 'a', token: 'token-a');
+      check(marker).deepEquals(['set']);
+
+      secure.refusedDeleteKey = null;
+      await storage.clearAuthData();
+      await signIn('b', password: 'pw-b');
+      marker.clear();
+      await signOut(accountId: 'b', token: 'token-b');
+
+      check(marker).deepEquals(['set', 'retired']);
+    });
+
     test('a newer sign-in given the same token keeps the live session', () async {
       await twoAccounts();
 
