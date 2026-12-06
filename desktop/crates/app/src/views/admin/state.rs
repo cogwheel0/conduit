@@ -87,6 +87,9 @@ pub enum Notice {
     InvalidEmail,
     /// Refused: the password breaks the server's rule.
     Password,
+    /// An add whose outcome isn't known: there is no person to read back,
+    /// and the list (asked for again) is the evidence.
+    AddUnknown,
     /// A password was set.
     PasswordSet,
     /// The person was signed out on every device.
@@ -684,8 +687,8 @@ impl UsersState {
             }
             AdminChangeOutcome::Refused if result.not_admin => None,
             AdminChangeOutcome::Refused => Some(Notice::refused(result.refusal)),
-            // No person to read back: nothing on screen is the server's.
-            AdminChangeOutcome::Unknown => Some(Notice::Unverified),
+            // No person to read back: the list is the evidence.
+            AdminChangeOutcome::Unknown => Some(Notice::AddUnknown),
         };
         if let Some(draft) = self.adding.as_mut() {
             draft.notice = notice;
@@ -701,7 +704,7 @@ impl UsersState {
         }
         self.end_change();
         if let Some(draft) = self.adding.as_mut() {
-            draft.notice = Some(Notice::Unverified);
+            draft.notice = Some(Notice::AddUnknown);
         }
     }
 
@@ -817,6 +820,51 @@ impl UsersState {
     pub fn admin_back(&mut self) -> Option<(u64, AdminUserRef)> {
         self.not_admin = false;
         self.detail_request()
+    }
+
+    /// The person whose details the inspector draws: the panel is not
+    /// replaced (admin known), Add User is not in its place, and their read
+    /// has them. The inspector draws a draft's form only for this person.
+    fn drawn_person(&self) -> Option<&str> {
+        if self.not_admin || self.adding.is_some() {
+            return None;
+        }
+        let shown = self.shown.as_ref()?;
+        shown.detail.as_ref()?.user.as_ref()?;
+        Some(shown.user_id.as_str())
+    }
+
+    /// The Edit form is on screen.
+    pub fn edit_shown(&self) -> bool {
+        let drawn = self.drawn_person();
+        self.editing
+            .as_ref()
+            .is_some_and(|e| drawn == Some(e.user_id.as_str()))
+    }
+
+    /// The password field is on screen.
+    pub fn password_shown(&self) -> bool {
+        let drawn = self.drawn_person();
+        self.password_for
+            .as_deref()
+            .is_some_and(|id| drawn == Some(id))
+    }
+
+    /// Ends every draft whose form is not on screen, whatever took it away
+    /// (another change's result, a failed read, the admin role lost, the
+    /// person gone, another selected): a typed password, Add User's form or
+    /// an edit of someone's name and email exists only while it is drawn.
+    /// Runs before each draw, which then empties the ended forms' fields.
+    pub fn settle_drafts(&mut self) {
+        if !self.edit_shown() {
+            self.editing = None;
+        }
+        if !self.password_shown() {
+            self.password_for = None;
+        }
+        if self.not_admin {
+            self.adding = None;
+        }
     }
 
     /// Whether a change ended since the last call: the page is to be asked
@@ -1704,7 +1752,7 @@ mod tests {
         s.add_request("Wren", "wren@example.test", "harbour-lantern-42")
             .unwrap();
         s.add_failed();
-        assert_eq!(s.adding.as_ref().unwrap().notice, Some(Notice::Unverified));
+        assert_eq!(s.adding.as_ref().unwrap().notice, Some(Notice::AddUnknown));
         // Once nothing is out, a row can be picked again.
         assert!(s.select("b".into()).is_some());
 
@@ -1738,6 +1786,79 @@ mod tests {
         s.adopt_detail(g, gone("a"));
         assert!(s.take_gone());
         assert!(s.password_for.is_none() && s.editing.is_none());
+    }
+
+    #[test]
+    fn a_draft_lives_only_while_its_form_is_on_screen() {
+        let unreachable = AdminUserDetail {
+            user: None,
+            failure: Some(AdminReadFailure::Unreachable),
+            ..detail("a", "user")
+        };
+        type Way = fn(&mut UsersState, &AdminUserDetail);
+        let ways: [(&str, Way); 9] = [
+            ("another change's read-back failed", |s, unreachable| {
+                let asked = s.ask(Action::SignOut).unwrap();
+                s.asked_request(&asked, String::new()).unwrap();
+                s.adopt_change(change(AdminChangeOutcome::Made, unreachable.clone()));
+            }),
+            ("a read failed", |s, unreachable| {
+                let (g, _) = s.detail_request().unwrap();
+                s.adopt_detail(g, unreachable.clone());
+            }),
+            ("the admin role lost (a page says so)", |s, _| {
+                let (g, _) = s.list_request();
+                let mut refused = page(vec![], 1, 0);
+                refused.failure = Some(AdminReadFailure::NotAdmin);
+                s.adopt_page(g, refused);
+            }),
+            ("the person gone", |s, _| {
+                let (g, _) = s.detail_request().unwrap();
+                s.adopt_detail(g, gone("a"));
+                s.take_gone();
+            }),
+            ("another selected", |s, _| {
+                s.select("b".into());
+            }),
+            ("Add User in its place", |s, _| {
+                s.begin_add();
+            }),
+            ("a made delete", |s, _| {
+                let asked = s.ask(Action::Delete).unwrap();
+                s.asked_request(&asked, String::new()).unwrap();
+                s.adopt_change(change(AdminChangeOutcome::Made, gone("a")));
+            }),
+            ("a change with no answer", |s, _| {
+                s.role_request(AdminRole::Pending).unwrap();
+                s.change_failed();
+            }),
+            ("the selection let go", |s, _| {
+                s.selected = None;
+                s.shown = None;
+            }),
+        ];
+        for (label, way) in ways {
+            let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+            assert!(s.begin_password());
+            s.begin_edit().unwrap();
+            s.settle_drafts();
+            assert!(s.password_shown() && s.edit_shown(), "{label}: drawn");
+            way(&mut s, &unreachable);
+            s.settle_drafts();
+            assert!(s.password_for.is_none(), "{label}: password");
+            assert!(s.editing.is_none(), "{label}: edit");
+        }
+        // Add User's form goes when the panel is replaced.
+        let mut s = UsersState::new(ME.into());
+        s.begin_add();
+        s.not_admin = true;
+        s.settle_drafts();
+        assert!(s.adding.is_none());
+        // And a draft on screen stays.
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        s.begin_password();
+        s.settle_drafts();
+        assert_eq!(s.password_for.as_deref(), Some("a"));
     }
 
     #[test]
@@ -1780,8 +1901,8 @@ mod tests {
                 Some(AdminRefusal::Password),
                 Notice::Password,
             ),
-            // No person to read back: the notice claims nothing on screen.
-            (AdminChangeOutcome::Unknown, None, Notice::Unverified),
+            // No person to read back: the list is the evidence.
+            (AdminChangeOutcome::Unknown, None, Notice::AddUnknown),
         ] {
             assert!(s.adopt_add(added(outcome, refusal)).is_none());
             assert_eq!(s.adding.as_ref().unwrap().notice, Some(notice));

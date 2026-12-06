@@ -2316,5 +2316,6 @@
   "desktopTwoStepRegenerate": "Générer des codes de récupération",
   "desktopTwoStepSignInFirst": "Reconnectez-vous avant de modifier les réglages de l’authentificateur.",
   "desktopTwoStepSignInAgain": "Se reconnecter",
-  "desktopTwoStepCodesNotShown": "Vos codes de récupération ont peut-être été remplacés, mais les nouveaux n'ont pas pu être affichés. Connectez-vous, puis générez-en de nouveaux dans les Réglages."
+  "desktopTwoStepCodesNotShown": "Vos codes de récupération ont peut-être été remplacés, mais les nouveaux n'ont pas pu être affichés. Connectez-vous, puis générez-en de nouveaux dans les Réglages.",
+  "desktopAdminAddUnknown": "Le serveur ne l’a pas confirmé : on ne sait pas si la personne a été ajoutée. Vérifiez la liste avant de réessayer."
 }

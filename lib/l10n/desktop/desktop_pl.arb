@@ -2316,5 +2316,6 @@
   "desktopTwoStepRegenerate": "Wygeneruj kody odzyskiwania",
   "desktopTwoStepSignInFirst": "Zaloguj się ponownie, zanim zmienisz ustawienia uwierzytelniacza.",
   "desktopTwoStepSignInAgain": "Zaloguj się ponownie",
-  "desktopTwoStepCodesNotShown": "Twoje kody odzyskiwania mogły zostać zastąpione, ale nie udało się wyświetlić nowych. Zaloguj się, a następnie wygeneruj nowe w Ustawieniach."
+  "desktopTwoStepCodesNotShown": "Twoje kody odzyskiwania mogły zostać zastąpione, ale nie udało się wyświetlić nowych. Zaloguj się, a następnie wygeneruj nowe w Ustawieniach.",
+  "desktopAdminAddUnknown": "Serwer tego nie potwierdził, więc nie wiadomo, czy osoba została dodana. Sprawdź listę, zanim spróbujesz ponownie."
 }

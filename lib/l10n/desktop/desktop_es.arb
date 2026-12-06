@@ -2316,5 +2316,6 @@
   "desktopTwoStepRegenerate": "Generar códigos de recuperación",
   "desktopTwoStepSignInFirst": "Vuelve a iniciar sesión antes de cambiar la configuración del autenticador.",
   "desktopTwoStepSignInAgain": "Volver a iniciar sesión",
-  "desktopTwoStepCodesNotShown": "Es posible que tus códigos de recuperación se hayan sustituido, pero no se pudieron mostrar los nuevos. Inicia sesión y genera otros nuevos en Ajustes."
+  "desktopTwoStepCodesNotShown": "Es posible que tus códigos de recuperación se hayan sustituido, pero no se pudieron mostrar los nuevos. Inicia sesión y genera otros nuevos en Ajustes.",
+  "desktopAdminAddUnknown": "El servidor no lo confirmó, así que no se sabe si se añadió a la persona. Revisa la lista antes de volver a intentarlo."
 }

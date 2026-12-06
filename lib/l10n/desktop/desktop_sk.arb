@@ -2316,5 +2316,6 @@
   "desktopTwoStepRegenerate": "Vygenerovať záchranné kódy",
   "desktopTwoStepSignInFirst": "Pred zmenou nastavení overovacej aplikácie sa znova prihláste.",
   "desktopTwoStepSignInAgain": "Znova sa prihlásiť",
-  "desktopTwoStepCodesNotShown": "Vaše záchranné kódy mohli byť nahradené, ale nové sa nepodarilo zobraziť. Prihláste sa a v Nastaveniach vygenerujte nové."
+  "desktopTwoStepCodesNotShown": "Vaše záchranné kódy mohli byť nahradené, ale nové sa nepodarilo zobraziť. Prihláste sa a v Nastaveniach vygenerujte nové.",
+  "desktopAdminAddUnknown": "Server to nepotvrdil, takže nie je známe, či bola osoba pridaná. Skôr než to skúsite znova, skontrolujte zoznam."
 }

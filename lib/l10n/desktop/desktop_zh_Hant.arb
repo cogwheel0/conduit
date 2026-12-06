@@ -2316,5 +2316,6 @@
   "desktopTwoStepRegenerate": "產生復原碼",
   "desktopTwoStepSignInFirst": "變更驗證器設定前，請重新登入。",
   "desktopTwoStepSignInAgain": "重新登入",
-  "desktopTwoStepCodesNotShown": "你的復原碼可能已被替換，但無法顯示新的復原碼。請登入，然後在設定中產生新的復原碼。"
+  "desktopTwoStepCodesNotShown": "你的復原碼可能已被替換，但無法顯示新的復原碼。請登入，然後在設定中產生新的復原碼。",
+  "desktopAdminAddUnknown": "伺服器未確認，因此不確定是否已新增此人。請先查看列表，再重試。"
 }

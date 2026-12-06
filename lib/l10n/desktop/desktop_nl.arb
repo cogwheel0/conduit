@@ -2316,5 +2316,6 @@
   "desktopTwoStepRegenerate": "Herstelcodes genereren",
   "desktopTwoStepSignInFirst": "Log opnieuw in voordat je de authenticatorinstellingen wijzigt.",
   "desktopTwoStepSignInAgain": "Opnieuw inloggen",
-  "desktopTwoStepCodesNotShown": "Je herstelcodes zijn mogelijk vervangen, maar de nieuwe konden niet worden getoond. Log in en genereer daarna nieuwe in Instellingen."
+  "desktopTwoStepCodesNotShown": "Je herstelcodes zijn mogelijk vervangen, maar de nieuwe konden niet worden getoond. Log in en genereer daarna nieuwe in Instellingen.",
+  "desktopAdminAddUnknown": "De server heeft dit niet bevestigd, dus het is niet bekend of de persoon is toegevoegd. Controleer de lijst voordat je het opnieuw probeert."
 }

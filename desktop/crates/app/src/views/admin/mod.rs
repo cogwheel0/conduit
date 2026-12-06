@@ -284,6 +284,11 @@ impl AdminWindow {
         if self.users.password_for.is_none() {
             clear(&self.password, window, cx);
         }
+        if self.users.editing.is_none() {
+            for input in [&self.edit_name, &self.edit_email] {
+                clear(input, window, cx);
+            }
+        }
         if self.users.adding.is_none() {
             for input in [&self.add_name, &self.add_email, &self.add_password] {
                 clear(input, window, cx);
@@ -669,8 +674,9 @@ impl Render for AdminWindow {
         if window.focused(cx).is_none() {
             window.focus(&self.table_focus, cx);
         }
-        // Whatever ended a draft (a delete, a person found gone), its fields
-        // never stay filled behind the form they belonged to.
+        // A draft lives only while its form is drawn: ended here, before
+        // drawing, whatever took the form away; then its fields are emptied.
+        self.users.settle_drafts();
         self.tidy_forms(window, cx);
         let server = self.server(cx);
         let content = if self.users.not_admin {
@@ -1118,12 +1124,8 @@ impl AdminWindow {
             last_active(user.last_active_at, &l)
         };
         let busy = self.users.changing.is_some();
-        let editing = self
-            .users
-            .editing
-            .as_ref()
-            .is_some_and(|e| e.user_id == shown.user_id);
-        let typing_password = self.users.password_for.as_deref() == Some(shown.user_id.as_str());
+        let editing = self.users.edit_shown();
+        let typing_password = self.users.password_shown();
         let roles = [AdminRole::Admin, AdminRole::User, AdminRole::Pending];
         let role_offered = roles
             .iter()
@@ -1475,6 +1477,7 @@ fn notice_text(notice: Notice, l: &L10n) -> String {
         Notice::EmailTaken => l.desktop_admin_email_taken(),
         Notice::InvalidEmail => l.desktop_admin_invalid_email(),
         Notice::Password => l.desktop_admin_password_refused(),
+        Notice::AddUnknown => l.desktop_admin_add_unknown(),
         Notice::PasswordSet => l.desktop_admin_password_set(),
         Notice::SignedOut => l.desktop_admin_signed_out(),
     }

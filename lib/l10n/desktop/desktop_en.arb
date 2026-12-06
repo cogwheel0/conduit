@@ -7776,5 +7776,7 @@
   "desktopTwoStepSignInAgain": "Sign In Again",
   "@desktopTwoStepSignInAgain": {"description": "Settings › Profile › Two-Step Verification: button beside 'Sign in again before changing your authenticator settings.' It signs the account out so it can sign in again (its chats on this computer stay); the server allows authenticator changes only within five minutes of a sign-in."},
   "desktopTwoStepCodesNotShown": "Your recovery codes may have been replaced, but the new ones couldn't be shown. Sign in, then generate new ones in Settings.",
-  "@desktopTwoStepCodesNotShown": {"description": "Sign-in page, after Settings › Profile › Two-Step Verification › Generate Recovery Codes signed the account out: new recovery codes may have been made, but this app could not show them (the answer was lost or unreadable)."}
+  "@desktopTwoStepCodesNotShown": {"description": "Sign-in page, after Settings › Profile › Two-Step Verification › Generate Recovery Codes signed the account out: new recovery codes may have been made, but this app could not show them (the answer was lost or unreadable)."},
+  "desktopAdminAddUnknown": "The server didn’t confirm this, so it isn’t known whether the person was added. Check the list before trying again.",
+  "@desktopAdminAddUnknown": {"description": "Admin Panel › Users, in the Add User form when the server did not confirm the add (no answer, or an error such as a proxy’s 502): it may or may not have been made. The list of people is read again, so it is the evidence; nothing is read back for a person who may not exist."}
 }

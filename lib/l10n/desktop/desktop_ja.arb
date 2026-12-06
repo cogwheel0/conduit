@@ -2316,5 +2316,6 @@
   "desktopTwoStepRegenerate": "リカバリーコードを生成",
   "desktopTwoStepSignInFirst": "認証アプリの設定を変更する前に、もう一度サインインしてください。",
   "desktopTwoStepSignInAgain": "もう一度サインイン",
-  "desktopTwoStepCodesNotShown": "リカバリーコードが置き換えられた可能性がありますが、新しいコードを表示できませんでした。サインインしてから、設定で新しいコードを生成してください。"
+  "desktopTwoStepCodesNotShown": "リカバリーコードが置き換えられた可能性がありますが、新しいコードを表示できませんでした。サインインしてから、設定で新しいコードを生成してください。",
+  "desktopAdminAddUnknown": "サーバーが確認しなかったため、追加されたかどうかはわかりません。もう一度試す前に一覧を確認してください。"
 }
