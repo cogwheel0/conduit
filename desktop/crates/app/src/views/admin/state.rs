@@ -841,6 +841,17 @@ impl UsersState {
     }
 }
 
+/// The server's name for `role`.
+pub fn role_name(role: AdminRole) -> &'static str {
+    match role {
+        AdminRole::Admin => "admin",
+        AdminRole::User => "user",
+        AdminRole::Pending => "pending",
+        // A role a newer daemon names: never one this app offers.
+        AdminRole::Unknown => "",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1550,6 +1561,16 @@ mod tests {
                 .is_none()
         );
 
+        // The field was let go (Cancel) by the Yes: nothing is sent.
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        s.begin_password();
+        let asked = s.ask(Action::Password).unwrap();
+        s.cancel_password();
+        assert!(
+            s.asked_request(&asked, "harbour-lantern-42".into())
+                .is_none()
+        );
+
         // Sign Out All Devices made says so.
         let mut s = showing(vec![person("a", "user")], "a", "user");
         let asked = s.ask(Action::SignOut).unwrap();
@@ -1612,16 +1633,5 @@ mod tests {
         // An answer for another account, or with nothing out, is dropped.
         assert!(s.adopt_add(added(AdminChangeOutcome::Made, None)).is_none());
         assert_eq!(s.selected.as_deref(), Some("new"));
-    }
-}
-
-/// The server's name for `role`.
-pub fn role_name(role: AdminRole) -> &'static str {
-    match role {
-        AdminRole::Admin => "admin",
-        AdminRole::User => "user",
-        AdminRole::Pending => "pending",
-        // A role a newer daemon names: never one this app offers.
-        AdminRole::Unknown => "",
     }
 }

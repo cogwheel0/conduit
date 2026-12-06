@@ -272,7 +272,7 @@ void main() {
             check(
               because: name,
               server.bodies.single! as Map<String, Object>,
-            ).deepEquals(body! as Map<String, Object>);
+            ).deepEquals(body as Map<String, Object>);
           }
           server.answerRaw(method, path, 200, 'not json');
           check(because: name, await run()).isNull();

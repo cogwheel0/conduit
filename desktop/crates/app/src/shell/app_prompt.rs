@@ -533,17 +533,20 @@ mod tests {
                 if cancel_first {
                     focus_cancel_next(cx);
                 }
-                let _ = window.prompt(
+                drop(window.prompt(
                     PromptLevel::Warning,
                     "Delete?",
                     None,
                     &[PromptButton::ok("Delete"), PromptButton::cancel("Cancel")],
                     cx,
-                );
+                ));
                 focus_cancel_next_off(cx);
                 let prompt = shown_on(window.window_handle(), cx).unwrap();
                 let prompt = prompt.read(cx);
-                assert!(prompt.focus_handle(cx) == prompt.focus[on], "{cancel_first}");
+                assert!(
+                    prompt.focus_handle(cx) == prompt.focus[on],
+                    "{cancel_first}"
+                );
             });
         }
     }
