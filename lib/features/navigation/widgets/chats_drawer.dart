@@ -1603,7 +1603,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     try {
       await ref
           .read(foldersProvider.notifier)
-          .deleteFolderKeepingContents(folder.id);
+          .deleteFolder(folder.id);
       // Back no longer returns to the deleted folder.
       NavigationService.forgetPath('/folder/${folder.id}');
       ConduitHaptics.mediumImpact();
