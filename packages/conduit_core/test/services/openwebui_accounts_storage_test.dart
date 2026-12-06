@@ -1541,14 +1541,15 @@ void main() {
       String? accountId,
       String? token,
       String? serverId,
-      bool newer = false,
+      Set<String> signedInSince = const {},
       Future<bool>? webViewPurge,
     }) => storage.signOutSession(
       accountId: accountId,
       serverId: serverId,
       token: token,
       webViewPurge: webViewPurge,
-      newerSessionCommitted: () => newer,
+      newerSessionCommitted: () => signedInSince.isNotEmpty,
+      signedInSince: signedInSince.contains,
       markIncomplete: () async {
         marker.add('set');
         return true;
@@ -1734,6 +1735,37 @@ void main() {
       check(await storage.getAuthTokenStrict()).equals('token-b');
     });
 
+    test('no token known, the account signed in again since: its vault holds '
+        'that sign-in, and stays', () async {
+      await twoAccounts();
+      // A signed in again, then the user switched to B.
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+
+      final result = await signOut(
+        accountId: 'a',
+        token: null,
+        signedInSince: {'a', 'b'},
+      );
+
+      check(result.error).isNull();
+      check(await vaultedToken('a')).equals('token-a');
+      check(await vaultedCredentials('a')).isNotNull();
+    });
+
+    test('a token found nowhere, the account\'s vault holding another: that is '
+        'a sign-in since, and it stays', () async {
+      await twoAccounts();
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+      await secure.write(key: 'auth_token_server_v1:a', value: 'token-new');
+
+      final result = await signOut(accountId: 'a', token: 'token-old');
+
+      check(result.error).isNull();
+      check(await vaultedToken('a')).equals('token-new');
+      check(await vaultedCredentials('a')).isNotNull();
+      check(await storage.getAuthTokenStrict()).equals('token-b');
+    });
+
     test('found nowhere, another account\'s sign-in newer: it is still looked '
         'for by the account, in its vault, and its token given back to end',
         () async {
@@ -1742,7 +1774,11 @@ void main() {
       // sign-in committed after the sign-out began.
       await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
 
-      final result = await signOut(accountId: 'a', token: null, newer: true);
+      final result = await signOut(
+        accountId: 'a',
+        token: null,
+        signedInSince: {'b'},
+      );
 
       check(result.error).isNull();
       check(result.token).equals('token-a');
@@ -1754,6 +1790,21 @@ void main() {
           .equals('pw-b');
       check(await storedBrowserSession('b')).isNotNull();
       check(marker).isEmpty();
+    });
+
+    test('found by the account, then the purge failing: the token it found is '
+        'still given back to end', () async {
+      await twoAccounts();
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+
+      final result = await signOut(
+        accountId: 'a',
+        token: null,
+        webViewPurge: Future.value(false),
+      );
+
+      check(result.error).isNotNull();
+      check(result.token).equals('token-a');
     });
 
     test('nothing in use, its purge failing: the sign-out does not finish, and '
@@ -1879,7 +1930,7 @@ void main() {
       final result = await signOut(
         accountId: 'a',
         token: 'token-a',
-        newer: true,
+        signedInSince: {'a'},
       );
 
       check(result.inUse).isFalse();
@@ -1911,7 +1962,7 @@ void main() {
       check(result.error).isNotNull();
       check(marker).deepEquals(['set']);
       check(await storage.getAuthTokenStrict()).isNull();
-      check(await storage.getSavedCredentialsStrict()).isNull();
+      check(await secure.read(key: 'user_credentials_v2')).isNull();
       check(await vaultedToken('b')).isNull();
       check(await vaultedCredentials('b')).isNull();
       check(await storedBrowserSession('b')).isNull();
