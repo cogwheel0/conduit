@@ -71,9 +71,10 @@ pub struct AgentFields {
 
 #[derive(Default)]
 struct Number {
-    /// The store's value the field was last filled with, and its text.
-    /// None: fill it on the next draw.
-    filled: Option<(HermesSettingValueDto, String)>,
+    /// The store's value the field was last filled with, its text, and
+    /// the connection and profile it was drawn under. None: fill it on the
+    /// next draw.
+    filled: Option<(HermesSettingValueDto, String, Opened)>,
     edit: Option<Edit>,
 }
 
@@ -142,12 +143,17 @@ impl AgentFields {
 
     /// Number `i`'s text changed: an edit begins (against the value the
     /// field showed), or ends when typed back to it.
+    /// An edit begins under the identity the field was drawn under; a field
+    /// drawn for a connection or profile no longer in use starts none.
     fn typed(&mut self, i: usize, text: &str, cx: &mut Context<Self>) {
-        let opened = self.stores.hermes_admin.read(cx).opened();
+        let epoch = self.epoch_now(cx);
         let number = &mut self.numbers[i];
-        let Some((shown, filled)) = &number.filled else {
+        let Some((shown, filled, drawn)) = &number.filled else {
             return;
         };
+        if drawn.agent_epoch() != epoch {
+            return;
+        }
         if text == filled {
             if number.edit.take().is_some() {
                 self.stores
@@ -157,7 +163,7 @@ impl AgentFields {
         } else if number.edit.is_none() {
             number.edit = Some(Edit {
                 seen: shown.clone(),
-                opened,
+                opened: drawn.clone(),
             });
         }
     }
@@ -228,7 +234,7 @@ impl AgentFields {
                 || number
                     .filled
                     .as_ref()
-                    .is_some_and(|(v, _)| *v == field.value)
+                    .is_some_and(|(v, _, _)| *v == field.value)
             {
                 continue;
             }
@@ -236,7 +242,8 @@ impl AgentFields {
                 Some(n) => n.to_string(),
                 None => String::new(),
             };
-            number.filled = Some((field.value.clone(), text.clone()));
+            let drawn = self.stores.hermes_admin.read(cx).opened();
+            number.filled = Some((field.value.clone(), text.clone(), drawn));
             input.update(cx, |f, cx| f.set_value(text, window, cx));
         }
     }
@@ -995,6 +1002,17 @@ mod tests {
         }
     }
 
+    /// `settings(300)` with the always-allowed commands `list`.
+    fn with_commands(list: &[&str]) -> HermesSettingsDto {
+        let mut s = settings(300);
+        s.settings.push(HermesSettingDto {
+            key: keys::ALLOWED_COMMANDS.into(),
+            value: agent::items(list.iter().map(|c| c.to_string()).collect()),
+            choices: vec![],
+        });
+        s
+    }
+
     /// A gateway whose settings read `settings(timeout)` for the connection
     /// in use, and whose changes are made.
     fn setup(cx: &mut TestAppContext, name: &str) -> (FakeDaemon, Stores) {
@@ -1395,15 +1413,30 @@ mod tests {
     #[gpui_kit::test]
     fn controls_drawn_before_a_profile_change_send_nothing(cx: &mut TestAppContext) {
         let (daemon, stores) = setup(cx, "agent-drawn-profile");
+        daemon.returns::<methods::HermesGatewaySettingsGet>(with_commands(&["ls"]));
+        stores
+            .hermes_admin
+            .update(cx, |a, cx| a.refresh_agent_settings(cx));
+        cx.run_until_parked();
         let (fields, vcx) = fields_in_window(&stores, cx);
         draw(&stores, &fields, vcx);
+        let sets = || daemon.calls::<methods::HermesGatewaySettingsSet>();
+        // Under the profile it was drawn for, an add is sent.
+        let command = fields.read_with(vcx, |f, _| f.command.clone());
+        typed(&command, "pwd", Some(RETURN), vcx);
+        assert_eq!(sets().len(), 1, "an add on the profile drawn was not sent");
+        assert_eq!(
+            sets()[0]["value"]["items"],
+            serde_json::json!(["ls", "pwd"])
+        );
+        draw(&stores, &fields, vcx);
+
         let drawn = stores.hermes_admin.read_with(vcx, |a, _| a.opened());
         stores.hermes_admin.update(vcx, |a, cx| {
             a.adopt_connections(on_profile("a", "research"), cx)
         });
         vcx.run_until_parked();
         // Enter in the command field before the pane draws again.
-        let command = fields.read_with(vcx, |f, _| f.command.clone());
         typed(&command, "git status", Some(RETURN), vcx);
         // A switch drawn before the change, clicked after it.
         vcx.update(|_, cx| {
@@ -1417,6 +1450,27 @@ mod tests {
             );
         });
         vcx.run_until_parked();
+        assert_eq!(
+            sets().len(),
+            1,
+            "a control drawn for the profile before sent"
+        );
+    }
+
+    /// A number field drawn for one profile starts no edit once another is
+    /// in use, even before the pane draws again: nothing is sent.
+    #[gpui_kit::test]
+    fn a_key_in_a_field_drawn_for_the_profile_before_starts_no_edit(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx, "agent-typed-stale");
+        let (fields, vcx) = fields_in_window(&stores, cx);
+        draw(&stores, &fields, vcx);
+        let timeout = fields.read_with(vcx, |f, _| f.timeout.clone());
+        // Another profile, also at 300, read but not drawn yet.
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.adopt_connections(on_profile("a", "research"), cx)
+        });
+        vcx.run_until_parked();
+        typed(&timeout, "60", Some(RETURN), vcx);
         assert!(
             daemon
                 .calls::<methods::HermesGatewaySettingsSet>()
