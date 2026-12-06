@@ -1,0 +1,6 @@
+{
+  "status": 404,
+  "body": {
+    "detail": "Parent group not found."
+  }
+}
