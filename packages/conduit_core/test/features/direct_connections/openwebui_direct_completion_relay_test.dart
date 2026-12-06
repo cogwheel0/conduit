@@ -7,6 +7,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_completio
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/services/openwebui_direct_completion_relay.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -533,6 +534,61 @@ void main() {
       expect(emitted, <Object>[
         const <String, dynamic>{'done': true},
       ]);
+    });
+  });
+
+  // A local server can read a long prompt for many minutes before its first
+  // token; keep-alive comments and empty deltas before it are not an answer.
+  test('relays a first answer that comes 20 minutes in', () {
+    fakeAsync((async) {
+      final body = StreamController<Uint8List>();
+      void line(String text) => body.add(utf8.encode('$text\n\n'));
+      final emitted = <Object>[];
+      final relay = OpenWebUiDirectCompletionRelay(
+        emitChannel: (_, payload) => _recordEmission(emitted, payload),
+        dioFactory: (_) => _dio(
+          _RecordingHttpAdapter(
+            response: ResponseBody(
+              body.stream,
+              200,
+              headers: const <String, List<String>>{
+                'content-type': <String>['text/event-stream'],
+              },
+            ),
+          ),
+        ),
+        closeClients: false,
+      );
+      final run = relay.start(
+        profile: _profile(),
+        trustedRemoteModelId: 'trusted-model',
+        trustedUrlIndex: 2,
+        expectedAccountId: 'user-1',
+        expectedSessionId: 'socket-1',
+        payload: _payload(
+          formData: <String, dynamic>{'model': 'model', 'stream': true},
+        ),
+        acknowledge: (_) {},
+      );
+      var done = false;
+      run.done.then((_) => done = true);
+
+      async.elapse(const Duration(seconds: 1));
+      line(': keep-alive');
+      line('data: {"choices":[{"delta":{"role":"assistant"}}]}');
+      line('data: {"choices":[{"delta":{"content":""}}]}');
+      async.elapse(const Duration(minutes: 20));
+      line('data: {"choices":[{"delta":{"content":"High tide"}}]}');
+      line('data: [DONE]');
+      unawaited(body.close());
+      async.elapse(const Duration(seconds: 1));
+
+      expect(done, isTrue, reason: '$emitted');
+      expect(
+        emitted,
+        contains('data: {"choices":[{"delta":{"content":"High tide"}}]}'),
+      );
+      expect(emitted.last, const <String, dynamic>{'done': true});
     });
   });
 }

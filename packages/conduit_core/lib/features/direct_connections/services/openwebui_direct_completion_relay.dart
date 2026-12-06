@@ -29,6 +29,7 @@ final class OpenWebUiDirectCompletionRelay {
     DirectDioFactory? dioFactory,
     DirectHttpClientPool? clientPool,
     this.closeClients = true,
+    this.streamFirstEventTimeout = kDirectStreamFirstEventTimeout,
     this.streamIdleTimeout = kDirectStreamIdleTimeout,
     this.streamMaxDuration = kDirectStreamMaxDuration,
     this.maxStreamBytes = kMaxDirectStreamBytes,
@@ -43,6 +44,7 @@ final class OpenWebUiDirectCompletionRelay {
        _clientPool = clientPool ?? DirectHttpClientPool(),
        _ownsClientPool = clientPool == null {
     validateDirectCompletionStreamLimits(
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxBytes: maxStreamBytes,
@@ -68,6 +70,7 @@ final class OpenWebUiDirectCompletionRelay {
   final DirectHttpClientPool _clientPool;
   final bool _ownsClientPool;
   final bool closeClients;
+  final Duration streamFirstEventTimeout;
   final Duration streamIdleTimeout;
   final Duration streamMaxDuration;
   final int maxStreamBytes;
@@ -196,7 +199,7 @@ final class OpenWebUiDirectCompletionRelay {
         },
         options: Options(
           responseType: ResponseType.stream,
-          receiveTimeout: streamIdleTimeout,
+          receiveTimeout: streamFirstEventTimeout,
           headers: <String, String>{
             'Accept': request.stream ? 'text/event-stream' : 'application/json',
           },
@@ -325,6 +328,8 @@ final class OpenWebUiDirectCompletionRelay {
     );
     final bytes = directStreamingResponseBytes(
       body,
+      firstEventTimeout: streamFirstEventTimeout,
+      answering: () => transportState.answered,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxBytes: maxStreamBytes,
@@ -368,6 +373,7 @@ final class OpenWebUiDirectCompletionRelay {
     final chunks = <int>[];
     final bytes = directStreamingResponseBytes(
       body,
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxBytes: maxStreamBytes,
@@ -391,6 +397,9 @@ final class OpenWebUiDirectCompletionRelay {
     budget.addEvent();
     budget.add(line);
     _emit(channel, line);
+    if (!transportState.answered && _relayLineAnswers(line)) {
+      transportState.answered = true;
+    }
     if (_isSuccessfulRelayTerminal(line)) {
       transportState.successfulProtocolTerminal = true;
     }
@@ -431,6 +440,39 @@ final class OpenWebUiDirectCompletionRelayRun {
 final class _RelayTransportState {
   bool successfulProtocolTerminal = false;
   bool completedCleanly = false;
+  bool answered = false;
+}
+
+/// Whether a relayed provider line carries an answer. SSE comments and
+/// chunks whose deltas hold no text or tool call do not: some servers send
+/// those long before they answer.
+bool _relayLineAnswers(String line) {
+  final trimmed = line.trim();
+  if (trimmed.startsWith(':')) return false;
+  final data = trimmed.startsWith('data:')
+      ? trimmed.substring('data:'.length).trim()
+      : trimmed;
+  final Object? payload;
+  try {
+    payload = jsonDecode(data);
+  } on FormatException {
+    return true;
+  }
+  final choices = payload is Map ? payload['choices'] : null;
+  if (choices is! List) return true;
+  for (final choice in choices) {
+    if (choice is! Map) continue;
+    if (choice['finish_reason'] != null) return true;
+    final delta = choice['delta'];
+    if (delta is! Map) return true;
+    for (final key in const ['content', 'reasoning_content', 'reasoning']) {
+      final text = delta[key];
+      if (text is String && text.trim().isNotEmpty) return true;
+    }
+    final toolCalls = delta['tool_calls'];
+    if (toolCalls is List && toolCalls.isNotEmpty) return true;
+  }
+  return false;
 }
 
 bool _isSuccessfulRelayTerminal(String line) {
