@@ -239,8 +239,8 @@ void main() {
       expect(sync.pulls, hasLength(2));
     });
 
-    test('a pull that failed in part but brought chats in holds the next '
-        'list back, since that pull announced a change', () async {
+    test('a failed pull holds the list that follows at once, as the one its '
+        'own announcement prompts, and lets a later one through', () async {
       sync.result = const PullResult(
         success: false,
         changedChats: 2,
@@ -249,22 +249,11 @@ void main() {
       );
       await listLibreChat();
 
-      now = now.add(const Duration(seconds: 5));
+      now = now.add(const Duration(seconds: 1));
       await listLibreChat();
       expect(sync.pulls, ['chats.list']);
-    });
 
-    test('a pull whose list arrived but whose every chat failed to download '
-        'stored nothing, so the next list pulls again', () async {
-      sync.result = const PullResult(
-        success: false,
-        changedChats: 2,
-        failedFetches: 2,
-        watermarkAdvanced: false,
-      );
-      await listLibreChat();
-
-      now = now.add(const Duration(seconds: 5));
+      now = now.add(const Duration(seconds: 3));
       await listLibreChat();
       expect(sync.pulls, ['chats.list', 'chats.list']);
     });

@@ -502,6 +502,10 @@ final class ChatsService {
   /// list would pull again, forever.
   static const Duration _refreshFloor = Duration(seconds: 30);
 
+  /// How long a failed pull suppresses the next: past the list its own
+  /// announcement prompts, well short of [_refreshFloor].
+  static const Duration _retryFloor = Duration(seconds: 3);
+
   DateTime? _lastRefresh;
   bool _refreshing = false;
 
@@ -523,19 +527,15 @@ final class ChatsService {
   Future<void> _pullForList() async {
     try {
       final result = await _pull('chats.list');
-      // A pull that failed, with the server out of reach, does not hold
-      // back the next one. The daemon has no trigger of its own for "the
+      // A pull that failed, with the server out of reach, holds the next one
+      // back only briefly. The daemon has no trigger of its own for "the
       // server is back", so the window's next list after that is what
-      // catches up. Without the floor it had to wait 30 s after the failed
-      // pull at launch. Only a failed pull that stored no chat: it
-      // announces nothing, so this cannot loop. One that failed in part and
-      // still brought chats in announces them, and the list that follows
-      // would pull again for as long as that part keeps failing.
-      // `changedChats` counts the chats a pull set out to fetch.
-      if (result != null &&
-          !result.success &&
-          result.changedChats <= result.failedFetches) {
-        _lastRefresh = null;
+      // catches up; with the whole floor it had to wait 30 s after the
+      // failed pull at launch. Briefly rather than not at all: a pull that
+      // failed in part may still have stored chats and announced them, and
+      // the list that announcement prompts must not pull again.
+      if (result?.success == false) {
+        _lastRefresh = _now().subtract(_refreshFloor - _retryFloor);
       }
     } finally {
       _refreshing = false;
