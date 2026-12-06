@@ -867,12 +867,13 @@ impl UsersState {
             (AdminChangeOutcome::Made, _) if action == Action::SignOut => Some(Notice::SignedOut),
             _ => None,
         };
-        if made {
-            match action {
-                Action::Edit => self.editing = None,
-                Action::Password => self.password_for = None,
-                _ => {}
-            }
+        // A made change's draft goes. So does an edit not known: its notice
+        // says the inspector shows what the server has now, which a form
+        // still holding the typed values would not. A refused one stays.
+        match action {
+            Action::Edit if result.outcome != AdminChangeOutcome::Refused => self.editing = None,
+            Action::Password if made => self.password_for = None,
+            _ => {}
         }
         self.shown = Some(Shown {
             user_id: id,
@@ -1732,6 +1733,17 @@ mod tests {
         s.edit_request("Person a", "a.other@example.test").unwrap();
         assert!(s.adopt_change(change(AdminChangeOutcome::Made, detail("a", "user"))));
         assert!(s.editing.is_none());
+        // Not known, with the person read after it: the draft goes too. The
+        // notice says the inspector shows what the server has now, which a
+        // form still holding the typed values would not.
+        s.begin_edit().unwrap();
+        s.edit_request("Person a", "a.unsure@example.test").unwrap();
+        assert!(s.adopt_change(change(AdminChangeOutcome::Unknown, detail("a", "user"))));
+        assert!(s.editing.is_none());
+        assert_eq!(
+            s.shown.as_ref().unwrap().notice,
+            Some(Notice::OutcomeUnknown)
+        );
         // Another person selected ends a draft.
         s.begin_edit().unwrap();
         s.select("b".into());
