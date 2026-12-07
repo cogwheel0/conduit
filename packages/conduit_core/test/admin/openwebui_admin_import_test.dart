@@ -1,0 +1,104 @@
+import 'dart:convert';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/admin/openwebui_admin_import.dart';
+import 'package:test/test.dart';
+
+/// Invented people and passwords only; the passwords are distinct enough
+/// to search for.
+void main() {
+  OpenWebUiImportParse users(String text) =>
+      parseOpenWebUiImport(utf8.encode(text), OpenWebUiImportKind.users);
+
+  String row(OpenWebUiImportRow r) =>
+      '${r.line} ${r.name}|${r.email}|${r.role?.name}|'
+      '${r.hasPassword ? 'set' : 'none'}|${r.problem?.name}';
+
+  test('a users file is read as the web reads it, plus a BOM and quoted '
+      'fields; each row says what is wrong with it, by its line', () {
+    final parsed = users(
+      '﻿Name,Email,Password,Role\r\n'
+      'Nell Brightwater,nell@example.test,tide-lamp-0001,user\r\n'
+      '\r\n'
+      '"Quill, Ashdown",quill@example.test,tide-lamp-0002,ADMIN\n'
+      '"Wren ""Kit"" Abernathy",wren@example.test,tide-lamp-0003,pending\n'
+      'Too,Few,Columns\n'
+      'Odile Marsh,odile@example.test,tide-lamp-0004,owner\n'
+      'Pax Holloway,not-an-email,tide-lamp-0005,user\n'
+      'Isolde Kettering,isolde@example.test,,user\n'
+      ',nameless@example.test,tide-lamp-0006,user\n'
+      'Nell Again,NELL@example.test,tide-lamp-0007,user\n'
+      '"Unclosed,quote@example.test,tide-lamp-0008,user\n'
+      '  Caspian Thorne , caspian@example.test , tide-lamp-0009 , user  \n',
+    );
+    check(parsed.failure).isNull();
+    check(parsed.rows.map(row).toList()).deepEquals([
+      '2 Nell Brightwater|nell@example.test|user|set|null',
+      '4 Quill, Ashdown|quill@example.test|admin|set|null',
+      '5 Wren "Kit" Abernathy|wren@example.test|pending|set|null',
+      '6 Too|Few|null|none|format',
+      '7 Odile Marsh|odile@example.test|null|set|role',
+      '8 Pax Holloway|not-an-email|user|set|email',
+      '9 Isolde Kettering|isolde@example.test|user|none|noPassword',
+      '10 |nameless@example.test|user|set|noName',
+      '11 Nell Again|NELL@example.test|user|set|duplicateInFile',
+      '12 ||null|none|format',
+      '13 Caspian Thorne|caspian@example.test|user|set|null',
+    ]);
+    // A row prints neither its password nor its email.
+    for (final r in parsed.rows) {
+      check(r.toString())
+        ..not((it) => it.contains('tide-lamp'))
+        ..not((it) => it.contains('@'));
+    }
+  });
+
+  test('a members file takes a name and an email; the same rules for the '
+      'email and repeats', () {
+    final parsed = parseOpenWebUiImport(
+      utf8.encode(
+        'Name,Email\n'
+        'Linden Marsh,linden@example.test\n'
+        ',quill@example.test\n'
+        'Pax,not-an-email\n'
+        'Linden Again,LINDEN@example.test\n'
+        'Three,columns@example.test,extra\n',
+      ),
+      OpenWebUiImportKind.members,
+    );
+    check(parsed.failure).isNull();
+    check(parsed.rows.map(row).toList()).deepEquals([
+      '2 Linden Marsh|linden@example.test|null|none|null',
+      '3 |quill@example.test|null|none|null',
+      '4 Pax|not-an-email|null|none|email',
+      '5 Linden Again|LINDEN@example.test|null|none|duplicateInFile',
+      '6 Three|columns@example.test|null|none|format',
+    ]);
+  });
+
+  test('a file is refused whole, holding no row, when it is not text, has '
+      'no rows, or is over a limit', () {
+    final header = 'Name,Email,Password,Role\n';
+    final one = 'Nell,nell@example.test,tide-lamp-0001,user\n';
+    final cases = <(String, List<int>, OpenWebUiImportFailure?)>[
+      ('not UTF-8', [0x4e, 0xff, 0xfe, 0x0a], OpenWebUiImportFailure.unreadable),
+      ('header only', utf8.encode(header), OpenWebUiImportFailure.empty),
+      ('blank lines only', utf8.encode('$header\n\r\n  \n'),
+          OpenWebUiImportFailure.empty),
+      ('nothing at all', <int>[], OpenWebUiImportFailure.empty),
+      ('1,000 rows', utf8.encode(header + one * 1000), null),
+      ('1,001 rows', utf8.encode(header + one * 1001),
+          OpenWebUiImportFailure.tooManyRows),
+      ('1 MB', [...utf8.encode(header + one), ...List.filled(
+          openWebUiImportMaxBytes - (header + one).length, 0x0a)], null),
+      ('over 1 MB', [...utf8.encode(header + one), ...List.filled(
+          openWebUiImportMaxBytes - (header + one).length + 1, 0x0a)],
+          OpenWebUiImportFailure.tooLarge),
+    ];
+    for (final (label, bytes, failure) in cases) {
+      final parsed = parseOpenWebUiImport(bytes, OpenWebUiImportKind.users);
+      check(because: label, parsed.failure).equals(failure);
+      if (failure != null) check(because: label, parsed.rows).isEmpty();
+    }
+  });
+}

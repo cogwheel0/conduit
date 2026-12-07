@@ -1,0 +1,207 @@
+import 'dart:convert';
+
+import 'openwebui_admin_users.dart';
+
+/// What an import file adds: people to the server (Name, Email, Password,
+/// Role, as the web's Add User › CSV Import), or existing people to a group
+/// (Name, Email, as the web's group Users › Import).
+enum OpenWebUiImportKind { users, members }
+
+/// What is wrong with one row; such a row is never sent.
+enum OpenWebUiImportProblem {
+  /// Not the kind's number of columns, or a quote left open.
+  format,
+
+  /// Not admin, user or pending.
+  role,
+
+  /// Not an address the server would read as one.
+  email,
+
+  /// The password is blank (the server would take it; Add User doesn't).
+  noPassword,
+
+  /// The name is blank.
+  noName,
+
+  /// The email is already on an earlier row (case-insensitive).
+  duplicateInFile,
+}
+
+/// Why a whole file is refused, holding no row.
+enum OpenWebUiImportFailure {
+  /// Not UTF-8 text.
+  unreadable,
+
+  /// No row after the header.
+  empty,
+
+  /// Over [openWebUiImportMaxBytes].
+  tooLarge,
+
+  /// More rows than [openWebUiImportMaxRows].
+  tooManyRows,
+}
+
+const openWebUiImportMaxRows = 1000;
+const openWebUiImportMaxBytes = 1024 * 1024;
+
+/// One row of an import file, by its line. Holds the password (users
+/// only), so it prints neither that nor the email.
+final class OpenWebUiImportRow {
+  const OpenWebUiImportRow({
+    required this.line,
+    required this.name,
+    required this.email,
+    this.role,
+    this.password = '',
+    this.problem,
+  });
+
+  /// The row's line in the file, from 1 (the header).
+  final int line;
+  final String name;
+  final String email;
+  final OpenWebUiUserRole? role;
+  final String password;
+  final OpenWebUiImportProblem? problem;
+
+  bool get hasPassword => password.isNotEmpty;
+  bool get ready => problem == null;
+
+  @override
+  String toString() => 'OpenWebUiImportRow(line $line, <redacted>)';
+}
+
+/// A file read: its rows, or why none are taken.
+final class OpenWebUiImportParse {
+  const OpenWebUiImportParse.rows(this.rows) : failure = null;
+  const OpenWebUiImportParse.failed(this.failure) : rows = const [];
+
+  final List<OpenWebUiImportRow> rows;
+  final OpenWebUiImportFailure? failure;
+}
+
+/// Reads an import file as the web does: the first line is the header, a
+/// blank line is skipped, `\r\n` or `\n` ends a line, and each column is
+/// trimmed. Also: a field may be in double quotes (`""` inside is a
+/// quote), so a name may hold a comma. The bytes
+/// are only read here; nothing of them is kept but the rows.
+OpenWebUiImportParse parseOpenWebUiImport(
+  List<int> bytes,
+  OpenWebUiImportKind kind,
+) {
+  if (bytes.length > openWebUiImportMaxBytes) {
+    return const OpenWebUiImportParse.failed(OpenWebUiImportFailure.tooLarge);
+  }
+  final String text;
+  try {
+    text = utf8.decode(bytes);
+  } on FormatException {
+    return const OpenWebUiImportParse.failed(
+      OpenWebUiImportFailure.unreadable,
+    );
+  }
+  // A leading BOM sits in the header, which is skipped.
+  final lines = text.split('\n');
+  final taken = <(int, String)>[];
+  for (var i = 1; i < lines.length; i++) {
+    final line = lines[i].endsWith('\r')
+        ? lines[i].substring(0, lines[i].length - 1)
+        : lines[i];
+    if (line.trim().isEmpty) continue;
+    taken.add((i + 1, line));
+  }
+  if (taken.isEmpty) {
+    return const OpenWebUiImportParse.failed(OpenWebUiImportFailure.empty);
+  }
+  if (taken.length > openWebUiImportMaxRows) {
+    return const OpenWebUiImportParse.failed(
+      OpenWebUiImportFailure.tooManyRows,
+    );
+  }
+  final columns = kind == OpenWebUiImportKind.users ? 4 : 2;
+  final seen = <String>{};
+  final rows = <OpenWebUiImportRow>[];
+  for (final (line, text) in taken) {
+    final fields = _fields(text);
+    if (fields == null) {
+      rows.add(
+        OpenWebUiImportRow(
+          line: line,
+          name: '',
+          email: '',
+          problem: OpenWebUiImportProblem.format,
+        ),
+      );
+      continue;
+    }
+    String at(int i) => i < fields.length ? fields[i] : '';
+    final name = at(0);
+    final email = at(1);
+    final role = kind == OpenWebUiImportKind.users
+        ? OpenWebUiUserRole.parse(at(3).toLowerCase())
+        : null;
+    final password = kind == OpenWebUiImportKind.users ? at(2) : '';
+    final problem = switch (()) {
+      _ when fields.length != columns => OpenWebUiImportProblem.format,
+      _ when kind == OpenWebUiImportKind.users && name.isEmpty =>
+        OpenWebUiImportProblem.noName,
+      _ when !openWebUiEmailFormatValid(email) => OpenWebUiImportProblem.email,
+      _ when kind == OpenWebUiImportKind.users && role == null =>
+        OpenWebUiImportProblem.role,
+      _ when kind == OpenWebUiImportKind.users && password.isEmpty =>
+        OpenWebUiImportProblem.noPassword,
+      _ when seen.contains(email.toLowerCase()) =>
+        OpenWebUiImportProblem.duplicateInFile,
+      _ => null,
+    };
+    if (openWebUiEmailFormatValid(email)) seen.add(email.toLowerCase());
+    rows.add(
+      OpenWebUiImportRow(
+        line: line,
+        name: name,
+        email: email,
+        role: problem == OpenWebUiImportProblem.format ? null : role,
+        password: problem == OpenWebUiImportProblem.format ? '' : password,
+        problem: problem,
+      ),
+    );
+  }
+  return OpenWebUiImportParse.rows(List.unmodifiable(rows));
+}
+
+/// A line's fields, each trimmed; null for a quote left open.
+List<String>? _fields(String line) {
+  final fields = <String>[];
+  final field = StringBuffer();
+  var quoted = false;
+  var i = 0;
+  while (i < line.length) {
+    final c = line[i];
+    if (quoted) {
+      if (c == '"') {
+        if (i + 1 < line.length && line[i + 1] == '"') {
+          field.write('"');
+          i += 2;
+          continue;
+        }
+        quoted = false;
+      } else {
+        field.write(c);
+      }
+    } else if (c == '"' && field.toString().trim().isEmpty) {
+      field.clear();
+      quoted = true;
+    } else if (c == ',') {
+      fields.add(field.toString().trim());
+      field.clear();
+    } else {
+      field.write(c);
+    }
+    i++;
+  }
+  if (quoted) return null;
+  fields.add(field.toString().trim());
+  return fields;
+}
