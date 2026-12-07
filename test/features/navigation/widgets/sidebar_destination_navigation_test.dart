@@ -173,6 +173,15 @@ void main() {
         find.byWidgetPredicate((w) => w is TerminalTab && w.isActive),
         findsNothing,
       );
+
+      // So a file a chat asks to show opens the Terminal page, as in the
+      // sliding layout.
+      ProviderScope.containerOf(
+        page,
+      ).read(terminalDisplayFileProvider.notifier).show('/demo/report.txt');
+      await tester.pumpAndSettle();
+      expect(NavigationService.currentRoute, Routes.terminal);
+      expect(tester.takeException(), isNull);
     });
   }
 

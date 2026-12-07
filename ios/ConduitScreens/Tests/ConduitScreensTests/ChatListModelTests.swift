@@ -358,21 +358,32 @@ final class ChatListModelTests: XCTestCase {
     await settle()
     XCTAssertEqual(host.count(Methods.ChatsFolder.self), 1)
 
-    // A chat moved into it.
+    // Chats moved into it, one of them pinned.
+    host.answer(
+      Methods.ChatsList.self,
+      list(
+        [chat("a", folderId: "f"), chat("b", folderId: "f"), chat("p", pinned: true, folderId: "f")],
+        folders: [kites]))
+    changed()
+    await model.settled()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
+
+    // The pinned one, which the folder's answer holds too, is deleted.
     host.answer(
       Methods.ChatsList.self,
       list([chat("a", folderId: "f"), chat("b", folderId: "f")], folders: [kites]))
     changed()
     await model.settled()
     await settle()
-    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 3, "a pinned chat left it")
 
     model.toggleFolder("f")
     await settle()
-    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2, "nothing for a closed folder")
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 3, "nothing for a closed folder")
     model.toggleFolder("f")
     await settle()
-    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 3, "asked afresh as it opens")
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 4, "asked afresh as it opens")
   }
 
   func testPullToRefreshAsksOpenFoldersAgainOnceItHasPulled() async {

@@ -206,8 +206,11 @@ class _SidebarOverlayDismissListenerState
 
   void _displayRequestedFile() {
     final request = ref.read(terminalDisplayFileProvider);
-    if (!ref.read(appSettingsProvider).slidingSidebarEnabled ||
-        request == null) {
+    // Where Terminal is a page: the sliding layout, and under the native
+    // list, whose hidden tabbed sidebar keeps its Terminal tab idle.
+    if (request == null ||
+        !(ref.read(appSettingsProvider).slidingSidebarEnabled ||
+            ref.read(nativeDrawerChosenProvider))) {
       return;
     }
     if (!identical(request, _request)) {

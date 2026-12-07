@@ -539,7 +539,8 @@ public final class ChatListModel: ObservableObject {
     }
     var nowFiled: [String: Set<String>] = [:]
     let known = Set(answer.folders.map(\.id))
-    for chat in answer.chats where !chat.pinned && !chat.archived {
+    // Pinned chats too: the folder's own answer holds them.
+    for chat in answer.chats where !chat.archived {
       guard let folderId = chat.folderId, known.contains(folderId) else { continue }
       nowFiled[folderId, default: []].insert(chat.id)
     }
