@@ -28,9 +28,10 @@ final class AdminService {
 
   final ProviderContainer _container;
 
-  /// The hidden switches from the last `/api/config` read that answered, for
-  /// the session and server it was read in ([_hidden]).
-  ({Object session, String server, Set<(String, String)> hidden})? _lastHidden;
+  /// The hidden switches from the last `/api/config` read that answered,
+  /// for each account and server address ([_hidden]): another account's
+  /// read never replaces them, and they outlive a sign-in again.
+  final _lastHidden = <(String, String), Set<(String, String)>>{};
   Future<void> _changes = Future<void>.value();
 
   /// Waits for a change still out, so a read asked meanwhile sees what it
@@ -523,15 +524,16 @@ final class AdminService {
 
   /// The switches hidden with their server feature, by the features the
   /// server's `/api/config` reports now (one request; nothing is published,
-  /// so the app's config is as it was). Not read: the flags last read here for this account's
-  /// session stand; before any, the app's own config.
+  /// so the app's config is as it was). Not read, or not a config: the
+  /// flags last read here for this account at this address stand; before
+  /// any, the app's own config.
   Future<Set<(String, String)>> _hidden(
     String accountId,
     ApiService api,
     ApiAuthSnapshot snapshot,
     Object session,
   ) async {
-    final server = api.serverConfig.id;
+    final key = (accountId, api.serverConfig.url);
     try {
       final features = await api.getServerFeatures(authSnapshot: snapshot);
       // An answer counts only for the account it was asked for: one that
@@ -539,7 +541,7 @@ final class AdminService {
       _stillIn(accountId, session, api, snapshot);
       if (features != null) {
         final hidden = openWebUiPermissionsHiddenByFeatures(features);
-        _lastHidden = (session: session, server: server, hidden: hidden);
+        _lastHidden[key] = hidden;
         return hidden;
       }
     } on RpcError {
@@ -547,12 +549,8 @@ final class AdminService {
     } on Object {
       // The flags last read stand.
     }
-    final last = _lastHidden;
-    if (last != null &&
-        identical(last.session, session) &&
-        last.server == server) {
-      return last.hidden;
-    }
+    final last = _lastHidden[key];
+    if (last != null) return last;
     try {
       await _container.read(backendConfigProvider.future);
     } on Object {

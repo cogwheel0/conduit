@@ -801,11 +801,20 @@ void main() {
       check(noAccess?.failure).equals(OpenWebUiAdminFailure.notFound);
       // The server's features, as `/api/config` reports them.
       server.answer('GET', '/api/config', 200, {
+        'version': '0.13.5',
         'features': {'enable_notes': false, 'enable_tools': true},
       });
       check(
         await api.getServerFeatures(authSnapshot: snapshot),
       ).isNotNull().deepEquals({'enable_notes': false, 'enable_tools': true});
+      // A config with no flags at all is still a config.
+      server.answer('GET', '/api/config', 200, {'version': '0.13.5'});
+      check(
+        await api.getServerFeatures(authSnapshot: snapshot),
+      ).isNotNull().isEmpty();
+      // Anything else (an error's body, a list) is not one.
+      server.answer('GET', '/api/config', 200, {'detail': 'sign in'});
+      check(await api.getServerFeatures(authSnapshot: snapshot)).isNull();
       server.answer('GET', '/api/config', 200, ['sign in']);
       check(await api.getServerFeatures(authSnapshot: snapshot)).isNull();
     });

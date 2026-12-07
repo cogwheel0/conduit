@@ -1159,9 +1159,42 @@ fn close_window(w: AnyWindowHandle, cx: &mut App) {
     let _ = w.update(cx, |_, window, _| window.remove_window());
 }
 
+/// Quit: Settings' sheets and the pre-quit saves first, then the Admin
+/// Panel by its rule. Once the panel has closed, Quit starts over, so what
+/// changed while its question waited (a sheet opened, a note typed) is
+/// asked about and saved too; it can't come back to the panel, which is
+/// gone. A No to any later question keeps the app, without the panel.
+pub(crate) fn quit_app(cx: &mut App) {
+    if admin_asking(cx) {
+        crate::shell::sheet::beep(cx);
+        return;
+    }
+    crate::views::sheet::quit_with(
+        cx,
+        std::rc::Rc::new(|cx: &mut App| {
+            if !close_admin(|cx| cx.defer(quit_app), cx) {
+                cx.quit();
+            }
+        }),
+    );
+}
+
+/// The Admin Panel has a question up: Quit and Close Window ask nothing
+/// more and close nothing meanwhile.
+fn admin_asking(cx: &mut App) -> bool {
+    cx.try_global::<AppState>()
+        .and_then(|s| s.admin_window.as_ref().map(|(h, _)| *h))
+        .is_some_and(|handle| crate::shell::sheet::question_up(handle, cx))
+}
+
 /// Closes the Admin Panel, however asked, by its rule
 /// ([`views::admin::AdminWindow::close`]): its rows and details go with it,
 /// and `then` runs once it has gone. False with no Admin Panel open.
+///
+/// The attempt waits for the update under way to finish: a key (⌘Q in the
+/// panel) runs inside the panel's own update, where it can't be updated
+/// again. Once that has finished, a window that can't be updated is gone:
+/// it is forgotten and `then` runs. While the panel asks, nothing closes.
 fn close_admin(then: impl FnOnce(&mut App) + 'static, cx: &mut App) -> bool {
     let Some((handle, view)) = cx
         .try_global::<AppState>()
@@ -1169,17 +1202,24 @@ fn close_admin(then: impl FnOnce(&mut App) + 'static, cx: &mut App) -> bool {
     else {
         return false;
     };
-    let closed = Box::new(move |cx: &mut App| {
-        cx.global_mut::<AppState>().admin_window = None;
-        then(cx);
+    cx.defer(move |cx| {
+        if admin_asking(cx) {
+            crate::shell::sheet::beep(cx);
+            return;
+        }
+        let mut closed = Some(Box::new(move |cx: &mut App| {
+            cx.global_mut::<AppState>().admin_window = None;
+            then(cx);
+        }) as Box<dyn FnOnce(&mut App)>);
+        let _ = handle.update(cx, |_, window, cx| {
+            if let Some(closed) = closed.take() {
+                view.update(cx, |v, cx| v.close(closed, window, cx));
+            }
+        });
+        if let Some(closed) = closed {
+            closed(cx);
+        }
     });
-    let open = handle.update(cx, |_, window, cx| {
-        view.update(cx, |v, cx| v.close(closed, window, cx))
-    });
-    if open.is_err() {
-        cx.global_mut::<AppState>().admin_window = None;
-        return false;
-    }
     true
 }
 
@@ -1197,17 +1237,8 @@ fn with_active_window(cx: &mut App, f: impl FnOnce(&mut gpui_kit::Window) + 'sta
 
 fn register_actions(cx: &mut App) {
     views::chat::remote_image::register(cx);
-    // Quit with the Admin Panel open closes it by its rule first.
-    cx.on_action(|_: &Quit, cx| {
-        crate::views::sheet::quit_with(
-            cx,
-            std::rc::Rc::new(|cx: &mut App| {
-                if !close_admin(|cx| cx.quit(), cx) {
-                    cx.quit();
-                }
-            }),
-        )
-    });
+    // Once the key's own update has finished (see `close_admin`).
+    cx.on_action(|_: &Quit, cx| cx.defer(quit_app));
     cx.on_action(|_: &About, cx| open_settings(Some(Tab::About), cx));
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
