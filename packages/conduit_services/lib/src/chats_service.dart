@@ -223,6 +223,16 @@ abstract interface class ChatTurns {
     required String connection,
     required int revision,
   });
+
+  /// Updates [chatId]'s open scope when older pages are fetched remotely.
+  /// [wholeWindow] marks a reply that is every row the chat holds, whose
+  /// scope-only messages stay where the chat shows them.
+  void prependOpenMessages(
+    String chatId,
+    List<core.ChatMessage> messages, {
+    bool reset = false,
+    bool wholeWindow = false,
+  });
 }
 
 /// [folder] as the sidebar shows it, with whose it is when it is another
@@ -499,11 +509,14 @@ final class ChatsService {
 
   /// The list as this device has it now, asking for no pull.
   Future<ChatList> _listed() async {
-    final conversations = await readSettled(
-      _container,
-      conversationsProvider.future,
+    final results = await Future.wait<Object?>(<Future<Object?>>[
+      readSettled(_container, conversationsProvider.future),
+      _folders(),
+    ]);
+    return _project(
+      results[0]! as List<Conversation>,
+      results[1]! as List<FolderSummary>,
     );
-    return _project(conversations, await _folders());
   }
 
   /// How long a list-prompted pull suppresses the next.
@@ -619,6 +632,32 @@ final class ChatsService {
     return _listed();
   }
 
+  /// Fetches the next older page of messages for a remotely paged chat.
+  Future<ChatOlderResult> loadOlder(String id) async {
+    if (_moved(id) case final moved?) id = await moved;
+    if (hermesSessionOf(id) case final sessionId? when _hermes != null) {
+      final page = await _hermes.loadOlder(sessionId);
+      turns?.prependOpenMessages(
+        id,
+        page.messages,
+        reset: page.reset,
+        wholeWindow: !page.hasOlder,
+      );
+      // A reset replaces the window's messages: the scope's, which keep what
+      // only this chat holds (a prompt kept off a declined model switch, its
+      // note, the turn running here), not the server's rows alone.
+      final messages = page.reset
+          ? turns?.openMessages(id) ?? page.messages
+          : page.messages;
+      return ChatOlderResult(
+        messages: await _messages(messages),
+        hasOlder: page.hasOlder,
+        reset: page.reset,
+      );
+    }
+    return const ChatOlderResult();
+  }
+
   /// The account in charge now, for a request that checks it again after
   /// its wait.
   AccountScope captureAccount() => AccountScope.capture(_container);
@@ -712,15 +751,19 @@ final class ChatsService {
             messages = read;
           }
         }
+        final window = hermes.pagedWindow(sessionId);
         final title =
             await hermes.titleOf(sessionId) ??
             (messages.isEmpty ? '' : messages.first.content.split('\n').first);
         final parsedMessages = await _messages(messages);
         // A restore, undo, or gateway reconnect while title or parsing ran:
         // the transcript read above may include removed turns, so read again.
+        // So too an older page that came in meanwhile: what this answer says
+        // of older rows is the window's as it is now.
         if (hermes.forgets(sessionId) != forgotten ||
             turns?.staleHermesRevision(id) != revision ||
-            hermes.connection.gateway != connection) {
+            hermes.connection.gateway != connection ||
+            !identical(hermes.pagedWindow(sessionId), window)) {
           continue;
         }
         return ChatDetail(
@@ -734,6 +777,7 @@ final class ChatsService {
           // window and usage.
           abilities: hermes.abilities(sessionId),
           hermes: hermes.chatState(sessionId),
+          hasOlder: hermes.hasOlder(sessionId),
         );
       }
     }

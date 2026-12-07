@@ -227,6 +227,7 @@
   "chatMessageServerWritten": "ChatMessageDto",
   "chatMessageVersionDto": "ChatMessageVersionDto",
   "chatMessageVersionFailed": "ChatMessageVersionDto",
+  "chatOlderResult": "ChatOlderResult",
   "chatPromptAnswer": "ChatPromptAnswer",
   "chatPromptAnswerItem": "ChatPromptAnswerItem",
   "chatPromptAskUser": "ChatPromptDto",

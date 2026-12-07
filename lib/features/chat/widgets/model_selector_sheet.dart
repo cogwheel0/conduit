@@ -6,6 +6,8 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/utils/model_logos.dart'
+    show modelLogoCatalogRevisionProvider;
 
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/models/model.dart';
@@ -222,6 +224,7 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(modelLogoCatalogRevisionProvider);
     final pinnedModelIds = ref.watch(effectivePinnedModelIdsProvider);
     final hasOpenWebUiAccount = ref.watch(openWebUiAccountAvailableProvider);
     final localDefaultModelId = ref.watch(appSettingsProvider).defaultModel;
@@ -666,6 +669,7 @@ class _ModelGroup extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(modelLogoCatalogRevisionProvider);
     if (models.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: Spacing.xxl),

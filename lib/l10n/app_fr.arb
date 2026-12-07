@@ -5399,5 +5399,10 @@
   "labsArchivedChats": "Discussions archivées natives",
   "labsFooter": "Essayez les versions natives de certains écrans. Elles peuvent changer ou disparaître. Les sessions Hermes conservent leur propre liste Archivé.",
   "archivedChatsEmpty": "Aucune discussion archivée",
+  "chatShowEarlier": "Afficher les précédents",
+  "chatShowEarlierFailed": "Impossible de charger les messages précédents. Réessayez.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
   "memoryServerOff": "Les mémoires sont désactivées sur ce serveur."
 }

@@ -12834,6 +12834,9 @@ public struct ChatDetail: Codable, Equatable, Sendable {
   /// A shared chat opened from its link (`chats.openShared`), shown
   /// read-only: its link, and whether Clone Chat is offered.
   public var sharedLink: SharedLinkChatDto?
+  /// Whether older messages remain on the server before [messages] and can
+  /// be fetched on demand with `chats.loadOlder`.
+  public var hasOlder: Bool
 
   public init(
     summary: ChatSummary,
@@ -12845,7 +12848,8 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     shareId: String? = nil,
     tasks: [ChatTaskDto] = [],
     hermes: HermesChatDto? = nil,
-    sharedLink: SharedLinkChatDto? = nil
+    sharedLink: SharedLinkChatDto? = nil,
+    hasOlder: Bool = false
   ) {
     self.summary = summary
     self.messages = messages
@@ -12857,6 +12861,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     self.tasks = tasks
     self.hermes = hermes
     self.sharedLink = sharedLink
+    self.hasOlder = hasOlder
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -12870,6 +12875,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     case tasks
     case hermes
     case sharedLink
+    case hasOlder
   }
 
   public init(from decoder: Decoder) throws {
@@ -12884,6 +12890,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     self.tasks = try container.decodeIfPresent([ChatTaskDto].self, forKey: .tasks) ?? []
     self.hermes = try container.decodeIfPresent(HermesChatDto.self, forKey: .hermes)
     self.sharedLink = try container.decodeIfPresent(SharedLinkChatDto.self, forKey: .sharedLink)
+    self.hasOlder = try container.decodeIfPresent(Bool.self, forKey: .hasOlder) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -12898,6 +12905,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     try container.encode(self.tasks, forKey: .tasks)
     try container.encodeIfPresent(self.hermes, forKey: .hermes)
     try container.encodeIfPresent(self.sharedLink, forKey: .sharedLink)
+    try container.encode(self.hasOlder, forKey: .hasOlder)
   }
 }
 
@@ -15337,6 +15345,57 @@ public struct ChatResult: Codable, Equatable, Sendable {
     } else {
       try container.encodeNil(forKey: .chat)
     }
+  }
+}
+
+/// Reply to `chats.loadOlder`: the older messages to add before the ones the
+/// window holds, in chronological order, and whether even older messages
+/// remain on the server.
+///
+/// With [hasOlder] false the page used up the older rows, and [messages] is
+/// the whole window the chat now holds rather than only the rows just read:
+/// a window that missed pages while another one paged takes them from this
+/// reply. Consumers take that window in the order given, keeping what only
+/// they hold where they showed it, even with [reset] unset: prepending the
+/// rows they lack could put them before rows they already hold. A page with
+/// [hasOlder] true is prepended, by id, unless [reset] is set, in which case
+/// [messages] replaces the window.
+public struct ChatOlderResult: Codable, Equatable, Sendable {
+  public var messages: [ChatMessageDto]
+  public var hasOlder: Bool
+  /// True when the server reset its paging cursor (for example after a
+  /// compaction rotation) and [messages] replaces the transcript instead
+  /// of prepending to it.
+  public var reset: Bool
+
+  public init(
+    messages: [ChatMessageDto] = [],
+    hasOlder: Bool = false,
+    reset: Bool = false
+  ) {
+    self.messages = messages
+    self.hasOlder = hasOlder
+    self.reset = reset
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case messages
+    case hasOlder
+    case reset
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.messages = try container.decodeIfPresent([ChatMessageDto].self, forKey: .messages) ?? []
+    self.hasOlder = try container.decodeIfPresent(Bool.self, forKey: .hasOlder) ?? false
+    self.reset = try container.decodeIfPresent(Bool.self, forKey: .reset) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.messages, forKey: .messages)
+    try container.encode(self.hasOlder, forKey: .hasOlder)
+    try container.encode(self.reset, forKey: .reset)
   }
 }
 
@@ -45126,6 +45185,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatResult
   }
 
+  /// Fetches the next older page of messages for a remotely paged chat.
+  ///
+  /// `chats.loadOlder`: ChatRef -> ChatOlderResult.
+  public enum ChatsLoadOlder: ConduitMethod {
+    public static let name = "chats.loadOlder"
+    public typealias Params = ConduitProtocol.ChatRef
+    public typealias Result = ConduitProtocol.ChatOlderResult
+  }
+
   /// Full-text search over titles and message bodies.
   ///
   /// `chats.search`: ChatSearchQuery -> ChatSearchResults.
@@ -48707,6 +48775,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.loadMoreArchived", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.refresh", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.get", params: "ChatRef", result: "ChatResult"),
+  MethodSpec(name: "chats.loadOlder", params: "ChatRef", result: "ChatOlderResult"),
   MethodSpec(name: "chats.search", params: "ChatSearchQuery", result: "ChatSearchResults"),
   MethodSpec(name: "chats.move", params: "MoveChat", result: "ChatList"),
   MethodSpec(name: "chats.folder", params: "FolderRef", result: "FolderContents"),
@@ -49952,6 +50021,7 @@ public enum Conformance {
     "ChatMenuAbilities",
     "ChatMessageDto",
     "ChatMessageVersionDto",
+    "ChatOlderResult",
     "ChatPromptAnswer",
     "ChatPromptAnswerItem",
     "ChatPromptDecision",
@@ -50727,6 +50797,7 @@ public enum Conformance {
     case "ChatMenuAbilities": return try json.roundTrip(ChatMenuAbilities.self)
     case "ChatMessageDto": return try json.roundTrip(ChatMessageDto.self)
     case "ChatMessageVersionDto": return try json.roundTrip(ChatMessageVersionDto.self)
+    case "ChatOlderResult": return try json.roundTrip(ChatOlderResult.self)
     case "ChatPromptAnswer": return try json.roundTrip(ChatPromptAnswer.self)
     case "ChatPromptAnswerItem": return try json.roundTrip(ChatPromptAnswerItem.self)
     case "ChatPromptDecision": return try json.roundTrip(ChatPromptDecision.self)

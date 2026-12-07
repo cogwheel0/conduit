@@ -3447,6 +3447,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   // `chat` stays on the wire as null rather than being left out.
   'chatResultMissing': const ChatResult(),
+  'chatOlderResult': const ChatOlderResult(
+    messages: <ChatMessageDto>[
+      ChatMessageDto(
+        id: 'msg-older-1',
+        role: 'user',
+        content: 'Earlier question',
+        timestampMs: 1758412700000,
+      ),
+    ],
+    hasOlder: true,
+    reset: false,
+  ),
   'ratedResult': const RatedResult(rated: true),
   'stoppedResult': const StoppedResult(stopped: true),
   'noteResult': const NoteResult(
@@ -6522,6 +6534,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'reviewerMode': ReviewerMode.fromJson,
       'chatResult': ChatResult.fromJson,
       'chatResultMissing': ChatResult.fromJson,
+      'chatOlderResult': ChatOlderResult.fromJson,
       'ratedResult': RatedResult.fromJson,
       'stoppedResult': StoppedResult.fromJson,
       'noteResult': NoteResult.fromJson,

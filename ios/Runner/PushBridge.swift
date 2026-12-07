@@ -19,14 +19,16 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
   private static let foregroundReplyTimeout: TimeInterval = 2
 
   private let appGroup = ConduitAppGroup.identifier()
-  private lazy var keys = PushKeyStore(accessGroup: appGroup)
+  private let keys: PushKeyStore
   private var flutterApi: PushFlutterApi?
   private var cachedTapKey: PushTapKey?
   private var launchTap: PlatformPushTap?
   private var tokenWaiters: [(Result<PlatformPushToken?, Error>) -> Void] = []
   private var tokenRequest = 0
+  private var launchRegistrationGeneration = 0
 
   private override init() {
+    keys = PushKeyStore(accessGroup: appGroup)
     super.init()
   }
 
@@ -40,18 +42,25 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
 
   /// Call from `application(_:didFinishLaunchingWithOptions:)`.
   func applicationDidFinishLaunching(launchOptions: [UIApplication.LaunchOptionsKey: Any]?) {
-    #if DEBUG
-      seedDebugSubscription()
-    #endif
     if let userInfo = launchOptions?[.remoteNotification] as? [AnyHashable: Any],
       let tap = verifiedTap(userInfo)
     {
       launchTap = Self.platformTap(tap)
     }
     // Apple asks apps to register on every launch so a rotated token is
-    // noticed. Only when push is set up: registering alone shows no prompt.
-    if !subscriptions().isEmpty {
-      UIApplication.shared.registerForRemoteNotifications()
+    // noticed. Run the Keychain check off the main thread so cold launch
+    // does not stall on securityd XPC before Flutter starts.
+    let registrationGeneration = launchRegistrationGeneration
+    DispatchQueue.global(qos: .utility).async { [weak self] in
+      guard let self else { return }
+      #if DEBUG
+        self.seedDebugSubscription()
+      #endif
+      guard self.hasRegisteredSubscriptions() else { return }
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.launchRegistrationGeneration == registrationGeneration else { return }
+        UIApplication.shared.registerForRemoteNotifications()
+      }
     }
   }
 
@@ -275,6 +284,7 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
     guard transport == .apns else { return }
     UserDefaults.standard.removeObject(forKey: Self.tokenDefaultsKey)
     onMain {
+      self.launchRegistrationGeneration &+= 1
       UIApplication.shared.unregisterForRemoteNotifications()
     }
   }
@@ -323,6 +333,12 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
     tokenRequest += 1
     defer { tokenWaiters = [] }
     return tokenWaiters
+  }
+
+  private func hasRegisteredSubscriptions() -> Bool {
+    ((try? keys.sids()) ?? []).contains { sid in
+      !Self.isDebugSubscription(sid) && ((try? keys.record(sid: sid)) != nil)
+    }
   }
 
   private func subscriptions() -> [PushKeyRecord] {

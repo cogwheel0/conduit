@@ -45,6 +45,8 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
     show HermesSteerUncertain;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
+    show mergeHermesTranscriptResetPage;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -601,6 +603,54 @@ final class TurnsService implements ChatTurns, AddressReplies {
           .setMessages(read);
     }
     session.staleHermes = null;
+  }
+
+  @override
+  void prependOpenMessages(
+    String chatId,
+    List<ChatMessage> messages, {
+    bool reset = false,
+    bool wholeWindow = false,
+  }) {
+    final session = _sessionOf(chatId);
+    if (session == null || session.scope.isDisposed) return;
+    if (reset) {
+      // The reset page is the server's rows; what only this window has (the
+      // turn still running here, a prompt never sent, a decision it waits
+      // on) is not the server's to drop.
+      final current = session.scope.messages;
+      session.scope.container
+          .read(chatMessagesProvider.notifier)
+          .setMessages(mergeHermesTranscriptResetPage(messages, current));
+      return;
+    }
+    if (messages.isEmpty) return;
+    final current = session.scope.messages;
+    if (wholeWindow) {
+      // Every row the chat holds, so what only this scope has (a prompt kept
+      // off a declined model switch, its note, the turn still running) stays
+      // where the chat shows it rather than after the newest answer.
+      session.scope.container
+          .read(chatMessagesProvider.notifier)
+          .setMessages(mergeHermesTranscriptResetPage(messages, current));
+      return;
+    }
+    final addedIds = <String>{for (final m in messages) m.id};
+    // The reply's own order first (a page is older rows, a terminal answer is
+    // the whole window), then what only this window holds: a local turn, a
+    // decision, a prompt never sent.
+    final merged = <ChatMessage>[
+      ...messages,
+      for (final m in current)
+        if (!addedIds.contains(m.id)) m,
+    ];
+    if (merged.length == current.length &&
+        merged.indexed.every((entry) => entry.$2.id == current[entry.$1].id)) {
+      return;
+    }
+    session.scope.container
+        .read(chatMessagesProvider.notifier)
+        .setMessages(merged);
   }
 
   /// Lets go of [chatId]'s scope when nothing runs in it: its transcript was

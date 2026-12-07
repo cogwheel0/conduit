@@ -515,6 +515,7 @@ mod tests {
         daemon.returns::<methods::ChatsGet>(ChatResult {
             chat: Some(ChatDetail {
                 shared_link: None,
+                has_older: false,
                 hermes: None,
                 abilities: Default::default(),
                 temporary: false,
