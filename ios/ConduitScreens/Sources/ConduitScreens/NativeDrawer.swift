@@ -102,6 +102,14 @@ public struct DrawerPresentation: Equatable, Sendable {
 
   public var mayOpen: Bool { !closeAsked }
 
+  /// Where a released finger lets the drawer settle. A close asked for (a
+  /// route change, a hand-off done, Close) stands: a finger that caught the
+  /// drawer on its way out may slow it or follow it, but it comes to rest
+  /// closed.
+  public func release(_ settle: DrawerSettle) -> DrawerSettle {
+    closeAsked && settle.open ? DrawerSettle(open: false, springVelocity: 0) : settle
+  }
+
   /// UIKit presented it; `opening` when the button asked for it.
   public mutating func didPresent(opening: Bool) -> Step {
     presented = true

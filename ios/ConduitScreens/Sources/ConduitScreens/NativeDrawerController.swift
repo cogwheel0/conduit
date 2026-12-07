@@ -169,7 +169,7 @@
     public func flutterDragEnded(velocity: Double) {
       guard flutterDragStart != nil else { return }
       flutterDragStart = nil
-      let settle = motion.settle(from: progress, velocity: velocity)
+      let settle = presentation.release(motion.settle(from: progress, velocity: velocity))
       self.settle(open: settle.open, springVelocity: settle.springVelocity, interactive: true)
     }
 
@@ -209,7 +209,9 @@
       _ = interrupt()
       let animator: UIViewPropertyAnimator
       if UIAccessibility.isReduceMotionEnabled, !interactive {
-        // No slide: the drawer fades in where it rests, or fades away.
+        // No slide: the drawer fades in where it rests, or fades away. A
+        // released drag is not faded: it carries on the finger's own
+        // movement to rest, as a released back swipe does.
         if open {
           progress = 1
           apply()
@@ -288,7 +290,7 @@
         guard panStart != nil else { return }
         panStart = nil
         let velocity = motion.towardOpen(Double(recognizer.velocity(in: view).x))
-        let settle = motion.settle(from: progress, velocity: velocity)
+        let settle = presentation.release(motion.settle(from: progress, velocity: velocity))
         self.settle(open: settle.open, springVelocity: settle.springVelocity, interactive: true)
       default:
         break

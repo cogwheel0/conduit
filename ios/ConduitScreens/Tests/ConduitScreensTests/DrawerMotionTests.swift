@@ -84,4 +84,16 @@ final class DrawerPresentationTests: XCTestCase {
     _ = presented.didPresent(opening: false)
     XCTAssertTrue(presented.didClose())
   }
+
+  func testAFingerThatCatchesAnAskedCloseStillLetsItComeToRestClosed() {
+    var presentation = DrawerPresentation()
+    _ = presentation.didPresent(opening: true)
+    let toOpen = DrawerSettle(open: true, springVelocity: 3)
+    XCTAssertEqual(presentation.release(toOpen), toOpen, "no close asked: the finger decides")
+    // A route change, a committed hand-off or Close asked it to go.
+    presentation.askClose()
+    XCTAssertEqual(presentation.release(toOpen), DrawerSettle(open: false, springVelocity: 0))
+    let toClosed = DrawerSettle(open: false, springVelocity: 2)
+    XCTAssertEqual(presentation.release(toClosed), toClosed, "followed on its way out, it keeps its speed")
+  }
 }
