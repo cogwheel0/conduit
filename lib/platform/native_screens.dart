@@ -23,7 +23,15 @@ enum NativeScreen {
   placeholder(PlatformNativeScreen.placeholder, null),
 
   /// The sidebar's archived chats.
-  archivedChats(PlatformNativeScreen.archivedChats, archivedChatsScreen);
+  archivedChats(PlatformNativeScreen.archivedChats, archivedChatsScreen),
+
+  /// Debug and profile builds only: the chat list's rows in SwiftUI's
+  /// `List`, to measure against [chatListMeasureUIKit]. No switch.
+  chatListMeasureSwiftUI(PlatformNativeScreen.chatListMeasureSwiftUI, null),
+
+  /// Debug and profile builds only: the chat list's rows in a
+  /// `UICollectionView`. No switch.
+  chatListMeasureUIKit(PlatformNativeScreen.chatListMeasureUIKit, null);
 
   const NativeScreen(this._platform, this.entry);
 

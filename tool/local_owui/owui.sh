@@ -18,6 +18,10 @@
 #                                          from the site at URL (media_site.py)
 #                                          and the server, and diagrams
 #                                          (media_chat.py), its ids into DIR
+#   tool/local_owui/owui.sh many-chats     1,200 more chats (200 archived, 20
+#                                          pinned) and 30 folders in three
+#                                          levels, for measuring the chat list
+#                                          (many_chats.py); once per seed
 #   tool/local_owui/owui.sh tool-permissions on|off
 #                                          auto tool permissions on, or back as
 #                                          they were (tool_permissions.py)
@@ -526,6 +530,20 @@ media() {
     --site "$ARG2" --out "$ARG1"
 }
 
+many_chats() {
+  need_venv
+  if ! alive server || [ ! -f "$ENV_FILE" ]; then
+    echo "not running or not seeded: run '$0 up' first" >&2
+    exit 1
+  fi
+  if [ -f "$STATE/many_chats" ]; then
+    echo "already added; '$0 reset' starts over"
+    return
+  fi
+  "$VENV/bin/python" -I "$TOOL_DIR/many_chats.py" --env-file "$ENV_FILE" --data "$DATA"
+  date -u +%FT%TZ > "$STATE/many_chats"
+}
+
 tool_permissions() {
   need_venv
   if [ "$ARG1" != on ] && [ "$ARG1" != off ]; then
@@ -654,12 +672,13 @@ case $command in
   chat) chat ;;
   showcase) showcase ;;
   media) media ;;
+  many-chats) many_chats ;;
   peer) peer ;;
   tool-permissions) tool_permissions ;;
   two-step) two_step ;;
   proxy) proxy ;;
   *)
-    sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'
     exit 64
     ;;
 esac

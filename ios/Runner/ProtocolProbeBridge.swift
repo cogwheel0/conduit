@@ -2,6 +2,7 @@
 import ConduitProtocol
 import Flutter
 import UIKit
+import os
 
 /// The app's one client of the in-app protocol host, which a build with
 /// `--dart-define=CONDUIT_NATIVE_SCREENS=true` starts on the Dart side
@@ -25,6 +26,18 @@ final class ProtocolProbeBridge: ConduitBridge {
 
   /// Stopped and replaced on each attach; started by the first screen.
   private(set) var connection: HostConnection?
+
+  /// Debug and profile builds only: the intervals the chat list's measuring
+  /// screens are read by in Instruments (os_signpost, subsystem
+  /// `app.cogwheel.conduit`, category `native-screens`). A release build
+  /// records none.
+  static let signposter: OSSignposter = {
+    #if DEBUG || CONDUIT_PROFILE
+      OSSignposter(subsystem: "app.cogwheel.conduit", category: "native-screens")
+    #else
+      .disabled
+    #endif
+  }()
   #if DEBUG
     /// The starts of the Dart side the probe last said it opens for, and
     /// listed the chats of.
@@ -41,7 +54,8 @@ final class ProtocolProbeBridge: ConduitBridge {
         clientName: "protocol-probe",
         clientVersion: "1",
         locale: Locale.current.identifier
-      )
+      ),
+      signposter: Self.signposter
     )
     #if DEBUG
       reported = nil

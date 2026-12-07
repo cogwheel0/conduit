@@ -66,6 +66,13 @@ makes:
 - prompts `/orbit` and `/brief` (with a select variable) and an uploaded
   text file.
 
+`owui.sh many-chats` (`many_chats.py`, once per seed) gives the admin a
+chat list the size of a long-used account, for measuring the native chat
+list against the Flutter sidebar: 30 more folders in three levels (three
+open), and 1,200 more chats, 1,000 of them listed (every seventh filed, 20
+pinned) and 200 archived, dated over two years. It reads the counts back
+from the server's database and fails when they differ.
+
 Open WebUI 0.13.4 moved direct connections and Personal Connections (the
 tool servers and terminals kept in the account) into Tether, its companion
 app, and dropped the settings that turned them on. Against it and later
