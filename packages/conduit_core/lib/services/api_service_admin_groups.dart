@@ -156,6 +156,47 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
     return Map<String, Object?>.from(inherited);
   }
 
+  /// What a group's members can reach (its preview's models, knowledge and
+  /// tools). The server reads every model, knowledge base and tool to
+  /// answer, so it is asked only when the Access tab is shown.
+  Future<OpenWebUiAdminGroupAccess> getAdminGroupAccess(
+    String id, {
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.get(
+        '$_groups/id/${Uri.encodeComponent(id)}/preview',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 400 || status == 404) {
+        throw _adminFailure('access', OpenWebUiAdminFailure.notFound, status);
+      }
+      throw await _adminError('access', e, authSnapshot, changes: false);
+    }
+    return OpenWebUiAdminGroupAccess.fromServer(_jsonInBytes(response.data)) ??
+        (throw _adminFailure('access', OpenWebUiAdminFailure.unreachable, 200));
+  }
+
+  /// The server's feature flags as `/api/config` reports them now (its
+  /// `features`), with nothing else that config read does; null when the
+  /// answer isn't a config. Every config names the server's `version`; an
+  /// error's body doesn't. A config without `features` has no flags.
+  Future<Map<String, Object?>?> getServerFeatures({
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final response = await _dio.get(
+      '/api/config',
+      options: _withAuthSnapshot(Options(), authSnapshot),
+    );
+    final body = _jsonInBytes(response.data);
+    if (body is! Map || body['version'] is! String) return null;
+    final features = body['features'];
+    return features is Map ? Map<String, Object?>.from(features) : const {};
+  }
+
   /// The ids of a group's direct members (the server's export of it).
   Future<Set<String>> getAdminGroupMemberIds(
     String id, {

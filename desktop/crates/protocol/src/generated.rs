@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.120.0";
+pub const PROTOCOL_VERSION: &str = "1.121.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -598,6 +598,9 @@ pub struct AdminUserRow {
     pub last_active_at: i64,
     #[serde(default)]
     pub created_at: i64,
+    /// The groups the person is directly in, as the server lists them.
+    #[serde(default)]
+    pub group_ids: Vec<String>,
 }
 
 impl std::fmt::Debug for AdminUserRow {
@@ -1054,6 +1057,60 @@ pub struct AdminGroupPermissions {
 impl std::fmt::Debug for AdminGroupPermissions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("AdminGroupPermissions(<redacted>)")
+    }
+}
+
+/// One model, knowledge base or tool a group's members can reach.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminAccessItem {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+impl std::fmt::Debug for AdminAccessItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminAccessItem(<redacted>)")
+    }
+}
+
+/// What a group reaches of one kind, with how many the server has.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminAccessList {
+    #[serde(default)]
+    pub items: Vec<AdminAccessItem>,
+    #[serde(default)]
+    pub total: i64,
+}
+
+impl std::fmt::Debug for AdminAccessList {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminAccessList(<redacted>)")
+    }
+}
+
+/// Reply to `admin.groups.access`: the models, knowledge and tools a
+/// group's members can reach; none with a `failure`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupAccess {
+    pub account_id: String,
+    pub group_id: String,
+    #[serde(default)]
+    pub models: AdminAccessList,
+    #[serde(default)]
+    pub knowledge: AdminAccessList,
+    #[serde(default)]
+    pub tools: AdminAccessList,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AdminReadFailure>,
+}
+
+impl std::fmt::Debug for AdminGroupAccess {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupAccess(<redacted>)")
     }
 }
 
@@ -21769,6 +21826,19 @@ pub mod methods {
         type Result = super::AdminGroupPermissions;
     }
 
+    /// The models, knowledge and tools a group's members can reach, each
+    /// with how many the server has. Read-only.
+    ///
+    /// `admin.groups.access`: AdminGroupKey -> AdminGroupAccess.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminGroupsAccess;
+
+    impl RpcMethod for AdminGroupsAccess {
+        const NAME: &'static str = "admin.groups.access";
+        type Params = super::AdminGroupKey;
+        type Result = super::AdminGroupAccess;
+    }
+
     /// The default permissions every user starts from, with a version to
     /// save against and the server's stock values.
     ///
@@ -25699,6 +25769,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AdminGroupPermissions"),
     },
     MethodSpec {
+        name: "admin.groups.access",
+        params: Some("AdminGroupKey"),
+        result: Some("AdminGroupAccess"),
+    },
+    MethodSpec {
         name: "admin.permissions.defaults",
         params: Some("AdminDefaultPermissionsQuery"),
         result: Some("AdminDefaultPermissions"),
@@ -27719,6 +27794,8 @@ pub mod conformance {
         "AccountsChanged",
         "AddAccount",
         "AddMessagePair",
+        "AdminAccessItem",
+        "AdminAccessList",
         "AdminAddResult",
         "AdminChangeResult",
         "AdminDefaultPermissions",
@@ -27726,6 +27803,7 @@ pub mod conformance {
         "AdminDefaultPermissionsQuery",
         "AdminDefaultPermissionsResult",
         "AdminGroup",
+        "AdminGroupAccess",
         "AdminGroupChangeResult",
         "AdminGroupDetail",
         "AdminGroupEdit",
@@ -28506,6 +28584,8 @@ pub mod conformance {
             "AccountsChanged" => roundtrip::<super::AccountsChanged>(json),
             "AddAccount" => roundtrip::<super::AddAccount>(json),
             "AddMessagePair" => roundtrip::<super::AddMessagePair>(json),
+            "AdminAccessItem" => roundtrip::<super::AdminAccessItem>(json),
+            "AdminAccessList" => roundtrip::<super::AdminAccessList>(json),
             "AdminAddResult" => roundtrip::<super::AdminAddResult>(json),
             "AdminChangeResult" => roundtrip::<super::AdminChangeResult>(json),
             "AdminDefaultPermissions" => roundtrip::<super::AdminDefaultPermissions>(json),
@@ -28517,6 +28597,7 @@ pub mod conformance {
                 roundtrip::<super::AdminDefaultPermissionsResult>(json)
             }
             "AdminGroup" => roundtrip::<super::AdminGroup>(json),
+            "AdminGroupAccess" => roundtrip::<super::AdminGroupAccess>(json),
             "AdminGroupChangeResult" => roundtrip::<super::AdminGroupChangeResult>(json),
             "AdminGroupDetail" => roundtrip::<super::AdminGroupDetail>(json),
             "AdminGroupEdit" => roundtrip::<super::AdminGroupEdit>(json),
