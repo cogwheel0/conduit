@@ -274,6 +274,7 @@ mixin _HealthApi on _ApiServiceBase {
     // abort an active SSE chat stream that survived such rebuilds before this
     // client owned its pool.
     _dio.close();
+    unawaited(_memoryDefaultChanges.close());
     ApiService._retiredClients
       ..removeWhere((client) => client.target == null)
       ..add(WeakReference(this as ApiService));
@@ -285,6 +286,7 @@ mixin _HealthApi on _ApiServiceBase {
     _disposed = true;
     _closedNow = true;
     _dio.close(force: true);
+    unawaited(_memoryDefaultChanges.close());
     for (final abandon in List.of(_heldReplyWaits)) {
       abandon();
     }

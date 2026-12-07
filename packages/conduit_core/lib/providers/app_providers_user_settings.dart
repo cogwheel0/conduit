@@ -85,7 +85,38 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     if (!apiAlive) {
       return _localPinnedModelSettings();
     }
+    _followMemoryDefault();
     return _loadSettings();
+  }
+
+  /// An account with no Memory setting shows the server's default as sends
+  /// read it, also once a later config read, or a new client for the same
+  /// server, changes it.
+  void _followMemoryDefault() {
+    StreamSubscription<void>? changes;
+    ref.onDispose(() => changes?.cancel());
+    ref.listen<ApiService?>(apiServiceProvider, (previous, api) {
+      unawaited(changes?.cancel());
+      changes = null;
+      if (api == null) return;
+      void follow() {
+        final serverId = api.serverConfig.id;
+        final memoryDefault = api.serverMemoryDefault;
+        if (state case AsyncData(:final value)
+            when value.memorySetting == null &&
+                value.memoryEnabled != memoryDefault &&
+                serverId == _settingsServerId &&
+                _isCurrentServer(serverId)) {
+          final followed = value.copyWith(memoryEnabled: memoryDefault);
+          _settingsSnapshot = followed;
+          state = AsyncData(followed);
+        }
+      }
+
+      changes = api.memoryDefaultChanges.listen((_) => follow());
+      // The first call comes during build, which loads the settings itself.
+      if (previous != null) follow();
+    }, fireImmediately: true);
   }
 
   Future<void> refresh() async {
@@ -131,7 +162,7 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     final updated =
         await api.updateUserMemoryEnabled(enabled) ??
         (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
-            .copyWith(memoryEnabled: enabled);
+            .copyWith(memoryEnabled: enabled, memorySetting: enabled);
     if (!ref.mounted) {
       return updated;
     }

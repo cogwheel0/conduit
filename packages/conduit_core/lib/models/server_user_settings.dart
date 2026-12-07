@@ -6,6 +6,7 @@ class ServerUserSettings {
   const ServerUserSettings({
     this.systemPrompt,
     this.memoryEnabled = false,
+    this.memorySetting,
     this.defaultModelIds = const <String>[],
     this.pinnedModelIds = const <String>[],
     this.reasoningEffort,
@@ -16,6 +17,10 @@ class ServerUserSettings {
 
   final String? systemPrompt;
   final bool memoryEnabled;
+
+  /// The Memory setting these settings hold (see [memorySettingIn]); null
+  /// when [memoryEnabled] is the server's default.
+  final bool? memorySetting;
   final List<String> defaultModelIds;
   final List<String> pinnedModelIds;
   final String? reasoningEffort;
@@ -42,10 +47,12 @@ class ServerUserSettings {
     final uiSystem = normalizeServerSettingText(ui?['system']);
     final rootSystem = normalizeServerSettingText(json['system']);
     final params = _coerceJsonMap(json['params']);
+    final memorySetting = memorySettingIn(json);
 
     return ServerUserSettings(
       systemPrompt: uiSystem ?? rootSystem,
-      memoryEnabled: memorySettingIn(json) ?? memoryDefault,
+      memoryEnabled: memorySetting ?? memoryDefault,
+      memorySetting: memorySetting,
       defaultModelIds: _coerceStringList(ui?['models']),
       pinnedModelIds: _coerceUniqueStringList(ui?['pinnedModels']),
       reasoningEffort: normalizeServerSettingText(params?['reasoning_effort']),
@@ -64,6 +71,7 @@ class ServerUserSettings {
   ServerUserSettings copyWith({
     Object? systemPrompt = _serverUserSettingsUnset,
     bool? memoryEnabled,
+    bool? memorySetting,
     List<String>? defaultModelIds,
     List<String>? pinnedModelIds,
     Object? reasoningEffort = _serverUserSettingsUnset,
@@ -76,6 +84,7 @@ class ServerUserSettings {
           ? this.systemPrompt
           : systemPrompt as String?,
       memoryEnabled: memoryEnabled ?? this.memoryEnabled,
+      memorySetting: memorySetting ?? this.memorySetting,
       defaultModelIds: defaultModelIds ?? this.defaultModelIds,
       pinnedModelIds: pinnedModelIds ?? this.pinnedModelIds,
       reasoningEffort: reasoningEffort == _serverUserSettingsUnset

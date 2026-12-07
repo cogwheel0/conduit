@@ -150,6 +150,8 @@ abstract class _ApiServiceBase {
   // until a signed-in read of `/api/config`, or the app's saved copy of one
   // ([seedMemoryDefault]), says.
   bool? _memoryDefault;
+  final StreamController<void> _memoryDefaultChanges =
+      StreamController<void>.broadcast();
   // The [getBackendConfig] reads under way, each settling once the config
   // answers or the read fails: any of them can tell it.
   final Set<Future<void>> _backendConfigReads = <Future<void>>{};
@@ -1343,6 +1345,12 @@ abstract class _ApiServiceBase {
   /// Takes the server's memory default from [config], the app's saved copy
   /// of the server's last answer, until a read of this client's own says:
   /// a send right after launch, or after that read fails, then follows it.
+  /// What memory is for an account with no Memory setting of its own, as a
+  /// send reads it; [memoryDefaultChanges] tells when that changes.
+  bool get serverMemoryDefault => _memoryDefault == true;
+
+  Stream<void> get memoryDefaultChanges => _memoryDefaultChanges.stream;
+
   void seedMemoryDefault(BackendConfig config) {
     if (_memoryDefault != null) return;
     _setMemoryDefault(config.version, config.enableMemories);
@@ -1418,6 +1426,7 @@ abstract class _ApiServiceBase {
   }
 
   void _setMemoryDefault(String? version, Object? enabled) {
+    final before = serverMemoryDefault;
     final followsServer = ServerVersionCompat.knownAtLeast(
       version,
       ServerVersionCompat.memoryDefaultVersion,
@@ -1428,6 +1437,9 @@ abstract class _ApiServiceBase {
       _memoryDefault = false;
     } else if (enabled is bool) {
       _memoryDefault = enabled;
+    }
+    if (serverMemoryDefault != before && !_memoryDefaultChanges.isClosed) {
+      _memoryDefaultChanges.add(null);
     }
   }
 

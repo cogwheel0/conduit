@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -8,6 +11,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -147,7 +151,70 @@ void main() {
         check(shown.memoryEnabled).isFalse();
       },
     );
+
+    for (final (own, shown) in [(null, true), (false, false)]) {
+      test('Memory set to $own shows $shown after a config read turns the '
+          "server's default on", () async {
+        final config = <String, dynamic>{
+          'version': '0.13.5',
+          'features': <String, dynamic>{'enable_memories': false},
+        };
+        final server = FakeUserSettingsServer(<String, dynamic>{
+          'ui': <String, dynamic>{'memory': ?own},
+        });
+        final api = ApiService(
+          serverConfig: _serverConfig,
+          workerManager: WorkerManager(),
+          authToken: 'account-a',
+        )..dio.httpClientAdapter = _ConfigRoute(config, server);
+        addTearDown(api.dispose);
+        final container = _container(
+          api: api,
+          appSettings: const AppSettings(),
+          activeServer: _serverConfig,
+        );
+        addTearDown(container.dispose);
+        await container.read(personalizationSettingsProvider.future);
+
+        (config['features'] as Map<String, dynamic>)['enable_memories'] = true;
+        await api.getBackendConfig();
+
+        check(container.read(personalizationSettingsProvider).requireValue)
+            .has((s) => s.memoryEnabled, 'memoryEnabled')
+            .equals(shown);
+      });
+    }
   });
+}
+
+/// Answers `/api/config` with [config] as it stands at each read, and
+/// everything else from [settings].
+final class _ConfigRoute implements HttpClientAdapter {
+  _ConfigRoute(this.config, this.settings);
+
+  final Map<String, dynamic> config;
+  final FakeUserSettingsServer settings;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.uri.path != '/api/config') {
+      return settings.fetch(options, requestStream, cancelFuture);
+    }
+    return ResponseBody.fromString(
+      jsonEncode(config),
+      200,
+      headers: <String, List<String>>{
+        Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 ProviderContainer _container({
