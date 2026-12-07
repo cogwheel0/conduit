@@ -832,8 +832,9 @@ public final class ChatListModel: ObservableObject {
     if !show(answer, answering: request) { republish() }
     if !query.isEmpty { await searchNow() }
     if leaves {
-      // Off the hits too: a change may have overtaken the search just asked.
-      hits.removeAll { $0.chatId == id }
+      // A deleted chat is off the hits too: a change may have overtaken the
+      // search just asked. An archived one still matches, and stays.
+      if case .delete = failing { hits.removeAll { $0.chatId == id } }
       departing.remove(id)
       republish()
     }

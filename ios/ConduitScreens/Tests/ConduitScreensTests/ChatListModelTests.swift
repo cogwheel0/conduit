@@ -1098,7 +1098,10 @@ extension ChatListModelTests {
 
     // A hit deleted here stays off the hits when a change overtakes the
     // search asked after it.
-    host.answer(Methods.ChatsDelete.self, list([chat("a", unread: true), chat("b")], archived: 3))
+    let same = list([chat("a", unread: true), chat("b")], archived: 3)
+    host.answer(Methods.ChatsDelete.self, same)
+    host.answer(
+      Methods.ChatsSearch.self, ChatSearchResults(hits: [hit("a", summary: chat("a")), hit("far")]))
     host.hold(Methods.ChatsSearch.self)
     let deleting = Task { await model.delete("new") }
     await settle()
@@ -1109,6 +1112,13 @@ extension ChatListModelTests {
     XCTAssertEqual(ids(model), ["hit:a", "hit:far"])
     clock.advance()
     await settle()
+
+    // An archived hit still matches the search (the core's search holds
+    // archived chats): it stays on the hits.
+    host.answer(Methods.ChatsSetArchived.self, same)
+    await model.setArchived("a", true)
+    await settle()
+    XCTAssertEqual(ids(model), ["hit:a", "hit:far"])
 
     model.search("  ")
     await settle()
