@@ -322,10 +322,11 @@ impl AdminWindow {
         // One change at a time in the window, from this moment, not from
         // the next draw.
         self.users.busy_elsewhere = true;
+        self.settings.busy_elsewhere = true;
         self._change = Some(cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if this.fresh.change_ended(Section::Groups, this.section) {
+                if this.ended_in(Section::Groups) {
                     let shown = this.section;
                     this.refresh_section(shown, cx);
                 }

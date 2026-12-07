@@ -111,23 +111,63 @@ impl AdminWindow {
     }
 
     /// The window's close, however asked (its button, ⌘W, Quit), by the
-    /// same rule as a way out: refused with a beep while a change is out,
-    /// asked first when switches would be lost. `closed` runs once it has
-    /// gone.
+    /// same rule as a way out of each pane: refused with a beep while a
+    /// change is out, asked first when switches or settings not saved would
+    /// be lost. `closed` runs once it has gone.
     pub(crate) fn close(
         &mut self,
         closed: Box<dyn FnOnce(&mut gpui_kit::App)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.groups.leaving(&Leave::Window) == Leaving::Refused {
+        if self.window_leaving() == Leaving::Refused {
             crate::shell::sheet::beep(cx);
             return;
         }
-        self.leaving_switches(Leave::Window, window, cx, move |_, window, cx| {
+        if self.window_leaving() == Leaving::Go {
             window.remove_window();
             closed(cx);
-        });
+            return;
+        }
+        let l = cx.l10n().clone();
+        let spec = SheetSpec::new(
+            l.desktop_discard_changes_title(),
+            l.desktop_discard_changes_message(),
+            l.desktop_discard(),
+            l.cancel(),
+        )
+        .destructive();
+        let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if !ask.await {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                // Still allowed after the question: a change may have started.
+                if this.window_leaving() == Leaving::Refused {
+                    return;
+                }
+                this.groups.discard_switches();
+                this.settings.discard();
+                window.remove_window();
+                closed(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// What the window's close does now: refused while any pane's change
+    /// is out, asked first when the switches of the Groups pane or the
+    /// settings draft would be lost.
+    fn window_leaving(&self) -> Leaving {
+        let settings = self.settings.leaving();
+        match self.groups.leaving(&Leave::Window) {
+            Leaving::Refused => Leaving::Refused,
+            _ if settings == super::settings::Leaving::Refused => Leaving::Refused,
+            Leaving::Ask => Leaving::Ask,
+            _ if settings == super::settings::Leaving::Ask => Leaving::Ask,
+            Leaving::Go => Leaving::Go,
+        }
     }
 
     /// A way out of the group or pane shown ([`GroupsState::leaving`]):
