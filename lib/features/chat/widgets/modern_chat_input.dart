@@ -757,6 +757,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             target,
             text,
             matchesTarget: matchesTarget,
+            follows: _prefillFollower(matchesTarget),
           ),
         );
       }
@@ -3732,6 +3733,19 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     };
   }
 
+  /// Where an untouched prefill may move with the composer: another new chat
+  /// [matchesTarget] accepts, when the app settled its model. A model the
+  /// person picks, a handoff's included, leaves the prefill behind as it does
+  /// typed text.
+  bool Function(ComposerDraftContext next) _prefillFollower(
+    bool Function(ComposerDraftContext current) matchesTarget,
+  ) =>
+      (next) =>
+          mounted &&
+          !_isDeactivated &&
+          !ref.read(isManualModelSelectionProvider) &&
+          matchesTarget(next);
+
   @override
   Widget build(BuildContext context) {
     ref.listen<bool>(composerAutofocusEnabledProvider, (previous, next) {
@@ -3764,6 +3778,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             target,
             incoming,
             matchesTarget: matchesTarget,
+            follows: _prefillFollower(matchesTarget),
           ),
         );
       });
