@@ -317,6 +317,11 @@ impl SheetBody for DirectEditorSheet {
         .detach();
     }
 
+    /// Edits not saved: Quit asks first, as Esc does.
+    fn unsaved(&self, cx: &App) -> bool {
+        self.is_dirty(cx)
+    }
+
     fn label(&self, cx: &App) -> SharedString {
         let l10n = cx.l10n();
         if self.form.read(cx).editing.is_some() {
@@ -393,6 +398,64 @@ mod tests {
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
     use crate::views::sheet::bench::{bench, switch_account};
+
+    /// Edits not saved in a Direct Connections sheet, a new connection or
+    /// MCP server as well as a saved one: ⌘Q asks first (and keeps them
+    /// on "keep editing", the bench's answer), as Esc does.
+    #[gpui_kit::test]
+    fn quit_from_the_key_asks_before_dropping_typed_details(cx: &mut TestAppContext) {
+        use crate::views::direct::mcp::McpServerSheet;
+        use gpui_kit::KeyBinding;
+
+        let saved: DirectConnectionSummary = serde_json::from_value(json!({
+            "id": "c1", "name": "Lab", "kind": "openai", "baseUrl": "http://127.0.0.1:8871/v1",
+            "hasApiKey": false, "customHeaderNames": [], "manualModelIds": [],
+            "allowSelfSignedCertificates": false, "openRouter": false, "ollamaCloud": false,
+            "openWebUi": false, "compatible": true, "tags": []
+        }))
+        .unwrap();
+        for which in ["new connection", "saved connection", "new MCP server"] {
+            let (_daemon, stores, vcx) = bench(cx);
+            vcx.update(|_, cx| {
+                crate::register_actions(cx);
+                cx.bind_keys([KeyBinding::new("cmd-q", crate::actions::Quit, None)]);
+            });
+            let s = stores.clone();
+            let summary = (which == "saved connection").then(|| saved.clone());
+            let fields = vcx.update(|window, cx| {
+                if which == "new MCP server" {
+                    let sheet = McpServerSheet::open(s, None, Rc::new(|_| {}), window, cx).unwrap();
+                    let s = sheet.read(cx);
+                    (s.name.clone(), s.endpoint.clone())
+                } else {
+                    let sheet =
+                        DirectEditorSheet::open(s, summary, false, Rc::new(|_| {}), window, cx)
+                            .unwrap();
+                    let form = sheet.read(cx).form.read(cx);
+                    (form.name.clone(), form.base_url.clone())
+                }
+            });
+            vcx.run_until_parked();
+            vcx.update(|window, cx| {
+                fields
+                    .0
+                    .update(cx, |f, cx| f.set_value("Harbour Probe", window, cx));
+                fields.1.update(cx, |f, cx| {
+                    f.set_value("http://127.0.0.1:8872/v1", window, cx)
+                });
+            });
+            vcx.run_until_parked();
+            vcx.simulate_keystrokes("cmd-q");
+            vcx.run_until_parked();
+            let open = vcx.update(|_, cx| {
+                sheet::current::<DirectEditorSheet>(cx).is_some()
+                    || sheet::current::<McpServerSheet>(cx).is_some()
+            });
+            assert!(open, "{which}: Quit dropped the typed details");
+            vcx.update(|_, cx| sheet::dismiss(cx));
+            vcx.run_until_parked();
+        }
+    }
 
     /// A connection kept in the account belongs to the account it was
     /// opened for: another account closes its sheet before it saves there.

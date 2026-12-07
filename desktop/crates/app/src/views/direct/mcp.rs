@@ -791,6 +791,11 @@ impl SheetBody for McpServerSheet {
         .detach();
     }
 
+    /// Edits not saved: Quit asks first, as Esc does.
+    fn unsaved(&self, cx: &App) -> bool {
+        self.is_dirty(cx)
+    }
+
     fn label(&self, cx: &App) -> SharedString {
         if self.saved.is_some() {
             cx.l10n().direct_mcp_editor_title().into()
