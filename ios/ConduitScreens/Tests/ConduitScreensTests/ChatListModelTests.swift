@@ -225,7 +225,9 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertEqual(ids(model), ["header:pinned", "header:recent"])
 
     // A read of the preferences that began before a tap here does not undo
-    // the tap.
+    // the tap, and still opens the section it found open.
+    host.answer(
+      Methods.SettingsGetApp.self, AppPreferences(drawerShowPinned: false, drawerShowRecent: true))
     host.hold(Methods.SettingsGetApp.self)
     host.send(.settingsChanged, named: "settings.changed")
     await settle()
@@ -233,7 +235,7 @@ final class ChatListModelTests: XCTestCase {
     await settle()
     host.release(Methods.SettingsGetApp.self)
     await settle()
-    XCTAssertEqual(ids(model), ["header:pinned", "chat:p", "header:recent"])
+    XCTAssertEqual(ids(model), ["header:pinned", "chat:p", "header:recent", "chat:r"])
   }
 
   func testTheChatFlutterShowsIsSelectedAndNeverUnread() async {

@@ -214,9 +214,9 @@ public final class ChatListModel: ObservableObject {
   /// The listed chats filed in each folder, by the last list: a change
   /// makes that folder's answer stale.
   private var filed: [String: Set<String>] = [:]
-  /// Count the section taps here and the sync events: a read that began
+  /// Count each section's taps here and the sync events: a read that began
   /// before one holds the older state and must not put it back.
-  private var sectionTaps = 0
+  private var sectionTaps: [ChatListSection.Kind: Int] = [:]
   private var syncEvents = 0
   /// The chat picked here that Flutter is opening.
   private var opening: String?
@@ -317,11 +317,14 @@ public final class ChatListModel: ObservableObject {
       strings = read.strings
     }
     onAppearance?(read)
-    let open: [ChatListSection.Kind: Bool] = [
+    let stored: [ChatListSection.Kind: Bool] = [
       .pinned: app.drawerShowPinned, .folders: app.drawerShowFolders, .recent: app.drawerShowRecent,
     ]
-    // A tap's own write is followed by `settings.changed`, which reads again.
-    if taps == sectionTaps, open != sectionOpen {
+    // A section tapped since this read began keeps the tap; the others take
+    // what was read.
+    var open = sectionOpen
+    for (kind, value) in stored where taps[kind] == sectionTaps[kind] { open[kind] = value }
+    if open != sectionOpen {
       sectionOpen = open
       republish()
     }
@@ -429,7 +432,7 @@ public final class ChatListModel: ObservableObject {
     guard kind.collapsible else { return }
     let open = !(sectionOpen[kind] ?? true)
     sectionOpen[kind] = open
-    sectionTaps += 1
+    sectionTaps[kind, default: 0] += 1
     republish()
     guard let client else { return }
     let patch =
