@@ -2178,7 +2178,7 @@ public struct AdminGroupNew: Codable, Equatable, Sendable, CustomStringConvertib
   }
 }
 
-/// Params for `admin.groups.update`: only what changed, with the `updatedAt` seen when editing began. Never permissions.
+/// Params for `admin.groups.update`: only what changed, with the `updatedAt` seen when editing began. Permissions are sent only when [permissionChanges] has some, and then the server replaces the group's whole permissions object.
 public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public var description: String { "AdminGroupEdit(<redacted>)" }
   public var debugDescription: String { description }
@@ -2192,8 +2192,10 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
   public var move: Bool
   public var parentGroupId: String?
   public var share: AdminGroupShare?
-  /// Switches changed in the group's permissions: written into the group
-  /// as freshly read, everything else sent back as it was.
+  /// Switches changed in the group's permissions: written into the
+  /// group's permissions as read just before the write, and the whole
+  /// object sent (the server replaces it), so a change made elsewhere
+  /// between that read and the write is put back.
   public var permissionChanges: [AdminPermissionChange]
 
   public init(
@@ -2262,32 +2264,38 @@ public struct AdminPermissionChange: Codable, Equatable, Sendable, CustomStringC
   public var description: String { "AdminPermissionChange(<redacted>)" }
   public var debugDescription: String { description }
 
-  /// `section.key`, as the server names it.
-  public var path: String
+  /// As the server names them (either may hold a dot).
+  public var section: String
+  public var key: String
   public var value: Bool
 
   public init(
-    path: String,
+    section: String,
+    key: String,
     value: Bool
   ) {
-    self.path = path
+    self.section = section
+    self.key = key
     self.value = value
   }
 
   private enum CodingKeys: String, CodingKey {
-    case path
+    case section
+    case key
     case value
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.path = try container.decode(String.self, forKey: .path)
+    self.section = try container.decode(String.self, forKey: .section)
+    self.key = try container.decode(String.self, forKey: .key)
     self.value = try container.decode(Bool.self, forKey: .value)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.path, forKey: .path)
+    try container.encode(self.section, forKey: .section)
+    try container.encode(self.key, forKey: .key)
     try container.encode(self.value, forKey: .value)
   }
 }

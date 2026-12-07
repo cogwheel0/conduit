@@ -11066,7 +11066,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "move": true,
   "permissionChanges": [
     {
-      "path": "workspace.tools",
+      "section": "workspace",
+      "key": "tools",
       "value": true
     }
   ]
@@ -11074,7 +11075,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'adminPermissionChange': r'''
 {
-  "path": "features.api_keys",
+  "section": "features",
+  "key": "api_keys",
   "value": false
 }''',
 

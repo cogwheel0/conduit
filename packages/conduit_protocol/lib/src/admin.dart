@@ -480,7 +480,7 @@ abstract class AdminGroupNew with _$AdminGroupNew {
   String toString() => 'AdminGroupNew(<redacted>)';
 }
 
-/// Params for `admin.groups.update`: only what changed, with the `updatedAt` seen when editing began. Never permissions.
+/// Params for `admin.groups.update`: only what changed, with the `updatedAt` seen when editing began. Permissions are sent only when [permissionChanges] has some, and then the server replaces the group's whole permissions object.
 @freezed
 @redactedOutsideDart
 abstract class AdminGroupEdit with _$AdminGroupEdit {
@@ -498,8 +498,10 @@ abstract class AdminGroupEdit with _$AdminGroupEdit {
     String? parentGroupId,
     AdminGroupShare? share,
 
-    /// Switches changed in the group's permissions: written into the group
-    /// as freshly read, everything else sent back as it was.
+    /// Switches changed in the group's permissions: written into the
+    /// group's permissions as read just before the write, and the whole
+    /// object sent (the server replaces it), so a change made elsewhere
+    /// between that read and the write is put back.
     @Default(<AdminPermissionChange>[])
     List<AdminPermissionChange> permissionChanges,
   }) = _AdminGroupEdit;
@@ -518,8 +520,9 @@ abstract class AdminPermissionChange with _$AdminPermissionChange {
   const AdminPermissionChange._();
 
   const factory AdminPermissionChange({
-    /// `section.key`, as the server names it.
-    required String path,
+    /// As the server names them (either may hold a dot).
+    required String section,
+    required String key,
     required bool value,
   }) = _AdminPermissionChange;
 

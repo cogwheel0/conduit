@@ -358,11 +358,14 @@ final class AdminService {
             authSnapshot: snapshot,
           );
           _stillIn(key.accountId, session, api, snapshot);
+          // The server's version may have become known while this waited.
+          _groupsHere();
           final inherited = await api.getAdminGroupInheritedPermissions(
             key.groupId,
             authSnapshot: snapshot,
           );
           _stillIn(key.accountId, session, api, snapshot);
+          _groupsHere();
           final defaults = await api.getDefaultPermissions(
             authSnapshot: snapshot,
           );
@@ -493,7 +496,11 @@ final class AdminService {
   /// Changes a group: read first, and refused with nothing sent if it
   /// changed since editing began (its `updatedAt`; the server keeps no
   /// version). The server needs the name and description every time: those
-  /// not edited are sent as just read. Permissions are never sent.
+  /// not edited are sent as just read. Permissions are sent only when
+  /// switches changed: written into the group's permissions as that read
+  /// found them, and the whole object sent, since the server replaces it.
+  /// Between that read and the write (one round trip) a change made
+  /// elsewhere, to any switch, is put back; before that read, it refuses.
   Future<AdminGroupChangeResult> updateGroup(AdminGroupEdit e) => _groupChange(
     e.accountId,
     e.groupId,
@@ -524,12 +531,13 @@ final class AdminService {
         moveTo: e.parentGroupId,
         share: e.share == null ? null : _shares[e.share],
         data: now.data,
-        // Only the switches changed, written into the group as just read:
-        // the rest (unknown keys too) goes back as it was.
+        // The server replaces the object: the rest (unknown keys too) goes
+        // back as this read found it.
         permissions: e.permissionChanges.isEmpty
             ? null
             : mergeOpenWebUiPermissions(now.permissions, {
-                for (final c in e.permissionChanges) c.path: c.value,
+                for (final c in e.permissionChanges)
+                  (c.section, c.key): c.value,
               }),
         authSnapshot: snapshot,
       );

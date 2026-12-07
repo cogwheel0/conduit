@@ -964,7 +964,7 @@ fn default_admin_group_new_share() -> AdminGroupShare {
     AdminGroupShare::Members
 }
 
-/// Params for `admin.groups.update`: only what changed, with the `updatedAt` seen when editing began. Never permissions.
+/// Params for `admin.groups.update`: only what changed, with the `updatedAt` seen when editing began. Permissions are sent only when `permissionChanges` has some, and then the server replaces the group's whole permissions object.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminGroupEdit {
@@ -982,8 +982,10 @@ pub struct AdminGroupEdit {
     pub parent_group_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub share: Option<AdminGroupShare>,
-    /// Switches changed in the group's permissions: written into the group
-    /// as freshly read, everything else sent back as it was.
+    /// Switches changed in the group's permissions: written into the
+    /// group's permissions as read just before the write, and the whole
+    /// object sent (the server replaces it), so a change made elsewhere
+    /// between that read and the write is put back.
     #[serde(default)]
     pub permission_changes: Vec<AdminPermissionChange>,
 }
@@ -998,8 +1000,9 @@ impl std::fmt::Debug for AdminGroupEdit {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminPermissionChange {
-    /// `section.key`, as the server names it.
-    pub path: String,
+    /// As the server names them (either may hold a dot).
+    pub section: String,
+    pub key: String,
     pub value: bool,
 }
 

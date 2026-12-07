@@ -130,7 +130,9 @@ fn every_admin_type_prints_its_name_and_nothing_else() {
         ),
         (
             "AdminPermissionChange",
-            printed::<AdminPermissionChange>(json!({"path": "workspace.tools", "value": true})),
+            printed::<AdminPermissionChange>(
+                json!({"section": "workspace", "key": "tools", "value": true}),
+            ),
         ),
         (
             "AdminPermission",

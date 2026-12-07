@@ -582,8 +582,9 @@ void main() {
   };
 
   test('a group edit reads the group first, sends only what changed with '
-      'the name and description as just read, never permissions, and is '
-      'refused with nothing sent if the group changed since', () async {
+      'the name and description as just read, permissions only when a '
+      'switch changed, and is refused with nothing sent if the group '
+      'changed since', () async {
     owui.answer('GET', '/api/v1/groups/id/g-night', 200, group('g-night'));
     owui.answer('POST', '/api/v1/groups/id/g-night/update', 200, true);
     // The server's group after the write, as the result must show it.
@@ -629,8 +630,16 @@ void main() {
         groupId: 'g-night',
         seenUpdatedAt: 100,
         permissionChanges: [
-          AdminPermissionChange(path: 'workspace.tools', value: true),
-          AdminPermissionChange(path: 'chat.temporary_enforced', value: false),
+          AdminPermissionChange(
+            section: 'workspace',
+            key: 'tools',
+            value: true,
+          ),
+          AdminPermissionChange(
+            section: 'chat',
+            key: 'temporary_enforced',
+            value: false,
+          ),
         ],
       ),
     );
@@ -786,9 +795,9 @@ void main() {
     check(none.total).equals(0);
   });
 
-  test('a group call that waited behind another change is refused with '
-      'nothing sent if the server became known to be older than 0.12 '
-      'meanwhile', () async {
+  test('a group call that waited behind another change, or on its own '
+      'read, is refused with nothing more sent if the server became known '
+      'to be older than 0.12 meanwhile', () async {
     owui.answer('GET', '/api/v1/groups/id/g-night', 200, group('g-night'));
     owui.answer('GET', '/api/v1/groups/id/g-night/export', 200, {
       'id': 'g-night',
@@ -838,6 +847,30 @@ void main() {
         ConduitErrorCodes.unsupported,
       );
     }
+    check(owui.asked).isEmpty();
+    // A permissions read learning it while its group read is out asks
+    // nothing more.
+    groupsOffered = true;
+    container.invalidate(openWebUiAdminGroupsOfferedProvider);
+    final groupRead = owui.hold(
+      'GET',
+      '/api/v1/groups/id/g-night',
+      200,
+      group('g-night'),
+    );
+    final permissions = outcome(
+      admin.groupPermissions(
+        const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+      ),
+    );
+    await groupRead.arrived;
+    groupsOffered = false;
+    container.invalidate(openWebUiAdminGroupsOfferedProvider);
+    owui.asked.clear();
+    groupRead.release();
+    check(await permissions).isA<RpcError>().has((e) => e.code, 'code').equals(
+      ConduitErrorCodes.unsupported,
+    );
     check(owui.asked).isEmpty();
   });
 

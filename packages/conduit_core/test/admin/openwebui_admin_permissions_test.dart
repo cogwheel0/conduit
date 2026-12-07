@@ -72,6 +72,27 @@ void main() {
     check(
       unfilled.singleWhere((e) => e.path == 'features.notes').granted,
     ).isTrue();
+    // A group's own switch stays drawn when what it inherits there is a
+    // value this app doesn't know (not granted, for drawing); a section
+    // whose name has a dot is its own section.
+    final odd = openWebUiPermissionEntries(
+      own: {
+        'features': {'future': true},
+        'custom.section': {'flag': true},
+        'custom': {'section.flag': false},
+      },
+      inherited: {
+        'features': {'future': 'beta'},
+      },
+      defaults: const {},
+    );
+    check(
+      odd.map((e) => (e.section, e.key, e.own, e.granted)).toList(),
+    ).deepEquals([
+      ('features', 'future', true, false),
+      ('custom.section', 'flag', true, false),
+      ('custom', 'section.flag', false, false),
+    ]);
   });
 
   test('a save writes only the switches changed into the group as read: a '
@@ -82,9 +103,9 @@ void main() {
     };
     final before = jsonEncode(stored);
     // (changes) → what is sent
-    final rows = <(Map<String, bool>, Map<String, Object?>)>[
+    final rows = <(Map<(String, String), bool>, Map<String, Object?>)>[
       (
-        {'workspace.tools': true},
+        {('workspace', 'tools'): true},
         {
           'features': {'api_keys': true, 'some_future_switch': 'beta'},
           'chat': {'temporary_enforced': true},
@@ -93,13 +114,13 @@ void main() {
       ),
       (
         // Off is written as off: the group no longer grants it.
-        {'features.api_keys': false},
+        {('features', 'api_keys'): false},
         {
           'features': {'api_keys': false, 'some_future_switch': 'beta'},
           'chat': {'temporary_enforced': true},
         },
       ),
-      (<String, bool>{}, stored),
+      (<(String, String), bool>{}, stored),
     ];
     for (final (changes, sent) in rows) {
       check(
@@ -107,6 +128,17 @@ void main() {
         mergeOpenWebUiPermissions(stored, changes),
       ).deepEquals(sent);
     }
+    // A section whose name has a dot is written as that section.
+    check(
+      mergeOpenWebUiPermissions(
+        {
+          'custom.section': {'flag': true},
+        },
+        {('custom.section', 'flag'): false},
+      ),
+    ).deepEquals({
+      'custom.section': {'flag': false},
+    });
     check(
       because: 'the read is left as it was',
       jsonEncode(stored),

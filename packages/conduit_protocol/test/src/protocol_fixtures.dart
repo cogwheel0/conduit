@@ -5505,11 +5505,16 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     name: 'Night Crew',
     move: true,
     permissionChanges: [
-      AdminPermissionChange(path: 'workspace.tools', value: true),
+      AdminPermissionChange(
+        section: 'workspace',
+        key: 'tools',
+        value: true,
+      ),
     ],
   ),
   'adminPermissionChange': const AdminPermissionChange(
-    path: 'features.api_keys',
+    section: 'features',
+    key: 'api_keys',
     value: false,
   ),
   'adminPermission': const AdminPermission(

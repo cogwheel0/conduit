@@ -59,9 +59,9 @@ final class OpenWebUiPermissionEntry {
 
 /// The switches to draw for a group: every leaf of what it inherits (the
 /// server's preview), filled from the defaults read for a server that
-/// doesn't fill it (0.12), then any leaf only the group has. A leaf that
-/// isn't true or false (a value this app doesn't know) is kept by a save
-/// but not drawn.
+/// doesn't fill it (0.12), then any leaf only the group has. A leaf of the
+/// group's own that isn't true or false (a value this app doesn't know) is
+/// kept by a save but not drawn; an inherited one draws as not granted.
 List<OpenWebUiPermissionEntry> openWebUiPermissionEntries({
   required Map<String, Object?> own,
   required Map<String, Object?> inherited,
@@ -74,16 +74,19 @@ List<OpenWebUiPermissionEntry> openWebUiPermissionEntries({
       if (!openWebUiPermissionSections.contains(s)) s,
   ];
   final entries = <OpenWebUiPermissionEntry>[];
-  final seen = <String>{};
+  final seen = <(String, String)>{};
   for (final section in sections) {
     final granted = _section(baseline, section);
     final mine = _section(own, section);
     for (final key in [...granted.keys, ...mine.keys]) {
       final value = mine[key];
-      final inheritedValue = granted[key];
-      if (value is! bool? || inheritedValue is! bool?) continue;
+      final inheritedValue = switch (granted[key]) {
+        final bool b => b,
+        _ => null,
+      };
+      if (value is! bool?) continue;
       if (value == null && inheritedValue == null) continue;
-      if (!seen.add('$section.$key')) continue;
+      if (!seen.add((section, key))) continue;
       entries.add(
         OpenWebUiPermissionEntry(
           section: section,
@@ -98,24 +101,26 @@ List<OpenWebUiPermissionEntry> openWebUiPermissionEntries({
 }
 
 /// What a save sends: the group's permissions as just read, with only the
-/// switches changed written into them (`section.key` → value). Everything
-/// else, unknown keys and values included, goes back as it was; a section
-/// the group never had gains only the switches changed.
+/// switches changed written into them (`(section, key)` → value; a name
+/// may hold a dot). Everything else, unknown keys and values included,
+/// goes back as it was; a section the group never had gains only the
+/// switches changed.
 Map<String, Object?> mergeOpenWebUiPermissions(
   Map<String, Object?> stored,
-  Map<String, bool> changes,
+  Map<(String, String), bool> changes,
 ) {
   final out = <String, Object?>{
     for (final e in stored.entries)
-      e.key: e.value is Map ? Map<String, Object?>.from(e.value! as Map) : e.value,
+      e.key: e.value is Map
+          ? Map<String, Object?>.from(e.value! as Map)
+          : e.value,
   };
   for (final change in changes.entries) {
-    final dot = change.key.indexOf('.');
-    if (dot <= 0) continue;
-    final section = change.key.substring(0, dot);
-    final key = change.key.substring(dot + 1);
+    final (section, key) = change.key;
     final current = out[section];
-    final into = current is Map<String, Object?> ? current : <String, Object?>{};
+    final into = current is Map<String, Object?>
+        ? current
+        : <String, Object?>{};
     into[key] = change.value;
     out[section] = into;
   }
@@ -156,7 +161,9 @@ Map<String, Object?> _fill(
 ) {
   final out = <String, Object?>{
     for (final e in inherited.entries)
-      e.key: e.value is Map ? Map<String, Object?>.from(e.value! as Map) : e.value,
+      e.key: e.value is Map
+          ? Map<String, Object?>.from(e.value! as Map)
+          : e.value,
   };
   for (final e in defaults.entries) {
     final have = out[e.key];

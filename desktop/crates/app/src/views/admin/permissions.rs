@@ -34,6 +34,7 @@ pub struct PermissionsDraft {
     /// get past: the switches stay as last read.
     pub refresh_failed: bool,
     rebase: bool,
+    ours: bool,
     generation: u64,
 }
 
@@ -47,6 +48,7 @@ impl PermissionsDraft {
             failure: None,
             refresh_failed: false,
             rebase: false,
+            ours: false,
             generation: 0,
         }
     }
@@ -60,6 +62,11 @@ impl PermissionsDraft {
                 group_id: self.group_id.clone(),
             },
         )
+    }
+
+    /// No read out now is answered: its answer is dropped.
+    pub fn forget_reads(&mut self) {
+        self.generation += 1;
     }
 
     /// A read's answer; false when an older ask's, or another group's.
@@ -81,6 +88,17 @@ impl PermissionsDraft {
                 }
             }
             None => {
+                let own = |entries: &[AdminPermission], p: &str| {
+                    entries.iter().find(|e| path(e) == p).map(|e| e.own)
+                };
+                if std::mem::take(&mut self.ours)
+                    && self
+                        .changes
+                        .keys()
+                        .all(|p| own(self.entries(), p) == own(&reply.entries, p))
+                {
+                    self.rebase = true;
+                }
                 if self.rebase || self.changes.is_empty() {
                     self.seen = (!self.changes.is_empty()).then_some(reply.updated_at);
                 }
@@ -171,6 +189,27 @@ impl PermissionsDraft {
             && (self.changes.get(&p) == Some(&false) || e.own == Some(false))
     }
 
+    /// A save of these changes was made: they are the group's own now,
+    /// drawn and acted on as such until the read after it answers.
+    pub fn saved(&mut self) {
+        let changes = std::mem::take(&mut self.changes);
+        if let Some(read) = self.read.as_mut() {
+            for e in &mut read.entries {
+                if let Some(v) = changes.get(&path(e)) {
+                    e.own = Some(*v);
+                }
+            }
+        }
+        self.seen = None;
+    }
+
+    /// Another change of ours to this group was made, moving its
+    /// `updated_at`: the next read is the base the changes are saved over,
+    /// unless it shows a switch changed here was changed elsewhere too.
+    pub fn rebase_if_unchanged_on_next_read(&mut self) {
+        self.ours = true;
+    }
+
     pub fn revert(&mut self) {
         self.changes.clear();
         self.seen = None;
@@ -206,12 +245,18 @@ impl PermissionsDraft {
             r#move: false,
             parent_group_id: None,
             share: None,
+            // Named by the entry's own section and key, never by splitting
+            // the path: either may hold a dot.
             permission_changes: self
                 .changes
                 .iter()
-                .map(|(p, v)| AdminPermissionChange {
-                    path: p.clone(),
-                    value: *v,
+                .filter_map(|(p, v)| {
+                    let e = self.entry(p)?;
+                    Some(AdminPermissionChange {
+                        section: e.section.clone(),
+                        key: e.key.clone(),
+                        value: *v,
+                    })
                 })
                 .collect(),
         })
@@ -278,7 +323,7 @@ pub(crate) mod tests {
         let sent: Vec<(String, bool)> = edit
             .permission_changes
             .iter()
-            .map(|c| (c.path.clone(), c.value))
+            .map(|c| (format!("{}.{}", c.section, c.key), c.value))
             .collect();
         assert_eq!(
             sent,

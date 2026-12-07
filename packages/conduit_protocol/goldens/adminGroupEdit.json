@@ -6,7 +6,8 @@
   "move": true,
   "permissionChanges": [
     {
-      "path": "workspace.tools",
+      "section": "workspace",
+      "key": "tools",
       "value": true
     }
   ]

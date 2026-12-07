@@ -58,15 +58,6 @@ impl AdminWindow {
                     }
                 };
                 if this.groups.adopt_list(generation, list) {
-                    // A group just made, selected: its row brought into view
-                    // once the list that holds it is read.
-                    if this.groups.take_reveal()
-                        && let Some(i) = this.groups.tree().iter().position(|(g, _)| {
-                            this.groups.selected.as_deref() == Some(g.id.as_str())
-                        })
-                    {
-                        this.groups_scroll.scroll_to_item(i);
-                    }
                     cx.notify();
                 }
             });
@@ -495,9 +486,17 @@ impl AdminWindow {
     }
 
     /// Before each draw: drafts live only while their form is drawn; the
-    /// General form starts from the group shown; ended forms are emptied.
+    /// Permissions tab reads a group shown unread; a group just made is
+    /// brought into view once its row is drawn; the General form starts
+    /// from the group shown; ended forms are emptied.
     pub(super) fn tidy_group_forms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.groups.settle_drafts();
+        if self.group_tab == GroupTab::Permissions && self.groups.permissions_wanted() {
+            self.read_permissions(cx);
+        }
+        if let Some(i) = self.groups.reveal_row() {
+            self.groups_scroll.scroll_to_item(i);
+        }
         let typed = self.groups.general.as_ref().is_some_and(|d| {
             d.typed(
                 &forms::raw(&self.group_name, cx),

@@ -2435,7 +2435,7 @@
   "desktopAdminPermFeaturesChannels": "Kanäle",
   "desktopAdminPermFeaturesEncryptedChannels": "Verschlüsselte Kanäle",
   "desktopAdminPermFeaturesWebSearch": "Websuche",
-  "desktopAdminPermFeaturesImageGeneration": "Bilderzeugung",
+  "desktopAdminPermFeaturesImageGeneration": "Bildgenerierung",
   "desktopAdminPermFeaturesVideoGeneration": "Videoerzeugung",
   "desktopAdminPermFeaturesCodeInterpreter": "Code-Interpreter",
   "desktopAdminPermFeaturesMemories": "Erinnerungen",

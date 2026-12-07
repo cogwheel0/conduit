@@ -71,7 +71,11 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
     }
     final body = response.data;
     if (body is! Map) {
-      throw _adminFailure('permissions', OpenWebUiAdminFailure.unreachable, 200);
+      throw _adminFailure(
+        'permissions',
+        OpenWebUiAdminFailure.unreachable,
+        200,
+      );
     }
     return Map<String, Object?>.from(body);
   }
@@ -92,7 +96,11 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
     } on DioException catch (e) {
       final status = e.response?.statusCode;
       if (status == 400 || status == 404) {
-        throw _adminFailure('inherited', OpenWebUiAdminFailure.notFound, status);
+        throw _adminFailure(
+          'inherited',
+          OpenWebUiAdminFailure.notFound,
+          status,
+        );
       }
       throw await _adminError('inherited', e, authSnapshot, changes: false);
     }
@@ -216,11 +224,12 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
     return id is String && id.isNotEmpty ? id : null;
   }
 
-  /// Changes a group's name, description, parent or sharing. The server
-  /// needs the name and description every time; the parent is sent only
-  /// with [moveTo] (null: to the top level), the sharing only when given,
-  /// inside the group's [data] as read. `permissions` is never sent, so the
-  /// server keeps them as stored.
+  /// Changes a group's name, description, parent, sharing or permissions.
+  /// The server needs the name and description every time; the parent is
+  /// sent only with [moveTo] (null: to the top level), the sharing only when
+  /// given, inside the group's [data] as read. [permissions] is sent only
+  /// when given, and the server replaces the stored object with it whole;
+  /// without it the server keeps them as stored.
   Future<void> updateAdminGroup(
     String id, {
     required String name,
