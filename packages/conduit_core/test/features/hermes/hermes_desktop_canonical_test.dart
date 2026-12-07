@@ -3331,6 +3331,47 @@ void main() {
       check(older.hasOlder).isFalse();
     });
 
+    // A gateway that pages one row at a time: reading back for a question
+    // from a page that holds none takes nothing new on each read, and stops
+    // rather than read the same row without end.
+    test('a page with no question stops reading back when a read takes '
+        'nothing', () async {
+      var reads = 0;
+      final totalRows = <Map<String, Object?>>[
+        for (var i = 1; i <= 5; i++)
+          {'id': i, 'role': 'assistant', 'content': 'row-$i'},
+      ];
+      final service = _service(
+        _Authority(),
+        rest: _Rest({
+          'GET /api/sessions/local-1/messages': (request) {
+            if (++reads > 50) return (500, {'detail': 'read too long'});
+            final offset = int.parse(request.uri.queryParameters['offset']!);
+            final end = (totalRows.length - offset).clamp(0, totalRows.length);
+            final slice = totalRows.sublist((end - 1).clamp(0, end), end);
+            return (
+              200,
+              {
+                'session_id': 'local-1',
+                'messages': slice,
+                'pagination': {
+                  'limit': 1,
+                  'offset': offset,
+                  'order': 'latest',
+                  'returned': slice.length,
+                },
+              },
+            );
+          },
+        }),
+      );
+
+      final page = await service.getSessionMessagesPage('local-1');
+
+      check(page.messages.map((row) => row['id'])).deepEquals([5]);
+      check(reads).isLessOrEqual(3);
+    });
+
     // A chat whose loaded window ends at the last row of a long turn T gets
     // a new turn: the refresh's page holds T's last rows, then the new
     // question, or reads back to that question when the new turn is longer
@@ -3528,6 +3569,43 @@ void main() {
           .deepEquals([kHermesDesktopTranscriptTailPageSize, 10]);
     });
 
+    // A gateway that keeps handing out new cursors for empty pages: a read
+    // of the whole history stops after so many requests, rather than read
+    // without end.
+    test('a whole Bot Chat read that never reaches its end stops', () async {
+      final gateway = _Authority();
+      var reads = 0;
+      gateway.handler = (method, params) {
+        if (method == 'session.transcript' && params['order'] == 'oldest') {
+          if (++reads > 1200) throw const _Refusal(-32000, 'read too long');
+          return {
+            'session_id': params['session_id'],
+            'rows': params['cursor'] == null
+                ? [
+                    {
+                      'row_kind': 'message',
+                      'row_id': 1,
+                      'role': 'user',
+                      'text': 'Bot row 1',
+                    },
+                  ]
+                : const <Object?>[],
+            'next_cursor': 'cur-$reads',
+            'reset': false,
+          };
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+      final stored = await service.openBotChat(
+        const HermesBot(name: 'default', title: 'Synthetic bot'),
+      );
+
+      await check(service.getCurrentSessionMessages(stored))
+          .throws<StateError>();
+      check(reads).isLessOrEqual(1000);
+    });
+
     test('canonical Bot Chat pages via session.transcript and falls back to session.history on legacy', () async {
       final gateway = _Authority();
       gateway.handler = (method, params) {
@@ -3630,6 +3708,11 @@ void main() {
       check(fallbackPage.messages.length).equals(1);
       check(olderCanonical.calls('session.transcript')).length.equals(1);
       check(olderCanonical.calls('session.history')).length.equals(1);
+      // An older page it will not read is no end of the history: the read
+      // fails, and the chat keeps offering the page.
+      await check(
+        olderService.getSessionMessagesPage(olderStored, cursor: 'cur-1'),
+      ).throws<StateError>();
 
       // Legacy socket (no session_authority) uses session.history directly.
       final legacy = _Authority()..readyPayload = const {};

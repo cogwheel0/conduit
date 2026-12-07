@@ -818,9 +818,22 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     var resets = 0;
     // Cursors already read: pages that cycle back to one would never end.
     final seen = <String>{};
+    // Every request counts, empty pages and those after a reset too: a
+    // gateway that keeps handing out new cursors for empty pages would
+    // otherwise be read without end.
+    const maximumRequests = 1000;
+    var requests = 0;
     var limit = pageLimit;
     try {
       while (true) {
+        if (++requests > maximumRequests) {
+          if (complete) {
+            throw StateError(
+              'This Hermes chat could not be read whole. Try again.',
+            );
+          }
+          break;
+        }
         // Long answers and tool results make a page too large for the
         // socket: the same cursor is read again with fewer rows.
         final Object? rawResult;
@@ -990,11 +1003,12 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
             );
           }
         }
+        // An older page the gateway would not read is no end of the
+        // history: the chat keeps offering it, and says this read failed.
         if (!isInitialTail) {
-          return const HermesTranscriptPage(
-            messages: [],
-            hasOlder: false,
-            honoredLatest: false,
+          throw StateError(
+            'Hermes did not read the earlier messages of this chat. Try '
+            'again.',
           );
         }
         final targetRuntime =
@@ -1096,9 +1110,13 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
             (row) => hermesTranscriptUserContent(row) != null,
           );
           final taken = question < 0 ? before : before.sublist(question);
+          final reachedTo = readFrom + olderRows.length - meet + taken.length;
+          // A read that takes nothing and moves no further back would be
+          // asked again without end.
+          if (taken.isEmpty && reachedTo <= nextOffset) break;
           if (question > 0) leading = before.sublist(0, question);
           pageRows = [...taken, ...pageRows];
-          nextOffset = readFrom + olderRows.length - meet + taken.length;
+          nextOffset = reachedTo;
           hasOlder = question > 0 || olderRows.length >= limitOf(older);
           if (question >= 0) break;
         }
