@@ -1454,10 +1454,15 @@ impl AdminWindow {
                             l.desktop_admin_import_members_ellipsis(),
                         )
                         .disabled(busy || !self.groups.can(GroupAction::AddMembers))
-                        .on_click(Rc::new(move |_, _, cx| {
+                        .on_click(Rc::new(move |_, window, cx| {
                             let group = group.clone();
                             let _ = import.update(cx, |v, cx| {
-                                v.open_import(conduit_protocol::AdminImportKind::Members, group, cx)
+                                v.open_import(
+                                    conduit_protocol::AdminImportKind::Members,
+                                    group,
+                                    window,
+                                    cx,
+                                )
                             });
                         }))
                         .into_any_element()

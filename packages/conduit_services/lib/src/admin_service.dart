@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
 import 'package:conduit_core/admin/openwebui_admin_groups.dart';
 import 'package:conduit_core/admin/openwebui_admin_import.dart';
+import 'package:conduit_core/admin/openwebui_admin_import_file.dart';
 import 'package:conduit_core/admin/openwebui_admin_permissions.dart';
 import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
@@ -30,16 +31,34 @@ final class AdminService {
     // Another account, or this one signed in again: the held rows go.
     _container.listen<Object>(
       openWebUiAuthSessionEpochProvider,
-      (_, _) => _held = null,
+      (_, _) => _dropHeld('session'),
     );
   }
 
   final ProviderContainer _container;
 
-  /// The import file's rows, passwords included, between its preview and
-  /// its last outcome: in memory only, for the account and session it was
-  /// read in ([_heldFor]). One at a time.
+  /// The one import held, in memory only. Its life:
+  ///
+  /// | When | What is held after |
+  /// |---|---|
+  /// | a preview starts | nothing: the import before is ended |
+  /// | the newest preview ends, its window still open, rows ready | the ready rows, each unsent, with their passwords |
+  /// | an older preview ends, or one whose window has closed | nothing installed |
+  /// | a row is sent | that row out, then its outcome; an end that can't be told leaves it not known |
+  /// | a row is made or refused (sent, or checked) | that row's password dropped; its line, email and outcome kept |
+  /// | a row is checked (unsent, not known or retry) | looked up: made, retry, or as it was when not read |
+  /// | its window cancels it | nothing |
+  /// | the account, server or session changes | nothing |
+  /// | its window's RPC session closes | nothing |
+  ///
+  /// Only the window that read it may send, check or cancel its rows
+  /// ([_heldFor]), and a row goes out only while it is still the one held.
   _HeldImport? _held;
+
+  /// The newest preview, by its number and window: an older one, or one
+  /// whose window closed while it read, installs nothing.
+  var _previews = 0;
+  String? _previewWindow;
 
   /// The hidden switches from the last `/api/config` read that answered,
   /// for each account and server address ([_hidden]): another account's
@@ -1034,113 +1053,131 @@ final class AdminService {
   /// bytes live only in this call; what the window gets is each row without
   /// its password ([AdminImportRow.hasPassword]). A new preview drops the
   /// rows held before.
-  Future<AdminImportPreview> importPreview(AdminImportFile f) =>
-      _guard(() async {
-        _held = null;
-        final (session, api, snapshot) = _begin(f.accountId);
-        if (f.kind == AdminImportKind.members) _groupsHere();
-        await _afterChanges(f.accountId, session, api, snapshot);
-        AdminImportPreview failed(AdminImportFailure failure) =>
-            AdminImportPreview(
-              accountId: f.accountId,
-              kind: f.kind,
-              groupId: f.groupId,
-              failure: failure,
-            );
-        if (!_offered()) return failed(AdminImportFailure.notAdmin);
-        final group = f.groupId ?? '';
-        if (f.kind == AdminImportKind.members && group.isEmpty) {
-          throw const RpcError(
-            code: ConduitErrorCodes.invalidParams,
-            debugMessage: 'a members import names its group',
-          );
-        }
-        final OpenWebUiImportParse parsed;
-        try {
-          final file = File(f.path);
-          if (await file.length() > openWebUiImportMaxBytes) {
-            return failed(AdminImportFailure.tooLarge);
-          }
-          parsed = parseOpenWebUiImport(
-            await file.readAsBytes(),
-            f.kind == AdminImportKind.users
-                ? OpenWebUiImportKind.users
-                : OpenWebUiImportKind.members,
-          );
-        } on FileSystemException {
-          return failed(AdminImportFailure.unreadable);
-        }
-        _stillIn(f.accountId, session, api, snapshot);
-        if (parsed.failure case final failure?) {
-          return failed(switch (failure) {
-            OpenWebUiImportFailure.unreadable => AdminImportFailure.unreadable,
-            OpenWebUiImportFailure.empty => AdminImportFailure.empty,
-            OpenWebUiImportFailure.tooLarge => AdminImportFailure.tooLarge,
-            OpenWebUiImportFailure.tooManyRows =>
-              AdminImportFailure.tooManyRows,
-          });
-        }
-        final ready = {
-          for (final row in parsed.rows)
-            if (row.ready) row.line: row,
-        };
-        final id = ready.isEmpty ? '' : _importId();
-        if (ready.isNotEmpty) {
-          _held = _HeldImport(
-            id: id,
-            accountId: f.accountId,
-            session: session,
-            server: api.serverConfig.id,
-            kind: f.kind,
-            groupId: group,
-            rows: ready,
-          );
-        }
-        DebugLogger.info(
-          'admin-import-preview',
-          scope: 'admin/import',
-          data: {'rows': parsed.rows.length, 'ready': ready.length},
-        );
-        return AdminImportPreview(
-          accountId: f.accountId,
-          importId: id,
-          kind: f.kind,
-          groupId: f.groupId,
-          rows: [
-            for (final row in parsed.rows)
-              AdminImportRow(
-                line: row.line,
-                name: row.name,
-                email: row.email,
-                role: switch (row.role) {
-                  OpenWebUiUserRole.admin => AdminRole.admin,
-                  OpenWebUiUserRole.user => AdminRole.user,
-                  OpenWebUiUserRole.pending => AdminRole.pending,
-                  null => null,
-                },
-                hasPassword: row.hasPassword,
-                problem: switch (row.problem) {
-                  null => null,
-                  OpenWebUiImportProblem.format => AdminImportProblem.format,
-                  OpenWebUiImportProblem.role => AdminImportProblem.role,
-                  OpenWebUiImportProblem.email => AdminImportProblem.email,
-                  OpenWebUiImportProblem.noPassword =>
-                    AdminImportProblem.noPassword,
-                  OpenWebUiImportProblem.noName => AdminImportProblem.noName,
-                  OpenWebUiImportProblem.duplicateInFile =>
-                    AdminImportProblem.duplicateInFile,
-                },
-              ),
-          ],
-        );
+  Future<AdminImportPreview> importPreview(
+    AdminImportFile f, {
+    required String window,
+  }) => _guard(() async {
+    _dropHeld('preview');
+    final asked = ++_previews;
+    _previewWindow = window;
+    final (session, api, snapshot) = _begin(f.accountId);
+    if (f.kind == AdminImportKind.members) _groupsHere();
+    await _afterChanges(f.accountId, session, api, snapshot);
+    AdminImportPreview failed(AdminImportFailure failure) => AdminImportPreview(
+      accountId: f.accountId,
+      kind: f.kind,
+      groupId: f.groupId,
+      failure: failure,
+    );
+    if (!_offered()) return failed(AdminImportFailure.notAdmin);
+    final group = f.groupId ?? '';
+    if (f.kind == AdminImportKind.members && group.isEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a members import names its group',
+      );
+    }
+    final OpenWebUiImportParse parsed;
+    try {
+      final file = File(f.path);
+      if (await file.length() > openWebUiImportMaxBytes) {
+        return failed(AdminImportFailure.tooLarge);
+      }
+      // The size above is only the quick refusal: the file may grow
+      // before it is opened, so the read itself stops past the limit.
+      final bytes = await readOpenWebUiImportFile(file);
+      if (bytes == null) return failed(AdminImportFailure.tooLarge);
+      parsed = parseOpenWebUiImport(
+        bytes,
+        f.kind == AdminImportKind.users
+            ? OpenWebUiImportKind.users
+            : OpenWebUiImportKind.members,
+      );
+    } on FileSystemException {
+      return failed(AdminImportFailure.unreadable);
+    }
+    _stillIn(f.accountId, session, api, snapshot);
+    if (parsed.failure case final failure?) {
+      return failed(switch (failure) {
+        OpenWebUiImportFailure.unreadable => AdminImportFailure.unreadable,
+        OpenWebUiImportFailure.empty => AdminImportFailure.empty,
+        OpenWebUiImportFailure.tooLarge => AdminImportFailure.tooLarge,
+        OpenWebUiImportFailure.tooManyRows => AdminImportFailure.tooManyRows,
       });
+    }
+    final ready = {
+      for (final row in parsed.rows)
+        if (row.ready) row.line: row,
+    };
+    // A later preview asked meanwhile, or the window closed: this one
+    // holds nothing, and nobody is left to show it.
+    if (asked != _previews) {
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'a newer preview, or the window gone',
+      );
+    }
+    final id = ready.isEmpty ? '' : _importId();
+    if (ready.isNotEmpty) {
+      _held = _HeldImport(
+        id: id,
+        window: window,
+        accountId: f.accountId,
+        session: session,
+        server: api.serverConfig.id,
+        kind: f.kind,
+        groupId: group,
+        rows: ready,
+      );
+    }
+    DebugLogger.info(
+      'admin-import-preview',
+      scope: 'admin/import',
+      data: {'rows': parsed.rows.length, 'ready': ready.length},
+    );
+    return AdminImportPreview(
+      accountId: f.accountId,
+      importId: id,
+      kind: f.kind,
+      groupId: f.groupId,
+      rows: [
+        for (final row in parsed.rows)
+          AdminImportRow(
+            line: row.line,
+            name: row.name,
+            email: row.email,
+            role: switch (row.role) {
+              OpenWebUiUserRole.admin => AdminRole.admin,
+              OpenWebUiUserRole.user => AdminRole.user,
+              OpenWebUiUserRole.pending => AdminRole.pending,
+              null => null,
+            },
+            hasPassword: row.hasPassword,
+            problem: switch (row.problem) {
+              null => null,
+              OpenWebUiImportProblem.format => AdminImportProblem.format,
+              OpenWebUiImportProblem.role => AdminImportProblem.role,
+              OpenWebUiImportProblem.email => AdminImportProblem.email,
+              OpenWebUiImportProblem.noPassword =>
+                AdminImportProblem.noPassword,
+              OpenWebUiImportProblem.noName => AdminImportProblem.noName,
+              OpenWebUiImportProblem.duplicateInFile =>
+                AdminImportProblem.duplicateInFile,
+            },
+          ),
+      ],
+    );
+  });
 
   /// Sends one held row, by its line: the person added (its password taken
   /// from what is held), or an existing person added to the group. One
   /// change at a time in the whole service. A row already answered is not
   /// sent again; one not known is sent again only after
   /// [importCheck] found nobody, so a retry never makes a second person.
-  Future<AdminImportRowResult> importRow(AdminImportRowKey k) {
+  Future<AdminImportRowResult> importRow(
+    AdminImportRowKey k, {
+    required String window,
+  }) {
     final (Object, ApiService, ApiAuthSnapshot) begun;
     try {
       begun = _begin(k.accountId);
@@ -1151,24 +1188,17 @@ final class AdminService {
       () => _guard(() async {
         final (session, api, snapshot) = begun;
         _stillIn(k.accountId, session, api, snapshot);
-        final held = _heldFor(k, session, api);
+        final held = _heldFor(k, window, session, api);
         final row = held.rows[k.line]!;
         final known = held.outcomes[k.line];
         if (known != null && known != _Outcome.retry) {
           return held.result(k.line);
         }
-        if (!_offered()) {
-          return AdminImportRowResult(
-            accountId: k.accountId,
-            importId: k.importId,
-            line: k.line,
-            outcome: AdminChangeOutcome.refused,
-            notAdmin: true,
-          );
-        }
+        if (!_offered()) return held.notAdmin(k.line);
         if (held.kind == AdminImportKind.members) _groupsHere();
         try {
           if (held.kind == AdminImportKind.users) {
+            _sendNow(held, k.line);
             await api.addAdminUser(
               name: row.name,
               email: row.email,
@@ -1182,13 +1212,18 @@ final class AdminService {
               id = await _personByEmail(api, row.email, snapshot);
             } on OpenWebUiAdminException catch (e) {
               _stillIn(k.accountId, session, api, snapshot);
-              if (e.failure == OpenWebUiAdminFailure.sessionExpired) {
-                throw _sessionExpired;
+              _learn(e, session);
+              switch (e.failure) {
+                case OpenWebUiAdminFailure.sessionExpired:
+                  throw _sessionExpired;
+                case OpenWebUiAdminFailure.notAdmin:
+                  return held.notAdmin(k.line);
+                case _:
+                  // Nothing sent: it may be sent again.
+                  held.outcomes[k.line] = _Outcome.retry;
+                  held.refusals[k.line] = AdminRefusal.notSent;
+                  return held.result(k.line);
               }
-              // Nothing sent: it may be sent again.
-              held.outcomes[k.line] = _Outcome.retry;
-              held.refusals[k.line] = AdminRefusal.notSent;
-              return held.result(k.line);
             }
             _stillIn(k.accountId, session, api, snapshot);
             if (id == null) {
@@ -1196,6 +1231,8 @@ final class AdminService {
               held.refusals[k.line] = AdminRefusal.notFound;
               return _settled(held, k.line);
             }
+            _groupsHere();
+            _sendNow(held, k.line);
             await api.addAdminGroupMembers(
               held.groupId,
               [id],
@@ -1209,15 +1246,11 @@ final class AdminService {
           _learn(e, session);
           switch (e.failure) {
             case OpenWebUiAdminFailure.sessionExpired:
+              held.outcomes.remove(k.line);
               throw _sessionExpired;
             case OpenWebUiAdminFailure.notAdmin:
-              return AdminImportRowResult(
-                accountId: k.accountId,
-                importId: k.importId,
-                line: k.line,
-                outcome: AdminChangeOutcome.refused,
-                notAdmin: true,
-              );
+              held.outcomes.remove(k.line);
+              return held.notAdmin(k.line);
             case OpenWebUiAdminFailure.outcomeUnknown:
               held.outcomes[k.line] = _Outcome.unknown;
             case _:
@@ -1225,16 +1258,40 @@ final class AdminService {
               held.refusals[k.line] =
                   _refusals[e.refusal ?? OpenWebUiAdminRefusal.other];
           }
+        } finally {
+          // Out, and ended some other way (another account took over as it
+          // answered): it may have been made.
+          if (held.outcomes[k.line] == _Outcome.out) {
+            held.outcomes[k.line] = _Outcome.unknown;
+          }
         }
         return _settled(held, k.line);
       }),
     );
   }
 
-  /// Looks up whether a row not known (or not added) was made: a person
-  /// with its email (in the group, for a members import) is made; nobody
-  /// means it may be sent again; no answer leaves it not known.
-  Future<AdminImportRowResult> importCheck(AdminImportRowKey k) {
+  /// Marks [line] out, right before its write and with no wait between:
+  /// refused, with nothing sent, when its import is no longer the one held
+  /// (cancelled, or another read, while the row was looked up).
+  void _sendNow(_HeldImport held, int line) {
+    if (!identical(_held, held)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'no such import',
+      );
+    }
+    held.outcomes[line] = _Outcome.out;
+  }
+
+  /// Looks up whether a row the window doesn't know the end of was made: a
+  /// person with its email (in the group, for a members import) is made, by
+  /// this import or anyone; nobody means it may be sent again; no answer
+  /// leaves it not known. A row with no outcome here (its send never
+  /// reached the daemon) is looked up the same way.
+  Future<AdminImportRowResult> importCheck(
+    AdminImportRowKey k, {
+    required String window,
+  }) {
     final (Object, ApiService, ApiAuthSnapshot) begun;
     try {
       begun = _begin(k.accountId);
@@ -1245,51 +1302,100 @@ final class AdminService {
       () => _guard(() async {
         final (session, api, snapshot) = begun;
         _stillIn(k.accountId, session, api, snapshot);
-        final held = _heldFor(k, session, api);
+        final held = _heldFor(k, window, session, api);
         final known = held.outcomes[k.line];
-        if (known != _Outcome.unknown && known != _Outcome.retry) {
+        if (known == _Outcome.made || known == _Outcome.refused) {
           return held.result(k.line);
         }
+        if (!_offered()) return held.notAdmin(k.line);
+        if (held.kind == AdminImportKind.members) _groupsHere();
+        // The window holds it as not known: so does the daemon now, and it
+        // isn't sent again until a lookup found nobody.
+        if (known == null) held.outcomes[k.line] = _Outcome.unknown;
         try {
           final id = await _personByEmail(
             api,
             held.rows[k.line]!.email,
             snapshot,
           );
-          final made = switch (held.kind) {
-            _ when id == null => false,
-            AdminImportKind.users => true,
-            AdminImportKind.members => (await api.getAdminGroupMemberIds(
+          final bool made;
+          if (id == null) {
+            made = false;
+          } else if (held.kind == AdminImportKind.users) {
+            made = true;
+          } else {
+            _stillIn(k.accountId, session, api, snapshot);
+            _groupsHere();
+            made = (await api.getAdminGroupMemberIds(
               held.groupId,
               authSnapshot: snapshot,
-            )).contains(id),
-          };
+            )).contains(id);
+          }
           _stillIn(k.accountId, session, api, snapshot);
           held.outcomes[k.line] = made ? _Outcome.made : _Outcome.retry;
           held.refusals.remove(k.line);
         } on OpenWebUiAdminException catch (e) {
           _stillIn(k.accountId, session, api, snapshot);
-          if (e.failure == OpenWebUiAdminFailure.sessionExpired) {
-            throw _sessionExpired;
+          _learn(e, session);
+          switch (e.failure) {
+            case OpenWebUiAdminFailure.sessionExpired:
+              throw _sessionExpired;
+            case OpenWebUiAdminFailure.notAdmin:
+              return held.notAdmin(k.line);
+            case _:
+            // Not read: as it was.
           }
-          // Not read: as it was.
         }
         return _settled(held, k.line);
       }),
     );
   }
 
-  /// Drops the held rows of [k]'s import (another one's stay).
-  Future<OkResult> importCancel(AdminImportKey k) async {
-    if (_held?.id == k.importId) _held = null;
+  /// Drops what is held of the import, saying why (never what).
+  void _dropHeld(String why) {
+    if (_held == null) return;
+    _held = null;
+    DebugLogger.info(
+      'admin-import-dropped',
+      scope: 'admin/import',
+      data: {'why': why},
+    );
+  }
+
+  /// Drops the held rows of [k]'s import, when [window] read it (another
+  /// one's stay).
+  Future<OkResult> importCancel(
+    AdminImportKey k, {
+    required String window,
+  }) async {
+    if (_held case final held?
+        when held.id == k.importId && held.window == window) {
+      _dropHeld('cancel');
+    }
     return const OkResult(ok: true);
   }
 
-  /// The import [k] names, for the account and session it was read in;
-  /// held rows of any other are dropped, and the call refused.
-  _HeldImport _heldFor(AdminImportRowKey k, Object session, ApiService api) {
+  /// [window]'s RPC session closed: its import ends, and a preview it was
+  /// reading installs nothing.
+  void forgetWindow(String window) {
+    if (_held?.window == window) _dropHeld('window');
+    if (_previewWindow == window) {
+      _previews++;
+      _previewWindow = null;
+    }
+  }
+
+  /// The import [k] names, for the window, account and session it was read
+  /// in; held rows of another account or session are dropped, and the call
+  /// refused.
+  _HeldImport _heldFor(
+    AdminImportRowKey k,
+    String window,
+    Object session,
+    ApiService api,
+  ) {
     final held = _held;
-    if (held == null || held.id != k.importId) {
+    if (held == null || held.id != k.importId || held.window != window) {
       throw const RpcError(
         code: ConduitErrorCodes.notFound,
         debugMessage: 'no such import',
@@ -1298,7 +1404,7 @@ final class AdminService {
     if (!identical(held.session, session) ||
         held.accountId != k.accountId ||
         held.server != api.serverConfig.id) {
-      _held = null;
+      _dropHeld('session');
       throw _sessionExpired;
     }
     if (!held.rows.containsKey(k.line)) {
@@ -1310,7 +1416,7 @@ final class AdminService {
     return held;
   }
 
-  /// A row's outcome, said; the held rows go once every one is final.
+  /// A row's outcome, said; a final one's password goes at once.
   AdminImportRowResult _settled(_HeldImport held, int line) {
     final result = held.result(line);
     DebugLogger.info(
@@ -1321,30 +1427,48 @@ final class AdminService {
         if (result.refusal case final refusal?) 'refusal': refusal.name,
       },
     );
-    if (held.rows.keys.every(
-      (l) =>
-          held.outcomes[l] == _Outcome.made ||
-          held.outcomes[l] == _Outcome.refused,
-    )) {
-      if (identical(_held, held)) _held = null;
+    final outcome = held.outcomes[line];
+    if ((outcome == _Outcome.made || outcome == _Outcome.refused) &&
+        held.dropPassword(line)) {
+      DebugLogger.info(
+        'admin-import-password-dropped',
+        scope: 'admin/import',
+        data: {'left': held.rows.values.where((r) => r.hasPassword).length},
+      );
     }
     return result;
   }
 
   /// The id of the one person whose email is [email] (case-insensitive),
-  /// or null.
+  /// or null when the search's every page holds none. The server's search
+  /// also matches names and parts of emails, so it is followed page by
+  /// page, up to [_lookupPages]; past that, whether the person is there
+  /// can't be told, and it is said as not read
+  /// ([OpenWebUiAdminFailure.unreachable]), never as nobody.
   Future<String?> _personByEmail(
     ApiService api,
     String email,
     ApiAuthSnapshot snapshot,
   ) async {
-    final page = await api.getAdminUsers(query: email, authSnapshot: snapshot);
     final wanted = email.toLowerCase();
-    for (final u in page.users) {
-      if (u.email.toLowerCase() == wanted) return u.id;
+    var seen = 0;
+    for (var page = 1; page <= _lookupPages; page++) {
+      final found = await api.getAdminUsers(
+        query: email,
+        page: page,
+        authSnapshot: snapshot,
+      );
+      for (final u in found.users) {
+        if (u.email.toLowerCase() == wanted) return u.id;
+      }
+      seen += found.users.length;
+      if (found.users.isEmpty || seen >= found.total) return null;
     }
-    return null;
+    throw const OpenWebUiAdminException(OpenWebUiAdminFailure.unreachable);
   }
+
+  /// Pages of a search an import's lookup follows (30 people each).
+  static const _lookupPages = 10;
 
   static String _importId() {
     final random = math.Random.secure();
@@ -1542,12 +1666,14 @@ final class _NotSent implements Exception {
   const _NotSent();
 }
 
-enum _Outcome { made, refused, unknown, retry }
+/// A held row's state; none while it is unsent.
+enum _Outcome { out, made, refused, unknown, retry }
 
 /// An import's ready rows (passwords included) and each one's outcome.
 final class _HeldImport {
   _HeldImport({
     required this.id,
+    required this.window,
     required this.accountId,
     required this.session,
     required this.server,
@@ -1557,6 +1683,7 @@ final class _HeldImport {
   });
 
   final String id;
+  final String window;
   final String accountId;
   final Object session;
   final String server;
@@ -1564,6 +1691,20 @@ final class _HeldImport {
   final String groupId;
   final Map<int, OpenWebUiImportRow> rows;
   final outcomes = <int, _Outcome>{};
+
+  /// [line] kept by its line, name, email and role only; whether it held
+  /// a password until now.
+  bool dropPassword(int line) {
+    final r = rows[line]!;
+    if (!r.hasPassword) return false;
+    rows[line] = OpenWebUiImportRow(
+      line: r.line,
+      name: r.name,
+      email: r.email,
+      role: r.role,
+    );
+    return true;
+  }
   final refusals = <int, AdminRefusal?>{};
 
   AdminImportRowResult result(int line) => AdminImportRowResult(
@@ -1572,11 +1713,21 @@ final class _HeldImport {
     line: line,
     outcome: switch (outcomes[line]) {
       _Outcome.made => AdminChangeOutcome.made,
-      _Outcome.unknown => AdminChangeOutcome.unknown,
+      _Outcome.unknown || _Outcome.out => AdminChangeOutcome.unknown,
       _ => AdminChangeOutcome.refused,
     },
     refusal: refusals[line],
     retry: outcomes[line] == _Outcome.retry,
+  );
+
+  /// The account is no longer an admin: [line] isn't sent, and nothing
+  /// more is.
+  AdminImportRowResult notAdmin(int line) => AdminImportRowResult(
+    accountId: accountId,
+    importId: id,
+    line: line,
+    outcome: AdminChangeOutcome.refused,
+    notAdmin: true,
   );
 
   @override

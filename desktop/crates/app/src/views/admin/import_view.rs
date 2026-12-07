@@ -6,8 +6,7 @@ use std::rc::Rc;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::views::kit::Button;
 use conduit_protocol::{
-    AdminImportFailure, AdminImportKind, AdminImportPreview, AdminImportProblem, AdminRefusal,
-    methods,
+    AdminImportFailure, AdminImportKind, AdminImportProblem, AdminRefusal, methods,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -31,11 +30,15 @@ impl AdminWindow {
         self.users.changing.is_some() || self.groups.changing.is_some()
     }
 
-    /// Import Users… or Import Members…: the pane opens, empty.
+    /// Import Users… or Import Members…: the pane opens, empty. Import
+    /// Users… covers the people's forms: their drafts end as a new Add
+    /// User's do, fields emptied. A group's switches stay its own draft,
+    /// asked about when the window closes.
     pub(super) fn open_import(
         &mut self,
         kind: AdminImportKind,
         group_id: Option<String>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let offered = match kind {
@@ -47,6 +50,10 @@ impl AdminWindow {
             return;
         }
         let account = self.users.account_id.clone();
+        if kind == AdminImportKind::Users {
+            self.users.end_drafts();
+            self.tidy_forms(window, cx);
+        }
         self.import = Some(ImportState::new(account, kind, group_id));
         cx.notify();
     }
@@ -71,7 +78,10 @@ impl AdminWindow {
         .detach();
     }
 
-    fn read_import(&mut self, path: String, cx: &mut Context<Self>) {
+    /// The daemon reads the file. The read outlives the pane and the window:
+    /// an answer no import takes (the pane closed, another file chosen, the
+    /// window gone) has its rows dropped at once, so none stay held.
+    pub(super) fn read_import(&mut self, path: String, cx: &mut Context<Self>) {
         let generation = self.groups.next_read();
         let Some(request) = self
             .import
@@ -80,38 +90,38 @@ impl AdminWindow {
         else {
             return;
         };
-        let call = cx.background_spawn(self.rpc(cx).call::<methods::AdminImportPreview>(&request));
-        self._import = Some(cx.spawn(async move |this, cx| {
+        let rpc = self.rpc(cx);
+        let call = cx.background_spawn(rpc.call::<methods::AdminImportPreview>(&request));
+        cx.spawn(async move |this, cx| {
             let result = call.await;
-            let _ = this.update(cx, |this, cx| {
-                let Some(import) = this.import.as_mut() else {
-                    return;
-                };
-                match result {
-                    Ok(preview) => {
-                        import.adopt_preview(generation, preview);
-                    }
-                    Err(e) => {
-                        log::warn!("admin.import.preview: {}", e.code.as_str());
-                        import.preview_failed(generation);
-                        if !super::session_ended(&e) {
-                            import.adopt_preview(
-                                generation,
-                                AdminImportPreview {
-                                    account_id: import.account_id.clone(),
-                                    import_id: String::new(),
-                                    kind: import.kind,
-                                    group_id: import.group_id.clone(),
-                                    rows: vec![],
-                                    failure: Some(AdminImportFailure::Unreadable),
-                                },
-                            );
+            let taken = this
+                .update(cx, |this, cx| {
+                    let Some(import) = this.import.as_mut() else {
+                        return false;
+                    };
+                    let taken = match &result {
+                        Ok(preview) => import.adopt_preview(generation, preview.clone()),
+                        Err(e) => {
+                            log::warn!("admin.import.preview: {}", e.code.as_str());
+                            import.preview_failed(generation);
+                            false
                         }
-                    }
-                }
-                cx.notify();
-            });
-        }));
+                    };
+                    cx.notify();
+                    taken
+                })
+                .unwrap_or(false);
+            if let (false, Ok(preview)) = (taken, &result)
+                && !preview.import_id.is_empty()
+            {
+                let key = conduit_protocol::AdminImportKey {
+                    account_id: preview.account_id.clone(),
+                    import_id: preview.import_id.clone(),
+                };
+                let _ = rpc.call::<methods::AdminImportCancel>(&key).await;
+            }
+        })
+        .detach();
         cx.notify();
     }
 
@@ -196,15 +206,21 @@ impl AdminWindow {
         cx.notify();
     }
 
-    /// A run over: the people listed may have changed, so read once more.
-    fn import_ended(&mut self, cx: &mut Context<Self>) {
-        let added = self
-            .import
-            .as_ref()
-            .is_some_and(|i| i.outcomes.values().any(|o| *o == RowOutcome::Added));
-        if added {
-            let section = self.section;
-            self.refresh_section(section, cx);
+    /// A run over with someone added: the section it was made in reads
+    /// again now, and the other when next shown (a members import changes
+    /// people's groups; a users import, Add Members' people).
+    pub(super) fn import_ended(&mut self, cx: &mut Context<Self>) {
+        let Some(import) = self.import.as_ref() else {
+            return;
+        };
+        if import.outcomes.values().any(|o| *o == RowOutcome::Added) {
+            let made_in = match import.kind {
+                AdminImportKind::Members => Section::Groups,
+                _ => Section::Users,
+            };
+            let shown = self.section;
+            self.fresh.change_ended(made_in, shown);
+            self.refresh_section(shown, cx);
         }
         cx.notify();
     }
@@ -270,7 +286,7 @@ impl AdminWindow {
         .detach();
     }
 
-    fn drop_import(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn drop_import(&mut self, cx: &mut Context<Self>) {
         if let Some(cancel) = self.import.take().and_then(|i| i.cancel_of()) {
             let call = self.rpc(cx).call::<methods::AdminImportCancel>(&cancel);
             cx.background_spawn(async move {
@@ -289,6 +305,9 @@ impl AdminWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if super::shown_section(section, self.groups_offered) == self.section {
+            return;
+        }
         self.leaving_import(window, cx, move |this, _, cx| {
             this.show_section(section, cx)
         });
@@ -316,15 +335,20 @@ impl AdminWindow {
             ),
         };
         let preview = import.preview.clone();
-        let failure = preview.as_ref().and_then(|p| p.failure).map(|f| match f {
-            AdminImportFailure::Unreadable | AdminImportFailure::Unknown => {
-                l.desktop_admin_import_unreadable()
-            }
-            AdminImportFailure::Empty => l.desktop_admin_import_empty(),
-            AdminImportFailure::TooLarge => l.desktop_admin_import_too_large(),
-            AdminImportFailure::TooManyRows => l.desktop_admin_import_too_many_rows(1000),
-            AdminImportFailure::NotAdmin => l.desktop_admin_not_admin(server),
-        });
+        let failure = import
+            .not_read
+            .then(|| l.desktop_admin_import_not_read())
+            .or_else(|| {
+                preview.as_ref().and_then(|p| p.failure).map(|f| match f {
+                    AdminImportFailure::Unreadable | AdminImportFailure::Unknown => {
+                        l.desktop_admin_import_unreadable()
+                    }
+                    AdminImportFailure::Empty => l.desktop_admin_import_empty(),
+                    AdminImportFailure::TooLarge => l.desktop_admin_import_too_large(),
+                    AdminImportFailure::TooManyRows => l.desktop_admin_import_too_many_rows(1000),
+                    AdminImportFailure::NotAdmin => l.desktop_admin_not_admin(server),
+                })
+            });
         let rows = preview.as_ref().map(|p| p.rows.clone()).unwrap_or_default();
         let ready = rows.iter().filter(|r| r.problem.is_none()).count();
         let (added, not_added, not_known, _) = import.summary();

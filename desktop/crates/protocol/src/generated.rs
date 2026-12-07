@@ -1480,8 +1480,10 @@ impl std::fmt::Debug for AdminImportRowKey {
 }
 
 /// A row's outcome: made, refused with the reason the server gave, or not
-/// known (its answer never came). `retry`: it may be sent again (only a row
-/// whose person was looked up and isn't there).
+/// known (its answer never came). `retry`: it may be sent again, because
+/// nothing of it was sent: a members row whose email couldn't be looked up
+/// (with `refusal` `notSent`), or a row Check Again found nobody for (with
+/// no `refusal`).
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminImportRowResult {

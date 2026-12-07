@@ -278,6 +278,16 @@ impl AdminWindow {
                 // hides Groups; hidden while shown, the window shows Users.
                 if groups != this.groups_offered {
                     this.groups_offered = groups;
+                    // A members import can't go on: it ends as a closed
+                    // one does, its rows dropped in the daemon.
+                    if !groups
+                        && this
+                            .import
+                            .as_ref()
+                            .is_some_and(|i| i.kind == conduit_protocol::AdminImportKind::Members)
+                    {
+                        this.drop_import(cx);
+                    }
                     let shown = shown_section(this.section, groups);
                     if shown != this.section {
                         this.section = shown;
@@ -1497,9 +1507,14 @@ impl AdminWindow {
                             l.desktop_admin_import_users_ellipsis(),
                         )
                         .disabled(!self.users.can_change(Action::Add))
-                        .on_click(Rc::new(move |_, _, cx| {
+                        .on_click(Rc::new(move |_, window, cx| {
                             let _ = view.update(cx, |v, cx| {
-                                v.open_import(conduit_protocol::AdminImportKind::Users, None, cx)
+                                v.open_import(
+                                    conduit_protocol::AdminImportKind::Users,
+                                    None,
+                                    window,
+                                    cx,
+                                )
                             });
                         }))
                     }),
@@ -2393,6 +2408,213 @@ mod tests {
         assert_eq!(reads(), 4, "back on Access, one read");
     }
 
+    /// A preview still being read when the import goes (here, with the
+    /// whole window): its rows, once read, are dropped at once.
+    #[gpui_kit::test]
+    fn a_preview_answered_after_its_import_went_is_dropped_at_once(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use conduit_protocol::methods::{AdminImportCancel, AdminImportPreview as Preview};
+        use conduit_protocol::{AdminImportKind, AdminImportPreview};
+
+        let (daemon, view, handle, _, vcx) = admin_in_front(cx, false);
+        daemon.returns::<Preview>(AdminImportPreview {
+            account_id: "a".into(),
+            import_id: "i9".into(),
+            kind: AdminImportKind::Users,
+            group_id: None,
+            rows: vec![],
+            failure: None,
+        });
+        let held = daemon.hold::<Preview>();
+        view.update(vcx, |v, cx| {
+            v.import = Some(import::ImportState::new(
+                "a".into(),
+                AdminImportKind::Users,
+                None,
+            ));
+            v.read_import("/tmp/people.csv".into(), cx);
+        });
+        vcx.run_until_parked();
+        // Closed while the file is read: nothing to ask, nothing to cancel yet.
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        assert!(!panel_open(handle, vcx));
+        assert!(daemon.calls::<AdminImportCancel>().is_empty());
+        // The answer comes: its rows are dropped.
+        drop(held);
+        vcx.run_until_parked();
+        let cancels = daemon.calls::<AdminImportCancel>();
+        assert_eq!(cancels.len(), 1, "the late preview's rows stayed held");
+        assert_eq!(cancels[0]["importId"], "i9");
+    }
+
+    /// A read the daemon doesn't answer is said as not read, holds nothing,
+    /// and a refused file is said as refused: each its own sentence.
+    #[gpui_kit::test]
+    fn a_preview_with_no_answer_says_the_file_was_not_read(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_daemon::RpcError;
+        use conduit_protocol::ErrorCode;
+        use conduit_protocol::methods::{AdminImportCancel, AdminImportPreview as Preview};
+        use conduit_protocol::{AdminImportFailure, AdminImportKind, AdminImportPreview};
+
+        let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        daemon.once::<Preview>(Err(RpcError::new(ErrorCode::ServerError)));
+        daemon.returns::<Preview>(AdminImportPreview {
+            account_id: "a".into(),
+            import_id: String::new(),
+            kind: AdminImportKind::Users,
+            group_id: None,
+            rows: vec![],
+            failure: Some(AdminImportFailure::TooLarge),
+        });
+        view.update(vcx, |v, cx| {
+            v.import = Some(import::ImportState::new(
+                "a".into(),
+                AdminImportKind::Users,
+                None,
+            ));
+            v.read_import("/tmp/people.csv".into(), cx);
+        });
+        vcx.run_until_parked();
+        view.update(vcx, |v, _| {
+            let import = v.import.as_ref().unwrap();
+            assert!(!import.reading() && import.not_read && import.preview.is_none());
+        });
+        view.update(vcx, |v, cx| v.read_import("/tmp/people.csv".into(), cx));
+        vcx.run_until_parked();
+        view.update(vcx, |v, _| {
+            let import = v.import.as_ref().unwrap();
+            assert!(!import.not_read);
+            assert_eq!(
+                import.preview.as_ref().and_then(|p| p.failure),
+                Some(AdminImportFailure::TooLarge)
+            );
+        });
+        assert!(daemon.calls::<AdminImportCancel>().is_empty());
+    }
+
+    /// Import Users… ends the people's drafts and empties their fields (the
+    /// password typed for Add User included), so none comes back after it.
+    #[gpui_kit::test]
+    fn opening_an_import_ends_the_add_user_draft_and_empties_its_fields(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use conduit_protocol::AdminImportKind;
+
+        let (_daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        vcx.update(|window, cx| {
+            view.update(cx, |v, cx| {
+                v.begin_add(window, cx);
+                for (input, text) in [
+                    (&v.add_name, "Nell Brightwater"),
+                    (&v.add_email, "nell@example.test"),
+                    (&v.add_password, "tide-lamp-0401"),
+                ] {
+                    set(input, text, window, cx);
+                }
+                v.open_import(AdminImportKind::Users, None, window, cx);
+            })
+        });
+        vcx.run_until_parked();
+        view.update(vcx, |v, cx| {
+            assert!(v.import.is_some());
+            assert!(
+                v.users.adding.is_none(),
+                "the draft outlived the import's opening"
+            );
+            for input in [&v.add_name, &v.add_email, &v.add_password] {
+                assert!(input.read(cx).value().is_empty(), "a field kept its text");
+            }
+        });
+    }
+
+    /// Groups no longer offered: a members import ends as a closed one
+    /// does, its rows dropped in the daemon.
+    #[gpui_kit::test]
+    fn groups_going_ends_a_members_import(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_protocol::methods::AdminImportCancel;
+        use conduit_protocol::{AdminImportKind, AdminImportPreview, AdminImportRow, Capabilities};
+
+        let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        let session = view.read_with(vcx, |v, _| v.stores.session.clone());
+        let offer = |groups: bool, vcx: &mut gpui_kit::VisualTestContext| {
+            session.update(vcx, |s, cx| {
+                s.system_capabilities = Some(Capabilities {
+                    admin_panel: true,
+                    admin_groups: groups,
+                    ..Default::default()
+                });
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        offer(true, vcx);
+        view.update(vcx, |v, _| {
+            let mut s =
+                import::ImportState::new("a".into(), AdminImportKind::Members, Some("g1".into()));
+            s.preview_request(1, "/tmp/members.csv".into());
+            s.adopt_preview(
+                1,
+                AdminImportPreview {
+                    account_id: "a".into(),
+                    import_id: "i7".into(),
+                    kind: AdminImportKind::Members,
+                    group_id: Some("g1".into()),
+                    rows: vec![AdminImportRow {
+                        line: 2,
+                        name: "Linden Marsh".into(),
+                        email: "linden@example.test".into(),
+                        role: None,
+                        has_password: false,
+                        problem: None,
+                    }],
+                    failure: None,
+                },
+            );
+            v.import = Some(s);
+        });
+        offer(false, vcx);
+        assert!(view.read_with(vcx, |v, _| v.import.is_none()));
+        let cancels = daemon.calls::<AdminImportCancel>();
+        assert_eq!(cancels.len(), 1);
+        assert_eq!(cancels[0]["importId"], "i7");
+    }
+
+    /// Someone added: the section the import was made in reads again, and
+    /// the other is behind (a members import changes people's groups; a
+    /// users import, Add Members' people).
+    #[gpui_kit::test]
+    fn an_import_that_added_someone_leaves_the_other_section_behind(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use conduit_protocol::AdminImportKind;
+
+        let (_daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        for (kind, shown) in [
+            (AdminImportKind::Members, Section::Groups),
+            (AdminImportKind::Users, Section::Users),
+        ] {
+            view.update(vcx, |v, cx| {
+                v.fresh = Freshness::default();
+                v.section = shown;
+                let mut s = import::ImportState::new("a".into(), kind, None);
+                s.outcomes.insert(2, import::RowOutcome::Added);
+                v.import = Some(s);
+                v.import_ended(cx);
+                let other = match shown {
+                    Section::Users => Section::Groups,
+                    Section::Groups => Section::Users,
+                };
+                assert!(
+                    v.fresh.take_behind(other),
+                    "{kind:?}: the other section isn't behind"
+                );
+                assert!(!v.fresh.take_behind(shown));
+            });
+        }
+    }
+
     /// An open import holds the window's ways out: while a row is out, ⌘W
     /// and ⌘Q only beep; with rows unsent they ask, No keeps the import,
     /// and Discard drops the daemon's rows and lets the close go on.
@@ -2445,6 +2667,13 @@ mod tests {
             let _ = tx.send(yes);
             vcx.run_until_parked();
         };
+        // The section already shown, clicked: nothing to leave.
+        let click_shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|window, cx| {
+                view.update(cx, |v, cx| v.choose_section(Section::Users, window, cx))
+            });
+            vcx.run_until_parked();
+        };
         // A row out: refused, with a beep, asking nothing.
         view.update(vcx, |v, _| v.import = Some(import(true)));
         for (i, key) in ["cmd-w", "cmd-q"].into_iter().enumerate() {
@@ -2454,6 +2683,8 @@ mod tests {
             assert_eq!(questions(vcx), 0, "{key} asked over a row out");
             assert_eq!(beeps(vcx), i as u32 + 1, "{key} did not beep");
         }
+        click_shown(vcx);
+        assert_eq!(beeps(vcx), 2, "a click on the shown section beeped");
         // Rows unsent: asked; No keeps the import.
         view.update(vcx, |v, _| v.import = Some(import(false)));
         vcx.simulate_keystrokes("cmd-w");
@@ -2461,6 +2692,9 @@ mod tests {
         assert_eq!(questions(vcx), 1, "⌘W did not ask over rows unsent");
         answer(false, vcx);
         assert!(panel_open(handle, vcx));
+        assert!(view.read_with(vcx, |v, _| v.import.is_some()));
+        click_shown(vcx);
+        assert_eq!(questions(vcx), 0, "a click on the shown section asked");
         assert!(view.read_with(vcx, |v, _| v.import.is_some()));
         // Discard: the daemon's rows dropped, then the window closes.
         vcx.simulate_keystrokes("cmd-w");

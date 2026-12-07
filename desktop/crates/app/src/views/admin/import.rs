@@ -63,6 +63,8 @@ pub struct ImportState {
     /// The preview read out, by its number; 0 with none.
     reading: u64,
     pub preview: Option<AdminImportPreview>,
+    /// The read ended with no answer from the daemon: the file wasn't read.
+    pub not_read: bool,
     pub outcomes: BTreeMap<i64, RowOutcome>,
     run: Option<(RunKind, VecDeque<i64>)>,
     /// How many rows the run set out with.
@@ -82,6 +84,7 @@ impl ImportState {
             group_id,
             reading: 0,
             preview: None,
+            not_read: false,
             outcomes: BTreeMap::new(),
             run: None,
             run_size: 0,
@@ -106,6 +109,7 @@ impl ImportState {
         }
         self.reading = generation;
         self.preview = None;
+        self.not_read = false;
         self.outcomes.clear();
         self.not_admin = false;
         Some(AdminImportFile {
@@ -128,10 +132,12 @@ impl ImportState {
         true
     }
 
-    /// The preview's read ended with no answer (the session ended).
+    /// The preview's read ended with no answer: nothing is held, and the
+    /// pane says the file wasn't read.
     pub fn preview_failed(&mut self, generation: u64) {
         if generation == self.reading {
             self.reading = 0;
+            self.not_read = true;
         }
     }
 
@@ -685,5 +691,23 @@ mod tests {
             previewed("", &[Some(AdminImportProblem::Email)]).leaving(),
             Leaving::Go
         );
+    }
+
+    #[test]
+    fn a_read_with_no_answer_says_the_file_was_not_read_and_a_new_read_clears_it() {
+        let mut s = ImportState::new(ME.into(), AdminImportKind::Users, None);
+        s.preview_request(4, "/tmp/p.csv".into()).unwrap();
+        s.preview_failed(3);
+        assert!(s.reading() && !s.not_read, "another read's failure");
+        s.preview_failed(4);
+        assert!(!s.reading() && s.not_read && s.preview.is_none());
+        assert!(s.import_of(false).is_none());
+        s.preview_request(5, "/tmp/p.csv".into()).unwrap();
+        assert!(!s.not_read);
+        // A file refused by the daemon is its own answer, adopted as one.
+        let mut refused = preview("", &[]);
+        refused.failure = Some(conduit_protocol::AdminImportFailure::TooLarge);
+        assert!(s.adopt_preview(5, refused));
+        assert!(!s.not_read);
     }
 }

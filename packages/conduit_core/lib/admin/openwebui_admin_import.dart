@@ -9,7 +9,8 @@ enum OpenWebUiImportKind { users, members }
 
 /// What is wrong with one row; such a row is never sent.
 enum OpenWebUiImportProblem {
-  /// Not the kind's number of columns, or a quote left open.
+  /// Not the kind's number of columns, a quote left open, or anything but
+  /// spaces after a closing quote. Such a row keeps nothing of its columns.
   format,
 
   /// Not admin, user or pending.
@@ -125,7 +126,9 @@ OpenWebUiImportParse parseOpenWebUiImport(
   final rows = <OpenWebUiImportRow>[];
   for (final (line, text) in taken) {
     final fields = _fields(text);
-    if (fields == null) {
+    // Without the file's exact columns, no column can be told from another
+    // (a password may sit where the email should): nothing of it is kept.
+    if (fields == null || fields.length != columns) {
       rows.add(
         OpenWebUiImportRow(
           line: line,
@@ -136,15 +139,13 @@ OpenWebUiImportParse parseOpenWebUiImport(
       );
       continue;
     }
-    String at(int i) => i < fields.length ? fields[i] : '';
-    final name = at(0);
-    final email = at(1);
+    final name = fields[0];
+    final email = fields[1];
     final role = kind == OpenWebUiImportKind.users
-        ? OpenWebUiUserRole.parse(at(3).toLowerCase())
+        ? OpenWebUiUserRole.parse(fields[3].toLowerCase())
         : null;
-    final password = kind == OpenWebUiImportKind.users ? at(2) : '';
+    final password = kind == OpenWebUiImportKind.users ? fields[2] : '';
     final problem = switch (()) {
-      _ when fields.length != columns => OpenWebUiImportProblem.format,
       _ when kind == OpenWebUiImportKind.users && name.isEmpty =>
         OpenWebUiImportProblem.noName,
       _ when !openWebUiEmailFormatValid(email) => OpenWebUiImportProblem.email,
@@ -161,9 +162,11 @@ OpenWebUiImportParse parseOpenWebUiImport(
       OpenWebUiImportRow(
         line: line,
         name: name,
-        email: email,
-        role: problem == OpenWebUiImportProblem.format ? null : role,
-        password: problem == OpenWebUiImportProblem.format ? '' : password,
+        // A column that isn't an email may be anything (a password, when
+        // the columns are swapped): not kept.
+        email: problem == OpenWebUiImportProblem.email ? '' : email,
+        role: role,
+        password: password,
         problem: problem,
       ),
     );
@@ -171,11 +174,13 @@ OpenWebUiImportParse parseOpenWebUiImport(
   return OpenWebUiImportParse.rows(List.unmodifiable(rows));
 }
 
-/// A line's fields, each trimmed; null for a quote left open.
+/// A line's fields, each trimmed; null for a quote left open, or for
+/// anything but spaces between a closing quote and the next comma.
 List<String>? _fields(String line) {
   final fields = <String>[];
   final field = StringBuffer();
   var quoted = false;
+  var closed = false;
   var i = 0;
   while (i < line.length) {
     final c = line[i];
@@ -187,15 +192,19 @@ List<String>? _fields(String line) {
           continue;
         }
         quoted = false;
+        closed = true;
       } else {
         field.write(c);
       }
-    } else if (c == '"' && field.toString().trim().isEmpty) {
-      field.clear();
-      quoted = true;
     } else if (c == ',') {
       fields.add(field.toString().trim());
       field.clear();
+      closed = false;
+    } else if (closed) {
+      if (c.trim().isNotEmpty) return null;
+    } else if (c == '"' && field.toString().trim().isEmpty) {
+      field.clear();
+      quoted = true;
     } else {
       field.write(c);
     }
