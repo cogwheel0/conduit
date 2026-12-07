@@ -579,12 +579,16 @@ class _ComposerAttachmentKeyboardState
         child: LayoutBuilder(
           builder: (context, constraints) {
             // The same grid as the native iOS panel: equal columns that all
-            // fit, balanced rows (3 + 2 rather than 4 + 1).
+            // fit, balanced rows (3 + 2 rather than 4 + 1), and at least
+            // three columns.
             final rows = composerAttachmentGridRows(
               count: attachments.length,
               availableWidth: constraints.maxWidth,
             );
-            final columns = rows.isEmpty ? 0 : rows.first;
+            final columns = composerAttachmentGridColumns(
+              count: attachments.length,
+              availableWidth: constraints.maxWidth,
+            );
             var index = 0;
             final rowWidgets = <Widget>[];
             for (final count in rows) {
@@ -1160,4 +1164,28 @@ List<int> composerAttachmentGridRows({
     remaining -= take;
   }
   return rows;
+}
+
+/// How many columns the attach panel's grid draws: its widest row, but never
+/// fewer than three while three fit, so one or two tiles keep the width they
+/// would have beside a third and the rest of their row stays blank. Mirrors
+/// `attachmentGridColumns` in the native iOS panel.
+@visibleForTesting
+int composerAttachmentGridColumns({
+  required int count,
+  required double availableWidth,
+  double spacing = Spacing.sm,
+  double minimumTileWidth = 62,
+}) {
+  final rows = composerAttachmentGridRows(
+    count: count,
+    availableWidth: availableWidth,
+    spacing: spacing,
+    minimumTileWidth: minimumTileWidth,
+  );
+  if (rows.isEmpty) return 0;
+  final fitting = ((availableWidth + spacing) / (minimumTileWidth + spacing))
+      .floor();
+  final fewest = fitting < 1 ? 1 : (fitting < 3 ? fitting : 3);
+  return rows.first > fewest ? rows.first : fewest;
 }

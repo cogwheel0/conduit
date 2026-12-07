@@ -733,12 +733,37 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
         return rows
     }
 
+    /// The fewest columns the grid draws while that many fit: one or two
+    /// tiles keep the width they would have beside a third, and the rest of
+    /// their row stays blank, as a shorter last row's does.
+    static let attachmentGridMinimumColumns = 3
+
+    /// How many columns a grid of [count] tiles draws: its widest row, or
+    /// [attachmentGridMinimumColumns] when that row is shorter.
+    static func attachmentGridColumns(
+        count: Int,
+        availableWidth: CGFloat,
+        spacing: CGFloat = attachmentTileSpacing,
+        minimumTileWidth: CGFloat = attachmentTileMinimumWidth
+    ) -> Int {
+        guard let widest = attachmentGridRows(
+            count: count,
+            availableWidth: availableWidth,
+            spacing: spacing,
+            minimumTileWidth: minimumTileWidth
+        ).first else {
+            return 0
+        }
+        let fitting = max(1, Int((availableWidth + spacing) / (minimumTileWidth + spacing)))
+        return max(widest, min(attachmentGridMinimumColumns, fitting))
+    }
+
     /// How far the first attachment tile's centre is from the content's
     /// leading edge, for a grid of [count] tiles at the current width.
     private func firstAttachmentTileCenter(count: Int) -> CGFloat {
         let available = currentPanelWidth - 2 * horizontalContentInset
         let columns = CGFloat(
-            Self.attachmentGridRows(count: count, availableWidth: available).first ?? 1
+            max(Self.attachmentGridColumns(count: count, availableWidth: available), 1)
         )
         let spacing = Self.attachmentTileSpacing
         let tileWidth = (available - (columns - 1) * spacing) / max(columns, 1)
@@ -753,11 +778,9 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
         grid.spacing = Self.attachmentTileSpacing
         grid.alignment = .fill
 
-        let rows = Self.attachmentGridRows(
-            count: actions.count,
-            availableWidth: currentPanelWidth - 2 * horizontalContentInset
-        )
-        let columns = rows.first ?? 0
+        let available = currentPanelWidth - 2 * horizontalContentInset
+        let rows = Self.attachmentGridRows(count: actions.count, availableWidth: available)
+        let columns = Self.attachmentGridColumns(count: actions.count, availableWidth: available)
 
         var index = 0
         for rowCount in rows {
@@ -778,7 +801,8 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
                 tilesByID[action.id] = button
                 row.addArrangedSubview(button)
             }
-            // A shorter last row keeps the columns of the rows above it.
+            // A shorter row keeps the grid's columns, so its tiles stay as
+            // wide as the others and the rest of the row stays blank.
             for _ in rowCount..<columns {
                 let spacer = UIView()
                 spacer.isAccessibilityElement = false
