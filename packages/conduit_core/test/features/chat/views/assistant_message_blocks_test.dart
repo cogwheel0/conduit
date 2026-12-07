@@ -774,10 +774,10 @@ void main() {
       int step = 1,
     }) {
       final live = StreamingContentBlocks();
+      final numbers = [for (var n = 1; n <= sources; n++) n];
       for (var end = 0; end <= content.length; end += step) {
         final text = assistantDisplayContent(content.substring(0, end));
         if (text.trim().isEmpty) continue;
-        final numbers = [for (var n = 1; n <= sources; n++) n];
         final incremental = live.blocks(text, sourceNumbers: numbers);
         final whole = plainMarkdownContentBlocks(
           text,
@@ -788,6 +788,26 @@ void main() {
           fail(
             '$name: frame ending at $end (kept ${live.closedLength}) '
             'differs:\n${canonical(incremental)}\n---\n${canonical(whole)}',
+          );
+        }
+      }
+      final finalText = assistantDisplayContent(content);
+      if (finalText.trim().isNotEmpty) {
+        final finalIncremental = live.blocks(
+          finalText,
+          sourceNumbers: numbers,
+          streaming: false,
+        );
+        final finalWhole = plainMarkdownContentBlocks(
+          finalText,
+          streaming: false,
+          sourceNumbers: numbers,
+        );
+        if (canonical(finalIncremental) != canonical(finalWhole)) {
+          fail(
+            '$name: final (streaming: false, kept ${live.closedLength}) '
+            'differs:\n${canonical(finalIncremental)}\n---\n'
+            '${canonical(finalWhole)}',
           );
         }
       }
@@ -895,6 +915,84 @@ void main() {
       live.blocks(_hardStream(), sourceNumbers: const []);
       expect(live.closedLength, lessThan(_hardStream().indexOf('Visible.')));
     });
+
+    test(
+      'finalizing keeps the closed prefix and updates running compaction',
+      () {
+        final live = StreamingContentBlocks();
+        final long = [for (var i = 0; i < 20; i++) 'Paragraph $i.\n\n'].join();
+        final output = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'type': 'message',
+            'id': 'm-before',
+            'role': 'assistant',
+            'content': <Map<String, dynamic>>[
+              <String, dynamic>{'type': 'output_text', 'text': 'Before'},
+            ],
+          },
+          <String, dynamic>{
+            'type': 'open_webui:context_compaction',
+            'id': 'cc',
+            'status': 'in_progress',
+          },
+          <String, dynamic>{
+            'type': 'message',
+            'id': 'm-after',
+            'role': 'assistant',
+            'content': <Map<String, dynamic>>[
+              <String, dynamic>{'type': 'output_text', 'text': '${long}Tail'},
+            ],
+          },
+        ];
+        final content = renderStructuredOutputBlocks(
+          parseOpenWebUIStructuredOutput(output),
+        );
+        final message = ChatMessage(
+          id: 'm1',
+          role: 'assistant',
+          content: content,
+          timestamp: DateTime.utc(2026, 12, 7),
+          isStreaming: true,
+          output: output,
+        );
+
+        final whileStreaming = assistantMessageBlocks(
+          message,
+          content: content,
+          streaming: true,
+          live: live,
+        );
+        expect(
+          whileStreaming.whereType<AssistantCompactionBlock>(),
+          hasLength(1),
+        );
+        final keptBeforeFinish = live.closedLength;
+        expect(keptBeforeFinish, greaterThan(0));
+
+        final afterFinish = assistantMessageBlocks(
+          message,
+          content: content,
+          streaming: false,
+          live: live,
+        );
+        expect(live.closedLength, keptBeforeFinish);
+        expect(afterFinish.whereType<AssistantCompactionBlock>(), isEmpty);
+        expect(
+          canonical([
+            for (final b in afterFinish.whereType<AssistantMarkdownBlock>())
+              b.block,
+          ]),
+          canonical([
+            for (final b in assistantMessageBlocks(
+              message,
+              content: content,
+              streaming: false,
+            ).whereType<AssistantMarkdownBlock>())
+              b.block,
+          ]),
+        );
+      },
+    );
   });
 }
 
