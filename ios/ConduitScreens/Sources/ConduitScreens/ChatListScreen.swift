@@ -385,8 +385,10 @@
       -> Bool
     {
       guard let id = dataSource.itemIdentifier(for: indexPath) else { return false }
+      // A row that refuses the highlight is never selected: a header takes
+      // it (its cell hides the highlight) so that a tap opens or closes it.
       switch model.row(id) {
-      case .empty?, .folderLoading?, .header?, nil: return false
+      case .empty?, .folderLoading?, nil: return false
       default: return true
       }
     }
