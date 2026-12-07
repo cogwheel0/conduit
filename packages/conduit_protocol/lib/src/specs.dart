@@ -1688,6 +1688,29 @@ abstract final class ConduitMethodSpecs {
         params: AdminGroupMemberChange.fromJson,
         result: AdminGroupChangeResult.fromJson,
       );
+  static const adminImportPreview =
+      ConduitMethodSpec<AdminImportFile, AdminImportPreview>(
+        ConduitMethods.adminImportPreview,
+        params: AdminImportFile.fromJson,
+        result: AdminImportPreview.fromJson,
+      );
+  static const adminImportRow =
+      ConduitMethodSpec<AdminImportRowKey, AdminImportRowResult>(
+        ConduitMethods.adminImportRow,
+        params: AdminImportRowKey.fromJson,
+        result: AdminImportRowResult.fromJson,
+      );
+  static const adminImportCheck =
+      ConduitMethodSpec<AdminImportRowKey, AdminImportRowResult>(
+        ConduitMethods.adminImportCheck,
+        params: AdminImportRowKey.fromJson,
+        result: AdminImportRowResult.fromJson,
+      );
+  static const adminImportCancel = ConduitMethodSpec<AdminImportKey, OkResult>(
+    ConduitMethods.adminImportCancel,
+    params: AdminImportKey.fromJson,
+    result: OkResult.fromJson,
+  );
   static const adminGroupsRemoveMembers =
       ConduitMethodSpec<AdminGroupMemberChange, AdminGroupChangeResult>(
         ConduitMethods.adminGroupsRemoveMembers,
@@ -3168,6 +3191,10 @@ abstract final class ConduitMethodSpecs {
         adminGroupsMembers,
         adminGroupsAddMembers,
         adminGroupsRemoveMembers,
+        adminImportPreview,
+        adminImportRow,
+        adminImportCheck,
+        adminImportCancel,
         automationsList,
         automationsLoadMore,
         automationsGet,

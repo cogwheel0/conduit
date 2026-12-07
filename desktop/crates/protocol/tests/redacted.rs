@@ -7,7 +7,8 @@ use conduit_protocol::{
     AdminDefaultPermissionsEdit, AdminDefaultPermissionsResult, AdminGroup, AdminGroupAccess,
     AdminGroupChangeResult, AdminGroupDetail, AdminGroupEdit, AdminGroupKey, AdminGroupList,
     AdminGroupListQuery, AdminGroupMember, AdminGroupMemberChange, AdminGroupMembersPage,
-    AdminGroupMembersQuery, AdminGroupNew, AdminGroupPermissions, AdminGroupRef,
+    AdminGroupMembersQuery, AdminGroupNew, AdminGroupPermissions, AdminGroupRef, AdminImportFile,
+    AdminImportKey, AdminImportPreview, AdminImportRow, AdminImportRowKey, AdminImportRowResult,
     AdminPasswordChange, AdminPermission, AdminPermissionChange, AdminRoleChange, AdminUserDetail,
     AdminUserEdit, AdminUserNew, AdminUserPage, AdminUserQuery, AdminUserRef, AdminUserRow,
 };
@@ -150,6 +151,42 @@ fn every_admin_type_prints_its_name_and_nothing_else() {
             })),
         ),
         (
+            "AdminImportFile",
+            printed::<AdminImportFile>(
+                json!({"accountId": "a", "path": "/tmp/harbour-lantern.csv"}),
+            ),
+        ),
+        (
+            "AdminImportRow",
+            printed::<AdminImportRow>(
+                json!({"line": 2, "name": "Nell Brightwater", "email": "nell.brightwater@example.test", "hasPassword": true}),
+            ),
+        ),
+        (
+            "AdminImportPreview",
+            printed::<AdminImportPreview>(json!({
+                "accountId": "a",
+                "importId": "u-nell",
+                "rows": [{"line": 2, "name": "Nell Brightwater", "email": "nell.brightwater@example.test"}],
+            })),
+        ),
+        (
+            "AdminImportRowKey",
+            printed::<AdminImportRowKey>(
+                json!({"accountId": "a", "importId": "u-nell", "line": 2}),
+            ),
+        ),
+        (
+            "AdminImportRowResult",
+            printed::<AdminImportRowResult>(
+                json!({"accountId": "a", "importId": "u-nell", "line": 2, "outcome": "made"}),
+            ),
+        ),
+        (
+            "AdminImportKey",
+            printed::<AdminImportKey>(json!({"accountId": "a", "importId": "u-nell"})),
+        ),
+        (
             "AdminAccessItem",
             printed::<AdminAccessItem>(json!({"id": "u-nell", "name": "Harbour Crew"})),
         ),
@@ -251,7 +288,7 @@ fn every_generated_admin_struct_is_redacted() {
         .filter_map(|l| l.strip_prefix("pub struct Admin"))
         .map(|rest| rest.trim_end_matches(" {"))
         .collect();
-    assert_eq!(structs.len(), 34, "{structs:?}");
+    assert_eq!(structs.len(), 40, "{structs:?}");
     for name in structs {
         assert!(
             source.contains(&format!("impl std::fmt::Debug for Admin{name} {{")),

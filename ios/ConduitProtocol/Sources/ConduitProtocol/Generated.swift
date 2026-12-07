@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.121.0"
+public let protocolVersion = "1.124.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3027,6 +3027,439 @@ public struct AdminGroupMemberChange: Codable, Equatable, Sendable, CustomString
     try container.encode(self.accountId, forKey: .accountId)
     try container.encode(self.groupId, forKey: .groupId)
     try container.encode(self.userIds, forKey: .userIds)
+  }
+}
+
+/// What an import file adds: people to the server (Name, Email, Password,
+/// Role), or existing people to a group (Name, Email).
+public enum AdminImportKind: Codable, Hashable, Sendable {
+  case users
+  case members
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "users": self = .users
+    case "members": self = .members
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .users: return "users"
+    case .members: return "members"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// What is wrong with one row of an import file; such a row is never sent.
+public enum AdminImportProblem: Codable, Hashable, Sendable {
+  case format
+  case role
+  case email
+  case noPassword
+  case noName
+  case duplicateInFile
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "format": self = .format
+    case "role": self = .role
+    case "email": self = .email
+    case "noPassword": self = .noPassword
+    case "noName": self = .noName
+    case "duplicateInFile": self = .duplicateInFile
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .format: return "format"
+    case .role: return "role"
+    case .email: return "email"
+    case .noPassword: return "noPassword"
+    case .noName: return "noName"
+    case .duplicateInFile: return "duplicateInFile"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Why a whole import file is refused, holding no row.
+public enum AdminImportFailure: Codable, Hashable, Sendable {
+  case unreadable
+  case empty
+  case tooLarge
+  case tooManyRows
+  case notAdmin
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "unreadable": self = .unreadable
+    case "empty": self = .empty
+    case "tooLarge": self = .tooLarge
+    case "tooManyRows": self = .tooManyRows
+    case "notAdmin": self = .notAdmin
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .unreadable: return "unreadable"
+    case .empty: return "empty"
+    case .tooLarge: return "tooLarge"
+    case .tooManyRows: return "tooManyRows"
+    case .notAdmin: return "notAdmin"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Params for `admin.import.preview`: the file the daemon reads, by its
+/// path (its bytes, passwords included, never cross the protocol).
+public struct AdminImportFile: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminImportFile(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var path: String
+  public var kind: AdminImportKind
+  /// The group a members file adds to.
+  public var groupId: String?
+
+  public init(
+    accountId: String,
+    path: String,
+    kind: AdminImportKind = .users,
+    groupId: String? = nil
+  ) {
+    self.accountId = accountId
+    self.path = path
+    self.kind = kind
+    self.groupId = groupId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case path
+    case kind
+    case groupId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.path = try container.decode(String.self, forKey: .path)
+    self.kind = try container.decodeIfPresent(AdminImportKind.self, forKey: .kind) ?? .users
+    self.groupId = try container.decodeIfPresent(String.self, forKey: .groupId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.path, forKey: .path)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encodeIfPresent(self.groupId, forKey: .groupId)
+  }
+}
+
+/// One row of an import file as the preview shows it: whether it has a
+/// password, never the password.
+public struct AdminImportRow: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminImportRow(<redacted>)" }
+  public var debugDescription: String { description }
+
+  /// Its line in the file, from 1 (the header).
+  public var line: Int
+  public var name: String
+  public var email: String
+  public var role: AdminRole?
+  public var hasPassword: Bool
+  public var problem: AdminImportProblem?
+
+  public init(
+    line: Int,
+    name: String = "",
+    email: String = "",
+    role: AdminRole? = nil,
+    hasPassword: Bool = false,
+    problem: AdminImportProblem? = nil
+  ) {
+    self.line = line
+    self.name = name
+    self.email = email
+    self.role = role
+    self.hasPassword = hasPassword
+    self.problem = problem
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case line
+    case name
+    case email
+    case role
+    case hasPassword
+    case problem
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.line = try container.decode(Int.self, forKey: .line)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+    self.email = try container.decodeIfPresent(String.self, forKey: .email) ?? ""
+    self.role = try container.decodeIfPresent(AdminRole.self, forKey: .role)
+    self.hasPassword = try container.decodeIfPresent(Bool.self, forKey: .hasPassword) ?? false
+    self.problem = try container.decodeIfPresent(AdminImportProblem.self, forKey: .problem)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.line, forKey: .line)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.email, forKey: .email)
+    try container.encodeIfPresent(self.role, forKey: .role)
+    try container.encode(self.hasPassword, forKey: .hasPassword)
+    try container.encodeIfPresent(self.problem, forKey: .problem)
+  }
+}
+
+/// Reply to `admin.import.preview`: the file's rows under an [importId] the
+/// daemon holds them by; none with a [failure].
+public struct AdminImportPreview: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminImportPreview(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var importId: String
+  public var kind: AdminImportKind
+  public var groupId: String?
+  public var rows: [AdminImportRow]
+  public var failure: AdminImportFailure?
+
+  public init(
+    accountId: String,
+    importId: String = "",
+    kind: AdminImportKind = .users,
+    groupId: String? = nil,
+    rows: [AdminImportRow] = [],
+    failure: AdminImportFailure? = nil
+  ) {
+    self.accountId = accountId
+    self.importId = importId
+    self.kind = kind
+    self.groupId = groupId
+    self.rows = rows
+    self.failure = failure
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case importId
+    case kind
+    case groupId
+    case rows
+    case failure
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.importId = try container.decodeIfPresent(String.self, forKey: .importId) ?? ""
+    self.kind = try container.decodeIfPresent(AdminImportKind.self, forKey: .kind) ?? .users
+    self.groupId = try container.decodeIfPresent(String.self, forKey: .groupId)
+    self.rows = try container.decodeIfPresent([AdminImportRow].self, forKey: .rows) ?? []
+    self.failure = try container.decodeIfPresent(AdminImportFailure.self, forKey: .failure)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.importId, forKey: .importId)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encodeIfPresent(self.groupId, forKey: .groupId)
+    try container.encode(self.rows, forKey: .rows)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
+  }
+}
+
+/// Params for `admin.import.row` and `admin.import.check`: a row, by its
+/// line, of the import held as [importId].
+public struct AdminImportRowKey: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminImportRowKey(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var importId: String
+  public var line: Int
+
+  public init(
+    accountId: String,
+    importId: String,
+    line: Int
+  ) {
+    self.accountId = accountId
+    self.importId = importId
+    self.line = line
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case importId
+    case line
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.importId = try container.decode(String.self, forKey: .importId)
+    self.line = try container.decode(Int.self, forKey: .line)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.importId, forKey: .importId)
+    try container.encode(self.line, forKey: .line)
+  }
+}
+
+/// A row's outcome: made, refused with the reason the server gave, or not
+/// known (its answer never came). [retry]: it may be sent again (only a row
+/// whose person was looked up and isn't there).
+public struct AdminImportRowResult: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminImportRowResult(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var importId: String
+  public var line: Int
+  public var outcome: AdminChangeOutcome
+  public var refusal: AdminRefusal?
+  public var retry: Bool
+  /// Refused because the account is no longer an admin.
+  public var notAdmin: Bool
+
+  public init(
+    accountId: String,
+    importId: String,
+    line: Int,
+    outcome: AdminChangeOutcome,
+    refusal: AdminRefusal? = nil,
+    retry: Bool = false,
+    notAdmin: Bool = false
+  ) {
+    self.accountId = accountId
+    self.importId = importId
+    self.line = line
+    self.outcome = outcome
+    self.refusal = refusal
+    self.retry = retry
+    self.notAdmin = notAdmin
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case importId
+    case line
+    case outcome
+    case refusal
+    case retry
+    case notAdmin
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.importId = try container.decode(String.self, forKey: .importId)
+    self.line = try container.decode(Int.self, forKey: .line)
+    self.outcome = try container.decode(AdminChangeOutcome.self, forKey: .outcome)
+    self.refusal = try container.decodeIfPresent(AdminRefusal.self, forKey: .refusal)
+    self.retry = try container.decodeIfPresent(Bool.self, forKey: .retry) ?? false
+    self.notAdmin = try container.decodeIfPresent(Bool.self, forKey: .notAdmin) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.importId, forKey: .importId)
+    try container.encode(self.line, forKey: .line)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.refusal, forKey: .refusal)
+    try container.encode(self.retry, forKey: .retry)
+    try container.encode(self.notAdmin, forKey: .notAdmin)
+  }
+}
+
+/// Params for `admin.import.cancel`.
+public struct AdminImportKey: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminImportKey(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var importId: String
+
+  public init(
+    accountId: String,
+    importId: String
+  ) {
+    self.accountId = accountId
+    self.importId = importId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case importId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.importId = try container.decode(String.self, forKey: .importId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.importId, forKey: .importId)
   }
 }
 
@@ -47007,6 +47440,43 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AdminGroupChangeResult
   }
 
+  /// Reads an import file by its path and holds its rows (passwords
+  /// included) in the daemon only, for the account's session.
+  ///
+  /// `admin.import.preview`: AdminImportFile -> AdminImportPreview.
+  public enum AdminImportPreview: ConduitMethod {
+    public static let name = "admin.import.preview"
+    public typealias Params = ConduitProtocol.AdminImportFile
+    public typealias Result = ConduitProtocol.AdminImportPreview
+  }
+
+  /// Sends one held row (a person added, or one added to the group).
+  ///
+  /// `admin.import.row`: AdminImportRowKey -> AdminImportRowResult.
+  public enum AdminImportRow: ConduitMethod {
+    public static let name = "admin.import.row"
+    public typealias Params = ConduitProtocol.AdminImportRowKey
+    public typealias Result = ConduitProtocol.AdminImportRowResult
+  }
+
+  /// Looks up whether a row not known was made, before any retry.
+  ///
+  /// `admin.import.check`: AdminImportRowKey -> AdminImportRowResult.
+  public enum AdminImportCheck: ConduitMethod {
+    public static let name = "admin.import.check"
+    public typealias Params = ConduitProtocol.AdminImportRowKey
+    public typealias Result = ConduitProtocol.AdminImportRowResult
+  }
+
+  /// Drops the held rows.
+  ///
+  /// `admin.import.cancel`: AdminImportKey -> OkResult.
+  public enum AdminImportCancel: ConduitMethod {
+    public static let name = "admin.import.cancel"
+    public typealias Params = ConduitProtocol.AdminImportKey
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
   /// The tasks, newest first, for a search and a status.
   ///
   /// `automations.list`: AutomationQuery -> AutomationList.
@@ -49125,6 +49595,10 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "admin.groups.members", params: "AdminGroupMembersQuery", result: "AdminGroupMembersPage"),
   MethodSpec(name: "admin.groups.addMembers", params: "AdminGroupMemberChange", result: "AdminGroupChangeResult"),
   MethodSpec(name: "admin.groups.removeMembers", params: "AdminGroupMemberChange", result: "AdminGroupChangeResult"),
+  MethodSpec(name: "admin.import.preview", params: "AdminImportFile", result: "AdminImportPreview"),
+  MethodSpec(name: "admin.import.row", params: "AdminImportRowKey", result: "AdminImportRowResult"),
+  MethodSpec(name: "admin.import.check", params: "AdminImportRowKey", result: "AdminImportRowResult"),
+  MethodSpec(name: "admin.import.cancel", params: "AdminImportKey", result: "OkResult"),
   MethodSpec(name: "automations.list", params: "AutomationQuery", result: "AutomationList"),
   MethodSpec(name: "automations.loadMore", params: nil, result: "AutomationList"),
   MethodSpec(name: "automations.get", params: "AutomationRef", result: "AutomationDetail"),
@@ -50063,6 +50537,12 @@ public enum Conformance {
     "AdminGroupNew",
     "AdminGroupPermissions",
     "AdminGroupRef",
+    "AdminImportFile",
+    "AdminImportKey",
+    "AdminImportPreview",
+    "AdminImportRow",
+    "AdminImportRowKey",
+    "AdminImportRowResult",
     "AdminPasswordChange",
     "AdminPermission",
     "AdminPermissionChange",
@@ -50843,6 +51323,12 @@ public enum Conformance {
     case "AdminGroupNew": return try json.roundTrip(AdminGroupNew.self)
     case "AdminGroupPermissions": return try json.roundTrip(AdminGroupPermissions.self)
     case "AdminGroupRef": return try json.roundTrip(AdminGroupRef.self)
+    case "AdminImportFile": return try json.roundTrip(AdminImportFile.self)
+    case "AdminImportKey": return try json.roundTrip(AdminImportKey.self)
+    case "AdminImportPreview": return try json.roundTrip(AdminImportPreview.self)
+    case "AdminImportRow": return try json.roundTrip(AdminImportRow.self)
+    case "AdminImportRowKey": return try json.roundTrip(AdminImportRowKey.self)
+    case "AdminImportRowResult": return try json.roundTrip(AdminImportRowResult.self)
     case "AdminPasswordChange": return try json.roundTrip(AdminPasswordChange.self)
     case "AdminPermission": return try json.roundTrip(AdminPermission.self)
     case "AdminPermissionChange": return try json.roundTrip(AdminPermissionChange.self)
