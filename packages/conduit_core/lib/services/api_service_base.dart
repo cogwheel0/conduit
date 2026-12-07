@@ -122,6 +122,10 @@ abstract class _ApiServiceBase {
   Future<void> _userSettingsMutationQueue = Future<void>.value();
   bool _disposed = false;
 
+  /// Whether [dispose] or [closeNow] ran: a new request on this client is
+  /// refused before anything is sent.
+  bool get isDisposed => _disposed;
+
   /// Ends each held-reply wait still running ([_awaitHeldReply]), for
   /// [closeNow].
   final Set<void Function()> _heldReplyWaits = <void Function()>{};

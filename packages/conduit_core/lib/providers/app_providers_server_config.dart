@@ -515,6 +515,17 @@ final socketTransportOptionsProvider = Provider<SocketTransportAvailability>((
 /// from a still-unsanitized ServerConfig, reattach its Cookie header, or let
 /// bootstrap restore a surviving bearer/credential. The marker remains set
 /// until cleanup or a durable session commit establishes a new owner.
+///
+/// A sign-out of one account sets it and clears it inside the single hold of
+/// storage's auth lock in which it clears that account's session and waits
+/// for the WebView purge, before the server is told
+/// (`OptimizedStorageService.signOutSession`). The crash recovery below reads
+/// it only after taking that lock, so a refresh never sees it mid-sign-out.
+/// It is left set when a process died in that hold, or when the sign-out
+/// could not finish: then every saved sign-in is cleared (in the same hold,
+/// or by the next refresh or start), as a failed sign-out always has.
+/// Signing out of every account (Reset) sets it before asking the servers
+/// and wipes everything.
 @Riverpod(keepAlive: true)
 final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
   Future<void> _writeTail = Future<void>.value();
