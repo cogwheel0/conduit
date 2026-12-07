@@ -2444,5 +2444,14 @@
   "desktopAdminPermFeaturesAutomations": "Automatizaciones",
   "desktopAdminPermFeaturesCalendar": "Calendario",
   "desktopAdminPermFeaturesWebhooks": "Webhooks",
-  "desktopAdminPermSettingsInterface": "Ajustes de la interfaz"
+  "desktopAdminPermSettingsInterface": "Ajustes de la interfaz",
+  "desktopAdminDefaultPermissions": "Permisos predeterminados",
+  "desktopAdminDefaultsIntro": "Todos los que tienen el rol Usuario empiezan con estos. Un grupo solo puede añadir más.",
+  "desktopAdminDefaultsAskTitle": "¿Cambiar lo que puede hacer cada usuario?",
+  "desktopAdminDefaultsAskMessage": "Estos permisos se aplican a todos los que tienen el rol Usuario en {server}, en todos los grupos.",
+  "desktopAdminDefaultsAskSave": "Cambiar para todos",
+  "desktopAdminDefaultsChangedElsewhereKept": "Los permisos predeterminados cambiaron en otro lugar desde que empezaste, así que tus cambios no se guardaron. Ahora muestran lo que tiene el servidor, con tus cambios aún aquí para guardar.",
+  "desktopAdminDefaultsChangedElsewhereUnread": "Los permisos predeterminados cambiaron en otro lugar desde que empezaste, así que tus cambios no se guardaron. No se pudieron volver a leer, así que siguen mostrándose como estaban, con tus cambios.",
+  "desktopAdminDefaultsNotSent": "No se pudieron leer los permisos predeterminados antes de guardar, así que no se envió nada. Tus cambios siguen aquí.",
+  "desktopAdminDefaultsMadeUnread": "El cambio se hizo, pero no se pudieron volver a leer los permisos predeterminados. Esto muestra lo que se guardó."
 }

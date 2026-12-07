@@ -1387,6 +1387,16 @@
       "result": "AdminGroupPermissions"
     },
     {
+      "name": "admin.permissions.defaults",
+      "params": "AdminDefaultPermissionsQuery",
+      "result": "AdminDefaultPermissions"
+    },
+    {
+      "name": "admin.permissions.saveDefaults",
+      "params": "AdminDefaultPermissionsEdit",
+      "result": "AdminDefaultPermissionsResult"
+    },
+    {
       "name": "admin.groups.create",
       "params": "AdminGroupNew",
       "result": "AdminGroupChangeResult"

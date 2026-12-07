@@ -1,5 +1,6 @@
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/admin/openwebui_admin_permissions.dart';
 import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -63,6 +64,15 @@ bool openWebUiAdminGroupsOffered({
     ServerVersionCompat.adminGroupsVersion,
   );
 }
+
+/// The permission switches hidden with their server feature, for the
+/// account in use ([openWebUiPermissionsHidden]).
+final openWebUiPermissionsHiddenProvider = Provider<Set<(String, String)>>(
+  (ref) => openWebUiPermissionsHidden(
+    config: ref.watch(backendConfigProvider).asData?.value,
+    activeServerId: ref.watch(activeServerProvider).asData?.value?.id,
+  ),
+);
 
 /// [openWebUiAdminGroupsOffered] for the account in use.
 final openWebUiAdminGroupsOfferedProvider = Provider<bool>((ref) {

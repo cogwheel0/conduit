@@ -24,6 +24,7 @@ import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' show Scaffold;
@@ -51,9 +52,21 @@ class _NoModels extends Models {
 }
 
 class _MemoryOn extends PersonalizationSettings {
+  /// Holds each read until completed, when set.
+  static Completer<void>? gate;
+
+  /// What the next read throws, once, when set.
+  static Object? failure;
+
   @override
-  Future<ServerUserSettings> build() async =>
-      const ServerUserSettings(memoryEnabled: true);
+  Future<ServerUserSettings> build() async {
+    await gate?.future;
+    if (failure case final error?) {
+      failure = null;
+      throw error;
+    }
+    return const ServerUserSettings(memoryEnabled: true);
+  }
 }
 
 class _IdleStartup extends AppStartupFlow {
@@ -119,10 +132,16 @@ final class _MemoriesApi extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async => permissions;
 
+  /// What reading the list throws, when set.
+  Object? listFailure;
+
   @override
   Future<List<ServerMemory>> getMemories({
     ApiAuthSnapshot? authSnapshot,
-  }) async => [_memory(type: 'context', path: 'projects/conduit')];
+  }) async {
+    if (listFailure case final failure?) throw failure;
+    return [_memory(type: 'context', path: 'projects/conduit')];
+  }
 
   @override
   Future<ServerMemory> createMemory({
@@ -297,6 +316,8 @@ void main() {
   });
 
   tearDown(() {
+    _MemoryOn.gate = null;
+    _MemoryOn.failure = null;
     PreferencesStore.debugReset();
     NativeSheetBridge.instance.debugIsIOSOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -602,6 +623,81 @@ void main() {
       expect(native.api.updates, [
         (content: 'Prefers metric units', type: 'user', path: null),
       ]);
+    });
+  });
+
+  group('a memory list that cannot be read', () {
+    List<String> memoryRows(_NativeSettings native) => [
+      for (final item in native.items('personalization-memory')) item.id,
+    ];
+
+    testWidgets('with memories off on the server, the Memory page says so '
+        'and keeps its switch, and lists them once they are on again', (
+      tester,
+    ) async {
+      final native = await _pumpApp(tester);
+      native.api.listFailure = const ServerMemoriesOffException();
+
+      await native.detailAppeared('personalization-memory');
+      expect(memoryRows(native), ['memory-enabled', 'memory-server-off']);
+
+      native.api.listFailure = null;
+      await native.detailAppeared('personalization-memory');
+      expect(memoryRows(native), ['memory-enabled', 'memory-manage']);
+    });
+
+    testWidgets('any other failure ends in an error, and Retry reads the '
+        'list again', (tester) async {
+      final native = await _pumpApp(tester);
+      native.api.listFailure = DioException.connectionError(
+        requestOptions: RequestOptions(path: '/api/v1/memories/'),
+        reason: 'offline',
+      );
+
+      await native.detailAppeared('personalization-memory');
+      expect(memoryRows(native), [
+        'personalization-memory-error',
+        nativeMemoryRetryId,
+      ]);
+
+      native.api.listFailure = null;
+      await native.control(nativeMemoryRetryId, true);
+      expect(memoryRows(native), ['memory-enabled', 'memory-manage']);
+    });
+
+    testWidgets('a list that fails while the settings are still read ends '
+        'in the error, not an unhandled one', (tester) async {
+      _MemoryOn.gate = Completer<void>();
+      final native = await _pumpApp(tester);
+      native.api.listFailure = DioException.connectionError(
+        requestOptions: RequestOptions(path: '/api/v1/memories/'),
+        reason: 'offline',
+      );
+
+      await native.detailAppeared('personalization-memory');
+      _MemoryOn.gate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(memoryRows(native), [
+        'personalization-memory-error',
+        nativeMemoryRetryId,
+      ]);
+    });
+
+    testWidgets('settings that could not be read are read again, and the '
+        'page loads', (tester) async {
+      _MemoryOn.failure = DioException.connectionError(
+        requestOptions: RequestOptions(path: '/api/v1/users/user/settings'),
+        reason: 'offline',
+      );
+      final native = await _pumpApp(tester);
+
+      await native.detailAppeared('personalization-memory');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(memoryRows(native), ['memory-enabled', 'memory-manage']);
     });
   });
 
