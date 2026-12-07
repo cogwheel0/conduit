@@ -6,10 +6,13 @@ part of 'hermes_desktop_api_service.dart';
 /// A dashboard sign-in the gateway refused (401 or 403) after it was
 /// reloaded. A [StateError] still, as callers caught it before.
 final class HermesDashboardSignInExpired extends StateError {
-  HermesDashboardSignInExpired(this.status)
+  HermesDashboardSignInExpired(this.status, {this.detail})
     : super('Hermes dashboard sign-in expired.');
 
   final int status;
+
+  /// The bounded `detail` Hermes gave, when it gave one; kept in core.
+  final String? detail;
 }
 
 final class HermesDesktopHttpException implements Exception {
@@ -634,7 +637,10 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
           beforeSend: beforeSend,
         );
       }
-      throw HermesDashboardSignInExpired(response.status);
+      throw HermesDashboardSignInExpired(
+        response.status,
+        detail: _hermesDesktopErrorDetail(response.body),
+      );
     }
     if (response.status < 200 || response.status >= 300) {
       throw HermesDesktopHttpException(

@@ -57,6 +57,11 @@ pub mod keys {
     pub const CHECKPOINTS: &str = "checkpoints.enabled";
     pub const AUTO_ARCHIVE: &str = "sessions.auto_archive";
     pub const AUTO_ARCHIVE_DAYS: &str = "sessions.auto_archive_days";
+    /// The default model's (Model): 0 is automatic.
+    pub const CONTEXT_LENGTH: &str = "model_context_length";
+    /// Blank until set: Hermes then uses medium.
+    pub const REASONING_EFFORT: &str = "agent.reasoning_effort";
+    pub const SERVICE_TIER: &str = "agent.service_tier";
 }
 
 /// A number setting's bounds, as core checks them.
@@ -64,6 +69,7 @@ pub fn bounds(key: &str) -> Option<(i64, i64)> {
     match key {
         keys::APPROVAL_TIMEOUT => Some((1, 3600)),
         keys::AUTO_ARCHIVE_DAYS => Some((1, 3650)),
+        keys::CONTEXT_LENGTH => Some((1024, 10_000_000)),
         _ => None,
     }
 }
@@ -421,8 +427,12 @@ pub fn command_problem(list: &[String], command: &str) -> Option<Notice> {
 }
 
 /// `typed` as a value for number setting `key`, or why it can't be sent.
+/// The context length left empty is automatic (0).
 pub fn parse_number(key: &str, typed: &str) -> Result<HermesSettingValueDto, Notice> {
     let (min, max) = bounds(key).unwrap_or((i64::MIN, i64::MAX));
+    if key == keys::CONTEXT_LENGTH && typed.trim().is_empty() {
+        return Ok(number(0));
+    }
     typed
         .trim()
         .parse::<i64>()
@@ -780,6 +790,19 @@ mod tests {
         assert_eq!(
             parse_number(keys::AUTO_ARCHIVE_DAYS, "soon"),
             Err(Notice::OutOfRange { min: 1, max: 3650 })
+        );
+        // The context length: empty is automatic; otherwise within bounds.
+        assert_eq!(parse_number(keys::CONTEXT_LENGTH, "  "), Ok(number(0)));
+        assert_eq!(
+            parse_number(keys::CONTEXT_LENGTH, "512"),
+            Err(Notice::OutOfRange {
+                min: 1024,
+                max: 10_000_000
+            })
+        );
+        assert_eq!(
+            parse_number(keys::CONTEXT_LENGTH, "32768"),
+            Ok(number(32768))
         );
         let list = vec!["ls".to_string()];
         assert_eq!(command_problem(&list, "ls"), Some(Notice::CommandInvalid));

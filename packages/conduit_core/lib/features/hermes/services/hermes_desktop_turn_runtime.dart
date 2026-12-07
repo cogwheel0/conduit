@@ -1172,6 +1172,12 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // another profile, so these must never fall back to the connection's.
     final scope = _sessionScope(binding.storedId);
     if (reasoning?.isEmpty != false) {
+      // A chat on Automatic follows the gateway's default: only a global
+      // write clears a level its session holds (`_set_reasoning`), and the
+      // session's own read can't tell a level it holds from the default it
+      // inherited. So the default is written back, read just before. A
+      // default changed elsewhere (Settings › Hermes Agent) between that
+      // read and this write is put back to the one read.
       final global = _object(
         await _rpc.request<Object?>(
           'config.get',
@@ -1296,16 +1302,13 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     final model = selection.model ?? '';
     final prompt = _confirmModelSwitch;
     if (prompt == null) _refuseHeldModelSwitch(result, model);
-    final reason = validateHermesBoundedString(
-      result['confirm_message'],
-      maxCharacters: 400,
-    )?.trim();
+    final reason = cleanHermesGatewayText(result['confirm_message']);
     // The model asked about is the one that is sent again: the chat's own
     // choice, not a name the gateway put in its answer.
     final held = HermesHeldModelSwitch(
       model: model,
       provider: selection.provider,
-      reason: reason == null || reason.isEmpty ? null : reason,
+      reason: reason,
       sessionId: binding.storedId,
       stopped: cancelToken?.whenCancel.then<void>((_) {}),
     );
