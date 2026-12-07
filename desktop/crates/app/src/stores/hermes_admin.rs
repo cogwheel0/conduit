@@ -25,10 +25,11 @@ use std::time::Duration;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    Event, HermesCatalog, HermesConnectionRef, HermesConnections, HermesGatewayModelChoiceDto,
-    HermesGatewayModelSet, HermesJobNotice, HermesJobRef, HermesJobs, HermesMcpCatalogEntryDto,
-    HermesMcpServers, HermesRef, HermesSessionDto, HermesSettingSet, HermesSettingValueDto,
-    HermesStatus, HermesToggle, HermesToolsetToggle, NoParams, NoticeLevel, events, methods,
+    Event, HermesCatalog, HermesConnectionRef, HermesConnections, HermesGatewayFallbacksSet,
+    HermesGatewayModelChoiceDto, HermesGatewayModelSet, HermesJobNotice, HermesJobRef, HermesJobs,
+    HermesMcpCatalogEntryDto, HermesMcpServers, HermesRef, HermesSessionDto, HermesSettingSet,
+    HermesSettingValueDto, HermesStatus, HermesToggle, HermesToolsetToggle, NoParams, NoticeLevel,
+    events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -37,6 +38,7 @@ use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::hermes_agent_settings::AgentSettings;
 use crate::stores::hermes_default_model::{DefaultModel, Ended};
+use crate::stores::hermes_fallbacks::{FallbackEdit, FallbackModels};
 use crate::stores::navigation::{Area, AreaItem, NavigationEvent, NavigationStore, Selection};
 use crate::stores::rpc::Rpc;
 
@@ -140,6 +142,9 @@ pub struct HermesAdminStore {
     /// The gateway's default model (Settings › Hermes Agent › Model), read
     /// and started again with [`Self::agent`].
     pub model: DefaultModel,
+    /// The models the gateway tries when its default fails, read and
+    /// started again with [`Self::model`].
+    pub fallbacks: FallbackModels,
     /// Moves on whenever [`Self::agent`] starts again (another connection,
     /// another profile of the same one, a reset): an answer asked before is
     /// dropped. Its own count, so another profile doesn't drop the answers
@@ -614,6 +619,7 @@ impl HermesAdminStore {
     fn forget_agent(&mut self) {
         self.agent = AgentSettings::default();
         self.model = DefaultModel::default();
+        self.fallbacks = FallbackModels::default();
         self.agent_epoch += 1;
     }
 
@@ -639,6 +645,7 @@ impl HermesAdminStore {
     pub fn refresh_agent_settings(&mut self, cx: &mut Context<Self>) {
         let Some(rpc) = self.rpc() else { return };
         self.refresh_default_model(&rpc, cx);
+        self.refresh_fallbacks(&rpc, cx);
         let ticket = self.agent.ask_read();
         let asked = (self.generation, self.agent_epoch);
         let call = rpc.call::<methods::HermesGatewaySettingsGet>(&NoParams);
@@ -755,7 +762,92 @@ impl HermesAdminStore {
     /// neither it nor the gateway settings left read-only by a change the
     /// gateway didn't keep. Asked where a pick or a Yes would be sent.
     pub fn can_change_model(&self) -> bool {
-        self.model.can_change() && !self.agent.read_only()
+        self.model.can_change() && !self.model_section_read_only()
+    }
+
+    /// Whether a change the gateway didn't keep left the Model section
+    /// read-only until it is read again: the default model and the
+    /// fallback models each mark it from their own answer, and the mark of
+    /// either (or of the gateway settings) holds both.
+    pub fn model_section_read_only(&self) -> bool {
+        self.model.read_only() || self.fallbacks.read_only() || self.agent.read_only()
+    }
+
+    /// Whether `edit` of the fallback list would send a request now: the
+    /// test for its control's enabled state, and the one its send makes
+    /// ([`FallbackModels::rows_for`]).
+    pub fn can_edit_fallbacks(&self, edit: &FallbackEdit) -> bool {
+        self.fallbacks
+            .rows_for(edit, self.model.current(), self.model_section_read_only())
+            .is_some()
+    }
+
+    /// Reads the fallback models, with the default model; taken by the
+    /// same rules ([`FallbackModels::answer_read`]).
+    fn refresh_fallbacks(&mut self, rpc: &Rpc, cx: &mut Context<Self>) {
+        let ticket = self.fallbacks.ask_read();
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewayFallbacksGet>(&NoParams);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.agent_current(asked) {
+                    return;
+                }
+                if let Err(e) = &result {
+                    log::info!("hermes.gatewayFallbacks.get: {e}");
+                }
+                if s.fallbacks.answer_read(ticket, result) {
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Changes the fallback list by `edit`, for the connection and profile
+    /// `opened` names: nothing when another is in use now, or the edit
+    /// would send nothing ([`Self::can_edit_fallbacks`]). The whole list is
+    /// sent; the list shows the result while the call is out. Whether it
+    /// was sent.
+    pub fn change_fallbacks(
+        &mut self,
+        opened: &Opened,
+        edit: &FallbackEdit,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.still_in_use(opened) || opened.agent_epoch != self.agent_epoch {
+            return false;
+        }
+        let Some(rpc) = self.rpc() else { return false };
+        let locked = self.model_section_read_only();
+        let default = self.model.current().cloned();
+        let Some(ticket) = self.fallbacks.begin_change(edit, default.as_ref(), locked) else {
+            return false;
+        };
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewayFallbacksSet>(&HermesGatewayFallbacksSet {
+            seen: ticket.seen.clone(),
+            rows: ticket.rows.clone(),
+            connection: opened.connection.clone(),
+        });
+        self.changed(cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.agent_current(asked) {
+                    return;
+                }
+                if let Err(e) = &result {
+                    log::info!("hermes.gatewayFallbacks.set: {e}");
+                }
+                if s.fallbacks.end_change(&ticket, result) {
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+        true
     }
 
     /// Reads the context length the gateway detects for a default a change

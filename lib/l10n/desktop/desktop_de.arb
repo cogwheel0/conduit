@@ -2474,5 +2474,11 @@
   "desktopAdminDefaultsChangedElsewhereKept": "Die Standardberechtigungen wurden anderswo geändert, seit du begonnen hast, deshalb wurden deine Änderungen nicht gesichert. Du siehst jetzt den Stand des Servers, deine Änderungen sind noch da und können gesichert werden.",
   "desktopAdminDefaultsChangedElsewhereUnread": "Die Standardberechtigungen wurden anderswo geändert, seit du begonnen hast, deshalb wurden deine Änderungen nicht gesichert. Sie ließen sich nicht erneut laden, deshalb siehst du sie noch wie zuvor, mit deinen Änderungen.",
   "desktopAdminDefaultsNotSent": "Die Standardberechtigungen ließen sich vor dem Sichern nicht laden, deshalb wurde nichts gesendet. Deine Änderungen sind noch da.",
-  "desktopAdminDefaultsMadeUnread": "Die Änderung wurde ausgeführt, aber die Standardberechtigungen ließen sich nicht erneut laden. Hier siehst du, was gesichert wurde."
+  "desktopAdminDefaultsMadeUnread": "Die Änderung wurde ausgeführt, aber die Standardberechtigungen ließen sich nicht erneut laden. Hier siehst du, was gesichert wurde.",
+  "desktopHermesFallbackModels": "Ausweichmodelle",
+  "desktopHermesFallbackHelp": "Hermes versucht sie der Reihe nach, wenn das Standardmodell ausfällt. Gilt für neue Chats.",
+  "desktopHermesFallbackEmpty": "Keine Ausweichmodelle.",
+  "desktopHermesAddFallback": "Ausweichmodell hinzufügen…",
+  "desktopHermesFallbackLimit": "Hermes nimmt bis zu {count} Ausweichmodelle.",
+  "desktopHermesFallbackLegacy": "Hermes versucht auch {model}, aus einer älteren Einstellung."
 }

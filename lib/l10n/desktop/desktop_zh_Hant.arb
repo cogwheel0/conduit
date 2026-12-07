@@ -2474,5 +2474,11 @@
   "desktopAdminDefaultsChangedElsewhereKept": "自你開始編輯以來，預設權限已在別處變更，因此你的變更未儲存。現在顯示的是伺服器上的內容，你的變更仍保留在此，可再次儲存。",
   "desktopAdminDefaultsChangedElsewhereUnread": "自你開始編輯以來，預設權限已在別處變更，因此你的變更未儲存。無法重新讀取預設權限，因此仍顯示其先前的樣子，並保留你的變更。",
   "desktopAdminDefaultsNotSent": "儲存前無法讀取預設權限，因此未傳送任何內容。你的變更仍在。",
-  "desktopAdminDefaultsMadeUnread": "變更已完成，但無法重新讀取預設權限。此處顯示的是已儲存的內容。"
+  "desktopAdminDefaultsMadeUnread": "變更已完成，但無法重新讀取預設權限。此處顯示的是已儲存的內容。",
+  "desktopHermesFallbackModels": "備用模型",
+  "desktopHermesFallbackHelp": "預設模型失敗時，Hermes 會依序嘗試這些模型。適用於新聊天。",
+  "desktopHermesFallbackEmpty": "沒有備用模型。",
+  "desktopHermesAddFallback": "新增備用模型…",
+  "desktopHermesFallbackLimit": "Hermes 最多接受 {count} 個備用模型。",
+  "desktopHermesFallbackLegacy": "Hermes 還會嘗試 {model}（來自舊版設定）。"
 }

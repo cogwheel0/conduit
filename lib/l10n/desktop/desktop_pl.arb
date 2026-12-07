@@ -2474,5 +2474,11 @@
   "desktopAdminDefaultsChangedElsewhereKept": "Uprawnienia domyślne zmieniły się gdzie indziej, odkąd zacząłeś, więc twoje zmiany nie zostały zapisane. Teraz pokazują stan serwera, a twoje zmiany wciąż czekają na zapisanie.",
   "desktopAdminDefaultsChangedElsewhereUnread": "Uprawnienia domyślne zmieniły się gdzie indziej, odkąd zacząłeś, więc twoje zmiany nie zostały zapisane. Nie udało się ich ponownie odczytać, więc nadal są pokazane tak, jak były, z twoimi zmianami.",
   "desktopAdminDefaultsNotSent": "Nie udało się odczytać uprawnień domyślnych przed zapisem, więc nic nie zostało wysłane. Twoje zmiany wciąż tu są.",
-  "desktopAdminDefaultsMadeUnread": "Zmiana została wprowadzona, ale nie udało się ponownie odczytać uprawnień domyślnych. Widzisz to, co zostało zapisane."
+  "desktopAdminDefaultsMadeUnread": "Zmiana została wprowadzona, ale nie udało się ponownie odczytać uprawnień domyślnych. Widzisz to, co zostało zapisane.",
+  "desktopHermesFallbackModels": "Modele zapasowe",
+  "desktopHermesFallbackHelp": "Hermes próbuje ich po kolei, gdy model domyślny zawiedzie. Dotyczy nowych czatów.",
+  "desktopHermesFallbackEmpty": "Brak modeli zapasowych.",
+  "desktopHermesAddFallback": "Dodaj model zapasowy…",
+  "desktopHermesFallbackLimit": "Hermes przyjmuje maksymalnie {count} modeli zapasowych.",
+  "desktopHermesFallbackLegacy": "Hermes próbuje też {model}, z wcześniejszego ustawienia."
 }

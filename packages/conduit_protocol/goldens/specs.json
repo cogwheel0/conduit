@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.118.0",
+  "protocolVersion": "1.120.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1975,6 +1975,16 @@
       "name": "hermes.gatewayModel.set",
       "params": "HermesGatewayModelSet",
       "result": "HermesGatewayModelChange"
+    },
+    {
+      "name": "hermes.gatewayFallbacks.get",
+      "params": null,
+      "result": "HermesGatewayFallbacksDto"
+    },
+    {
+      "name": "hermes.gatewayFallbacks.set",
+      "params": "HermesGatewayFallbacksSet",
+      "result": "HermesGatewayFallbacksChange"
     },
     {
       "name": "hermes.jobs.runs",

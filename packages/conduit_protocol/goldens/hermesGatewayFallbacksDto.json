@@ -1,0 +1,19 @@
+{
+  "available": true,
+  "entries": [
+    {
+      "provider": "harbor-labs",
+      "model": "kestrel-pro"
+    },
+    {
+      "provider": "lumen-ai",
+      "model": "lumen-7b"
+    }
+  ],
+  "legacy": [
+    {
+      "provider": "lumen-ai",
+      "model": "lumen-reasoner"
+    }
+  ]
+}

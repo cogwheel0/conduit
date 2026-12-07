@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.118.0",
+  "protocolVersion": "1.120.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.118.0",
+  "protocolVersion": "1.120.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -4142,6 +4142,94 @@ const Map<String, String> protocolGoldens = <String, String>{
   "reason": "restartRequired",
   "staleTasks": [],
   "routedTools": []
+}''',
+
+  'hermesGatewayFallbacksDto': r'''
+{
+  "available": true,
+  "entries": [
+    {
+      "provider": "harbor-labs",
+      "model": "kestrel-pro"
+    },
+    {
+      "provider": "lumen-ai",
+      "model": "lumen-7b"
+    }
+  ],
+  "legacy": [
+    {
+      "provider": "lumen-ai",
+      "model": "lumen-reasoner"
+    }
+  ]
+}''',
+
+  'hermesGatewayFallbacksUnavailable': r'''
+{
+  "available": false,
+  "entries": [],
+  "legacy": []
+}''',
+
+  'hermesFallbackRowKept': r'''
+{
+  "from": 1
+}''',
+
+  'hermesFallbackRowAdded': r'''
+{
+  "added": {
+    "provider": "lumen-ai",
+    "model": "lumen-reasoner"
+  }
+}''',
+
+  'hermesGatewayFallbacksSet': r'''
+{
+  "seen": [
+    {
+      "provider": "harbor-labs",
+      "model": "kestrel-pro"
+    },
+    {
+      "provider": "lumen-ai",
+      "model": "lumen-7b"
+    }
+  ],
+  "rows": [
+    {
+      "from": 1
+    },
+    {
+      "added": {
+        "provider": "lumen-ai",
+        "model": "lumen-reasoner"
+      }
+    }
+  ],
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesGatewayFallbacksChange': r'''
+{
+  "outcome": "made",
+  "current": {
+    "available": true,
+    "entries": [
+      {
+        "provider": "lumen-ai",
+        "model": "lumen-7b"
+      }
+    ],
+    "legacy": []
+  }
+}''',
+
+  'hermesGatewayFallbacksChangeRefused': r'''
+{
+  "outcome": "refused",
+  "reason": "changedElsewhere"
 }''',
 
   'hermesJobDtoScheduled': r'''

@@ -543,6 +543,7 @@ fn ready(
         ));
     }
 
+    let fallbacks = super::hermes_fallbacks::fallback_section(stores, &drawn, l, cx);
     vec![
         settings_section(
             l.desktop_hermes_settings_model(),
@@ -551,13 +552,18 @@ fn ready(
             cx,
         )
         .into_any_element(),
+    ]
+    .into_iter()
+    .chain(fallbacks)
+    .chain([
         settings_section(l.desktop_hermes_settings_chat(), applies.clone(), chat, cx)
             .into_any_element(),
         settings_section(l.desktop_hermes_settings_safety(), applies, safety, cx)
             .into_any_element(),
         settings_section(l.desktop_hermes_settings_archiving(), None, archiving, cx)
             .into_any_element(),
-    ]
+    ])
+    .collect()
 }
 
 /// The Model section's rows: the default model, then its context length,

@@ -2474,5 +2474,11 @@
   "desktopAdminDefaultsChangedElsewhereKept": "편집을 시작한 후 기본 권한이 다른 곳에서 변경되어 변경 사항이 저장되지 않았습니다. 지금은 서버의 상태를 보여 주며, 변경 사항은 저장할 수 있도록 남아 있습니다.",
   "desktopAdminDefaultsChangedElsewhereUnread": "편집을 시작한 후 기본 권한이 다른 곳에서 변경되어 변경 사항이 저장되지 않았습니다. 다시 읽을 수 없어 변경 사항과 함께 이전 상태로 표시합니다.",
   "desktopAdminDefaultsNotSent": "저장하기 전에 기본 권한을 읽을 수 없어 아무것도 보내지 않았습니다. 변경 사항은 그대로 있습니다.",
-  "desktopAdminDefaultsMadeUnread": "변경은 완료되었지만 기본 권한을 다시 읽을 수 없었습니다. 저장한 내용을 보여 줍니다."
+  "desktopAdminDefaultsMadeUnread": "변경은 완료되었지만 기본 권한을 다시 읽을 수 없었습니다. 저장한 내용을 보여 줍니다.",
+  "desktopHermesFallbackModels": "대체 모델",
+  "desktopHermesFallbackHelp": "기본 모델이 실패하면 Hermes가 이 모델들을 순서대로 시도합니다. 새 채팅에 적용됩니다.",
+  "desktopHermesFallbackEmpty": "대체 모델이 없습니다.",
+  "desktopHermesAddFallback": "대체 모델 추가…",
+  "desktopHermesFallbackLimit": "Hermes는 대체 모델을 최대 {count}개까지 받습니다.",
+  "desktopHermesFallbackLegacy": "Hermes는 이전 설정에 있는 {model}도 시도합니다."
 }

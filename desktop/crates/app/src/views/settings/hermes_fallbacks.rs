@@ -1,0 +1,462 @@
+//! Settings › Hermes Agent › Fallback Models: the models a Hermes gateway
+//! tries, in order, when its default model fails.
+//!
+//! Each row's menu moves it up or down or removes it, and Add Fallback
+//! Model… adds one at the end through the Default Model's picker. Every
+//! change sends the whole list, by place; what the list holds and when it
+//! can change is [`crate::stores::hermes_fallbacks`]'s.
+
+use std::rc::Rc;
+
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::{Button, IconButton, setting_row};
+use conduit_components::views::settings::settings_section;
+use conduit_protocol::HermesGatewayModelChoiceDto;
+use gpui_kit::component::native_menu::NativeMenu;
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, App, ElementId, SharedString, div, px};
+
+use conduit_components::ActiveConduitTheme as _;
+
+use crate::actions::SettingsChoice;
+use crate::l10n::L10n;
+use crate::stores::Stores;
+use crate::stores::hermes_admin::Opened;
+use crate::stores::hermes_agent_settings::Section;
+use crate::stores::hermes_fallbacks::{FALLBACK_LIMIT, FallbackEdit};
+
+/// A row menu's pick: `hermes-fallback:<epoch>`, the value
+/// `<action>\u{1f}<place>\u{1f}<provider>\u{1f}<model>` (the row as drawn).
+pub const MENU_PREFIX: &str = "hermes-fallback:";
+
+const SEP: char = '\u{1f}';
+
+/// The section, once the list was read on a Desktop Gateway; none on an API
+/// server and while the first read is out.
+pub fn fallback_section(
+    stores: &Stores,
+    drawn: &Opened,
+    l: &L10n,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let admin = stores.hermes_admin.read(cx);
+    let list = admin.fallbacks.clone();
+    let title = l.desktop_hermes_fallback_models();
+    let mut rows = vec![];
+    match list.section {
+        Some(Section::Ready) => {}
+        Some(Section::Failed) => {
+            let store = stores.hermes_admin.clone();
+            let again = Button::new("hermes-fallbacks-again", l.desktop_try_again()).on_click(
+                Rc::new(move |_, _, cx| store.update(cx, |a, cx| a.refresh_agent_settings(cx))),
+            );
+            rows.push(
+                setting_row(
+                    title.clone(),
+                    Some(l.desktop_hermes_settings_read_failed().into()),
+                    again,
+                    cx,
+                )
+                .into_any_element(),
+            );
+            return Some(settings_section(title, None, rows, cx).into_any_element());
+        }
+        _ => return None,
+    }
+    let names = |c: &HermesGatewayModelChoiceDto| -> String {
+        admin
+            .model
+            .options()
+            .iter()
+            .find(|o| o.choice == *c)
+            .map(|o| format!("{} · {}", o.name, o.provider_name))
+            .unwrap_or_else(|| format!("{} · {}", c.model, c.provider))
+    };
+    if let Some(notice) = list.notice() {
+        rows.push(note(
+            super::hermes_model::notice_text(notice, &title, l),
+            cx,
+        ));
+    }
+    if list.entries().is_empty() {
+        rows.push(note(l.desktop_hermes_fallback_empty(), cx));
+    }
+    let epoch = drawn.agent_epoch();
+    for (i, choice) in list.entries().iter().enumerate() {
+        let label = names(choice);
+        let can = |edit: FallbackEdit| admin.can_edit_fallbacks(&edit).then_some(edit);
+        let edits: Vec<(String, FallbackEdit)> = [
+            (
+                l.desktop_move_up(),
+                can(FallbackEdit::MoveUp(i, choice.clone())),
+            ),
+            (
+                l.desktop_move_down(),
+                can(FallbackEdit::MoveDown(i, choice.clone())),
+            ),
+            (
+                l.desktop_workspace_remove(),
+                can(FallbackEdit::Remove(i, choice.clone())),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(name, edit)| edit.map(|e| (name, e)))
+        .collect();
+        let menu = format!("{MENU_PREFIX}{epoch}");
+        let menu_button = IconButton::new(
+            ElementId::NamedInteger("hermes-fallback-menu".into(), i as u64),
+            IconName::Ellipsis,
+            l.desktop_more_actions_for(&label),
+        )
+        .tooltip(l.desktop_more_actions_for(&label))
+        .disabled(edits.is_empty())
+        .on_click(Rc::new(move |_, window, cx| {
+            let mut native = NativeMenu::new();
+            for (name, edit) in &edits {
+                // Only what would be sent is offered: the first row has no
+                // Move Up, the last no Move Down.
+                if matches!(edit, FallbackEdit::Remove(..)) {
+                    native = native.separator();
+                }
+                native = native.menu(
+                    name.clone(),
+                    Box::new(SettingsChoice {
+                        menu: menu.clone(),
+                        value: menu_value(edit),
+                    }),
+                );
+            }
+            native.show(window.mouse_position(), window, cx);
+        }));
+        rows.push(
+            setting_row(format!("{}. {label}", i + 1), None, menu_button, cx).into_any_element(),
+        );
+    }
+    for legacy in list.legacy() {
+        rows.push(note(l.desktop_hermes_fallback_legacy(&names(legacy)), cx));
+    }
+    if list.entries().len() >= FALLBACK_LIMIT {
+        rows.push(note(
+            l.desktop_hermes_fallback_limit(FALLBACK_LIMIT as i64),
+            cx,
+        ));
+    }
+    let can_add = admin
+        .model
+        .options()
+        .iter()
+        .any(|o| admin.can_edit_fallbacks(&FallbackEdit::Add(o.choice.clone())));
+    let (stores_, drawn_) = (stores.clone(), drawn.clone());
+    let add = Button::new("hermes-fallback-add", l.desktop_hermes_add_fallback())
+        .icon(IconName::Plus)
+        .disabled(!can_add)
+        .on_click(Rc::new(move |_, window, cx| {
+            super::hermes_model::open_fallback_picker(&stores_, &drawn_, window, cx)
+        }));
+    rows.push(
+        div()
+            .px(px(12.))
+            .py(px(8.))
+            .flex()
+            .justify_end()
+            .child(add)
+            .into_any_element(),
+    );
+    Some(
+        settings_section(
+            title,
+            Some(SharedString::from(l.desktop_hermes_fallback_help())),
+            rows,
+            cx,
+        )
+        .into_any_element(),
+    )
+}
+
+fn menu_value(edit: &FallbackEdit) -> String {
+    let (action, i, c) = match edit {
+        FallbackEdit::MoveUp(i, c) => ("up", i, c),
+        FallbackEdit::MoveDown(i, c) => ("down", i, c),
+        FallbackEdit::Remove(i, c) => ("remove", i, c),
+        FallbackEdit::Add(_) => return String::new(),
+    };
+    format!("{action}{SEP}{i}{SEP}{}{SEP}{}", c.provider, c.model)
+}
+
+/// A row menu's pick (`<epoch>` after [`MENU_PREFIX`]): sent for the
+/// connection and profile it was drawn under, and only if the row is still
+/// where it was drawn ([`crate::stores::hermes_admin::HermesAdminStore::change_fallbacks`]).
+pub fn choose(stores: &Stores, epoch: &str, value: &str, cx: &mut App) {
+    let Ok(epoch) = epoch.parse::<u64>() else {
+        return;
+    };
+    let mut parts = value.splitn(4, SEP);
+    let (Some(action), Some(Ok(i)), Some(provider), Some(model)) = (
+        parts.next(),
+        parts.next().map(str::parse::<usize>),
+        parts.next(),
+        parts.next(),
+    ) else {
+        return;
+    };
+    let choice = HermesGatewayModelChoiceDto {
+        provider: provider.to_string(),
+        model: model.to_string(),
+    };
+    let edit = match action {
+        "up" => FallbackEdit::MoveUp(i, choice),
+        "down" => FallbackEdit::MoveDown(i, choice),
+        "remove" => FallbackEdit::Remove(i, choice),
+        _ => return,
+    };
+    let drawn = stores.hermes_admin.read(cx).opened().drawn_at(epoch);
+    stores
+        .hermes_admin
+        .update(cx, |a, cx| a.change_fallbacks(&drawn, &edit, cx));
+}
+
+fn note(text: String, cx: &App) -> AnyElement {
+    let t = cx.conduit();
+    div()
+        .px(px(12.))
+        .py(px(10.))
+        .text_size(px(t.metrics.control))
+        .text_color(t.roles.text_subtle)
+        .child(text)
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::{
+        HermesConnections, HermesGatewayFallbacksChange, HermesGatewayFallbacksDto,
+        HermesGatewayModelDto, HermesGatewayModelOptionDto, HermesSettingOutcome,
+        HermesSettingReason, methods,
+    };
+    use gpui_kit::TestAppContext;
+    use serde_json::json;
+
+    use super::*;
+    use crate::stores::rpc::fake::FakeDaemon;
+    use crate::views::settings::hermes_model::ModelPicker;
+
+    fn list(active: &str) -> HermesConnections {
+        serde_json::from_value(json!({
+            "enabled": true,
+            "activeId": active,
+            "connection": format!("0a1b2c3d:{active}"),
+            "connections": [
+                {"id": "a", "name": "Potting shed", "baseUrl": "http://127.0.0.1:20401",
+                 "mode": "desktop", "active": active == "a"},
+                {"id": "b", "name": "Greenhouse", "baseUrl": "http://127.0.0.1:20402",
+                 "mode": "desktop", "active": active == "b"},
+            ],
+        }))
+        .unwrap()
+    }
+
+    fn c(model: &str) -> HermesGatewayModelChoiceDto {
+        HermesGatewayModelChoiceDto {
+            provider: "harbor-labs".into(),
+            model: model.into(),
+        }
+    }
+
+    fn fallbacks(models: &[&str]) -> HermesGatewayFallbacksDto {
+        HermesGatewayFallbacksDto {
+            available: true,
+            entries: models.iter().map(|m| c(m)).collect(),
+            legacy: vec![],
+        }
+    }
+
+    /// A gateway on `main` offering `main`, `a`, `b` and `d`, whose list is
+    /// `a`, `b`; a change answers `answer`.
+    fn setup(
+        cx: &mut TestAppContext,
+        name: &str,
+        answer: HermesGatewayFallbacksChange,
+    ) -> (FakeDaemon, Stores) {
+        let daemon = FakeDaemon::new();
+        let scratch = std::env::temp_dir().join(format!("conduit-{name}-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        daemon.returns::<methods::HermesGatewaySettingsGet>(Default::default());
+        let option = |m: &str| HermesGatewayModelOptionDto {
+            choice: c(m),
+            name: m.into(),
+            provider_name: "Harbor Labs".into(),
+            reasoning: None,
+            fast: false,
+        };
+        daemon.returns::<methods::HermesGatewayModelGet>(HermesGatewayModelDto {
+            available: true,
+            current: Some(c("main")),
+            options: ["main", "a", "b", "d"].into_iter().map(option).collect(),
+            detected_context_length: None,
+        });
+        daemon.returns::<methods::HermesGatewayFallbacksGet>(fallbacks(&["a", "b"]));
+        daemon.returns::<methods::HermesGatewayFallbacksSet>(answer);
+        stores.hermes_admin.update(cx, |a, cx| {
+            a.adopt_connections(list("a"), cx);
+            a.refresh_agent_settings(cx);
+        });
+        cx.run_until_parked();
+        (daemon, stores)
+    }
+
+    fn made(models: &[&str]) -> HermesGatewayFallbacksChange {
+        HermesGatewayFallbacksChange {
+            outcome: HermesSettingOutcome::Made,
+            reason: None,
+            current: Some(fallbacks(models)),
+        }
+    }
+
+    /// A row's menu sends the whole list once, by place, for the
+    /// connection it was drawn under; nothing for another connection or
+    /// another profile of the same one.
+    #[gpui_kit::test]
+    fn an_edit_is_sent_once_for_the_connection_it_was_drawn_under(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx, "fallback-sent", made(&["b", "a"]));
+        let drawn = stores.hermes_admin.read_with(cx, |a, _| a.opened());
+        let epoch = drawn.agent_epoch().to_string();
+        cx.update(|cx| {
+            choose(
+                &stores,
+                &epoch,
+                &format!("up{SEP}1{SEP}harbor-labs{SEP}b"),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        let sent = daemon.calls::<methods::HermesGatewayFallbacksSet>();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["rows"], json!([{"from": 1}, {"from": 0}]));
+        assert_eq!(sent[0]["seen"][0]["model"], "a");
+        assert_eq!(sent[0]["connection"], "0a1b2c3d:a");
+        stores.hermes_admin.read_with(cx, |a, _| {
+            assert_eq!(a.fallbacks.entries(), &[c("b"), c("a")]);
+        });
+
+        // Drawn under an older profile epoch, or another connection: none.
+        cx.update(|cx| {
+            choose(
+                &stores,
+                "0",
+                &format!("remove{SEP}0{SEP}harbor-labs{SEP}b"),
+                cx,
+            )
+        });
+        stores
+            .hermes_admin
+            .update(cx, |a, cx| a.adopt_connections(list("b"), cx));
+        cx.run_until_parked();
+        assert!(!stores.hermes_admin.update(cx, |a, cx| a.change_fallbacks(
+            &drawn,
+            &FallbackEdit::Add(c("d")),
+            cx
+        )));
+        assert_eq!(
+            daemon.calls::<methods::HermesGatewayFallbacksSet>().len(),
+            1
+        );
+    }
+
+    /// An answer that comes after another connection came into use changes
+    /// nothing of the list now shown.
+    #[gpui_kit::test]
+    fn an_answer_after_a_switch_changes_nothing(cx: &mut TestAppContext) {
+        let (_daemon, stores) = setup(cx, "fallback-late", made(&["x", "y"]));
+        stores.hermes_admin.update(cx, |a, cx| {
+            let drawn = a.opened();
+            assert!(a.change_fallbacks(&drawn, &FallbackEdit::Remove(0, c("a")), cx));
+            a.adopt_connections(list("b"), cx);
+        });
+        cx.run_until_parked();
+        stores.hermes_admin.read_with(cx, |a, _| {
+            assert!(!a.fallbacks.entries().contains(&c("x")));
+            assert!(!a.fallbacks.busy());
+        });
+    }
+
+    /// A change the gateway didn't keep leaves the Model section read-only,
+    /// the default model too, until it is read again.
+    #[gpui_kit::test]
+    fn not_stored_leaves_the_model_section_read_only(cx: &mut TestAppContext) {
+        let (_daemon, stores) = setup(
+            cx,
+            "fallback-not-stored",
+            HermesGatewayFallbacksChange {
+                outcome: HermesSettingOutcome::Refused,
+                reason: Some(HermesSettingReason::NotStored),
+                current: Some(fallbacks(&["a", "b"])),
+            },
+        );
+        stores.hermes_admin.update(cx, |a, cx| {
+            let drawn = a.opened();
+            assert!(a.change_fallbacks(&drawn, &FallbackEdit::Remove(0, c("a")), cx));
+        });
+        cx.run_until_parked();
+        stores.hermes_admin.read_with(cx, |a, _| {
+            assert!(a.model_section_read_only());
+            assert!(!a.can_change_model());
+            assert!(!a.can_edit_fallbacks(&FallbackEdit::Add(c("d"))));
+        });
+        stores
+            .hermes_admin
+            .update(cx, |a, cx| a.refresh_agent_settings(cx));
+        cx.run_until_parked();
+        stores.hermes_admin.read_with(cx, |a, _| {
+            assert!(a.can_change_model());
+            assert!(a.can_edit_fallbacks(&FallbackEdit::Add(c("d"))));
+        });
+    }
+
+    /// Add Fallback Model… offers neither the default nor a model listed,
+    /// and a pick is added at the end.
+    #[gpui_kit::test]
+    fn the_picker_adds_a_model_not_listed_and_not_the_default(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx, "fallback-pick", made(&["a", "b", "d"]));
+        let vcx = cx.add_empty_window();
+        let picker = vcx.update(|window, cx| {
+            let drawn = stores.hermes_admin.read(cx).opened();
+            let parent = window.window_handle();
+            cx.new(|cx| ModelPicker::for_fallback(stores.clone(), drawn, parent, window, cx))
+        });
+        let offered = stores.hermes_admin.read_with(vcx, |a, _| {
+            crate::views::settings::hermes_model::fallback_offers(
+                a.model.options().to_vec(),
+                a.model.current(),
+                a.fallbacks.entries(),
+            )
+        });
+        assert_eq!(
+            offered
+                .iter()
+                .map(|o| o.choice.model.as_str())
+                .collect::<Vec<_>>(),
+            ["d"]
+        );
+        picker.update(vcx, |p, cx| p.pick(c("d"), cx));
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::HermesGatewayFallbacksSet>();
+        assert_eq!(
+            sent.single_rows(),
+            json!([{"from": 0}, {"from": 1}, {"added": {"provider": "harbor-labs", "model": "d"}}])
+        );
+    }
+
+    trait SingleRows {
+        fn single_rows(&self) -> serde_json::Value;
+    }
+
+    impl SingleRows for Vec<serde_json::Value> {
+        fn single_rows(&self) -> serde_json::Value {
+            assert_eq!(self.len(), 1);
+            self[0]["rows"].clone()
+        }
+    }
+}

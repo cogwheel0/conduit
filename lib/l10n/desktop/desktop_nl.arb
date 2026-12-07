@@ -2474,5 +2474,11 @@
   "desktopAdminDefaultsChangedElsewhereKept": "De standaardrechten zijn elders gewijzigd sinds je begon, dus je wijzigingen zijn niet bewaard. Ze tonen nu wat de server heeft, met je wijzigingen nog hier om te bewaren.",
   "desktopAdminDefaultsChangedElsewhereUnread": "De standaardrechten zijn elders gewijzigd sinds je begon, dus je wijzigingen zijn niet bewaard. Ze konden niet opnieuw worden gelezen, dus je ziet ze nog zoals ze waren, met je wijzigingen.",
   "desktopAdminDefaultsNotSent": "De standaardrechten konden niet worden gelezen voor het bewaren, dus er is niets verzonden. Je wijzigingen zijn er nog.",
-  "desktopAdminDefaultsMadeUnread": "De wijziging is doorgevoerd, maar de standaardrechten konden niet opnieuw worden gelezen. Dit toont wat er is bewaard."
+  "desktopAdminDefaultsMadeUnread": "De wijziging is doorgevoerd, maar de standaardrechten konden niet opnieuw worden gelezen. Dit toont wat er is bewaard.",
+  "desktopHermesFallbackModels": "Terugvalmodellen",
+  "desktopHermesFallbackHelp": "Hermes probeert deze op volgorde als het standaardmodel faalt. Geldt voor nieuwe chats.",
+  "desktopHermesFallbackEmpty": "Geen terugvalmodellen.",
+  "desktopHermesAddFallback": "Terugvalmodel toevoegen…",
+  "desktopHermesFallbackLimit": "Hermes neemt maximaal {count} terugvalmodellen.",
+  "desktopHermesFallbackLegacy": "Hermes probeert ook {model}, uit een oudere instelling."
 }

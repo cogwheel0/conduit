@@ -2474,5 +2474,11 @@
   "desktopAdminDefaultsChangedElsewhereKept": "Los permisos predeterminados cambiaron en otro lugar desde que empezaste, así que tus cambios no se guardaron. Ahora muestran lo que tiene el servidor, con tus cambios aún aquí para guardar.",
   "desktopAdminDefaultsChangedElsewhereUnread": "Los permisos predeterminados cambiaron en otro lugar desde que empezaste, así que tus cambios no se guardaron. No se pudieron volver a leer, así que siguen mostrándose como estaban, con tus cambios.",
   "desktopAdminDefaultsNotSent": "No se pudieron leer los permisos predeterminados antes de guardar, así que no se envió nada. Tus cambios siguen aquí.",
-  "desktopAdminDefaultsMadeUnread": "El cambio se hizo, pero no se pudieron volver a leer los permisos predeterminados. Esto muestra lo que se guardó."
+  "desktopAdminDefaultsMadeUnread": "El cambio se hizo, pero no se pudieron volver a leer los permisos predeterminados. Esto muestra lo que se guardó.",
+  "desktopHermesFallbackModels": "Modelos de respaldo",
+  "desktopHermesFallbackHelp": "Hermes los prueba en orden cuando falla el modelo predeterminado. Se aplica a los chats nuevos.",
+  "desktopHermesFallbackEmpty": "No hay modelos de respaldo.",
+  "desktopHermesAddFallback": "Añadir modelo de respaldo…",
+  "desktopHermesFallbackLimit": "Hermes admite hasta {count} modelos de respaldo.",
+  "desktopHermesFallbackLegacy": "Hermes también prueba {model}, de un ajuste anterior."
 }

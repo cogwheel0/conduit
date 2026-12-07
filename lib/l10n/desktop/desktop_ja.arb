@@ -2474,5 +2474,11 @@
   "desktopAdminDefaultsChangedElsewhereKept": "編集を始めてからデフォルトの権限がほかの場所で変更されたため、変更は保存されませんでした。サーバーの現在の状態を表示しています。変更は保存できるよう残っています。",
   "desktopAdminDefaultsChangedElsewhereUnread": "編集を始めてからデフォルトの権限がほかの場所で変更されたため、変更は保存されませんでした。再読み込みできなかったため、変更を含めて以前のまま表示しています。",
   "desktopAdminDefaultsNotSent": "保存前にデフォルトの権限を読み込めなかったため、何も送信されませんでした。変更はそのまま残っています。",
-  "desktopAdminDefaultsMadeUnread": "変更は行われましたが、デフォルトの権限を再読み込みできませんでした。保存した内容を表示しています。"
+  "desktopAdminDefaultsMadeUnread": "変更は行われましたが、デフォルトの権限を再読み込みできませんでした。保存した内容を表示しています。",
+  "desktopHermesFallbackModels": "フォールバックモデル",
+  "desktopHermesFallbackHelp": "デフォルトのモデルが失敗したとき、Hermes はこれらを順に試します。新しいチャットに適用されます。",
+  "desktopHermesFallbackEmpty": "フォールバックモデルはありません。",
+  "desktopHermesAddFallback": "フォールバックモデルを追加…",
+  "desktopHermesFallbackLimit": "Hermes が受け付けるフォールバックモデルは最大 {count} 個です。",
+  "desktopHermesFallbackLegacy": "Hermes は以前の設定にある {model} も試します。"
 }
