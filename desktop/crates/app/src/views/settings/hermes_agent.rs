@@ -582,7 +582,9 @@ fn model_rows(
         let input = fields.read(cx).context.clone();
         let title = l.desktop_hermes_context_length();
         let help = match (f.value.number, model.detected()) {
-            (Some(0), Some(size)) => l.desktop_hermes_context_detected(&grouped(size)),
+            (Some(0), Some(size)) => l.desktop_hermes_context_detected(
+                &crate::views::hermes_context_sheet::grouped_number(size, l.locale()),
+            ),
             (Some(0), None) => l.desktop_effort_automatic(),
             _ => l.desktop_hermes_context_length_help(),
         };
@@ -676,19 +678,6 @@ fn effort_label(effort: &str, l: &L10n) -> String {
         "ultra" => l.desktop_reasoning_effort_ultra(),
         other => other.to_string(),
     }
-}
-
-/// `n` with its thousands grouped (131,072).
-fn grouped(n: i64) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if n < 0 { format!("-{out}") } else { out }
 }
 
 /// The subtitle under a setting: how its last change ended, else its help.
@@ -1655,9 +1644,6 @@ mod tests {
         assert!(!offers_fast(None));
         assert!(!offers_fast(Some(&model(Some(true), false))));
         assert!(offers_fast(Some(&model(None, true))));
-        assert_eq!(grouped(131072), "131,072");
-        assert_eq!(grouped(1024), "1,024");
-        assert_eq!(grouped(512), "512");
     }
 
     /// A Yes given after another connection came into use changes nothing.

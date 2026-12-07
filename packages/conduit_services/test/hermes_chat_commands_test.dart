@@ -322,7 +322,7 @@ void main() {
       },
     );
     gateway.rest['GET /api/model/info'] = (_, _) =>
-        (200, {'auto_context_length': 131072});
+        (200, {...main, 'auto_context_length': 131072});
     gateway.answers['model.options'] = (_) => {
       'providers': [
         {

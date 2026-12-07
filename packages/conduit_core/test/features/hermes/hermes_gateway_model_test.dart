@@ -100,6 +100,10 @@ final class _Socket {
 final class _Rest implements HttpClientAdapter {
   HermesModelChoice? main = _current;
 
+  /// The model `/api/model/info` describes, when not [main] (the default
+  /// changed elsewhere between the two reads).
+  HermesModelChoice? infoModel;
+
   /// What `/api/status` says: a dashboard sign-in's gateway requires one.
   bool authRequired = false;
   bool keeps = true;
@@ -155,9 +159,14 @@ final class _Rest implements HttpClientAdapter {
                 },
               );
       case '/api/model/info':
+        final described = infoModel ?? main;
         answer = (
           200,
-          {'model': main?.model ?? '', 'auto_context_length': 131072},
+          {
+            'model': described?.model ?? '',
+            'provider': described?.provider ?? '',
+            'auto_context_length': 131072,
+          },
         );
       case '/api/model/set':
         final body = Map<String, Object?>.from(
@@ -326,11 +335,20 @@ void main() {
         check(because: path, rest.queries[path]?['profile']).equals('ops');
       }
 
+      // A size detected for another model than the default read is not
+      // this one's.
+      rest.infoModel = const HermesModelChoice(
+        provider: 'custom',
+        model: 'changed-elsewhere',
+      );
+      check((await service.gatewayModel()).detectedContextLength).isNull();
+      rest.infoModel = null;
+
       // A gateway with no default reads as none; one whose config can't be
       // read is a failure, never "none".
       rest.main = null;
       check((await service.gatewayModel()).current).isNull();
-      rest.readFails.add(3);
+      rest.readFails.add(4);
       await check(service.gatewayModel()).throws<Object>();
     },
   );

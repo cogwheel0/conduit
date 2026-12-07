@@ -17,12 +17,16 @@ extension HermesDesktopGatewayModel on HermesDesktopApiService {
       catalogue,
       detected,
     ], eagerError: false);
+    final current = results[0] as HermesModelChoice?;
+    // The two are read apart: a size detected for another model than the
+    // default read (changed elsewhere in between) is not this one's.
+    final sized = results[2] as ({HermesModelChoice model, int size})?;
     return HermesGatewayModel(
-      current: results[0] as HermesModelChoice?,
+      current: current,
       options: List.unmodifiable(
         (results[1]! as _HermesGatewayCatalogue).options,
       ),
-      detectedContextLength: results[2] as int?,
+      detectedContextLength: sized?.model == current ? sized?.size : null,
     );
   }
 
@@ -222,13 +226,28 @@ extension HermesDesktopGatewayModel on HermesDesktopApiService {
     return _HermesGatewayCatalogue(parsed.options, parsed.endpoints);
   }
 
-  /// The context length the gateway detects for its default model; null
-  /// when it couldn't tell (its probe has a budget of its own).
-  Future<int?> _gatewayDetectedContextLength() async {
+  /// The context length the gateway detects for its default model, with
+  /// the model it was detected for; null when it couldn't tell (its probe
+  /// has a budget of its own).
+  Future<({HermesModelChoice model, int size})?>
+  _gatewayDetectedContextLength() async {
     try {
       final reply = await _requestJson('GET', '/api/model/info');
-      final detected = reply is Map ? reply['auto_context_length'] : null;
-      return detected is int && detected > 0 ? detected : null;
+      if (reply is! Map) return null;
+      final (detected, model, provider) = (
+        reply['auto_context_length'],
+        reply['model'],
+        reply['provider'],
+      );
+      if (detected is! int || detected <= 0) return null;
+      if (model is! String || provider is! String) return null;
+      return (
+        model: HermesModelChoice(
+          provider: provider.trim(),
+          model: model.trim(),
+        ),
+        size: detected,
+      );
     } catch (error) {
       _logModelFailure('hermes model info read failed', error);
       return null;

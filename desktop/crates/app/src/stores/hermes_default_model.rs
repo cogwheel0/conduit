@@ -249,16 +249,17 @@ impl DefaultModel {
     }
 
     /// The detected-length read `ticket` asked answered: its size is taken
-    /// only if it is the newest such read, no change is out, and the read is
-    /// of the default the store still shows; nothing else of it is.
+    /// only if it is the newest such read and is of the default the gateway
+    /// last confirmed (also while a pick is out); nothing else of it is.
     pub fn answer_detected(
         &mut self,
         ticket: DetectedTicket,
         answer: Result<HermesGatewayModelDto, RpcError>,
     ) -> bool {
         let Ok(dto) = answer else { return false };
+        // Taken while a change is out too: it is the size of the default
+        // still confirmed, and a change that makes another default drops it.
         if ticket.seq != self.detected_asked
-            || self.change.is_some()
             || dto.current != ticket.model
             || self.verified != ticket.model
         {
@@ -640,6 +641,17 @@ mod tests {
 
     #[test]
     fn the_rows_follow_the_confirmed_default_and_a_new_one_has_its_size_read() {
+        let made = |model: &str| {
+            Ok(HermesGatewayModelChange {
+                stale_tasks: vec!["vision".into()],
+                ..change(HermesModelChangeOutcome::Made, None, Some(model))
+            })
+        };
+        let sized = |model: &str, size: i64| {
+            let mut answer = read(model);
+            answer.detected_context_length = Some(size);
+            Ok(answer)
+        };
         let mut s = shown();
         let ticket = s.begin_change(choice("demo-fast"), None, false).unwrap();
         // The pick is shown while it is out; what depends on the model
@@ -650,40 +662,45 @@ mod tests {
             Some("demo-model")
         );
         assert!(s.ask_detected().is_none());
-        s.end_change(
-            &ticket,
-            Ok(HermesGatewayModelChange {
-                stale_tasks: vec!["vision".into()],
-                ..change(HermesModelChangeOutcome::Made, None, Some("demo-fast"))
-            }),
-        );
+        s.end_change(&ticket, made("demo-fast"));
         assert_eq!(
             s.verified_option().map(|o| o.choice.model.as_str()),
             Some("demo-fast")
         );
-        // The old model's size is gone; the new one's is read once.
+        // The old model's size is gone; the new one's is read once, and the
+        // change's notes stay.
         assert_eq!(s.detected(), None);
         let detected = s.ask_detected().expect("the new size is read");
         assert!(s.ask_detected().is_none());
-        let mut answer = read("demo-fast");
-        answer.detected_context_length = Some(32768);
-        assert!(s.answer_detected(detected, Ok(answer)));
+        assert!(s.answer_detected(detected, sized("demo-fast", 32768)));
         assert_eq!(s.detected(), Some(32768));
-        // The change's notes stay.
         assert_eq!(s.notes().map(|n| n.stale_tasks), Some(1));
 
-        // A size read for another default than the one shown is dropped.
+        // Another default made; a second pick goes out before its size
+        // comes, and is rejected: the size of the default still confirmed
+        // is taken, and kept.
         let ticket = s.begin_change(choice("demo-model"), None, false).unwrap();
+        s.end_change(&ticket, made("demo-model"));
+        let detected = s.ask_detected().expect("the new size is read");
+        let second = s.begin_change(choice("demo-fast"), None, false).unwrap();
+        assert!(s.answer_detected(detected, sized("demo-model", 65536)));
+        assert_eq!(s.detected(), Some(65536));
         s.end_change(
-            &ticket,
+            &second,
             Ok(change(
-                HermesModelChangeOutcome::Made,
-                None,
+                HermesModelChangeOutcome::Refused,
+                Some(HermesModelChangeReason::Rejected),
                 Some("demo-model"),
             )),
         );
+        assert_eq!(s.detected(), Some(65536));
+        assert!(s.ask_detected().is_none());
+
+        // A size read for another default than the one confirmed is dropped.
+        let ticket = s.begin_change(choice("demo-fast"), None, false).unwrap();
+        s.end_change(&ticket, made("demo-fast"));
         let detected = s.ask_detected().unwrap();
-        assert!(!s.answer_detected(detected, Ok(read("other"))));
+        assert!(!s.answer_detected(detected, sized("other", 1024)));
         assert_eq!(s.detected(), None);
     }
 
