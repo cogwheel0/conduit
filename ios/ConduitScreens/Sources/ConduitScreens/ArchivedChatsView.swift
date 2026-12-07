@@ -99,6 +99,8 @@
       collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       collectionView.backgroundColor = .clear
       collectionView.delegate = self
+      // A list shorter than the view still pulls to refresh.
+      collectionView.alwaysBounceVertical = true
       if chrome == .panel { collectionView.contentInsetAdjustmentBehavior = .never }
       let refresh = UIRefreshControl()
       refresh.addAction(

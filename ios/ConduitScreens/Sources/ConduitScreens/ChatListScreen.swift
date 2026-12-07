@@ -221,6 +221,8 @@
           }
         }, for: .valueChanged)
       collectionView.refreshControl = refresh
+      // A list shorter than the view still pulls to refresh.
+      collectionView.alwaysBounceVertical = true
       view.addSubview(collectionView)
 
       let cell = UICollectionView.CellRegistration<SidebarRowCell, String> {
@@ -420,7 +422,8 @@
       panel.didMove(toParent: self)
       searchField.resignFirstResponder()
       slide(panel.view, in: true) { [weak self] in
-        guard let self else { return }
+        // Back before it had slid in: the list is VoiceOver's again.
+        guard let self, self.archived === panel else { return }
         for subview in self.view.subviews where subview !== panel.view {
           subview.accessibilityElementsHidden = true
         }

@@ -5399,7 +5399,7 @@
   "labsArchivedChats": "Chat archiviate native",
   "labsFooter": "Prova le versioni native di alcune schermate. Potrebbero cambiare o scomparire. Le sessioni Hermes mantengono il proprio elenco Archiviati.",
   "labsChatList": "Elenco chat nativo",
-  "labsChatListFooter": "Non ancora completo: nell’elenco chat nativo non si possono creare, rinominare, spostare o eliminare cartelle. Disattivalo per modificarle. Finché Hermes è il tuo unico backend, la barra laterale resta com’è.",
+  "labsChatListFooter": "Non ancora completo: nell’elenco chat nativo non si possono rinominare, spostare o eliminare cartelle. Disattivalo per modificarle. Finché Hermes è il tuo unico backend, la barra laterale resta com’è.",
   "chatListSectionExpanded": "Espanso",
   "chatListSectionCollapsed": "Compresso",
   "archivedChatsEmpty": "Nessuna chat archiviata",
