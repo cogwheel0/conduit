@@ -83,7 +83,14 @@ final class _Gateway implements HttpClientAdapter {
       _reads++;
       answer = readFails.contains(_reads)
           ? (503, {'detail': 'busy'})
-          : (200, _expanded(jsonDecode(jsonEncode(config))));
+          // Merged with Hermes's defaults: an unset list reads as empty.
+          : (
+              200,
+              _expanded({
+                'command_allowlist': <Object?>[],
+                ...jsonDecode(jsonEncode(config)) as Map<String, Object?>,
+              }),
+            );
     } else if (path == '/api/config' && options.method == 'PUT') {
       final body = options.data is String
           ? jsonDecode(options.data as String)
@@ -717,6 +724,41 @@ void main() {
         check(jsonEncode(gateway.puts)).not((it) => it.contains(value));
       },
     );
+
+    test('with none written (most installs), the list reads as empty: a '
+        'first command is added, and removing the last is made', () async {
+      final (service, gateway) = _service(
+        {..._config()}..remove('command_allowlist'),
+      );
+
+      final shown = _of(await service.gatewaySettings(), 'command_allowlist');
+      check(shown.items).isNotNull().isEmpty();
+
+      final first = await service.changeGatewaySetting(
+        'command_allowlist',
+        HermesGatewaySettingValue.items(['ls']),
+        seen: shown,
+      );
+      check(first.outcome).equals(HermesGatewaySettingOutcome.made);
+      check(gateway.puts.single as Map<String, Object?>).deepEquals({
+        'config': {
+          'command_allowlist': ['ls'],
+        },
+      });
+
+      final last = await service.changeGatewaySetting(
+        'command_allowlist',
+        HermesGatewaySettingValue.items(<String>[]),
+        seen: HermesGatewaySettingValue.items(['ls']),
+      );
+      check(last.outcome).equals(HermesGatewaySettingOutcome.made);
+
+      // One written but not as a list stays unreadable.
+      final (written, _) = _service({..._config(), 'command_allowlist': 'ls'});
+      check(
+        _of(await written.gatewaySettings(), 'command_allowlist').unreadable,
+      ).isTrue();
+    });
 
     test('a read as written that fails is never made up from the expanded '
         'one', () async {

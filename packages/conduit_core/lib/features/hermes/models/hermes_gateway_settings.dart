@@ -327,12 +327,9 @@ List<HermesGatewaySetting> readHermesGatewaySettings(
     for (final spec in hermesGatewaySettings)
       _settingFrom(
         spec,
-        _at(
-          hermesGatewaySettingsReadAsWritten.contains(spec.key)
-              ? asWritten
-              : config,
-          spec.key,
-        ),
+        hermesGatewaySettingsReadAsWritten.contains(spec.key)
+            ? _asWritten(spec, asWritten)
+            : _at(config, spec.key),
         timeZones,
         custom,
       ),
@@ -408,6 +405,28 @@ HermesGatewaySettingValue _valueOf(
       }
       return HermesGatewaySettingValue.unreadableFrom(stored);
   }
+}
+
+/// What the config as written holds for [spec]: a key it doesn't hold
+/// (most installs, for the always-allowed commands) is what Hermes then
+/// uses, by the setting's kind; a value it does hold, as it is.
+Object? _asWritten(
+  HermesGatewaySettingSpec spec,
+  Map<String, Object?> asWritten,
+) {
+  final parts = spec.key.split('.');
+  Object? holder = asWritten;
+  for (final part in parts.take(parts.length - 1)) {
+    holder = holder is Map ? holder[part] : null;
+  }
+  if (holder is Map && holder.containsKey(parts.last)) {
+    return holder[parts.last];
+  }
+  return switch (spec.kind) {
+    HermesGatewaySettingKind.commandList => const <Object?>[],
+    // No other kind is read as written yet; one that is states its own.
+    _ => null,
+  };
 }
 
 Object? _at(Map<String, Object?> config, String key) {
