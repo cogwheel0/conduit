@@ -78,6 +78,18 @@ public struct ChatLine: Equatable, Sendable {
   public let folderId: String?
   /// Its guide lines in a folder; nil outside the tree.
   public var guides: TreeGuides? = nil
+  /// A search hit's matching text, when it shows one.
+  public var snippet: SearchSnippet? = nil
+  /// A search hit, listed flat.
+  public var inSearch = false
+  /// False for a hit the host's list does not hold: it opens, but there
+  /// are no menu rules for it.
+  public var hasMenu = true
+
+  /// What its menu, swipes and VoiceOver actions offer.
+  public var actions: [ChatRowAction] {
+    hasMenu ? chatRowActions(chat, shown: selected, searching: inSearch) : []
+  }
 
   /// The dot and the bold title: as the host lists it, but never on the
   /// chat Flutter shows or one answering (the core's `isConversationUnread`).
@@ -99,6 +111,10 @@ public enum ChatListRow: Equatable, Identifiable, Sendable {
   case chat(ChatLine)
   /// No chat to list.
   case empty
+  /// The archived chats, counted, at the end of the list: it opens them.
+  case archived(count: Int)
+  /// What a search has to say instead of hits: on its way, none, failed.
+  case searchStatus(ChatListModel.SearchState)
 
   public var id: String {
     switch self {
@@ -106,8 +122,11 @@ public enum ChatListRow: Equatable, Identifiable, Sendable {
     case .header(let kind, _): "header:\(kind.rawValue)"
     case .folder(let folder, _, _, _, _): "folder:\(folder.id)"
     case .folderLoading(let id, _): "loading:\(id)"
+    case .chat(let line) where line.inSearch: "hit:\(line.chat.id)"
     case .chat(let line): line.folderId.map { "chat:\($0)/\(line.chat.id)" } ?? "chat:\(line.chat.id)"
     case .empty: "empty"
+    case .archived: "archived"
+    case .searchStatus: "search:status"
     }
   }
 }
@@ -115,7 +134,7 @@ public enum ChatListRow: Equatable, Identifiable, Sendable {
 /// A section of the chat list, in the sidebar's order.
 public struct ChatListSection: Equatable, Identifiable, Sendable {
   public enum Kind: String, Hashable, Sendable {
-    case destinations, pinned, folders, recent, empty
+    case destinations, pinned, folders, recent, empty, archived, search
 
     /// Whether it has a header that opens and closes it.
     public var collapsible: Bool { self == .pinned || self == .folders || self == .recent }
@@ -142,6 +161,10 @@ public struct ChatListSection: Equatable, Identifiable, Sendable {
 /// only those.
 @MainActor
 public final class ChatListModel: ObservableObject {
+  /// Where a search stands: none typed, the first answer on its way, hits
+  /// shown, none found, or the search failed.
+  public enum SearchState: Equatable, Sendable { case idle, searching, results, empty, failed }
+
   public enum Content: Equatable, Sendable {
     case loading
     case failed(ErrorCode)
@@ -157,6 +180,10 @@ public final class ChatListModel: ObservableObject {
   @Published public private(set) var loadError: ErrorCode?
   /// The sync engine as the host last reported it.
   @Published public private(set) var sync: SyncState?
+  /// While it is not idle, the rows are the search's.
+  @Published public private(set) var searchState = SearchState.idle
+  /// The last action that did not happen; the screen clears it once said.
+  @Published public var failure: ChatActionFailure?
   @Published public private(set) var appearance = ScreenAppearance()
   @Published public private(set) var palette = ConduitPalette.named(nil)
   @Published public private(set) var strings = ConduitStrings(languageTag: nil)
@@ -183,6 +210,10 @@ public final class ChatListModel: ObservableObject {
   /// Told the app's look and language each time they are read.
   public var onAppearance: ((ScreenAppearance) -> Void)?
 
+  /// How long typing must pause before a search is asked, as the Flutter
+  /// sidebar's.
+  static let searchDelay = Duration.milliseconds(250)
+
   /// How many rows from the end a shown row asks for the next page.
   static let pagingDistance = 10
   /// How many pages in a row that show no new row are asked for before
@@ -192,6 +223,8 @@ public final class ChatListModel: ObservableObject {
 
   private let client: ScreenHostClient?
   private let signposter: OSSignposter
+  /// Waits out `searchDelay`; a test's clock in tests.
+  private let wait: @MainActor (Duration) async -> Void
   private var watching: AnyObject?
 
   /// The last answer shown, for what changes here after it.
@@ -226,6 +259,16 @@ public final class ChatListModel: ObservableObject {
   private var opens = 0
   private var rowsByID: [String: ChatListRow] = [:]
   private var pagingRows: Set<String> = []
+  /// Chats an archive or delete from here takes off, kept off until it
+  /// has answered: put back if it failed.
+  private var departing: Set<String> = []
+
+  /// The search as typed, trimmed, its last answer's hits, and a count of
+  /// the searches asked: only the newest one's answer is shown.
+  private var query = ""
+  private var hits: [ChatSearchHit] = []
+  private var searches = 0
+  private var searching: Task<Void, Never>?
 
   /// Numbers each request as it is sent; `shown` is the newest whose
   /// answer is shown.
@@ -239,12 +282,14 @@ public final class ChatListModel: ObservableObject {
   public init(
     client: ScreenHostClient?,
     shown: DrawerShown = DrawerShown(),
-    signposter: OSSignposter = .disabled
+    signposter: OSSignposter = .disabled,
+    wait: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
   ) {
     self.client = client
     self.shown = shown
     profileImage = shown.profileImage
     self.signposter = signposter
+    self.wait = wait
     connection = client?.state ?? .idle
     watching = client?.watch { [weak self] event in self?.take(event) }
     if connection == .connected { load() }
@@ -267,6 +312,9 @@ public final class ChatListModel: ObservableObject {
 
   /// A row by its id, as last published.
   public func row(_ id: String) -> ChatListRow? { rowsByID[id] }
+
+  /// The folders a chat can move into, as the list last gave them.
+  public var folders: [FolderSummary] { list?.folders ?? [] }
 
   private func take(_ event: HostConnectionEvent) {
     guard let client else { return }
@@ -388,6 +436,8 @@ public final class ChatListModel: ObservableObject {
     default:
       break
     }
+    // With a query, pulling down asks the search again, at once.
+    guard query.isEmpty else { return await searchNow() }
     sent += 1
     let request = sent
     // Folders are asked once the pull has removed what was deleted
@@ -556,6 +606,216 @@ public final class ChatListModel: ObservableObject {
     await handOff?(request) ?? .failed
   }
 
+  // MARK: Search
+
+  /// Searches for `text` once typing pauses (`searchDelay`): the core's
+  /// one search (`chats.search`), shown flat in place of the list. An empty
+  /// query brings the list back.
+  public func search(_ text: String) {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmed != query else { return }
+    query = trimmed
+    searches += 1
+    searching?.cancel()
+    guard !trimmed.isEmpty else {
+      hits = []
+      if searchState != .idle { searchState = .idle }
+      republish()
+      return
+    }
+    if searchState == .idle {
+      searchState = .searching
+      republish()
+    }
+    let asked = searches
+    let wait = wait
+    searching = Task { [weak self] in
+      await wait(Self.searchDelay)
+      guard let self, asked == self.searches else { return }
+      await self.ask(asked)
+    }
+  }
+
+  /// Asks the search again now: a pull, or an action that changed a hit.
+  private func searchNow() async {
+    searches += 1
+    await ask(searches)
+  }
+
+  private func ask(_ asked: Int) async {
+    guard let client else { return }
+    let next: SearchState
+    do {
+      let answer = try await client.call(Methods.ChatsSearch.self, ChatSearchQuery(query: query))
+      guard asked == searches else { return }
+      hits = answer.hits
+      next = hits.isEmpty ? .empty : .results
+    } catch {
+      guard asked == searches else { return }
+      hits = []
+      next = .failed
+    }
+    if searchState != next { searchState = next }
+    republish()
+  }
+
+  // MARK: Actions
+
+  /// What an action does to the folders showing its chat.
+  private enum Effect {
+    /// The chat stays where it is listed.
+    case stays
+    /// It leaves the list (archived, deleted): off at once, back if refused.
+    case leaves
+    /// It moves into the folder with this id, or out of any with nil.
+    case moves(String?)
+  }
+
+  public func setPinned(_ id: String, _ pinned: Bool) async {
+    await change(id, failing: .pin) {
+      try await $0.call(Methods.ChatsSetPinned.self, SetChatFlag(id: id, value: pinned))
+    }
+  }
+
+  public func setArchived(_ id: String, _ archived: Bool) async {
+    await change(id, failing: archived ? .archive : .unarchive, archived ? .leaves : .stays) {
+      try await $0.call(Methods.ChatsSetArchived.self, SetChatFlag(id: id, value: archived))
+    }
+  }
+
+  /// Asked once the person has confirmed it.
+  public func delete(_ id: String) async {
+    await change(id, failing: .delete, .leaves) {
+      try await $0.call(Methods.ChatsDelete.self, ChatRef(id: id))
+    }
+  }
+
+  public func rename(_ id: String, to title: String) async {
+    let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    await change(id, failing: .rename) {
+      try await $0.call(Methods.ChatsRename.self, RenameChat(id: id, title: trimmed))
+    }
+  }
+
+  public func markUnread(_ id: String) async {
+    await change(id, failing: .markUnread) {
+      try await $0.call(Methods.ChatsMarkUnread.self, MarkUnread(chatId: id, unread: true))
+    }
+  }
+
+  /// Into folder `folderId`, or out of any with nil.
+  public func move(_ id: String, to folderId: String?) async {
+    await change(id, failing: .move, .moves(folderId)) {
+      try await $0.call(Methods.ChatsMove.self, MoveChat(chatId: id, folderId: folderId))
+    }
+  }
+
+  /// Into a new top-level folder named `name`.
+  public func moveToNewFolder(_ id: String, named name: String) async {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let client, !trimmed.isEmpty else { return }
+    sent += 1
+    let request = sent
+    do {
+      let created = try await client.call(Methods.FoldersCreate.self, CreateFolder(name: trimmed))
+      show(created.list, answering: request)
+      await move(id, to: created.folder.id)
+    } catch {
+      failure = .createFolder
+    }
+  }
+
+  /// A copy on its server, which then opens as a picked chat does.
+  public func duplicate(_ id: String) async {
+    guard let client else { return }
+    do {
+      let copy = try await client.call(Methods.ChatsClone.self, ChatRef(id: id))
+      await open(chat: copy.chatId)
+    } catch {
+      failure = .duplicate
+    }
+  }
+
+  public func generateTitle(_ id: String) async {
+    guard let client else { return }
+    let showing = foldersShowing(id)
+    do {
+      let generated = try await client.call(Methods.ChatsGenerateTitle.self, ChatRef(id: id))
+      if case .none = generated.outcome { failure = .generateTitleNone }
+    } catch {
+      failure = .generateTitle
+      return
+    }
+    // A chat the list does not hold changes title only in its folder's read.
+    for folder in showing { makeStale(folder) }
+    republish()
+  }
+
+  /// Flutter's share sheet, once the drawer has gone.
+  public func share(_ id: String) async { _ = await perform(.shareChat(id)) }
+
+  /// The open folders whose rows show chat `id`: by their reads, and the
+  /// folder the list files it in.
+  private func foldersShowing(_ id: String) -> Set<String> {
+    var showing = Set(reads.compactMap { folder, read in
+      read.answer?.contains { $0.id == id } == true ? folder : nil
+    })
+    if let filedIn = list?.chats.first(where: { $0.id == id })?.folderId { showing.insert(filedIn) }
+    return showing
+  }
+
+  /// Runs an action on chat `id` and shows the list it answers with. A
+  /// folder's read changes only when its listed chats do, which misses a
+  /// chat the list has not paged in: the folders that showed the chat, and
+  /// the one it moves into, are asked again, and one it left drops its row
+  /// at once. A search showing it is asked again.
+  private func change(
+    _ id: String,
+    failing: ChatActionFailure,
+    _ effect: Effect = .stays,
+    _ call: (ScreenHostClient) async throws -> ChatList
+  ) async {
+    guard let client else { return }
+    let showing = foldersShowing(id)
+    let leaves = if case .leaves = effect { true } else { false }
+    if leaves {
+      departing.insert(id)
+      republish()
+    }
+    sent += 1
+    let request = sent
+    let answer: ChatList
+    do {
+      answer = try await call(client)
+    } catch {
+      if leaves {
+        departing.remove(id)
+        republish()
+      }
+      failure = failing
+      return
+    }
+    var touched = showing
+    if case .moves(let into?) = effect { touched.insert(into) }
+    for folder in touched where reads[folder] != nil {
+      let left =
+        switch effect {
+        case .stays: false
+        case .leaves: true
+        case .moves(let into): folder != into
+        }
+      if left { reads[folder]?.answer?.removeAll { $0.id == id } }
+      makeStale(folder)
+    }
+    if !show(answer, answering: request) { republish() }
+    if !query.isEmpty { await searchNow() }
+    if leaves {
+      departing.remove(id)
+      republish()
+    }
+  }
+
   // MARK: Publishing
 
   /// Shows `answer` unless a newer one is shown; says whether it did.
@@ -592,11 +852,18 @@ public final class ChatListModel: ObservableObject {
   /// Sets only what changed: a list that repeats the rows publishes nothing.
   private func publish(_ answer: ChatList) {
     let state = signposter.beginInterval("model.apply", id: signposter.makeSignpostID())
-    var (next, openFolders) = rows(of: answer)
-    // Asks the folders in view that need it; drawn again to show the ones
-    // on their way.
-    if settleFolders(visible: openFolders) {
+    var next: [ChatListSection]
+    if searchState != .idle {
+      // The folders keep their reads for the list's return.
+      next = searchRows(of: answer)
+    } else {
+      let openFolders: [String]
       (next, openFolders) = rows(of: answer)
+      // Asks the folders in view that need it; drawn again to show the
+      // ones on their way.
+      if settleFolders(visible: openFolders) {
+        (next, _) = rows(of: answer)
+      }
     }
     var byID: [String: ChatListRow] = [:]
     var changed: Set<String> = []
@@ -607,7 +874,7 @@ public final class ChatListModel: ObservableObject {
       }
     }
     let ordered = next.flatMap(\.rows)
-    pagingRows = Set(ordered.suffix(Self.pagingDistance).map(\.id))
+    pagingRows = searchState == .idle ? Set(ordered.suffix(Self.pagingDistance).map(\.id)) : []
     if hasMore != answer.hasMore { hasMore = answer.hasMore }
     if sections != next {
       changedRows = changed
@@ -628,6 +895,7 @@ public final class ChatListModel: ObservableObject {
       _ chat: ChatSummary, depth: Int, inPinned: Bool = false, folderId: String? = nil,
       guides: TreeGuides? = nil
     ) -> ChatListRow? {
+      guard !departing.contains(chat.id) else { return nil }
       let row = ChatListRow.chat(
         ChatLine(
           chat: chat, depth: depth, selected: chat.id == shown.chatId, opening: chat.id == opening,
@@ -691,10 +959,41 @@ public final class ChatListModel: ObservableObject {
       let rows = isOpen(.recent) ? sorted.recent.compactMap { line($0, depth: 0) } : []
       sections.append(section(.recent, rows))
     }
-    if sorted.pinned.isEmpty, sorted.folders.isEmpty, sorted.recent.isEmpty {
+    // As the Flutter sidebar counts them: those not paged in too.
+    let archived = max(answer.archivedCount, sorted.archived.count)
+    if sorted.pinned.isEmpty, sorted.folders.isEmpty, sorted.recent.isEmpty, archived == 0 {
       sections.append(ChatListSection(kind: .empty, rows: [.empty]))
     }
+    if archived > 0 {
+      sections.append(ChatListSection(kind: .archived, rows: [.archived(count: archived)]))
+    }
     return (sections, openFolders)
+  }
+
+  /// The search's hits, flat, each drawn as the list has the chat where it
+  /// holds it (its marks stay current), else as the hit carries it.
+  private func searchRows(of answer: ChatList) -> [ChatListSection] {
+    var rows: [ChatListRow] = []
+    if searchState == .results {
+      let listed = Dictionary(answer.chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+      var seen: Set<String> = []
+      for hit in hits where !departing.contains(hit.chatId) && seen.insert(hit.chatId).inserted {
+        let known = listed[hit.chatId] ?? hit.summary
+        let chat =
+          known ?? ChatSummary(id: hit.chatId, title: hit.title, updatedAtMs: hit.updatedAtMs)
+        var line = ChatLine(
+          chat: chat, depth: 0, selected: chat.id == shown.chatId, opening: chat.id == opening,
+          showsPin: chat.pinned, folderId: nil)
+        line.snippet = SearchSnippet(hit.snippet, title: chat.title)
+        line.inSearch = true
+        line.hasMenu = known != nil
+        rows.append(.chat(line))
+      }
+    }
+    if rows.isEmpty {
+      rows = [.searchStatus(searchState == .results ? .empty : searchState)]
+    }
+    return [ChatListSection(kind: .search, rows: rows)]
   }
 }
 

@@ -12,12 +12,13 @@ private func chat(
   unread: Bool = false,
   answering: Bool = false,
   readOnly: Bool = false,
-  updated: Int = 1
+  updated: Int = 1,
+  menu: ChatMenuAbilities = ChatMenuAbilities()
 ) -> ChatSummary {
   ChatSummary(
     id: id, title: "Kite knots \(id)", updatedAtMs: updated, pinned: pinned, archived: archived,
     folderId: folderId,
-    readOnly: readOnly, unread: unread, answering: answering)
+    readOnly: readOnly, unread: unread, answering: answering, menu: menu)
 }
 
 private func list(
@@ -164,15 +165,15 @@ final class ChatListModelTests: XCTestCase {
           FolderSummary(id: "in", name: "Inner", parentId: "outer"),
         ]))
 
-    XCTAssertEqual(model.sections.map(\.kind), [.pinned, .folders, .recent])
+    XCTAssertEqual(model.sections.map(\.kind), [.pinned, .folders, .recent, .archived])
     // An open folder shows its subfolders, then its chats; a closed one
-    // shows neither. Archived chats have no row yet.
+    // shows neither. Archived chats are counted on the last row.
     XCTAssertEqual(
       ids(model),
       [
         "header:pinned", "chat:p", "header:folders", "folder:outer", "folder:in",
         "chat:outer/f",
-        "header:recent", "chat:r",
+        "header:recent", "chat:r", "archived",
       ])
     // The tree's guide lines, as the Flutter sidebar draws them: a
     // subfolder and a chat under Outer branch off its spine, which runs on
@@ -192,14 +193,15 @@ final class ChatListModelTests: XCTestCase {
       ids(model),
       [
         "header:pinned", "chat:p", "header:folders", "folder:outer", "folder:in",
-        "chat:in/g", "chat:outer/f", "header:recent", "chat:r",
+        "chat:in/g", "chat:outer/f", "header:recent", "chat:r", "archived",
       ])
     // Inner's own chat keeps Outer's spine running beside it.
     XCTAssertEqual(
       line(model, "in/g")?.guides, TreeGuides(ancestorsContinue: [false, true], continues: false))
     model.toggleFolder("outer")
     XCTAssertEqual(
-      ids(model), ["header:pinned", "chat:p", "header:folders", "folder:outer", "header:recent", "chat:r"])
+      ids(model),
+      ["header:pinned", "chat:p", "header:folders", "folder:outer", "header:recent", "chat:r", "archived"])
   }
 
   func testAClosedSectionShowsItsHeaderAloneAndTheChoiceIsKept() async {
@@ -276,9 +278,15 @@ final class ChatListModelTests: XCTestCase {
   }
 
   func testNothingToListShowsTheEmptyRowUnderTheDestinations() async {
-    let model = await opened(list([], archived: 3), shown: DrawerShown(destinations: ["notes"]))
+    let model = await opened(list([]), shown: DrawerShown(destinations: ["notes"]))
     XCTAssertEqual(model.sections.map(\.kind), [.destinations, .empty])
     XCTAssertEqual(ids(model), ["destination:notes", "empty"])
+
+    // As the Flutter sidebar: archived chats are something to list.
+    host.answer(Methods.ChatsList.self, list([], archived: 3))
+    changed()
+    await model.settled()
+    XCTAssertEqual(ids(model), ["destination:notes", "archived"])
   }
 
   func testAFolderOpensAtOnceAndIsKeptOnTheServer() async {
@@ -814,5 +822,307 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertEqual(model.changedRows, ["chat:b"], "only the row that changed is redrawn")
     XCTAssertEqual(model.sections[0].rows[1], before[0].rows[1])
     XCTAssertEqual(model.sections[0].rows[3], before[0].rows[3])
+  }
+}
+
+final class ChatRowActionsTests: XCTestCase {
+  func testTheMenuIsTheCoresAbilitiesInTheSidebarsOrder() {
+    let all = ChatMenuAbilities(
+      share: true, duplicate: true, move: true, markUnread: true, generateTitle: true)
+    XCTAssertEqual(
+      chatRowActions(chat("a", menu: all)),
+      [.pin, .archive, .share, .rename, .generateTitle, .markUnread, .duplicate, .move, .delete])
+    // A chat the backend offers no extras for, as an on-device one.
+    XCTAssertEqual(chatRowActions(chat("d")), [.pin, .archive, .rename, .delete])
+    XCTAssertEqual(
+      chatRowActions(chat("p", pinned: true, archived: true)), [.unpin, .unarchive, .rename, .delete])
+    // Mark as Unread: not on an unread chat, the one Flutter shows, or a hit.
+    XCTAssertFalse(chatRowActions(chat("u", unread: true, menu: all)).contains(.markUnread))
+    XCTAssertFalse(chatRowActions(chat("a", menu: all), shown: true).contains(.markUnread))
+    XCTAssertFalse(chatRowActions(chat("a", menu: all), searching: true).contains(.markUnread))
+    // Another user's chat in a shared folder: no menu at all.
+    XCTAssertEqual(chatRowActions(chat("t", readOnly: true, menu: all)), [])
+  }
+
+  func testSwipesAreOfferedOnlyWhereTheMenuOffersThem() {
+    XCTAssertEqual(
+      chatRowSwipes(chatRowActions(chat("a"))), ChatRowSwipes(leading: .archive, trailing: .delete))
+    XCTAssertEqual(
+      chatRowSwipes(chatRowActions(chat("z", archived: true))),
+      ChatRowSwipes(leading: .unarchive, trailing: .delete))
+    XCTAssertEqual(
+      chatRowSwipes(chatRowActions(chat("t", readOnly: true))),
+      ChatRowSwipes(leading: nil, trailing: nil))
+  }
+
+  func testASnippetMarksItsMatchesAndIsLeftOutWhenItRepeatsTheTitle() {
+    let snippet = SearchSnippet("the \u{2068}kite\u{2069} string", title: "Kites")
+    XCTAssertEqual(snippet?.text, "the kite string")
+    XCTAssertEqual(snippet?.matches, [NSRange(location: 4, length: 4)])
+    XCTAssertNil(SearchSnippet("\u{2068}Kites\u{2069}", title: "Kites"))
+    XCTAssertNil(SearchSnippet(nil, title: "Kites"))
+  }
+}
+
+/// A clock a test moves: each wait holds until `advance`.
+@MainActor
+final class FakeClock {
+  private var waiting: [CheckedContinuation<Void, Never>] = []
+  private(set) var asked: [Duration] = []
+
+  func wait(_ duration: Duration) async {
+    asked.append(duration)
+    await withCheckedContinuation { waiting.append($0) }
+  }
+
+  func advance() {
+    let due = waiting
+    waiting = []
+    due.forEach { $0.resume() }
+  }
+}
+
+private func hit(_ id: String, snippet: String? = nil, summary: ChatSummary? = nil) -> ChatSearchHit {
+  ChatSearchHit(
+    chatId: id, title: "Kite knots \(id)", snippet: snippet, updatedAtMs: 1, summary: summary)
+}
+
+extension ChatListModelTests {
+  func testArchivingOrDeletingTakesTheRowOffAtOnceAndAFailurePutsItBack() async {
+    let model = await opened(list([chat("a"), chat("b")]), shown: DrawerShown(chatId: "a"))
+    host.hold(Methods.ChatsSetArchived.self)
+    host.fail(Methods.ChatsSetArchived.self, .daemonUnavailable)
+
+    let archiving = Task { await model.setArchived("a", true) }
+    await settle()
+    XCTAssertEqual(ids(model), ["header:recent", "chat:b"], "the open chat's row leaves at once")
+    host.release(Methods.ChatsSetArchived.self)
+    await archiving.value
+
+    XCTAssertEqual(ids(model), ["header:recent", "chat:a", "chat:b"], "put back")
+    XCTAssertEqual(model.failure, .archive)
+    XCTAssertEqual(host.params(Methods.ChatsSetArchived.self), [SetChatFlag(id: "a", value: true)])
+
+    model.failure = nil
+    host.answer(Methods.ChatsDelete.self, list([chat("a")]))
+    await model.delete("b")
+    XCTAssertEqual(ids(model), ["header:recent", "chat:a"])
+    XCTAssertEqual(host.params(Methods.ChatsDelete.self), [ChatRef(id: "b")])
+    XCTAssertNil(model.failure)
+  }
+
+  func testAChatThatLeavesAnOpenFolderFromHereLeavesItWithoutAPull() async {
+    let kites = FolderSummary(id: "f", name: "Kites", expanded: true)
+    let tides = FolderSummary(id: "g", name: "Tides")
+    // The folder holds chats the list has not paged in: what is done to
+    // them here changes no listed chat.
+    host.answer(
+      Methods.ChatsFolder.self,
+      FolderContents(
+        folder: kites,
+        chats: [chat("old", folderId: "f"), chat("older", folderId: "f"), chat("oldest", folderId: "f")]))
+    let model = await opened(list([chat("a")], folders: [kites, tides]))
+    XCTAssertEqual(
+      ids(model),
+      [
+        "header:folders", "folder:f", "chat:f/old", "chat:f/older", "chat:f/oldest", "folder:g",
+        "header:recent", "chat:a",
+      ])
+    let unchanged = list([chat("a")], folders: [kites, tides])
+    host.answer(Methods.ChatsDelete.self, unchanged)
+    host.answer(Methods.ChatsSetArchived.self, unchanged)
+    host.answer(Methods.ChatsMove.self, unchanged)
+    host.answer(Methods.ChatsFolder.self, FolderContents(folder: kites))
+    host.hold(Methods.ChatsFolder.self)
+
+    await model.delete("old")
+    await settle()
+    XCTAssertEqual(
+      ids(model),
+      ["header:folders", "folder:f", "chat:f/older", "chat:f/oldest", "folder:g", "header:recent", "chat:a"])
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2, "the folder is asked again")
+
+    await model.setArchived("older", true)
+    await model.move("oldest", to: "g")
+    await settle()
+    XCTAssertFalse(ids(model).contains("chat:f/older"))
+    XCTAssertFalse(ids(model).contains("chat:f/oldest"))
+    XCTAssertEqual(host.params(Methods.ChatsFolder.self).last?.folderId, "f")
+
+    while host.holding(Methods.ChatsFolder.self) {
+      host.release(Methods.ChatsFolder.self)
+      await settle()
+    }
+    XCTAssertEqual(ids(model), ["header:folders", "folder:f", "folder:g", "header:recent", "chat:a"])
+  }
+
+  func testEachActionSendsItsCallAndShowsItsAnswer() async {
+    let model = await opened(list([chat("a"), chat("b")]))
+    host.answer(Methods.ChatsSetPinned.self, list([chat("a", pinned: true), chat("b")]))
+    await model.setPinned("a", true)
+    XCTAssertEqual(ids(model), ["header:pinned", "chat:a", "header:recent", "chat:b"])
+    XCTAssertEqual(host.params(Methods.ChatsSetPinned.self), [SetChatFlag(id: "a", value: true)])
+
+    host.answer(Methods.ChatsRename.self, list([chat("a", pinned: true), chat("b")]))
+    await model.rename("b", to: "  Reef walk  ")
+    await model.rename("b", to: "   ")
+    XCTAssertEqual(host.params(Methods.ChatsRename.self), [RenameChat(id: "b", title: "Reef walk")])
+
+    host.answer(Methods.ChatsMarkUnread.self, list([chat("a", pinned: true), chat("b", unread: true)]))
+    await model.markUnread("b")
+    XCTAssertEqual(host.params(Methods.ChatsMarkUnread.self), [MarkUnread(chatId: "b", unread: true)])
+    XCTAssertEqual(line(model, "b")?.unread, true)
+
+    let reef = FolderSummary(id: "reef", name: "Reef")
+    host.answer(
+      Methods.FoldersCreate.self,
+      FolderCreated(folder: reef, list: list([chat("a", pinned: true), chat("b")], folders: [reef])))
+    host.answer(
+      Methods.ChatsMove.self, list([chat("a", pinned: true), chat("b", folderId: "reef")], folders: [reef]))
+    await model.moveToNewFolder("b", named: " Reef ")
+    XCTAssertEqual(host.params(Methods.FoldersCreate.self), [CreateFolder(name: "Reef")])
+    XCTAssertEqual(host.params(Methods.ChatsMove.self), [MoveChat(chatId: "b", folderId: "reef")])
+    XCTAssertEqual(model.folders, [reef])
+    XCTAssertEqual(ids(model), ["header:pinned", "chat:a", "header:folders", "folder:reef"])
+
+    host.answer(Methods.ChatsGenerateTitle.self, GeneratedTitle(outcome: .none))
+    await model.generateTitle("a")
+    XCTAssertEqual(model.failure, .generateTitleNone)
+  }
+
+  func testDuplicateOpensTheCopyAndShareHandsTheChatToFlutter() async {
+    let model = await opened(list([chat("a")]))
+    var asked: [DrawerHandOff] = []
+    model.handOff = { request in
+      asked.append(request)
+      return .committed
+    }
+    host.answer(Methods.ChatsClone.self, ChatForked(chatId: "copy"))
+    await model.duplicate("a")
+    await model.share("a")
+    XCTAssertEqual(asked, [.openChat("copy"), .shareChat("a")])
+
+    host.fail(Methods.ChatsClone.self, .daemonUnavailable)
+    await model.duplicate("a")
+    XCTAssertEqual(model.failure, .duplicate)
+    XCTAssertEqual(asked.count, 2)
+  }
+
+  func testTheArchivedRowShowsTheCountAtTheEnd() async {
+    let model = await opened(list([chat("a"), chat("z", archived: true)], archived: 12))
+    XCTAssertEqual(ids(model), ["header:recent", "chat:a", "archived"])
+    XCTAssertEqual(model.row("archived"), .archived(count: 12))
+
+    host.answer(Methods.ChatsList.self, list([chat("a")]))
+    changed()
+    await model.settled()
+    XCTAssertEqual(ids(model), ["header:recent", "chat:a"], "none archived")
+  }
+
+  func testSearchWaitsForTypingToPauseAndShowsTheHitsFlat() async {
+    let clock = FakeClock()
+    host.answer(Methods.ChatsList.self, list([chat("a", unread: true), chat("b")], archived: 3))
+    let model = ChatListModel(client: host, wait: clock.wait)
+    await settle()
+    host.answer(
+      Methods.ChatsSearch.self,
+      ChatSearchResults(hits: [
+        hit("a", snippet: "a \u{2068}kite\u{2069} knot", summary: chat("a")), hit("far"),
+      ]))
+
+    model.search("ki")
+    model.search("kit")
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsSearch.self), 0, "not while typing")
+    XCTAssertEqual(model.searchState, .searching)
+    XCTAssertEqual(ids(model), ["search:status"])
+    XCTAssertEqual(clock.asked, [.milliseconds(250), .milliseconds(250)])
+
+    clock.advance()
+    await settle()
+    XCTAssertEqual(host.params(Methods.ChatsSearch.self).map(\.query), ["kit"])
+    XCTAssertEqual(model.searchState, .results)
+    XCTAssertEqual(ids(model), ["hit:a", "hit:far"])
+    guard case .chat(let listed)? = model.row("hit:a"), case .chat(let far)? = model.row("hit:far")
+    else { return XCTFail("no hits") }
+    XCTAssertEqual(listed.chat.unread, true, "drawn as the list has it")
+    XCTAssertEqual(listed.snippet?.text, "a kite knot")
+    XCTAssertEqual(listed.actions, chatRowActions(chat("a", unread: true), searching: true))
+    XCTAssertEqual(far.actions, [], "the list has no rules for a chat it does not hold")
+
+    var asked: [DrawerHandOff] = []
+    model.handOff = { request in
+      asked.append(request)
+      return .committed
+    }
+    await model.open(chat: "far")
+    XCTAssertEqual(asked, [.openChat("far")])
+
+    model.search("  ")
+    await settle()
+    XCTAssertEqual(model.searchState, .idle)
+    XCTAssertEqual(ids(model), ["header:recent", "chat:a", "chat:b", "archived"])
+  }
+
+  func testANewerSearchOvertakesAnOlderAnswerAndItsStatesAreSaid() async {
+    let clock = FakeClock()
+    host.answer(Methods.ChatsList.self, list([chat("a"), chat("b")]))
+    let model = ChatListModel(client: host, wait: clock.wait)
+    await settle()
+
+    host.hold(Methods.ChatsSearch.self)
+    host.answer(
+      Methods.ChatsSearch.self, ChatSearchResults(hits: [hit("old")]),
+      ChatSearchResults(hits: [hit("new")]))
+    model.search("reef")
+    await settle()
+    clock.advance()
+    await settle()
+    model.search("reefs")
+    await settle()
+    clock.advance()
+    await settle()
+    host.release(Methods.ChatsSearch.self, newest: true)
+    await settle()
+    XCTAssertEqual(ids(model), ["hit:new"])
+    host.release(Methods.ChatsSearch.self)
+    await settle()
+    XCTAssertEqual(ids(model), ["hit:new"], "the older answer came late")
+
+    host.answer(Methods.ChatsSearch.self, ChatSearchResults())
+    model.search("zzz")
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(model.searchState, .empty)
+    XCTAssertEqual(model.row("search:status"), .searchStatus(.empty))
+
+    host.fail(Methods.ChatsSearch.self, .daemonUnavailable)
+    model.search("zz")
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(model.searchState, .failed)
+    XCTAssertEqual(model.row("search:status"), .searchStatus(.failed))
+
+    // Pull to refresh asks again at once, and pulls nothing else.
+    host.answer(Methods.ChatsSearch.self, ChatSearchResults(hits: [hit("b", summary: chat("b"))]))
+    await model.refresh()
+    XCTAssertEqual(ids(model), ["hit:b"])
+    XCTAssertEqual(host.count(Methods.ChatsRefresh.self), 0)
+
+    // A hit acted on leaves at once, and the search is asked again after.
+    host.hold(Methods.ChatsDelete.self)
+    host.answer(Methods.ChatsDelete.self, list([chat("a")]))
+    host.answer(Methods.ChatsSearch.self, ChatSearchResults())
+    let deleting = Task { await model.delete("b") }
+    await settle()
+    XCTAssertEqual(ids(model), ["search:status"])
+    let searches = host.count(Methods.ChatsSearch.self)
+    host.release(Methods.ChatsDelete.self)
+    await deleting.value
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsSearch.self), searches + 1)
+    XCTAssertEqual(model.searchState, .empty)
   }
 }
