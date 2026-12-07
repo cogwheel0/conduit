@@ -7771,6 +7771,8 @@
   "@desktopTwoStepManageNote": {"description": "Settings › Profile › Two-Step Verification, above the code field: a current code is needed, and replacing the authenticator or making new recovery codes signs the account out everywhere."},
   "desktopTwoStepRegenerate": "Generate Recovery Codes",
   "@desktopTwoStepRegenerate": {"description": "Settings › Profile › Two-Step Verification: button that makes new recovery codes in place of the old ones."},
+  "desktopTwoStepReplace": "Replace Authenticator",
+  "@desktopTwoStepReplace": {"description": "Settings › Profile › Two-Step Verification: button that starts replacing the account's authenticator app, checked with a current code (Open WebUI's Replace). The new authenticator is set up next; nothing changes until it is confirmed."},
   "desktopTwoStepSignInFirst": "Sign in again before changing your authenticator settings.",
   "@desktopTwoStepSignInFirst": {"description": "Settings › Profile › Two-Step Verification: the server needs a sign-in less than five minutes old before the authenticator or recovery codes change. Shown beside the Sign In Again button."},
   "desktopTwoStepSignInAgain": "Sign In Again",

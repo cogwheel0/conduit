@@ -33,6 +33,7 @@
 //! until Sign In Again, Cancel, or the pane forgets.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::theme::mono_font;
@@ -41,18 +42,20 @@ use conduit_components::views::onboarding::link;
 use conduit_components::views::settings::settings_section;
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    AccountChangeRef, AccountSecurityDto, AccountTwoStepCode, NoParams, NoticeLevel, methods,
+    AccountChangeRef, AccountSecurityDto, AccountTwoStepCode, NoParams, NoticeLevel, TwoStepSetup,
+    methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ClipboardItem, Context, Entity, Role, SharedString, Subscription,
-    WeakEntity, Window, div, px, relative,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, Entity, Image, Role, SharedString,
+    Subscription, WeakEntity, Window, div, px, relative,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::views::forms;
+use crate::views::two_step::{SetupState, qr_image, setup_card};
 
 pub struct AccountSecurityPane {
     stores: Stores,
@@ -101,6 +104,19 @@ pub struct AccountSecurityPane {
     /// answer lands while it still exists and belongs to that account again;
     /// a pane made afterwards (Settings reopened, say) starts without it.
     pub codes_lost: bool,
+    /// Replace Authenticator is under way: the new authenticator's step is
+    /// shown, and leaving cancels it at the daemon.
+    pub replacing: bool,
+    /// Replace Authenticator's start is out: leaving cancels it too.
+    replace_out: bool,
+    /// The new authenticator's key, once the daemon answered.
+    pub setup: Option<TwoStepSetup>,
+    pub setup_state: SetupState,
+    /// The server's QR code, ready to draw.
+    qr: Option<Arc<Image>>,
+    /// Moves on with each replacement's step and its end: a key read, or an
+    /// app lookup, for an older step is never shown or opened.
+    setup_round: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -120,6 +136,8 @@ pub enum RegenNote {
     /// It isn't known whether it was made, and the row could not be read
     /// again: the row is "not read", with its own Try Again.
     NotKnownUnread,
+    /// The replacement's step expired: back to a current code.
+    Expired,
 }
 
 /// The account an answer was asked for, and the pane's generation then.
@@ -147,6 +165,7 @@ impl AccountSecurityPane {
                 &code,
                 window,
                 |this: &mut Self, _, e: &InputEvent, window, cx| match e {
+                    InputEvent::PressEnter { .. } if this.replacing => this.confirm(window, cx),
                     InputEvent::PressEnter { .. } => this.regenerate(window, cx),
                     // An edit clears the refusal, not the need to sign in
                     // again first.
@@ -244,8 +263,18 @@ impl AccountSecurityPane {
             regen_note: None,
             sign_in_first: false,
             codes_lost: false,
+            replacing: false,
+            replace_out: false,
+            setup: None,
+            setup_state: SetupState::Idle,
+            qr: None,
+            setup_round: 0,
             _subscriptions: subscriptions,
         };
+        // Settings closed, or the pane gone, with a replacement under way or
+        // its start still out: the daemon drops it.
+        cx.on_release(|this: &mut Self, cx: &mut App| this.cancel_at_daemon(cx))
+            .detach();
         this.refresh(cx);
         this
     }
@@ -278,6 +307,8 @@ impl AccountSecurityPane {
 
     /// Drops the key and every answer still out.
     pub fn forget(&mut self, cx: &mut Context<Self>) {
+        // For the account this pane was showing, before it changes.
+        self.cancel_replace(cx);
         self.key_round += 1;
         self.reveal_round += 1;
         self.key = None;
@@ -301,13 +332,15 @@ impl AccountSecurityPane {
 
     // Two-step verification.
 
-    /// Manage, or Cancel: closing it drops the code and what it was told.
+    /// Manage, or Cancel: closing it drops the code and what it was told,
+    /// and a replacement under way.
     pub fn toggle_manage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.regen_busy {
             return;
         }
         self.manage_open = !self.manage_open;
         if !self.manage_open {
+            self.cancel_replace(cx);
             self.recovery = false;
             self.regen_note = None;
             self.sign_in_first = false;
@@ -379,32 +412,132 @@ impl AccountSecurityPane {
                     if codes_lost {
                         s.codes_lost = true;
                     } else if let Err(e) = result {
-                        match e.code.as_str() {
-                            "auth.twoStepInvalidCode" => {
-                                s.regen_note = Some(RegenNote::InvalidCode);
-                            }
-                            "auth.twoStepTooManyAttempts" => {
-                                s.regen_note = Some(RegenNote::TooManyAttempts);
-                            }
-                            "auth.twoStepSignInFirst" => s.sign_in_first = true,
-                            // Refused before anything was sent: the session
-                            // ended, and the sign-in takes over.
-                            "auth.sessionExpired" => {}
-                            // The request may have reached the server (a
-                            // timeout, a lost connection): it isn't known
-                            // whether new codes were made. Said so, never
-                            // "try again"; the row is read again, so it
-                            // shows what the server has now.
-                            // What the note says is shown once the read lands.
-                            _ if Self::outcome_unknown(&e) => {
-                                s.regen_busy = true;
-                                s.read(Part::AfterGenerate, cx);
-                            }
-                            // An answer that proves nothing was made.
-                            _ => {
-                                log::warn!("profile.twoStep.regenerate: {}", e.code.as_str());
-                                s.regen_note = Some(RegenNote::Failed);
-                            }
+                        s.change_refused(&e, "profile.twoStep.regenerate", cx);
+                    }
+                    cx.notify();
+                });
+            },
+        )
+        .detach();
+    }
+
+    /// What a two-step change that was not made says. One whose answer was
+    /// lost after the request may have reached the server (a timeout, a
+    /// lost connection) isn't known to be made: said so, never "try again";
+    /// the row is read again, so it shows what the server has now, and the
+    /// note is shown once that read lands.
+    fn change_refused(&mut self, e: &RpcError, method: &str, cx: &mut Context<Self>) {
+        match e.code.as_str() {
+            "auth.twoStepInvalidCode" => self.regen_note = Some(RegenNote::InvalidCode),
+            "auth.twoStepTooManyAttempts" => self.regen_note = Some(RegenNote::TooManyAttempts),
+            "auth.twoStepSignInFirst" => self.sign_in_first = true,
+            // The replacement's step expired: back to a current code.
+            "auth.twoStepExpired" => {
+                self.end_replace();
+                self.regen_note = Some(RegenNote::Expired);
+            }
+            // Refused before anything was sent: the session ended, and the
+            // sign-in takes over.
+            "auth.sessionExpired" => {}
+            _ if Self::outcome_unknown(e) => {
+                self.end_replace();
+                self.regen_busy = true;
+                self.read(Part::AfterGenerate, cx);
+            }
+            // An answer that proves nothing was made.
+            _ => {
+                log::warn!("{method}: {}", e.code.as_str());
+                self.regen_note = Some(RegenNote::Failed);
+            }
+        }
+    }
+
+    /// Replace Authenticator, for the account in charge, with the code typed
+    /// (none typed: nothing is sent). Nothing changes on the server yet: the
+    /// new authenticator's step comes next.
+    pub fn replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.regen_busy || self.sign_in_busy || self.replacing {
+            return;
+        }
+        let code = forms::text(&self.code, cx);
+        let Some(account_id) = self.account_id(cx) else {
+            return;
+        };
+        if code.is_empty() {
+            return;
+        }
+        let call = self
+            .rpc(cx)
+            .call::<methods::ProfileTwoStepReplace>(&AccountTwoStepCode {
+                account_id,
+                code,
+                recovery: self.recovery,
+            });
+        let asked = self.key_asked(cx);
+        self.regen_busy = true;
+        self.replace_out = true;
+        self.regen_note = None;
+        self.clear_code(window, cx);
+        cx.notify();
+        cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| {
+                    if !s.key_current(&asked, cx) || !s.replace_out {
+                        return;
+                    }
+                    s.regen_busy = false;
+                    s.replace_out = false;
+                    match result {
+                        Ok(_) => {
+                            s.replacing = true;
+                            s.recovery = false;
+                            s.setup_round += 1;
+                            s.load_setup(cx);
+                        }
+                        Err(e) => s.change_refused(&e, "profile.twoStep.replace", cx),
+                    }
+                    cx.notify();
+                });
+            },
+        )
+        .detach();
+    }
+
+    /// The new authenticator's key and QR code, for the step under way.
+    pub fn load_setup(&mut self, cx: &mut Context<Self>) {
+        if !self.replacing || self.setup_state == SetupState::Loading {
+            return;
+        }
+        let Some(account_id) = self.account.clone() else {
+            return;
+        };
+        self.setup_state = SetupState::Loading;
+        cx.notify();
+        let call = self
+            .rpc(cx)
+            .call::<methods::ProfileTwoStepSetup>(&AccountChangeRef { account_id });
+        let asked = self.key_asked(cx);
+        let round = self.setup_round;
+        cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| {
+                    if !s.key_current(&asked, cx) || !s.replacing || round != s.setup_round {
+                        return;
+                    }
+                    match result {
+                        Ok(setup) => {
+                            s.qr = setup.qr_svg.as_deref().map(qr_image);
+                            s.setup = Some(setup);
+                            s.setup_state = SetupState::Idle;
+                        }
+                        Err(e) if e.code.as_str() == "auth.twoStepExpired" => {
+                            s.change_refused(&e, "profile.twoStep.setup", cx);
+                        }
+                        Err(e) => {
+                            log::warn!("profile.twoStep.setup: {}", e.code.as_str());
+                            s.setup_state = SetupState::Failed;
                         }
                     }
                     cx.notify();
@@ -412,6 +545,158 @@ impl AccountSecurityPane {
             },
         )
         .detach();
+    }
+
+    pub fn copy_setup_key(&mut self, cx: &mut Context<Self>) {
+        if let Some(setup) = &self.setup {
+            cx.write_to_clipboard(ClipboardItem::new_string(setup.manual_key.clone()));
+            let copied = cx.l10n().desktop_copied();
+            self.toast(NoticeLevel::Success, copied, cx);
+        }
+    }
+
+    /// Add to Authenticator App, as the sign-in's: the link opens only for
+    /// the step that asked for it, never one begun again meanwhile.
+    pub fn open_authenticator(&mut self, cx: &mut Context<Self>) {
+        let Some(uri) = self.setup.as_ref().map(|s| s.authenticator_uri.clone()) else {
+            return;
+        };
+        let asked = (self.key_asked(cx), self.setup_round);
+        let lookup = crate::shell::open_url::ask_handler(uri.clone(), cx);
+        cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                let answer = lookup.await;
+                let _ = this.update(cx, |s, cx| s.authenticator_answered(&asked, &uri, answer, cx));
+            },
+        )
+        .detach();
+    }
+
+    /// The app lookup's answer for `uri`: the link opens, or the window says
+    /// no app adds codes, only for the step it was asked for. A step begun
+    /// again meanwhile has its own key, even when its link reads the same.
+    fn authenticator_answered(
+        &mut self,
+        asked: &(Asked, u64),
+        uri: &str,
+        answer: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.key_current(&asked.0, cx) || !self.replacing || asked.1 != self.setup_round {
+            return;
+        }
+        if crate::shell::open_url::opens(answer) {
+            cx.open_url(uri);
+        } else {
+            let text = cx.l10n().two_step_no_authenticator_app();
+            self.toast(NoticeLevel::Warning, text, cx);
+        }
+    }
+
+    /// Continue, with a code from the new authenticator: it replaces the old
+    /// one. Made, the account is signed out and the sign-in shows the new
+    /// codes; not known, it is signed out all the same and the sign-in says
+    /// so, as after Generate Recovery Codes.
+    pub fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.regen_busy || self.sign_in_busy || !self.replacing {
+            return;
+        }
+        let code = forms::text(&self.code, cx);
+        let Some(account_id) = self.account_id(cx) else {
+            return;
+        };
+        if code.is_empty() {
+            return;
+        }
+        let account = account_id.clone();
+        let call = self
+            .rpc(cx)
+            .call::<methods::ProfileTwoStepConfirm>(&AccountTwoStepCode {
+                account_id,
+                code,
+                recovery: false,
+            });
+        let asked = self.key_asked(cx);
+        self.regen_busy = true;
+        self.regen_note = None;
+        self.clear_code(window, cx);
+        cx.notify();
+        cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| {
+                    let codes_lost = matches!(&result, Err(e)
+                        if e.code.as_str() == "auth.sessionExpired"
+                            && e.args.get("reason").map(String::as_str) == Some("codesNotShown"));
+                    if !s.key_current(&asked, cx) {
+                        if codes_lost && s.account_id(cx).as_deref() == Some(account.as_str()) {
+                            s.codes_lost = true;
+                            cx.notify();
+                        }
+                        return;
+                    }
+                    s.regen_busy = false;
+                    match result {
+                        // Spent at the daemon: nothing to cancel.
+                        Ok(_) => s.end_replace(),
+                        Err(_) if codes_lost => {
+                            s.end_replace();
+                            s.codes_lost = true;
+                        }
+                        Err(e) => s.change_refused(&e, "profile.twoStep.confirm", cx),
+                    }
+                    cx.notify();
+                });
+            },
+        )
+        .detach();
+    }
+
+    /// Cancel, while replacing: the daemon drops the step, and the pane is
+    /// back at a current code.
+    pub fn cancel_replace(&mut self, cx: &mut Context<Self>) {
+        self.cancel_at_daemon(cx);
+        if self.replacing || self.replace_out {
+            if self.replace_out {
+                self.regen_busy = false;
+            }
+            self.end_replace();
+            cx.notify();
+        }
+    }
+
+    /// Tells the daemon to drop the replacement this pane's account has
+    /// under way, or still starting. Nothing is sent to the server.
+    fn cancel_at_daemon(&self, cx: &mut App) {
+        if !(self.replacing || self.replace_out) {
+            return;
+        }
+        let Some(account_id) = self.account.clone() else {
+            return;
+        };
+        let call = self
+            .stores
+            .connection
+            .read(cx)
+            .rpc()
+            .call::<methods::ProfileTwoStepCancel>(&AccountChangeRef { account_id });
+        cx.background_spawn(async move {
+            if let Err(e) = call.await {
+                log::warn!("profile.twoStep.cancel: {}", e.code.as_str());
+            }
+        })
+        .detach();
+    }
+
+    /// The replacement's step is over: its key, QR code and any answer
+    /// still out for it go.
+    fn end_replace(&mut self) {
+        self.replacing = false;
+        self.replace_out = false;
+        self.setup = None;
+        self.qr = None;
+        self.setup_state = SetupState::Idle;
+        self.setup_round += 1;
     }
 
     /// Sign In Again: ends this account's session, keeping its data, so it
@@ -891,8 +1176,8 @@ impl AccountSecurityPane {
     }
 
     /// Manage's panel (`Mfa.svelte:82-121`): the note, the code, Use a
-    /// Recovery Code, and Generate Recovery Codes. Replace Authenticator is
-    /// not offered here yet.
+    /// Recovery Code, Generate Recovery Codes and Replace Authenticator; or,
+    /// while replacing, the new authenticator's key and a code from it.
     fn manage_panel(
         &self,
         l10n: &L10n,
@@ -900,7 +1185,7 @@ impl AccountSecurityPane {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let label = if self.recovery {
+        let label = if self.recovery && !self.replacing {
             l10n.two_step_recovery_code_label()
         } else {
             l10n.two_step_code_label()
@@ -912,9 +1197,15 @@ impl AccountSecurityPane {
                 RegenNote::Failed => l10n.desktop_action_failed(),
                 RegenNote::NotKnown => l10n.desktop_account_change_outcome_unknown(),
                 RegenNote::NotKnownUnread => l10n.desktop_account_change_unverified(),
+                RegenNote::Expired => l10n.two_step_expired(),
             })
         });
         let typed = !forms::text(&self.code, cx).is_empty();
+        // Enabled exactly when its request would be made.
+        let can_send = typed && !self.regen_busy && !self.sign_in_busy;
+        if self.replacing {
+            return self.replace_panel(l10n, on, label, error, can_send, window, cx);
+        }
         div()
             .id("account-two-step-manage-panel")
             .w_full()
@@ -948,12 +1239,103 @@ impl AccountSecurityPane {
                         cx,
                     ))
                     .child(
-                        Button::new(
-                            "account-two-step-regenerate",
-                            l10n.desktop_two_step_regenerate(),
-                        )
-                        .disabled(self.regen_busy || self.sign_in_busy || !typed)
-                        .on_click(on(|s, window, cx| s.regenerate(window, cx))),
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .child(
+                                Button::new(
+                                    "account-two-step-regenerate",
+                                    l10n.desktop_two_step_regenerate(),
+                                )
+                                .disabled(!can_send)
+                                .on_click(on(|s, window, cx| s.regenerate(window, cx))),
+                            )
+                            .child(
+                                Button::new(
+                                    "account-two-step-replace",
+                                    l10n.desktop_two_step_replace(),
+                                )
+                                .disabled(!can_send)
+                                .on_click(on(|s, window, cx| s.replace(window, cx))),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// The new authenticator's step: its key (with the sign-in's own card),
+    /// a code from it, Cancel and Continue.
+    #[allow(clippy::too_many_arguments)]
+    fn replace_panel(
+        &self,
+        l10n: &L10n,
+        on: &dyn Fn(PaneAction) -> ClickHandler,
+        label: String,
+        error: Option<SharedString>,
+        can_send: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = cx.conduit().clone();
+        let setup: AnyElement = match (&self.setup, self.setup_state) {
+            (Some(setup), _) => setup_card(
+                setup,
+                self.qr.clone(),
+                on(|s, _, cx| s.copy_setup_key(cx)),
+                on(|s, _, cx| s.open_authenticator(cx)),
+                cx,
+            ),
+            (None, SetupState::Failed) => div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(t.metrics.small))
+                        .text_color(t.roles.text_subtle)
+                        .child(l10n.two_step_setup_failed()),
+                )
+                .child(
+                    Button::new("account-two-step-retry-setup", l10n.desktop_try_again())
+                        .on_click(on(|s, _, cx| s.load_setup(cx))),
+                )
+                .into_any_element(),
+            (None, _) => div()
+                .id("account-two-step-setup-loading")
+                .role(Role::Status)
+                .w_full()
+                .text_size(px(t.metrics.small))
+                .text_color(t.roles.text_subtle)
+                .child(l10n.two_step_setup_loading())
+                .into_any_element(),
+        };
+        div()
+            .id("account-two-step-manage-panel")
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .px(px(12.))
+            .py(px(10.))
+            .child(forms::form_note(l10n.two_step_enroll_description(), false, cx))
+            .child(setup)
+            .child(forms::field(label, &self.code, None, error, window, cx))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        Button::new("account-two-step-cancel-replace", l10n.cancel())
+                            .disabled(self.regen_busy)
+                            .on_click(on(|s, _, cx| s.cancel_replace(cx))),
+                    )
+                    .child(
+                        Button::new("account-two-step-confirm", l10n.continue_action())
+                            .disabled(!can_send || self.setup.is_none())
+                            .on_click(on(|s, window, cx| s.confirm(window, cx))),
                     ),
             )
             .into_any_element()
@@ -1492,6 +1874,176 @@ mod tests {
             assert!(!v.regen_busy && !v.manage_open);
             assert!(forms::text(&v.code, cx).is_empty(), "A's code kept under B");
         });
+    }
+
+    fn new_key(key: &str) -> TwoStepSetup {
+        TwoStepSetup {
+            manual_key: key.into(),
+            qr_svg: None,
+            authenticator_uri: format!("otpauth://totp/demo?secret={key}"),
+        }
+    }
+
+    /// Replace Authenticator sends the current code for the account in
+    /// charge; nothing changes until the new authenticator's step, whose key
+    /// is read for that account, is confirmed with a code from it. A wrong
+    /// code keeps the step; an expired one goes back to a current code.
+    #[gpui_kit::test]
+    fn replace_shows_the_new_key_and_confirms_with_a_code_from_it(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
+        daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
+        let (_stores, view, vcx) = pane(&daemon, "two-step-replace", cx);
+        view.update_in(vcx, |v, window, cx| {
+            v.toggle_manage(window, cx);
+            v.replace(window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::ProfileTwoStepReplace>().is_empty(), "sent blank");
+
+        type_code(&view, vcx, "424242");
+        view.update_in(vcx, |v, window, cx| v.replace(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::ProfileTwoStepReplace>(),
+            vec![serde_json::json!({"accountId": "a", "code": "424242", "recovery": false})]
+        );
+        assert_eq!(
+            daemon.calls::<methods::ProfileTwoStepSetup>(),
+            vec![serde_json::json!({"accountId": "a"})]
+        );
+        view.read_with(vcx, |v, cx| {
+            assert!(v.replacing && !v.regen_busy);
+            assert_eq!(v.setup.as_ref().map(|s| s.manual_key.as_str()), Some("DEMOKEYAAAA"));
+            assert!(forms::text(&v.code, cx).is_empty(), "the current code stayed typed");
+        });
+
+        daemon.once::<methods::ProfileTwoStepConfirm>(Err(conduit_daemon::protocol::error(
+            "auth.twoStepInvalidCode",
+            "refused",
+        )));
+        type_code(&view, vcx, "535353");
+        view.update_in(vcx, |v, window, cx| v.confirm(window, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.regen_note, Some(RegenNote::InvalidCode));
+            assert!(v.replacing && v.setup.is_some(), "a wrong code ended the step");
+        });
+
+        daemon.once::<methods::ProfileTwoStepConfirm>(Err(conduit_daemon::protocol::error(
+            "auth.twoStepExpired",
+            "expired",
+        )));
+        type_code(&view, vcx, "535353");
+        view.update_in(vcx, |v, window, cx| v.confirm(window, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.regen_note, Some(RegenNote::Expired));
+            assert!(!v.replacing && v.setup.is_none(), "an expired step kept");
+            assert!(v.manage_open, "back to a current code, not out of Manage");
+        });
+
+        daemon.once::<methods::ProfileTwoStepConfirm>(Ok(conduit_protocol::OkResult { ok: true }));
+        type_code(&view, vcx, "424242");
+        view.update_in(vcx, |v, window, cx| v.replace(window, cx));
+        vcx.run_until_parked();
+        type_code(&view, vcx, "636363");
+        view.update_in(vcx, |v, window, cx| v.confirm(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::ProfileTwoStepConfirm>().last(),
+            Some(&serde_json::json!({"accountId": "a", "code": "636363", "recovery": false}))
+        );
+        view.read_with(vcx, |v, _| assert!(!v.replacing && !v.regen_busy));
+        // Spent at the daemon: nothing was cancelled along the way.
+        assert!(daemon.calls::<methods::ProfileTwoStepCancel>().is_empty());
+    }
+
+    /// A start still out when the pane goes (Settings closed: no account
+    /// changes) is cancelled at the daemon, for its account.
+    #[gpui_kit::test]
+    fn leaving_while_a_start_is_out_cancels_it(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
+        daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
+        let _held = daemon.hold::<methods::ProfileTwoStepReplace>();
+        let (_stores, view, vcx) = pane(&daemon, "two-step-replace-leave", cx);
+        view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
+        type_code(&view, vcx, "424242");
+        view.update_in(vcx, |v, window, cx| v.replace(window, cx));
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::ProfileTwoStepCancel>().is_empty());
+        vcx.update(|window, _| window.remove_window());
+        drop(view);
+        // Released at the next update: its release hook sends the Cancel.
+        cx.update(|_| {});
+        cx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::ProfileTwoStepCancel>(),
+            vec![serde_json::json!({"accountId": "a"})]
+        );
+    }
+
+    /// Another account taking charge mid-replacement cancels the one the
+    /// pane's account had, by that account's id; the pane shows none of it.
+    #[gpui_kit::test]
+    fn another_account_cancels_the_replacement_of_the_one_before(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
+        daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
+        let (stores, view, vcx) = pane(&daemon, "two-step-replace-switch", cx);
+        view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
+        type_code(&view, vcx, "424242");
+        view.update_in(vcx, |v, window, cx| v.replace(window, cx));
+        vcx.run_until_parked();
+        assert!(view.read_with(vcx, |v, _| v.replacing));
+        blake_takes_charge(&stores, vcx);
+        assert_eq!(
+            daemon.calls::<methods::ProfileTwoStepCancel>(),
+            vec![serde_json::json!({"accountId": "a"})]
+        );
+        view.read_with(vcx, |v, _| assert!(!v.replacing && v.setup.is_none()));
+    }
+
+    /// Add to Authenticator App opens the link only for the step that asked:
+    /// one that expired and was begun again during the lookup has its own
+    /// key, even with the same link.
+    #[gpui_kit::test]
+    fn the_authenticator_link_opens_only_for_its_step(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
+        daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
+        let (_stores, view, vcx) = pane(&daemon, "two-step-replace-link", cx);
+        let start = |view: &Entity<AccountSecurityPane>, vcx: &mut VisualTestContext| {
+            type_code(view, vcx, "424242");
+            view.update_in(vcx, |v, window, cx| v.replace(window, cx));
+            vcx.run_until_parked();
+            view.read_with(vcx, |v, cx| {
+                (
+                    (v.key_asked(cx), v.setup_round),
+                    v.setup.as_ref().unwrap().authenticator_uri.clone(),
+                )
+            })
+        };
+        view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
+        let (asked, uri) = start(&view, vcx);
+        // The step expires and is begun again, with the same link.
+        daemon.once::<methods::ProfileTwoStepConfirm>(Err(conduit_daemon::protocol::error(
+            "auth.twoStepExpired",
+            "expired",
+        )));
+        type_code(&view, vcx, "535353");
+        view.update_in(vcx, |v, window, cx| v.confirm(window, cx));
+        vcx.run_until_parked();
+        let (again, same_uri) = start(&view, vcx);
+        assert_eq!(uri, same_uri);
+        view.update(vcx, |v, cx| v.authenticator_answered(&asked, &uri, Some(true), cx));
+        assert_eq!(vcx.opened_url(), None, "an expired step's link opened");
+        view.update(vcx, |v, cx| v.authenticator_answered(&again, &uri, Some(true), cx));
+        assert_eq!(vcx.opened_url(), Some(uri));
     }
 
     fn pane<'a>(

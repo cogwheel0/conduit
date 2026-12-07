@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes peut exécuter une commande sur son ordinateur. Conduit ne peut pas savoir laquelle.",
   "desktopTwoStepManageNote": "Validez avec un nouveau code. Les modifications déconnectent tous les appareils.",
   "desktopTwoStepRegenerate": "Générer des codes de récupération",
+  "desktopTwoStepReplace": "Remplacer l’authentificateur",
   "desktopTwoStepSignInFirst": "Reconnectez-vous avant de modifier les réglages de l’authentificateur.",
   "desktopTwoStepSignInAgain": "Se reconnecter",
   "desktopTwoStepCodesNotShown": "Vos codes de récupération ont peut-être été remplacés, mais les nouveaux n'ont pas pu être affichés. Connectez-vous, puis générez-en de nouveaux dans les Réglages.",
