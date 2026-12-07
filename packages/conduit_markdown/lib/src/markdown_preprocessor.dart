@@ -78,6 +78,7 @@ class ConduitMarkdownPreprocessor {
     r'<details(?=[\s/>])',
     caseSensitive: false,
   );
+  static final _detailsTagHint = RegExp('<details', caseSensitive: false);
 
   /// Upper bound on how far a spanning `<details` open tag may be joined so a
   /// malformed tag cannot trigger an unbounded scan or a giant concatenated line.
@@ -169,7 +170,7 @@ class ConduitMarkdownPreprocessor {
   static String normalize(String input) {
     if (input.isEmpty) return input;
 
-    var output = input.replaceAll('\r\n', '\n');
+    var output = input.contains('\r') ? input.replaceAll('\r\n', '\n') : input;
 
     // Strip link reference definitions using markdown package
     output = _stripLinkReferenceDefinitions(output);
@@ -178,16 +179,20 @@ class ConduitMarkdownPreprocessor {
     output = _normalizeFences(output);
 
     // Fix Setext heading false positives
-    output = output.replaceAllMapped(
-      _labelThenDashRegex,
-      (match) => '${match[1]}\n\n${match[2]}',
-    );
+    if (output.contains('**') && output.contains('---')) {
+      output = output.replaceAllMapped(
+        _labelThenDashRegex,
+        (match) => '${match[1]}\n\n${match[2]}',
+      );
+    }
 
     // Fix numeric heading parsing
-    output = output.replaceAllMapped(
-      _atxEnumRegex,
-      (match) => '${match[1]}.\u200C${match[2]}${match[3]}',
-    );
+    if (output.contains('#')) {
+      output = output.replaceAllMapped(
+        _atxEnumRegex,
+        (match) => '${match[1]}.\u200C${match[2]}${match[3]}',
+      );
+    }
 
     // Separate consecutive links
     output = _separateConsecutiveLinks(output);
@@ -216,16 +221,18 @@ class ConduitMarkdownPreprocessor {
     // The same masked pass drops a trailing semantic opener that was cut off
     // before its `>` (an interrupted stream saved mid-tag), which the block
     // parser could only show as raw text.
-    output = _maskCodeAndTransform(
-      output,
-      (masked) =>
-          _dropTruncatedSemanticOpener(_normalizeDetailsOpenTags(masked)),
-    );
+    if (output.contains('<') && _detailsTagHint.hasMatch(output)) {
+      output = _maskCodeAndTransform(
+        output,
+        (masked) =>
+            _dropTruncatedSemanticOpener(_normalizeDetailsOpenTags(masked)),
+      );
+    }
 
     // Raw model output can attach Open WebUI's tool-call block directly to
     // answer text. Put it on a Markdown block boundary without rewriting
     // literal examples inside code spans or fences.
-    if (_attachedToolCallDetailsOpen.hasMatch(output)) {
+    if (output.contains('<') && _attachedToolCallDetailsOpen.hasMatch(output)) {
       output = _replaceMarkupOutsideCode(
         output,
         _attachedToolCallDetailsOpen,
@@ -377,6 +384,7 @@ class ConduitMarkdownPreprocessor {
   // ============================================================
 
   static String _normalizeFences(String input) {
+    if (!input.contains('```')) return input;
     var output = input;
 
     // Move fences after list markers to new line
@@ -559,6 +567,7 @@ class ConduitMarkdownPreprocessor {
   );
 
   static String _separateConsecutiveLinks(String input) {
+    if (!input.contains('](')) return input;
     final lines = input.split('\n');
     if (lines.length <= 1) return input;
 

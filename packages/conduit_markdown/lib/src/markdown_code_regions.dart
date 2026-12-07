@@ -62,16 +62,15 @@ List<SourceRange> findVerbatimMarkdownRanges(
   bool parse = true,
 }) {
   final lines = markdown.split('\n');
+  final fenced = _fencedCodeLines(lines);
   final multilineSpans = parse
-      ? _parserConfirmedMultilineCodeSpans(markdown)
+      ? _parserConfirmedMultilineCodeSpans(markdown, lines, fenced)
       : const <SourceRange>[];
   final indentedLines = parse
-      ? _parserConfirmedIndentedCodeLines(markdown)
+      ? _parserConfirmedIndentedCodeLines(markdown, lines, fenced)
       : const <int>{};
   final ranges = <SourceRange>[...multilineSpans];
 
-  String? openFenceChar;
-  var openFenceLength = 0;
   var inIndentedCode = false;
   var lineStart = 0;
   var spanIndex = 0;
@@ -84,16 +83,9 @@ List<SourceRange> findVerbatimMarkdownRanges(
     final start = lineStart;
     lineStart = lineEnd + 1;
 
-    if (openFenceChar != null) {
+    if (fenced[index]) {
+      inIndentedCode = false;
       ranges.add(SourceRange(start, lineEnd));
-      final close = _closingFence.firstMatch(line);
-      if (close != null) {
-        final run = close.group(1)!;
-        if (run[0] == openFenceChar && run.length >= openFenceLength) {
-          openFenceChar = null;
-          openFenceLength = 0;
-        }
-      }
       continue;
     }
 
@@ -110,17 +102,6 @@ List<SourceRange> findVerbatimMarkdownRanges(
         !_detailsBlockStart.hasMatch(line) &&
         indentedLines.contains(index)) {
       inIndentedCode = true;
-      ranges.add(SourceRange(start, lineEnd));
-      continue;
-    }
-
-    final open =
-        _openingBacktickFence.firstMatch(line) ??
-        _openingTildeFence.firstMatch(line);
-    if (open != null) {
-      final run = open.group(1)!;
-      openFenceChar = run[0];
-      openFenceLength = run.length;
       ranges.add(SourceRange(start, lineEnd));
       continue;
     }
@@ -147,8 +128,43 @@ List<SourceRange> findVerbatimMarkdownRanges(
   return _merge(ranges);
 }
 
+List<bool> _fencedCodeLines(List<String> lines) {
+  final fenced = List<bool>.filled(lines.length, false);
+  String? openFenceChar;
+  var openFenceLength = 0;
+  for (var index = 0; index < lines.length; index++) {
+    final rawLine = lines[index];
+    final line = rawLine.endsWith('\r')
+        ? rawLine.substring(0, rawLine.length - 1)
+        : rawLine;
+    if (openFenceChar != null) {
+      fenced[index] = true;
+      final close = _closingFence.firstMatch(line);
+      if (close != null) {
+        final run = close.group(1)!;
+        if (run[0] == openFenceChar && run.length >= openFenceLength) {
+          openFenceChar = null;
+          openFenceLength = 0;
+        }
+      }
+      continue;
+    }
+    final open =
+        _openingBacktickFence.firstMatch(line) ??
+        _openingTildeFence.firstMatch(line);
+    if (open != null) {
+      final run = open.group(1)!;
+      openFenceChar = run[0];
+      openFenceLength = run.length;
+      fenced[index] = true;
+    }
+  }
+  return fenced;
+}
+
 void _addInline(String markdown, int start, int end, List<SourceRange> ranges) {
   final segment = markdown.substring(start, end);
+  if (!segment.contains('`') && !segment.contains('<')) return;
   var from = 0;
   while (from < segment.length) {
     final match = _verbatimInline.allMatches(segment, from).firstOrNull;
@@ -199,6 +215,9 @@ final class VerbatimMask {
   /// [text] with each range replaced by a token made of private-use
   /// characters, an `x` and digits: no whitespace, `$`, `\`, `<`, `[` or `]`.
   factory VerbatimMask(String text, List<SourceRange> ranges) {
+    if (ranges.isEmpty) {
+      return VerbatimMask._(text, '', const <String>[]);
+    }
     var marker = '';
     while (text.contains(marker)) {
       marker += '';
@@ -301,10 +320,14 @@ final class _RecordingIndentedCodeSyntax extends md.CodeBlockSyntax {
 
 /// Indented-code lines the block parser confirms (an indented line that
 /// continues a paragraph is not code).
-Set<int> _parserConfirmedIndentedCodeLines(String value) {
-  final lines = value.split('\n');
+Set<int> _parserConfirmedIndentedCodeLines(
+  String value,
+  List<String> lines,
+  List<bool> fenced,
+) {
   final candidates = <int>[];
   for (var index = 0; index < lines.length; index++) {
+    if (fenced[index]) continue;
     final rawLine = lines[index];
     final line = rawLine.endsWith('\r')
         ? rawLine.substring(0, rawLine.length - 1)
@@ -366,14 +389,89 @@ bool _opensFence(String value, int start) {
       );
 }
 
+/// Whether any non-fenced line can open a multi-line code span. When every
+/// backtick run outside fenced blocks pairs cleanly on its own line (and has
+/// no `<` that could hide a backtick inside raw HTML or an autolink), no
+/// multi-line code span can exist.
+bool _mayHaveMultilineCodeSpan(List<String> lines, List<bool> fenced) {
+  for (var index = 0; index < lines.length; index++) {
+    if (fenced[index]) continue;
+    final line = lines[index];
+    if (!line.contains('`')) continue;
+    if (line.contains('<')) return true;
+    var openRun = 0;
+    var pos = 0;
+    while (pos < line.length) {
+      if (line.codeUnitAt(pos) != 0x60) {
+        pos++;
+        continue;
+      }
+      var end = pos + 1;
+      while (end < line.length && line.codeUnitAt(end) == 0x60) {
+        end++;
+      }
+      final run = end - pos;
+      if (openRun == 0) {
+        if (_escapedAt(line, pos)) {
+          if (run > 1) return true;
+        } else {
+          openRun = run;
+        }
+      } else if (run == openRun) {
+        openRun = 0;
+      }
+      pos = end;
+    }
+    if (openRun != 0) return true;
+  }
+  return false;
+}
+
 /// Code spans that cross a line break, where the parser confirms the exact
 /// occurrence stays inside one inline-capable block.
-List<SourceRange> _parserConfirmedMultilineCodeSpans(String value) {
+List<SourceRange> _parserConfirmedMultilineCodeSpans(
+  String value,
+  List<String> lines,
+  List<bool> fenced,
+) {
+  if (!_mayHaveMultilineCodeSpan(lines, fenced)) {
+    return const <SourceRange>[];
+  }
+  // Collect character intervals of fenced blocks so backticks inside them
+  // never become code-span candidates.
+  final fencedRanges = <SourceRange>[];
+  var lineStart = 0;
+  for (var index = 0; index < lines.length; index++) {
+    final lineEnd = lineStart + lines[index].length;
+    if (fenced[index]) {
+      if (fencedRanges.isNotEmpty && fencedRanges.last.end + 1 == lineStart) {
+        fencedRanges[fencedRanges.length - 1] = SourceRange(
+          fencedRanges.last.start,
+          lineEnd,
+        );
+      } else {
+        fencedRanges.add(SourceRange(lineStart, lineEnd));
+      }
+    }
+    lineStart = lineEnd + 1;
+  }
+  var fencedIdx = 0;
+  bool inFenced(int offset) {
+    while (fencedIdx < fencedRanges.length &&
+        fencedRanges[fencedIdx].end <= offset) {
+      fencedIdx++;
+    }
+    return fencedIdx < fencedRanges.length &&
+        offset >= fencedRanges[fencedIdx].start &&
+        offset < fencedRanges[fencedIdx].end;
+  }
+
   // Every backtick run is tried as an opener, including one an earlier
   // candidate closes on: if the parser rejects that candidate (it crosses a
   // paragraph break, say), the run can still open a span of its own.
   final candidates = <Match>[];
   for (final run in _backtickRun.allMatches(value)) {
+    if (inFenced(run.start)) continue;
     final match = _multilineCodeSpanCandidate.matchAsPrefix(value, run.start);
     if (match == null ||
         !match.group(0)!.contains('\n') ||
