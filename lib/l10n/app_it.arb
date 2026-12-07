@@ -5398,5 +5398,6 @@
   "labsTitle": "Laboratorio",
   "labsArchivedChats": "Chat archiviate native",
   "labsFooter": "Prova le versioni native di alcune schermate. Potrebbero cambiare o scomparire. Le sessioni Hermes mantengono il proprio elenco Archiviati.",
-  "archivedChatsEmpty": "Nessuna chat archiviata"
+  "archivedChatsEmpty": "Nessuna chat archiviata",
+  "memoryServerOff": "Le memorie sono disattivate su questo server."
 }

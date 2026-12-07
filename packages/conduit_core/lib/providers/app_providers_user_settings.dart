@@ -490,7 +490,13 @@ typedef _MemoryOperation = ({
   OpenWebUiCacheOwnershipSnapshot ownership,
 });
 
-@Riverpod(keepAlive: true)
+// A failed read is not retried behind the page: Riverpod keeps `.future`
+// pending for a retry that runs only while something listens, and the Memory
+// page reads once, so it sat on Loading. Opening it again, or its Retry,
+// reads again.
+Duration? _doNotRetryMemoriesRead(int retryCount, Object error) => null;
+
+@Riverpod(keepAlive: true, retry: _doNotRetryMemoriesRead)
 class UserMemories extends _$UserMemories {
   @override
   Future<List<ServerMemory>> build() async {

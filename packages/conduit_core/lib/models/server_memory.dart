@@ -77,3 +77,10 @@ DateTime _epochToDateTime(int value) {
     isUtc: true,
   ).toLocal();
 }
+
+/// The server answered its memory list with 404, as Open WebUI does while its
+/// administrator has memories turned off (`ENABLE_MEMORIES`); a missing
+/// permission is a 403 instead.
+final class ServerMemoriesOffException implements Exception {
+  const ServerMemoriesOffException();
+}

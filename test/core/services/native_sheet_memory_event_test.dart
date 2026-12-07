@@ -24,6 +24,7 @@ import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' show Scaffold;
@@ -119,10 +120,16 @@ final class _MemoriesApi extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async => permissions;
 
+  /// What reading the list throws, when set.
+  Object? listFailure;
+
   @override
   Future<List<ServerMemory>> getMemories({
     ApiAuthSnapshot? authSnapshot,
-  }) async => [_memory(type: 'context', path: 'projects/conduit')];
+  }) async {
+    if (listFailure case final failure?) throw failure;
+    return [_memory(type: 'context', path: 'projects/conduit')];
+  }
 
   @override
   Future<ServerMemory> createMemory({
@@ -602,6 +609,46 @@ void main() {
       expect(native.api.updates, [
         (content: 'Prefers metric units', type: 'user', path: null),
       ]);
+    });
+  });
+
+  group('a memory list that cannot be read', () {
+    List<String> memoryRows(_NativeSettings native) => [
+      for (final item in native.items('personalization-memory')) item.id,
+    ];
+
+    testWidgets('with memories off on the server, the Memory page says so '
+        'and keeps its switch, and lists them once they are on again', (
+      tester,
+    ) async {
+      final native = await _pumpApp(tester);
+      native.api.listFailure = const ServerMemoriesOffException();
+
+      await native.detailAppeared('personalization-memory');
+      expect(memoryRows(native), ['memory-enabled', 'memory-server-off']);
+
+      native.api.listFailure = null;
+      await native.detailAppeared('personalization-memory');
+      expect(memoryRows(native), ['memory-enabled', 'memory-manage']);
+    });
+
+    testWidgets('any other failure ends in an error, and Retry reads the '
+        'list again', (tester) async {
+      final native = await _pumpApp(tester);
+      native.api.listFailure = DioException.connectionError(
+        requestOptions: RequestOptions(path: '/api/v1/memories/'),
+        reason: 'offline',
+      );
+
+      await native.detailAppeared('personalization-memory');
+      expect(memoryRows(native), [
+        'personalization-memory-error',
+        nativeMemoryRetryId,
+      ]);
+
+      native.api.listFailure = null;
+      await native.control(nativeMemoryRetryId, true);
+      expect(memoryRows(native), ['memory-enabled', 'memory-manage']);
     });
   });
 

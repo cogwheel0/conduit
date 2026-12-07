@@ -680,6 +680,10 @@ class SettingsController {
             }
             await _surface.closeDetail('memory-add');
           }
+        case nativeMemoryRetryId:
+          await ref
+              .read(nativeSheetHydrationServiceProvider)
+              .hydrateDetail('personalization-memory');
         case 'memory-clear-all':
           await _runNativeMemoryAction(
             (memories, owner) => memories.clearAll(owner: owner),
