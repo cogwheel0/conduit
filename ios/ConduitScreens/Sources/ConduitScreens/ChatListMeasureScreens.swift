@@ -296,7 +296,10 @@
 
     override func viewDidDisappear(_ animated: Bool) {
       super.viewDidDisappear(animated)
-      if isMovingFromParent { relist.stop() }
+      if isMovingFromParent {
+        relist.stop()
+        model.stopPaging()
+      }
     }
 
     @available(*, unavailable)

@@ -192,7 +192,10 @@ public final class ChatListModel: ObservableObject {
     guard let client, hasMore, !loadingMore, pagingRows.contains(id) else { return }
     loadingMore = true
     defer { loadingMore = false }
+    let run = pagingRun
     for _ in 0..<Self.hiddenPageLimit {
+      // The screen went, or the row that asked did: no page after this one.
+      guard run == pagingRun, !Task.isCancelled else { return }
       let before = shownRowIDs
       sent += 1
       let request = sent
@@ -202,6 +205,11 @@ public final class ChatListModel: ObservableObject {
       else { return }
     }
   }
+
+  private var pagingRun = 0
+
+  /// The screen went: a run of hidden pages under way asks for no more.
+  public func stopPaging() { pagingRun += 1 }
 
   private var shownRowIDs: [String] { sections.flatMap { $0.rows.map(\.id) } }
 

@@ -247,6 +247,24 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertFalse(model.loadingMore)
   }
 
+  func testHiddenPagesStopWhenTheScreenGoes() async {
+    let closed = [FolderSummary(id: "f", name: "Kites")]
+    let hidden = list([chat("a", folderId: "f")], hasMore: true, folders: closed)
+    let model = await opened(hidden)
+    host.answer(Methods.ChatsLoadMore.self, hidden)
+    host.hold(Methods.ChatsLoadMore.self)
+    let paging = Task { await model.rowAppeared("folder:f") }
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsLoadMore.self), 1, "the first hidden page on its way")
+
+    model.stopPaging()
+    host.release(Methods.ChatsLoadMore.self)
+    await paging.value
+
+    XCTAssertEqual(host.count(Methods.ChatsLoadMore.self), 1, "none after the screen went")
+    XCTAssertFalse(model.loadingMore)
+  }
+
   func testRelistingStopsWhenCancelled() async {
     let model = await opened(list([chat("a")]))
     host.hold(Methods.ChatsList.self)
