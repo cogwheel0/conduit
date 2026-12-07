@@ -748,15 +748,19 @@ final class ChatsService {
             messages = read;
           }
         }
+        final window = hermes.pagedWindow(sessionId);
         final title =
             await hermes.titleOf(sessionId) ??
             (messages.isEmpty ? '' : messages.first.content.split('\n').first);
         final parsedMessages = await _messages(messages);
         // A restore, undo, or gateway reconnect while title or parsing ran:
         // the transcript read above may include removed turns, so read again.
+        // So too an older page that came in meanwhile: what this answer says
+        // of older rows is the window's as it is now.
         if (hermes.forgets(sessionId) != forgotten ||
             turns?.staleHermesRevision(id) != revision ||
-            hermes.connection.gateway != connection) {
+            hermes.connection.gateway != connection ||
+            !identical(hermes.pagedWindow(sessionId), window)) {
           continue;
         }
         return ChatDetail(

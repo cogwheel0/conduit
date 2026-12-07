@@ -1183,6 +1183,52 @@ void main() {
     expect(forSecondWindow.messages.first.content, 'Message 1');
   });
 
+  // The Mac shows what `chats.get` answers and whether older rows remain: an
+  // older page that completes the window while that answer is parsed leaves
+  // neither of them as they were.
+  test('a chat read while an older page completes its window answers with '
+      'that window', () async {
+    await connect();
+    final rows = [
+      for (var i = 1; i <= 70; i++)
+        <String, dynamic>{
+          'id': i,
+          'role': i.isOdd ? 'user' : 'assistant',
+          'content': 'Message $i',
+        },
+    ];
+    await useTailGateway(rows);
+    final parser = _HeldBlockParser();
+    addTearDown(parser.close);
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+      blockParser: parser,
+    );
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId('sess-1');
+    expect((await chats.get(chatId))!.hasOlder, isTrue);
+
+    // A turn settles, and the chat is read again with its new answer.
+    rows.addAll([
+      {'id': 71, 'role': 'user', 'content': 'Message 71'},
+      {'id': 72, 'role': 'assistant', 'content': 'Message 72'},
+    ]);
+    hermes.forget('sess-1');
+    final parsing = parser.holdNext();
+    final reading = chats.get(chatId);
+    await parsing.reached;
+    final older = await chats.loadOlder(chatId);
+    expect(older.hasOlder, isFalse);
+    parsing.release();
+
+    final read = (await reading)!;
+    expect(read.messages.first.content, 'Message 1');
+    expect(read.messages.last.content, 'Message 72');
+    expect(read.hasOlder, isFalse);
+  });
+
   // An undo or an edit on the Mac takes rows off the session's end while the
   // chat stays open, so nothing reads it again before an older page is asked
   // for: that page starts where the chat now ends, and the window it
@@ -1528,4 +1574,45 @@ void main() {
       ['Bot message 5', 'Bot message 6'],
     );
   });
+}
+
+/// Parses as the daemon does, but holds one batch until the test lets it go.
+final class _HeldBlockParser implements BlockParser {
+  final InlineBlockParser _inner = InlineBlockParser();
+  ({Completer<void> reached, Completer<void> released})? _next;
+
+  /// Holds the next batch: [reached] completes when it starts, and it ends
+  /// once [release] is called.
+  ({Future<void> reached, void Function() release}) holdNext() {
+    final held = (reached: Completer<void>(), released: Completer<void>());
+    _next = held;
+    return (reached: held.reached.future, release: held.released.complete);
+  }
+
+  @override
+  bool get isClosed => _inner.isClosed;
+
+  @override
+  Future<List<ParsedBlocks>> parseBatch(List<BatchBlockItem> items) async {
+    final held = _next;
+    _next = null;
+    if (held != null) {
+      held.reached.complete();
+      await held.released.future;
+    }
+    return _inner.parseBatch(items);
+  }
+
+  @override
+  Future<ParsedBlocks> parseStream(StreamBlockRequest request) =>
+      _inner.parseStream(request);
+
+  @override
+  void releaseStream(int streamId) => _inner.releaseStream(streamId);
+
+  @override
+  void close() => _inner.close();
+
+  @override
+  Future<void> dispose() => _inner.dispose();
 }

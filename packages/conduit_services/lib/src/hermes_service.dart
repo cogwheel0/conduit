@@ -1268,6 +1268,10 @@ final class HermesService {
 
   bool hasOlder(String sessionId) => _paging[sessionId]?.hasOlder ?? false;
 
+  /// The window [transcript] and [loadOlder] keep for [sessionId], as a
+  /// value that is new each time either changes it.
+  Object? pagedWindow(String sessionId) => _paging[sessionId];
+
   Future<List<ChatMessage>> transcript(
     String sessionId, {
     bool reload = false,
