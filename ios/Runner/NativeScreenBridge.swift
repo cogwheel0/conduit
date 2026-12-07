@@ -246,7 +246,9 @@ extension NativeScreenBridge: NativeDrawerHostApi {
       controller.handOff = { [weak self] request in
         await self?.handOff(request) ?? .failed
       }
-      controller.onGone = { [weak self] in
+      controller.onGone = { [weak self, weak controller] in
+        // Gone, though a hand-off may still hold it: a new one may open.
+        if self?.drawer === controller { self?.drawer = nil }
         guard let messenger = self?.host?.messenger else { return }
         NativeDrawerFlutterApi(binaryMessenger: messenger).closed { _ in }
       }
