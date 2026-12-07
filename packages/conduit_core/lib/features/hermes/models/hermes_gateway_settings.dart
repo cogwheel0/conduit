@@ -298,12 +298,24 @@ enum HermesGatewaySettingProblem {
   notAllowed,
 }
 
+/// The settings read only from the config as written
+/// (`GET /api/config?include_defaults=false`), never from [config]: their
+/// values are sent back whole, and the merged read expands each `${NAME}`
+/// reference to its value, which Hermes keeps as a reference again only
+/// where it is unchanged at the same place. So a list built from the
+/// merged read writes a secret as plain text once an item moves.
+const hermesGatewaySettingsReadAsWritten = {
+  HermesGatewaySettingKeys.commandAllowlist,
+};
+
 /// Reads the settings out of the gateway's `GET /api/config` reply
-/// ([config], merged with defaults), with each choice's names: the time
-/// zones from [timeZones] (the schema's `timezone` options). Nothing else
-/// of [config] is kept.
+/// ([config], merged with defaults), those in
+/// [hermesGatewaySettingsReadAsWritten] out of [asWritten] (the config as
+/// written), with each choice's names: the time zones from [timeZones] (the
+/// schema's `timezone` options). Nothing else of either is kept.
 List<HermesGatewaySetting> readHermesGatewaySettings(
   Map<String, Object?> config, {
+  required Map<String, Object?> asWritten,
   required List<String> timeZones,
 }) {
   final custom = switch (_at(config, 'agent.personalities')) {
@@ -313,7 +325,17 @@ List<HermesGatewaySetting> readHermesGatewaySettings(
   };
   return [
     for (final spec in hermesGatewaySettings)
-      _settingFrom(spec, _at(config, spec.key), timeZones, custom),
+      _settingFrom(
+        spec,
+        _at(
+          hermesGatewaySettingsReadAsWritten.contains(spec.key)
+              ? asWritten
+              : config,
+          spec.key,
+        ),
+        timeZones,
+        custom,
+      ),
   ];
 }
 
