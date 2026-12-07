@@ -476,40 +476,58 @@ pub fn setup_card(
     let r = t.roles;
     let m = t.metrics;
     let key = grouped_key(&setup.manual_key);
+    let buttons = div()
+        .w_full()
+        .flex()
+        .flex_wrap()
+        .gap(px(8.))
+        .child(
+            Button::new("two-step-copy-key", l10n.two_step_copy_setup_key())
+                .icon(conduit_components::assets::IconName::Copy)
+                .on_click(on_copy),
+        )
+        .child(
+            Button::new(
+                "two-step-open-authenticator",
+                l10n.two_step_open_authenticator(),
+            )
+            .on_click(on_open),
+        );
     div()
         .id("two-step-setup")
         .w_full()
         .flex()
-        .items_center()
-        .gap(px(16.))
+        .flex_col()
+        .gap(px(12.))
         .p(px(14.))
-        .when_some(qr, |d, qr| {
-            d.child(
-                div()
-                    .id("two-step-qr")
-                    .role(Role::Image)
-                    .aria_label(l10n.two_step_qr_code_label())
-                    .flex_none()
-                    // Scanners need the code dark on light, in either
-                    // appearance.
-                    .bg(gpui_kit::white())
-                    .rounded(px(8.))
-                    .p(px(6.))
-                    .child(img(qr).size(px(QR_SIDE)).object_fit(ObjectFit::Contain)),
-            )
-        })
         .child(
             div()
-                .flex_1()
-                .min_w_0()
+                .w_full()
                 .flex()
-                .flex_col()
-                .gap(px(10.))
+                .items_center()
+                .gap(px(16.))
+                .when_some(qr, |d, qr| {
+                    d.child(
+                        div()
+                            .id("two-step-qr")
+                            .role(Role::Image)
+                            .aria_label(l10n.two_step_qr_code_label())
+                            .flex_none()
+                            // Scanners need the code dark on light, in either
+                            // appearance.
+                            .bg(gpui_kit::white())
+                            .rounded(px(8.))
+                            .p(px(6.))
+                            .child(img(qr).size(px(QR_SIDE)).object_fit(ObjectFit::Contain)),
+                    )
+                })
                 .child(
                     div()
                         .id("two-step-key")
                         .role(Role::Group)
                         .aria_label(format!("{}: {}", l10n.two_step_setup_key_label(), key))
+                        .flex_1()
+                        .min_w_0()
                         .flex()
                         .flex_col()
                         .gap(px(2.))
@@ -527,26 +545,11 @@ pub fn setup_card(
                                 .text_color(r.text)
                                 .child(key),
                         ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(8.))
-                        .child(
-                            Button::new("two-step-copy-key", l10n.two_step_copy_setup_key())
-                                .icon(conduit_components::assets::IconName::Copy)
-                                .on_click(on_copy),
-                        )
-                        .child(
-                            Button::new(
-                                "two-step-open-authenticator",
-                                l10n.two_step_open_authenticator(),
-                            )
-                            .on_click(on_open),
-                        ),
                 ),
         )
+        // Under the code and key, the card's full width: a long label
+        // (Russian at the narrowest window) does not fit beside the code.
+        .child(buttons)
         .into_any_element()
 }
 
