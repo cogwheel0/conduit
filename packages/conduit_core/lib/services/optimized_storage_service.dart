@@ -5532,12 +5532,10 @@ class OptimizedStorageService {
         if (accountId == null && !hasToken && liveRead) {
           // No account named and no token (no client, and no active id kept
           // while the server reloads): the account in use, as storage counts
-          // it, signs out, as it always has. With no live token, nothing was
-          // in use: nothing to clear but the WebView.
-          final inUse = liveToken;
-          if (inUse == null || inUse.isEmpty) {
-            return finish(inUse: false, ended: null);
-          }
+          // it, signs out, as it always has, saved password included, live
+          // token or not.
+          final live = liveToken;
+          final inUse = live == null || live.isEmpty ? null : live;
           try {
             await _clearActiveAccountAuthDataUnlocked(
               onBrowserSessionDropped: dropped.add,
@@ -5545,7 +5543,7 @@ class OptimizedStorageService {
           } catch (error) {
             return failSafe(error, ended: inUse);
           }
-          return finish(inUse: true, ended: inUse);
+          return finish(inUse: inUse != null, ended: inUse);
         }
         // With no account known there is no server to tell it by: as a
         // sign-out of the account in use, only the live slots can hold it.

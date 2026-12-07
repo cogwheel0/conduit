@@ -1610,11 +1610,37 @@ void main() {
     test('found in its vault after a switch: it goes from there, and the '
         'account switched to stays signed in', () async {
       await twoAccounts();
+      // Each account's proxy cookie, captured on a route of their server.
+      final server =
+          (await storage.getOpenWebUiRegistryStrict()).servers.single;
+      final withProxy = OpenWebUiServer(
+        id: server.id,
+        name: server.name,
+        endpoints: [
+          ...server.endpoints,
+          OpenWebUiEndpoint(id: 'proxy', url: 'https://proxy.example.com'),
+        ],
+      );
+      await storage.saveServer(withProxy);
+      for (final id in ['a', 'b']) {
+        await storage.saveEndpointSessionHeaders(
+          accountId: id,
+          route: withProxy.endpoint('proxy')!,
+          headers: {'Cookie': 'session=$id'},
+          sessionRevision: storage.sessionRevocationRevision,
+        );
+      }
       check(
         await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b'),
       ).isTrue();
 
       final result = await signOut(accountId: 'a', token: 'token-a');
+
+      final registry = await storage.getOpenWebUiRegistryStrict();
+      check(registry.account('a')!.capturedHeaders).isEmpty();
+      check(registry.account('b')!.capturedHeaders).deepEquals({
+        'proxy': {'Cookie': 'session=b'},
+      });
 
       check(result.error).isNull();
       check(result.inUse).isFalse();
@@ -1657,19 +1683,23 @@ void main() {
       check(await vaultedToken('a')).equals('token-new');
     });
 
-    test('nothing named, the only account in use with no active id stored: '
-        'it is signed out, as the account in use', () async {
-      await storage.saveServerConfigs([account('a')]);
-      await signIn('a', password: 'pw-a');
-      await PreferencesStore.remove(PreferenceKeys.activeServerId);
+    for (final live in [true, false]) {
+      test('nothing named, the only account in use with no active id stored'
+          '${live ? '' : ', no live token'}: it is signed out, as the account '
+          'in use, saved password included', () async {
+        await storage.saveServerConfigs([account('a')]);
+        await signIn('a', password: 'pw-a');
+        if (!live) await storage.deleteAuthToken();
+        await PreferencesStore.remove(PreferenceKeys.activeServerId);
 
-      final result = await signOut();
+        final result = await signOut();
 
-      check(result.error).isNull();
-      check(result.token).equals('token-a');
-      check(await storage.getAuthTokenStrict()).isNull();
-      check(await storage.getSavedCredentialsStrict()).isNull();
-    });
+        check(result.error).isNull();
+        check(result.token).equals(live ? 'token-a' : null);
+        check(await storage.getAuthTokenStrict()).isNull();
+        check(await secure.read(key: 'user_credentials_v2')).isNull();
+      });
+    }
 
     test('moved by a merge: it goes from the account merged into', () async {
       await storage.saveServerConfigs([account('existing'), account('new')]);

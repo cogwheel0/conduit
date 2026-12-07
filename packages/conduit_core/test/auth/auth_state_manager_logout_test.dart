@@ -164,6 +164,7 @@ void main() {
     check(device.server.requests).deepEquals([
       (url: 'https://a.example', token: _tokenA, cookie: 'proxy_session=a'),
     ]);
+    check(device.server.endpoints).deepEquals(['POST /api/v1/auths/signout']);
     await device.checkSignedOut('a', _tokenA);
     await device.checkKept('b', _tokenB);
     check((await process.settled()).token).equals(_tokenB);
@@ -684,8 +685,6 @@ void main() {
 
     device.webView.purgeSucceeds = true;
     await process.auth.logout();
-    // Released once its checked write lands, as a sign-out always released it.
-    await pumpEventQueue();
 
     check(device.markerSet).isFalse();
     check(process.container.read(incompleteLogoutFenceProvider)).isFalse();
@@ -1166,6 +1165,9 @@ final class _Server {
   final answer = Completer<void>();
   final endedTokens = <String?>[];
 
+  /// Each request a real client sent: its method and path.
+  final endpoints = <String>[];
+
   /// Each sign-out request: where it went, its bearer, and its Cookie.
   final requests = <({String url, String? token, String? cookie})>[];
   Object? failure;
@@ -1329,6 +1331,7 @@ final class _ServerTransport implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     final bearer = options.headers['Authorization'] as String?;
+    _server.endpoints.add('${options.method} ${options.uri.path}');
     await _server.signOut(
       bearer?.replaceFirst('Bearer ', ''),
       url: options.uri.origin,
