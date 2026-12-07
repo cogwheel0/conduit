@@ -165,15 +165,12 @@ class _SidebarDestinationPageState
           (action) => action.iosSymbol != null && action.title == null,
         );
     final nativeActions = <ConduitNativeToolbarAction>[
-      if (widget.destination != SidebarTabId.hermes)
-        ConduitNativeToolbarAction(
-          iosSymbol: _searchExpanded ? 'xmark' : 'magnifyingglass',
-          accessibilityLabel: _searchExpanded
-              ? l10n.close
-              : tab.searchHint(l10n),
-          tintColor: color,
-          onPressed: _toggleSearch,
-        ),
+      ConduitNativeToolbarAction(
+        iosSymbol: _searchExpanded ? 'xmark' : 'magnifyingglass',
+        accessibilityLabel: _searchExpanded ? l10n.close : tab.searchHint(l10n),
+        tintColor: color,
+        onPressed: _toggleSearch,
+      ),
       if (glyphActionsOnly && !_searchExpanded) ...[
         for (final action in contextualActions)
           ConduitNativeToolbarAction(
@@ -219,16 +216,13 @@ class _SidebarDestinationPageState
               )
             : Text(tab.label(l10n)),
         actions: buildConduitAdaptiveToolbarActionWidgets([
-          if (widget.destination != SidebarTabId.hermes)
-            ConduitAdaptiveAppBarIconButton(
-              key: const ValueKey<String>('destination-search-button'),
-              icon: _searchExpanded ? Icons.close : Icons.search,
-              iosSymbol: _searchExpanded ? 'xmark' : 'magnifyingglass',
-              semanticLabel: _searchExpanded
-                  ? l10n.close
-                  : tab.searchHint(l10n),
-              onPressed: _toggleSearch,
-            ),
+          ConduitAdaptiveAppBarIconButton(
+            key: const ValueKey<String>('destination-search-button'),
+            icon: _searchExpanded ? Icons.close : Icons.search,
+            iosSymbol: _searchExpanded ? 'xmark' : 'magnifyingglass',
+            semanticLabel: _searchExpanded ? l10n.close : tab.searchHint(l10n),
+            onPressed: _toggleSearch,
+          ),
           if (!_searchExpanded) ...[
             for (final action in contextualActions)
               ConduitAdaptiveAppBarIconButton(

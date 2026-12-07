@@ -4994,6 +4994,8 @@
   "hermesConversationsTitle": "会話",
   "hermesBotsTitle": "ボット",
   "hermesConversationsLoadError": "Hermes の会話を読み込めませんでした。\n設定 → Hermes Agent で接続を確認してください。",
+  "hermesSearchTitlesOnlyNoServerSearch": "この Hermes 接続ではチャットの内容を検索できないため、チャットのタイトルのみを検索します。",
+  "hermesSearchTitlesOnlyUnreachable": "現在 Hermes の検索に接続できないため、読み込み済みのチャットのタイトルのみを検索します。",
   "hermesSchedulesLoading": "スケジュールを読み込んでいます…",
   "hermesSchedulesUnavailable": "スケジュールを利用できません",
   "hermesNoSchedulesYet": "スケジュールはありません",

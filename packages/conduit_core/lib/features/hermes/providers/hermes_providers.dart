@@ -2749,6 +2749,25 @@ final Expando<Map<String, String>> _hermesKnownSessionTitles = Expando(
   'hermes-known-session-titles',
 );
 
+/// The connection that listed [sessions], a list the chat or archived list
+/// holds; null for one no connection listed. A list reloading for another
+/// connection, or failing to, still holds the last connection's.
+HermesBackendService? hermesSessionListOwner(
+  List<HermesSessionSummary> sessions,
+) => _hermesSessionListOwners[sessions];
+
+final Expando<HermesBackendService> _hermesSessionListOwners = Expando(
+  'hermes-session-list-owner',
+);
+
+List<HermesSessionSummary> _hermesListedBy(
+  HermesBackendService service,
+  List<HermesSessionSummary> sessions,
+) {
+  _hermesSessionListOwners[sessions] = service;
+  return sessions;
+}
+
 void _noteHermesSessionTitle(
   HermesBackendService service,
   String sessionId,
@@ -2848,10 +2867,10 @@ class HermesSessionsController
           .firstOrNull;
       if (open != null) adoptHermesSessionTitle(ref, open.id, open.title);
     }
-    return [
+    return _hermesListedBy(service, [
       for (final session in sessions)
         if (!session.archived && !session.hidden) session,
-    ];
+    ]);
   }
 
   HermesBackendService? get _service => ref.read(hermesApiServiceProvider);
@@ -2900,12 +2919,14 @@ class HermesSessionsController
     }
     final current = state.asData?.value;
     if (current == null) return;
-    state = AsyncData([
-      for (final candidate in current)
-        candidate.id == session.id
-            ? candidate.copyWith(unread: unread)
-            : candidate,
-    ]);
+    state = AsyncData(
+      _hermesListedBy(service, [
+        for (final candidate in current)
+          candidate.id == session.id
+              ? candidate.copyWith(unread: unread)
+              : candidate,
+      ]),
+    );
   }
 
   Future<void> _setFlags(
@@ -3002,11 +3023,14 @@ class HermesSessionsController
         hidden: hidden,
       );
       state = AsyncData(
-        _newestFirst([
-          for (final candidate in current)
-            if (candidate.id != session.id) candidate,
-          if (!updated.archived && !updated.hidden) updated,
-        ]),
+        _hermesListedBy(
+          service,
+          _newestFirst([
+            for (final candidate in current)
+              if (candidate.id != session.id) candidate,
+            if (!updated.archived && !updated.hidden) updated,
+          ]),
+        ),
       );
     }
     ref.invalidate(hermesArchivedSessionsProvider);
@@ -3736,12 +3760,15 @@ final hermesArchivedSessionsProvider =
       if (service == null) return const [];
       final raw = await service.listArchivedSessions();
       if (raw == null) {
-        return _hermesSetAsideSessions(service, HermesSetAsideKind.archived);
+        return _hermesListedBy(
+          service,
+          await _hermesSetAsideSessions(service, HermesSetAsideKind.archived),
+        );
       }
-      return [
+      return _hermesListedBy(service, [
         for (final session in _hermesSessionSummaries(raw))
           if (session.archived && !session.hidden) session,
-      ];
+      ]);
     });
 
 /// Hermes sessions hidden from this device that are still hidden, newest
