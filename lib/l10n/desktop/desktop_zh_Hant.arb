@@ -2509,7 +2509,7 @@
   "desktopAdminSettingsAskSignUps": "任何能連上 {server} 的人都可以建立帳號。",
   "desktopAdminSettingsAskAdmin": "每個新帳號都會取得管理員角色。",
   "desktopAdminSettingsAskContact": "所有登入的人（包括等待核准的帳號）都會看到管理員聯絡人的姓名和電子郵件。",
-  "desktopAdminSettingsChangedElsewhere": "你開始編輯後，{settings} 已在伺服器上變更，因此未儲存任何內容。伺服器上的值顯示在每項下方；你的變更仍在，儲存即可套用。",
+  "desktopAdminSettingsChangedElsewhere": "你開始編輯後，{settings} 已在伺服器上變更，因此未儲存任何內容。伺服器上的值顯示在每項下方；你的變更仍在，按「保存」即可套用。",
   "desktopAdminSettingsChangedElsewhereUnread": "你開始編輯後，{settings} 已在伺服器上變更，因此未儲存任何內容。無法重新讀取設定，因此仍照原樣顯示，並保留你的變更。",
   "desktopAdminSettingsNotSent": "儲存前無法讀取設定，因此未傳送任何內容。你的變更仍在。",
   "desktopAdminSettingsNotStored": "伺服器已回應，但未保留 {settings}。你的變更仍在。",

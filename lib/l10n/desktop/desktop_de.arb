@@ -2509,7 +2509,7 @@
   "desktopAdminSettingsAskSignUps": "Jeder, der {server} erreicht, kann ein Konto anlegen.",
   "desktopAdminSettingsAskAdmin": "Jedes neue Konto erhält die Rolle Admin.",
   "desktopAdminSettingsAskContact": "Alle, die sich anmelden, auch Konten, die auf Freigabe warten, sehen Name und E-Mail des Admin-Kontakts.",
-  "desktopAdminSettingsChangedElsewhere": "Auf dem Server geändert, seit du begonnen hast: {settings}. Deshalb wurde nichts gesichert. Der Wert des Servers steht jeweils darunter; deine Änderungen bleiben, und Sichern übernimmt sie.",
+  "desktopAdminSettingsChangedElsewhere": "Auf dem Server geändert, seit du begonnen hast: {settings}. Deshalb wurde nichts gesichert. Der Wert des Servers steht jeweils darunter; deine Änderungen bleiben, und „Speichern“ übernimmt sie.",
   "desktopAdminSettingsChangedElsewhereUnread": "Auf dem Server geändert, seit du begonnen hast: {settings}. Deshalb wurde nichts gesichert. Die Einstellungen ließen sich nicht erneut laden, deshalb siehst du sie noch wie zuvor, mit deinen Änderungen.",
   "desktopAdminSettingsNotSent": "Die Einstellungen ließen sich vor dem Sichern nicht laden, deshalb wurde nichts gesendet. Deine Änderungen sind noch da.",
   "desktopAdminSettingsNotStored": "Der Server hat geantwortet, aber {settings} nicht übernommen. Deine Änderungen sind noch da.",

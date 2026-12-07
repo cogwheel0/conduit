@@ -2509,7 +2509,7 @@
   "desktopAdminSettingsAskSignUps": "Iedereen die {server} kan bereiken, kan een account maken.",
   "desktopAdminSettingsAskAdmin": "Elk nieuw account krijgt de rol Beheerder.",
   "desktopAdminSettingsAskContact": "Iedereen die inlogt, ook accounts die op goedkeuring wachten, ziet de naam en het e-mailadres van het beheerderscontact.",
-  "desktopAdminSettingsChangedElsewhere": "Op de server gewijzigd sinds je begon: {settings}. Er is niets bewaard. De waarde van de server staat telkens eronder; je wijzigingen blijven, en Bewaar past ze toe.",
+  "desktopAdminSettingsChangedElsewhere": "Op de server gewijzigd sinds je begon: {settings}. Er is niets bewaard. De waarde van de server staat telkens eronder; je wijzigingen blijven, en ‘Opslaan’ past ze toe.",
   "desktopAdminSettingsChangedElsewhereUnread": "Op de server gewijzigd sinds je begon: {settings}. Er is niets bewaard. De instellingen konden niet opnieuw worden gelezen, dus dit toont ze nog zoals ze waren, met je wijzigingen.",
   "desktopAdminSettingsNotSent": "De instellingen konden voor het bewaren niet worden gelezen, dus er is niets verstuurd. Je wijzigingen zijn er nog.",
   "desktopAdminSettingsNotStored": "De server antwoordde maar hield {settings} niet. Je wijzigingen zijn er nog.",
