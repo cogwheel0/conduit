@@ -32,6 +32,7 @@ import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -174,6 +175,37 @@ void main() {
       );
     });
   }
+
+  testWidgets('turning the native list off on a destination page in the '
+      'tabbed layout lands on that tab of Flutter\'s sidebar', (tester) async {
+    final chosen = ValueNotifier(true);
+    addTearDown(chosen.dispose);
+    final controllers = SidebarTestSidebarHarnessControllers();
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: controllers,
+        shellChat: _chat(),
+        slidingSidebarEnabled: false,
+        initialLocation: Routes.notes,
+        extraOverrides: [
+          nativeDrawerChosenProvider.overrideWith((ref) {
+            void changed() => ref.invalidateSelf();
+            chosen.addListener(changed);
+            ref.onDispose(() => chosen.removeListener(changed));
+            return chosen.value;
+          }),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(NavigationService.currentRoute, Routes.notes);
+
+    chosen.value = false;
+    await tester.pumpAndSettle();
+
+    expect(NavigationService.currentRoute, Routes.chat);
+    expect(controllers.activeTabNotifier.currentValue, SidebarTabId.notes);
+  });
 
   testWidgets('legacy Notes links select the Notes tab', (tester) async {
     final controllers = SidebarTestSidebarHarnessControllers();

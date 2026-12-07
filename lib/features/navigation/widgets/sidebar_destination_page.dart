@@ -106,6 +106,14 @@ class _SidebarDestinationPageState
     if (!ref.read(appSettingsProvider).slidingSidebarEnabled &&
         !ref.read(nativeDrawerChosenProvider) &&
         SidebarDestinationScope.isActive(context, widget.destination)) {
+      // In the tabbed layout the destination lives on as the sidebar's tab:
+      // the person finds it there, as the build's own fallback leaves it.
+      if (ref
+          .read(sidebarNavigationSnapshotProvider)
+          .tabs
+          .contains(widget.destination)) {
+        ref.read(sidebarActiveTabProvider.notifier).set(widget.destination);
+      }
       NavigationService.router.go(Routes.chat);
     }
   }
