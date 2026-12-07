@@ -374,7 +374,7 @@ final class AdminService {
             authSnapshot: snapshot,
           );
           _stillIn(key.accountId, session, api, snapshot);
-          final hidden = await _hidden(api, snapshot, session);
+          final hidden = await _hidden(key.accountId, api, snapshot, session);
           _stillIn(key.accountId, session, api, snapshot);
           return AdminGroupPermissions(
             accountId: key.accountId,
@@ -446,7 +446,7 @@ final class AdminService {
         _learn(e, session);
       }
       _stillIn(accountId, session, api, snapshot);
-      final hidden = await _hidden(api, snapshot, session);
+      final hidden = await _hidden(accountId, api, snapshot, session);
       _stillIn(accountId, session, api, snapshot);
       bool shown(OpenWebUiPermissionEntry e) =>
           !hidden.contains((e.section, e.key));
@@ -488,6 +488,7 @@ final class AdminService {
   /// is as it was). Not read: the flags last read here for this account's
   /// session stand; before any, the app's own config.
   Future<Set<(String, String)>> _hidden(
+    String accountId,
     ApiService api,
     ApiAuthSnapshot snapshot,
     Object session,
@@ -498,6 +499,9 @@ final class AdminService {
         authSnapshot: snapshot,
         withAudio: false,
       );
+      // An answer counts only for the account it was asked for: one that
+      // comes back after another account took charge stores nothing.
+      _stillIn(accountId, session, api, snapshot);
       if (config != null) {
         final hidden = openWebUiPermissionsHidden(
           config: config.copyWith(serverId: server),
@@ -506,6 +510,8 @@ final class AdminService {
         _lastHidden = (session: session, server: server, hidden: hidden);
         return hidden;
       }
+    } on RpcError {
+      rethrow;
     } on Object {
       // The flags last read stand.
     }

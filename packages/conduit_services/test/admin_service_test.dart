@@ -787,6 +787,23 @@ void main() {
     // Another account: nothing read for it yet, so the app's config decides.
     switchAccount();
     check(await drawn()).not((it) => it.contains('features.web_search'));
+    // A config read asked for one account that answers after another has
+    // signed in and read its own leaves the newer account's flags alone.
+    final slow = owui.hold('GET', '/api/config', 200, config(webSearch: true));
+    final first = drawn().then<Object?>((_) => null, onError: (Object e) => e);
+    await slow.arrived;
+    switchAccount();
+    owui.answer('GET', '/api/config', 200, config(webSearch: false));
+    check(await drawn()).not((it) => it.contains('features.web_search'));
+    slow.release();
+    check(await first).isA<RpcError>();
+    _Config.served = const BackendConfig(
+      serverId: _account,
+      enableWebSearch: true,
+    );
+    container.invalidate(backendConfigProvider);
+    owui.lose('GET', '/api/config');
+    check(await drawn()).not((it) => it.contains('features.web_search'));
   });
 
   test('the defaults are read with a version and the stock values; a save '

@@ -161,7 +161,12 @@ impl GroupsState {
             return None;
         }
         let account_id = self.account_id.clone();
-        let (generation, _) = self.defaults.as_mut()?.draft.request(&account_id);
+        let generation = self.next_read();
+        let (generation, _) = self
+            .defaults
+            .as_mut()?
+            .draft
+            .request_numbered(&account_id, generation);
         Some((generation, AdminDefaultPermissionsQuery { account_id }))
     }
 
@@ -260,6 +265,9 @@ impl GroupsState {
             self.not_admin = true;
             return true;
         }
+        // Numbered now: the read-back is adopted as a read of its own.
+        let generation = self.next_read();
+        let account = self.account_id.clone();
         let Some(pane) = self.defaults.as_mut() else {
             return true;
         };
@@ -300,8 +308,7 @@ impl GroupsState {
         };
         if let Some(back) = read_back {
             let stock = back.stock.clone();
-            let account = self.account_id.clone();
-            let (generation, _) = pane.draft.request(&account);
+            let (generation, _) = pane.draft.request_numbered(&account, generation);
             if pane.draft.adopt(generation, as_read(back)) {
                 pane.stock = stock;
             }
@@ -897,5 +904,30 @@ mod tests {
         assert_eq!(pane.notice, Some(GroupNotice::ChangedElsewhereKept));
         assert!(pane.draft.value(&sw("chat.edit")));
         assert_eq!(s.defaults_save_of().map(|e| e.seen_version), Some(9));
+    }
+    #[test]
+    fn a_read_from_a_closed_pane_is_never_taken_by_the_pane_reopened() {
+        let mut s = GroupsState::new(ME.into());
+        let g = s.list_request();
+        s.adopt_list(
+            g,
+            AdminGroupList {
+                account_id: ME.into(),
+                groups: vec![group("a")],
+                failure: None,
+            },
+        );
+        // The defaults: a read out, the pane closed, reopened, its own read
+        // out, then the old answer arrives (saying not an admin, too).
+        assert!(s.show_defaults());
+        let (old, _) = s.defaults_request().unwrap();
+        s.select("a".into());
+        assert!(s.show_defaults());
+        let (new, _) = s.defaults_request().unwrap();
+        let mut late = defaults(7, switches());
+        late.failure = Some(AdminReadFailure::NotAdmin);
+        assert!(!s.adopt_defaults(old, late), "the old answer");
+        assert!(!s.not_admin);
+        assert!(s.adopt_defaults(new, defaults(8, switches())), "its own");
     }
 }

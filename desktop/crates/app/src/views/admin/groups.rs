@@ -317,6 +317,7 @@ pub struct GroupsState {
     unconfirmed: Option<String>,
     refresh: bool,
     pub(super) ended: u64,
+    reads: u64,
 }
 
 impl GroupsState {
@@ -349,6 +350,7 @@ impl GroupsState {
             unconfirmed: None,
             refresh: false,
             ended: 0,
+            reads: 0,
         }
     }
 
@@ -779,7 +781,12 @@ impl GroupsState {
             self.permissions = Some(PermissionsDraft::new(id));
         }
         let account = self.account_id.clone();
-        Some(self.permissions.as_mut()?.request(&account))
+        let generation = self.next_read();
+        Some(
+            self.permissions
+                .as_mut()?
+                .request_numbered(&account, generation),
+        )
     }
 
     pub fn adopt_permissions(&mut self, generation: u64, reply: AdminGroupPermissions) -> bool {
@@ -828,6 +835,14 @@ impl GroupsState {
         if let Some(draft) = self.permissions.as_mut() {
             draft.forget_reads();
         }
+    }
+
+    /// The number of the next permissions read, of whichever draft: one
+    /// counter for the window, so an answer to a read of a draft since
+    /// closed never matches a later one's.
+    pub(super) fn next_read(&mut self) -> u64 {
+        self.reads += 1;
+        self.reads
     }
 
     pub(super) fn saving(&self, action: GroupAction) -> bool {
@@ -2737,6 +2752,29 @@ mod tests {
                 .changes
                 .get(&sw("chat.edit")),
             Some(&true)
+        );
+    }
+
+    #[test]
+    fn a_permissions_read_for_a_group_left_is_never_taken_when_it_is_shown_again() {
+        use crate::views::admin::permissions::tests::{lamp_room, reply};
+        let mut s = showing(vec![group("a", None), group("b", None)], "a");
+        let (old, _) = s.permissions_for_shown().unwrap();
+        // Another group, then back: a's draft starts again.
+        let (g, _) = s.select("b".into()).unwrap();
+        s.adopt_detail(g, detail(group("b", None)));
+        s.settle_drafts();
+        let (g, _) = s.select("a".into()).unwrap();
+        s.adopt_detail(g, detail(group("a", None)));
+        s.settle_drafts();
+        let (new, _) = s.permissions_for_shown().unwrap();
+        assert!(
+            !s.adopt_permissions(old, reply("a", 100, lamp_room())),
+            "the old answer"
+        );
+        assert!(
+            s.adopt_permissions(new, reply("a", 101, lamp_room())),
+            "its own"
         );
     }
 

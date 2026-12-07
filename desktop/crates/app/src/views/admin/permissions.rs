@@ -99,9 +99,18 @@ impl PermissionsDraft {
         self.generation > 0
     }
 
-    /// No read out now is answered: its answer is dropped.
+    /// A read numbered by the caller's own counter, unique across drafts:
+    /// an answer to a read of a draft since dropped never matches it.
+    pub fn request_numbered(&mut self, account_id: &str, generation: u64) -> (u64, AdminGroupKey) {
+        let (_, key) = self.request(account_id);
+        self.generation = generation;
+        (generation, key)
+    }
+
+    /// No read out now is answered: its answer is dropped (no numbered
+    /// read is 0).
     pub fn forget_reads(&mut self) {
-        self.generation += 1;
+        self.generation = 0;
     }
 
     /// A read's answer; false when an older ask's, or another group's.
