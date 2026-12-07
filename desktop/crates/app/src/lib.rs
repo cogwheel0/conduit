@@ -1119,16 +1119,41 @@ fn close_window(w: AnyWindowHandle, cx: &mut App) {
     if main == Some(w) {
         desktop::main_window_leaving(cx);
     }
-    // The Admin Panel's rows and details go with its window, not at the next
-    // open (remove_window runs no should-close handler).
+    // The Admin Panel closes by its own rule (remove_window runs no
+    // should-close handler).
     if cx
         .try_global::<AppState>()
         .and_then(|s| s.admin_window.as_ref())
         .is_some_and(|(h, _)| *h == w)
     {
-        cx.global_mut::<AppState>().admin_window = None;
+        close_admin(|_| {}, cx);
+        return;
     }
     let _ = w.update(cx, |_, window, _| window.remove_window());
+}
+
+/// Closes the Admin Panel, however asked, by its rule
+/// ([`views::admin::AdminWindow::close`]): its rows and details go with it,
+/// and `then` runs once it has gone. False with no Admin Panel open.
+fn close_admin(then: impl FnOnce(&mut App) + 'static, cx: &mut App) -> bool {
+    let Some((handle, view)) = cx
+        .try_global::<AppState>()
+        .and_then(|s| s.admin_window.clone())
+    else {
+        return false;
+    };
+    let closed = Box::new(move |cx: &mut App| {
+        cx.global_mut::<AppState>().admin_window = None;
+        then(cx);
+    });
+    let open = handle.update(cx, |_, window, cx| {
+        view.update(cx, |v, cx| v.close(closed, window, cx))
+    });
+    if open.is_err() {
+        cx.global_mut::<AppState>().admin_window = None;
+        return false;
+    }
+    true
 }
 
 /// Runs `f` on the window in front once it is free: a key's binding, and a
@@ -1145,7 +1170,17 @@ fn with_active_window(cx: &mut App, f: impl FnOnce(&mut gpui_kit::Window) + 'sta
 
 fn register_actions(cx: &mut App) {
     views::chat::remote_image::register(cx);
-    cx.on_action(|_: &Quit, cx| crate::views::sheet::quit(cx));
+    // Quit with the Admin Panel open closes it by its rule first.
+    cx.on_action(|_: &Quit, cx| {
+        crate::views::sheet::quit_with(
+            cx,
+            std::rc::Rc::new(|cx: &mut App| {
+                if !close_admin(|cx| cx.quit(), cx) {
+                    cx.quit();
+                }
+            }),
+        )
+    });
     cx.on_action(|_: &About, cx| open_settings(Some(Tab::About), cx));
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
@@ -1511,9 +1546,13 @@ pub fn open_admin(cx: &mut App) {
         Ok((handle, view)) => {
             cx.global_mut::<AppState>().admin_window = Some((handle, view));
             let _ = handle.update(cx, |_, window, cx| {
+                // Its close button: asked by the panel's rule, which closes
+                // it itself when it may.
                 window.on_window_should_close(cx, |_, cx| {
-                    cx.global_mut::<AppState>().admin_window = None;
-                    true
+                    cx.defer(|cx| {
+                        close_admin(|_| {}, cx);
+                    });
+                    false
                 });
             });
         }

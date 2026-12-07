@@ -32,6 +32,7 @@ use conduit_protocol::{
     AdminGroupShare, AdminReadFailure, AdminRefusal, AdminUserPage, AdminUserQuery, AdminUserSort,
 };
 
+use super::access::AccessPane;
 use super::defaults::DefaultsPane;
 use super::permissions::{PermissionsDraft, Switch};
 
@@ -190,6 +191,18 @@ pub struct Picker {
     pub people: Option<AdminUserPage>,
 }
 
+impl Picker {
+    /// The person is in the group already, as the page shown says: marked,
+    /// and never chosen.
+    pub fn already_in(&self, user_id: &str) -> bool {
+        self.people.as_ref().is_some_and(|p| {
+            p.items
+                .iter()
+                .any(|u| u.id == user_id && u.group_ids.contains(&self.group_id))
+        })
+    }
+}
+
 /// What a failed read draws in place of what it would have shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadFailed {
@@ -300,6 +313,8 @@ pub struct GroupsState {
     pub permissions: Option<PermissionsDraft>,
     /// The Default Permissions pane, while it is shown in place of a group.
     pub defaults: Option<DefaultsPane>,
+    /// The Access tab, for the group shown.
+    pub access: Option<AccessPane>,
     pub creating: Option<CreateDraft>,
     pub picker: Option<Picker>,
     /// The name of the group just deleted, for the pane to say so.
@@ -339,6 +354,7 @@ impl GroupsState {
             general: None,
             permissions: None,
             defaults: None,
+            access: None,
             creating: None,
             picker: None,
             deleted: None,
@@ -360,12 +376,15 @@ impl GroupsState {
         self.list_generation += 1;
         self.detail_generation += 1;
         self.members_generation += 1;
-        self.people_generation += 1;
+        self.people_generation = self.next_read();
         if let Some(draft) = self.permissions.as_mut() {
             draft.forget_reads();
         }
         if let Some(pane) = self.defaults.as_mut() {
             pane.draft.forget_reads();
+        }
+        if let Some(pane) = self.access.as_mut() {
+            pane.forget_read();
         }
     }
 
@@ -837,8 +856,8 @@ impl GroupsState {
         }
     }
 
-    /// The number of the next permissions read, of whichever draft: one
-    /// counter for the window, so an answer to a read of a draft since
+    /// The number of the next permissions, Access or Add Members read: one
+    /// counter for the window, so an answer to a read of a pane since
     /// closed never matches a later one's.
     pub(super) fn next_read(&mut self) -> u64 {
         self.reads += 1;
@@ -1005,15 +1024,16 @@ impl GroupsState {
             picker.page = page;
             picker.people = None;
         }
-        self.people_generation += 1;
+        let (query, page) = (picker.query.clone(), picker.page as i64);
+        self.people_generation = self.next_read();
         Some((
             self.people_generation,
             AdminUserQuery {
                 account_id: self.account_id.clone(),
-                query: picker.query.clone(),
+                query,
                 sort: AdminUserSort::Name,
                 descending: false,
-                page: picker.page as i64,
+                page,
             },
         ))
     }
@@ -1049,16 +1069,27 @@ impl GroupsState {
             picker.page = page.page.max(1) as usize;
         }
         picker.people = Some(page);
+        // One the page now marks is no longer chosen.
+        let marked: Vec<String> = picker
+            .chosen
+            .iter()
+            .filter(|id| picker.already_in(id))
+            .cloned()
+            .collect();
+        for id in marked {
+            picker.chosen.remove(&id);
+        }
         true
     }
 
     /// Choose or unchoose a person; not while a change is out, which would
-    /// not carry it.
+    /// not carry it, nor one already in the group.
     pub fn toggle_chosen(&mut self, user_id: &str) {
         if self.changing.is_some() {
             return;
         }
         if let Some(p) = self.picker.as_mut()
+            && !p.already_in(user_id)
             && !p.chosen.remove(user_id)
         {
             p.chosen.insert(user_id.to_string());
@@ -1380,8 +1411,9 @@ impl GroupsState {
         std::mem::take(&mut self.refresh)
     }
 
-    /// A draft lives only while its form is drawn: the General form and
-    /// the picker for the group drawn, New Group while the panel is.
+    /// A draft lives only while its form is drawn: the General form, the
+    /// picker and the Access tab for the group drawn, New Group while the
+    /// panel is.
     pub fn settle_drafts(&mut self) {
         let drawn = if self.not_admin || self.creating.is_some() {
             None
@@ -1397,6 +1429,9 @@ impl GroupsState {
         if self.permissions.as_ref().map(|p| &p.group_id) != drawn.as_ref() {
             self.permissions = None;
         }
+        if self.access.as_ref().map(|p| &p.group_id) != drawn.as_ref() {
+            self.access = None;
+        }
         if self.not_admin {
             self.creating = None;
             self.defaults = None;
@@ -1405,13 +1440,14 @@ impl GroupsState {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::views::admin::permissions::tests::sw;
+    use conduit_protocol::AdminUserRow;
 
     const ME: &str = "account-avery";
 
-    fn group(id: &str, parent: Option<&str>) -> AdminGroup {
+    pub(crate) fn group(id: &str, parent: Option<&str>) -> AdminGroup {
         AdminGroup {
             id: id.into(),
             name: format!("Group {id}"),
@@ -1451,7 +1487,7 @@ mod tests {
     }
 
     /// The list of `groups`, with `id` selected and read.
-    fn showing(groups: Vec<AdminGroup>, id: &str) -> GroupsState {
+    pub(crate) fn showing(groups: Vec<AdminGroup>, id: &str) -> GroupsState {
         let mut s = GroupsState::new(ME.into());
         let g = s.list_request();
         let read = groups.iter().find(|x| x.id == id).cloned().unwrap();
@@ -1950,6 +1986,56 @@ mod tests {
             s.picker.as_ref().unwrap().chosen,
             BTreeSet::from(["u-nell".to_string(), "u-wren".into()])
         );
+    }
+
+    #[test]
+    fn people_already_in_the_group_are_marked_by_the_page_shown_and_never_chosen() {
+        fn person(id: &str, groups: &[&str]) -> AdminUserRow {
+            AdminUserRow {
+                id: id.into(),
+                name: String::new(),
+                email: String::new(),
+                role: "user".into(),
+                last_active_at: 0,
+                created_at: 0,
+                group_ids: groups.iter().map(|g| g.to_string()).collect(),
+            }
+        }
+        let page_of = |rows: Vec<AdminUserRow>| AdminUserPage {
+            items: rows,
+            ..people(1, 2, "", None)
+        };
+        let mut s = showing(vec![group("a", None), group("b", None)], "a");
+        assert!(s.begin_picker());
+        let (g1, _) = s.people_request("", 0).unwrap();
+        assert!(s.adopt_people(
+            g1,
+            page_of(vec![person("u-wren", &["a"]), person("u-nell", &["b"])])
+        ));
+        let picker = || s.picker.clone().unwrap();
+        assert!(picker().already_in("u-wren"));
+        assert!(!picker().already_in("u-nell"));
+        s.toggle_chosen("u-wren");
+        s.toggle_chosen("u-nell");
+        assert_eq!(
+            s.picker.as_ref().unwrap().chosen,
+            BTreeSet::from(["u-nell".to_string()])
+        );
+        // Read again after Nell joined elsewhere: marked, and no longer chosen.
+        let (g2, _) = s.people_again().unwrap();
+        assert!(s.adopt_people(
+            g2,
+            page_of(vec![
+                person("u-wren", &["a"]),
+                person("u-nell", &["a", "b"])
+            ])
+        ));
+        let p = s.picker.clone().unwrap();
+        assert!(p.already_in("u-nell"));
+        assert!(p.chosen.is_empty());
+        // An older answer that says otherwise changes nothing.
+        assert!(!s.adopt_people(g1, page_of(vec![person("u-nell", &["b"])])));
+        assert!(s.picker.as_ref().unwrap().already_in("u-nell"));
     }
 
     #[test]

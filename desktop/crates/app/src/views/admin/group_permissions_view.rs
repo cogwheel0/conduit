@@ -110,6 +110,26 @@ impl AdminWindow {
         .detach();
     }
 
+    /// The window's close, however asked (its button, ⌘W, Quit), by the
+    /// same rule as a way out: refused with a beep while a change is out,
+    /// asked first when switches would be lost. `closed` runs once it has
+    /// gone.
+    pub(crate) fn close(
+        &mut self,
+        closed: Box<dyn FnOnce(&mut gpui_kit::App)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.groups.leaving(&Leave::Window) == Leaving::Refused {
+            crate::shell::sheet::beep(cx);
+            return;
+        }
+        self.leaving_switches(Leave::Window, window, cx, move |_, window, cx| {
+            window.remove_window();
+            closed(cx);
+        });
+    }
+
     /// A way out of the group or pane shown ([`GroupsState::leaving`]):
     /// nothing while it isn't allowed now; asked first, as Settings asks
     /// before closing unsaved edits, when switches would be lost (Discard

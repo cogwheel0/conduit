@@ -2473,6 +2473,12 @@
   "desktopAdminDefaultsAskSave": "Zmeniť pre všetkých",
   "desktopAdminDefaultsChangedElsewhereKept": "Predvolené oprávnenia sa od začiatku úprav zmenili inde, takže vaše zmeny neboli uložené. Teraz ukazujú stav servera a vaše zmeny tu zostávajú na uloženie.",
   "desktopAdminDefaultsChangedElsewhereUnread": "Predvolené oprávnenia sa od začiatku úprav zmenili inde, takže vaše zmeny neboli uložené. Nepodarilo sa ich znova načítať, takže sa stále zobrazujú tak, ako boli, aj s vašimi zmenami.",
+  "desktopAdminAlreadyInGroup": "Už je v tejto skupine",
+  "desktopAdminGroupAccessTab": "Prístup",
+  "desktopAdminAccessCount": "Dostupné: {count} z {total}",
+  "desktopAdminAccessNoModels": "Žiadne dostupné modely",
+  "desktopAdminAccessNoKnowledge": "Žiadne dostupné znalostné bázy",
+  "desktopAdminAccessNoTools": "Žiadne dostupné nástroje",
   "desktopAdminDefaultsNotSent": "Predvolené oprávnenia sa pred uložením nepodarilo načítať, takže nič nebolo odoslané. Vaše zmeny tu stále sú.",
   "desktopAdminDefaultsMadeUnread": "Zmena bola vykonaná, ale predvolené oprávnenia sa nepodarilo znova načítať. Zobrazuje sa to, čo bolo uložené."
 }

@@ -2473,6 +2473,12 @@
   "desktopAdminDefaultsAskSave": "為所有人變更",
   "desktopAdminDefaultsChangedElsewhereKept": "自你開始編輯以來，預設權限已在別處變更，因此你的變更未儲存。現在顯示的是伺服器上的內容，你的變更仍保留在此，可再次儲存。",
   "desktopAdminDefaultsChangedElsewhereUnread": "自你開始編輯以來，預設權限已在別處變更，因此你的變更未儲存。無法重新讀取預設權限，因此仍顯示其先前的樣子，並保留你的變更。",
+  "desktopAdminAlreadyInGroup": "已在此群組中",
+  "desktopAdminGroupAccessTab": "存取權限",
+  "desktopAdminAccessCount": "{total} 個中可存取 {count} 個",
+  "desktopAdminAccessNoModels": "沒有可存取的模型",
+  "desktopAdminAccessNoKnowledge": "沒有可存取的知識庫",
+  "desktopAdminAccessNoTools": "沒有可存取的工具",
   "desktopAdminDefaultsNotSent": "儲存前無法讀取預設權限，因此未傳送任何內容。你的變更仍在。",
   "desktopAdminDefaultsMadeUnread": "變更已完成，但無法重新讀取預設權限。此處顯示的是已儲存的內容。"
 }

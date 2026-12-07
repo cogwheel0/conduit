@@ -8,6 +8,8 @@
 //! it, and the window closes when another account takes over or the
 //! session ends. What it holds apart from drawing is in [`state`].
 
+mod access;
+mod access_view;
 mod defaults;
 mod defaults_view;
 mod group_permissions_view;
@@ -139,6 +141,7 @@ enum GroupTab {
     General,
     Permissions,
     Members,
+    Access,
 }
 
 pub struct AdminWindow {
@@ -159,6 +162,7 @@ pub struct AdminWindow {
     _group: Option<Task<()>>,
     _members: Option<Task<()>>,
     _permissions: Option<Task<()>>,
+    _access: Option<Task<()>>,
     _defaults: Option<Task<()>>,
     _picker: Option<Task<()>>,
     search: Entity<InputState>,
@@ -388,6 +392,7 @@ impl AdminWindow {
             _group: None,
             _members: None,
             _permissions: None,
+            _access: None,
             _defaults: None,
             _picker: None,
             search,
@@ -1180,6 +1185,9 @@ impl AdminWindow {
                 self.read_members(cx);
                 if self.groups.permissions.is_some() {
                     self.read_permissions(cx);
+                }
+                if self.groups.access.is_some() {
+                    self.read_access(cx);
                 }
                 if self.groups.defaults.is_some() {
                     self.read_defaults(cx);

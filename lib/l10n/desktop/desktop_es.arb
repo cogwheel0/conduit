@@ -2473,6 +2473,12 @@
   "desktopAdminDefaultsAskSave": "Cambiar para todos",
   "desktopAdminDefaultsChangedElsewhereKept": "Los permisos predeterminados cambiaron en otro lugar desde que empezaste, así que tus cambios no se guardaron. Ahora muestran lo que tiene el servidor, con tus cambios aún aquí para guardar.",
   "desktopAdminDefaultsChangedElsewhereUnread": "Los permisos predeterminados cambiaron en otro lugar desde que empezaste, así que tus cambios no se guardaron. No se pudieron volver a leer, así que siguen mostrándose como estaban, con tus cambios.",
+  "desktopAdminAlreadyInGroup": "Ya está en este grupo",
+  "desktopAdminGroupAccessTab": "Acceso",
+  "desktopAdminAccessCount": "Accesibles: {count} de {total}",
+  "desktopAdminAccessNoModels": "No hay modelos accesibles",
+  "desktopAdminAccessNoKnowledge": "No hay bases de conocimiento accesibles",
+  "desktopAdminAccessNoTools": "No hay herramientas accesibles",
   "desktopAdminDefaultsNotSent": "No se pudieron leer los permisos predeterminados antes de guardar, así que no se envió nada. Tus cambios siguen aquí.",
   "desktopAdminDefaultsMadeUnread": "El cambio se hizo, pero no se pudieron volver a leer los permisos predeterminados. Esto muestra lo que se guardó."
 }

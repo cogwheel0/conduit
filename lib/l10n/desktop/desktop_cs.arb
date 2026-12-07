@@ -2473,6 +2473,12 @@
   "desktopAdminDefaultsAskSave": "Změnit pro všechny",
   "desktopAdminDefaultsChangedElsewhereKept": "Výchozí oprávnění se od začátku úprav změnila jinde, takže vaše změny nebyly uloženy. Nyní ukazují stav serveru a vaše změny tu zůstávají k uložení.",
   "desktopAdminDefaultsChangedElsewhereUnread": "Výchozí oprávnění se od začátku úprav změnila jinde, takže vaše změny nebyly uloženy. Nepodařilo se je znovu načíst, takže se stále zobrazují tak, jak byla, i s vašimi změnami.",
+  "desktopAdminAlreadyInGroup": "Už je v této skupině",
+  "desktopAdminGroupAccessTab": "Přístup",
+  "desktopAdminAccessCount": "Dostupné: {count} z {total}",
+  "desktopAdminAccessNoModels": "Žádné dostupné modely",
+  "desktopAdminAccessNoKnowledge": "Žádné dostupné znalostní báze",
+  "desktopAdminAccessNoTools": "Žádné dostupné nástroje",
   "desktopAdminDefaultsNotSent": "Výchozí oprávnění se před uložením nepodařilo načíst, takže nic nebylo odesláno. Vaše změny tu stále jsou.",
   "desktopAdminDefaultsMadeUnread": "Změna byla provedena, ale výchozí oprávnění se nepodařilo znovu načíst. Zobrazuje se to, co bylo uloženo."
 }
