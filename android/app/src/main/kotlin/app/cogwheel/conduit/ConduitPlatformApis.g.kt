@@ -438,7 +438,11 @@ enum class PlatformNativeDrawerHandOffKind(val raw: Int) {
 enum class PlatformNativeDrawerHandOffOutcome(val raw: Int) {
   /** Done: the drawer closes. */
   COMMITTED(0),
-  /** Dropped, as when something newer took over: the drawer stays. */
+  /**
+   * Dropped, as when something newer took over: the drawer stays. Settings
+   * is the exception: it waits for the drawer to go before it opens, so
+   * when it is dropped the drawer has already gone.
+   */
   CANCELLED(1),
   /**
    * It did not work, and Flutter shows its usual message, which it draws

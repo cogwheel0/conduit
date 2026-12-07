@@ -327,7 +327,9 @@ enum PlatformNativeDrawerHandOffKind: Int, CaseIterable {
 enum PlatformNativeDrawerHandOffOutcome: Int, CaseIterable {
   /// Done: the drawer closes.
   case committed = 0
-  /// Dropped, as when something newer took over: the drawer stays.
+  /// Dropped, as when something newer took over: the drawer stays. Settings
+  /// is the exception: it waits for the drawer to go before it opens, so
+  /// when it is dropped the drawer has already gone.
   case cancelled = 1
   /// It did not work, and Flutter shows its usual message, which it draws
   /// under the drawer: the drawer closes so it can be read.

@@ -236,7 +236,9 @@ enum PlatformNativeDrawerHandOffOutcome {
   /// Done: the drawer closes.
   committed,
 
-  /// Dropped, as when something newer took over: the drawer stays.
+  /// Dropped, as when something newer took over: the drawer stays. Settings
+  /// is the exception: it waits for the drawer to go before it opens, so
+  /// when it is dropped the drawer has already gone.
   cancelled,
 
   /// It did not work, and Flutter shows its usual message, which it draws
