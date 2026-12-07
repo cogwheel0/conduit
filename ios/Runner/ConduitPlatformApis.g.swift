@@ -4090,6 +4090,17 @@ struct PlatformNativeDrawerShown: Hashable, CustomStringConvertible {
   /// The sidebar's destinations besides its chats, in its order, by the
   /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
   var destinations: [String]
+  /// The sidebar profile button's image, as its native glass button draws
+  /// it: the account's photo or initials centred on a 44 pt canvas (PNG).
+  /// Null while it loads, or with no account to show.
+  var profileImage: FlutterStandardTypedData? = nil
+  /// What the page pushed aside looks like, as the sliding sidebar draws
+  /// it: the corner radius it reaches when open (the screen's), the page's
+  /// colour behind those corners and under its veil, and its text's colour,
+  /// toward which the veil greys and in which its edge is drawn (ARGB).
+  var pageCornerRadius: Double
+  var pageColor: Int64
+  var pageTextColor: Int64
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -4098,12 +4109,20 @@ struct PlatformNativeDrawerShown: Hashable, CustomStringConvertible {
     let folderId: String? = nilOrValue(pigeonVar_list[1])
     let destination: String? = nilOrValue(pigeonVar_list[2])
     let destinations = pigeonVar_list[3] as! [String]
+    let profileImage: FlutterStandardTypedData? = nilOrValue(pigeonVar_list[4])
+    let pageCornerRadius = pigeonVar_list[5] as! Double
+    let pageColor = pigeonVar_list[6] as! Int64
+    let pageTextColor = pigeonVar_list[7] as! Int64
 
     return PlatformNativeDrawerShown(
       chatId: chatId,
       folderId: folderId,
       destination: destination,
-      destinations: destinations
+      destinations: destinations,
+      profileImage: profileImage,
+      pageCornerRadius: pageCornerRadius,
+      pageColor: pageColor,
+      pageTextColor: pageTextColor
     )
   }
   func toList() -> [Any?] {
@@ -4112,13 +4131,17 @@ struct PlatformNativeDrawerShown: Hashable, CustomStringConvertible {
       folderId,
       destination,
       destinations,
+      profileImage,
+      pageCornerRadius,
+      pageColor,
+      pageTextColor,
     ]
   }
   static func == (lhs: PlatformNativeDrawerShown, rhs: PlatformNativeDrawerShown) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.folderId, rhs.folderId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destination, rhs.destination) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destinations, rhs.destinations)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.folderId, rhs.folderId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destination, rhs.destination) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destinations, rhs.destinations) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.profileImage, rhs.profileImage) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageCornerRadius, rhs.pageCornerRadius) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageColor, rhs.pageColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageTextColor, rhs.pageTextColor)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -4127,10 +4150,14 @@ struct PlatformNativeDrawerShown: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: folderId, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: destination, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: destinations, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: profileImage, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: pageCornerRadius, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: pageColor, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: pageTextColor, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeDrawerShown(chatId: \(String(describing: chatId)), folderId: \(String(describing: folderId)), destination: \(String(describing: destination)), destinations: \(String(describing: destinations)))"
+    return "PlatformNativeDrawerShown(chatId: \(String(describing: chatId)), folderId: \(String(describing: folderId)), destination: \(String(describing: destination)), destinations: \(String(describing: destinations)), profileImage: \(String(describing: profileImage)), pageCornerRadius: \(String(describing: pageCornerRadius)), pageColor: \(String(describing: pageColor)), pageTextColor: \(String(describing: pageTextColor)))"
   }
 }
 

@@ -102,14 +102,33 @@ class ResponsiveDrawerLayout extends StatefulWidget {
   State<ResponsiveDrawerLayout> createState() => ResponsiveDrawerLayoutState();
 }
 
+/// Radius the pushed content's corners reach where the screen's is unknown.
+const double _kPushedContentCornerRadius = 36.0;
+
+/// Radius the pushed content's corners reach when the drawer is open: the
+/// screen's own, so the content follows the display's curve, when the app
+/// fills the screen and the system reports one. The native drawer rounds
+/// the page it pushes to the same.
+double pushedContentCornerRadius(BuildContext context) {
+  final device = PlatformUiCapabilities.displayCornerRadius;
+  if (device == null || PlatformUiCapabilities.isIOSAppOnMac) {
+    return _kPushedContentCornerRadius;
+  }
+  final display = View.of(context).display.size;
+  final window =
+      MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
+  // A window smaller than the screen has corners of its own.
+  final fillsScreen =
+      (display.longestSide - window.longestSide).abs() < 1 &&
+      (display.shortestSide - window.shortestSide).abs() < 1;
+  return fillsScreen ? device : _kPushedContentCornerRadius;
+}
+
 class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     with SingleTickerProviderStateMixin
     implements SidebarDrawerController {
   // Matches Flutter's default Material drawer edge width.
   static const double _kDrawerEdgeDragWidth = 20.0;
-
-  /// Radius the pushed content's corners reach where the screen's is unknown.
-  static const double _kPushedContentCornerRadius = 36.0;
 
   /// How far the pushed content fades, when the drawer is open, toward a
   /// grey [_kPushedContentVeilTone] of the way from the page to its text. The
@@ -148,24 +167,6 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     stiffness: 600.0,
     damping: 44.0,
   );
-
-  /// Radius the pushed content's corners reach when the drawer is open: the
-  /// screen's own, so the content follows the display's curve, when the app
-  /// fills the screen and the system reports one.
-  double _pushedContentCornerRadius(BuildContext context) {
-    final device = PlatformUiCapabilities.displayCornerRadius;
-    if (device == null || PlatformUiCapabilities.isIOSAppOnMac) {
-      return _kPushedContentCornerRadius;
-    }
-    final display = View.of(context).display.size;
-    final window =
-        MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
-    // A window smaller than the screen has corners of its own.
-    final fillsScreen =
-        (display.longestSide - window.longestSide).abs() < 1 &&
-        (display.shortestSide - window.shortestSide).abs() < 1;
-    return fillsScreen ? device : _kPushedContentCornerRadius;
-  }
 
   bool _isTablet(BuildContext context) {
     _cachedIsTablet = usesPersistentTabletSidebar(context);
@@ -825,7 +826,7 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     final roundContent = widget.pushContent && widget.roundPushedContent;
     // Fixed for the whole animation, so they are read once per build.
     final cornerRadius = roundContent
-        ? _pushedContentCornerRadius(context)
+        ? pushedContentCornerRadius(context)
         : 0.0;
     final veil = Color.lerp(
       theme.surfaceBackground,

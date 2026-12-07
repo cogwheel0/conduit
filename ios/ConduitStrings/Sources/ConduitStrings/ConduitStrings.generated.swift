@@ -68,6 +68,7 @@ extension ConduitStrings {
         "recent": .text("Nedávné"),
         "sharedBadge": .text("Sdíleno"),
         "noConversationsYet": .text("Zatím žádné konverzace"),
+        "account": .text("Účet"),
         "chatListSectionExpanded": .text("Rozbaleno"),
         "chatListSectionCollapsed": .text("Sbaleno"),
       ])
@@ -128,6 +129,7 @@ extension ConduitStrings {
         "recent": .text("Zuletzt"),
         "sharedBadge": .text("Geteilt"),
         "noConversationsYet": .text("Noch keine Unterhaltungen"),
+        "account": .text("Konto"),
         "chatListSectionExpanded": .text("Erweitert"),
         "chatListSectionCollapsed": .text("Reduziert"),
       ])
@@ -188,6 +190,7 @@ extension ConduitStrings {
         "recent": .text("Reciente"),
         "sharedBadge": .text("Compartido"),
         "noConversationsYet": .text("Aún no hay conversaciones"),
+        "account": .text("Cuenta"),
         "chatListSectionExpanded": .text("Expandido"),
         "chatListSectionCollapsed": .text("Contraído"),
       ])
@@ -248,6 +251,7 @@ extension ConduitStrings {
         "recent": .text("Récent"),
         "sharedBadge": .text("Partagé"),
         "noConversationsYet": .text("Aucune conversation pour l'instant"),
+        "account": .text("Compte"),
         "chatListSectionExpanded": .text("Développé"),
         "chatListSectionCollapsed": .text("Réduit"),
       ])
@@ -308,6 +312,7 @@ extension ConduitStrings {
         "recent": .text("Recenti"),
         "sharedBadge": .text("Condivisa"),
         "noConversationsYet": .text("Ancora nessuna conversazione"),
+        "account": .text("Account"),
         "chatListSectionExpanded": .text("Espanso"),
         "chatListSectionCollapsed": .text("Compresso"),
       ])
@@ -368,6 +373,7 @@ extension ConduitStrings {
         "recent": .text("最近"),
         "sharedBadge": .text("共有済み"),
         "noConversationsYet": .text("まだ会話がありません"),
+        "account": .text("アカウント"),
         "chatListSectionExpanded": .text("展開"),
         "chatListSectionCollapsed": .text("折りたたみ"),
       ])
@@ -428,6 +434,7 @@ extension ConduitStrings {
         "recent": .text("최근"),
         "sharedBadge": .text("공유됨"),
         "noConversationsYet": .text("아직 대화가 없습니다"),
+        "account": .text("계정"),
         "chatListSectionExpanded": .text("펼쳐짐"),
         "chatListSectionCollapsed": .text("접힘"),
       ])
@@ -488,6 +495,7 @@ extension ConduitStrings {
         "recent": .text("Recent"),
         "sharedBadge": .text("Gedeeld"),
         "noConversationsYet": .text("Nog geen gesprekken"),
+        "account": .text("Account"),
         "chatListSectionExpanded": .text("Uitgevouwen"),
         "chatListSectionCollapsed": .text("Ingevouwen"),
       ])
@@ -548,6 +556,7 @@ extension ConduitStrings {
         "recent": .text("Ostatnie"),
         "sharedBadge": .text("Udostępniony"),
         "noConversationsYet": .text("Brak rozmów"),
+        "account": .text("Konto"),
         "chatListSectionExpanded": .text("Rozwinięte"),
         "chatListSectionCollapsed": .text("Zwinięte"),
       ])
@@ -608,6 +617,7 @@ extension ConduitStrings {
         "recent": .text("Недавние"),
         "sharedBadge": .text("Общий"),
         "noConversationsYet": .text("Пока нет разговоров"),
+        "account": .text("Аккаунт"),
         "chatListSectionExpanded": .text("Развёрнуто"),
         "chatListSectionCollapsed": .text("Свёрнуто"),
       ])
@@ -668,6 +678,7 @@ extension ConduitStrings {
         "recent": .text("Nedávne"),
         "sharedBadge": .text("Zdieľané"),
         "noConversationsYet": .text("Zatiaľ žiadne konverzácie"),
+        "account": .text("Účet"),
         "chatListSectionExpanded": .text("Rozbalené"),
         "chatListSectionCollapsed": .text("Zbalené"),
       ])
@@ -728,6 +739,7 @@ extension ConduitStrings {
         "recent": .text("最近"),
         "sharedBadge": .text("已分享"),
         "noConversationsYet": .text("尚无对话"),
+        "account": .text("账户"),
         "chatListSectionExpanded": .text("已展开"),
         "chatListSectionCollapsed": .text("已折叠"),
       ])
@@ -788,6 +800,7 @@ extension ConduitStrings {
         "recent": .text("最近"),
         "sharedBadge": .text("已分享"),
         "noConversationsYet": .text("尚無對話"),
+        "account": .text("賬戶"),
         "chatListSectionExpanded": .text("已展開"),
         "chatListSectionCollapsed": .text("已收合"),
       ])
@@ -848,6 +861,7 @@ extension ConduitStrings {
         "recent": .text("Recent"),
         "sharedBadge": .text("Shared"),
         "noConversationsYet": .text("No conversations yet"),
+        "account": .text("Account"),
         "chatListSectionExpanded": .text("Expanded"),
         "chatListSectionCollapsed": .text("Collapsed"),
       ])
@@ -911,6 +925,7 @@ extension ConduitStrings {
     ("recent", \.recent),
     ("sharedBadge", \.sharedBadge),
     ("noConversationsYet", \.noConversationsYet),
+    ("account", \.account),
     ("chatListSectionExpanded", \.chatListSectionExpanded),
     ("chatListSectionCollapsed", \.chatListSectionCollapsed),
   ]
@@ -1189,6 +1204,11 @@ extension ConduitStrings {
   ///
   /// Empty state when the user has no chats.
   public var noConversationsYet: String { self.table.text("noConversationsYet") }
+
+  /// Account
+  ///
+  /// Section header for account-related options.
+  public var account: String { self.table.text("account") }
 
   /// Expanded
   ///

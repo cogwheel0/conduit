@@ -109,6 +109,13 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   String? _chatId;
   List<SidebarTabId> _destinations = const [];
 
+  /// The profile button's image, and the pushed page's look, until the
+  /// shell says otherwise: the layout's own fallback radius, white and black.
+  Uint8List? _profileImage;
+  double _pageCornerRadius = 36;
+  int _pageColor = 0xFFFFFFFF;
+  int _pageTextColor = 0xFF000000;
+
   /// What the drawer was last told Flutter shows.
   PlatformNativeDrawerShown? _told;
 
@@ -143,6 +150,27 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
     _tellShown();
   }
 
+  /// The sidebar profile button's image, as its native glass button draws
+  /// it; null while it loads or with no account to show.
+  void showProfile(Uint8List? image) {
+    _profileImage = image;
+    _tellShown();
+  }
+
+  /// How the page the drawer pushes aside looks, as the sliding sidebar
+  /// draws it (`pushedContentCornerRadius`, the page's and its text's
+  /// colours).
+  void showPage({
+    required double cornerRadius,
+    required int color,
+    required int textColor,
+  }) {
+    _pageCornerRadius = cornerRadius;
+    _pageColor = color;
+    _pageTextColor = textColor;
+    _tellShown();
+  }
+
   /// What Flutter shows now: the open chat, and the folder or destination
   /// page from where the router is.
   PlatformNativeDrawerShown _shownNow() {
@@ -158,6 +186,10 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
           : null,
       destination: destination == SidebarTabId.chats ? null : destination.name,
       destinations: [for (final destination in _destinations) destination.name],
+      profileImage: _profileImage,
+      pageCornerRadius: _pageCornerRadius,
+      pageColor: _pageColor,
+      pageTextColor: _pageTextColor,
     );
   }
 

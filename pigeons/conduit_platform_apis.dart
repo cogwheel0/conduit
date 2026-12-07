@@ -1400,6 +1400,10 @@ class PlatformNativeDrawerShown {
     this.folderId,
     this.destination,
     required this.destinations,
+    this.profileImage,
+    required this.pageCornerRadius,
+    required this.pageColor,
+    required this.pageTextColor,
   });
 
   /// The chat open in Flutter, as the protocol's `chats.list` names it.
@@ -1414,6 +1418,19 @@ class PlatformNativeDrawerShown {
   /// The sidebar's destinations besides its chats, in its order, by the
   /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
   List<String> destinations;
+
+  /// The sidebar profile button's image, as its native glass button draws
+  /// it: the account's photo or initials centred on a 44 pt canvas (PNG).
+  /// Null while it loads, or with no account to show.
+  Uint8List? profileImage;
+
+  /// What the page pushed aside looks like, as the sliding sidebar draws
+  /// it: the corner radius it reaches when open (the screen's), the page's
+  /// colour behind those corners and under its veil, and its text's colour,
+  /// toward which the veil greys and in which its edge is drawn (ARGB).
+  double pageCornerRadius;
+  int pageColor;
+  int pageTextColor;
 }
 
 class PlatformNativeDrawerRequest {

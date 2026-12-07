@@ -5,6 +5,62 @@ import ConduitTheme
 import Foundation
 import os
 
+/// The tree's guide lines beside a row in a folder, as the Flutter sidebar
+/// draws them (`folder_tree_guides.dart`): a rail for each enclosing level
+/// that has rows after this one, then the row's own branch, running on
+/// down when more rows follow under the same folder.
+public struct TreeGuides: Equatable, Sendable {
+  /// One per enclosing folder, outermost first: whether rows follow it under
+  /// its own parent. The outermost never draws a rail.
+  public let ancestorsContinue: [Bool]
+  /// Whether more rows follow this one under the same folder.
+  public let continues: Bool
+
+  public init(ancestorsContinue: [Bool], continues: Bool) {
+    self.ancestorsContinue = ancestorsContinue
+    self.continues = continues
+  }
+}
+
+/// A straight guide line, in the guide column's own points.
+public struct TreeGuideLine: Equatable, Sendable {
+  public let x1: Double, y1: Double, x2: Double, y2: Double
+
+  public init(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) {
+    (self.x1, self.y1, self.x2, self.y2) = (x1, y1, x2, y2)
+  }
+}
+
+extension TreeGuides {
+  /// Points per nesting level, and the lines' stroke
+  /// (`folderTreeSegmentWidth`, `folderTreeGuideStrokeWidth`).
+  public static let segmentWidth = 15.0
+  public static let strokeWidth = 1.25
+
+  /// The guide column's width: one segment per enclosing level and one for
+  /// the row's branch. A row's content starts this much further in.
+  public var width: Double { Double(ancestorsContinue.count + 1) * Self.segmentWidth }
+
+  /// The lines beside a row `height` points tall, as the core's
+  /// `folderTreeHierarchyLines` draws them: a rail for each enclosing level
+  /// after the outermost that has rows below, then the branch down to the
+  /// row's middle, across to the row, and on down when rows follow.
+  public func lines(height: Double) -> [TreeGuideLine] {
+    let segment = Self.segmentWidth
+    var lines: [TreeGuideLine] = []
+    for (index, more) in ancestorsContinue.enumerated() where index > 0 && more {
+      let x = Double(index) * segment + segment / 2
+      lines.append(TreeGuideLine(x, 0, x, height))
+    }
+    let joint = height / 2
+    let branch = Double(ancestorsContinue.count) * segment + segment / 2
+    lines.append(TreeGuideLine(branch, 0, branch, joint))
+    lines.append(TreeGuideLine(branch, joint, width, joint))
+    if continues { lines.append(TreeGuideLine(branch, joint, branch, height)) }
+    return lines
+  }
+}
+
 /// A chat as a row draws it: the chat, how deep in the folder tree, and the
 /// marks that depend on what Flutter shows.
 public struct ChatLine: Equatable, Sendable {
@@ -20,6 +76,8 @@ public struct ChatLine: Equatable, Sendable {
   /// The open folder it is listed under, or nil in Pinned or Recent: a
   /// chat may show in both, as in the Flutter sidebar.
   public let folderId: String?
+  /// Its guide lines in a folder; nil outside the tree.
+  public var guides: TreeGuides? = nil
 
   /// The dot and the bold title: as the host lists it, but never on the
   /// chat Flutter shows or one answering (the core's `isConversationUnread`).
@@ -33,8 +91,9 @@ public enum ChatListRow: Equatable, Identifiable, Sendable {
   case destination(String, selected: Bool)
   /// A section's header, which opens and closes it.
   case header(ChatListSection.Kind, open: Bool)
-  /// `selected` while Flutter shows its folder page.
-  case folder(FolderSummary, depth: Int, open: Bool, selected: Bool)
+  /// `selected` while Flutter shows its folder page; `guides` nil at the
+  /// top of the tree.
+  case folder(FolderSummary, depth: Int, open: Bool, selected: Bool, guides: TreeGuides?)
   /// An open folder whose chats are on their way, with none to show yet.
   case folderLoading(folderId: String, depth: Int)
   case chat(ChatLine)
@@ -45,7 +104,7 @@ public enum ChatListRow: Equatable, Identifiable, Sendable {
     switch self {
     case .destination(let name, _): "destination:\(name)"
     case .header(let kind, _): "header:\(kind.rawValue)"
-    case .folder(let folder, _, _, _): "folder:\(folder.id)"
+    case .folder(let folder, _, _, _, _): "folder:\(folder.id)"
     case .folderLoading(let id, _): "loading:\(id)"
     case .chat(let line): line.folderId.map { "chat:\($0)/\(line.chat.id)" } ?? "chat:\(line.chat.id)"
     case .empty: "empty"
@@ -108,8 +167,14 @@ public final class ChatListModel: ObservableObject {
 
   /// What Flutter shows under the drawer, as it reports it.
   public var shown: DrawerShown {
-    didSet { if shown != oldValue { republish() } }
+    didSet {
+      if shown.profileImage != profileImage { profileImage = shown.profileImage }
+      if shown != oldValue { republish() }
+    }
   }
+
+  /// The profile button's image, as Flutter's own button draws it.
+  @Published public private(set) var profileImage: Data?
 
   /// Asks Flutter to do what a tap asks for, and says how it went. Set by
   /// the screen, to the drawer's `perform`.
@@ -166,6 +231,7 @@ public final class ChatListModel: ObservableObject {
   ) {
     self.client = client
     self.shown = shown
+    profileImage = shown.profileImage
     self.signposter = signposter
     connection = client?.state ?? .idle
     watching = client?.watch { [weak self] event in self?.take(event) }
@@ -494,12 +560,13 @@ public final class ChatListModel: ObservableObject {
     var seen: Set<String> = []
     var openFolders: [String] = []
     func line(
-      _ chat: ChatSummary, depth: Int, inPinned: Bool = false, folderId: String? = nil
+      _ chat: ChatSummary, depth: Int, inPinned: Bool = false, folderId: String? = nil,
+      guides: TreeGuides? = nil
     ) -> ChatListRow? {
       let row = ChatListRow.chat(
         ChatLine(
           chat: chat, depth: depth, selected: chat.id == shown.chatId, opening: chat.id == opening,
-          showsPin: chat.pinned && !inPinned, folderId: folderId))
+          showsPin: chat.pinned && !inPinned, folderId: folderId, guides: guides))
       return seen.insert(row.id).inserted ? row : nil
     }
     func isOpen(_ kind: ChatListSection.Kind) -> Bool { sectionOpen[kind] ?? true }
@@ -521,21 +588,37 @@ public final class ChatListModel: ObservableObject {
     if !sorted.folders.isEmpty {
       let listed = Dictionary(answer.chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
       var tree: [ChatListRow] = []
-      func add(_ node: SidebarFolderNode, depth: Int) {
+      // As `_buildFolderBranchSlivers` in chats_drawer.dart: `ancestors`
+      // says, per enclosing folder, whether rows follow it; a subfolder
+      // continues while siblings or its parent's chats follow it.
+      func add(_ node: SidebarFolderNode, ancestors: [Bool], continues: Bool) {
         let id = node.folder.id
+        let depth = ancestors.count
         let open = folderOpen[id] ?? node.folder.expanded
-        tree.append(.folder(node.folder, depth: depth, open: open, selected: id == shown.folderId))
+        let guides = depth == 0 ? nil : TreeGuides(ancestorsContinue: ancestors, continues: continues)
+        tree.append(
+          .folder(node.folder, depth: depth, open: open, selected: id == shown.folderId, guides: guides))
         guard open else { return }
         openFolders.append(id)
-        for child in node.children { add(child, depth: depth + 1) }
+        let inside = ancestors + [continues]
         let chats = folderChats(filed: node.chats, answered: folderContents[id], listed: listed)
-        if chats.isEmpty, folderLoading.contains(id) {
+        let loading = chats.isEmpty && folderLoading.contains(id)
+        for (index, child) in node.children.enumerated() {
+          let more = index < node.children.count - 1 || !chats.isEmpty || loading
+          add(child, ancestors: inside, continues: more)
+        }
+        if loading {
           tree.append(.folderLoading(folderId: id, depth: depth + 1))
         }
-        tree += chats.compactMap { line($0, depth: depth + 1, folderId: id) }
+        for (index, chat) in chats.enumerated() {
+          let guides = TreeGuides(ancestorsContinue: inside, continues: index < chats.count - 1)
+          if let row = line(chat, depth: depth + 1, folderId: id, guides: guides) { tree.append(row) }
+        }
       }
       if isOpen(.folders) {
-        for node in sorted.folders { add(node, depth: 0) }
+        for (index, node) in sorted.folders.enumerated() {
+          add(node, ancestors: [], continues: index < sorted.folders.count - 1)
+        }
       }
       sections.append(section(.folders, tree))
     }

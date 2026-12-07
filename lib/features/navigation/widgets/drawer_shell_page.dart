@@ -29,7 +29,10 @@ import 'responsive_drawer_layout.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import 'sidebar_page.dart';
 import 'sidebar_user_pill.dart'
-    show flutterSettingsShowing, sidebarNativeProfilePresenterProvider;
+    show
+        flutterSettingsShowing,
+        sidebarNativeProfilePresenterProvider,
+        watchSidebarProfileImage;
 import 'sidebar_tab_registry.dart';
 import '../../terminal/providers/terminal_providers.dart';
 
@@ -154,7 +157,27 @@ class _NativeDrawerHandOffScopeState
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    if (ref.watch(nativeDrawerChosenProvider)) {
+      // What the drawer draws as the sliding sidebar does: the profile
+      // button's own image, and the pushed page's corners and colours.
+      final theme = context.conduitTheme;
+      NativeDrawer.instance
+        ..showProfile(
+          watchSidebarProfileImage(
+            context,
+            ref,
+            raster: true,
+          )?.nativeAvatarBytes,
+        )
+        ..showPage(
+          cornerRadius: pushedContentCornerRadius(context),
+          color: theme.surfaceBackground.toARGB32(),
+          textColor: theme.textPrimary.toARGB32(),
+        );
+    }
+    return widget.child;
+  }
 }
 
 /// Closes the overlay sidebar when [sidebarOverlayDismissRequestProvider]

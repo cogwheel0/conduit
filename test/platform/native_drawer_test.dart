@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
@@ -27,12 +28,12 @@ typedef _Kind = PlatformNativeDrawerHandOffKind;
 
 void main() {
   setUpAll(() {
-    registerFallbackValue(PlatformNativeDrawerShown(destinations: []));
+    registerFallbackValue(_shown());
     registerFallbackValue(
       PlatformNativeDrawerRequest(
         content: PlatformNativeDrawerContent.chatList,
         rightToLeft: false,
-        shown: PlatformNativeDrawerShown(destinations: []),
+        shown: _shown(),
       ),
     );
   });
@@ -201,22 +202,29 @@ void main() {
         shown as PlatformNativeDrawerShown,
     ];
 
-    test('the drawer opens knowing the open chat and the destinations', () {
+    test('the drawer opens knowing the open chat, the destinations, the '
+        'profile button\'s image and how the pushed page looks', () {
       drawer
         ..showChat('chat-ebb')
         ..showDestinations([
           SidebarTabId.chats,
           SidebarTabId.hermes,
           SidebarTabId.notes,
-        ]);
+        ])
+        ..showProfile(Uint8List.fromList([1, 2, 3]))
+        ..showPage(cornerRadius: 55, color: 0xFFF7F7F7, textColor: 0xFF141414);
       verifyNever(() => api.update(any()));
 
       drawer.open(TextDirection.ltr);
 
       check(opened()).equals(
-        PlatformNativeDrawerShown(
+        _shown(
           chatId: 'chat-ebb',
           destinations: ['hermes', 'notes'],
+          profileImage: Uint8List.fromList([1, 2, 3]),
+          cornerRadius: 55,
+          color: 0xFFF7F7F7,
+          textColor: 0xFF141414,
         ),
       );
     });
@@ -232,21 +240,27 @@ void main() {
       routes.value = RouteInformation(uri: Uri.parse('/folder/folder-kites'));
       routes.value = RouteInformation(uri: Uri.parse('/notes'));
       drawer.showDestinations([SidebarTabId.notes]);
+      // The photo arrives after the drawer opened.
+      drawer.showProfile(Uint8List.fromList([7]));
+      drawer.showProfile(Uint8List.fromList([7]));
 
       check(updates()).deepEquals([
-        PlatformNativeDrawerShown(
-          chatId: 'chat-flood',
-          destinations: ['notes'],
-        ),
-        PlatformNativeDrawerShown(
+        _shown(chatId: 'chat-flood', destinations: ['notes']),
+        _shown(
           chatId: 'chat-flood',
           folderId: 'folder-kites',
           destinations: ['notes'],
         ),
-        PlatformNativeDrawerShown(
+        _shown(
           chatId: 'chat-flood',
           destination: 'notes',
           destinations: ['notes'],
+        ),
+        _shown(
+          chatId: 'chat-flood',
+          destination: 'notes',
+          destinations: ['notes'],
+          profileImage: Uint8List.fromList([7]),
         ),
       ]);
 
@@ -297,6 +311,28 @@ void main() {
     verifyNever(() => api.close());
   });
 }
+
+/// What the drawer is told Flutter shows; the page's look is the drawer's
+/// own until the shell says otherwise.
+PlatformNativeDrawerShown _shown({
+  String? chatId,
+  String? folderId,
+  String? destination,
+  List<String> destinations = const [],
+  Uint8List? profileImage,
+  double cornerRadius = 36,
+  int color = 0xFFFFFFFF,
+  int textColor = 0xFF000000,
+}) => PlatformNativeDrawerShown(
+  chatId: chatId,
+  folderId: folderId,
+  destination: destination,
+  destinations: destinations,
+  profileImage: profileImage,
+  pageCornerRadius: cornerRadius,
+  pageColor: color,
+  pageTextColor: textColor,
+);
 
 /// The router's route information, which also notifies when it only
 /// refreshes.

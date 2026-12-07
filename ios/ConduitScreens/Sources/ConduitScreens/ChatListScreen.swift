@@ -6,37 +6,38 @@
   import UIKit
   import os
 
-  /// The chat list as the native drawer shows it: its rows in a
-  /// `UICollectionView` with list cells (measured against SwiftUI's `List`
-  /// on a phone with about a thousand chats: less memory and no stutter),
-  /// under a bar with the profile button and New Chat.
+  /// The chat list as the native drawer shows it, drawn as the sliding
+  /// Flutter sidebar is (`sidebar_page.dart`'s `_SlidingSidebarPage`): the
+  /// rows scroll under a floating profile button at the top and New Chat at
+  /// the bottom, each over a fade. The rows are a `UICollectionView`
+  /// (measured against SwiftUI's `List` on a phone with about a thousand
+  /// chats: less memory and no stutter).
   @MainActor
   public enum ChatListScreen {
     /// The drawer's content, talking to the host through `client` (nil:
-    /// there is no client, and it says it cannot load), and the model, which
-    /// the host tells what Flutter shows. Picking something hands it to
-    /// Flutter through `drawer`. `signposter` takes the model's and the
-    /// view's intervals (`model.apply`, `view.apply`), for measuring.
+    /// there is no client, and it says it cannot load). It follows what
+    /// `drawer` is told Flutter shows, and hands what it is asked for to
+    /// Flutter through it. `signposter` takes the model's and the view's
+    /// intervals (`model.apply`, `view.apply`), for measuring.
     public static func make(
       client: ScreenHostClient?,
       drawer: NativeDrawerController,
-      shown: DrawerShown,
       signposter: OSSignposter = .disabled
-    ) -> (UIViewController, ChatListModel) {
-      let model = ChatListModel(client: client, shown: shown, signposter: signposter)
+    ) -> UIViewController {
+      let model = ChatListModel(client: client, shown: drawer.shown, signposter: signposter)
       model.handOff = { [weak drawer] request in await drawer?.perform(request) ?? .failed }
+      drawer.onShown = { [weak model] shown in model?.shown = shown }
       let list = ChatListViewController(model: model, applied: ViewApplySignpost(signposter))
-      let navigation = UINavigationController(rootViewController: list)
       // The app may be set to light or dark whatever the system is.
-      model.onAppearance = { [weak navigation] appearance in
-        navigation?.overrideUserInterfaceStyle =
+      model.onAppearance = { [weak list] appearance in
+        list?.overrideUserInterfaceStyle =
           switch appearance.style {
           case .light: .light
           case .dark: .dark
           case .system: .unspecified
           }
       }
-      return (navigation, model)
+      return list
     }
   }
 
@@ -70,19 +71,76 @@
     }
   }
 
+  /// The sliding sidebar's measures, from the Flutter code that draws it.
+  enum SidebarMetrics {
+    /// The row's highlight inset from the panel's sides
+    /// (`kConversationTileHorizontalGutter`) and from the rows above and
+    /// below (`kConversationTileMargin`).
+    static let gutter: CGFloat = 8
+    static let rowGap: CGFloat = 1
+    /// Where a row's content starts and its trailing marks end
+    /// (`kSidebarRowContentInset`: the gutter and `kSidebarRowHorizontalPadding`).
+    static let contentInset: CGFloat = 24
+    /// A chat or destination row's least height inside its gaps
+    /// (`kConversationTileMinHeight`), and a folder row's
+    /// (`TouchTarget.listItem`).
+    static let rowHeight: CGFloat = 44
+    static let folderRowHeight: CGFloat = 48
+    /// The highlight's corners (`AppBorderRadius.md`).
+    static let highlightRadius: CGFloat = 12
+    /// A row title (`AppTypography.sidebarTitleStyle`: the body size), and a
+    /// section header's (`sidebarSectionHeaderStyle`: titleMedium, semibold).
+    static let titleSize: CGFloat = 17
+    static let headerSize: CGFloat = 15
+    /// A section header's inset and spacing (`sidebar_section_header.dart`).
+    static let headerInset: CGFloat = 16
+    static let firstHeaderTop: CGFloat = 16
+    static let headerTop: CGFloat = 20
+    static let headerBottom: CGFloat = 4
+    static let headerChevronColumn: CGFloat = 20
+    static let headerChevronGap: CGFloat = 2
+    /// A destination's symbol (`_SidebarDestinationGlyph`).
+    static let destinationSymbol: CGFloat = 20
+    static let destinationColumn: CGFloat = 24
+    static let destinationGap: CGFloat = 12
+    /// A folder's symbol (`IconSize.listItem`) and the gap after it.
+    static let folderSymbol: CGFloat = 20
+    static let folderGap: CGFloat = 8
+    /// The unread dot (`kSidebarUnreadDotDiameter`) and the gaps between a
+    /// row's parts (`Spacing.sm`).
+    static let dot: CGFloat = 8
+    static let gap: CGFloat = 8
+    /// The floating chrome: 44 pt round buttons (`TouchTarget.minimum`) on
+    /// a 44 pt bar (`kConduitCupertinoToolbarHeight`), 16 pt in from the
+    /// sides (`Spacing.inputPadding`), at least 8 pt above the bottom
+    /// (`_kSlidingSidebarBarMinimumBottomInset`), each over a fade 30 pt
+    /// longer than it (`kConduitChromeFadeHeight`).
+    static let button: CGFloat = 44
+    static let bar: CGFloat = 44
+    static let chromeInset: CGFloat = 16
+    static let bottomGap: CGFloat = 8
+    static let fade: CGFloat = 30
+  }
+
   private final class ChatListViewController: UIViewController, UICollectionViewDelegate {
     private let model: ChatListModel
     private let applied: ViewApplySignpost
     private var watching: Set<AnyCancellable> = []
     private var dataSource: UICollectionViewDiffableDataSource<ChatListSection.Kind, String>!
     private var collectionView: UICollectionView!
-    private var shownKinds: [ChatListSection.Kind] = []
     private var colors: ChatListColors
+    private let topFade = FadeView(edge: .top)
+    private let bottomFade = FadeView(edge: .bottom)
+    private let profile = RoundButton()
+    private let newChat = RoundButton()
     private let syncBar = UIProgressView(progressViewStyle: .bar)
     private let status = UIActivityIndicatorView(style: .medium)
     private let failed = UIStackView()
     private let failedLabel = UILabel()
     private let retry = UIButton(configuration: .bordered())
+    /// The header of the first section of chats, which sits closer to the
+    /// rows above it (`kSidebarFirstSectionTopSpacing`).
+    private var firstHeader: String?
 
     init(model: ChatListModel, applied: ViewApplySignpost) {
       self.model = model
@@ -102,18 +160,14 @@
 
     override func viewDidLoad() {
       super.viewDidLoad()
-      navigationItem.largeTitleDisplayMode = .never
-      let layout = UICollectionViewCompositionalLayout { [weak self] index, environment in
-        var list = UICollectionLayoutListConfiguration(appearance: .plain)
-        list.showsSeparators = false
-        list.backgroundColor = .clear
-        let kind = self.flatMap { index < $0.shownKinds.count ? $0.shownKinds[index] : nil }
-        list.headerMode = kind?.collapsible == true ? .firstItemInSection : .none
-        return .list(using: list, layoutEnvironment: environment)
-      }
+      var list = UICollectionLayoutListConfiguration(appearance: .plain)
+      list.showsSeparators = false
+      list.backgroundColor = .clear
+      let layout = UICollectionViewCompositionalLayout.list(using: list)
       collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
       collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       collectionView.backgroundColor = .clear
+      collectionView.contentInsetAdjustmentBehavior = .never
       collectionView.delegate = self
       let refresh = UIRefreshControl()
       refresh.addAction(
@@ -127,19 +181,35 @@
       collectionView.refreshControl = refresh
       view.addSubview(collectionView)
 
-      let cell = UICollectionView.CellRegistration<ChatListCell, String> {
+      let cell = UICollectionView.CellRegistration<SidebarRowCell, String> {
         [weak self] cell, _, id in
         guard let self, let row = self.model.row(id) else { return }
-        cell.show(row, strings: self.model.strings, colors: self.colors, model: self.model)
+        cell.show(
+          row, first: id == self.firstHeader, strings: self.model.strings, colors: self.colors,
+          model: self.model)
       }
       dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) {
         collectionView, indexPath, id in
         collectionView.dequeueConfiguredReusableCell(using: cell, for: indexPath, item: id)
       }
 
-      syncBar.translatesAutoresizingMaskIntoConstraints = false
+      for chrome in [topFade, bottomFade] { view.addSubview(chrome) }
       syncBar.isHidden = true
+      syncBar.layer.cornerRadius = 1.5
+      syncBar.clipsToBounds = true
       view.addSubview(syncBar)
+      profile.addAction(
+        UIAction { [weak model] _ in
+          guard let model else { return }
+          Task { await model.openSettings() }
+        }, for: .primaryActionTriggered)
+      newChat.addAction(
+        UIAction { [weak model] _ in
+          guard let model else { return }
+          Task { await model.newChat() }
+        }, for: .primaryActionTriggered)
+      view.addSubview(profile)
+      view.addSubview(newChat)
 
       status.translatesAutoresizingMaskIntoConstraints = false
       view.addSubview(status)
@@ -156,9 +226,6 @@
       failed.translatesAutoresizingMaskIntoConstraints = false
       view.addSubview(failed)
       NSLayoutConstraint.activate([
-        syncBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-        syncBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-        syncBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         status.centerXAnchor.constraint(equalTo: view.centerXAnchor),
         status.centerYAnchor.constraint(equalTo: view.centerYAnchor),
         failed.centerYAnchor.constraint(equalTo: view.centerYAnchor),
@@ -174,6 +241,9 @@
       model.$sync
         .sink { [weak self] sync in self?.showSync(sync) }
         .store(in: &watching)
+      model.$profileImage
+        .sink { [weak self] image in self?.showProfile(image) }
+        .store(in: &watching)
       model.$palette
         .combineLatest(model.$strings)
         .dropFirst()
@@ -187,39 +257,73 @@
       restyle()
     }
 
+    /// The floating chrome, laid out by hand as `_SlidingSidebarPage`
+    /// positions it: the profile button on the bar under the status bar,
+    /// New Chat on the bottom bar, the rows scrolling under both.
+    override func viewDidLayoutSubviews() {
+      super.viewDidLayoutSubviews()
+      let bounds = view.bounds
+      let safe = view.safeAreaInsets
+      let rightToLeft = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+      let top = safe.top + SidebarMetrics.bar
+      let bottomGap = max(safe.bottom, SidebarMetrics.bottomGap)
+      let bottom = bottomGap + SidebarMetrics.button
+      topFade.frame = CGRect(x: 0, y: 0, width: bounds.width, height: top + SidebarMetrics.fade)
+      bottomFade.frame = CGRect(
+        x: 0, y: bounds.height - bottom - SidebarMetrics.fade, width: bounds.width,
+        height: bottom + SidebarMetrics.fade)
+      let size = SidebarMetrics.button
+      let leading = SidebarMetrics.chromeInset
+      let trailing = bounds.width - SidebarMetrics.chromeInset - size
+      profile.frame = CGRect(
+        x: rightToLeft ? trailing : leading, y: safe.top + (SidebarMetrics.bar - size) / 2,
+        width: size, height: size)
+      newChat.frame = CGRect(
+        x: rightToLeft ? leading : trailing, y: bounds.height - bottomGap - size, width: size,
+        height: size)
+      syncBar.frame = CGRect(
+        x: SidebarMetrics.chromeInset, y: top, width: bounds.width - 2 * SidebarMetrics.chromeInset,
+        height: 3)
+      let insets = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
+      if collectionView.contentInset != insets {
+        collectionView.contentInset = insets
+        collectionView.verticalScrollIndicatorInsets = insets
+      }
+    }
+
     /// The app's palette and language, now and as they change.
     private func restyle() {
       let strings = model.strings
       colors = ChatListColors(model.palette)
       view.backgroundColor = colors.background
       view.tintColor = colors.primary
-      navigationController?.navigationBar.tintColor = colors.foreground
-      title = strings.sidebarChatsTab
-      let settings = UIBarButtonItem(
-        image: UIImage(systemName: "person.crop.circle"),
-        primaryAction: UIAction { [weak model] _ in
-          guard let model else { return }
-          Task { await model.openSettings() }
-        })
-      settings.accessibilityLabel = strings.settingsTitle
-      let newChat = UIBarButtonItem(
-        image: UIImage(systemName: "square.and.pencil"),
-        primaryAction: UIAction { [weak model] _ in
-          guard let model else { return }
-          Task { await model.newChat() }
-        })
+      topFade.color = colors.background
+      bottomFade.color = colors.background
+      profile.accessibilityLabel = strings.account
+      newChat.show(symbol: "square.and.pencil", tint: colors.foreground)
       newChat.accessibilityLabel = strings.newChat
-      navigationItem.leftBarButtonItem = settings
-      navigationItem.rightBarButtonItem = newChat
+      showProfile(model.profileImage)
       failedLabel.text = strings.failedToLoadChats
       failedLabel.textColor = colors.secondary
       retry.setTitle(strings.retry, for: .normal)
       syncBar.progressTintColor = colors.primary
+      syncBar.trackTintColor = colors.guide
       syncBar.accessibilityLabel = strings.sidebarSyncingChats
       var snapshot = dataSource.snapshot()
       snapshot.reconfigureItems(snapshot.itemIdentifiers)
       dataSource.apply(snapshot, animatingDifferences: false)
       showContent()
+    }
+
+    /// Flutter's own profile button image, or its placeholder symbol while
+    /// that loads (`buildSidebarProfileButton`).
+    private func showProfile(_ image: Data?) {
+      let picture = image.flatMap { UIImage(data: $0, scale: traitCollection.displayScale) }
+      if let picture {
+        profile.show(image: picture.withRenderingMode(.alwaysOriginal))
+      } else {
+        profile.show(symbol: "person.crop.circle.fill", tint: colors.foreground, size: 24)
+      }
     }
 
     /// Timed as a view change too.
@@ -240,16 +344,15 @@
       }
     }
 
-    /// Flutter's sidebar shows a bar while a sync runs, with its progress
-    /// where the engine knows it.
+    /// The sliding sidebar's bar under the top chrome while a sync runs,
+    /// with its progress where the engine knows it.
     private func showSync(_ sync: SyncState?) {
       guard let sync, sync.running else {
         syncBar.isHidden = true
         return
       }
       syncBar.isHidden = false
-      let progress = sync.progress ?? 0.08
-      syncBar.setProgress(Float(progress), animated: false)
+      syncBar.setProgress(Float(sync.progress ?? 0.08), animated: false)
       syncBar.accessibilityValue = sync.progress.map {
         NumberFormatter.localizedString(from: NSNumber(value: $0), number: .percent)
       }
@@ -257,7 +360,7 @@
 
     private func apply(_ sections: [ChatListSection]) {
       applied.begin()
-      shownKinds = sections.map(\.kind)
+      firstHeader = sections.first { $0.kind.collapsible }?.rows.first?.id
       var snapshot = NSDiffableDataSourceSnapshot<ChatListSection.Kind, String>()
       for section in sections {
         snapshot.appendSections([section.kind])
@@ -274,20 +377,30 @@
     {
       guard let id = dataSource.itemIdentifier(for: indexPath) else { return false }
       switch model.row(id) {
+      case .empty?, .folderLoading?, .header?, nil: return false
+      default: return true
+      }
+    }
+
+    func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath)
+      -> Bool
+    {
+      guard let id = dataSource.itemIdentifier(for: indexPath) else { return false }
+      switch model.row(id) {
       case .empty?, .folderLoading?, nil: return false
       default: return true
       }
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-      collectionView.deselectItem(at: indexPath, animated: true)
+      collectionView.deselectItem(at: indexPath, animated: false)
       guard let id = dataSource.itemIdentifier(for: indexPath), let row = model.row(id) else {
         return
       }
       let model = model
       switch row {
       case .chat(let line): Task { await model.open(chat: line.chat.id) }
-      case .folder(let folder, _, _, _): Task { await model.openFolder(folder.id) }
+      case .folder(let folder, _, _, _, _): Task { await model.openFolder(folder.id) }
       case .destination(let name, _): Task { await model.openDestination(name) }
       case .header(let kind, _): model.toggleSection(kind)
       case .folderLoading, .empty: break
@@ -305,74 +418,185 @@
     }
   }
 
-  /// The colours the cells draw with, made once per palette.
-  private struct ChatListColors {
+  /// The colours the rows and chrome draw with, from the theme tokens
+  /// Flutter's sidebar reads (`theme_extensions.dart`).
+  struct ChatListColors {
+    /// `surfaceBackground`: the panel.
     let background: UIColor
+    /// `textPrimary` (`neutralOnSurface`) and `textSecondary`.
     let foreground: UIColor
     let secondary: UIColor
-    let muted: UIColor
+    /// A section header's tone: the secondary one, moved 15 % toward the
+    /// page in dark mode (`sidebarSectionHeaderColor`).
+    let header: UIColor
+    /// A badge's plate (`surfaceContainerHighest`: the card colour).
+    let plate: UIColor
     let warning: UIColor
     let primary: UIColor
-    /// The open chat's, folder page's or destination's row, as the
-    /// sidebar's selected row.
+    /// A selected row's fill and a pressed one's: a wash of the text colour
+    /// (`sidebarRowHighlightColor`).
     let selected: UIColor
+    let pressed: UIColor
+    /// The tree's guide lines: the sidebar's text at 30 % on its background.
+    let guide: UIColor
 
     init(_ palette: ConduitPalette) {
-      background = palette.uiColor(.background)
-      foreground = palette.uiColor(.foreground)
-      secondary = palette.uiColor(.textSecondaryTone)
-      muted = palette.uiColor(.muted)
+      let background = palette.uiColor(.background)
+      let foreground = palette.uiColor(.neutralOnSurface)
+      let secondary = palette.uiColor(.textSecondaryTone)
+      self.background = background
+      self.foreground = foreground
+      self.secondary = secondary
+      header = UIColor { traits in
+        let tone = secondary.resolvedColor(with: traits)
+        guard traits.userInterfaceStyle == .dark else { return tone }
+        return NativeDrawerController.mix(tone, background.resolvedColor(with: traits), 0.15)
+      }
+      plate = palette.uiColor(.card)
       warning = palette.uiColor(.statusWarning60)
       primary = palette.uiColor(.primary)
-      selected = palette.uiColor(.overlayMedium)
+      func wash(light: CGFloat, dark: CGFloat) -> UIColor {
+        UIColor { traits in
+          foreground.resolvedColor(with: traits).withAlphaComponent(
+            traits.userInterfaceStyle == .dark ? dark : light)
+        }
+      }
+      selected = wash(light: 0.08, dark: 0.13)
+      pressed = wash(light: 0.13, dark: 0.19)
+      let sidebarText = palette.uiColor(.sidebarForeground)
+      let sidebarBackground = palette.uiColor(.sidebarBackground)
+      guide = UIColor { traits in
+        NativeDrawerController.mix(
+          sidebarBackground.resolvedColor(with: traits), sidebarText.resolvedColor(with: traits),
+          0.30)
+      }
     }
   }
 
-  /// A row as a list cell, in UIKit content configurations and accessories,
-  /// laid out again whenever the text size or its state changes.
-  private final class ChatListCell: UICollectionViewListCell {
+  /// A row of the sliding sidebar, laid out as `ChatStyleSidebarTile` and
+  /// the rows inside it are: a highlight inset by the gutter with 12 pt
+  /// corners, content 24 pt in, the tree's guides in the gutter's column.
+  private final class SidebarRowCell: UICollectionViewListCell {
     private var row: ChatListRow?
     private var strings = ConduitStrings(languageTag: nil)
     private var colors: ChatListColors?
     private weak var model: ChatListModel?
+    private var selectedRow = false
 
-    private lazy var spinner = UIActivityIndicatorView(style: .medium)
-    private lazy var hand = UIImageView(image: UIImage(systemName: "hand.raised.fill"))
-    private lazy var pin = UIImageView(image: UIImage(systemName: "pin.fill"))
-    /// A header's chevron: the folder rows' disclosure button, drawn the
-    /// same way in both states, which the header's own tap toggles.
-    private lazy var chevron: UIButton = {
-      let button = DisclosureButton(type: .system)
-      button.isUserInteractionEnabled = false
-      return button
-    }()
-    private lazy var badge = BadgeLabel()
-    private lazy var disclosure: UIButton = {
-      let button = DisclosureButton(type: .system)
-      button.addAction(
-        UIAction { [weak self] _ in
-          guard let self, case .folder(let folder, _, _, _)? = self.row else { return }
-          self.model?.toggleFolder(folder.id)
-        }, for: .primaryActionTriggered)
-      return button
-    }()
-    /// What ends a row, in the Flutter sidebar's order: a badge, then the
-    /// pin, then the spinner or the raised hand, or a folder's chevron. One
-    /// accessory, so the order cannot change.
-    private lazy var marks = MarkRow()
+    private let highlight = UIView()
+    private let guides = GuideView()
+    private let line = UIStackView()
+    private let glyph = UIImageView()
+    private let dot = UIView()
+    private let title = UILabel()
+    private let badge = BadgeLabel()
+    private let pin = UIImageView(image: UIImage(systemName: "pin.fill"))
+    private let hand = UIImageView(image: UIImage(systemName: "hand.raised.fill"))
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let disclosure = UIButton(type: .system)
     /// A folder row's own element for VoiceOver, beside its disclosure
     /// button: activating it opens the folder page, as a tap does.
     private lazy var folderElement = ActivatingElement(accessibilityContainer: self)
 
-    static let indent: CGFloat = 16
+    private var highlightLeading: NSLayoutConstraint!
+    private var guidesWidth: NSLayoutConstraint!
+    private var lineLeading: NSLayoutConstraint!
+    private var lineTrailing: NSLayoutConstraint!
+    private var lineTop: NSLayoutConstraint!
+    private var lineBottom: NSLayoutConstraint!
+    private var leastHeight: NSLayoutConstraint!
+    private var glyphWidth: NSLayoutConstraint!
 
-    func show(_ row: ChatListRow, strings: ConduitStrings, colors: ChatListColors, model: ChatListModel)
-    {
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      backgroundConfiguration = .clear()
+      for view in [highlight, guides, line] {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(view)
+      }
+      highlight.layer.cornerRadius = SidebarMetrics.highlightRadius
+      highlight.layer.cornerCurve = .continuous
+      guides.isUserInteractionEnabled = false
+      dot.layer.cornerRadius = SidebarMetrics.dot / 2
+      glyph.contentMode = .center
+      title.adjustsFontForContentSizeCategory = true
+      title.lineBreakMode = .byTruncatingTail
+      title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      title.setContentHuggingPriority(.defaultLow, for: .horizontal)
+      for mark in [badge, pin, hand, spinner, disclosure] as [UIView] {
+        mark.setContentCompressionResistancePriority(.required, for: .horizontal)
+        mark.setContentHuggingPriority(.required, for: .horizontal)
+      }
+      disclosure.addAction(
+        UIAction { [weak self] _ in
+          guard let self, case .folder(let folder, _, _, _, _)? = self.row else { return }
+          self.model?.toggleFolder(folder.id)
+        }, for: .primaryActionTriggered)
+      line.axis = .horizontal
+      line.alignment = .center
+      line.spacing = SidebarMetrics.gap
+      for view in [glyph, dot, title, badge, pin, hand, spinner, disclosure] as [UIView] {
+        line.addArrangedSubview(view)
+      }
+      let width: CGFloat = 0
+      highlightLeading = highlight.leadingAnchor.constraint(equalTo: contentView.leadingAnchor)
+      guidesWidth = guides.widthAnchor.constraint(equalToConstant: width)
+      lineLeading = line.leadingAnchor.constraint(equalTo: contentView.leadingAnchor)
+      lineTrailing = contentView.trailingAnchor.constraint(equalTo: line.trailingAnchor)
+      lineTop = line.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor)
+      lineBottom = contentView.bottomAnchor.constraint(greaterThanOrEqualTo: line.bottomAnchor)
+      leastHeight = contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 0)
+      glyphWidth = glyph.widthAnchor.constraint(equalToConstant: 0)
+      let centred = line.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
+      centred.priority = .defaultHigh
+      NSLayoutConstraint.activate([
+        highlightLeading,
+        contentView.trailingAnchor.constraint(
+          equalTo: highlight.trailingAnchor, constant: SidebarMetrics.gutter),
+        highlight.topAnchor.constraint(equalTo: contentView.topAnchor, constant: SidebarMetrics.rowGap),
+        contentView.bottomAnchor.constraint(
+          equalTo: highlight.bottomAnchor, constant: SidebarMetrics.rowGap),
+        guides.leadingAnchor.constraint(
+          equalTo: contentView.leadingAnchor, constant: SidebarMetrics.gutter),
+        guides.topAnchor.constraint(equalTo: contentView.topAnchor),
+        guides.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+        guidesWidth, lineLeading, lineTrailing, lineTop, lineBottom, leastHeight, centred,
+      ])
+      // Below required, so the stack view can fold a hidden part to nothing.
+      let sizes = [
+        glyphWidth!,
+        dot.widthAnchor.constraint(equalToConstant: SidebarMetrics.dot),
+        dot.heightAnchor.constraint(equalToConstant: SidebarMetrics.dot),
+        disclosure.widthAnchor.constraint(equalToConstant: SidebarMetrics.button),
+        disclosure.heightAnchor.constraint(equalToConstant: SidebarMetrics.button),
+      ]
+      for size in sizes { size.priority = .init(999) }
+      NSLayoutConstraint.activate(sizes)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func show(
+      _ row: ChatListRow, first: Bool, strings: ConduitStrings, colors: ChatListColors,
+      model: ChatListModel
+    ) {
+      let previous = self.row
       self.row = row
       self.strings = strings
       self.colors = colors
       self.model = model
-      setNeedsUpdateConfiguration()
+      configure(first: first, turning: previous)
+    }
+
+    override var isHighlighted: Bool {
+      didSet { paintHighlight() }
+    }
+
+    private func paintHighlight() {
+      guard let colors else { return }
+      highlight.backgroundColor =
+        isHighlighted ? colors.pressed : selectedRow ? colors.selected : .clear
     }
 
     override func layoutSubviews() {
@@ -390,81 +614,100 @@
       }
     }
 
-    override func updateConfiguration(using state: UICellConfigurationState) {
+    private static func font(_ size: CGFloat, _ weight: UIFont.Weight, _ style: UIFont.TextStyle)
+      -> UIFont
+    {
+      UIFontMetrics(forTextStyle: style).scaledFont(for: .systemFont(ofSize: size, weight: weight))
+    }
+
+    // swiftlint:disable:next function_body_length
+    private func configure(first: Bool, turning previous: ChatListRow?) {
       guard let row, let colors else { return }
-      let traits = state.traitCollection
-      var content = UIListContentConfiguration.cell()
-      content.textProperties.color = colors.foreground
-      content.textProperties.font = .preferredFont(forTextStyle: .body, compatibleWith: traits)
-      // One line with the tail cut, as the Flutter sidebar's rows; the whole
-      // title is the row's accessibility label.
-      content.textProperties.numberOfLines = 1
-      content.textProperties.lineBreakMode = .byTruncatingTail
-      var trailing: [UIView] = []
-      var leading: [UIView] = []
-      var depth = 0
-      var leadingInset: CGFloat = 0
-      var selected = false
+      // Reset to a plain row with nothing but the title.
+      for view in [glyph, dot, badge, pin, hand, spinner, disclosure] as [UIView] {
+        view.isHidden = true
+      }
       spinner.stopAnimating()
+      title.isHidden = false
+      title.textAlignment = .natural
+      title.numberOfLines = 1
+      title.textColor = colors.foreground
+      title.font = Self.font(SidebarMetrics.titleSize, .regular, .body)
+      line.setCustomSpacing(SidebarMetrics.gap, after: glyph)
+      line.setCustomSpacing(SidebarMetrics.gap, after: dot)
+      glyph.transform = .identity
+      var tree: TreeGuides?
+      var leading = SidebarMetrics.contentInset
+      var trailing = SidebarMetrics.contentInset
+      var least = SidebarMetrics.rowHeight + 2 * SidebarMetrics.rowGap
+      var padding = SidebarMetrics.rowGap + SidebarMetrics.gap
+      selectedRow = false
+      highlight.isHidden = false
       badge.colors = colors
-      // The row speaks for itself; its symbols, badges and spinner are
-      // drawn for the eye only.
       isAccessibilityElement = true
       accessibilityElements = nil
-      contentView.accessibilityElementsHidden = true
-      marks.accessibilityElementsHidden = true
       accessibilityTraits = .button
       accessibilityValue = nil
       Self.setExpanded(nil, on: self)
 
       switch row {
-      case .chat(let line):
-        selected = line.selected
-        depth = line.depth
-        let chat = line.chat
-        content.text = chat.title.isEmpty ? strings.untitled : chat.title
-        if line.unread { content.textProperties.font = content.textProperties.font.bold() }
-        // The dot leads the title, and keeps its place when read so titles
-        // share an edge.
-        let dot = UIFontMetrics(forTextStyle: .body).scaledValue(for: 8, compatibleWith: traits)
-        content.image = UIImage(systemName: "circle.fill")
-        content.imageProperties.maximumSize = CGSize(width: dot, height: dot)
-        content.imageProperties.reservedLayoutSize = CGSize(width: dot, height: dot)
-        content.imageProperties.tintColor = line.unread ? colors.foreground : .clear
+      case .chat(let chatLine):
+        let chat = chatLine.chat
+        tree = chatLine.guides
+        selectedRow = chatLine.selected
+        title.text = chat.title.isEmpty ? strings.untitled : chat.title
+        if chatLine.unread {
+          title.font = Self.font(SidebarMetrics.titleSize, .semibold, .body)
+          dot.isHidden = false
+          dot.backgroundColor = colors.foreground
+        }
         if chat.onDevice {
           badge.text = strings.onDevice
-          trailing.append(badge)
+          badge.isHidden = false
         }
-        if line.showsPin {
+        if chatLine.showsPin {
+          pin.isHidden = false
           pin.tintColor = colors.secondary
-          trailing.append(pin)
+          pin.preferredSymbolConfiguration = .init(pointSize: 12, weight: .regular)
         }
-        if chat.awaitingApproval, !line.opening {
+        if chat.awaitingApproval, !chatLine.opening {
+          hand.isHidden = false
           hand.tintColor = colors.warning
-          trailing.append(hand)
-        } else if chat.answering || line.opening {
+          hand.preferredSymbolConfiguration = .init(pointSize: 14, weight: .regular)
+        } else if chat.answering || chatLine.opening {
+          spinner.isHidden = false
+          spinner.color = colors.primary
           spinner.startAnimating()
-          trailing.append(spinner)
         }
-        accessibilityLabel = spoken(line)
-        if selected { accessibilityTraits.insert(.selected) }
+        accessibilityLabel = spoken(chatLine)
+        if selectedRow { accessibilityTraits.insert(.selected) }
 
-      case .folder(let folder, let folderDepth, let open, let isShown):
-        selected = isShown
-        depth = folderDepth
-        content.text = folder.name
-        content.textProperties.color = isShown ? colors.foreground : colors.secondary
-        content.image = Self.folderImage(folder.icon, open: open)
-        content.imageProperties.tintColor = isShown ? colors.foreground : colors.secondary
+      case .folder(let folder, _, let open, let isShown, let folderGuides):
+        tree = folderGuides
+        selectedRow = isShown
+        least = SidebarMetrics.folderRowHeight + 2 * SidebarMetrics.rowGap
+        padding = SidebarMetrics.rowGap + 2
+        title.text = folder.name
+        title.textColor = isShown ? colors.foreground : colors.secondary
+        title.font = Self.font(SidebarMetrics.titleSize, isShown ? .semibold : .regular, .body)
+        glyph.isHidden = false
+        glyph.image = Self.folderImage(folder.icon)
+        glyph.tintColor = isShown ? colors.foreground : colors.secondary
+        glyph.preferredSymbolConfiguration = .init(pointSize: SidebarMetrics.folderSymbol)
+        glyphWidth.constant = UIFontMetrics(forTextStyle: .body).scaledValue(
+          for: SidebarMetrics.folderSymbol)
+        line.setCustomSpacing(SidebarMetrics.folderGap, after: glyph)
         if folder.shared {
           badge.text = strings.sharedBadge
-          trailing.append(badge)
+          badge.isHidden = false
         }
+        // The disclosure button's 44 pt box ends where a row's content does,
+        // as the compact icon button does in Flutter's folder row.
+        disclosure.isHidden = false
         disclosure.setImage(UIImage(systemName: open ? "chevron.down" : "chevron.forward"), for: .normal)
         disclosure.tintColor = colors.secondary
         disclosure.accessibilityLabel = folder.name
         Self.setExpanded(open, on: disclosure, strings: strings)
-        trailing.append(disclosure)
         folderElement.accessibilityLabel =
           folder.shared ? "\(folder.name), \(strings.sharedBadge)" : folder.name
         folderElement.accessibilityTraits = isShown ? [.button, .selected] : .button
@@ -475,87 +718,91 @@
         isAccessibilityElement = false
         accessibilityElements = [folderElement, disclosure]
 
-      case .folderLoading(_, let loadingDepth):
-        // Indented as a chat in the folder would be; the spinner says it is
-        // in progress.
-        leadingInset = CGFloat(loadingDepth) * Self.indent
+      case .folderLoading(_, let depth):
+        leading += CGFloat(depth) * CGFloat(TreeGuides.segmentWidth) + CGFloat(TreeGuides.segmentWidth)
+        title.isHidden = true
+        spinner.isHidden = false
+        spinner.color = colors.primary
         spinner.startAnimating()
-        leading.append(spinner)
+        highlight.isHidden = true
+        // The spinner says it is in progress.
         isAccessibilityElement = false
 
       case .destination(let name, let isShown):
-        selected = isShown
-        content.text = destinationLabel(name)
-        content.image = UIImage(systemName: Self.destinationSymbol(name))
-        content.imageProperties.tintColor = colors.foreground
-        accessibilityLabel = content.text
+        selectedRow = isShown
+        title.text = destinationLabel(name)
+        glyph.isHidden = false
+        glyph.image = UIImage(systemName: Self.destinationSymbol(name))
+        glyph.tintColor = colors.foreground
+        glyph.preferredSymbolConfiguration = .init(
+          pointSize: UIFontMetrics(forTextStyle: .body).scaledValue(
+            for: SidebarMetrics.destinationSymbol))
+        glyphWidth.constant = UIFontMetrics(forTextStyle: .body).scaledValue(
+          for: SidebarMetrics.destinationColumn)
+        line.setCustomSpacing(SidebarMetrics.destinationGap, after: glyph)
+        accessibilityLabel = title.text
         if isShown { accessibilityTraits.insert(.selected) }
 
       case .header(let kind, let open):
-        if #available(iOS 18, *) {
-          content = UIListContentConfiguration.header()
+        highlight.isHidden = true
+        leading = SidebarMetrics.headerInset
+        trailing = SidebarMetrics.headerInset
+        least = 0
+        padding = 0
+        lineTop.constant = first ? SidebarMetrics.firstHeaderTop : SidebarMetrics.headerTop
+        title.text = sectionTitle(kind)
+        title.textColor = colors.header
+        title.font = Self.font(SidebarMetrics.headerSize, .semibold, .subheadline)
+        // The chevron before the title, pointing down while open and toward
+        // the trailing edge while closed, turning as it changes.
+        glyph.isHidden = false
+        glyph.image = UIImage(systemName: "chevron.down")
+        glyph.tintColor = colors.header
+        glyph.preferredSymbolConfiguration = .init(font: title.font, scale: .small)
+        glyphWidth.constant = UIFontMetrics(forTextStyle: .subheadline).scaledValue(
+          for: SidebarMetrics.headerChevronColumn)
+        line.setCustomSpacing(SidebarMetrics.headerChevronGap, after: glyph)
+        let closed = CGAffineTransform(
+          rotationAngle: effectiveUserInterfaceLayoutDirection == .rightToLeft ? .pi / 2 : -.pi / 2)
+        let turned: CGAffineTransform = open ? .identity : closed
+        if case .header(let wasKind, let wasOpen)? = previous, wasKind == kind, wasOpen != open,
+          !UIAccessibility.isReduceMotionEnabled
+        {
+          glyph.transform = open ? closed : .identity
+          UIView.animate(withDuration: 0.2, delay: 0, options: .curveEaseOut) {
+            self.glyph.transform = turned
+          }
         } else {
-          content = UIListContentConfiguration.plainHeader()
+          glyph.transform = turned
         }
-        content.text = sectionTitle(kind)
-        content.textProperties.color = colors.secondary
-        content.textProperties.numberOfLines = 1
-        chevron.setImage(UIImage(systemName: open ? "chevron.down" : "chevron.forward"), for: .normal)
-        chevron.tintColor = colors.secondary
-        trailing.append(chevron)
-        accessibilityLabel = content.text
+        accessibilityLabel = title.text
         accessibilityTraits = [.header, .button]
         Self.setExpanded(open, on: self, strings: strings)
 
       case .empty:
-        content.text = strings.noConversationsYet
-        content.textProperties.color = colors.secondary
-        content.textProperties.alignment = .center
-        content.textProperties.numberOfLines = 0
-        accessibilityLabel = content.text
+        highlight.isHidden = true
+        title.text = strings.noConversationsYet
+        title.textColor = colors.secondary
+        title.textAlignment = .center
+        title.numberOfLines = 0
+        padding = 16
+        accessibilityLabel = title.text
         accessibilityTraits = .staticText
       }
 
-      // The tree's depth, as the Flutter sidebar indents children and their
-      // chats; the cell's own indentation level is not kept by the list.
-      content.directionalLayoutMargins.leading += CGFloat(depth) * Self.indent
-      contentConfiguration = content
-      var accessories: [UICellAccessory] = []
-      if !leading.isEmpty {
-        let row = MarkRow()
-        row.items = leading
-        row.leadingInset = leadingInset
-        accessories.append(Self.accessory(row, placement: .leading()))
-      }
-      marks.items = trailing
-      if !trailing.isEmpty {
-        // A folder's chevron is its own element for VoiceOver.
-        marks.accessibilityElementsHidden = !trailing.contains(disclosure)
-        accessories.append(Self.accessory(marks, placement: .trailing()))
-      }
-      self.accessories = accessories
-
-      var background = UIBackgroundConfiguration.listPlainCell().updated(for: state)
-      if !state.isHighlighted {
-        background.backgroundColor = selected ? colors.selected : .clear
-      }
-      background.cornerRadius = 10
-      backgroundConfiguration = background
-    }
-
-    /// `row` as an accessory exactly its own size. By default a custom view
-    /// accessory reserves the standard width and is measured by Auto Layout,
-    /// which a view laid out by hand does not answer: a row wider than that
-    /// (a badge, or a badge and a chevron) then ran past the cell's trailing
-    /// margin while the title kept its room.
-    private static func accessory(
-      _ row: MarkRow, placement: UICellAccessory.Placement
-    ) -> UICellAccessory {
-      row.frame.size = row.intrinsicContentSize
-      return .customView(
-        configuration: .init(
-          customView: row, placement: placement, reservedLayoutWidth: .actual,
-          maintainsFixedSize: true))
+      let guideWidth = CGFloat(tree?.width ?? 0)
+      guides.show(tree, color: colors.guide)
+      guidesWidth.constant = guideWidth
+      highlightLeading.constant = SidebarMetrics.gutter + guideWidth
+      lineLeading.constant = leading + guideWidth
+      lineTrailing.constant = trailing
+      if case .header = row {} else { lineTop.constant = padding }
+      lineBottom.constant = (row.isHeader ? SidebarMetrics.headerBottom : padding)
+      leastHeight.constant = least
+      paintHighlight()
+      // The row speaks for itself; its symbols, badges and spinner are
+      // drawn for the eye only.
+      line.accessibilityElementsHidden = isAccessibilityElement
     }
 
     private func spoken(_ line: ChatLine) -> String {
@@ -616,12 +863,10 @@
     }
 
     /// A folder's emoji, as the sidebar draws it, or the plain folder.
-    private static func folderImage(_ icon: String?, open: Bool) -> UIImage? {
-      guard let icon, !icon.isEmpty else {
-        return UIImage(systemName: open ? "folder.fill" : "folder")
-      }
+    private static func folderImage(_ icon: String?) -> UIImage? {
+      guard let icon, !icon.isEmpty else { return UIImage(systemName: "folder") }
       if let made = emoji[icon] { return made }
-      let font = UIFont.systemFont(ofSize: 20)
+      let font = UIFont.systemFont(ofSize: SidebarMetrics.folderSymbol)
       let size = (icon as NSString).size(withAttributes: [.font: font])
       let image = UIGraphicsImageRenderer(size: size).image { _ in
         (icon as NSString).draw(at: .zero, withAttributes: [.font: font])
@@ -634,62 +879,136 @@
     private static var emoji: [String: UIImage] = [:]
   }
 
-  /// Views laid side by side in their order, leading to trailing, sized to
-  /// what they show, for a cell's accessory.
-  private final class MarkRow: UIView {
-    var items: [UIView] = [] {
-      didSet {
-        for view in oldValue where !items.contains(view) { view.removeFromSuperview() }
-        for view in items where view.superview !== self { addSubview(view) }
-        invalidateIntrinsicContentSize()
-        setNeedsLayout()
-      }
+  extension ChatListRow {
+    fileprivate var isHeader: Bool {
+      if case .header = self { return true }
+      return false
     }
-    /// Room left before the first item.
-    var leadingInset: CGFloat = 0 {
-      didSet { invalidateIntrinsicContentSize() }
-    }
+  }
 
-    static let spacing: CGFloat = 8
+  /// The tree's guide lines beside a row (`FolderTreeHierarchyNode`).
+  private final class GuideView: UIView {
+    private let lines = CAShapeLayer()
+    private var guides: TreeGuides?
 
-    private func size(of view: UIView) -> CGSize {
-      let size = view.intrinsicContentSize
-      return CGSize(width: max(size.width, 0), height: max(size.height, 0))
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      lines.fillColor = nil
+      lines.lineWidth = CGFloat(TreeGuides.strokeWidth)
+      layer.addSublayer(lines)
     }
 
-    override var intrinsicContentSize: CGSize {
-      let sizes = items.map(size(of:))
-      let width = sizes.map(\.width).reduce(0, +) + Self.spacing * CGFloat(max(sizes.count - 1, 0))
-      return CGSize(width: leadingInset + width, height: sizes.map(\.height).max() ?? 0)
-    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
 
-    override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
+    func show(_ guides: TreeGuides?, color: UIColor) {
+      self.guides = guides
+      isHidden = guides == nil
+      lines.strokeColor = color.resolvedColor(with: traitCollection).cgColor
+      setNeedsLayout()
+    }
 
     override func layoutSubviews() {
       super.layoutSubviews()
+      lines.frame = bounds
+      guard let guides else { return }
       let rightToLeft = effectiveUserInterfaceLayoutDirection == .rightToLeft
-      var x = leadingInset
-      for view in items {
-        let size = size(of: view)
-        let origin = rightToLeft ? bounds.width - x - size.width : x
-        view.frame = CGRect(
-          x: origin, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
-        x += size.width + Self.spacing
+      let path = UIBezierPath()
+      for line in guides.lines(height: Double(bounds.height)) {
+        let x1 = rightToLeft ? bounds.width - CGFloat(line.x1) : CGFloat(line.x1)
+        let x2 = rightToLeft ? bounds.width - CGFloat(line.x2) : CGFloat(line.x2)
+        path.move(to: CGPoint(x: x1, y: CGFloat(line.y1)))
+        path.addLine(to: CGPoint(x: x2, y: CGFloat(line.y2)))
       }
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      lines.path = path.cgPath
+      CATransaction.commit()
+    }
+  }
+
+  /// The fade under the floating chrome (`ConduitChromeGradientFade`): the
+  /// panel's colour at 92, 72, 28 and 0 % at 0, 30, 65 and 100 % of its
+  /// height, from the edge inward.
+  private final class FadeView: UIView {
+    enum Edge { case top, bottom }
+
+    private let edge: Edge
+    var color: UIColor = .systemBackground {
+      didSet { paint() }
+    }
+
+    override class var layerClass: AnyClass { CAGradientLayer.self }
+
+    init(edge: Edge) {
+      self.edge = edge
+      super.init(frame: .zero)
+      isUserInteractionEnabled = false
+      accessibilityElementsHidden = true
+      paint()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      paint()
+    }
+
+    private func paint() {
+      guard let gradient = layer as? CAGradientLayer else { return }
+      let base = color.resolvedColor(with: traitCollection)
+      var alphas: [CGFloat] = [0.92, 0.72, 0.28, 0]
+      if edge == .bottom { alphas.reverse() }
+      gradient.colors = alphas.map { base.withAlphaComponent($0).cgColor }
+      gradient.locations = [0, 0.3, 0.65, 1]
+    }
+  }
+
+  /// A 44 pt round chrome button: glass from iOS 26, as Flutter's native
+  /// glass buttons are, and a plain grey disc before.
+  private final class RoundButton: UIButton {
+    init() {
+      super.init(frame: .zero)
+      var configuration: UIButton.Configuration
+      if #available(iOS 26, *) {
+        configuration = .glass()
+      } else {
+        configuration = .gray()
+      }
+      configuration.cornerStyle = .capsule
+      configuration.contentInsets = .zero
+      self.configuration = configuration
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func show(symbol: String, tint: UIColor, size: CGFloat = 20) {
+      configuration?.image = UIImage(
+        systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size))
+      configuration?.baseForegroundColor = tint
+    }
+
+    /// The image is the whole button's canvas, centred at its own size.
+    func show(image: UIImage) {
+      configuration?.image = image
     }
   }
 
   /// A small label on a tinted plate: "On device", "Shared", as the Flutter
-  /// sidebar's badges. Read as part of its row, not on its own.
+  /// sidebar's badges (10 pt semibold, 4 by 2 pt padding, 4 pt corners).
+  /// Read as part of its row, not on its own.
   private final class BadgeLabel: UILabel {
     var colors: ChatListColors? {
       didSet {
         textColor = colors?.secondary
-        backgroundColor = colors?.muted
+        backgroundColor = colors?.plate
       }
     }
 
-    private static let insets = UIEdgeInsets(top: 2, left: 6, bottom: 2, right: 6)
+    private static let insets = UIEdgeInsets(top: 2, left: 4, bottom: 2, right: 4)
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -714,11 +1033,6 @@
     override func drawText(in rect: CGRect) { super.drawText(in: rect.inset(by: Self.insets)) }
   }
 
-  /// A folder's disclosure button, with a full touch target.
-  private final class DisclosureButton: UIButton {
-    override var intrinsicContentSize: CGSize { CGSize(width: 44, height: 44) }
-  }
-
   /// An element VoiceOver activates by calling `onActivate`.
   private final class ActivatingElement: UIAccessibilityElement {
     var onActivate: (() -> Void)?
@@ -726,13 +1040,6 @@
     override func accessibilityActivate() -> Bool {
       onActivate?()
       return onActivate != nil
-    }
-  }
-
-  extension UIFont {
-    fileprivate func bold() -> UIFont {
-      guard let descriptor = fontDescriptor.withSymbolicTraits(.traitBold) else { return self }
-      return UIFont(descriptor: descriptor, size: 0)
     }
   }
 #endif

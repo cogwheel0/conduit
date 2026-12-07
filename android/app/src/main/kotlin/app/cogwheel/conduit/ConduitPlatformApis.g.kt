@@ -4102,7 +4102,22 @@ data class PlatformNativeDrawerShown (
    * The sidebar's destinations besides its chats, in its order, by the
    * core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
    */
-  val destinations: List<String>
+  val destinations: List<String>,
+  /**
+   * The sidebar profile button's image, as its native glass button draws
+   * it: the account's photo or initials centred on a 44 pt canvas (PNG).
+   * Null while it loads, or with no account to show.
+   */
+  val profileImage: ByteArray? = null,
+  /**
+   * What the page pushed aside looks like, as the sliding sidebar draws
+   * it: the corner radius it reaches when open (the screen's), the page's
+   * colour behind those corners and under its veil, and its text's colour,
+   * toward which the veil greys and in which its edge is drawn (ARGB).
+   */
+  val pageCornerRadius: Double,
+  val pageColor: Long,
+  val pageTextColor: Long
 )
  {
   companion object {
@@ -4111,7 +4126,11 @@ data class PlatformNativeDrawerShown (
       val folderId = pigeonVar_list[1] as String?
       val destination = pigeonVar_list[2] as String?
       val destinations = pigeonVar_list[3] as List<String>
-      return PlatformNativeDrawerShown(chatId, folderId, destination, destinations)
+      val profileImage = pigeonVar_list[4] as ByteArray?
+      val pageCornerRadius = pigeonVar_list[5] as Double
+      val pageColor = pigeonVar_list[6] as Long
+      val pageTextColor = pigeonVar_list[7] as Long
+      return PlatformNativeDrawerShown(chatId, folderId, destination, destinations, profileImage, pageCornerRadius, pageColor, pageTextColor)
     }
   }
   fun toList(): List<Any?> {
@@ -4120,6 +4139,10 @@ data class PlatformNativeDrawerShown (
       folderId,
       destination,
       destinations,
+      profileImage,
+      pageCornerRadius,
+      pageColor,
+      pageTextColor,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -4130,7 +4153,7 @@ data class PlatformNativeDrawerShown (
       return true
     }
     val other = other as PlatformNativeDrawerShown
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.folderId, other.folderId) && ConduitPlatformApisPigeonUtils.deepEquals(this.destination, other.destination) && ConduitPlatformApisPigeonUtils.deepEquals(this.destinations, other.destinations)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.folderId, other.folderId) && ConduitPlatformApisPigeonUtils.deepEquals(this.destination, other.destination) && ConduitPlatformApisPigeonUtils.deepEquals(this.destinations, other.destinations) && ConduitPlatformApisPigeonUtils.deepEquals(this.profileImage, other.profileImage) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageCornerRadius, other.pageCornerRadius) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor)
   }
 
   override fun hashCode(): Int {
@@ -4139,10 +4162,14 @@ data class PlatformNativeDrawerShown (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.folderId)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destination)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destinations)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.profileImage)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageCornerRadius)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageColor)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageTextColor)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeDrawerShown(chatId=$chatId, folderId=$folderId, destination=$destination, destinations=$destinations)"
+    return "PlatformNativeDrawerShown(chatId=$chatId, folderId=$folderId, destination=$destination, destinations=$destinations, profileImage=${profileImage?.contentToString()}, pageCornerRadius=$pageCornerRadius, pageColor=$pageColor, pageTextColor=$pageTextColor)"
   }
 }
 

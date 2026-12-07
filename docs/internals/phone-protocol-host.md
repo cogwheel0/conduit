@@ -331,6 +331,14 @@ on the page, as its own drawer does (`ResponsiveDrawerLayout` with an
 It streams each move (one `dragMoved`, an offset and the touch's time, which
 iOS turns into a signpost of the lag) and the drawer settles on release; its
 own pan, a tap on the page beside it and the escape gesture close it.
+It moves as the sliding sidebar does, in either of Flutter's layouts: the page
+is pushed aside, rounded, veiled and edged on Flutter's spring and thresholds,
+with the settle tap. UIKit moves both the panel and the page (Flutter's view,
+by its layer, with the veil and edge drawn over it in the drawer) in one
+animation, so the two cannot drift apart as they would with Flutter's layout
+pushing the page and UIKit following it a channel hop later; Flutter's
+layout leaves its page where it is while the drawer is external, and sends
+the corner radius and colours it would have used.
 What it hands off is a call Flutter answers, not the answer to a `present`:
 the drawer goes when the work is done or failed (Flutter's message is drawn
 under it), and stays otherwise. Settings is the exception, opened once the

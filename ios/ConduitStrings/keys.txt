@@ -73,5 +73,6 @@ folders
 recent
 sharedBadge
 noConversationsYet
+account
 chatListSectionExpanded
 chatListSectionCollapsed

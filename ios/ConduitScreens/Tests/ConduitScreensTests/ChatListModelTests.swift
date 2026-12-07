@@ -84,6 +84,26 @@ final class SidebarSectionsFixtureTests: XCTestCase {
   }
 }
 
+final class TreeGuidesTests: XCTestCase {
+  func testTheLinesAreTheCoreRules() {
+    // As folder_tree_guides_test.dart in the core: a chat two levels down,
+    // its outer folder continuing, with rows after it.
+    let guides = TreeGuides(ancestorsContinue: [true, true], continues: true)
+    XCTAssertEqual(guides.width, 45)
+    XCTAssertEqual(
+      guides.lines(height: 40),
+      [
+        TreeGuideLine(22.5, 0, 22.5, 40),
+        TreeGuideLine(37.5, 0, 37.5, 20), TreeGuideLine(37.5, 20, 45, 20),
+        TreeGuideLine(37.5, 20, 37.5, 40),
+      ])
+    // The last row of a top-level folder: its branch stops at the middle.
+    XCTAssertEqual(
+      TreeGuides(ancestorsContinue: [false], continues: false).lines(height: 40),
+      [TreeGuideLine(22.5, 0, 22.5, 20), TreeGuideLine(22.5, 20, 30, 20)])
+  }
+}
+
 @MainActor
 final class ChatListModelTests: XCTestCase {
   private var host: FakeHost!
@@ -142,12 +162,18 @@ final class ChatListModelTests: XCTestCase {
         "chat:outer/f",
         "header:recent", "chat:r",
       ])
+    // The tree's guide lines, as the Flutter sidebar draws them: a
+    // subfolder and a chat under Outer branch off its spine, which runs on
+    // past the subfolder to the chat after it and stops at the last row.
     XCTAssertEqual(
       model.row("folder:in"),
       .folder(
         FolderSummary(id: "in", name: "Inner", parentId: "outer"), depth: 1, open: false,
-        selected: false))
+        selected: false, guides: TreeGuides(ancestorsContinue: [false], continues: true)))
     XCTAssertEqual(line(model, "outer/f")?.depth, 1)
+    XCTAssertEqual(
+      line(model, "outer/f")?.guides, TreeGuides(ancestorsContinue: [false], continues: false))
+    XCTAssertNil(line(model, "r")?.guides, "no guides outside the tree")
 
     model.toggleFolder("in")
     XCTAssertEqual(
@@ -156,6 +182,9 @@ final class ChatListModelTests: XCTestCase {
         "header:pinned", "chat:p", "header:folders", "folder:outer", "folder:in",
         "chat:in/g", "chat:outer/f", "header:recent", "chat:r",
       ])
+    // Inner's own chat keeps Outer's spine running beside it.
+    XCTAssertEqual(
+      line(model, "in/g")?.guides, TreeGuides(ancestorsContinue: [false, true], continues: false))
     model.toggleFolder("outer")
     XCTAssertEqual(
       ids(model), ["header:pinned", "chat:p", "header:folders", "folder:outer", "header:recent", "chat:r"])
@@ -215,7 +244,7 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertEqual(model.row("destination:hermes"), .destination("hermes", selected: false))
     XCTAssertEqual(
       model.row("folder:f"),
-      .folder(FolderSummary(id: "f", name: "Kites"), depth: 0, open: false, selected: true))
+      .folder(FolderSummary(id: "f", name: "Kites"), depth: 0, open: false, selected: true, guides: nil))
 
     model.shown = DrawerShown()
     XCTAssertEqual(ids(model), ["header:folders", "folder:f", "header:recent", "chat:r"])
@@ -236,14 +265,14 @@ final class ChatListModelTests: XCTestCase {
     host.answer(Methods.FoldersSetExpanded.self, list([chat("a", folderId: "f")], folders: [open]))
 
     model.toggleFolder("f")
-    XCTAssertEqual(model.row("folder:f"), .folder(closed, depth: 0, open: true, selected: false))
+    XCTAssertEqual(model.row("folder:f"), .folder(closed, depth: 0, open: true, selected: false, guides: nil))
     await settle()
     XCTAssertEqual(
       host.params(Methods.FoldersSetExpanded.self), [SetFolderExpanded(id: "f", expanded: true)])
 
     host.release(Methods.FoldersSetExpanded.self)
     await settle()
-    XCTAssertEqual(model.row("folder:f"), .folder(open, depth: 0, open: true, selected: false))
+    XCTAssertEqual(model.row("folder:f"), .folder(open, depth: 0, open: true, selected: false, guides: nil))
 
     // The host lists it as asked, so another client closing it shows here.
     host.answer(Methods.ChatsList.self, list([chat("a", folderId: "f")], folders: [closed]))

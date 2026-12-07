@@ -22,8 +22,6 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
     /// The drawer over the live Flutter view, from its request until it has
     /// gone.
     private weak var drawer: NativeDrawerController?
-    /// The drawer's chat list, which marks what Flutter shows.
-    private weak var chatList: ChatListModel?
   #endif
 
   private init() {}
@@ -227,7 +225,7 @@ extension NativeScreenBridge: NativeDrawerHostApi {
 
   nonisolated func update(shown: PlatformNativeDrawerShown) throws {
     #if CONDUIT_NATIVE_SCREENS
-      MainActor.assumeIsolated { chatList?.shown = DrawerShown(shown) }
+      MainActor.assumeIsolated { drawer?.shown = DrawerShown(shown) }
     #endif
   }
 }
@@ -249,6 +247,7 @@ extension NativeScreenBridge: NativeDrawerHostApi {
       let controller = NativeDrawerController(
         windowWidth: window.bounds.width,
         rightToLeft: request.rightToLeft,
+        shown: DrawerShown(request.shown),
         makeContent: make
       )
       controller.handOff = { [weak self] request in
@@ -274,17 +273,14 @@ extension NativeScreenBridge: NativeDrawerHostApi {
     ) -> ((NativeDrawerController) -> UIViewController)? {
       switch request.content {
       case .chatList:
-        return { [weak self] drawer in
+        return { drawer in
           // The app's client of the host starts with the first native
           // screen.
           ProtocolProbeBridge.shared.connection?.start()
-          let (content, model) = ChatListScreen.make(
+          return ChatListScreen.make(
             client: ProtocolProbeBridge.shared.connection,
             drawer: drawer,
-            shown: DrawerShown(request.shown),
             signposter: ProtocolProbeBridge.signposter)
-          self?.chatList = model
-          return content
         }
       }
     }
@@ -321,7 +317,10 @@ extension NativeScreenBridge: NativeDrawerHostApi {
     fileprivate init(_ shown: PlatformNativeDrawerShown) {
       self.init(
         chatId: shown.chatId, folderId: shown.folderId, destination: shown.destination,
-        destinations: shown.destinations)
+        destinations: shown.destinations, profileImage: shown.profileImage?.data,
+        pageCornerRadius: shown.pageCornerRadius,
+        pageColor: UInt32(truncatingIfNeeded: shown.pageColor),
+        pageTextColor: UInt32(truncatingIfNeeded: shown.pageTextColor))
     }
   }
 

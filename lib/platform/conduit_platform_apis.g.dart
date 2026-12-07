@@ -4836,6 +4836,10 @@ class PlatformNativeDrawerShown {
     this.folderId,
     this.destination,
     required this.destinations,
+    this.profileImage,
+    required this.pageCornerRadius,
+    required this.pageColor,
+    required this.pageTextColor,
   });
 
   /// The chat open in Flutter, as the protocol's `chats.list` names it.
@@ -4851,8 +4855,32 @@ class PlatformNativeDrawerShown {
   /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
   List<String> destinations;
 
+  /// The sidebar profile button's image, as its native glass button draws
+  /// it: the account's photo or initials centred on a 44 pt canvas (PNG).
+  /// Null while it loads, or with no account to show.
+  Uint8List? profileImage;
+
+  /// What the page pushed aside looks like, as the sliding sidebar draws
+  /// it: the corner radius it reaches when open (the screen's), the page's
+  /// colour behind those corners and under its veil, and its text's colour,
+  /// toward which the veil greys and in which its edge is drawn (ARGB).
+  double pageCornerRadius;
+
+  int pageColor;
+
+  int pageTextColor;
+
   List<Object?> _toList() {
-    return <Object?>[chatId, folderId, destination, destinations];
+    return <Object?>[
+      chatId,
+      folderId,
+      destination,
+      destinations,
+      profileImage,
+      pageCornerRadius,
+      pageColor,
+      pageTextColor,
+    ];
   }
 
   Object encode() {
@@ -4866,6 +4894,10 @@ class PlatformNativeDrawerShown {
       folderId: result[1] as String?,
       destination: result[2] as String?,
       destinations: (result[3]! as List<Object?>).cast<String>(),
+      profileImage: result[4] as Uint8List?,
+      pageCornerRadius: result[5]! as double,
+      pageColor: result[6]! as int,
+      pageTextColor: result[7]! as int,
     );
   }
 
@@ -4882,7 +4914,11 @@ class PlatformNativeDrawerShown {
     return _deepEquals(chatId, other.chatId) &&
         _deepEquals(folderId, other.folderId) &&
         _deepEquals(destination, other.destination) &&
-        _deepEquals(destinations, other.destinations);
+        _deepEquals(destinations, other.destinations) &&
+        _deepEquals(profileImage, other.profileImage) &&
+        _deepEquals(pageCornerRadius, other.pageCornerRadius) &&
+        _deepEquals(pageColor, other.pageColor) &&
+        _deepEquals(pageTextColor, other.pageTextColor);
   }
 
   @override
@@ -4891,7 +4927,7 @@ class PlatformNativeDrawerShown {
 
   @override
   String toString() {
-    return 'PlatformNativeDrawerShown(chatId: $chatId, folderId: $folderId, destination: $destination, destinations: $destinations)';
+    return 'PlatformNativeDrawerShown(chatId: $chatId, folderId: $folderId, destination: $destination, destinations: $destinations, profileImage: $profileImage, pageCornerRadius: $pageCornerRadius, pageColor: $pageColor, pageTextColor: $pageTextColor)';
   }
 }
 
