@@ -178,6 +178,11 @@ enum PlatformNativeScreen {
 
   /// The sidebar's archived chats, as a screen of their own.
   archivedChats,
+
+  /// Debug and profile builds only: the chat list's rows in SwiftUI, then
+  /// in UIKit, to measure which the native list should use.
+  chatListMeasureSwiftUI,
+  chatListMeasureUIKit,
 }
 
 /// How a native screen ended.

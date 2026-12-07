@@ -28,6 +28,14 @@ final _referenceDefinition = RegExp(
   multiLine: true,
 );
 final _newlineRun = RegExp(r'[ \t]*\n[ \t]*');
+// A CommonMark link reference definition can only open at the start of a
+// block (after optional indentation, blockquote markers, or list markers)
+// and close its label with `]:`, never mid-sentence like `citations [5][6]:`
+// or on an alert opener like `> [!NOTE]`.
+final _possibleReferenceDefinition = RegExp(
+  r'^(?:[ \t]*>| {0,3}(?:[*+-]|\d{1,9}[.)])[ \t]+)*[ \t]*\[(?:[^\]\[\\]|\\[\s\S])*\]:',
+  multiLine: true,
+);
 
 /// Rewrites one text block's markdown for a renderer that understands only
 /// plain CommonMark + GFM + `$` math, such as GPUI Kit's TextView, so it shows
@@ -69,7 +77,9 @@ String normalizeTextForPlainMarkdown(
   List<int>? sourceNumbers,
 }) {
   if (markdown.isEmpty) return markdown;
-  final text = markdown.replaceAll('\r\n', '\n');
+  final text = markdown.contains('\r')
+      ? markdown.replaceAll('\r\n', '\n')
+      : markdown;
   final mask = VerbatimMask(text, findVerbatimMarkdownRanges(text));
   final tokenizer = MathTokenizer();
   final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, mask.masked);
@@ -154,27 +164,37 @@ String _escapeProse(String prose) {
   if (!prose.contains(r'$') && !prose.contains('<') && !prose.contains(r'\')) {
     return prose;
   }
-  final out = StringBuffer();
+  StringBuffer? out;
+  var copyFrom = 0;
   var backslashes = 0;
   for (var index = 0; index < prose.length; index++) {
-    final char = prose[index];
+    final unit = prose.codeUnitAt(index);
     if (backslashes.isOdd &&
         prose.startsWith(MathTokenizer.inlineTokenPrefix, index)) {
       // `\\(x\)` leaves a lone backslash before the math; in front of a
       // `$` it would escape the delimiter.
-      out.write(r'\');
+      (out ??= StringBuffer())
+        ..write(prose.substring(copyFrom, index))
+        ..write(r'\');
+      copyFrom = index;
     }
-    if (char == r'$' && backslashes.isEven) {
-      out.write(r'\$');
-    } else if (char == '<' && backslashes.isEven) {
+    if (unit == 0x24 && backslashes.isEven) {
+      (out ??= StringBuffer())
+        ..write(prose.substring(copyFrom, index))
+        ..write(r'\$');
+      copyFrom = index + 1;
+    } else if (unit == 0x3C && backslashes.isEven) {
       // `\<` already shows as text; an entity after the backslash would
       // show as `&lt;`.
-      out.write('&lt;');
-    } else {
-      out.write(char);
+      (out ??= StringBuffer())
+        ..write(prose.substring(copyFrom, index))
+        ..write('&lt;');
+      copyFrom = index + 1;
     }
-    backslashes = char == r'\' ? backslashes + 1 : 0;
+    backslashes = unit == 0x5C ? backslashes + 1 : 0;
   }
+  if (out == null) return prose;
+  if (copyFrom < prose.length) out.write(prose.substring(copyFrom));
   return out.toString();
 }
 
@@ -183,10 +203,12 @@ String _linkCitations(String prose, List<int>? sourceNumbers) {
   // A link's destination and title and a reference definition are never
   // shown as text, so the mobile renderer finds no citations in them.
   final hidden = <SourceRange>[
-    for (final match in _linkDestination.allMatches(prose))
-      SourceRange(match.start + 1, match.end),
-    for (final match in _referenceDefinition.allMatches(prose))
-      SourceRange(match.start, match.end),
+    if (prose.contains(']('))
+      for (final match in _linkDestination.allMatches(prose))
+        SourceRange(match.start + 1, match.end),
+    if (prose.contains(']:'))
+      for (final match in _referenceDefinition.allMatches(prose))
+        SourceRange(match.start, match.end),
   ];
   final defined = _definedLabels(prose);
   final out = StringBuffer();
@@ -245,7 +267,9 @@ String _linkCitations(String prose, List<int>? sourceNumbers) {
 /// whose destination or title runs onto the next line stays, and markdown
 /// links the labels that name it.
 Set<String> _definedLabels(String prose) {
-  if (!prose.contains(']:')) return const <String>{};
+  if (!prose.contains(']:') || !_possibleReferenceDefinition.hasMatch(prose)) {
+    return const <String>{};
+  }
   final document = md.Document()..parseLines(prose.split('\n'));
   return document.linkReferences.keys.toSet();
 }

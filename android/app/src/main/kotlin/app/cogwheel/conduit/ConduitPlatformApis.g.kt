@@ -346,7 +346,13 @@ enum class PlatformNativeScreen(val raw: Int) {
   /** Debug builds only: proves the way in and out. */
   PLACEHOLDER(0),
   /** The sidebar's archived chats, as a screen of their own. */
-  ARCHIVED_CHATS(1);
+  ARCHIVED_CHATS(1),
+  /**
+   * Debug and profile builds only: the chat list's rows in SwiftUI, then
+   * in UIKit, to measure which the native list should use.
+   */
+  CHAT_LIST_MEASURE_SWIFT_UI(2),
+  CHAT_LIST_MEASURE_UIKIT(3);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeScreen? {

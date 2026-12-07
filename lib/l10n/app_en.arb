@@ -12225,5 +12225,9 @@
   "archivedChatsEmpty": "No archived chats",
   "@archivedChatsEmpty": {
     "description": "Shown on the native Archived chats screen when no chat is archived, for example after the last one was unarchived."
+  },
+  "memoryServerOff": "Memories are turned off on this server.",
+  "@memoryServerOff": {
+    "description": "Shown on the Memory page in place of Manage Memories when the Open WebUI server has memories turned off (ENABLE_MEMORIES). Saved memories stay on the server and come back once memories are turned on again."
   }
 }

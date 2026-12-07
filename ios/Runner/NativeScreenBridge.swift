@@ -124,6 +124,19 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
             }
           }
         }
+      case .chatListMeasureSwiftUI, .chatListMeasureUIKit:
+        #if DEBUG || CONDUIT_PROFILE
+          let toolkit: ChatListMeasureScreen.Toolkit =
+            screen == .chatListMeasureSwiftUI ? .swiftUI : .collectionView
+          return { _ in
+            ChatListMeasureScreen.make(
+              client: ProtocolProbeBridge.shared.connection,
+              toolkit: toolkit,
+              signposter: ProtocolProbeBridge.signposter)
+          }
+        #else
+          return nil
+        #endif
       }
     }
 

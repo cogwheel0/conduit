@@ -276,6 +276,10 @@ enum PlatformNativeScreen: Int, CaseIterable {
   case placeholder = 0
   /// The sidebar's archived chats, as a screen of their own.
   case archivedChats = 1
+  /// Debug and profile builds only: the chat list's rows in SwiftUI, then
+  /// in UIKit, to measure which the native list should use.
+  case chatListMeasureSwiftUI = 2
+  case chatListMeasureUIKit = 3
 }
 
 /// How a native screen ended.

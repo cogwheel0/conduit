@@ -8,8 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesOnlyModeProvider;
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
-    show kNativeScreensBuilt;
+    show kNativeScreensBuilt, nativeScreensOfferedProvider;
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, kReleaseMode;
 
@@ -944,14 +946,24 @@ class _SlidingSidebarPage extends ConsumerWidget {
 }
 
 /// [child]'s histories under [header], and in debug iOS builds with native
-/// screens under the native placeholder's entry first, whatever the backend.
+/// screens under the native placeholder's entry first, whatever the backend,
+/// then (debug and profile builds) the chat list's measuring entries.
 Widget _withHistoryHeader(Widget child, [Widget? header]) {
   final rows = [
-    if (kNativeScreensBuilt && Platform.isIOS) ...[
-      if (kDebugMode) const _NativePlaceholderEntry(),
-      // Profile builds too, where the drawer's lag is measured.
-      if (!kReleaseMode) const _NativePlaceholderEntry(drawer: true),
-    ],
+    if (kDebugMode && kNativeScreensBuilt && Platform.isIOS)
+      const _NativeDebugEntry(
+        key: ValueKey<String>('sidebar-native-placeholder'),
+        label: 'Native placeholder (debug)',
+        screen: NativeScreen.placeholder,
+      ),
+    // Profile builds too, where the drawer's lag is measured.
+    if (!kReleaseMode && kNativeScreensBuilt && Platform.isIOS)
+      const _NativeDebugEntry(
+        key: ValueKey<String>('sidebar-native-drawer'),
+        label: 'Native drawer (debug)',
+      ),
+    if (!kReleaseMode && kNativeScreensBuilt && Platform.isIOS)
+      const _ChatListMeasureEntries(),
     ?header,
   ];
   if (rows.isEmpty) return child;
@@ -966,29 +978,60 @@ Widget _withHistoryHeader(Widget child, [Widget? header]) {
   );
 }
 
-/// Debug builds with native screens only, on iOS: opens the native
-/// placeholder screen directly (it stands for no Flutter screen), which
-/// proves the way into a native screen and back
-/// (docs/internals/phone-protocol-host.md). Its label is debug text, not an
-/// app string.
-///
-/// With [drawer], in debug and profile builds, it makes the native drawer
-/// the phone's sidebar instead, until its placeholder hands Flutter's back
-/// or the app restarts: the drag and the bar button then open the native
-/// drawer.
-class _NativePlaceholderEntry extends ConsumerWidget {
-  const _NativePlaceholderEntry({this.drawer = false});
+/// Debug and profile builds with native screens only, on an iPhone, and not
+/// while Hermes is the only backend (there is no Chats list): the chat
+/// list's rows in SwiftUI and in UIKit, to measure which the native list
+/// should use. Nothing on them is wired.
+class _ChatListMeasureEntries extends ConsumerWidget {
+  const _ChatListMeasureEntries();
 
-  final bool drawer;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final offered = ref.watch(nativeScreensOfferedProvider).value ?? false;
+    if (!offered || ref.watch(hermesOnlyModeProvider)) {
+      return const SizedBox.shrink();
+    }
+    return const Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _NativeDebugEntry(
+          key: ValueKey<String>('sidebar-native-chat-list-swiftui'),
+          label: 'Chat list, SwiftUI (measure)',
+          screen: NativeScreen.chatListMeasureSwiftUI,
+        ),
+        _NativeDebugEntry(
+          key: ValueKey<String>('sidebar-native-chat-list-uikit'),
+          label: 'Chat list, UIKit (measure)',
+          screen: NativeScreen.chatListMeasureUIKit,
+        ),
+      ],
+    );
+  }
+}
+
+/// Opens a native screen that stands for no Flutter screen directly: the
+/// placeholder, which proves the way into a native screen and back
+/// (docs/internals/phone-protocol-host.md), or a measuring screen. Its
+/// label is debug text, not an app string.
+///
+/// With no [screen], it makes the native drawer the phone's sidebar
+/// instead, until its placeholder hands Flutter's back or the app restarts:
+/// the drag and the bar button then open the native drawer.
+class _NativeDebugEntry extends ConsumerWidget {
+  const _NativeDebugEntry({
+    required super.key,
+    required this.label,
+    this.screen,
+  });
+
+  final String label;
+  final NativeScreen? screen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = context.conduitTheme;
     final scaler = MediaQuery.textScalerOf(context);
     return ChatStyleSidebarTile(
-      key: ValueKey<String>(
-        drawer ? 'sidebar-native-drawer' : 'sidebar-native-placeholder',
-      ),
       selected: false,
       onTap: () => unawaited(_open(context, ref)),
       child: ConstrainedBox(
@@ -1016,9 +1059,7 @@ class _NativePlaceholderEntry extends ConsumerWidget {
               const SizedBox(width: _SidebarDestinationGlyph.gap),
               Expanded(
                 child: Text(
-                  drawer
-                      ? 'Native drawer (debug)'
-                      : 'Native placeholder (debug)',
+                  label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: sidebarRowTitleLineStyle().copyWith(
@@ -1035,8 +1076,9 @@ class _NativePlaceholderEntry extends ConsumerWidget {
   }
 
   Future<void> _open(BuildContext context, WidgetRef ref) async {
-    if (!drawer) {
-      await presentNativeScreen(context, ref, NativeScreen.placeholder);
+    final screen = this.screen;
+    if (screen != null) {
+      await presentNativeScreen(context, ref, screen);
       return;
     }
     // Not on an iPad or the iPhone app on a Mac.
