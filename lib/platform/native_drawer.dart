@@ -40,6 +40,7 @@ class NativeDrawerHandOffs {
     required this.openSettings,
     required this.openFolder,
     required this.openDestination,
+    required this.shareChat,
     this.whereShown,
   });
 
@@ -69,6 +70,11 @@ class NativeDrawerHandOffs {
   /// failed (the person told) when the sidebar no longer offers it.
   final PlatformNativeDrawerHandOffOutcome Function(SidebarTabId destination)
   openDestination;
+
+  /// Shows the share sheet for the chat with this id, as the sidebar's menu
+  /// does: failed (the person told) when it cannot be found here.
+  final Future<PlatformNativeDrawerHandOffOutcome> Function(String chatId)
+  shareChat;
 
   /// What Flutter shows, compared by `==`: a lookup that has to wait is
   /// dropped when this changed meanwhile, as `NativeScreens.present` does.
@@ -118,6 +124,11 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
 
   /// What the drawer was last told Flutter shows.
   PlatformNativeDrawerShown? _told;
+
+  /// Whether the drawer shows the archived chats, which page into the list
+  /// the sidebar shares: the sidebar leaves that list's archived chats to
+  /// them meanwhile.
+  final ValueNotifier<bool> archivedShowing = ValueNotifier(false);
 
   @override
   bool get isOpen => _shown;
@@ -291,9 +302,13 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   }
 
   @override
+  void archivedShown(bool shown) => archivedShowing.value = shown;
+
+  @override
   void closed() {
     _shown = false;
     _dragging = false;
+    archivedShowing.value = false;
     final gone = _gone;
     _gone = null;
     gone?.complete();
@@ -327,16 +342,21 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
         case PlatformNativeDrawerHandOffKind.newChat:
           return await handOffs.newChat();
         case PlatformNativeDrawerHandOffKind.openSettings:
-          // The sheet presents over whatever is on top, and the drawer going
-          // would take it along: the drawer goes first. A page gone to
-          // meanwhile (a notification, a link) stays uncovered.
-          final shownAsked = handOffs.whereShown?.call();
-          await _closeAndWait();
-          if (handOffs.whereShown?.call() != shownAsked) {
+          if (!await _goneFirst(handOffs)) {
             return PlatformNativeDrawerHandOffOutcome.cancelled;
           }
           handOffs.openSettings();
           return PlatformNativeDrawerHandOffOutcome.committed;
+        case PlatformNativeDrawerHandOffKind.shareChat:
+          final chatId = request.id;
+          if (chatId == null || chatId.isEmpty) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          if (!await _goneFirst(handOffs)) {
+            return PlatformNativeDrawerHandOffOutcome.cancelled;
+          }
+          return await handOffs.shareChat(chatId);
         case PlatformNativeDrawerHandOffKind.openFolder:
           final folderId = request.id;
           if (folderId == null || folderId.isEmpty) {
@@ -358,6 +378,15 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
       handOffs.cannotOpen();
       return PlatformNativeDrawerHandOffOutcome.failed;
     }
+  }
+
+  /// A sheet presents over whatever is on top, and the drawer going would
+  /// take it along: the drawer goes first. False when a page was gone to
+  /// meanwhile (a notification, a link), which stays uncovered.
+  Future<bool> _goneFirst(NativeDrawerHandOffs handOffs) async {
+    final shownAsked = handOffs.whereShown?.call();
+    await _closeAndWait();
+    return handOffs.whereShown?.call() == shownAsked;
   }
 
   Future<PlatformNativeDrawerHandOffOutcome> _openChat(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart';
@@ -118,6 +120,17 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
       return PlatformNativeDrawerHandOffOutcome.failed;
     }
     openSidebarDestinationPage(context, ref, destination, selectTab: false);
+    return PlatformNativeDrawerHandOffOutcome.committed;
+  },
+  shareChat: (chatId) async {
+    if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
+    final chat = await resolveHandedBackChat(ref, chatId, sharing: true);
+    if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
+    if (chat == null) {
+      _sayCannotOpen(context);
+      return PlatformNativeDrawerHandOffOutcome.failed;
+    }
+    unawaited(showChatShareSheet(context: context, conversation: chat));
     return PlatformNativeDrawerHandOffOutcome.committed;
   },
   whereShown: () => _whereShown(context, ref),

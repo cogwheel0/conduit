@@ -80,6 +80,10 @@ void main() {
       did.add('destination ${destination.name}');
       return _Outcome.committed;
     },
+    shareChat: (id) async {
+      did.add('share $id');
+      return _Outcome.committed;
+    },
     whereShown: whereShown,
   );
 
@@ -158,6 +162,27 @@ void main() {
       check(did).deepEquals(['settings']);
     });
 
+    test('Share shows once the drawer has gone, unless the person went '
+        'elsewhere meanwhile; a chat the drawer cannot name fails', () async {
+      var shown = 'chat page';
+      drawer.handOffs = handOffs(whereShown: () => shown);
+      for (final elsewhere in [false, true]) {
+        drawer.open(TextDirection.ltr);
+
+        final answer = handOff(_Kind.shareChat, 'chat-ebb');
+        await untilCalled(() => api.close());
+        check(did).length.equals(elsewhere ? 1 : 0);
+        if (elsewhere) shown = 'notes page';
+        drawer.closed();
+
+        check(await answer)
+            .equals(elsewhere ? _Outcome.cancelled : _Outcome.committed);
+        clearInteractions(api);
+      }
+      check(await handOff(_Kind.shareChat)).equals(_Outcome.failed);
+      check(did).deepEquals(['share chat-ebb', 'cannot open']);
+    });
+
     test('a folder and a destination open their pages; one the drawer '
         'cannot name fails and says so, and nothing happens without a page '
         'to hand off to', () async {
@@ -181,6 +206,20 @@ void main() {
         'cannot open',
       ]);
     });
+  });
+
+  test('the archived chats showing in the drawer are said until they go, '
+      'or the drawer does', () {
+    final heard = <bool>[];
+    drawer.archivedShowing.addListener(
+      () => heard.add(drawer.archivedShowing.value),
+    );
+    drawer.open(TextDirection.ltr);
+    drawer.archivedShown(true);
+    drawer.archivedShown(false);
+    drawer.archivedShown(true);
+    drawer.closed();
+    check(heard).deepEquals([true, false, true, false]);
   });
 
   group('what Flutter shows', () {

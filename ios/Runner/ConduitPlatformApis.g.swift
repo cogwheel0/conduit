@@ -316,6 +316,9 @@ enum PlatformNativeDrawerHandOffKind: Int, CaseIterable {
   /// Open the page of the sidebar destination named by `id`: `hermes`,
   /// `notes`, `terminal` or `channels`.
   case openDestination = 4
+  /// Share the chat named by `id` with the app's share sheet, which shows
+  /// once the drawer has gone.
+  case shareChat = 5
 }
 
 /// How Flutter took a hand-off.
@@ -6197,6 +6200,10 @@ protocol NativeDrawerFlutterApiProtocol {
   func handOff(request requestArg: PlatformNativeDrawerHandOff, completion: @escaping (Result<PlatformNativeDrawerHandOffOutcome, PigeonError>) -> Void)
   /// The drawer has gone, or did not show after all.
   func closed(completion: @escaping (Result<Void, PigeonError>) -> Void)
+  /// The drawer shows the archived chats, or no longer does. They page into
+  /// the chat list the app's sidebar shares: while they show, the sidebar
+  /// leaves that list's archived chats as they are, and sets them back after.
+  func archivedShown(shown shownArg: Bool, completion: @escaping (Result<Void, PigeonError>) -> Void)
 }
 class NativeDrawerFlutterApi: NativeDrawerFlutterApiProtocol {
   private let binaryMessenger: FlutterBinaryMessenger
@@ -6236,6 +6243,27 @@ class NativeDrawerFlutterApi: NativeDrawerFlutterApiProtocol {
     let channelName: String = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.closed\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
     channel.sendMessage(nil) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  /// The drawer shows the archived chats, or no longer does. They page into
+  /// the chat list the app's sidebar shares: while they show, the sidebar
+  /// leaves that list's archived chats as they are, and sets them back after.
+  func archivedShown(shown shownArg: Bool, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.archivedShown\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([shownArg] as [Any?]) { response in
       guard let listResponse = response as? [Any?] else {
         completion(.failure(createConnectionError(withChannelName: channelName)))
         return
