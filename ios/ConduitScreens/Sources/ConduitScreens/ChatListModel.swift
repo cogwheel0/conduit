@@ -66,6 +66,10 @@ public final class ChatListModel: ObservableObject {
 
   /// How many rows from the end a shown row asks for the next page.
   static let pagingDistance = 10
+  /// How many pages in a row that show no new row are asked for before
+  /// waiting for the next row to show: a host that always says there is
+  /// more cannot keep the list paging.
+  static let hiddenPageLimit = 20
 
   private let client: ScreenHostClient?
   private let signposter: OSSignposter
@@ -180,16 +184,25 @@ public final class ChatListModel: ObservableObject {
     }
   }
 
-  /// The next page, when a row near the end shows.
+  /// The next page, when a row near the end shows. A page whose chats
+  /// are all in closed folders shows no new row to ask for the one after
+  /// it, so the next is asked for at once, up to `hiddenPageLimit` in a row.
   public func rowAppeared(_ id: String) async {
     guard let client, hasMore, !loadingMore, pagingRows.contains(id) else { return }
     loadingMore = true
     defer { loadingMore = false }
-    sent += 1
-    let request = sent
-    guard let answer = try? await client.call(Methods.ChatsLoadMore.self) else { return }
-    show(answer, answering: request)
+    for _ in 0..<Self.hiddenPageLimit {
+      let before = shownRowIDs
+      sent += 1
+      let request = sent
+      guard let answer = try? await client.call(Methods.ChatsLoadMore.self),
+        show(answer, answering: request), hasMore,
+        shownRowIDs == before
+      else { return }
+    }
   }
+
+  private var shownRowIDs: [String] { sections.flatMap { $0.rows.map(\.id) } }
 
   // MARK: Folders
 
@@ -201,11 +214,14 @@ public final class ChatListModel: ObservableObject {
 
   // MARK: Publishing
 
-  private func show(_ answer: ChatList, answering request: Int) {
-    guard request > shown else { return }
+  /// Shows `answer` unless a newer one is shown; says whether it did.
+  @discardableResult
+  private func show(_ answer: ChatList, answering request: Int) -> Bool {
+    guard request > shown else { return false }
     shown = request
     list = answer
     publish(answer)
+    return true
   }
 
   /// Sets only what changed: a list that repeats the rows publishes nothing.

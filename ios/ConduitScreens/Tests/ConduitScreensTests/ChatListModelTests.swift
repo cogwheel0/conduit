@@ -214,6 +214,39 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertEqual(host.count(Methods.ChatsLoadMore.self), 1, "nothing more to page")
   }
 
+  func testPagesThatAddOnlyHiddenChatsAskForTheNextPage() async {
+    let closed = [FolderSummary(id: "f", name: "Kites")]
+    let model = await opened(list([chat("a", folderId: "f")], hasMore: true, folders: closed))
+    // Two pages of chats in the closed folder show nothing new, then one
+    // that does.
+    host.answer(
+      Methods.ChatsLoadMore.self,
+      list([chat("a", folderId: "f"), chat("b", folderId: "f")], hasMore: true, folders: closed),
+      list(
+        [chat("a", folderId: "f"), chat("b", folderId: "f"), chat("c", folderId: "f")],
+        hasMore: true, folders: closed),
+      list(
+        [chat("a", folderId: "f"), chat("b", folderId: "f"), chat("c", folderId: "f"), chat("d")],
+        folders: closed))
+
+    await model.rowAppeared("folder:f")
+
+    XCTAssertEqual(host.count(Methods.ChatsLoadMore.self), 3)
+    XCTAssertEqual(ids(model), ["folder:f", "chat:d"])
+  }
+
+  func testAHostThatAlwaysHasMoreHiddenChatsStopsAfterALimit() async {
+    let closed = [FolderSummary(id: "f", name: "Kites")]
+    let hidden = list([chat("a", folderId: "f")], hasMore: true, folders: closed)
+    let model = await opened(hidden)
+    host.answer(Methods.ChatsLoadMore.self, hidden)
+
+    await model.rowAppeared("folder:f")
+
+    XCTAssertEqual(host.count(Methods.ChatsLoadMore.self), ChatListModel.hiddenPageLimit)
+    XCTAssertFalse(model.loadingMore)
+  }
+
   func testAnUnchangedRowKeepsItsIdentityAcrossARefetch() async {
     let model = await opened(list([chat("a"), chat("b"), chat("c")]))
     let before = model.sections
