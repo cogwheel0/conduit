@@ -24,9 +24,10 @@
     }
   }
 
-  /// The archived chats in the chat list's own rows, with its menus and
-  /// swipes: on the full screen above, or in the native drawer's panel,
-  /// where the chat list's Archived row slides it in.
+  /// The archived chats in the chat list's own rows, with its menus: on the
+  /// full screen above, with swipes too, or in the native drawer's panel,
+  /// where the chat list's Archived row slides it in and the drawer's own
+  /// sideways drag leaves no room for swipes.
   final class ArchivedListViewController: UIViewController, UICollectionViewDelegate {
     enum Chrome {
       /// Pushed on the screen's navigation bar.
@@ -85,11 +86,13 @@
       var list = UICollectionLayoutListConfiguration(appearance: .plain)
       list.showsSeparators = false
       list.backgroundColor = .clear
-      list.leadingSwipeActionsConfigurationProvider = { [weak self] indexPath in
-        self?.swipes(at: indexPath, leading: true)
-      }
-      list.trailingSwipeActionsConfigurationProvider = { [weak self] indexPath in
-        self?.swipes(at: indexPath, leading: false)
+      if chrome == .screen {
+        list.leadingSwipeActionsConfigurationProvider = { [weak self] indexPath in
+          self?.swipes(at: indexPath, leading: true)
+        }
+        list.trailingSwipeActionsConfigurationProvider = { [weak self] indexPath in
+          self?.swipes(at: indexPath, leading: false)
+        }
       }
       collectionView = UICollectionView(
         frame: view.bounds, collectionViewLayout: UICollectionViewCompositionalLayout.list(using: list))
@@ -312,6 +315,23 @@
       return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
         self?.menus.menu(line.chat, line.actions)
       }
+    }
+
+    /// The lift keeps to the row's highlight, so it stays inside the panel.
+    func collectionView(
+      _ collectionView: UICollectionView,
+      contextMenuConfiguration configuration: UIContextMenuConfiguration,
+      highlightPreviewForItemAt indexPath: IndexPath
+    ) -> UITargetedPreview? {
+      ChatRowMenus.preview(of: collectionView.cellForItem(at: indexPath))
+    }
+
+    func collectionView(
+      _ collectionView: UICollectionView,
+      contextMenuConfiguration configuration: UIContextMenuConfiguration,
+      dismissalPreviewForItemAt indexPath: IndexPath
+    ) -> UITargetedPreview? {
+      ChatRowMenus.preview(of: collectionView.cellForItem(at: indexPath))
     }
 
     // A row refusing the highlight is never selected, so both say the same:

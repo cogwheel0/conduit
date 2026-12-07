@@ -78,8 +78,10 @@ public protocol ChatRowActing: AnyObject {
 
 /// A search hit's matching text as the index wrote it, with the matches it
 /// marks (between U+2068 and U+2069, as the Mac's sidebar reads them), in
-/// UTF-16 offsets for an attributed string. Nil when there is none to show,
-/// or it only repeats the title.
+/// UTF-16 offsets for an attributed string. Each run of spaces and line
+/// breaks is one space and the ends are trimmed: blank lines would push the
+/// match out of a row's two lines, and VoiceOver would read them. Nil when
+/// there is none to show, or it only repeats the title.
 public struct SearchSnippet: Equatable, Sendable {
   public let text: String
   public let matches: [NSRange]
@@ -89,21 +91,39 @@ public struct SearchSnippet: Equatable, Sendable {
     var text = ""
     var matches: [NSRange] = []
     var start: Int?
+    var spaced = false
+    /// One space for the run just passed, unless at the start or after one.
+    func space() {
+      if spaced, !text.isEmpty, text.last != " " { text.append(" ") }
+      spaced = false
+    }
     for scalar in snippet.unicodeScalars {
       switch scalar {
       case "\u{2068}":
+        space()
         start = text.utf16.count
       case "\u{2069}":
+        space()
         if let from = start, from < text.utf16.count {
           matches.append(NSRange(location: from, length: text.utf16.count - from))
         }
         start = nil
+      case _ where CharacterSet.whitespacesAndNewlines.contains(scalar):
+        spaced = true
       default:
+        space()
         text.unicodeScalars.append(scalar)
       }
     }
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, trimmed != title.trimmingCharacters(in: .whitespacesAndNewlines)
+    if text.last == " " {
+      text.removeLast()
+      let end = text.utf16.count
+      matches = matches.compactMap { match in
+        let length = min(match.location + match.length, end) - match.location
+        return length > 0 ? NSRange(location: match.location, length: length) : nil
+      }
+    }
+    guard !text.isEmpty, text != title.trimmingCharacters(in: .whitespacesAndNewlines)
     else { return nil }
     self.text = text
     self.matches = matches

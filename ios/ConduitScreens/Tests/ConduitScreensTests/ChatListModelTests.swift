@@ -860,6 +860,15 @@ final class ChatRowActionsTests: XCTestCase {
     XCTAssertEqual(snippet?.text, "the kite string")
     XCTAssertEqual(snippet?.matches, [NSRange(location: 4, length: 4)])
     XCTAssertNil(SearchSnippet("\u{2068}Kites\u{2069}", title: "Kites"))
+    // Line breaks and runs of spaces become one space, the ends trimmed, so
+    // the match is not pushed out of its two lines.
+    let broken = SearchSnippet(
+      "\n  orchard  quiver \u{2068}ledger\u{2069}\n\nEnd of the\t survey.\n", title: "Kites")
+    XCTAssertEqual(broken?.text, "orchard quiver ledger End of the survey.")
+    XCTAssertEqual(broken?.matches, [NSRange(location: 15, length: 6)])
+    XCTAssertEqual(
+      SearchSnippet("a\u{2068}  b  \u{2069}c", title: "Kites")?.matches,
+      [NSRange(location: 1, length: 3)], "a match's own spaces collapse too")
     XCTAssertNil(SearchSnippet(nil, title: "Kites"))
   }
 }

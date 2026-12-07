@@ -466,6 +466,17 @@
       let velocity = pan.velocity(in: view)
       return abs(velocity.x) > abs(velocity.y)
     }
+
+    /// A drag in a text field (the search field) moves its cursor and
+    /// selection, as a Flutter text field keeps its drags from the sidebar.
+    public func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      var view = touch.view
+      while let current = view, current !== self.view {
+        if current is UITextField { return false }
+        view = current.superview
+      }
+      return true
+    }
   }
 
   /// The drawer's root: modal for VoiceOver, and closed by its escape

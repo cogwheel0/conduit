@@ -197,18 +197,14 @@
 
     override func viewDidLoad() {
       super.viewDidLoad()
-      // A list layout, for the swipes its rows will get; its cells would keep
-      // a least height of their own (52 pt on iOS 26), which the row cell
-      // overrides to be as tall as its content and no taller.
+      // A list layout; its cells would keep a least height of their own
+      // (52 pt on iOS 26), which the row cell overrides to be as tall as its
+      // content and no taller. No swipes: the drawer's sideways drag closes
+      // it, as the Flutter sidebar's does, and Archive and Delete are in the
+      // menu.
       var list = UICollectionLayoutListConfiguration(appearance: .plain)
       list.showsSeparators = false
       list.backgroundColor = .clear
-      list.leadingSwipeActionsConfigurationProvider = { [weak self] indexPath in
-        self?.swipes(at: indexPath, leading: true)
-      }
-      list.trailingSwipeActionsConfigurationProvider = { [weak self] indexPath in
-        self?.swipes(at: indexPath, leading: false)
-      }
       let layout = UICollectionViewCompositionalLayout.list(using: list)
       collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
       collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -380,11 +376,6 @@
       return line
     }
 
-    private func swipes(at indexPath: IndexPath, leading: Bool) -> UISwipeActionsConfiguration? {
-      guard let line = chatLine(at: indexPath) else { return nil }
-      return menus.swipes(line.chat, line.actions, leading: leading)
-    }
-
     func collectionView(
       _ collectionView: UICollectionView,
       contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
@@ -395,6 +386,23 @@
       return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
         self?.menus.menu(line.chat, line.actions)
       }
+    }
+
+    /// The lift keeps to the row's highlight, so it stays inside the panel.
+    func collectionView(
+      _ collectionView: UICollectionView,
+      contextMenuConfiguration configuration: UIContextMenuConfiguration,
+      highlightPreviewForItemAt indexPath: IndexPath
+    ) -> UITargetedPreview? {
+      ChatRowMenus.preview(of: collectionView.cellForItem(at: indexPath))
+    }
+
+    func collectionView(
+      _ collectionView: UICollectionView,
+      contextMenuConfiguration configuration: UIContextMenuConfiguration,
+      dismissalPreviewForItemAt indexPath: IndexPath
+    ) -> UITargetedPreview? {
+      ChatRowMenus.preview(of: collectionView.cellForItem(at: indexPath))
     }
 
     // MARK: Archived chats
@@ -860,6 +868,14 @@
 
     override var isHighlighted: Bool {
       didSet { paintHighlight() }
+    }
+
+    /// The highlight's rounded rectangle, in the cell's own points.
+    var highlightPath: UIBezierPath {
+      layoutIfNeeded()
+      return UIBezierPath(
+        roundedRect: highlight.convert(highlight.bounds, to: self),
+        cornerRadius: SidebarMetrics.highlightRadius)
     }
 
     private func paintHighlight() {

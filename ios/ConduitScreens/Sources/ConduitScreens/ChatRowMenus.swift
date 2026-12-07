@@ -3,9 +3,9 @@
   import ConduitStrings
   import UIKit
 
-  /// A chat row's context menu, swipes, VoiceOver actions and the prompts
-  /// they lead to, on the chat list and the archived chats alike. What a row
-  /// offers is `chatRowActions`; each action goes to `target`.
+  /// A chat row's context menu, VoiceOver actions, swipes (on the
+  /// full-screen archived chats only) and the prompts they lead to. What a
+  /// row offers is `chatRowActions`; each action goes to `target`.
   @MainActor
   final class ChatRowMenus {
     private weak var target: ChatRowActing?
@@ -54,8 +54,8 @@
       return configuration
     }
 
-    /// The menu as VoiceOver's actions on the row: both swipes are among
-    /// them. Move opens a sheet, as a menu cannot.
+    /// The menu as VoiceOver's actions on the row. Move opens a sheet, as a
+    /// menu cannot.
     func accessibilityActions(_ chat: ChatSummary, _ actions: [ChatRowAction])
       -> [UIAccessibilityCustomAction]
     {
@@ -82,6 +82,17 @@
       case .move: (strings.move, "folder")
       case .delete: (strings.delete, "trash")
       }
+    }
+
+    /// A context menu's lift and return in the shape of the row's
+    /// highlight, inset from the list's sides: the whole cell, lifted
+    /// slightly larger, would spill over the page beside the drawer.
+    static func preview(of cell: UICollectionViewCell?) -> UITargetedPreview? {
+      guard let cell = cell as? SidebarRowCell else { return nil }
+      let parameters = UIPreviewParameters()
+      parameters.visiblePath = cell.highlightPath
+      parameters.backgroundColor = .clear
+      return UITargetedPreview(view: cell, parameters: parameters)
     }
 
     // MARK: Acting
