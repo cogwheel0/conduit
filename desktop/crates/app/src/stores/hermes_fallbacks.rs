@@ -374,6 +374,31 @@ mod tests {
         assert!(full.rows_for(&MoveUp(1, c("m1")), None, false).is_some());
     }
 
+    /// Two rows that read the same (one model under two endpoints) still
+    /// move: the request is sent by place, and the list stays as shown.
+    #[test]
+    fn a_move_between_two_rows_that_read_the_same_is_still_sent() {
+        let mut s = shown(&["a", "a"]);
+        assert_eq!(
+            sent(&s, FallbackEdit::MoveDown(0, c("a"))).as_deref(),
+            Some("k1 k0")
+        );
+        let t = s
+            .begin_change(&FallbackEdit::MoveDown(0, c("a")), None, false)
+            .unwrap();
+        assert!(s.busy());
+        assert!(s.end_change(
+            &t,
+            Ok(HermesGatewayFallbacksChange {
+                outcome: HermesSettingOutcome::Refused,
+                reason: Some(HermesSettingReason::NotStored),
+                current: Some(list(&["a", "a"])),
+            })
+        ));
+        assert_eq!(s.notice(), Some(&ModelNotice::NotStored));
+        assert!(s.read_only());
+    }
+
     /// A row's menu acts on the row it was opened on: once the list was
     /// read again under it, a row that moved or went sends nothing.
     #[test]

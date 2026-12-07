@@ -63,15 +63,8 @@ pub fn fallback_section(
         }
         _ => return None,
     }
-    let names = |c: &HermesGatewayModelChoiceDto| -> String {
-        admin
-            .model
-            .options()
-            .iter()
-            .find(|o| o.choice == *c)
-            .map(|o| format!("{} · {}", o.name, o.provider_name))
-            .unwrap_or_else(|| format!("{} · {}", c.model, c.provider))
-    };
+    let options = admin.model.options();
+    let names = |c: &HermesGatewayModelChoiceDto| fallback_label(c, options);
     if let Some(notice) = list.notice() {
         rows.push(note(
             super::hermes_model::notice_text(notice, &title, l),
@@ -171,6 +164,24 @@ pub fn fallback_section(
         )
         .into_any_element(),
     )
+}
+
+/// A fallback model as its row (and the older entry's line) names it:
+/// "name · provider name" when the gateway offers it, and "model · provider
+/// name" when it doesn't, the provider's name taken from any model of it
+/// the gateway offers (its id when none).
+pub fn fallback_label(
+    c: &HermesGatewayModelChoiceDto,
+    options: &[conduit_protocol::HermesGatewayModelOptionDto],
+) -> String {
+    if let Some(o) = options.iter().find(|o| o.choice == *c) {
+        return format!("{} · {}", o.name, o.provider_name);
+    }
+    let provider = options
+        .iter()
+        .find(|o| o.choice.provider == c.provider)
+        .map_or(c.provider.as_str(), |o| o.provider_name.as_str());
+    format!("{} · {provider}", c.model)
 }
 
 fn menu_value(edit: &FallbackEdit) -> String {
@@ -447,6 +458,32 @@ mod tests {
             sent.single_rows(),
             json!([{"from": 0}, {"from": 1}, {"added": {"provider": "harbor-labs", "model": "d"}}])
         );
+    }
+
+    /// A row names its provider as the gateway does, also for a model the
+    /// gateway doesn't offer (hand-written, or older).
+    #[test]
+    fn a_row_names_its_provider_also_when_its_model_is_not_offered() {
+        let options = vec![HermesGatewayModelOptionDto {
+            choice: c("kestrel-mini"),
+            name: "Kestrel Mini".into(),
+            provider_name: "Harbor Labs".into(),
+            reasoning: None,
+            fast: false,
+        }];
+        assert_eq!(
+            fallback_label(&c("kestrel-mini"), &options),
+            "Kestrel Mini · Harbor Labs"
+        );
+        assert_eq!(
+            fallback_label(&c("kestrel-old"), &options),
+            "kestrel-old · Harbor Labs"
+        );
+        let other = HermesGatewayModelChoiceDto {
+            provider: "lumen-ai".into(),
+            model: "lumen-7b".into(),
+        };
+        assert_eq!(fallback_label(&other, &options), "lumen-7b · lumen-ai");
     }
 
     trait SingleRows {

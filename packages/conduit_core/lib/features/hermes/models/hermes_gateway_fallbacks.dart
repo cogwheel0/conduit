@@ -214,34 +214,26 @@ List<Object?> hermesFallbacksToWrite(
   ];
 }
 
-/// The models [rows] would leave listed, for a list shown as [seen].
-List<HermesModelChoice> hermesFallbackChoices(
-  List<HermesFallbackRow> rows,
-  List<HermesModelChoice> seen,
-) => [
-  for (final row in rows)
-    switch (row) {
-      HermesFallbackKept(:final from) => seen[from],
-      HermesFallbackAdded(:final choice) => choice,
-    },
-];
-
-/// A change's outcome, by H4a's rule (`hermesGatewaySettingOutcome`), from
-/// the list read after it ([after]): a refused request is refused; the
-/// list asked for read back is made; the one shown before read back after
-/// an answer is not stored; anything else is not known. With no read
-/// after, it is not known and unverified.
+/// A change's outcome, by H4a's rule (`hermesGatewaySettingOutcome`),
+/// judged on the entries themselves, not only their models: two entries
+/// may share a model under different endpoints, and a swap of them reads
+/// the same as pairs. A refused request is refused; [readBack] (the
+/// `fallback_providers` value read after it, as written) equal to
+/// [written] is made; equal to [before] (the value read right before it)
+/// after an answer is not stored; anything else is not known. With no
+/// read after, it is not known and unverified. [after] is what is shown of
+/// [readBack].
 HermesGatewayFallbacksChange hermesGatewayFallbacksOutcome({
   required HermesGatewaySettingSend send,
-  required List<HermesModelChoice> asked,
-  required List<HermesModelChoice> before,
-  required HermesGatewayFallbacks? after,
+  required List<Object?> written,
+  required Object? before,
+  required ({Object? readBack, HermesGatewayFallbacks shown})? after,
 }) {
   if (send == HermesGatewaySettingSend.refused) {
     return HermesGatewayFallbacksChange(
       HermesGatewaySettingOutcome.refused,
       reason: HermesGatewaySettingReason.failed,
-      current: after,
+      current: after?.shown,
     );
   }
   if (after == null) {
@@ -250,24 +242,57 @@ HermesGatewayFallbacksChange hermesGatewayFallbacksOutcome({
       reason: HermesGatewaySettingReason.unverified,
     );
   }
-  if (hermesFallbacksStillShown(asked, after)) {
+  if (hermesFallbackValuesEqual(written, after.readBack)) {
     return HermesGatewayFallbacksChange(
       HermesGatewaySettingOutcome.made,
-      current: after,
+      current: after.shown,
     );
   }
   if (send == HermesGatewaySettingSend.answered &&
-      hermesFallbacksStillShown(before, after)) {
+      hermesFallbackValuesEqual(before, after.readBack)) {
     return HermesGatewayFallbacksChange(
       HermesGatewaySettingOutcome.refused,
       reason: HermesGatewaySettingReason.notStored,
-      current: after,
+      current: after.shown,
     );
   }
   return HermesGatewayFallbacksChange(
     HermesGatewaySettingOutcome.unknown,
-    current: after,
+    current: after.shown,
   );
+}
+
+/// Whether two `fallback_providers` values, as written, hold the same
+/// entries in the same order: compared in full, values by equality (a
+/// map's keys in any order; `1` and `1.0` alike), with an absent key the
+/// empty list and a single entry written as a map a list of one, as Hermes
+/// reads them.
+bool hermesFallbackValuesEqual(Object? a, Object? b) =>
+    _deepEqual(_asList(a), _asList(b));
+
+List<Object?> _asList(Object? value) => switch (value) {
+  null => const <Object?>[],
+  final List<Object?> list => list,
+  final Map<Object?, Object?> one => <Object?>[one],
+  _ => <Object?>[value],
+};
+
+bool _deepEqual(Object? a, Object? b) {
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final MapEntry(:key, :value) in a.entries) {
+      if (!b.containsKey(key) || !_deepEqual(value, b[key])) return false;
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_deepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
 }
 
 HermesModelChoice? _choiceOf(Map<Object?, Object?> entry) {

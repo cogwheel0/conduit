@@ -55,30 +55,31 @@ extension HermesDesktopGatewayFallbacks on HermesDesktopApiService {
     if (stillCurrent?.call() == false) {
       return refused(HermesGatewaySettingReason.failed);
     }
+    final written = hermesFallbacksToWrite(rows, fresh[kHermesFallbacksKey]);
     final send = await _sendGatewayConfig(
-      {
-        kHermesFallbacksKey: hermesFallbacksToWrite(
-          rows,
-          fresh[kHermesFallbacksKey],
-        ),
-      },
+      {kHermesFallbacksKey: written},
       key: kHermesFallbacksKey,
       stillCurrent: stillCurrent,
     );
     if (send == null) return refused(HermesGatewaySettingReason.failed);
-    HermesGatewayFallbacks? after;
+    ({Object? readBack, HermesGatewayFallbacks shown})? after;
     try {
-      after = readHermesGatewayFallbacks(await _gatewayConfig(asWritten: true));
+      final raw = await _gatewayConfig(asWritten: true);
+      after = (
+        readBack: raw[kHermesFallbacksKey],
+        shown: readHermesGatewayFallbacks(raw),
+      );
     } catch (error) {
       _logFallbacksFailure(
         'hermes fallback models read after a change failed',
         error,
       );
     }
+    // Judged on the entries in full, inside core: only their models leave.
     return hermesGatewayFallbacksOutcome(
       send: send,
-      asked: hermesFallbackChoices(rows, seen),
-      before: seen,
+      written: written,
+      before: fresh[kHermesFallbacksKey],
       after: after,
     );
   }

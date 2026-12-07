@@ -43,6 +43,10 @@ final class _Gateway implements HttpClientAdapter {
   final env = {'SYNTH_FALLBACK_KEY': _expanded};
   bool keeps = true;
 
+  /// What PUT answers; anything but 200 leaves the config as it was (a
+  /// request cut off, or refused).
+  int putStatus = 200;
+
   /// The reads as written (counting from 1) that fail.
   final rawReadFails = <int>{};
   var _rawReads = 0;
@@ -84,10 +88,14 @@ final class _Gateway implements HttpClientAdapter {
           ? jsonDecode(options.data as String)
           : options.data;
       puts.add(body);
-      if (keeps) {
+      if (putStatus != 200) {
+        answer = (putStatus, {'detail': 'busy'});
+      } else if (keeps) {
         config = {...config, ...((body as Map)['config'] as Map).cast()};
+        answer = (200, {'ok': true});
+      } else {
+        answer = (200, {'ok': true});
       }
-      answer = (200, {'ok': true});
     } else {
       answer = (404, {'detail': 'Not Found'});
     }
@@ -210,6 +218,43 @@ void main() {
     },
   );
 
+  test('entries are compared in full, as Hermes reads them back: a map\'s '
+      'keys in any order, 1 and 1.0 alike, no key as no list', () {
+    final entry = {
+      'provider': 'lumen-ai',
+      'model': 'lumen-7b',
+      'base_url': _endpointA,
+      'weight': 1,
+      'extra': {
+        'a': [1, 2.5],
+        'z': true,
+      },
+    };
+    final reordered = {
+      'extra': {
+        'z': true,
+        'a': [1.0, 2.5],
+      },
+      'weight': 1.0,
+      'base_url': _endpointA,
+      'model': 'lumen-7b',
+      'provider': 'lumen-ai',
+    };
+    check(hermesFallbackValuesEqual([entry, 'x/y'], [reordered, 'x/y']))
+        .isTrue();
+    check(hermesFallbackValuesEqual(entry, [reordered])).isTrue();
+    check(hermesFallbackValuesEqual(null, const <Object?>[])).isTrue();
+    check(
+      hermesFallbackValuesEqual(
+        [entry],
+        [
+          {...entry, 'base_url': _endpointB},
+        ],
+      ),
+    ).isFalse();
+    check(hermesFallbackValuesEqual([entry, 'x/y'], ['x/y', entry])).isFalse();
+  });
+
   group('a change', () {
     test('keeps each entry exactly as written, by the place it was shown at: '
         'a reference stays a reference after a reorder, a remove and an '
@@ -313,6 +358,48 @@ void main() {
         },
         {'provider': 'lumen-ai', 'model': 'lumen-7b', 'base_url': _endpointA},
       ]);
+    });
+
+    test('swapping two entries that share a model is judged by the entries '
+        'themselves: not kept is not stored, cut off is not known, kept is '
+        'made', () async {
+      Map<String, Object?> two() => {
+        'fallback_providers': [
+          {'provider': 'lumen-ai', 'model': 'lumen-7b', 'base_url': _endpointA},
+          {
+            'provider': 'lumen-ai',
+            'model': 'lumen-7b',
+            'base_url': _endpointB,
+            'api_key': _inline,
+          },
+        ],
+      };
+      const swap = [HermesFallbackKept(1), HermesFallbackKept(0)];
+
+      final (notKept, notKeptGateway) = _service(two());
+      notKeptGateway.keeps = false;
+      final lost = await notKept.changeGatewayFallbacks(
+        swap,
+        seen: const [_lumen, _lumen],
+      );
+      check(lost.outcome).equals(HermesGatewaySettingOutcome.refused);
+      check(lost.reason).equals(HermesGatewaySettingReason.notStored);
+
+      final (cutOff, cutOffGateway) = _service(two());
+      cutOffGateway.putStatus = 502;
+      final unknown = await cutOff.changeGatewayFallbacks(
+        swap,
+        seen: const [_lumen, _lumen],
+      );
+      check(unknown.outcome).equals(HermesGatewaySettingOutcome.unknown);
+
+      final (kept, _) = _service(two());
+      final made = await kept.changeGatewayFallbacks(
+        swap,
+        seen: const [_lumen, _lumen],
+      );
+      check(made.outcome).equals(HermesGatewaySettingOutcome.made);
+      check(made.current?.entries).isNotNull().deepEquals([_lumen, _lumen]);
     });
 
     test('is refused, unsent, when the list changed after it was shown: an '
