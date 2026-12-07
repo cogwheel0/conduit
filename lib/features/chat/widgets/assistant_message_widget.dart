@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/utils/model_logos.dart'
+    show ModelLogos, modelLogoCatalogRevisionProvider;
 import 'package:share_plus/share_plus.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
@@ -1133,6 +1135,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   }
 
   void _buildCachedAvatar() {
+    _cachedAvatarLogoRevision = ModelLogos.revision.value;
     final theme = context.conduitTheme;
     final modelName = _resolveActiveModelName();
     final iconUrl = _resolveActiveModelIconUrl();
@@ -1389,8 +1392,14 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     return false;
   }
 
+  int? _cachedAvatarLogoRevision;
+
   @override
   Widget build(BuildContext context) {
+    final logoRevision = ref.watch(modelLogoCatalogRevisionProvider);
+    if (_cachedAvatarLogoRevision != logoRevision) {
+      _buildCachedAvatar();
+    }
     final message = widget.message;
     final openWebUi = ref.watch(
       activeConversationProvider.select(

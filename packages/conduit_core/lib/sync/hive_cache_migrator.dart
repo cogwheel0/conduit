@@ -23,15 +23,22 @@ import 'package:conduit_core/utils/debug_logger.dart';
 class HiveCacheMigrator {
   HiveCacheMigrator({
     required AppDatabase db,
-    required HiveBoxes hiveBoxes,
+    HiveBoxes? hiveBoxes,
+    Future<HiveBoxes> Function()? openHiveBoxes,
     required Future<String?> Function() resolveActiveServerId,
-  }) : _db = db,
+  }) : assert(hiveBoxes != null || openHiveBoxes != null),
+       _db = db,
        _boxes = hiveBoxes,
+       _openBoxes = openHiveBoxes,
        _resolveActiveServerId = resolveActiveServerId;
 
   final AppDatabase _db;
-  final HiveBoxes _boxes;
+  HiveBoxes? _boxes;
+  final Future<HiveBoxes> Function()? _openBoxes;
   final Future<String?> Function() _resolveActiveServerId;
+
+  Future<HiveBoxes> _resolveBoxes() async =>
+      _boxes ??= await _openBoxes!.call();
 
   static const String _flagKey = 'hive_caches_migrated';
   static const String _attachmentFlagKey = 'hive_attachment_queue_migrated';
@@ -54,7 +61,7 @@ class HiveCacheMigrator {
     if (await _db.syncMetaDao.getValue(_flagKey) == '1') return;
 
     final activeServerId = _normalize(await _resolveActiveServerId());
-    final box = _boxes.caches;
+    final box = (await _resolveBoxes()).caches;
 
     for (final key in _keys) {
       final raw = box.get(key);
@@ -80,9 +87,8 @@ class HiveCacheMigrator {
   Future<void> _migrateAttachmentQueue() async {
     if (await _db.syncMetaDao.getValue(_attachmentFlagKey) == '1') return;
 
-    final stored = _boxes.attachmentQueue.get(
-      HiveStoreKeys.attachmentQueueEntries,
-    );
+    final attachmentQueue = (await _resolveBoxes()).attachmentQueue;
+    final stored = attachmentQueue.get(HiveStoreKeys.attachmentQueueEntries);
     final entries = _coerceJsonList(stored);
     if (entries.isNotEmpty) {
       await _db.transaction(() async {
@@ -95,7 +101,7 @@ class HiveCacheMigrator {
     }
 
     await _db.syncMetaDao.setValue(_attachmentFlagKey, '1');
-    await _boxes.attachmentQueue.delete(HiveStoreKeys.attachmentQueueEntries);
+    await attachmentQueue.delete(HiveStoreKeys.attachmentQueueEntries);
 
     DebugLogger.log(
       'Hive attachment queue → Drift migration completed',

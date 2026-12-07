@@ -103,11 +103,14 @@ class _SidebarNavigationItem {
   final SidebarTabDescriptor descriptor;
 }
 
-/// Keeps all sidebar tab subtrees mounted and only toggles which one is active.
+/// Lazily mounts each sidebar tab on first visit and keeps visited tabs
+/// mounted while toggling which one is active.
 ///
-/// This preserves scroll position and local widget state across tab switches on
-/// every platform, including the iOS 26 native-tab workaround.
-class _SidebarTabStack extends StatelessWidget {
+/// This avoids building and initializing off-screen tabs (Notes, Channels,
+/// Terminal, Hermes) on the first `/chat` frame while preserving scroll
+/// position and local widget state across tab switches on every platform,
+/// including the iOS 26 native-tab workaround.
+class _SidebarTabStack extends StatefulWidget {
   const _SidebarTabStack({
     required this.tabs,
     required this.activeIndex,
@@ -119,33 +122,60 @@ class _SidebarTabStack extends StatelessWidget {
   final bool showBottomNavigation;
 
   @override
+  State<_SidebarTabStack> createState() => _SidebarTabStackState();
+}
+
+class _SidebarTabStackState extends State<_SidebarTabStack> {
+  final Set<Key> _visitedKeys = <Key>{};
+
+  void _markActiveVisited() {
+    if (widget.activeIndex >= 0 && widget.activeIndex < widget.tabs.length) {
+      _visitedKeys.add(widget.tabs[widget.activeIndex].layerKey);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _markActiveVisited();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SidebarTabStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _markActiveVisited();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Stack(
       fit: StackFit.expand,
       children: [
-        for (var index = 0; index < tabs.length; index++)
-          KeyedSubtree(
-            key: tabs[index].layerKey,
-            child: IgnorePointer(
-              ignoring: index != activeIndex,
-              child: TickerMode(
-                enabled: index == activeIndex,
-                child: ExcludeFocus(
-                  excluding: index != activeIndex,
-                  child: ExcludeSemantics(
-                    excluding: index != activeIndex,
-                    child: Opacity(
-                      opacity: index == activeIndex ? 1 : 0,
-                      child: tabs[index].bodyBuilder(
-                        showBottomNavigation: showBottomNavigation,
-                        active: index == activeIndex,
+        for (var index = 0; index < widget.tabs.length; index++)
+          if (index == widget.activeIndex ||
+              _visitedKeys.contains(widget.tabs[index].layerKey))
+            KeyedSubtree(
+              key: widget.tabs[index].layerKey,
+              child: IgnorePointer(
+                ignoring: index != widget.activeIndex,
+                child: TickerMode(
+                  enabled: index == widget.activeIndex,
+                  child: ExcludeFocus(
+                    excluding: index != widget.activeIndex,
+                    child: ExcludeSemantics(
+                      excluding: index != widget.activeIndex,
+                      child: Opacity(
+                        opacity: index == widget.activeIndex ? 1 : 0,
+                        child: widget.tabs[index].bodyBuilder(
+                          showBottomNavigation: widget.showBottomNavigation,
+                          active: index == widget.activeIndex,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
       ],
     );
   }

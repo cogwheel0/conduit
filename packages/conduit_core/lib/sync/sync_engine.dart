@@ -1004,7 +1004,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     if (db == null || chatLocks == null || clock == null) return null;
     return OutboxTaskQueueMigrator(
       db: db,
-      hiveBoxes: ref.read(hiveBoxesProvider),
+      openHiveBoxes: ref.read(hiveBoxesOpenerProvider),
       chatLocks: chatLocks,
       clock: clock,
       resolveDefaultModel: () => ref.read(selectedModelProvider)?.id ?? '',
@@ -1019,7 +1019,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     if (db == null) return null;
     return HiveCacheMigrator(
       db: db,
-      hiveBoxes: ref.read(hiveBoxesProvider),
+      openHiveBoxes: ref.read(hiveBoxesOpenerProvider),
       resolveActiveServerId: () =>
           ref.read(optimizedStorageServiceProvider).getActiveServerId(),
     );
