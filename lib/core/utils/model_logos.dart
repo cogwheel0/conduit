@@ -26,6 +26,10 @@ abstract final class ModelLogos {
   /// Direct models on the lettered avatar.
   static Future<void> load() => _loading ??= _load();
 
+  /// The in-flight or completed future started by [load], or `null` when
+  /// [load] has not been called (for example, in isolated widget tests).
+  static Future<void>? get pendingLoad => _loading;
+
   static Future<void> _load() async {
     try {
       final json = await rootBundle.loadString(
