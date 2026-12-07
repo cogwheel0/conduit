@@ -7,6 +7,7 @@ import 'package:conduit_core/conduit_core.dart'
     show AppLifecyclePhase, CoverableAppLifecycle;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/testing.dart' show FakeAppLifecycle;
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show RouteInformation;
@@ -346,6 +347,54 @@ void main() {
       AppLifecyclePhase.inactive,
       AppLifecyclePhase.resumed,
     ]);
+  });
+
+  test('lets Dart collect under a screen once the host has stopped sending '
+      'to it: one frame per pause, none without a screen', () {
+    fakeAsync((async) {
+      var frames = 0;
+      final shown = Completer<PlatformNativeScreenResult>();
+      when(() => api.present(any())).thenAnswer((_) => shown.future);
+      final screens = NativeScreens(api: api, forceFrame: () => frames++);
+      void sends(int count) {
+        for (var i = 0; i < count; i++) {
+          screens.hostSent();
+          async.elapse(NativeScreens.settleAfter ~/ 2);
+        }
+      }
+
+      sends(1);
+      async.elapse(NativeScreens.settleAfter);
+      check(because: 'no screen is up', frames).equals(0);
+
+      unawaited(
+        screens.present(
+          NativeScreen.placeholder,
+          resolveChat: (_, {required sharing}) => null,
+          openChat: (_) async {},
+          cannotOpen: () {},
+        ),
+      );
+      async.flushMicrotasks();
+      sends(4);
+      check(because: 'still sending', frames).equals(0);
+      async.elapse(NativeScreens.settleAfter);
+      check(frames).equals(1);
+      async.elapse(NativeScreens.settleAfter * 3);
+      check(because: 'once per pause', frames).equals(1);
+
+      sends(2);
+      async.elapse(NativeScreens.settleAfter);
+      check(because: 'the next batch', frames).equals(2);
+
+      screens.hostSent();
+      shown.complete(
+        PlatformNativeScreenResult(exit: PlatformNativeScreenExit.closed),
+      );
+      async.flushMicrotasks();
+      async.elapse(NativeScreens.settleAfter * 2);
+      check(because: 'the screen went before the pause', frames).equals(2);
+    });
   });
 
   test('a build without the screen, or no platform side, is unavailable, '
