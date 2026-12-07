@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt;
 import 'package:conduit_core/services/settings_service.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +21,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
+import '../../../platform/native_drawer.dart';
+import '../../../platform/native_screen_launch.dart' show nativeDrawerHandOffs;
 import '../providers/sidebar_providers.dart';
 import '../utils/chat_list_back.dart';
 import 'responsive_drawer_layout.dart';
@@ -54,6 +58,12 @@ class DrawerShellPage extends ConsumerWidget {
     final scrim = Platform.isIOS
         ? context.colorTokens.scrimMedium
         : context.colorTokens.scrimStrong;
+    // Hermes-only keeps Flutter's sidebar: it has no Chats list.
+    final nativeDrawer =
+        kNativeScreensBuilt &&
+        !isTablet &&
+        !ref.watch(hermesOnlyModeProvider) &&
+        ref.watch(nativeDrawerChosenProvider);
 
     return ResponsiveDrawerLayout(
       maxFraction: isTablet
@@ -90,13 +100,55 @@ class DrawerShellPage extends ConsumerWidget {
           ref.read(composerAutofocusEnabledProvider.notifier).set(false);
         } catch (_) {}
       },
+      externalDrawer: nativeDrawer ? NativeDrawer.instance : null,
       drawer: const SidebarPage(),
       layoutBuilder: (layout) => SidebarOverlayDismissListener(
-        child: AppKeyboardShortcuts(child: layout),
+        child: AppKeyboardShortcuts(
+          child: kNativeScreensBuilt
+              ? _NativeDrawerHandOffScope(child: layout)
+              : layout,
+        ),
       ),
       child: NestedNavigatorBackScope(child: child),
     );
   }
+}
+
+/// Hands what the native drawer asks for to the pages under it, from where
+/// the drawer's controller is in scope.
+class _NativeDrawerHandOffScope extends ConsumerStatefulWidget {
+  const _NativeDrawerHandOffScope({required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<_NativeDrawerHandOffScope> createState() =>
+      _NativeDrawerHandOffScopeState();
+}
+
+class _NativeDrawerHandOffScopeState
+    extends ConsumerState<_NativeDrawerHandOffScope> {
+  late final NativeDrawerHandOffs _handOffs = nativeDrawerHandOffs(
+    context,
+    ref,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    NativeDrawer.instance.handOffs = _handOffs;
+  }
+
+  @override
+  void dispose() {
+    if (identical(NativeDrawer.instance.handOffs, _handOffs)) {
+      NativeDrawer.instance.handOffs = null;
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Closes the overlay sidebar when [sidebarOverlayDismissRequestProvider]
@@ -175,6 +227,22 @@ class _SidebarOverlayDismissListenerState
     );
     return widget.child;
   }
+}
+
+/// Opens Settings as Command-comma does: on iOS and iPadOS, the app's native
+/// sheet, as the account button opens it, whether or not the sidebar is
+/// showing.
+void openAppSettings(WidgetRef ref) {
+  final open = ref.read(settingsOpenerProvider).open;
+  final sheet =
+      open != null && ref.read(sidebarNativeProfilePresenterProvider) != null;
+  if (settingsShortcutDestination(nativeSheetAvailable: sheet) ==
+      SettingsDestination.nativeSheet) {
+    unawaited(open!());
+    return;
+  }
+  if (flutterSettingsShowing()) return;
+  unawaited(NavigationService.pushTo(Routes.profile));
 }
 
 /// Takes focus from a field into the app's keyboard shortcuts, as Escape
@@ -264,21 +332,6 @@ class _AppKeyboardShortcutsState extends ConsumerState<AppKeyboardShortcuts> {
     _restingFocus.requestFocus();
   }
 
-  void _openSettings() {
-    // On iOS and iPadOS, the app's native sheet, as the account button opens
-    // it, whether or not the sidebar is showing.
-    final open = ref.read(settingsOpenerProvider).open;
-    final sheet =
-        open != null && ref.read(sidebarNativeProfilePresenterProvider) != null;
-    if (settingsShortcutDestination(nativeSheetAvailable: sheet) ==
-        SettingsDestination.nativeSheet) {
-      unawaited(open!());
-      return;
-    }
-    if (flutterSettingsShowing()) return;
-    unawaited(NavigationService.pushTo(Routes.profile));
-  }
-
   @override
   Widget build(BuildContext context) {
     if (!PlatformInfo.isIOS) return widget.child;
@@ -302,8 +355,8 @@ class _AppKeyboardShortcutsState extends ConsumerState<AppKeyboardShortcuts> {
             selectSidebarTab(context, ref, 3),
         const SingleActivator(LogicalKeyboardKey.digit5, meta: true): () =>
             selectSidebarTab(context, ref, 4),
-        const SingleActivator(LogicalKeyboardKey.comma, meta: true):
-            _openSettings,
+        const SingleActivator(LogicalKeyboardKey.comma, meta: true): () =>
+            openAppSettings(ref),
         const _ShellEscape(): _dismissTopLayer,
       },
       child: Focus(focusNode: _restingFocus, child: widget.child),

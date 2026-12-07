@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes może uruchomić polecenie na swoim komputerze. Conduit nie potrafi ustalić, jakie.",
   "desktopTwoStepManageNote": "Potwierdź nowym kodem. Zmiany wylogują wszystkie urządzenia.",
   "desktopTwoStepRegenerate": "Wygeneruj kody odzyskiwania",
+  "desktopTwoStepReplace": "Zastąp uwierzytelniacz",
   "desktopTwoStepSignInFirst": "Zaloguj się ponownie, zanim zmienisz ustawienia uwierzytelniacza.",
   "desktopTwoStepSignInAgain": "Zaloguj się ponownie",
   "desktopTwoStepCodesNotShown": "Twoje kody odzyskiwania mogły zostać zastąpione, ale nie udało się wyświetlić nowych. Zaloguj się, a następnie wygeneruj nowe w Ustawieniach.",
@@ -2464,5 +2465,14 @@
   "desktopHermesSpeed": "Szybkość",
   "desktopHermesSpeedStandard": "Standardowa",
   "desktopHermesSpeedFast": "Szybka",
-  "desktopHermesSpeedHelp": "Szybka odpowiada wcześniej i kosztuje więcej, jeśli dostawca ją oferuje."
+  "desktopHermesSpeedHelp": "Szybka odpowiada wcześniej i kosztuje więcej, jeśli dostawca ją oferuje.",
+  "desktopAdminDefaultPermissions": "Uprawnienia domyślne",
+  "desktopAdminDefaultsIntro": "Każdy z rolą Użytkownik zaczyna od tych uprawnień. Grupa może je tylko rozszerzać.",
+  "desktopAdminDefaultsAskTitle": "Zmienić, co może każdy użytkownik?",
+  "desktopAdminDefaultsAskMessage": "Te uprawnienia dotyczą każdego z rolą Użytkownik na {server}, w każdej grupie.",
+  "desktopAdminDefaultsAskSave": "Zmień dla wszystkich",
+  "desktopAdminDefaultsChangedElsewhereKept": "Uprawnienia domyślne zmieniły się gdzie indziej, odkąd zacząłeś, więc twoje zmiany nie zostały zapisane. Teraz pokazują stan serwera, a twoje zmiany wciąż czekają na zapisanie.",
+  "desktopAdminDefaultsChangedElsewhereUnread": "Uprawnienia domyślne zmieniły się gdzie indziej, odkąd zacząłeś, więc twoje zmiany nie zostały zapisane. Nie udało się ich ponownie odczytać, więc nadal są pokazane tak, jak były, z twoimi zmianami.",
+  "desktopAdminDefaultsNotSent": "Nie udało się odczytać uprawnień domyślnych przed zapisem, więc nic nie zostało wysłane. Twoje zmiany wciąż tu są.",
+  "desktopAdminDefaultsMadeUnread": "Zmiana została wprowadzona, ale nie udało się ponownie odczytać uprawnień domyślnych. Widzisz to, co zostało zapisane."
 }

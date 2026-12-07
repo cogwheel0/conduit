@@ -5398,5 +5398,6 @@
   "labsTitle": "Labor",
   "labsArchivedChats": "Native archivierte Chats",
   "labsFooter": "Probiere native Versionen einiger Bildschirme aus. Sie können sich ändern oder wegfallen. Hermes-Sitzungen behalten ihre eigene Liste „Archiviert“.",
-  "archivedChatsEmpty": "Keine archivierten Chats"
+  "archivedChatsEmpty": "Keine archivierten Chats",
+  "memoryServerOff": "Erinnerungen sind auf diesem Server ausgeschaltet."
 }

@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes potrebbe eseguire un comando sul suo computer. Conduit non può sapere quale.",
   "desktopTwoStepManageNote": "Verifica con un codice nuovo. Le modifiche disconnettono tutti i dispositivi.",
   "desktopTwoStepRegenerate": "Genera codici di recupero",
+  "desktopTwoStepReplace": "Sostituisci autenticatore",
   "desktopTwoStepSignInFirst": "Accedi di nuovo prima di modificare le impostazioni dell’autenticatore.",
   "desktopTwoStepSignInAgain": "Accedi di nuovo",
   "desktopTwoStepCodesNotShown": "I tuoi codici di recupero potrebbero essere stati sostituiti, ma non è stato possibile mostrare quelli nuovi. Accedi, poi generane di nuovi nelle Impostazioni.",
@@ -2464,5 +2465,14 @@
   "desktopHermesSpeed": "Velocità",
   "desktopHermesSpeedStandard": "Standard",
   "desktopHermesSpeedFast": "Veloce",
-  "desktopHermesSpeedHelp": "Veloce risponde prima e costa di più, dove il provider la offre."
+  "desktopHermesSpeedHelp": "Veloce risponde prima e costa di più, dove il provider la offre.",
+  "desktopAdminDefaultPermissions": "Autorizzazioni predefinite",
+  "desktopAdminDefaultsIntro": "Chiunque abbia il ruolo Utente parte da queste. Un gruppo può solo aggiungerne.",
+  "desktopAdminDefaultsAskTitle": "Cambiare ciò che ogni utente può fare?",
+  "desktopAdminDefaultsAskMessage": "Queste autorizzazioni valgono per chiunque abbia il ruolo Utente su {server}, in ogni gruppo.",
+  "desktopAdminDefaultsAskSave": "Cambia per tutti",
+  "desktopAdminDefaultsChangedElsewhereKept": "Le autorizzazioni predefinite sono state modificate altrove da quando hai iniziato, quindi le tue modifiche non sono state salvate. Ora mostrano ciò che ha il server, con le tue modifiche ancora qui da salvare.",
+  "desktopAdminDefaultsChangedElsewhereUnread": "Le autorizzazioni predefinite sono state modificate altrove da quando hai iniziato, quindi le tue modifiche non sono state salvate. Non è stato possibile rileggerle, quindi vengono ancora mostrate com’erano, con le tue modifiche.",
+  "desktopAdminDefaultsNotSent": "Non è stato possibile leggere le autorizzazioni predefinite prima del salvataggio, quindi non è stato inviato nulla. Le tue modifiche sono ancora qui.",
+  "desktopAdminDefaultsMadeUnread": "La modifica è stata fatta, ma non è stato possibile rileggere le autorizzazioni predefinite. Qui vedi ciò che è stato salvato."
 }

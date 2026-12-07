@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes voert mogelijk een opdracht uit op zijn computer. Conduit kan niet zien welke.",
   "desktopTwoStepManageNote": "Bevestig met een nieuwe code. Wijzigingen melden alle apparaten af.",
   "desktopTwoStepRegenerate": "Herstelcodes genereren",
+  "desktopTwoStepReplace": "Authenticator vervangen",
   "desktopTwoStepSignInFirst": "Log opnieuw in voordat je de authenticatorinstellingen wijzigt.",
   "desktopTwoStepSignInAgain": "Opnieuw inloggen",
   "desktopTwoStepCodesNotShown": "Je herstelcodes zijn mogelijk vervangen, maar de nieuwe konden niet worden getoond. Log in en genereer daarna nieuwe in Instellingen.",
@@ -2464,5 +2465,14 @@
   "desktopHermesSpeed": "Snelheid",
   "desktopHermesSpeedStandard": "Standaard",
   "desktopHermesSpeedFast": "Snel",
-  "desktopHermesSpeedHelp": "Snel antwoordt eerder en kost meer, waar de provider het aanbiedt."
+  "desktopHermesSpeedHelp": "Snel antwoordt eerder en kost meer, waar de provider het aanbiedt.",
+  "desktopAdminDefaultPermissions": "Standaardrechten",
+  "desktopAdminDefaultsIntro": "Iedereen met de rol Gebruiker begint hiermee. Een groep kan alleen iets toevoegen.",
+  "desktopAdminDefaultsAskTitle": "Wijzigen wat elke gebruiker mag doen?",
+  "desktopAdminDefaultsAskMessage": "Deze rechten gelden voor iedereen met de rol Gebruiker op {server}, in elke groep.",
+  "desktopAdminDefaultsAskSave": "Voor iedereen wijzigen",
+  "desktopAdminDefaultsChangedElsewhereKept": "De standaardrechten zijn elders gewijzigd sinds je begon, dus je wijzigingen zijn niet bewaard. Ze tonen nu wat de server heeft, met je wijzigingen nog hier om te bewaren.",
+  "desktopAdminDefaultsChangedElsewhereUnread": "De standaardrechten zijn elders gewijzigd sinds je begon, dus je wijzigingen zijn niet bewaard. Ze konden niet opnieuw worden gelezen, dus je ziet ze nog zoals ze waren, met je wijzigingen.",
+  "desktopAdminDefaultsNotSent": "De standaardrechten konden niet worden gelezen voor het bewaren, dus er is niets verzonden. Je wijzigingen zijn er nog.",
+  "desktopAdminDefaultsMadeUnread": "De wijziging is doorgevoerd, maar de standaardrechten konden niet opnieuw worden gelezen. Dit toont wat er is bewaard."
 }

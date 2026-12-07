@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes môže na svojom počítači spustiť príkaz. Conduit nevie zistiť aký.",
   "desktopTwoStepManageNote": "Overte novým kódom. Zmeny odhlásia všetky zariadenia.",
   "desktopTwoStepRegenerate": "Vygenerovať záchranné kódy",
+  "desktopTwoStepReplace": "Nahradiť overovaciu aplikáciu",
   "desktopTwoStepSignInFirst": "Pred zmenou nastavení overovacej aplikácie sa znova prihláste.",
   "desktopTwoStepSignInAgain": "Znova sa prihlásiť",
   "desktopTwoStepCodesNotShown": "Vaše záchranné kódy mohli byť nahradené, ale nové sa nepodarilo zobraziť. Prihláste sa a v Nastaveniach vygenerujte nové.",
@@ -2464,5 +2465,14 @@
   "desktopHermesSpeed": "Rýchlosť",
   "desktopHermesSpeedStandard": "Štandardná",
   "desktopHermesSpeedFast": "Rýchla",
-  "desktopHermesSpeedHelp": "Rýchla odpovedá skôr a stojí viac, ak ju poskytovateľ ponúka."
+  "desktopHermesSpeedHelp": "Rýchla odpovedá skôr a stojí viac, ak ju poskytovateľ ponúka.",
+  "desktopAdminDefaultPermissions": "Predvolené oprávnenia",
+  "desktopAdminDefaultsIntro": "S týmito začína každý s rolou Používateľ. Skupina môže len pridávať.",
+  "desktopAdminDefaultsAskTitle": "Zmeniť, čo môže každý používateľ?",
+  "desktopAdminDefaultsAskMessage": "Tieto oprávnenia platia pre každého s rolou Používateľ na {server}, v každej skupine.",
+  "desktopAdminDefaultsAskSave": "Zmeniť pre všetkých",
+  "desktopAdminDefaultsChangedElsewhereKept": "Predvolené oprávnenia sa od začiatku úprav zmenili inde, takže vaše zmeny neboli uložené. Teraz ukazujú stav servera a vaše zmeny tu zostávajú na uloženie.",
+  "desktopAdminDefaultsChangedElsewhereUnread": "Predvolené oprávnenia sa od začiatku úprav zmenili inde, takže vaše zmeny neboli uložené. Nepodarilo sa ich znova načítať, takže sa stále zobrazujú tak, ako boli, aj s vašimi zmenami.",
+  "desktopAdminDefaultsNotSent": "Predvolené oprávnenia sa pred uložením nepodarilo načítať, takže nič nebolo odoslané. Vaše zmeny tu stále sú.",
+  "desktopAdminDefaultsMadeUnread": "Zmena bola vykonaná, ale predvolené oprávnenia sa nepodarilo znova načítať. Zobrazuje sa to, čo bolo uložené."
 }

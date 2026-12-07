@@ -444,6 +444,30 @@ abstract final class ConduitMethodSpecs {
         params: AccountTwoStepCode.fromJson,
         result: OkResult.fromJson,
       );
+  static const profileTwoStepReplace =
+      ConduitMethodSpec<AccountTwoStepCode, OkResult>(
+        ConduitMethods.profileTwoStepReplace,
+        params: AccountTwoStepCode.fromJson,
+        result: OkResult.fromJson,
+      );
+  static const profileTwoStepSetup =
+      ConduitMethodSpec<AccountChangeRef, TwoStepSetup>(
+        ConduitMethods.profileTwoStepSetup,
+        params: AccountChangeRef.fromJson,
+        result: TwoStepSetup.fromJson,
+      );
+  static const profileTwoStepConfirm =
+      ConduitMethodSpec<AccountTwoStepCode, OkResult>(
+        ConduitMethods.profileTwoStepConfirm,
+        params: AccountTwoStepCode.fromJson,
+        result: OkResult.fromJson,
+      );
+  static const profileTwoStepCancel =
+      ConduitMethodSpec<AccountChangeRef, OkResult>(
+        ConduitMethods.profileTwoStepCancel,
+        params: AccountChangeRef.fromJson,
+        result: OkResult.fromJson,
+      );
   static const profileSignInAgain =
       ConduitMethodSpec<AccountChangeRef, OkResult>(
         ConduitMethods.profileSignInAgain,
@@ -1607,6 +1631,21 @@ abstract final class ConduitMethodSpecs {
         ConduitMethods.adminGroupsPermissions,
         params: AdminGroupKey.fromJson,
         result: AdminGroupPermissions.fromJson,
+      );
+  static const adminPermissionsDefaults =
+      ConduitMethodSpec<AdminDefaultPermissionsQuery, AdminDefaultPermissions>(
+        ConduitMethods.adminPermissionsDefaults,
+        params: AdminDefaultPermissionsQuery.fromJson,
+        result: AdminDefaultPermissions.fromJson,
+      );
+  static const adminPermissionsSaveDefaults =
+      ConduitMethodSpec<
+        AdminDefaultPermissionsEdit,
+        AdminDefaultPermissionsResult
+      >(
+        ConduitMethods.adminPermissionsSaveDefaults,
+        params: AdminDefaultPermissionsEdit.fromJson,
+        result: AdminDefaultPermissionsResult.fromJson,
       );
   static const adminGroupsCreate =
       ConduitMethodSpec<AdminGroupNew, AdminGroupChangeResult>(
@@ -2882,6 +2921,10 @@ abstract final class ConduitMethodSpecs {
         profileApiKeyCreate,
         profileApiKeyDelete,
         profileTwoStepRegenerate,
+        profileTwoStepReplace,
+        profileTwoStepSetup,
+        profileTwoStepConfirm,
+        profileTwoStepCancel,
         profileSignInAgain,
         profileVariables,
         profileVariablesUpdate,
@@ -3090,6 +3133,8 @@ abstract final class ConduitMethodSpecs {
         adminGroupsList,
         adminGroupsGet,
         adminGroupsPermissions,
+        adminPermissionsDefaults,
+        adminPermissionsSaveDefaults,
         adminGroupsCreate,
         adminGroupsUpdate,
         adminGroupsDelete,

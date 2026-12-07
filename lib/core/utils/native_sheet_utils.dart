@@ -2201,6 +2201,9 @@ const nativeMemoryNewTypeId = 'memory-new-type';
 const nativeMemoryNewPathId = 'memory-new-path';
 const nativeMemoryNewSaveId = 'memory-new-save';
 
+/// Reads the memory list again after it could not be read.
+const nativeMemoryRetryId = 'memory-retry';
+
 /// Prefixes of the Advanced rows of one memory's page, which save its type
 /// and path as they change; the memory id follows, URI-encoded.
 const nativeMemoryTypePrefix = 'memory-type:';

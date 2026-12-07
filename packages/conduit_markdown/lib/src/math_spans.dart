@@ -188,39 +188,47 @@ final class MathTokenizer {
     if (!mayContainMath(content)) return content;
     var result = content;
 
-    result = result.replaceAllMapped(_bracketBlockPattern, (match) {
-      final key = _record(
-        match,
-        tex: match.group(1)!.trim(),
-        delimiter: MathDelimiter.bracket,
-      );
-      return '\n\n$key\n\n';
-    });
+    if (result.contains(r'\[')) {
+      result = result.replaceAllMapped(_bracketBlockPattern, (match) {
+        final key = _record(
+          match,
+          tex: match.group(1)!.trim(),
+          delimiter: MathDelimiter.bracket,
+        );
+        return '\n\n$key\n\n';
+      });
+    }
 
-    result = result.replaceAllMapped(_dollarBlockPattern, (match) {
-      final key = _record(
-        match,
-        tex: match.group(1)!.trim(),
-        delimiter: MathDelimiter.doubleDollar,
-      );
-      return '\n\n$key\n\n';
-    });
+    if (result.contains(r'$$')) {
+      result = result.replaceAllMapped(_dollarBlockPattern, (match) {
+        final key = _record(
+          match,
+          tex: match.group(1)!.trim(),
+          delimiter: MathDelimiter.doubleDollar,
+        );
+        return '\n\n$key\n\n';
+      });
+    }
 
-    result = result.replaceAllMapped(_parenInlinePattern, (match) {
-      return _record(
-        match,
-        tex: match.group(1)!.trim(),
-        delimiter: MathDelimiter.parenthesis,
-      );
-    });
+    if (result.contains(r'\(')) {
+      result = result.replaceAllMapped(_parenInlinePattern, (match) {
+        return _record(
+          match,
+          tex: match.group(1)!.trim(),
+          delimiter: MathDelimiter.parenthesis,
+        );
+      });
+    }
 
-    result = result.replaceAllMapped(_dollarInlinePattern, (match) {
-      return _record(
-        match,
-        tex: match.group(1)!,
-        delimiter: MathDelimiter.dollar,
-      );
-    });
+    if (result.contains(r'$')) {
+      result = result.replaceAllMapped(_dollarInlinePattern, (match) {
+        return _record(
+          match,
+          tex: match.group(1)!,
+          delimiter: MathDelimiter.dollar,
+        );
+      });
+    }
 
     return result;
   }

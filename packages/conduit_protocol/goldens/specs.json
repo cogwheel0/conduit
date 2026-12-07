@@ -327,6 +327,26 @@
       "result": "OkResult"
     },
     {
+      "name": "profile.twoStep.replace",
+      "params": "AccountTwoStepCode",
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.twoStep.setup",
+      "params": "AccountChangeRef",
+      "result": "TwoStepSetup"
+    },
+    {
+      "name": "profile.twoStep.confirm",
+      "params": "AccountTwoStepCode",
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.twoStep.cancel",
+      "params": "AccountChangeRef",
+      "result": "OkResult"
+    },
+    {
       "name": "profile.signInAgain",
       "params": "AccountChangeRef",
       "result": "OkResult"
@@ -1365,6 +1385,16 @@
       "name": "admin.groups.permissions",
       "params": "AdminGroupKey",
       "result": "AdminGroupPermissions"
+    },
+    {
+      "name": "admin.permissions.defaults",
+      "params": "AdminDefaultPermissionsQuery",
+      "result": "AdminDefaultPermissions"
+    },
+    {
+      "name": "admin.permissions.saveDefaults",
+      "params": "AdminDefaultPermissionsEdit",
+      "result": "AdminDefaultPermissionsResult"
     },
     {
       "name": "admin.groups.create",

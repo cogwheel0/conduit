@@ -1,8 +1,9 @@
-//! A group's permissions draft: the switches as read, the ones changed,
-//! and the `updated_at` the changes began from. What the server combines,
-//! which switches ask first, and the sparse merge a save writes are the
+//! A permissions draft, a group's or the defaults': the switches as read,
+//! the ones changed, and the version the changes began from (a group's
+//! `updated_at`, or the defaults' digest, read as one). What the server
+//! combines, which switches ask first, and the merge a save writes are the
 //! daemon's ([`AdminPermission`]); this holds what the editor draws and
-//! sends. Built to be shared with the default permissions editor.
+//! sends.
 //!
 //! | State | Fields | Allows |
 //! |---|---|---|
@@ -93,9 +94,23 @@ impl PermissionsDraft {
         )
     }
 
-    /// No read out now is answered: its answer is dropped.
+    /// Whether a read was ever asked for this draft.
+    pub fn asked(&self) -> bool {
+        self.generation > 0
+    }
+
+    /// A read numbered by the caller's own counter, unique across drafts:
+    /// an answer to a read of a draft since dropped never matches it.
+    pub fn request_numbered(&mut self, account_id: &str, generation: u64) -> (u64, AdminGroupKey) {
+        let (_, key) = self.request(account_id);
+        self.generation = generation;
+        (generation, key)
+    }
+
+    /// No read out now is answered: its answer is dropped (no numbered
+    /// read is 0).
     pub fn forget_reads(&mut self) {
-        self.generation += 1;
+        self.generation = 0;
     }
 
     /// A read's answer; false when an older ask's, or another group's.
@@ -269,6 +284,16 @@ impl PermissionsDraft {
         self.ours = true;
     }
 
+    /// Every switch set to `values` where it differs (Reset to Defaults in
+    /// the defaults pane: the server's stock values). A value for a switch
+    /// not drawn is no change. Waits for Save.
+    pub fn fill(&mut self, values: &[AdminPermissionChange]) {
+        self.revert();
+        for v in values {
+            self.set(&(v.section.clone(), v.key.clone()), v.value);
+        }
+    }
+
     pub fn revert(&mut self) {
         self.changes.clear();
         self.over.clear();
@@ -290,30 +315,38 @@ impl PermissionsDraft {
             .collect()
     }
 
-    /// The save as it would be sent: only the changes, with the
-    /// `updated_at` they began from.
-    pub fn edit(&self, account_id: &str) -> Option<AdminGroupEdit> {
+    /// The save as it would be sent: the version the changes began from,
+    /// and only the changes. None while there is nothing to save or no
+    /// version known to save against.
+    pub fn save(&self) -> Option<(i64, Vec<AdminPermissionChange>)> {
         if self.changes.is_empty() || self.refresh_failed || self.unbased || self.read.is_none() {
             return None;
         }
+        let changes = self
+            .changes
+            .iter()
+            .map(|((section, key), value)| AdminPermissionChange {
+                section: section.clone(),
+                key: key.clone(),
+                value: *value,
+            })
+            .collect();
+        Some((self.seen?, changes))
+    }
+
+    /// A group's save as it would be sent.
+    pub fn edit(&self, account_id: &str) -> Option<AdminGroupEdit> {
+        let (seen, permission_changes) = self.save()?;
         Some(AdminGroupEdit {
             account_id: account_id.to_string(),
             group_id: self.group_id.clone(),
-            seen_updated_at: self.seen?,
+            seen_updated_at: seen,
             name: None,
             group_description: None,
             r#move: false,
             parent_group_id: None,
             share: None,
-            permission_changes: self
-                .changes
-                .iter()
-                .map(|((section, key), value)| AdminPermissionChange {
-                    section: section.clone(),
-                    key: key.clone(),
-                    value: *value,
-                })
-                .collect(),
+            permission_changes,
         })
     }
 }

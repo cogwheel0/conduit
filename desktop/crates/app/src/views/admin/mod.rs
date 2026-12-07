@@ -8,6 +8,8 @@
 //! it, and the window closes when another account takes over or the
 //! session ends. What it holds apart from drawing is in [`state`].
 
+mod defaults;
+mod defaults_view;
 mod group_permissions_view;
 pub mod groups;
 mod groups_view;
@@ -157,6 +159,7 @@ pub struct AdminWindow {
     _group: Option<Task<()>>,
     _members: Option<Task<()>>,
     _permissions: Option<Task<()>>,
+    _defaults: Option<Task<()>>,
     _picker: Option<Task<()>>,
     search: Entity<InputState>,
     edit_name: Entity<InputState>,
@@ -193,6 +196,8 @@ pub struct AdminWindow {
     /// The group list, the members list and Add Members' people: each
     /// scrolls to the row the keyboard moves to, as the Users table does.
     groups_scroll: gpui_kit::ScrollHandle,
+    /// The group or pane shown beside the list.
+    group_detail_scroll: gpui_kit::ScrollHandle,
     members_scroll: gpui_kit::ScrollHandle,
     picker_scroll: gpui_kit::ScrollHandle,
     /// The person in Add Members last scrolled to as Tab reached them.
@@ -383,6 +388,7 @@ impl AdminWindow {
             _group: None,
             _members: None,
             _permissions: None,
+            _defaults: None,
             _picker: None,
             search,
             edit_name,
@@ -406,6 +412,7 @@ impl AdminWindow {
             fresh: Freshness::default(),
             rows_scroll: gpui_kit::ScrollHandle::new(),
             groups_scroll: gpui_kit::ScrollHandle::new(),
+            group_detail_scroll: gpui_kit::ScrollHandle::new(),
             members_scroll: gpui_kit::ScrollHandle::new(),
             picker_scroll: gpui_kit::ScrollHandle::new(),
             picker_revealed: None,
@@ -1173,6 +1180,9 @@ impl AdminWindow {
                 self.read_members(cx);
                 if self.groups.permissions.is_some() {
                     self.read_permissions(cx);
+                }
+                if self.groups.defaults.is_some() {
+                    self.read_defaults(cx);
                 }
                 // Add Members' people too: one may have been deleted.
                 let request = self.groups.people_again();

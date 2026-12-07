@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes peut exécuter une commande sur son ordinateur. Conduit ne peut pas savoir laquelle.",
   "desktopTwoStepManageNote": "Validez avec un nouveau code. Les modifications déconnectent tous les appareils.",
   "desktopTwoStepRegenerate": "Générer des codes de récupération",
+  "desktopTwoStepReplace": "Remplacer l’authentificateur",
   "desktopTwoStepSignInFirst": "Reconnectez-vous avant de modifier les réglages de l’authentificateur.",
   "desktopTwoStepSignInAgain": "Se reconnecter",
   "desktopTwoStepCodesNotShown": "Vos codes de récupération ont peut-être été remplacés, mais les nouveaux n'ont pas pu être affichés. Connectez-vous, puis générez-en de nouveaux dans les Réglages.",
@@ -2464,5 +2465,14 @@
   "desktopHermesSpeed": "Vitesse",
   "desktopHermesSpeedStandard": "Standard",
   "desktopHermesSpeedFast": "Rapide",
-  "desktopHermesSpeedHelp": "La vitesse rapide répond plus tôt et coûte plus cher, lorsque le fournisseur la propose."
+  "desktopHermesSpeedHelp": "La vitesse rapide répond plus tôt et coûte plus cher, lorsque le fournisseur la propose.",
+  "desktopAdminDefaultPermissions": "Autorisations par défaut",
+  "desktopAdminDefaultsIntro": "Toute personne ayant le rôle Utilisateur commence avec celles-ci. Un groupe ne peut qu’en ajouter.",
+  "desktopAdminDefaultsAskTitle": "Modifier ce que chaque utilisateur peut faire ?",
+  "desktopAdminDefaultsAskMessage": "Ces autorisations s’appliquent à toute personne ayant le rôle Utilisateur sur {server}, dans chaque groupe.",
+  "desktopAdminDefaultsAskSave": "Modifier pour tous",
+  "desktopAdminDefaultsChangedElsewhereKept": "Les autorisations par défaut ont été modifiées ailleurs depuis que vous avez commencé, vos modifications n’ont donc pas été enregistrées. Elles affichent maintenant l’état du serveur, avec vos modifications toujours là, à enregistrer.",
+  "desktopAdminDefaultsChangedElsewhereUnread": "Les autorisations par défaut ont été modifiées ailleurs depuis que vous avez commencé, vos modifications n’ont donc pas été enregistrées. Elles n’ont pas pu être relues : elles s’affichent donc toujours telles qu’elles étaient, avec vos modifications.",
+  "desktopAdminDefaultsNotSent": "Les autorisations par défaut n’ont pas pu être lues avant l’enregistrement, rien n’a donc été envoyé. Vos modifications sont toujours là.",
+  "desktopAdminDefaultsMadeUnread": "La modification a été faite, mais les autorisations par défaut n’ont pas pu être relues. Ceci montre ce qui a été enregistré."
 }

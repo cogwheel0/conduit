@@ -19,6 +19,9 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
   #if CONDUIT_NATIVE_SCREENS
     private weak var shown: NativeScreenNavigationController?
     private var sceneObservers: [NSObjectProtocol] = []
+    /// The drawer over the live Flutter view, from its request until it has
+    /// gone.
+    private weak var drawer: NativeDrawerController?
   #endif
 
   private init() {}
@@ -26,6 +29,7 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
   func attach(to host: ConduitBridgeHost) {
     self.host = host
     NativeScreenHostApiSetup.setUp(binaryMessenger: host.messenger, api: self)
+    NativeDrawerHostApiSetup.setUp(binaryMessenger: host.messenger, api: self)
   }
 
   nonisolated func present(
@@ -120,6 +124,19 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
             }
           }
         }
+      case .chatListMeasureSwiftUI, .chatListMeasureUIKit:
+        #if DEBUG || CONDUIT_PROFILE
+          let toolkit: ChatListMeasureScreen.Toolkit =
+            screen == .chatListMeasureSwiftUI ? .swiftUI : .collectionView
+          return { _ in
+            ChatListMeasureScreen.make(
+              client: ProtocolProbeBridge.shared.connection,
+              toolkit: toolkit,
+              signposter: ProtocolProbeBridge.signposter)
+          }
+        #else
+          return nil
+        #endif
       }
     }
 
@@ -178,6 +195,133 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
     }
   #endif
 }
+
+/// The drawer over the live Flutter view (`NativeDrawerHostApi`). Unlike a
+/// cover, it leaves Flutter's view in the window, drawing and in front, so
+/// none of the cover's bookkeeping (the still picture, the scene reports)
+/// applies. Pigeon calls these on the main thread; Flutter's drag reaches
+/// `dragMoved` once per move of the finger, which only moves a layer.
+extension NativeScreenBridge: NativeDrawerHostApi {
+  nonisolated func open(request: PlatformNativeDrawerRequest) throws -> Bool {
+    #if CONDUIT_NATIVE_SCREENS
+      return MainActor.assumeIsolated { showDrawer(request, dragging: false) }
+    #else
+      return false
+    #endif
+  }
+
+  nonisolated func dragStarted(request: PlatformNativeDrawerRequest) throws -> Bool {
+    #if CONDUIT_NATIVE_SCREENS
+      return MainActor.assumeIsolated { showDrawer(request, dragging: true) }
+    #else
+      return false
+    #endif
+  }
+
+  nonisolated func dragMoved(offset: Double, touchMicros: Int64) throws {
+    #if CONDUIT_NATIVE_SCREENS
+      MainActor.assumeIsolated { drawer?.flutterDragMoved(offset, touchMicros: touchMicros) }
+    #endif
+  }
+
+  nonisolated func dragEnded(velocity: Double) throws {
+    #if CONDUIT_NATIVE_SCREENS
+      MainActor.assumeIsolated { drawer?.flutterDragEnded(velocity: velocity) }
+    #endif
+  }
+
+  nonisolated func close() throws {
+    #if CONDUIT_NATIVE_SCREENS
+      MainActor.assumeIsolated { drawer?.close() }
+    #endif
+  }
+}
+
+#if CONDUIT_NATIVE_SCREENS
+  extension NativeScreenBridge {
+    /// Presents the drawer over Flutter's view controller, which stays in
+    /// the window. Refused while one is up or going, or while anything else
+    /// is presented over Flutter (a sheet, a cover): Flutter's drag and its
+    /// button are then not Flutter's to give.
+    fileprivate func showDrawer(_ request: PlatformNativeDrawerRequest, dragging: Bool) -> Bool {
+      guard drawer == nil,
+        let make = drawerContent(request.content),
+        let root = host?.presentingViewController,
+        root.presentedViewController == nil,
+        !root.isBeingPresented, !root.isBeingDismissed,
+        let window = root.viewIfLoaded?.window
+      else { return false }
+      let controller = NativeDrawerController(
+        windowWidth: window.bounds.width,
+        rightToLeft: request.rightToLeft,
+        makeContent: make
+      )
+      controller.handOff = { [weak self] request in
+        await self?.handOff(request) ?? .failed
+      }
+      controller.onGone = { [weak self, weak controller] in
+        // Gone, though a hand-off may still hold it: a new one may open.
+        if self?.drawer === controller { self?.drawer = nil }
+        guard let messenger = self?.host?.messenger else { return }
+        NativeDrawerFlutterApi(binaryMessenger: messenger).closed { _ in }
+      }
+      drawer = controller
+      if dragging { controller.beginFlutterDrag() }
+      root.present(controller, animated: false) {
+        controller.didPresent(opening: !dragging)
+      }
+      return true
+    }
+
+    /// Makes the drawer's content. Flutter asks for the placeholder in
+    /// debug and profile builds only (a profile build is where the drag's
+    /// lag is measured), which Swift cannot tell from a release build.
+    private func drawerContent(
+      _ content: PlatformNativeDrawerContent
+    ) -> ((NativeDrawerController) -> UIViewController)? {
+      switch content {
+      case .placeholder:
+        return { [weak self] drawer in
+          // The app's client of the host starts with the first native
+          // screen; the placeholder lists a few chats through it.
+          ProtocolProbeBridge.shared.connection?.start()
+          return NativeDrawerPlaceholder.make(
+            client: ProtocolProbeBridge.shared.connection,
+            drawer: drawer
+          ) {
+            guard let messenger = self?.host?.messenger else { return }
+            NativeDrawerFlutterApi(binaryMessenger: messenger).useFlutterDrawer { _ in }
+          }
+        }
+      }
+    }
+
+    /// Asks Flutter to do what the drawer hands off, and answers how it went.
+    private func handOff(_ request: DrawerHandOff) async -> DrawerHandOffOutcome {
+      guard let messenger = host?.messenger else { return .failed }
+      let platform: PlatformNativeDrawerHandOff =
+        switch request {
+        case .openChat(let id): PlatformNativeDrawerHandOff(kind: .openChat, id: id)
+        case .newChat: PlatformNativeDrawerHandOff(kind: .newChat)
+        case .openSettings: PlatformNativeDrawerHandOff(kind: .openSettings)
+        case .openFolder(let id): PlatformNativeDrawerHandOff(kind: .openFolder, id: id)
+        case .openDestination(let id): PlatformNativeDrawerHandOff(kind: .openDestination, id: id)
+        }
+      return await withCheckedContinuation { continuation in
+        NativeDrawerFlutterApi(binaryMessenger: messenger).handOff(request: platform) { result in
+          let outcome: DrawerHandOffOutcome =
+            switch result {
+            case .success(.committed): .committed
+            case .success(.cancelled): .cancelled
+            case .success(.unsupported): .unsupported
+            case .success(.failed), .failure: .failed
+            }
+          continuation.resume(returning: outcome)
+        }
+      }
+    }
+  }
+#endif
 
 #if CONDUIT_NATIVE_SCREENS
   /// The full-screen cover a native screen is pushed onto. Its root shows the

@@ -1057,6 +1057,78 @@ impl std::fmt::Debug for AdminGroupPermissions {
     }
 }
 
+/// Params for `admin.permissions.defaults`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminDefaultPermissionsQuery {
+    pub account_id: String,
+}
+
+impl std::fmt::Debug for AdminDefaultPermissionsQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminDefaultPermissionsQuery(<redacted>)")
+    }
+}
+
+/// Reply to `admin.permissions.defaults`: the switches every user starts from, in the editor's order (each `own` its stored value), at `version`; the server's stock values for Reset to Defaults in `stock`; none with a `failure`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminDefaultPermissions {
+    pub account_id: String,
+    /// A digest of the defaults as read (the server keeps no version): a
+    /// save is refused with nothing sent if they no longer read the same.
+    #[serde(default)]
+    pub version: i64,
+    #[serde(default)]
+    pub entries: Vec<AdminPermission>,
+    #[serde(default)]
+    pub stock: Vec<AdminPermissionChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AdminReadFailure>,
+}
+
+impl std::fmt::Debug for AdminDefaultPermissions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminDefaultPermissions(<redacted>)")
+    }
+}
+
+/// Params for `admin.permissions.saveDefaults`: the switches changed, with the `seenVersion` editing began on. The server replaces the defaults whole, so the daemon writes these into the defaults as read just before the write and sends every section.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminDefaultPermissionsEdit {
+    pub account_id: String,
+    pub seen_version: i64,
+    #[serde(default)]
+    pub permission_changes: Vec<AdminPermissionChange>,
+}
+
+impl std::fmt::Debug for AdminDefaultPermissionsEdit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminDefaultPermissionsEdit(<redacted>)")
+    }
+}
+
+/// Reply to `admin.permissions.saveDefaults`: its outcome by the one rule, then the defaults read back (after a refusal too).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminDefaultPermissionsResult {
+    pub account_id: String,
+    pub outcome: AdminChangeOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<AdminRefusal>,
+    #[serde(default)]
+    pub not_admin: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<AdminDefaultPermissions>,
+}
+
+impl std::fmt::Debug for AdminDefaultPermissionsResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminDefaultPermissionsResult(<redacted>)")
+    }
+}
+
 /// Reply to a group change: its outcome by the one rule, then the group read back (after a refusal too). `droppedUserIds` are people an add asked for whom the group still lacks after it.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -18978,6 +19050,63 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
+    /// Starts replacing the account's authenticator, checked with a current
+    /// code (`AccountTwoStepCode`), as the web's Replace. Nothing changes on
+    /// the server until it is confirmed; a refusal or a lost answer leaves
+    /// the authenticator as it was.
+    ///
+    /// `profile.twoStep.replace`: AccountTwoStepCode -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepReplace;
+
+    impl RpcMethod for ProfileTwoStepReplace {
+        const NAME: &'static str = "profile.twoStep.replace";
+        type Params = super::AccountTwoStepCode;
+        type Result = super::OkResult;
+    }
+
+    /// What to add to the new authenticator app (`TwoStepSetup`), for the
+    /// replacement `AccountChangeRef`'s account started. Refused
+    /// (`auth.twoStepExpired`) when none is under way for it.
+    ///
+    /// `profile.twoStep.setup`: AccountChangeRef -> TwoStepSetup.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepSetup;
+
+    impl RpcMethod for ProfileTwoStepSetup {
+        const NAME: &'static str = "profile.twoStep.setup";
+        type Params = super::AccountChangeRef;
+        type Result = super::TwoStepSetup;
+    }
+
+    /// Confirms the new authenticator with a code from it
+    /// (`AccountTwoStepCode`). Made, the server signs out every session of
+    /// the account, so this one ends too, and the sign-in shows the new
+    /// recovery codes once, as after Generate Recovery Codes.
+    ///
+    /// `profile.twoStep.confirm`: AccountTwoStepCode -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepConfirm;
+
+    impl RpcMethod for ProfileTwoStepConfirm {
+        const NAME: &'static str = "profile.twoStep.confirm";
+        type Params = super::AccountTwoStepCode;
+        type Result = super::OkResult;
+    }
+
+    /// Abandons the replacement `AccountChangeRef`'s account has under way,
+    /// started or still starting. Nothing is sent to the server.
+    ///
+    /// `profile.twoStep.cancel`: AccountChangeRef -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepCancel;
+
+    impl RpcMethod for ProfileTwoStepCancel {
+        const NAME: &'static str = "profile.twoStep.cancel";
+        type Params = super::AccountChangeRef;
+        type Result = super::OkResult;
+    }
+
     /// Ends the account's session so it can sign in again, as two-step
     /// changes need a recent sign-in (`AccountChangeRef`). Nothing stored on
     /// this computer for it is removed.
@@ -21537,6 +21666,33 @@ pub mod methods {
         const NAME: &'static str = "admin.groups.permissions";
         type Params = super::AdminGroupKey;
         type Result = super::AdminGroupPermissions;
+    }
+
+    /// The default permissions every user starts from, with a version to
+    /// save against and the server's stock values.
+    ///
+    /// `admin.permissions.defaults`: AdminDefaultPermissionsQuery -> AdminDefaultPermissions.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminPermissionsDefaults;
+
+    impl RpcMethod for AdminPermissionsDefaults {
+        const NAME: &'static str = "admin.permissions.defaults";
+        type Params = super::AdminDefaultPermissionsQuery;
+        type Result = super::AdminDefaultPermissions;
+    }
+
+    /// Saves the switches changed in the default permissions, written into
+    /// them as freshly read (the server replaces them whole); refused with
+    /// nothing sent if they changed since editing began.
+    ///
+    /// `admin.permissions.saveDefaults`: AdminDefaultPermissionsEdit -> AdminDefaultPermissionsResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminPermissionsSaveDefaults;
+
+    impl RpcMethod for AdminPermissionsSaveDefaults {
+        const NAME: &'static str = "admin.permissions.saveDefaults";
+        type Params = super::AdminDefaultPermissionsEdit;
+        type Result = super::AdminDefaultPermissionsResult;
     }
 
     /// Makes a group (it uses the default permissions).
@@ -24354,6 +24510,26 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("OkResult"),
     },
     MethodSpec {
+        name: "profile.twoStep.replace",
+        params: Some("AccountTwoStepCode"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "profile.twoStep.setup",
+        params: Some("AccountChangeRef"),
+        result: Some("TwoStepSetup"),
+    },
+    MethodSpec {
+        name: "profile.twoStep.confirm",
+        params: Some("AccountTwoStepCode"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "profile.twoStep.cancel",
+        params: Some("AccountChangeRef"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "profile.signInAgain",
         params: Some("AccountChangeRef"),
         result: Some("OkResult"),
@@ -25392,6 +25568,16 @@ pub const METHODS: &[MethodSpec] = &[
         name: "admin.groups.permissions",
         params: Some("AdminGroupKey"),
         result: Some("AdminGroupPermissions"),
+    },
+    MethodSpec {
+        name: "admin.permissions.defaults",
+        params: Some("AdminDefaultPermissionsQuery"),
+        result: Some("AdminDefaultPermissions"),
+    },
+    MethodSpec {
+        name: "admin.permissions.saveDefaults",
+        params: Some("AdminDefaultPermissionsEdit"),
+        result: Some("AdminDefaultPermissionsResult"),
     },
     MethodSpec {
         name: "admin.groups.create",
@@ -27396,6 +27582,10 @@ pub mod conformance {
         "AddMessagePair",
         "AdminAddResult",
         "AdminChangeResult",
+        "AdminDefaultPermissions",
+        "AdminDefaultPermissionsEdit",
+        "AdminDefaultPermissionsQuery",
+        "AdminDefaultPermissionsResult",
         "AdminGroup",
         "AdminGroupChangeResult",
         "AdminGroupDetail",
@@ -28174,6 +28364,14 @@ pub mod conformance {
             "AddMessagePair" => roundtrip::<super::AddMessagePair>(json),
             "AdminAddResult" => roundtrip::<super::AdminAddResult>(json),
             "AdminChangeResult" => roundtrip::<super::AdminChangeResult>(json),
+            "AdminDefaultPermissions" => roundtrip::<super::AdminDefaultPermissions>(json),
+            "AdminDefaultPermissionsEdit" => roundtrip::<super::AdminDefaultPermissionsEdit>(json),
+            "AdminDefaultPermissionsQuery" => {
+                roundtrip::<super::AdminDefaultPermissionsQuery>(json)
+            }
+            "AdminDefaultPermissionsResult" => {
+                roundtrip::<super::AdminDefaultPermissionsResult>(json)
+            }
             "AdminGroup" => roundtrip::<super::AdminGroup>(json),
             "AdminGroupChangeResult" => roundtrip::<super::AdminGroupChangeResult>(json),
             "AdminGroupDetail" => roundtrip::<super::AdminGroupDetail>(json),

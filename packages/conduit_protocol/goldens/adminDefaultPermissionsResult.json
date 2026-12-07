@@ -1,0 +1,12 @@
+{
+  "accountId": "account-1",
+  "outcome": "refused",
+  "refusal": "changedElsewhere",
+  "notAdmin": false,
+  "read": {
+    "accountId": "account-1",
+    "version": 7,
+    "entries": [],
+    "stock": []
+  }
+}

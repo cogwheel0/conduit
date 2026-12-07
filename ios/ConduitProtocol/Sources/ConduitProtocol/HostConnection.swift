@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // The client of the phone's in-app protocol host
 // (`lib/platform/protocol_channel_host.dart`, contract in
@@ -141,15 +142,20 @@ public final class HostConnection {
   private var live: Session?
   private var inbound: [(message: String, reply: @MainActor (String?) -> Void)] = []
   private var draining = false
+  private let signposter: OSSignposter
 
+  /// `signposter` takes each session's reply intervals (`RpcClient`), for
+  /// measuring.
   public init(
     control: any HostMessageChannel<JSONValue>,
     rpc: any HostMessageChannel<String>,
-    identity: Identity
+    identity: Identity,
+    signposter: OSSignposter = .disabled
   ) {
     self.control = control
     self.rpc = rpc
     self.identity = identity
+    self.signposter = signposter
   }
 
   /// Whether calls go through now.
@@ -270,7 +276,8 @@ public final class HostConnection {
 
   private func open() {
     guard started, live == nil, hostStart != nil, hostVersion == protocolVersion else { return }
-    let session = Session(id: "phone-\(UUID().uuidString)", connection: self)
+    let session = Session(
+      id: "phone-\(UUID().uuidString)", connection: self, signposter: signposter)
     live = session
     emit(.opening)
     // The owner may have stopped in that event. Its close reached a host
@@ -429,13 +436,14 @@ private final class Session {
   let client: RpcClient
   var ready = false
 
-  init(id: String, connection: HostConnection) {
+  init(id: String, connection: HostConnection, signposter: OSSignposter) {
     self.id = id
     let inbox = EventInbox()
     self.inbox = inbox
     client = RpcClient(
       transport: SessionTransport(session: id, connection: connection),
-      onEvent: { inbox.append($0, $1) }
+      onEvent: { inbox.append($0, $1) },
+      signposter: signposter
     )
   }
 }

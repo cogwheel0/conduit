@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes může na svém počítači spustit příkaz. Conduit nedokáže zjistit jaký.",
   "desktopTwoStepManageNote": "Ověřte novým kódem. Změny odhlásí všechna zařízení.",
   "desktopTwoStepRegenerate": "Vygenerovat záchranné kódy",
+  "desktopTwoStepReplace": "Nahradit ověřovací aplikaci",
   "desktopTwoStepSignInFirst": "Před změnou nastavení ověřovací aplikace se znovu přihlaste.",
   "desktopTwoStepSignInAgain": "Znovu se přihlásit",
   "desktopTwoStepCodesNotShown": "Vaše záchranné kódy mohly být nahrazeny, ale nové se nepodařilo zobrazit. Přihlaste se a v Nastavení vygenerujte nové.",
@@ -2464,5 +2465,14 @@
   "desktopHermesSpeed": "Rychlost",
   "desktopHermesSpeedStandard": "Standardní",
   "desktopHermesSpeedFast": "Rychlá",
-  "desktopHermesSpeedHelp": "Rychlá odpovídá dříve a stojí víc, pokud ji poskytovatel nabízí."
+  "desktopHermesSpeedHelp": "Rychlá odpovídá dříve a stojí víc, pokud ji poskytovatel nabízí.",
+  "desktopAdminDefaultPermissions": "Výchozí oprávnění",
+  "desktopAdminDefaultsIntro": "S těmito začíná každý s rolí Uživatel. Skupina může jen přidávat.",
+  "desktopAdminDefaultsAskTitle": "Změnit, co může každý uživatel?",
+  "desktopAdminDefaultsAskMessage": "Tato oprávnění platí pro každého s rolí Uživatel na {server}, v každé skupině.",
+  "desktopAdminDefaultsAskSave": "Změnit pro všechny",
+  "desktopAdminDefaultsChangedElsewhereKept": "Výchozí oprávnění se od začátku úprav změnila jinde, takže vaše změny nebyly uloženy. Nyní ukazují stav serveru a vaše změny tu zůstávají k uložení.",
+  "desktopAdminDefaultsChangedElsewhereUnread": "Výchozí oprávnění se od začátku úprav změnila jinde, takže vaše změny nebyly uloženy. Nepodařilo se je znovu načíst, takže se stále zobrazují tak, jak byla, i s vašimi změnami.",
+  "desktopAdminDefaultsNotSent": "Výchozí oprávnění se před uložením nepodařilo načíst, takže nic nebylo odesláno. Vaše změny tu stále jsou.",
+  "desktopAdminDefaultsMadeUnread": "Změna byla provedena, ale výchozí oprávnění se nepodařilo znovu načíst. Zobrazuje se to, co bylo uloženo."
 }

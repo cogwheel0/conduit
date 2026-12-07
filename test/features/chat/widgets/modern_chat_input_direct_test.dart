@@ -763,6 +763,54 @@ void main() {
     },
   );
 
+  testWidgets('the attach panel is as tall as the keyboard it stands in '
+      'for, however few its rows', (tester) async {
+    tester.view.physicalSize = const Size(400, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const serverModel = Model(id: 'server-model', name: 'Server model');
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          directModelRegistryProvider.overrideWithValue(DirectModelRegistry()),
+          directModelDiscoveryProvider.overrideWith(
+            _FixedDiscoveryController.new,
+          ),
+          selectedModelProvider.overrideWithValue(serverModel),
+          apiServiceProvider.overrideWithValue(null),
+          webSearchAvailableProvider.overrideWithValue(false),
+          imageGenerationAvailableProvider.overrideWithValue(false),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ModernChatInput(
+              onSendMessage: (_) {},
+              onFileAttachment: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+
+    // One tile and no rows: on main the panel shrank to them.
+    final panel = find.byKey(const ValueKey('composer-attachment-keyboard'));
+    final height = tester
+        .widget<ComposerAttachmentKeyboard>(
+          find.byType(ComposerAttachmentKeyboard),
+        )
+        .height;
+    expect(height, 320);
+    expect(tester.getSize(panel).height, height);
+  });
+
   testWidgets(
     'managed Android replacement keeps composer fixed while swapping panels',
     (tester) async {

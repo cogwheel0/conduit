@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes が自身のコンピュータでコマンドを実行する可能性があります。どのコマンドかは Conduit では判別できません。",
   "desktopTwoStepManageNote": "新しいコードで確認してください。変更するとすべてのデバイスからサインアウトします。",
   "desktopTwoStepRegenerate": "リカバリーコードを生成",
+  "desktopTwoStepReplace": "認証アプリを置き換える",
   "desktopTwoStepSignInFirst": "認証アプリの設定を変更する前に、もう一度サインインしてください。",
   "desktopTwoStepSignInAgain": "もう一度サインイン",
   "desktopTwoStepCodesNotShown": "リカバリーコードが置き換えられた可能性がありますが、新しいコードを表示できませんでした。サインインしてから、設定で新しいコードを生成してください。",
@@ -2464,5 +2465,14 @@
   "desktopHermesSpeed": "速度",
   "desktopHermesSpeedStandard": "標準",
   "desktopHermesSpeedFast": "高速",
-  "desktopHermesSpeedHelp": "高速はより早く回答しますが、プロバイダーが提供している場合は料金が高くなります。"
+  "desktopHermesSpeedHelp": "高速はより早く回答しますが、プロバイダーが提供している場合は料金が高くなります。",
+  "desktopAdminDefaultPermissions": "デフォルトの権限",
+  "desktopAdminDefaultsIntro": "ユーザーの役割を持つ全員がここから始まります。グループは追加することしかできません。",
+  "desktopAdminDefaultsAskTitle": "すべてのユーザーができることを変更しますか？",
+  "desktopAdminDefaultsAskMessage": "これらの権限は、{server} でユーザーの役割を持つ全員に、すべてのグループで適用されます。",
+  "desktopAdminDefaultsAskSave": "全員に対して変更",
+  "desktopAdminDefaultsChangedElsewhereKept": "編集を始めてからデフォルトの権限がほかの場所で変更されたため、変更は保存されませんでした。サーバーの現在の状態を表示しています。変更は保存できるよう残っています。",
+  "desktopAdminDefaultsChangedElsewhereUnread": "編集を始めてからデフォルトの権限がほかの場所で変更されたため、変更は保存されませんでした。再読み込みできなかったため、変更を含めて以前のまま表示しています。",
+  "desktopAdminDefaultsNotSent": "保存前にデフォルトの権限を読み込めなかったため、何も送信されませんでした。変更はそのまま残っています。",
+  "desktopAdminDefaultsMadeUnread": "変更は行われましたが、デフォルトの権限を再読み込みできませんでした。保存した内容を表示しています。"
 }

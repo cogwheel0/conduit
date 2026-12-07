@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes 可能會在其電腦上執行一個指令。Conduit 無法判斷是哪個。",
   "desktopTwoStepManageNote": "請使用新的驗證碼確認。變更會讓所有裝置登出。",
   "desktopTwoStepRegenerate": "產生復原碼",
+  "desktopTwoStepReplace": "替換驗證器",
   "desktopTwoStepSignInFirst": "變更驗證器設定前，請重新登入。",
   "desktopTwoStepSignInAgain": "重新登入",
   "desktopTwoStepCodesNotShown": "你的復原碼可能已被替換，但無法顯示新的復原碼。請登入，然後在設定中產生新的復原碼。",
@@ -2464,5 +2465,14 @@
   "desktopHermesSpeed": "速度",
   "desktopHermesSpeedStandard": "標準",
   "desktopHermesSpeedFast": "快速",
-  "desktopHermesSpeedHelp": "快速模式回答更快，但在供應商支援時費用更高。"
+  "desktopHermesSpeedHelp": "快速模式回答更快，但在供應商支援時費用更高。",
+  "desktopAdminDefaultPermissions": "預設權限",
+  "desktopAdminDefaultsIntro": "所有使用者角色的人都從這些權限開始。群組只能在此基礎上新增。",
+  "desktopAdminDefaultsAskTitle": "變更每位使用者可以做的事？",
+  "desktopAdminDefaultsAskMessage": "這些權限適用於 {server} 上所有使用者角色的人，在每個群組中都有效。",
+  "desktopAdminDefaultsAskSave": "為所有人變更",
+  "desktopAdminDefaultsChangedElsewhereKept": "自你開始編輯以來，預設權限已在別處變更，因此你的變更未儲存。現在顯示的是伺服器上的內容，你的變更仍保留在此，可再次儲存。",
+  "desktopAdminDefaultsChangedElsewhereUnread": "自你開始編輯以來，預設權限已在別處變更，因此你的變更未儲存。無法重新讀取預設權限，因此仍顯示其先前的樣子，並保留你的變更。",
+  "desktopAdminDefaultsNotSent": "儲存前無法讀取預設權限，因此未傳送任何內容。你的變更仍在。",
+  "desktopAdminDefaultsMadeUnread": "變更已完成，但無法重新讀取預設權限。此處顯示的是已儲存的內容。"
 }

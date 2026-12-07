@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes führt möglicherweise einen Befehl auf seinem Computer aus. Conduit kann nicht erkennen, welchen.",
   "desktopTwoStepManageNote": "Mit einem neuen Code bestätigen. Änderungen melden alle Geräte ab.",
   "desktopTwoStepRegenerate": "Wiederherstellungscodes erzeugen",
+  "desktopTwoStepReplace": "Authenticator ersetzen",
   "desktopTwoStepSignInFirst": "Melde dich erneut an, bevor du die Authenticator-Einstellungen änderst.",
   "desktopTwoStepSignInAgain": "Erneut anmelden",
   "desktopTwoStepCodesNotShown": "Deine Wiederherstellungscodes wurden möglicherweise ersetzt, aber die neuen konnten nicht angezeigt werden. Melde dich an und erzeuge dann in den Einstellungen neue.",
@@ -2464,5 +2465,14 @@
   "desktopHermesSpeed": "Geschwindigkeit",
   "desktopHermesSpeedStandard": "Standard",
   "desktopHermesSpeedFast": "Schnell",
-  "desktopHermesSpeedHelp": "Schnell antwortet früher und kostet mehr, wo der Anbieter es anbietet."
+  "desktopHermesSpeedHelp": "Schnell antwortet früher und kostet mehr, wo der Anbieter es anbietet.",
+  "desktopAdminDefaultPermissions": "Standardberechtigungen",
+  "desktopAdminDefaultsIntro": "Alle mit der Rolle „Benutzer“ beginnen damit. Eine Gruppe kann nur etwas hinzufügen.",
+  "desktopAdminDefaultsAskTitle": "Ändern, was alle Benutzer dürfen?",
+  "desktopAdminDefaultsAskMessage": "Diese Berechtigungen gelten für alle mit der Rolle „Benutzer“ auf {server}, in jeder Gruppe.",
+  "desktopAdminDefaultsAskSave": "Für alle ändern",
+  "desktopAdminDefaultsChangedElsewhereKept": "Die Standardberechtigungen wurden anderswo geändert, seit du begonnen hast, deshalb wurden deine Änderungen nicht gesichert. Du siehst jetzt den Stand des Servers, deine Änderungen sind noch da und können gesichert werden.",
+  "desktopAdminDefaultsChangedElsewhereUnread": "Die Standardberechtigungen wurden anderswo geändert, seit du begonnen hast, deshalb wurden deine Änderungen nicht gesichert. Sie ließen sich nicht erneut laden, deshalb siehst du sie noch wie zuvor, mit deinen Änderungen.",
+  "desktopAdminDefaultsNotSent": "Die Standardberechtigungen ließen sich vor dem Sichern nicht laden, deshalb wurde nichts gesendet. Deine Änderungen sind noch da.",
+  "desktopAdminDefaultsMadeUnread": "Die Änderung wurde ausgeführt, aber die Standardberechtigungen ließen sich nicht erneut laden. Hier siehst du, was gesichert wurde."
 }

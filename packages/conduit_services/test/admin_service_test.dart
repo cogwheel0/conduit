@@ -7,9 +7,11 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
+import 'package:conduit_core/admin/openwebui_admin_permissions.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/ports/log_sink.dart';
@@ -61,9 +63,9 @@ void main() {
   late AdminService admin;
   late _Records records;
   var groupsOffered = true;
-
-  setUp(() {
+  setUp(() async {
     groupsOffered = true;
+    _Config.served = const BackendConfig(serverId: _account);
     records = _Records();
     DebugLogger.sink = records;
     addTearDown(() => DebugLogger.sink = const NullLogSink());
@@ -88,9 +90,13 @@ void main() {
         openWebUiAdminGroupsOfferedProvider.overrideWith(
           (ref) => groupsOffered,
         ),
+        activeServerProvider.overrideWith((ref) async => _server),
+        backendConfigProvider.overrideWith(_Config.new),
       ],
     );
     addTearDown(container.dispose);
+    // Signed in: the account's server is known before any panel read.
+    await container.read(activeServerProvider.future);
     admin = AdminService(container);
   });
 
@@ -747,6 +753,146 @@ void main() {
       const AdminGroupKey(accountId: _account, groupId: 'g-night'),
     );
     check(lost.failure).equals(AdminReadFailure.unreachable);
+    // A switch whose server feature is off isn't drawn, by the server's
+    // `/api/config` as each read finds it: turned back on, the next read
+    // shows it. The audio reads a full config refresh adds never answer
+    // here, and the permissions don't wait for them.
+    owui.answer('GET', '/api/v1/users/default/permissions', 200, {
+      'features': {'notes': true, 'web_search': true},
+    });
+    owui.hold('GET', '/api/v1/audio/config', 200, <String, Object?>{});
+    owui.hold('GET', '/api/v1/audio/voices', 200, <String, Object?>{});
+    Future<Iterable<String>> drawn() async => (await admin.groupPermissions(
+      const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+    )).entries.map((e) => '${e.section}.${e.key}');
+    Map<String, Object?> config({required bool webSearch}) => {
+      'features': {'enable_web_search': webSearch},
+    };
+    // Before any `/api/config` read answers, the app's config decides.
+    _Config.served = const BackendConfig(
+      serverId: _account,
+      enableWebSearch: false,
+    );
+    container.invalidate(backendConfigProvider);
+    owui.lose('GET', '/api/config');
+    check(await drawn()).not((it) => it.contains('features.web_search'));
+    owui.answer('GET', '/api/config', 200, config(webSearch: false));
+    check(await drawn()).not((it) => it.contains('features.web_search'));
+    owui.answer('GET', '/api/config', 200, config(webSearch: true));
+    check(await drawn()).contains('features.web_search');
+    // `/api/config` not read again: the flags last read stand, not the
+    // app's older config (which still says off).
+    owui.lose('GET', '/api/config');
+    check(await drawn()).contains('features.web_search');
+    // Another account: nothing read for it yet, so the app's config decides.
+    switchAccount();
+    check(await drawn()).not((it) => it.contains('features.web_search'));
+    // A config read asked for one account that answers after another has
+    // signed in and read its own leaves the newer account's flags alone.
+    final slow = owui.hold('GET', '/api/config', 200, config(webSearch: true));
+    final first = drawn().then<Object?>((_) => null, onError: (Object e) => e);
+    await slow.arrived;
+    switchAccount();
+    owui.answer('GET', '/api/config', 200, config(webSearch: false));
+    check(await drawn()).not((it) => it.contains('features.web_search'));
+    slow.release();
+    check(await first).isA<RpcError>();
+    _Config.served = const BackendConfig(
+      serverId: _account,
+      enableWebSearch: true,
+    );
+    container.invalidate(backendConfigProvider);
+    owui.lose('GET', '/api/config');
+    check(await drawn()).not((it) => it.contains('features.web_search'));
+  });
+
+  test('the defaults are read with a version and the stock values; a save '
+      'writes only the switches changed into the defaults read just before '
+      'it and sends every section, and is refused with nothing sent if '
+      'they changed since or could not be read', () async {
+    Map<String, Object?> defaults({bool edit = true}) => {
+      'workspace': {'tools': false},
+      'sharing': {'public_models': false},
+      'access_grants': {'allow_users': true},
+      'chat': {'edit': edit, 'controls': true},
+      'features': {'notes': true, 'web_search': true},
+      'settings': {'interface': true},
+    };
+    const path = '/api/v1/users/default/permissions';
+    owui.answer('GET', path, 200, defaults());
+    owui.answer('GET', '$path/defaults', 200, defaults());
+    owui.answer('GET', '/api/config', 200, {
+      'features': {'enable_web_search': false},
+    });
+    const query = AdminDefaultPermissionsQuery(accountId: _account);
+    final read = await admin.defaultPermissions(query);
+    check(read.failure).isNull();
+    check(read.version).equals(openWebUiPermissionsVersion(defaults()));
+    check(read.entries.map((e) => '${e.section}.${e.key}=${e.own}')).deepEquals([
+      'workspace.tools=false',
+      'sharing.public_models=false',
+      'access_grants.allow_users=true',
+      'chat.edit=true',
+      'chat.controls=true',
+      'features.notes=true',
+      'settings.interface=true',
+    ]);
+    check(read.entries.where((e) => e.granted)).isEmpty();
+    check(
+      read.stock.map((c) => '${c.section}.${c.key}=${c.value}'),
+    ).not((it) => it.contains('features.web_search=true'));
+    check(read.stock).length.equals(7);
+    // The stock values not read: the defaults and their version still are,
+    // with no stock (so no Reset). Not an admin any more: the whole read
+    // says so.
+    owui.answer('GET', '$path/defaults', 500, {'detail': 'busy'});
+    final noStock = await admin.defaultPermissions(query);
+    check(noStock.failure).isNull();
+    check(noStock.version).equals(read.version);
+    check(noStock.entries).length.equals(read.entries.length);
+    check(noStock.stock).isEmpty();
+    owui.answer('GET', '$path/defaults', 200, defaults());
+    AdminDefaultPermissionsEdit edit(int seen) => AdminDefaultPermissionsEdit(
+      accountId: _account,
+      seenVersion: seen,
+      permissionChanges: const [
+        AdminPermissionChange(section: 'chat', key: 'edit', value: false),
+      ],
+    );
+    // Made: every section sent, only chat.edit changed, then read back.
+    owui.bodies.clear();
+    owui.answer('POST', path, 200, defaults(edit: false));
+    final made = await admin.saveDefaultPermissions(edit(read.version));
+    check(made.outcome).equals(AdminChangeOutcome.made);
+    check(owui.bodies).length.equals(1);
+    check(jsonDecode(owui.bodies.single) as Map).deepEquals(
+      defaults(edit: false),
+    );
+    check(made.read?.version).isNotNull();
+    // Changed elsewhere since editing began: nothing sent.
+    owui.answer('GET', path, 200, defaults(edit: false));
+    owui.asked.clear();
+    final stale = await admin.saveDefaultPermissions(edit(read.version));
+    check(stale.outcome).equals(AdminChangeOutcome.refused);
+    check(stale.refusal).equals(AdminRefusal.changedElsewhere);
+    check(owui.asked).not((it) => it.contains('POST $path'));
+    check(stale.read?.version).equals(
+      openWebUiPermissionsVersion(defaults(edit: false)),
+    );
+    // Not read: nothing sent, and the answer says so.
+    owui.lose('GET', path);
+    owui.asked.clear();
+    final unread = await admin.saveDefaultPermissions(edit(read.version));
+    check(unread.refusal).equals(AdminRefusal.notSent);
+    check(owui.asked).not((it) => it.contains('POST $path'));
+    // The stock read learning the admin role is gone: the whole read says
+    // so, not the defaults without stock.
+    owui.answer('GET', path, 200, defaults());
+    owui.answer('GET', '$path/defaults', 401, {'detail': 'not permitted'});
+    owui.answer('GET', '/api/v1/auths/', 200, {'id': 'u-avery', 'role': 'user'});
+    final demoted = await admin.defaultPermissions(query);
+    check(demoted.failure).equals(AdminReadFailure.notAdmin);
+    check(demoted.entries).isEmpty();
   });
 
   test('a members page past the last, after members left, comes back as '
@@ -903,6 +1049,12 @@ void main() {
       () => admin.listGroups(const AdminGroupListQuery(accountId: _account)),
       () => admin.groupPermissions(
         const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+      ),
+      () => admin.defaultPermissions(
+        const AdminDefaultPermissionsQuery(accountId: _account),
+      ),
+      () => admin.saveDefaultPermissions(
+        const AdminDefaultPermissionsEdit(accountId: _account, seenVersion: 1),
       ),
       () => admin.getGroup(
         const AdminGroupKey(accountId: _account, groupId: 'g-night'),
@@ -1360,4 +1512,16 @@ final class _Owui implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// The server's config as each read finds it: [served], swapped in by
+/// [refresh] as a fresh `/api/config` read would.
+final class _Config extends BackendConfigNotifier {
+  static BackendConfig served = const BackendConfig(serverId: _account);
+
+  @override
+  Future<void> refresh() async => state = AsyncData(served);
+
+  @override
+  Future<BackendConfig?> build() async => served;
 }

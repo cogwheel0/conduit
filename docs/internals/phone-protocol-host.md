@@ -180,8 +180,10 @@ and Profile configurations use, therefore turns the setting into two: without
 it each package's object is left out of the link
 (`EXCLUDED_SOURCE_FILE_NAMES`), and with it the Swift condition
 `CONDUIT_NATIVE_SCREENS` is on, which every Swift user of the packages in
-`ios/Runner` is behind. The debug placeholder is behind `DEBUG` as well, so a
-TestFlight build answers it `unavailable`. Excluding an object does not stop
+`ios/Runner` is behind. The debug placeholder is behind `DEBUG` as well, and
+the chat list's measuring screens behind `DEBUG` or `CONDUIT_PROFILE` (which
+`Release.xcconfig` sets for the Profile configuration only), so a TestFlight
+build answers them `unavailable`. Excluding an object does not stop
 Xcode copying a package's resource bundle into the app, so the packages have
 no resources: the strings are generated as Swift tables, not `.lproj` files.
 What an App Store build does hold is the native-screen Pigeon call, which
@@ -316,6 +318,24 @@ elsewhere only through the pulls the core still runs, and pull to refresh
 
 A build without native screens, a screen the build leaves out, and Android
 answer `unavailable`.
+
+**The drawer.** The native chat list is not a cover but a drawer
+(`NativeDrawerHostApi`, [`native_drawer.dart`](../../lib/platform/native_drawer.dart),
+`NativeDrawerController` in `ios/ConduitScreens`): presented over full
+screen, so Flutter's view stays in the window, drawing and in front, and none
+of the cover's bookkeeping above applies (no picture, no covered lifecycle,
+no forced frame). Flutter keeps recognising the opening drag, from anywhere
+on the page, as its own drawer does (`ResponsiveDrawerLayout` with an
+`ExternalDrawer`): only Flutter knows which of its views own a sideways drag
+(a code block, a table), and a touch Flutter owns cannot be handed to UIKit.
+It streams each move (one `dragMoved`, an offset and the touch's time, which
+iOS turns into a signpost of the lag) and the drawer settles on release; its
+own pan, a tap on the page beside it and the escape gesture close it.
+What it hands off is a call Flutter answers, not the answer to a `present`:
+the drawer goes when the work is done or failed (Flutter's message is drawn
+under it), and stays otherwise. Settings is the exception, opened once the
+drawer has gone: its sheet presents over whatever is on top, and would leave
+with the drawer. A router move takes the drawer away by the cover's rule.
 
 **No state restoration.** The app restores none of its own screens: after
 iOS ends it in the background, a launch starts at the splash route. A native

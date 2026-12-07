@@ -1,0 +1,32 @@
+{
+  "accountId": "account-1",
+  "version": 4503599627370495,
+  "entries": [
+    {
+      "section": "chat",
+      "key": "edit",
+      "own": true,
+      "granted": false,
+      "sensitive": false
+    },
+    {
+      "section": "features",
+      "key": "api_keys",
+      "own": false,
+      "granted": false,
+      "sensitive": true
+    }
+  ],
+  "stock": [
+    {
+      "section": "chat",
+      "key": "edit",
+      "value": true
+    },
+    {
+      "section": "features",
+      "key": "api_keys",
+      "value": false
+    }
+  ]
+}

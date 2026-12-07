@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes 可能会在其电脑上运行一条命令。Conduit 无法判断是哪条。",
   "desktopTwoStepManageNote": "请使用新的验证码确认。更改会让所有设备退出登录。",
   "desktopTwoStepRegenerate": "生成恢复码",
+  "desktopTwoStepReplace": "替换身份验证器",
   "desktopTwoStepSignInFirst": "更改身份验证器设置前，请重新登录。",
   "desktopTwoStepSignInAgain": "重新登录",
   "desktopTwoStepCodesNotShown": "你的恢复码可能已被替换，但无法显示新的恢复码。请登录，然后在设置中生成新的恢复码。",
@@ -2464,5 +2465,14 @@
   "desktopHermesSpeed": "速度",
   "desktopHermesSpeedStandard": "标准",
   "desktopHermesSpeedFast": "快速",
-  "desktopHermesSpeedHelp": "快速模式回答更快，但在提供商支持时费用更高。"
+  "desktopHermesSpeedHelp": "快速模式回答更快，但在提供商支持时费用更高。",
+  "desktopAdminDefaultPermissions": "默认权限",
+  "desktopAdminDefaultsIntro": "所有用户角色的人都从这些权限开始。群组只能在此基础上添加。",
+  "desktopAdminDefaultsAskTitle": "更改每个用户可以做的事？",
+  "desktopAdminDefaultsAskMessage": "这些权限适用于 {server} 上所有用户角色的人，在每个群组中都有效。",
+  "desktopAdminDefaultsAskSave": "为所有人更改",
+  "desktopAdminDefaultsChangedElsewhereKept": "自你开始编辑以来，默认权限已在别处更改，因此你的更改未保存。现在显示的是服务器上的内容，你的更改仍保留在此，可再次保存。",
+  "desktopAdminDefaultsChangedElsewhereUnread": "自你开始编辑以来，默认权限已在别处更改，因此你的更改未保存。无法重新读取默认权限，因此仍显示其之前的样子，并保留你的更改。",
+  "desktopAdminDefaultsNotSent": "保存前无法读取默认权限，因此未发送任何内容。你的更改仍在。",
+  "desktopAdminDefaultsMadeUnread": "更改已完成，但无法重新读取默认权限。此处显示的是已保存的内容。"
 }
