@@ -1115,6 +1115,10 @@ abstract final class ConduitMethods {
   /// (the defaults and its parents) and which switches ask first.
   static const String adminGroupsPermissions = 'admin.groups.permissions';
 
+  /// The models, knowledge and tools a group's members can reach, each
+  /// with how many the server has. Read-only.
+  static const String adminGroupsAccess = 'admin.groups.access';
+
   /// The default permissions every user starts from, with a version to
   /// save against and the server's stock values.
   static const String adminPermissionsDefaults = 'admin.permissions.defaults';

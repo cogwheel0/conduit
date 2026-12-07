@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.120.0",
+  "protocolVersion": "1.121.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1390,6 +1390,11 @@
       "name": "admin.groups.permissions",
       "params": "AdminGroupKey",
       "result": "AdminGroupPermissions"
+    },
+    {
+      "name": "admin.groups.access",
+      "params": "AdminGroupKey",
+      "result": "AdminGroupAccess"
     },
     {
       "name": "admin.permissions.defaults",
