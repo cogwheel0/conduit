@@ -796,6 +796,11 @@ impl SheetBody for McpServerSheet {
         self.is_dirty(cx)
     }
 
+    /// A save out: Quit waits (as Esc does), with a beep.
+    fn busy(&self, _: &App) -> bool {
+        self.busy
+    }
+
     fn label(&self, cx: &App) -> SharedString {
         if self.saved.is_some() {
             cx.l10n().direct_mcp_editor_title().into()
