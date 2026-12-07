@@ -177,6 +177,10 @@ const int kHermesDesktopTranscriptPageSize = 200;
 const int kHermesDesktopTranscriptTailPageSize = 50;
 const int kHermesDesktopTranscriptMinimumPageSize = 25;
 
+/// How many rows a page with no question reads back first, looking for the
+/// question of the turn it opens partway into.
+const int kHermesDesktopTranscriptLookBackSlice = 10;
+
 /// One page of a Hermes session's stored transcript, in chronological order.
 final class HermesTranscriptPage {
   const HermesTranscriptPage({

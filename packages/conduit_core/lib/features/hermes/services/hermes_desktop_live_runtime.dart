@@ -990,12 +990,15 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         return rawLimit is int && rawLimit > 0 ? rawLimit : read.usedLimit;
       }
 
-      // [read] as a page, read back to the question of a turn it opens
-      // partway into: a reply shown without its question can be neither
-      // retried nor branched from. Each read behind it overlaps it by a row
-      // and joins it by row id, as the session may have changed between
-      // them: rows a reply added since are the page's already, and a read
-      // that no longer meets it (rows were taken off) gives null.
+      // [read] as a page that opens at a question: a reply shown without its
+      // question can be neither retried nor branched from. Rows before the
+      // page's first question end an earlier turn, and are left to the older
+      // page, which then starts with them. A page that holds no question
+      // (one turn longer than a page) reads back for it, a slice first. Each
+      // read behind it overlaps it by a row and joins it by row id, as the
+      // session may have changed between them: rows a reply added since are
+      // the page's already, and a read that no longer meets it (rows were
+      // taken off) gives null.
       Future<HermesTranscriptPage?> fromQuestion(
         ({Map<String, dynamic> response, int usedLimit}) read, {
         bool lookBack = true,
@@ -1009,16 +1012,28 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         var pageRows = rows;
         var hasOlder = rows.length >= effectiveLimit;
         var nextOffset = effectiveOffset + rows.length;
+        final firstQuestion = rows.indexWhere(
+          (row) => hermesTranscriptUserContent(row) != null,
+        );
+        if (firstQuestion > 0) {
+          pageRows = rows.sublist(firstQuestion);
+          nextOffset -= firstQuestion;
+          hasOlder = true;
+        }
+        var readLimit = min(kHermesDesktopTranscriptLookBackSlice, limit);
         while (lookBack &&
+            firstQuestion < 0 &&
             hasOlder &&
             pageRows.isNotEmpty &&
             hermesTranscriptUserContent(pageRows.first) == null) {
           final firstRow = hermesTranscriptRowId(pageRows.first);
           if (firstRow == null) break;
           final readFrom = nextOffset - 1;
+          final asked = readLimit;
+          readLimit = effectiveLimit;
           final older = await loadHermesDesktopSingleTranscriptPage(
             (pageLimit) => readNewestFirst(readFrom, pageLimit),
-            pageSize: effectiveLimit,
+            pageSize: asked,
           );
           if (!hermesDesktopPageHonorsLatestOrder(older.response)) break;
           final olderRows = _objects(older.response, 'messages');

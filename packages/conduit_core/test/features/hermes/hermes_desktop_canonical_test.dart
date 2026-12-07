@@ -360,6 +360,38 @@ final class _Rest implements HttpClientAdapter {
   }
 }
 
+/// Session `local-1`'s [rows] paged newest first, as a gateway that honors
+/// `order=latest` pages them; each read's query goes to [queries], and
+/// [afterFirst] runs once the first read is answered.
+_Rest _newestFirst(
+  List<Map<String, Object?>> rows,
+  List<Map<String, String>> queries, {
+  void Function()? afterFirst,
+}) => _Rest({
+  'GET /api/sessions/local-1/messages': (request) {
+    queries.add(Map<String, String>.from(request.uri.queryParameters));
+    final limit = int.parse(request.uri.queryParameters['limit']!);
+    final offset = int.parse(request.uri.queryParameters['offset']!);
+    final end = (rows.length - offset).clamp(0, rows.length);
+    final start = (end - limit).clamp(0, end);
+    final slice = rows.sublist(start, end);
+    if (queries.length == 1) afterFirst?.call();
+    return (
+      200,
+      {
+        'session_id': 'local-1',
+        'messages': slice,
+        'pagination': {
+          'limit': limit,
+          'offset': offset,
+          'order': 'latest',
+          'returned': slice.length,
+        },
+      },
+    );
+  },
+});
+
 HermesDesktopApiService _service(
   _Authority gateway, {
   _Rest? rest,
@@ -3177,10 +3209,11 @@ void main() {
       check(third.messages.last['id']).equals(20);
     });
 
-    // The session can change between the page's read and the read behind
+    // A page with no question reads back a slice, then a page, for one.
+    // The session can change between the page's read and the reads behind
     // it: a reply goes on (two rows more) or an undo takes rows off. The
     // page holds each row once and still starts at the question.
-    for (final (change, alter, newestLast, nextOffset, offsets)
+    for (final (change, alter, newestLast, nextOffset, reads)
         in <
           (
             String,
@@ -3190,7 +3223,7 @@ void main() {
             List<String>,
           )
         >[
-          ('nothing', (_) {}, 70, 60, ['0', '49']),
+          ('nothing', (_) {}, 70, 60, ['0:50', '49:10', '58:50']),
           (
             'a reply going on',
             (rows) => rows.addAll([
@@ -3199,14 +3232,14 @@ void main() {
             ]),
             70,
             62,
-            ['0', '49'],
+            ['0:50', '49:10', '58:50'],
           ),
           (
             'an undo',
             (rows) => rows.removeRange(68, 70),
             68,
             58,
-            ['0', '49', '0', '49'],
+            ['0:50', '49:10', '0:50', '49:10'],
           ),
         ]) {
       test('reads its newest rows from a question on, never a turn cut off '
@@ -3232,35 +3265,11 @@ void main() {
         ];
         final service = _service(
           gateway,
-          rest: _Rest({
-            'GET /api/sessions/local-1/messages': (request) {
-              queries.add(
-                Map<String, String>.from(request.uri.queryParameters),
-              );
-              final limit = int.parse(request.uri.queryParameters['limit']!);
-              final offset = int.parse(request.uri.queryParameters['offset']!);
-              final end = (totalRows.length - offset).clamp(
-                0,
-                totalRows.length,
-              );
-              final start = (end - limit).clamp(0, end);
-              final slice = totalRows.sublist(start, end);
-              if (queries.length == 1) alter(totalRows);
-              return (
-                200,
-                {
-                  'session_id': 'local-1',
-                  'messages': slice,
-                  'pagination': {
-                    'limit': limit,
-                    'offset': offset,
-                    'order': 'latest',
-                    'returned': slice.length,
-                  },
-                },
-              );
-            },
-          }),
+          rest: _newestFirst(
+            totalRows,
+            queries,
+            afterFirst: () => alter(totalRows),
+          ),
         );
 
         final newest = await service.getSessionMessagesPage('local-1');
@@ -3268,7 +3277,8 @@ void main() {
             .deepEquals([for (var i = 11; i <= newestLast; i++) i]);
         check(newest.hasOlder).isTrue();
         check(newest.nextOffset).equals(nextOffset);
-        check(queries.map((query) => query['offset'])).deepEquals(offsets);
+        check(queries.map((query) => '${query['offset']}:${query['limit']}'))
+            .deepEquals(reads);
 
         final rest = await service.getSessionMessagesPage(
           'local-1',
@@ -3279,6 +3289,47 @@ void main() {
         check(rest.hasOlder).isFalse();
       });
     }
+
+    // Most newest pages open partway into a turn but hold a question: the
+    // open is one read, shown from the page's first question on, and the
+    // rows before it come with the older page, which follows on from there
+    // with no row repeated or missed.
+    test('opens on one read when its newest page holds a question, and the '
+        'older page follows on from where it starts', () async {
+      final queries = <Map<String, String>>[];
+      // Turns of a question, a tool row and an answer.
+      final totalRows = <Map<String, Object?>>[
+        for (var i = 1; i <= 70; i++)
+          {
+            'id': i,
+            'role': switch (i % 3) {
+              1 => 'user',
+              2 => 'tool',
+              _ => 'assistant',
+            },
+            'content': 'row-$i',
+          },
+      ];
+      final service = _service(
+        _Authority(),
+        rest: _newestFirst(totalRows, queries),
+      );
+
+      final newest = await service.getSessionMessagesPage('local-1');
+      check(queries.map((query) => query['offset'])).deepEquals(['0']);
+      check(newest.messages.first['id']).equals(22);
+      check(newest.messages.last['id']).equals(70);
+      check(newest.hasOlder).isTrue();
+      check(newest.nextOffset).equals(49);
+
+      final older = await service.getSessionMessagesPage(
+        'local-1',
+        offset: newest.nextOffset!,
+      );
+      check([...older.messages, ...newest.messages].map((row) => row['id']))
+          .deepEquals([for (var i = 1; i <= 70; i++) i]);
+      check(older.hasOlder).isFalse();
+    });
 
     test('falls back to full chronological read when legacy server omits pagination.order', () async {
       final queries = <Map<String, String>>[];
