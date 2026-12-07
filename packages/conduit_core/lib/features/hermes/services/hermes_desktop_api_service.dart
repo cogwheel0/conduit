@@ -484,16 +484,28 @@ mergeHermesTranscriptTailPage({
     for (final row in existingRaw)
       if ((hermesTranscriptRowId(row) ?? tailMinRowId) < tailMinRowId) row,
   ];
+  var keptFresh = freshRows;
   if (keptEarlier.isEmpty) {
-    return (
-      raw: List<Map<String, dynamic>>.of(freshPage.messages),
-      hasOlder: freshPage.hasOlder,
-      nextOffset: freshPage.nextOffset,
-      nextCursor: freshPage.nextCursor,
-      gap: false,
-    );
+    // The window starts inside the read. Where that is among the rows the
+    // page leaves out, they stay from there on.
+    final heldFrom = hermesOldestRowId(existingRaw);
+    final from = heldFrom == null
+        ? -1
+        : freshPage.leading.indexWhere(
+            (row) => (hermesTranscriptRowId(row) ?? -1) >= heldFrom,
+          );
+    if (from < 0) {
+      return (
+        raw: List<Map<String, dynamic>>.of(freshPage.messages),
+        hasOlder: freshPage.hasOlder,
+        nextOffset: freshPage.nextOffset,
+        nextCursor: freshPage.nextCursor,
+        gap: false,
+      );
+    }
+    keptFresh = freshRows.sublist(from);
   }
-  final combined = <Map<String, dynamic>>[...keptEarlier, ...freshRows];
+  final combined = <Map<String, dynamic>>[...keptEarlier, ...keptFresh];
   final isCursorPaged =
       freshPage.nextCursor != null || existingNextCursor != null;
   return (

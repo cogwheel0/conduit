@@ -3543,6 +3543,54 @@ void main() {
       });
     }
 
+    // The loaded window starts among the rows the refresh read back for its
+    // newest question, when the next turn is longer than a page: those rows
+    // stay, though the page shown alone would leave them out.
+    for (final (window, rowsBefore, hasOlder) in [
+      ('a short chat', 2, false),
+      ('a newest page', 22, true),
+    ]) {
+      test('$window keeps its rows when its next turn is longer than a '
+          'page', () async {
+        final queries = <Map<String, String>>[];
+        final totalRows = <Map<String, Object?>>[
+          for (var i = 1; i <= rowsBefore; i++)
+            {
+              'id': i,
+              'role': i.isOdd ? 'user' : 'assistant',
+              'content': 'row-$i',
+            },
+        ];
+        final service = _service(
+          _Authority(),
+          rest: _newestFirst(totalRows, queries),
+        );
+        final held = totalRows.sublist(rowsBefore - 2);
+        final question = rowsBefore + 1;
+        final last = question + 54;
+        totalRows.addAll([
+          {'id': question, 'role': 'user', 'content': 'row-$question'},
+          for (var i = question + 1; i <= last; i++)
+            {'id': i, 'role': 'assistant', 'content': 'row-$i'},
+        ]);
+
+        final fresh = await service.getSessionMessagesPage('local-1');
+        final merged = mergeHermesTranscriptTailPage(
+          existingRaw: held,
+          freshPage: fresh,
+          existingHasOlder: hasOlder,
+          existingNextOffset: hasOlder ? held.length : null,
+          existingNextCursor: null,
+        );
+
+        check(fresh.messages.first['id']).equals(question);
+        check(merged.raw.map((row) => row['id']))
+            .deepEquals([for (var i = rowsBefore - 1; i <= last; i++) i]);
+        check(merged.hasOlder).equals(hasOlder);
+        check(merged.nextOffset).equals(hasOlder ? merged.raw.length : null);
+      });
+    }
+
     test('falls back to full chronological read when legacy server omits pagination.order', () async {
       final queries = <Map<String, String>>[];
       final gateway = _Authority();
