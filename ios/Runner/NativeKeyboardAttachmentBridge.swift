@@ -620,9 +620,12 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
 
         let grouped = Dictionary(grouping: actions, by: \.section)
         // List rows centre their symbol on the first tile's, so the rows'
-        // symbols stand in the grid's first column.
-        let listIconCenter = grouped["attachments"].map { attachments in
-            firstAttachmentTileCenter(count: attachments.count)
+        // symbols stand in the grid's first column. Under one or two tiles,
+        // which keep a third of the row, they start at its leading edge.
+        let listIconCenter = grouped["attachments"].flatMap { attachments in
+            attachments.count >= Self.attachmentGridMinimumColumns
+                ? firstAttachmentTileCenter(count: attachments.count)
+                : nil
         }
         let preferredOrder = ["attachments", "features", "tools"]
         let sectionKeys = preferredOrder.filter { grouped[$0] != nil }
