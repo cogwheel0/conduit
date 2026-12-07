@@ -2298,6 +2298,37 @@ mod tests {
         assert!(view.read_with(vcx, |v, _| v.groups.unsaved_switches()));
     }
 
+    /// Settings › Authentication read, with sign-ups turned on and not
+    /// saved.
+    fn unsaved_settings(view: &Entity<AdminWindow>, vcx: &mut gpui_kit::VisualTestContext) {
+        use conduit_protocol::{AdminSetting, AdminSettingValue, AdminSettings};
+        view.update(vcx, |v, _| {
+            let (g, _) = v.settings.request(v.groups.next_read()).unwrap();
+            let off = AdminSettingValue {
+                flag: Some(false),
+                text: None,
+            };
+            let read = AdminSettings {
+                account_id: "a".into(),
+                settings: vec![AdminSetting {
+                    key: "ENABLE_SIGNUP".into(),
+                    value: off,
+                    asks_when: None,
+                }],
+                groups: vec![],
+                failure: None,
+            };
+            assert!(v.settings.adopt(g, read));
+            let on = AdminSettingValue {
+                flag: Some(true),
+                text: None,
+            };
+            assert!(v.settings.set("ENABLE_SIGNUP", on));
+        });
+        vcx.run_until_parked();
+        assert!(view.read_with(vcx, |v, _| v.settings.unsaved()));
+    }
+
     /// ⌘Q and ⌘W with the Admin Panel in front: a key runs inside the
     /// window's own update, where it can't be updated again, and the panel
     /// still closes only by its rule (No to the question keeps it; a change
@@ -2334,9 +2365,27 @@ mod tests {
             assert!(open(vcx), "{key} closed the panel with a change out");
             assert_eq!(beeps(vcx), i as u32 + 1, "{key} did not beep");
         }
+        // No switches left; a settings draft not saved holds the panel the
+        // same way, and a settings save out keeps it with a beep.
+        view.update(vcx, |v, _| v.groups.end_change());
+        unsaved_settings(&view, vcx);
+        for key in ["cmd-q", "cmd-w"] {
+            vcx.simulate_keystrokes(key);
+            vcx.run_until_parked();
+            assert!(open(vcx), "{key} closed the panel over unsaved settings");
+        }
+        view.update(vcx, |v, _| {
+            assert!(v.settings.start_save(None).is_some());
+        });
+        for (i, key) in ["cmd-q", "cmd-w"].into_iter().enumerate() {
+            vcx.simulate_keystrokes(key);
+            vcx.run_until_parked();
+            assert!(open(vcx), "{key} closed the panel with a settings save out");
+            assert_eq!(beeps(vcx), i as u32 + 3, "{key} did not beep");
+        }
         // Nothing to lose: ⌘Q closes the panel (then quits).
         view.update(vcx, |v, _| {
-            v.groups.end_change();
+            v.settings = super::settings::SettingsState::new("a".into());
         });
         vcx.simulate_keystrokes("cmd-q");
         vcx.run_until_parked();
@@ -2424,6 +2473,35 @@ mod tests {
         vcx.run_until_parked();
         assert!(!panel_open(handle, vcx), "Discard left the panel open");
         assert_eq!(asks.get(), 1, "Quit did not start over and ask the sheet");
+    }
+
+    /// An unsaved settings draft asks on ⌘W and ⌘Q with the panel in front:
+    /// Cancel keeps the draft and the panel, Discard closes it.
+    #[gpui_kit::test]
+    fn an_unsaved_settings_draft_asks_on_close_window_and_quit(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, view, handle, _, vcx) = admin_in_front(cx, true);
+        let answer = |vcx: &mut gpui_kit::VisualTestContext, yes: bool| {
+            let held = vcx.cx.update(|cx| {
+                let held = &mut cx.global_mut::<crate::shell::sheet::HeldAnswers>().0;
+                assert_eq!(held.len(), 1, "no question, or more than one");
+                held.remove(0)
+            });
+            let _ = held.send(yes);
+            vcx.run_until_parked();
+        };
+        unsaved_settings(&view, vcx);
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        answer(vcx, false);
+        assert!(panel_open(handle, vcx), "Cancel closed the panel");
+        assert!(
+            view.read_with(vcx, |v, _| v.settings.unsaved()),
+            "Cancel dropped the draft"
+        );
+        vcx.simulate_keystrokes("cmd-q");
+        vcx.run_until_parked();
+        answer(vcx, true);
+        assert!(!panel_open(handle, vcx), "Discard left the panel open");
     }
 
     use crate::stores::accounts::AccountsStore;
