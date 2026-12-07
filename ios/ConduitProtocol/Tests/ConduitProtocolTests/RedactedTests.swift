@@ -51,6 +51,17 @@ final class RedactedTests: XCTestCase {
         )
       ),
       (
+        "AdminGroupAccess",
+        AdminGroupAccess(
+          accountId: "a",
+          groupId: "g-harbour",
+          models: AdminAccessList(
+            items: [AdminAccessItem(id: "u-nell", name: "Harbour Crew")],
+            total: 3
+          )
+        )
+      ),
+      (
         "AdminDefaultPermissions",
         AdminDefaultPermissions(
           accountId: "a",

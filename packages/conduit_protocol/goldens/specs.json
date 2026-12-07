@@ -1392,6 +1392,11 @@
       "result": "AdminGroupPermissions"
     },
     {
+      "name": "admin.groups.access",
+      "params": "AdminGroupKey",
+      "result": "AdminGroupAccess"
+    },
+    {
       "name": "admin.permissions.defaults",
       "params": "AdminDefaultPermissionsQuery",
       "result": "AdminDefaultPermissions"

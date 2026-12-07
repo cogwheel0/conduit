@@ -1637,6 +1637,12 @@ abstract final class ConduitMethodSpecs {
         params: AdminGroupKey.fromJson,
         result: AdminGroupPermissions.fromJson,
       );
+  static const adminGroupsAccess =
+      ConduitMethodSpec<AdminGroupKey, AdminGroupAccess>(
+        ConduitMethods.adminGroupsAccess,
+        params: AdminGroupKey.fromJson,
+        result: AdminGroupAccess.fromJson,
+      );
   static const adminPermissionsDefaults =
       ConduitMethodSpec<AdminDefaultPermissionsQuery, AdminDefaultPermissions>(
         ConduitMethods.adminPermissionsDefaults,
@@ -3170,6 +3176,7 @@ abstract final class ConduitMethodSpecs {
         adminGroupsList,
         adminGroupsGet,
         adminGroupsPermissions,
+        adminGroupsAccess,
         adminPermissionsDefaults,
         adminPermissionsSaveDefaults,
         adminGroupsCreate,

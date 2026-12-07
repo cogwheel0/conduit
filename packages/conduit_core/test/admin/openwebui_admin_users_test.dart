@@ -698,7 +698,8 @@ void main() {
 
     test('a group\'s permissions are read as stored, the defaults and what '
         'it inherits as the server answers them; the defaults\' stock values '
-        'are read and the defaults saved whole', () async {
+        'are read and the defaults saved whole; what a group can reach and '
+        'the server\'s features are read', () async {
       final snapshot = api.captureAuthSnapshot();
       Object a1c2(String name) => _groupFixture('a1c2/$name');
       server.answer(
@@ -772,6 +773,50 @@ void main() {
       );
       await api.saveDefaultPermissions(body, authSnapshot: snapshot);
       check(server.bodies.single! as Map).deepEquals(body);
+      // What a group can reach, from its preview (the recorded one has its
+      // lists emptied: only the totals are left).
+      server.answer(
+        'GET',
+        '/api/v1/groups/id/g-lamp/preview',
+        200,
+        a1c2('preview_child'),
+      );
+      final access = await api.getAdminGroupAccess(
+        'g-lamp',
+        authSnapshot: snapshot,
+      );
+      check(access.models.items).isEmpty();
+      check(access.models.total).equals(
+        ((a1c2('preview_child') as Map)['models'] as Map)['total'] as int,
+      );
+      server.answer('GET', '/api/v1/groups/id/gone/preview', 404, {
+        'detail': "We could not find what you're looking for :/",
+      });
+      final noAccess = await api
+          .getAdminGroupAccess('gone', authSnapshot: snapshot)
+          .then<OpenWebUiAdminException?>(
+            (_) => null,
+            onError: (Object e) => e as OpenWebUiAdminException,
+          );
+      check(noAccess?.failure).equals(OpenWebUiAdminFailure.notFound);
+      // The server's features, as `/api/config` reports them.
+      server.answer('GET', '/api/config', 200, {
+        'version': '0.13.5',
+        'features': {'enable_notes': false, 'enable_tools': true},
+      });
+      check(
+        await api.getServerFeatures(authSnapshot: snapshot),
+      ).isNotNull().deepEquals({'enable_notes': false, 'enable_tools': true});
+      // A config with no flags at all is still a config.
+      server.answer('GET', '/api/config', 200, {'version': '0.13.5'});
+      check(
+        await api.getServerFeatures(authSnapshot: snapshot),
+      ).isNotNull().isEmpty();
+      // Anything else (an error's body, a list) is not one.
+      server.answer('GET', '/api/config', 200, {'detail': 'sign in'});
+      check(await api.getServerFeatures(authSnapshot: snapshot)).isNull();
+      server.answer('GET', '/api/config', 200, ['sign in']);
+      check(await api.getServerFeatures(authSnapshot: snapshot)).isNull();
     });
 
     test('creating, deleting and changing members: what each sends, and '

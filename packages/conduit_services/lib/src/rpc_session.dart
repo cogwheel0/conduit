@@ -731,6 +731,10 @@ class RpcSession {
       (p) => _need(_admin).groupPermissions(p),
     );
     _on(
+      ConduitMethodSpecs.adminGroupsAccess,
+      (p) => _need(_admin).groupAccess(p),
+    );
+    _on(
       ConduitMethodSpecs.adminPermissionsDefaults,
       (p) => _need(_admin).defaultPermissions(p),
     );

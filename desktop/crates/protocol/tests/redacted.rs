@@ -3,13 +3,13 @@
 //! and nothing else.
 
 use conduit_protocol::{
-    AdminAddResult, AdminChangeResult, AdminDefaultPermissions, AdminDefaultPermissionsEdit,
-    AdminDefaultPermissionsResult, AdminGroup, AdminGroupChangeResult, AdminGroupDetail,
-    AdminGroupEdit, AdminGroupKey, AdminGroupList, AdminGroupListQuery, AdminGroupMember,
-    AdminGroupMemberChange, AdminGroupMembersPage, AdminGroupMembersQuery, AdminGroupNew,
-    AdminGroupPermissions, AdminGroupRef, AdminPasswordChange, AdminPermission,
-    AdminPermissionChange, AdminRoleChange, AdminUserDetail, AdminUserEdit, AdminUserNew,
-    AdminUserPage, AdminUserQuery, AdminUserRef, AdminUserRow,
+    AdminAccessItem, AdminAccessList, AdminAddResult, AdminChangeResult, AdminDefaultPermissions,
+    AdminDefaultPermissionsEdit, AdminDefaultPermissionsResult, AdminGroup, AdminGroupAccess,
+    AdminGroupChangeResult, AdminGroupDetail, AdminGroupEdit, AdminGroupKey, AdminGroupList,
+    AdminGroupListQuery, AdminGroupMember, AdminGroupMemberChange, AdminGroupMembersPage,
+    AdminGroupMembersQuery, AdminGroupNew, AdminGroupPermissions, AdminGroupRef,
+    AdminPasswordChange, AdminPermission, AdminPermissionChange, AdminRoleChange, AdminUserDetail,
+    AdminUserEdit, AdminUserNew, AdminUserPage, AdminUserQuery, AdminUserRef, AdminUserRow,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -150,6 +150,25 @@ fn every_admin_type_prints_its_name_and_nothing_else() {
             })),
         ),
         (
+            "AdminAccessItem",
+            printed::<AdminAccessItem>(json!({"id": "u-nell", "name": "Harbour Crew"})),
+        ),
+        (
+            "AdminAccessList",
+            printed::<AdminAccessList>(json!({
+                "items": [{"id": "u-nell", "name": "Harbour Crew"}],
+                "total": 3,
+            })),
+        ),
+        (
+            "AdminGroupAccess",
+            printed::<AdminGroupAccess>(json!({
+                "accountId": "a",
+                "groupId": "g-harbour",
+                "models": {"items": [{"id": "u-nell", "name": "Harbour Crew"}], "total": 3},
+            })),
+        ),
+        (
             "AdminDefaultPermissions",
             printed::<AdminDefaultPermissions>(json!({
                 "accountId": "a",
@@ -232,7 +251,7 @@ fn every_generated_admin_struct_is_redacted() {
         .filter_map(|l| l.strip_prefix("pub struct Admin"))
         .map(|rest| rest.trim_end_matches(" {"))
         .collect();
-    assert_eq!(structs.len(), 31, "{structs:?}");
+    assert_eq!(structs.len(), 34, "{structs:?}");
     for name in structs {
         assert!(
             source.contains(&format!("impl std::fmt::Debug for Admin{name} {{")),

@@ -35,6 +35,8 @@ pub enum Leave {
     Group(String),
     Defaults,
     NewGroup,
+    /// The window's close: its button, ⌘W, or Quit.
+    Window,
 }
 
 /// What a way out does now.
@@ -98,6 +100,8 @@ impl GroupsState {
             }
             Leave::Defaults => self.defaults.is_none() && !self.form_change_out(),
             Leave::NewGroup => self.can(GroupAction::Create),
+            // Every form goes with the window.
+            Leave::Window => self.changing.is_none() && !self.busy_elsewhere,
         };
         match () {
             _ if !allowed => Leaving::Refused,
@@ -629,7 +633,8 @@ mod tests {
     }
 
     #[test]
-    fn a_way_out_is_refused_while_its_change_is_out_and_asked_only_when_switches_would_go() {
+    fn a_way_out_or_the_close_is_refused_while_a_change_is_out_and_asked_only_when_switches_would_go()
+     {
         // Group b shown (its switches read), or the defaults pane; then
         // (where it goes, a change out, switches unsaved) → what it does
         fn from_group() -> GroupsState {
@@ -658,7 +663,7 @@ mod tests {
             s
         }
         type Start = fn() -> GroupsState;
-        let ways: [(&str, Start, Leave, bool, bool, Leaving); 12] = [
+        let ways: [(&str, Start, Leave, bool, bool, Leaving); 17] = [
             (
                 "group → group",
                 from_group,
@@ -755,6 +760,46 @@ mod tests {
                 true,
                 Leaving::Refused,
             ),
+            (
+                "group → closed",
+                from_group,
+                Leave::Window,
+                false,
+                false,
+                Leaving::Go,
+            ),
+            (
+                "group → closed, unsaved",
+                from_group,
+                Leave::Window,
+                false,
+                true,
+                Leaving::Ask,
+            ),
+            (
+                "group → closed, change out",
+                from_group,
+                Leave::Window,
+                true,
+                false,
+                Leaving::Refused,
+            ),
+            (
+                "defaults → closed, unsaved",
+                shown,
+                Leave::Window,
+                false,
+                true,
+                Leaving::Ask,
+            ),
+            (
+                "defaults → closed, its save out",
+                shown,
+                Leave::Window,
+                true,
+                true,
+                Leaving::Refused,
+            ),
         ];
         for (label, start, to, out, unsaved, does) in ways {
             let mut s = start();
@@ -778,6 +823,10 @@ mod tests {
             }
             assert_eq!(s.leaving(&to), does, "{label}");
         }
+        // A change out in Users keeps the window too.
+        let mut s = from_group();
+        s.busy_elsewhere = true;
+        assert_eq!(s.leaving(&Leave::Window), Leaving::Refused);
     }
 
     #[test]

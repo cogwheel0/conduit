@@ -1092,6 +1092,7 @@ mod tests {
             role: role.into(),
             last_active_at: 0,
             created_at: 0,
+            group_ids: vec![],
         }
     }
 

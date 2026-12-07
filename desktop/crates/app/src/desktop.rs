@@ -2489,8 +2489,9 @@ pub fn on_tray_command(command: crate::shell::tray::TrayCommand, cx: &mut App) {
         }
         T::QuickAsk => show_quick_ask(cx),
         T::Settings => crate::open_settings(None, cx),
-        // As ⌘Q: a sheet down ends first, and unsaved notes are saved.
-        T::Quit => crate::views::sheet::quit(cx),
+        // As ⌘Q: a sheet down ends first, unsaved notes are saved, and the
+        // Admin Panel closes by its rule.
+        T::Quit => crate::quit_app(cx),
         T::ShowCall => {
             show_main(cx);
             cx.dispatch_action(&crate::actions::ShowCall);

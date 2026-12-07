@@ -8,6 +8,8 @@
 //! it, and the window closes when another account takes over or the
 //! session ends. What it holds apart from drawing is in [`state`].
 
+mod access;
+mod access_view;
 mod defaults;
 mod defaults_view;
 mod group_permissions_view;
@@ -139,6 +141,7 @@ enum GroupTab {
     General,
     Permissions,
     Members,
+    Access,
 }
 
 pub struct AdminWindow {
@@ -159,6 +162,7 @@ pub struct AdminWindow {
     _group: Option<Task<()>>,
     _members: Option<Task<()>>,
     _permissions: Option<Task<()>>,
+    _access: Option<Task<()>>,
     _defaults: Option<Task<()>>,
     _picker: Option<Task<()>>,
     search: Entity<InputState>,
@@ -388,6 +392,7 @@ impl AdminWindow {
             _group: None,
             _members: None,
             _permissions: None,
+            _access: None,
             _defaults: None,
             _picker: None,
             search,
@@ -1164,10 +1169,20 @@ impl AdminWindow {
         self.section = section;
         if self.fresh.take_behind(section) {
             self.refresh_section(section, cx);
-        } else if section == Section::Groups && self.groups.groups().is_empty() {
-            self.read_groups(cx);
+        } else {
+            if section == Section::Groups && self.groups.groups().is_empty() {
+                self.read_groups(cx);
+            }
+            // Back on Access: an entry to it.
+            self.read_access(cx);
         }
         cx.notify();
+    }
+
+    /// The Access tab is what the window shows: Groups, on that tab. No
+    /// Access read starts otherwise.
+    fn access_on_screen(&self) -> bool {
+        self.section == Section::Groups && self.group_tab == GroupTab::Access
     }
 
     /// Everything `section` shows, read again.
@@ -1180,6 +1195,11 @@ impl AdminWindow {
                 self.read_members(cx);
                 if self.groups.permissions.is_some() {
                     self.read_permissions(cx);
+                }
+                // Only while Access is on screen (`read_access`); a hidden
+                // pane is read when it is entered.
+                if self.groups.access.is_some() {
+                    self.read_access(cx);
                 }
                 if self.groups.defaults.is_some() {
                     self.read_defaults(cx);
@@ -2081,6 +2101,317 @@ fn row_content(u: &AdminUserRow, l: &L10n) -> RowContent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Parent;
+
+    impl Render for Parent {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    /// A Settings sheet with unsaved edits, counting how often Quit asks it.
+    struct Edited(Rc<std::cell::Cell<u32>>);
+
+    impl Render for Edited {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    impl crate::views::sheet::SheetBody for Edited {
+        fn cancel(&mut self, _: &mut Window, _: &mut Context<Self>) {
+            self.0.set(self.0.get() + 1);
+        }
+
+        fn label(&self, _: &gpui_kit::App) -> SharedString {
+            "Edited".into()
+        }
+
+        fn unsaved(&self, _: &gpui_kit::App) -> bool {
+            true
+        }
+    }
+
+    /// The app's actions and keys, a window to hang sheets from, and the
+    /// Admin Panel in front as the app's, for account "a". Questions wait
+    /// for the test (`held`) or are answered No.
+    fn admin_in_front(
+        cx: &mut gpui_kit::TestAppContext,
+        held: bool,
+    ) -> (
+        crate::stores::rpc::fake::FakeDaemon,
+        Entity<AdminWindow>,
+        gpui_kit::AnyWindowHandle,
+        gpui_kit::AnyWindowHandle,
+        &mut gpui_kit::VisualTestContext,
+    ) {
+        use crate::actions::{CloseWindow, Quit};
+        use gpui_kit::KeyBinding;
+
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            if held {
+                cx.set_global(crate::shell::sheet::HeldAnswers::default());
+            } else {
+                cx.set_global(crate::shell::sheet::AutoAnswer(Some(false)));
+            }
+            cx.set_global(crate::shell::sheet::Beeps::default());
+            let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+            crate::install_state_for_test(stores.clone(), cx);
+            crate::register_actions(cx);
+            cx.bind_keys([
+                KeyBinding::new("cmd-q", Quit, None),
+                KeyBinding::new("cmd-w", CloseWindow, None),
+            ]);
+            stores
+        });
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        let parent = cx
+            .update(|cx| cx.open_window(Default::default(), |_, cx| cx.new(|_| Parent)))
+            .unwrap()
+            .into();
+        let (view, vcx) = cx
+            .add_window_view(|window, cx| AdminWindow::new(stores.clone(), "a".into(), window, cx));
+        let handle = vcx.update(|window, cx| {
+            window.activate_window();
+            let handle = window.window_handle();
+            cx.global_mut::<crate::AppState>().admin_window = Some((handle, view.clone()));
+            handle
+        });
+        vcx.run_until_parked();
+        (daemon, view, handle, parent, vcx)
+    }
+
+    /// The panel is listed as the app's and its window is there.
+    fn panel_open(
+        handle: gpui_kit::AnyWindowHandle,
+        vcx: &mut gpui_kit::VisualTestContext,
+    ) -> bool {
+        let listed = vcx
+            .cx
+            .update(|cx| cx.global::<crate::AppState>().admin_window.is_some());
+        let alive = vcx.cx.update(|cx| handle.update(cx, |_, _, _| ()).is_ok());
+        listed && alive
+    }
+
+    fn beeps(vcx: &mut gpui_kit::VisualTestContext) -> u32 {
+        vcx.cx
+            .update(|cx| cx.global::<crate::shell::sheet::Beeps>().0)
+    }
+
+    /// Switches changed in Default Permissions (shown whatever group is
+    /// drawn).
+    fn unsaved_switches(view: &Entity<AdminWindow>, vcx: &mut gpui_kit::VisualTestContext) {
+        use crate::views::admin::defaults::DefaultsPane;
+        use crate::views::admin::permissions::PermissionsDraft;
+        use crate::views::admin::permissions::tests::sw;
+        view.update(vcx, |v, _| {
+            let mut draft = PermissionsDraft::new(String::new());
+            draft.changes.insert(sw("features.notes"), false);
+            v.groups.defaults = Some(DefaultsPane {
+                draft,
+                stock: vec![],
+                notice: None,
+            });
+        });
+        vcx.run_until_parked();
+        assert!(view.read_with(vcx, |v, _| v.groups.unsaved_switches()));
+    }
+
+    /// ⌘Q and ⌘W with the Admin Panel in front: a key runs inside the
+    /// window's own update, where it can't be updated again, and the panel
+    /// still closes only by its rule (No to the question keeps it; a change
+    /// out keeps it with a beep; nothing to lose closes it). The menu's
+    /// Quit and Close Window, chosen with the mouse, the same.
+    #[gpui_kit::test]
+    fn quit_and_close_window_from_a_key_go_through_the_panels_rule(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::actions::{CloseWindow, Quit};
+        use crate::views::admin::groups::GroupAction;
+
+        let (_daemon, view, handle, _, vcx) = admin_in_front(cx, false);
+        let open = |vcx: &mut gpui_kit::VisualTestContext| panel_open(handle, vcx);
+        unsaved_switches(&view, vcx);
+        for key in ["cmd-q", "cmd-w"] {
+            vcx.simulate_keystrokes(key);
+            vcx.run_until_parked();
+            assert!(open(vcx), "{key} closed the panel over unsaved switches");
+        }
+        // The menu's Quit and Close Window, chosen with the mouse.
+        vcx.cx.update(|cx| cx.dispatch_action(&Quit));
+        vcx.cx.update(|cx| cx.dispatch_action(&CloseWindow));
+        vcx.run_until_parked();
+        assert!(open(vcx), "the menu closed the panel over unsaved switches");
+        // A change out: kept, with a beep.
+        view.update(vcx, |v, _| {
+            v.groups.defaults = None;
+            v.groups.start(GroupAction::Edit, None);
+        });
+        for (i, key) in ["cmd-q", "cmd-w"].into_iter().enumerate() {
+            vcx.simulate_keystrokes(key);
+            vcx.run_until_parked();
+            assert!(open(vcx), "{key} closed the panel with a change out");
+            assert_eq!(beeps(vcx), i as u32 + 1, "{key} did not beep");
+        }
+        // Nothing to lose: ⌘Q closes the panel (then quits).
+        view.update(vcx, |v, _| {
+            v.groups.end_change();
+        });
+        vcx.simulate_keystrokes("cmd-q");
+        vcx.run_until_parked();
+        assert!(!open(vcx), "⌘Q left the panel open");
+    }
+
+    /// Access reads each time the tab is entered (what it shows may have
+    /// changed meanwhile, a new parent say), and never while it is hidden.
+    #[gpui_kit::test]
+    fn access_reads_on_each_entry_and_never_while_hidden(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::admin::groups::tests::{group, showing};
+        use conduit_protocol::methods::AdminGroupsAccess;
+
+        let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        let reads = || daemon.calls::<AdminGroupsAccess>().len();
+        view.update(vcx, |v, cx| {
+            v.groups = showing(vec![group("g", None)], "g");
+            v.section = Section::Groups;
+            v.enter_tab(GroupTab::Access, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(reads(), 1);
+        view.update(vcx, |v, cx| v.enter_tab(GroupTab::General, cx));
+        view.update(vcx, |v, cx| v.enter_tab(GroupTab::Access, cx));
+        vcx.run_until_parked();
+        assert_eq!(reads(), 2, "entering Access again didn't read");
+        // A Groups refresh with Access hidden doesn't read the preview.
+        view.update(vcx, |v, cx| {
+            v.enter_tab(GroupTab::Members, cx);
+            v.refresh_section(Section::Groups, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(reads(), 2, "a refresh read Access while hidden");
+        // Shown, it does.
+        view.update(vcx, |v, cx| {
+            v.group_tab = GroupTab::Access;
+            v.refresh_section(Section::Groups, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(reads(), 3);
+    }
+
+    /// A read refused because the session ended starts no other by itself:
+    /// the next goes out when the tab is entered again (or Try Again).
+    #[gpui_kit::test]
+    fn a_refused_access_read_waits_for_the_tab_to_be_entered_again(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::views::admin::groups::tests::{group, showing};
+        use conduit_protocol::{ErrorCode, methods::AdminGroupsAccess};
+
+        let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        // Refused 20 times, then answered: a loop shows as a count, not a
+        // test that never settles.
+        let refused = std::sync::atomic::AtomicUsize::new(0);
+        daemon.on::<AdminGroupsAccess>(move |p| {
+            if refused.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 20 {
+                return Err(conduit_daemon::RpcError::new(ErrorCode::SessionExpired));
+            }
+            Ok(serde_json::json!({"accountId": p["accountId"], "groupId": p["groupId"]}))
+        });
+        let reads = || daemon.calls::<AdminGroupsAccess>().len();
+        view.update(vcx, |v, cx| {
+            v.groups = showing(vec![group("g", None)], "g");
+            v.section = Section::Groups;
+            v.enter_tab(GroupTab::Access, cx);
+        });
+        for _ in 0..3 {
+            vcx.run_until_parked();
+        }
+        assert_eq!(reads(), 1, "a refused read started another");
+        view.update(vcx, |v, cx| {
+            v.enter_tab(GroupTab::General, cx);
+            v.enter_tab(GroupTab::Access, cx);
+        });
+        for _ in 0..3 {
+            vcx.run_until_parked();
+        }
+        assert_eq!(reads(), 2);
+        // A read out when Users is shown, refused there: nothing more while
+        // Users is shown; back on Groups › Access, one read.
+        let held = daemon.hold::<AdminGroupsAccess>();
+        view.update(vcx, |v, cx| {
+            // The server offers Groups (the fake session says nothing).
+            v.groups_offered = true;
+            v.enter_tab(GroupTab::General, cx);
+            v.enter_tab(GroupTab::Access, cx);
+            v.show_section(Section::Users, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(reads(), 3);
+        drop(held);
+        for _ in 0..3 {
+            vcx.run_until_parked();
+        }
+        assert_eq!(reads(), 3, "a read started while Users was shown");
+        view.update(vcx, |v, cx| v.show_section(Section::Groups, cx));
+        for _ in 0..3 {
+            vcx.run_until_parked();
+        }
+        assert_eq!(reads(), 4, "back on Access, one read");
+    }
+
+    /// While the panel asks, Quit and ⌘W beep and ask nothing more; its
+    /// Discard closes it and Quit starts over, so a sheet edited meanwhile
+    /// is asked about too.
+    #[gpui_kit::test]
+    fn a_question_up_in_the_panel_holds_quit_and_its_discard_starts_quit_over(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let (_daemon, view, handle, parent, vcx) = admin_in_front(cx, true);
+        let questions = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.cx
+                .update(|cx| cx.global::<crate::shell::sheet::HeldAnswers>().0.len())
+        };
+        unsaved_switches(&view, vcx);
+        vcx.simulate_keystrokes("cmd-q");
+        vcx.run_until_parked();
+        assert_eq!(questions(vcx), 1, "⌘Q did not ask");
+        // A Settings sheet edited while the question waits.
+        let asks = Rc::new(std::cell::Cell::new(0));
+        let counted = asks.clone();
+        vcx.cx
+            .update(|cx| {
+                parent.update(cx, |_, window, cx| {
+                    crate::views::sheet::open(window, 400., cx, move |_, _| Edited(counted))
+                })
+            })
+            .unwrap()
+            .expect("the sheet opens");
+        vcx.run_until_parked();
+        // Quit and ⌘W meanwhile: a beep each, and nothing asked.
+        for (i, key) in ["cmd-q", "cmd-w"].into_iter().enumerate() {
+            vcx.simulate_keystrokes(key);
+            vcx.run_until_parked();
+            assert_eq!(questions(vcx), 1, "{key} asked the panel again");
+            assert_eq!(asks.get(), 0, "{key} asked the sheet");
+            assert_eq!(beeps(vcx), i as u32 + 1, "{key} did not beep");
+        }
+        // Discard.
+        let answer = vcx.cx.update(|cx| {
+            cx.global_mut::<crate::shell::sheet::HeldAnswers>()
+                .0
+                .remove(0)
+        });
+        let _ = answer.send(true);
+        vcx.run_until_parked();
+        assert!(!panel_open(handle, vcx), "Discard left the panel open");
+        assert_eq!(asks.get(), 1, "Quit did not start over and ask the sheet");
+    }
 
     use crate::stores::accounts::AccountsStore;
     use crate::stores::accounts::tests::{account, list};

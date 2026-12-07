@@ -114,6 +114,9 @@ abstract class AdminUserRow with _$AdminUserRow {
     /// Milliseconds since the epoch.
     @Default(0) int lastActiveAt,
     @Default(0) int createdAt,
+
+    /// The groups the person is directly in, as the server lists them.
+    @Default(<String>[]) List<String> groupIds,
   }) = _AdminUserRow;
 
   factory AdminUserRow.fromJson(Map<String, dynamic> json) =>
@@ -581,6 +584,65 @@ abstract class AdminGroupPermissions with _$AdminGroupPermissions {
 
   @override
   String toString() => 'AdminGroupPermissions(<redacted>)';
+}
+
+/// One model, knowledge base or tool a group's members can reach.
+@freezed
+@redactedOutsideDart
+abstract class AdminAccessItem with _$AdminAccessItem {
+  const AdminAccessItem._();
+
+  const factory AdminAccessItem({
+    required String id,
+    @Default('') String name,
+  }) = _AdminAccessItem;
+
+  factory AdminAccessItem.fromJson(Map<String, dynamic> json) =>
+      _$AdminAccessItemFromJson(json);
+
+  @override
+  String toString() => 'AdminAccessItem(<redacted>)';
+}
+
+/// What a group reaches of one kind, with how many the server has.
+@freezed
+@redactedOutsideDart
+abstract class AdminAccessList with _$AdminAccessList {
+  const AdminAccessList._();
+
+  const factory AdminAccessList({
+    @Default(<AdminAccessItem>[]) List<AdminAccessItem> items,
+    @Default(0) int total,
+  }) = _AdminAccessList;
+
+  factory AdminAccessList.fromJson(Map<String, dynamic> json) =>
+      _$AdminAccessListFromJson(json);
+
+  @override
+  String toString() => 'AdminAccessList(<redacted>)';
+}
+
+/// Reply to `admin.groups.access`: the models, knowledge and tools a
+/// group's members can reach; none with a [failure].
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupAccess with _$AdminGroupAccess {
+  const AdminGroupAccess._();
+
+  const factory AdminGroupAccess({
+    required String accountId,
+    required String groupId,
+    @Default(AdminAccessList()) AdminAccessList models,
+    @Default(AdminAccessList()) AdminAccessList knowledge,
+    @Default(AdminAccessList()) AdminAccessList tools,
+    AdminReadFailure? failure,
+  }) = _AdminGroupAccess;
+
+  factory AdminGroupAccess.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupAccessFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupAccess(<redacted>)';
 }
 
 /// Params for `admin.permissions.defaults`.

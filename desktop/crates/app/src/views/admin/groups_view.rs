@@ -296,6 +296,19 @@ impl AdminWindow {
             .set_offset(gpui_kit::point(px(0.), px(0.)));
     }
 
+    /// A group's tab chosen. Permissions and Access read on each entry,
+    /// keeping what they show: a change made meanwhile (a new parent) may
+    /// have changed it.
+    pub(super) fn enter_tab(&mut self, tab: GroupTab, cx: &mut Context<Self>) {
+        self.group_tab = tab;
+        match tab {
+            GroupTab::Permissions => self.read_permissions(cx),
+            GroupTab::Access => self.read_access(cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+
     fn pick_group(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let request = self.groups.select(id);
         if request.is_some() {
@@ -520,13 +533,16 @@ impl AdminWindow {
     }
 
     /// Before each draw: drafts live only while their form is drawn; the
-    /// Permissions tab reads a group shown unread; a group just made is
+    /// Permissions and Access tabs read a group shown unread; a group just made is
     /// brought into view once its row is drawn; the General form starts
     /// from the group shown; ended forms are emptied.
     pub(super) fn tidy_group_forms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.groups.settle_drafts();
         if self.group_tab == GroupTab::Permissions && self.groups.permissions_wanted() {
             self.read_permissions(cx);
+        }
+        if self.groups.access_wanted() {
+            self.read_access(cx);
         }
         if self.groups.defaults_wanted() {
             self.read_defaults(cx);
@@ -891,26 +907,26 @@ impl AdminWindow {
                 Segment::new(l.desktop_admin_group_general()),
                 Segment::new(l.desktop_admin_group_permissions_tab()),
                 Segment::new(l.desktop_admin_group_members_tab()),
+                Segment::new(l.desktop_admin_group_access_tab()),
             ],
             match self.group_tab {
                 GroupTab::General => 0,
                 GroupTab::Permissions => 1,
                 GroupTab::Members => 2,
+                GroupTab::Access => 3,
             },
         )
         .on_select(Rc::new({
             let view = view.clone();
             move |i, _, cx| {
                 let _ = view.update(cx, |v, cx| {
-                    v.group_tab = match i {
+                    let tab = match i {
                         1 => GroupTab::Permissions,
                         2 => GroupTab::Members,
+                        3 => GroupTab::Access,
                         _ => GroupTab::General,
                     };
-                    if v.group_tab == GroupTab::Permissions {
-                        v.read_permissions(cx);
-                    }
-                    cx.notify();
+                    v.enter_tab(tab, cx);
                 });
             }
         }));
@@ -920,6 +936,7 @@ impl AdminWindow {
                 self.permissions_form(SwitchesPane::Group, server, busy, notice.clone(), cx)
             }
             GroupTab::Members => self.members_list(server, busy, window, cx),
+            GroupTab::Access => self.access_tab(server, cx),
         };
         div()
             .id("admin-group-body")
@@ -1136,6 +1153,9 @@ impl AdminWindow {
             let rows: Vec<AnyElement> = shown
                 .into_iter()
                 .map(|u| {
+                    if picker.already_in(&u.id) {
+                        return member_row(&u.id, &u.name, &u.email, &l, &t);
+                    }
                     let on = picker.chosen.contains(&u.id);
                     let toggle: Rc<dyn Fn(&mut gpui_kit::App)> = Rc::new({
                         let id = u.id.clone();
@@ -1480,6 +1500,44 @@ fn pick_row(
             pressed(cx)
         })
         .keyboard_list_item(Ring::Inset(f32::from(t.row_radius())), window, cx)
+}
+
+/// A person Add Members lists who is in the group already: said so, with
+/// no box to choose them by.
+fn member_row(
+    id: &str,
+    name: &str,
+    email: &str,
+    l: &L10n,
+    t: &conduit_components::theme::ConduitTheme,
+) -> AnyElement {
+    let mark = l.desktop_admin_already_in_group();
+    div()
+        .id(SharedString::from(format!("admin-pick-member-{id}")))
+        .role(Role::Group)
+        .aria_label(SharedString::from(format!("{name}, {email}, {mark}")))
+        .px(px(6.))
+        .py(px(4.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .text_size(px(t.metrics.control))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_color(t.roles.text_subtle)
+                .child(format!("{name}  {email}")),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(t.metrics.small))
+                .text_color(t.roles.text_subtle)
+                .child(mark),
+        )
+        .into_any_element()
 }
 
 /// A row of the group or member list, as the Users table's: its selection
