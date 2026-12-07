@@ -1032,6 +1032,13 @@ final class ChatsService {
         debugMessage: 'sign in to Open WebUI to search by tag',
       );
     }
+    // Asked again for a local-only answer: a pull that started after the
+    // first check may still be bringing chats in. Before the account check
+    // below, as it waits on the database.
+    final complete =
+        !answer.unreadStore &&
+        (!answer.localOnly ||
+            (copyComplete && await _storedCopyCompleteOrNot()));
     // Found for the account that was in charge, not this one.
     account.require('the search answered');
     final listed = <String, Conversation>{
@@ -1041,12 +1048,7 @@ final class ChatsService {
         conversationScopedId(conversation): conversation,
     };
     return ChatSearchResults(
-      complete:
-          !answer.unreadStore &&
-          (!answer.localOnly ||
-              // Asked again: a pull that started after the first check may
-              // still be bringing chats in.
-              (copyComplete && await _storedCopyCompleteOrNot())),
+      complete: complete,
       hits: <ChatSearchHit>[
         for (final found in answer.chats)
           if (listed[conversationScopedId(found.conversation)]
