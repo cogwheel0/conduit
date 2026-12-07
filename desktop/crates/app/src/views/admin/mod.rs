@@ -286,6 +286,13 @@ impl AdminWindow {
                             .as_ref()
                             .is_some_and(|i| i.kind == conduit_protocol::AdminImportKind::Members)
                     {
+                        // Someone added: the group is read again when next
+                        // shown.
+                        if this.import.as_ref().is_some_and(|i| {
+                            i.outcomes.values().any(|o| *o == import::RowOutcome::Added)
+                        }) {
+                            this.fresh.mark_behind(Section::Groups);
+                        }
                         this.drop_import(cx);
                     }
                     let shown = shown_section(this.section, groups);
@@ -2452,14 +2459,16 @@ mod tests {
     /// A read the daemon doesn't answer is said as not read, holds nothing,
     /// and a refused file is said as refused: each its own sentence.
     #[gpui_kit::test]
-    fn a_preview_with_no_answer_says_the_file_was_not_read(cx: &mut gpui_kit::TestAppContext) {
+    fn a_preview_with_no_answer_says_so_and_leaves_nothing_held(cx: &mut gpui_kit::TestAppContext) {
         use conduit_daemon::RpcError;
         use conduit_protocol::ErrorCode;
         use conduit_protocol::methods::{AdminImportCancel, AdminImportPreview as Preview};
         use conduit_protocol::{AdminImportFailure, AdminImportKind, AdminImportPreview};
 
         let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
-        daemon.once::<Preview>(Err(RpcError::new(ErrorCode::ServerError)));
+        // The call gave up: the daemon may still be reading, so whatever
+        // the window holds or reads there is cancelled (no import id).
+        daemon.once::<Preview>(Err(RpcError::new(ErrorCode::Timeout)));
         daemon.returns::<Preview>(AdminImportPreview {
             account_id: "a".into(),
             import_id: String::new(),
@@ -2481,6 +2490,14 @@ mod tests {
             let import = v.import.as_ref().unwrap();
             assert!(!import.reading() && import.not_read && import.preview.is_none());
         });
+        let cancels = daemon.calls::<AdminImportCancel>();
+        assert_eq!(cancels.len(), 1, "a preview that gave up cancelled nothing");
+        assert_eq!(cancels[0]["importId"], "");
+        // The daemon's own refusal is an answer: nothing to cancel.
+        daemon.once::<Preview>(Err(RpcError::new(ErrorCode::NotFound)));
+        view.update(vcx, |v, cx| v.read_import("/tmp/people.csv".into(), cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<AdminImportCancel>().len(), 1);
         view.update(vcx, |v, cx| v.read_import("/tmp/people.csv".into(), cx));
         vcx.run_until_parked();
         view.update(vcx, |v, _| {
@@ -2491,7 +2508,7 @@ mod tests {
                 Some(AdminImportFailure::TooLarge)
             );
         });
-        assert!(daemon.calls::<AdminImportCancel>().is_empty());
+        assert_eq!(daemon.calls::<AdminImportCancel>().len(), 1);
     }
 
     /// Import Users… ends the people's drafts and empties their fields (the
@@ -2572,10 +2589,16 @@ mod tests {
                     failure: None,
                 },
             );
+            // One row already added before Groups went, shown in Groups.
+            s.outcomes.insert(2, import::RowOutcome::Added);
             v.import = Some(s);
+            v.section = Section::Groups;
+            v.fresh = Freshness::default();
         });
         offer(false, vcx);
         assert!(view.read_with(vcx, |v, _| v.import.is_none()));
+        // The group it added to is read again when Groups is next shown.
+        assert!(view.update(vcx, |v, _| v.fresh.take_behind(Section::Groups)));
         let cancels = daemon.calls::<AdminImportCancel>();
         assert_eq!(cancels.len(), 1);
         assert_eq!(cancels[0]["importId"], "i7");
@@ -2613,6 +2636,78 @@ mod tests {
                 assert!(!v.fresh.take_behind(shown));
             });
         }
+    }
+
+    /// Check Again answered no such import (the daemon's session for the
+    /// window ended, or it restarted): the pane says so and offers nothing
+    /// of it; a click sends nothing more. An answer that never came keeps
+    /// Check Again offered.
+    #[gpui_kit::test]
+    fn an_import_the_daemon_no_longer_holds_is_said_and_offers_nothing(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use conduit_daemon::RpcError;
+        use conduit_protocol::methods::AdminImportCheck;
+        use conduit_protocol::{AdminImportKind, AdminImportPreview, AdminImportRow, ErrorCode};
+
+        let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        view.update(vcx, |v, _| {
+            let mut s = import::ImportState::new("a".into(), AdminImportKind::Users, None);
+            s.preview_request(1, "/tmp/people.csv".into());
+            s.adopt_preview(
+                1,
+                AdminImportPreview {
+                    account_id: "a".into(),
+                    import_id: "i5".into(),
+                    kind: AdminImportKind::Users,
+                    group_id: None,
+                    rows: vec![AdminImportRow {
+                        line: 2,
+                        name: "Nell Brightwater".into(),
+                        email: "nell@example.test".into(),
+                        role: None,
+                        has_password: true,
+                        problem: None,
+                    }],
+                    failure: None,
+                },
+            );
+            let asked = s.import_of(false).unwrap();
+            s.start(&asked, false);
+            s.next_request(2);
+            // The connection dropped: no answer.
+            s.call_failed(2);
+            assert!(s.check_of(false));
+            v.import = Some(s);
+        });
+        let check = |vcx: &mut gpui_kit::VisualTestContext| {
+            view.update(vcx, |v, cx| v.check_import_again(cx));
+            vcx.run_until_parked();
+        };
+        daemon.once::<AdminImportCheck>(Err(RpcError::new(ErrorCode::ServerError)));
+        check(vcx);
+        view.read_with(vcx, |v, _| {
+            let import = v.import.as_ref().unwrap();
+            assert!(
+                !import.gone && import.check_of(false),
+                "no answer ended the import"
+            );
+        });
+        daemon.once::<AdminImportCheck>(Err(RpcError::new(ErrorCode::NotFound)));
+        check(vcx);
+        view.read_with(vcx, |v, _| {
+            let import = v.import.as_ref().unwrap();
+            assert!(import.gone);
+            assert!(!import.check_of(false) && import.import_of(false).is_none());
+            assert_eq!(import.outcomes.get(&2), Some(&import::RowOutcome::NotKnown));
+        });
+        let calls = daemon.calls::<AdminImportCheck>().len();
+        check(vcx);
+        assert_eq!(
+            daemon.calls::<AdminImportCheck>().len(),
+            calls,
+            "a click sent a check"
+        );
     }
 
     /// An open import holds the window's ways out: while a row is out, ⌘W

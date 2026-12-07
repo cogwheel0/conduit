@@ -80,7 +80,9 @@ impl AdminWindow {
 
     /// The daemon reads the file. The read outlives the pane and the window:
     /// an answer no import takes (the pane closed, another file chosen, the
-    /// window gone) has its rows dropped at once, so none stay held.
+    /// window gone) has its rows dropped at once, and a call that gave up
+    /// (the daemon may still be reading) cancels whatever the window holds
+    /// or reads there, so none stay held.
     pub(super) fn read_import(&mut self, path: String, cx: &mut Context<Self>) {
         let generation = self.groups.next_read();
         let Some(request) = self
@@ -91,6 +93,7 @@ impl AdminWindow {
             return;
         };
         let rpc = self.rpc(cx);
+        let account_id = request.account_id.clone();
         let call = cx.background_spawn(rpc.call::<methods::AdminImportPreview>(&request));
         cx.spawn(async move |this, cx| {
             let result = call.await;
@@ -111,13 +114,23 @@ impl AdminWindow {
                     taken
                 })
                 .unwrap_or(false);
-            if let (false, Ok(preview)) = (taken, &result)
-                && !preview.import_id.is_empty()
-            {
-                let key = conduit_protocol::AdminImportKey {
-                    account_id: preview.account_id.clone(),
-                    import_id: preview.import_id.clone(),
-                };
+            let key = match &result {
+                Ok(preview) if !taken && !preview.import_id.is_empty() => {
+                    Some(conduit_protocol::AdminImportKey {
+                        account_id: preview.account_id.clone(),
+                        import_id: preview.import_id.clone(),
+                    })
+                }
+                // No import id ever came: whatever the window has there.
+                Err(e) if e.code == conduit_protocol::ErrorCode::Timeout => {
+                    Some(conduit_protocol::AdminImportKey {
+                        account_id,
+                        import_id: String::new(),
+                    })
+                }
+                _ => None,
+            };
+            if let Some(key) = key {
                 let _ = rpc.call::<methods::AdminImportCancel>(&key).await;
             }
         })
@@ -158,7 +171,7 @@ impl AdminWindow {
         .detach();
     }
 
-    fn check_import_again(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn check_import_again(&mut self, cx: &mut Context<Self>) {
         let busy = self.import_window_busy();
         if self.import.as_mut().is_some_and(|i| i.start_check(busy)) {
             self.drive_import(cx);
@@ -194,6 +207,10 @@ impl AdminWindow {
                         if !import.adopt_row(generation, &answer) {
                             return;
                         }
+                    }
+                    Err(e) if e.code == conduit_protocol::ErrorCode::NotFound => {
+                        log::warn!("admin.import.row: {}", e.code.as_str());
+                        import.call_gone(generation);
                     }
                     Err(e) => {
                         log::warn!("admin.import.row: {}", e.code.as_str());
@@ -337,7 +354,7 @@ impl AdminWindow {
         let preview = import.preview.clone();
         let failure = import
             .not_read
-            .then(|| l.desktop_admin_import_not_read())
+            .then(|| l.desktop_admin_import_no_preview())
             .or_else(|| {
                 preview.as_ref().and_then(|p| p.failure).map(|f| match f {
                     AdminImportFailure::Unreadable | AdminImportFailure::Unknown => {
@@ -556,6 +573,13 @@ impl AdminWindow {
             .when_some(status, |d, s| {
                 d.child(super::note("admin-import-status", s, &t))
             })
+            .when(import.gone, |d| {
+                d.child(super::note(
+                    "admin-import-gone",
+                    l.desktop_admin_import_gone(),
+                    &t,
+                ))
+            })
             .child(list)
             .child(actions)
             .into_any_element()
@@ -589,7 +613,9 @@ fn row_state(
         Some(RowOutcome::NotAdded(reason)) | Some(RowOutcome::Retry(reason)) => {
             l.desktop_admin_import_not_added(&refusal_text(reason, l))
         }
-        None if !running && !import.outcomes.is_empty() => l.desktop_admin_import_not_sent(),
+        None if !running && (import.gone || !import.outcomes.is_empty()) => {
+            l.desktop_admin_import_not_sent()
+        }
         None => l.desktop_admin_import_ready(),
     }
 }

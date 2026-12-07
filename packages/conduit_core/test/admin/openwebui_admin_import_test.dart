@@ -35,7 +35,10 @@ void main() {
       // After a closing quote: only spaces, then a comma or the line's end.
       'Fern Ashby,fern@example.test,"tide-lamp-0010"extra,user\n'
       '"Gale" Marsh,gale@example.test,tide-lamp-0011,user\n'
-      'Hale Dunmore,hale@example.test,"tide-lamp-0012"  ,"user"  \n',
+      'Hale Dunmore,hale@example.test,"tide-lamp-0012"  ,"user"  \n'
+      // A repeat is of a ready row: line 9 isn't one, so line 17 is ready.
+      'Isolde Again,ISOLDE@example.test,tide-lamp-0013,user\n'
+      'Isolde Third,isolde@example.test,tide-lamp-0014,user\n',
     );
     check(parsed.failure).isNull();
     check(parsed.rows.map(row).toList()).deepEquals([
@@ -54,6 +57,8 @@ void main() {
       '14 ||null|none|format',
       '15 ||null|none|format',
       '16 Hale Dunmore|hale@example.test|user|set|null',
+      '17 Isolde Again|ISOLDE@example.test|user|set|null',
+      '18 Isolde Third|isolde@example.test|user|set|duplicateInFile',
     ]);
     // A row prints neither its password nor its email.
     for (final r in parsed.rows) {

@@ -48,6 +48,7 @@ final class AdminService {
   /// | a row is made or refused (sent, or checked) | that row's password dropped; its line, email and outcome kept |
   /// | a row is checked (unsent, not known or retry) | looked up: made, retry, or as it was when not read |
   /// | its window cancels it | nothing |
+  /// | its window cancels with no import id (its preview call gave up) | nothing, and a preview it is reading installs nothing |
   /// | the account, server or session changes | nothing |
   /// | a send or a check finds the account no longer an admin | nothing |
   /// | its window's RPC session closes | nothing |
@@ -1371,12 +1372,15 @@ final class AdminService {
   }
 
   /// Drops the held rows of [k]'s import, when [window] read it (another
-  /// one's stay).
+  /// one's stay). With no import id, whatever [window] holds or is reading
+  /// ends: a window whose preview call gave up never learns the id.
   Future<OkResult> importCancel(
     AdminImportKey k, {
     required String window,
   }) async {
-    if (_held case final held?
+    if (k.importId.isEmpty) {
+      _endWindow(window, 'cancel');
+    } else if (_held case final held?
         when held.id == k.importId && held.window == window) {
       _dropHeld('cancel');
     }
@@ -1385,8 +1389,10 @@ final class AdminService {
 
   /// [window]'s RPC session closed: its import ends, and a preview it was
   /// reading installs nothing.
-  void forgetWindow(String window) {
-    if (_held?.window == window) _dropHeld('window');
+  void forgetWindow(String window) => _endWindow(window, 'window');
+
+  void _endWindow(String window, String why) {
+    if (_held?.window == window) _dropHeld(why);
     if (_previewWindow == window) {
       _previews++;
       _previewWindow = null;
@@ -1724,7 +1730,10 @@ final class _HeldImport {
       _Outcome.unknown || _Outcome.out => AdminChangeOutcome.unknown,
       _ => AdminChangeOutcome.refused,
     },
-    refusal: refusals[line],
+    refusal: switch (outcomes[line]) {
+      _Outcome.refused || _Outcome.retry => refusals[line],
+      _ => null,
+    },
     retry: outcomes[line] == _Outcome.retry,
   );
 

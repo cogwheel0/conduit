@@ -13,6 +13,7 @@
 //! | preview | `preview`, no `run` | Import, when rows are ready and unsent ([`ImportState::import_of`]) |
 //! | running | `run` = what is sent and what is left | Stop ([`ImportState::stop_of`]); one row out at a time |
 //! | stopped or done | `outcomes` | Import for rows still unsent, Check Again for rows not known, Retry for rows found not added |
+//! | gone | `gone`: the daemon answered a row or a check with no such import | nothing but choosing a file again; each row keeps its outcome |
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -33,7 +34,9 @@ pub enum RowOutcome {
     /// Its answer never came: it may have been made. Check Again looks it
     /// up before anything is sent again.
     NotKnown,
-    /// Looked up and not there (or nothing was sent): Retry sends it again.
+    /// Nothing of it was sent (its lookup failed), or Check Again found no
+    /// one with its email (or not in the group), when an add may already
+    /// have gone out: Retry sends it again.
     Retry(Option<AdminRefusal>),
 }
 
@@ -63,7 +66,8 @@ pub struct ImportState {
     /// The preview read out, by its number; 0 with none.
     reading: u64,
     pub preview: Option<AdminImportPreview>,
-    /// The read ended with no answer from the daemon: the file wasn't read.
+    /// The read ended with no preview from the daemon; nothing of it is
+    /// held there.
     pub not_read: bool,
     pub outcomes: BTreeMap<i64, RowOutcome>,
     run: Option<(RunKind, VecDeque<i64>)>,
@@ -74,6 +78,10 @@ pub struct ImportState {
     stopping: bool,
     /// The account is no longer an admin: nothing more is sent.
     pub not_admin: bool,
+    /// The daemon holds no such import any more (its window's session
+    /// ended, it restarted, or the import ended there): nothing of it can
+    /// be sent or checked.
+    pub gone: bool,
 }
 
 impl ImportState {
@@ -91,6 +99,7 @@ impl ImportState {
             out: None,
             stopping: false,
             not_admin: false,
+            gone: false,
         }
     }
 
@@ -110,6 +119,7 @@ impl ImportState {
         self.reading = generation;
         self.preview = None;
         self.not_read = false;
+        self.gone = false;
         self.outcomes.clear();
         self.not_admin = false;
         Some(AdminImportFile {
@@ -175,6 +185,7 @@ impl ImportState {
     fn idle(&self, window_busy: bool) -> bool {
         !window_busy
             && !self.not_admin
+            && !self.gone
             && self.out.is_none()
             && self.run.is_none()
             && !self.reading()
@@ -319,6 +330,20 @@ impl ImportState {
         self.run = None;
     }
 
+    /// The call `generation` was answered: no such import. The daemon
+    /// refuses before anything is sent (a send is refused before its
+    /// write), so the row out keeps the outcome it had; nothing more is
+    /// offered.
+    pub fn call_gone(&mut self, generation: u64) {
+        if self.out.is_none_or(|(out, _)| out != generation) {
+            return;
+        }
+        self.out = None;
+        self.run = None;
+        self.stopping = false;
+        self.gone = true;
+    }
+
     /// Stop: the row out ends; nothing after it is sent.
     pub fn stop(&mut self) {
         if !self.stop_of() {
@@ -336,13 +361,17 @@ impl ImportState {
     pub fn leaving(&self) -> Leaving {
         match () {
             _ if self.out.is_some() => Leaving::Refused,
-            _ if !self.unsent().is_empty() => Leaving::Ask,
+            // Gone: nothing is held there, so nothing is lost by leaving.
+            _ if !self.gone && !self.unsent().is_empty() => Leaving::Ask,
             _ => Leaving::Go,
         }
     }
 
     /// What drops the daemon's rows when the pane goes.
     pub fn cancel_of(&self) -> Option<AdminImportKey> {
+        if self.gone {
+            return None;
+        }
         Some(AdminImportKey {
             account_id: self.account_id.clone(),
             import_id: self.import_id()?.to_string(),
@@ -433,7 +462,7 @@ mod tests {
         type Step = fn() -> ImportState;
         // (Import, Retry, Check Again, Stop)
         type Offered = (bool, bool, bool, bool);
-        let rows: [(&str, Step, bool, Offered); 9] = [
+        let rows: [(&str, Step, bool, Offered); 13] = [
             (
                 "reading",
                 || {
@@ -524,6 +553,65 @@ mod tests {
                     let mut a = answer("i1", key.line, AdminChangeOutcome::Refused, None, false);
                     a.not_admin = true;
                     s.adopt_row(2, &a);
+                    s
+                },
+                false,
+                (false, false, false, false),
+            ),
+            (
+                "a send with no answer",
+                || {
+                    let mut s = previewed("i1", &[None, None]);
+                    let asked = s.import_of(false).unwrap();
+                    s.start(&asked, false);
+                    s.next_request(2);
+                    s.call_failed(2);
+                    s
+                },
+                false,
+                (true, false, true, false),
+            ),
+            (
+                "a send answered no such import",
+                || {
+                    let mut s = previewed("i1", &[None, None]);
+                    let asked = s.import_of(false).unwrap();
+                    s.start(&asked, false);
+                    s.next_request(2);
+                    s.call_gone(2);
+                    s
+                },
+                false,
+                (false, false, false, false),
+            ),
+            (
+                "a check answered no such import",
+                || {
+                    let mut s = previewed("i1", &[None]);
+                    let asked = s.import_of(false).unwrap();
+                    s.start(&asked, false);
+                    send(&mut s, 2, AdminChangeOutcome::Unknown, false);
+                    s.next_request(3);
+                    assert!(s.start_check(false));
+                    s.next_request(4);
+                    s.call_gone(4);
+                    s
+                },
+                false,
+                (false, false, false, false),
+            ),
+            (
+                "a retry answered no such import",
+                || {
+                    let mut s = previewed("i1", &[None]);
+                    let asked = s.import_of(false).unwrap();
+                    s.start(&asked, false);
+                    send(&mut s, 2, AdminChangeOutcome::Refused, true);
+                    s.next_request(3);
+                    let asked = s.retry_of(false).unwrap();
+                    s.start(&asked, false);
+                    s.next_request(4);
+                    s.call_gone(4);
                     s
                 },
                 false,
@@ -709,5 +797,52 @@ mod tests {
         refused.failure = Some(conduit_protocol::AdminImportFailure::TooLarge);
         assert!(s.adopt_preview(5, refused));
         assert!(!s.not_read);
+    }
+
+    #[test]
+    fn an_import_the_daemon_no_longer_holds_keeps_each_rows_outcome_holds_nothing_and_a_new_file_clears_it()
+     {
+        let mut s = previewed("i1", &[None, None, None, None]);
+        let asked = s.import_of(false).unwrap();
+        s.start(&asked, false);
+        send(&mut s, 2, AdminChangeOutcome::Made, false);
+        // Line 3's answer never came: not known.
+        s.next_request(3);
+        s.call_failed(3);
+        assert!(s.start_check(false));
+        s.next_request(4);
+        // The daemon answers the check: no such import.
+        s.call_gone(4);
+        assert!(s.gone);
+        assert_eq!(s.outcomes.get(&2), Some(&RowOutcome::Added));
+        assert_eq!(s.outcomes.get(&3), Some(&RowOutcome::NotKnown));
+        assert_eq!(s.summary(), (1, 0, 1, 2));
+        // Nothing is held there: no question, and no cancel to send.
+        assert_eq!(s.leaving(), Leaving::Go);
+        assert_eq!(s.cancel_of(), None);
+        assert!(!s.start_check(false));
+        assert!(s.next_request(5).is_none());
+
+        // A send answered so: nothing was sent for its row.
+        let mut s = previewed("i2", &[None, None]);
+        let asked = s.import_of(false).unwrap();
+        s.start(&asked, false);
+        s.next_request(2);
+        s.call_gone(2);
+        assert!(s.outcomes.is_empty());
+        assert_eq!(s.running(), None);
+        assert!(!s.start(&asked, false));
+
+        // Another call's answer changes nothing.
+        let mut other = previewed("i3", &[None]);
+        let asked = other.import_of(false).unwrap();
+        other.start(&asked, false);
+        other.next_request(2);
+        other.call_gone(9);
+        assert!(!other.gone);
+
+        // Choosing the file again starts over.
+        s.preview_request(3, "/tmp/people.csv".into()).unwrap();
+        assert!(!s.gone);
     }
 }

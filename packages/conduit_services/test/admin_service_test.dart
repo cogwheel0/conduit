@@ -1152,7 +1152,10 @@ void main() {
       'Quill Ashdown,quill@example.test,tide-lamp-0102,admin\n'
       'Wren Abernathy,wren@example.test,tide-lamp-0103,pending\n'
       'Odile Marsh,odile@example.test,tide-lamp-0104,owner\n'
-      'Nell Again,NELL@example.test,tide-lamp-0105,user\n',
+      'Nell Again,NELL@example.test,tide-lamp-0105,user\n'
+      // The email and password swapped: none of its columns reach the
+      // window (core's table has every shift).
+      'Pax Holloway,tide-lamp-0106,pax@example.test,user\n',
     );
     final preview = await admin.importPreview(
       window: _w1,
@@ -1168,6 +1171,7 @@ void main() {
       '4 true null',
       '5 true role',
       '6 true duplicateInFile',
+      '7 true email',
     ]);
     final told = <String>[jsonEncode(preview.toJson())];
     AdminImportRowKey row(int line) => AdminImportRowKey(
@@ -1332,31 +1336,6 @@ void main() {
     ).equals(AdminChangeOutcome.made);
   });
 
-  test(
-    'a row shifted out of its columns, or with its email and password '
-    'swapped, shows nothing of a password in the preview or the log',
-    () async {
-      final preview = await admin.importPreview(
-        window: _w1,
-        AdminImportFile(
-          accountId: _account,
-          path: importFile(
-            'Name,Email,Password,Role\n'
-            'shift@example.test,tide-lamp-0201,user\n'
-            'Nell Brightwater,tide-lamp-0202,user\n'
-            'Nell Brightwater,nell@example.test,tide-lamp-0204\n'
-            'Nell,Brightwater,nell@example.test,tide-lamp-0205,user\n'
-            '"Nell, Brightwater",tide-lamp-0206,user\n'
-            'Wren Abernathy,tide-lamp-0208,wren@example.test,user\n',
-          ),
-        ),
-      );
-      check(preview.rows.every((r) => r.problem != null)).isTrue();
-      noPassword('the preview', jsonEncode(preview.toJson()));
-      noPassword('the log', records.lines.join('\n'));
-    },
-  );
-
   test('a members import looks an email up across the search\'s pages; past '
       'the pages it follows it says it couldn\'t tell, never that nobody has '
       'it, and sends nothing', () async {
@@ -1427,6 +1406,25 @@ void main() {
     check(untold.refusal).equals(AdminRefusal.notSent);
     check(untold.retry).isTrue();
     check(owui.asked.where((a) => a.startsWith('POST'))).length.equals(adds);
+    // Retry, and this time found and added: made, with no refusal left
+    // from the try before.
+    owui.answerPage(1, 200, {
+      'users': [
+        _person('u-linden', 'Linden Marsh', 'user')
+          ..['email'] = 'linden@example.test',
+      ],
+      'total': 1,
+    });
+    final made = await admin.importRow(
+      window: _w1,
+      AdminImportRowKey(
+        accountId: _account,
+        importId: second.importId,
+        line: 2,
+      ),
+    );
+    check(made.outcome).equals(AdminChangeOutcome.made);
+    check(made.refusal).isNull();
   });
 
   test('a group members import adds the people its emails name; one not on '
@@ -1554,6 +1552,22 @@ void main() {
         false,
       ),
       ('another account', (p) async => switchAccount(), false),
+      (
+        'its window cancels whatever it holds (no import id)',
+        (p) => admin.importCancel(
+          window: _w1,
+          const AdminImportKey(accountId: _account, importId: ''),
+        ),
+        false,
+      ),
+      (
+        'another window cancels whatever it holds',
+        (p) => admin.importCancel(
+          window: 'window-2',
+          const AdminImportKey(accountId: _account, importId: ''),
+        ),
+        true,
+      ),
       ('its window closes', (p) async => admin.forgetWindow(_w1), false),
       (
         'another window closes',
@@ -1632,20 +1646,33 @@ void main() {
   });
 
   test(
-    'a preview whose window closes while it waits installs nothing',
+    'a preview whose window closes, or whose window cancels whatever it '
+    'holds (its preview call gave up), while it reads installs nothing',
     () async {
-      final first = await onePerson();
-      final add = owui.hold('POST', '/api/v1/auths/add', 200, {'id': 'u-nell'});
-      final sending = admin.importRow(window: _w1, lineOf(first));
-      await add.arrived;
-      final reading = onePerson(window: 'window-2');
-      await pumpEventQueue();
-      admin.forgetWindow('window-2');
-      add.release();
-      await sending;
-      await check(reading).throws<RpcError>(
-        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
-      );
+      final ends = <String, Future<void> Function()>{
+        'the window closes': () async => admin.forgetWindow('window-2'),
+        'the window cancels with no import id': () => admin.importCancel(
+          window: 'window-2',
+          const AdminImportKey(accountId: _account, importId: ''),
+        ),
+      };
+      for (final MapEntry(key: how, value: end) in ends.entries) {
+        final first = await onePerson();
+        final add = owui.hold('POST', '/api/v1/auths/add', 200, {
+          'id': 'u-nell',
+        });
+        final sending = admin.importRow(window: _w1, lineOf(first));
+        await add.arrived;
+        final reading = onePerson(window: 'window-2');
+        await pumpEventQueue();
+        await end();
+        add.release();
+        await sending;
+        await check(because: how, reading).throws<RpcError>(
+          (e) =>
+              e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+        );
+      }
     },
   );
 

@@ -157,7 +157,8 @@ OpenWebUiImportParse parseOpenWebUiImport(
         OpenWebUiImportProblem.duplicateInFile,
       _ => null,
     };
-    if (openWebUiEmailFormatValid(email)) seen.add(email.toLowerCase());
+    // A repeat is of a row that will be sent.
+    if (problem == null) seen.add(email.toLowerCase());
     // An email column that isn't an email may be anything (a password,
     // when the columns are swapped): not kept, whatever the row's problem.
     // In a users file its columns are then out of place, and the name

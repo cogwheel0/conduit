@@ -3363,10 +3363,12 @@ public struct AdminImportRowKey: Codable, Equatable, Sendable, CustomStringConve
 }
 
 /// A row's outcome: made, refused with the reason the server gave, or not
-/// known (its answer never came). [retry]: it may be sent again, because
-/// nothing of it was sent: a members row whose email couldn't be looked up
-/// (with [refusal] `notSent`), or a row Check Again found nobody for (with
-/// no [refusal]).
+/// known (its answer never came). [retry]: the row may be sent again. For
+/// a members row, the email lookup may have failed before the add request
+/// (with [refusal] `notSent`): nothing of it was sent. Check Again may also
+/// have found no person with its email or, for members, the person not in
+/// the group (with no [refusal]); an add request may already have been
+/// sent for it then.
 public struct AdminImportRowResult: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public var description: String { "AdminImportRowResult(<redacted>)" }
   public var debugDescription: String { description }
@@ -3431,7 +3433,9 @@ public struct AdminImportRowResult: Codable, Equatable, Sendable, CustomStringCo
   }
 }
 
-/// Params for `admin.import.cancel`.
+/// Params for `admin.import.cancel`. An empty [importId] ends whatever
+/// the calling window holds or is still reading: a window whose preview
+/// call gave up never learned the id.
 public struct AdminImportKey: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public var description: String { "AdminImportKey(<redacted>)" }
   public var debugDescription: String { description }
