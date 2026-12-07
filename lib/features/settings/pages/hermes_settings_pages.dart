@@ -239,6 +239,7 @@ final class HermesConnectionPageState {
     this.apiKeyConfigured = false,
     this.legacyTokenConfigured = false,
     this.desktopAuthKind = HermesDesktopAuthKind.legacyToken,
+    this.offersNativeSignIn = false,
     this.desktopProfile = 'default',
     this.profiles = const [],
     this.profilesError,
@@ -277,6 +278,10 @@ final class HermesConnectionPageState {
   final bool apiKeyConfigured;
   final bool legacyTokenConfigured;
   final HermesDesktopAuthKind desktopAuthKind;
+
+  /// The connection is saved with the dashboard sign-in, and its server also
+  /// offers native sign-in, which the page offers to move it to.
+  final bool offersNativeSignIn;
   final String desktopProfile;
   final List<String> profiles;
   final String? profilesError;
@@ -540,6 +545,20 @@ NativeSheetDetailConfig buildHermesConnectionPage(
             ),
           ],
         ),
+        if (state.offersNativeSignIn)
+          NativeSheetSectionConfig(
+            footer: l10n.hermesNativeSignInOffer,
+            items: [
+              NativeSheetItemConfig(
+                id: row('switch-to-native'),
+                title: l10n.hermesSwitchToNativeSignIn,
+                sfSymbol: 'person.badge.key',
+                accent: true,
+                showsDisclosure: false,
+                disabled: working,
+              ),
+            ],
+          ),
         NativeSheetSectionConfig(
           title: l10n.hermesDesktopAuthentication,
           footer: authFooter,
@@ -1036,6 +1055,18 @@ NativeSheetDetailConfig buildHermesHiddenChatsPage(
   );
 }
 
+/// How a read of an editor's stored baseline ended.
+enum _Reload {
+  /// It is the baseline now.
+  installed,
+
+  /// A read begun after it decides the baseline instead.
+  superseded,
+
+  /// It failed, and no read begun after it was out.
+  failed,
+}
+
 /// One connection being edited, kept until its page is left.
 final class _Editor {
   _Editor(this.variant);
@@ -1056,6 +1087,14 @@ final class _Editor {
   /// Whether the user chose how to sign in to the Desktop Gateway; the
   /// server's recommendation never replaces their choice.
   bool authChosen = false;
+
+  /// The endpoint of a saved connection that signs in through the
+  /// dashboard, whose server recommends native sign-in instead.
+  String? nativeSignInOfferedFor;
+
+  /// A switch to native sign-in is under way: one at a time, or a second
+  /// browser sign-in would store tokens over the first one's.
+  bool nativeSwitchUnderWay = false;
   String? notice;
 
   /// Work that can rotate an inactive connection's stored tokens; a switch
@@ -1475,7 +1514,7 @@ class HermesSettingsPages extends SettingsPageModule {
 
   /// Reads the stored baseline again after an inactive connection was saved
   /// or its stored state changed.
-  Future<void> _refreshStored(String key, _Editor editor) async {
+  Future<_Reload> _refreshStored(String key, _Editor editor) async {
     final controller = editor.controller;
     final id = controller?.connectionId;
     final reload = ++editor.storedReloads;
@@ -1483,31 +1522,31 @@ class HermesSettingsPages extends SettingsPageModule {
       editor
         ..stored = null
         ..loadFailed = false;
-      return;
+      return _Reload.installed;
     }
+    // Reloads can overlap and finish out of order; the latest read wins.
+    bool latest() =>
+        identical(_editors[key], editor) && reload == editor.storedReloads;
     try {
       final stored = await _ref
           .read(hermesConfigProvider.notifier)
           .savedConnectionConfig(id);
-      // Reloads can overlap and finish out of order; the latest read wins.
-      if (identical(_editors[key], editor) && reload == editor.storedReloads) {
-        editor
-          ..stored = stored
-          ..loadFailed = false;
-      }
+      if (!latest()) return _Reload.superseded;
+      editor
+        ..stored = stored
+        ..loadFailed = false;
+      return _Reload.installed;
     } catch (error) {
       DebugLogger.warning(
         'connection-reload-failed',
         scope: 'settings/hermes',
         data: {'errorType': error.runtimeType.toString()},
       );
+      if (!latest()) return _Reload.superseded;
       // A stale baseline still guards a save; without one, Done and Test
       // are refused, so the page says why and offers to read it again.
-      if (identical(_editors[key], editor) &&
-          reload == editor.storedReloads &&
-          editor.stored == null) {
-        editor.loadFailed = true;
-      }
+      if (editor.stored == null) editor.loadFailed = true;
+      return _Reload.failed;
     }
   }
 
@@ -1580,6 +1619,7 @@ class HermesSettingsPages extends SettingsPageModule {
       legacyTokenConfigured:
           config.desktopCredentials?.legacyToken?.isNotEmpty == true,
       desktopAuthKind: controller.desktopAuthKind,
+      offersNativeSignIn: _offersNativeSignIn(editor),
       desktopProfile: controller.desktopProfile,
       profiles: editor.profiles,
       profilesError: editor.profilesError,
@@ -1592,7 +1632,7 @@ class HermesSettingsPages extends SettingsPageModule {
           editor.saving ||
           controller.operation == HermesConnectionOperation.saving ||
           controller.operation == HermesConnectionOperation.finishing,
-      switching: editor.switching,
+      switching: editor.switching || editor.nativeSwitchUnderWay,
       edited: editor.edited,
       notice: editor.notice,
       management: showManagement
@@ -1942,7 +1982,9 @@ class HermesSettingsPages extends SettingsPageModule {
     final controller = editor.controller!;
     if (editor.authChosen) return;
     final saved = _saved(editor);
-    if (!force && saved.mode == HermesBackendMode.desktopGateway) return;
+    if (!force && saved.mode == HermesBackendMode.desktopGateway) {
+      return _offerNativeSignIn(key, editor, saved);
+    }
     final draft = controller.buildDraft(saved).config.copyWith(enabled: true);
     if (HermesConfig.connectionOrigin(draft.baseUrl) == null) return;
     // Not unencrypted unasked: the access headers go with the probe.
@@ -1986,10 +2028,197 @@ class HermesSettingsPages extends SettingsPageModule {
     }
   }
 
+  /// A saved connection's sign-in is never replaced unasked: when it signs
+  /// in through the dashboard and its server recommends native sign-in, the
+  /// page offers the move instead.
+  Future<void> _offerNativeSignIn(
+    String key,
+    _Editor editor,
+    HermesConfig saved,
+  ) async {
+    if (saved.desktopAuthKind != HermesDesktopAuthKind.dashboardCookie ||
+        saved.accessHeaders.isNotEmpty ||
+        HermesConfig.connectionOrigin(saved.baseUrl) == null ||
+        !saved.mayUsePlainHttp) {
+      return;
+    }
+    try {
+      final recommended = await _desktopConnection.recommendedAuth(
+        saved.copyWith(enabled: true),
+      );
+      if (!identical(_editors[key], editor) ||
+          recommended != HermesDesktopAuthKind.nativePkce) {
+        return;
+      }
+      editor.nativeSignInOfferedFor = HermesConfig.connectionEndpoint(
+        saved.baseUrl,
+      );
+      final l10n = _l10n;
+      if (l10n != null) await _applyEditor(l10n, key, editor, withPages: false);
+    } catch (_) {
+      // Testing the connection says what is wrong with the server.
+    }
+  }
+
+  /// Whether [editor] offers native sign-in: for the server it was asked of,
+  /// while the draft still signs in to it as saved.
+  bool _offersNativeSignIn(_Editor editor) {
+    final controller = editor.controller;
+    final offeredFor = editor.nativeSignInOfferedFor;
+    if (controller == null || offeredFor == null) return false;
+    final saved = _saved(editor);
+    return saved.connectionId != null &&
+        controller.mode == HermesBackendMode.desktopGateway &&
+        controller.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
+        saved.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
+        saved.accessHeaders.isEmpty &&
+        controller.accessHeaders.isEmpty &&
+        HermesConfig.connectionEndpoint(controller.url.text) == offeredFor &&
+        HermesConfig.connectionEndpoint(saved.baseUrl) == offeredFor;
+  }
+
+  /// Moves a connection that signs in through the dashboard to native
+  /// sign-in. The browser sign-in runs first, on a client of its own, and
+  /// only once it signed in is the connection switched: closing the browser
+  /// leaves the dashboard sign-in as it was.
+  Future<void> _switchToNativeSignIn(
+    AppLocalizations l10n,
+    String key,
+    _Editor editor,
+  ) async {
+    if (editor.nativeSwitchUnderWay) return;
+    // An edit sent with the tap (a new address, say) withdraws the offer:
+    // the sign-in would be to a server the save then leaves.
+    if (!_offersNativeSignIn(editor)) {
+      return _applyEditor(l10n, key, editor, withPages: false);
+    }
+    // A switch of sign-in never changes the profile. A listing begun before
+    // it would pick the one the switch saves: it is set aside, and the
+    // profiles are listed again once the switch ends, however it ends,
+    // keeping the one selected (the row offers it even when unlisted).
+    editor
+      ..nativeSwitchUnderWay = true
+      ..profileEpoch += 1
+      ..profilesLoading = false;
+    try {
+      await _applyEditor(l10n, key, editor, withPages: false);
+      // Left meanwhile: no sign-in opens for a page that is gone.
+      if (!identical(_editors[key], editor)) return;
+      await _signInAndSwitch(l10n, key, editor);
+    } finally {
+      editor.nativeSwitchUnderWay = false;
+      // Drawn again however the switch ended, so the page takes taps again;
+      // a listing draws it too. Listed only with the sign-in the connection
+      // is saved with as last read: after a save that could not be read back,
+      // a listing with the new sign-in would renew tokens it cannot store.
+      if (identical(_editors[key], editor) &&
+          editor.controller?.desktopAuthKind ==
+              _saved(editor).desktopAuthKind) {
+        await _loadProfiles(key, editor, force: true, keepProfile: true);
+      } else {
+        await _applyEditor(l10n, key, editor, withPages: false);
+      }
+    }
+  }
+
+  Future<void> _signInAndSwitch(
+    AppLocalizations l10n,
+    String key,
+    _Editor editor,
+  ) async {
+    final controller = editor.controller!;
+    final saved = _saved(editor);
+    // Stores the tokens beside the dashboard session, for the connection as
+    // saved; the switch below takes them up.
+    final writeCredentials = _ref
+        .read(hermesConfigProvider.notifier)
+        .credentialsWriterFor(saved);
+    final bool signedIn;
+    try {
+      signedIn = await _desktopConnection.signInNative(
+        saved.copyWith(
+          enabled: true,
+          desktopAuthKind: HermesDesktopAuthKind.nativePkce,
+        ),
+        onCredentialsChanged: writeCredentials,
+      );
+    } catch (error) {
+      DebugLogger.warning(
+        'native-sign-in-switch-failed',
+        scope: 'settings/hermes',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      if (identical(_editors[key], editor)) {
+        controller.reportFailure(l10n.hermesNativeSignInFailed);
+        await _applyEditor(l10n, key, editor, withPages: false);
+      }
+      return;
+    }
+    if (!signedIn || !identical(_editors[key], editor)) return;
+    // Saved from a read that landed after the sign-in stored its tokens, and
+    // after anything that changed the connection while it was read: an older
+    // baseline would write over them. A failed read leaves the switch to a
+    // retry that reads the connection again, and the offer is back after it.
+    var reload = await _refreshStored(key, editor);
+    while (reload == _Reload.superseded && identical(_editors[key], editor)) {
+      reload = await _refreshStored(key, editor);
+    }
+    if (!identical(_editors[key], editor)) return;
+    if (reload == _Reload.failed) {
+      editor
+        ..stored = null
+        ..loadFailed = true;
+      return _applyEditor(l10n, key, editor, withPages: false);
+    }
+    // The tokens are stored either way; the connection moves to them only
+    // while the draft is still for the server they came from.
+    if (!_offersNativeSignIn(editor)) {
+      return _applyEditor(l10n, key, editor, withPages: false);
+    }
+    final before = (
+      authChosen: editor.authChosen,
+      offeredFor: editor.nativeSignInOfferedFor,
+      edited: editor.edited,
+    );
+    editor
+      ..authChosen = true
+      ..nativeSignInOfferedFor = null
+      ..edited = true;
+    controller.setDesktopAuthKind(HermesDesktopAuthKind.nativePkce);
+    // The switch is shown, edited, before it is saved: a renderer clears the
+    // edits it holds only when the page turns from edited to saved, so Back
+    // after the save asks nothing.
+    await _applyEditor(l10n, key, editor, withPages: false);
+    // Saved before anything lists profiles with the new sign-in: a listing
+    // can replace the profile the connection keeps, and a token renewal it
+    // causes is refused until the connection is the switched one.
+    if (await _save(l10n, key, editor)) {
+      editor.lastProfileIdentity = _authIdentity(
+        editor,
+        controller.buildDraft(_saved(editor)).config,
+      );
+      await _test(l10n, key, editor);
+    } else if (identical(_editors[key], editor)) {
+      // Undone when it cannot be saved: the draft signs in through the
+      // dashboard again, as the connection still does, and the offer is back
+      // to try again. The new tokens stay stored beside the dashboard
+      // session, which does not use them; a retry replaces them.
+      editor
+        ..authChosen = before.authChosen
+        ..nativeSignInOfferedFor = before.offeredFor
+        ..edited = before.edited;
+      controller
+        ..setDesktopAuthKind(HermesDesktopAuthKind.dashboardCookie)
+        ..reportFailure(l10n.directConnectionSaveFailed);
+    }
+    await _applyEditor(l10n, key, editor, withPages: false);
+  }
+
   Future<void> _loadProfiles(
     String key,
     _Editor editor, {
     bool force = false,
+    bool keepProfile = false,
   }) async {
     if (editor.profilesLoading && !force) return;
     final controller = editor.controller!;
@@ -2066,7 +2295,8 @@ class HermesSettingsPages extends SettingsPageModule {
           _authIdentity(editor, current) != identity) {
         return;
       }
-      if (profiles.isNotEmpty &&
+      if (!keepProfile &&
+          profiles.isNotEmpty &&
           !profiles.contains(controller.desktopProfile)) {
         controller.setDesktopProfile(
           profiles.contains('default') ? 'default' : profiles.first,
@@ -2623,6 +2853,8 @@ class HermesSettingsPages extends SettingsPageModule {
         await _signInNative(l10n, key, editor);
       case 'sign-in-dashboard':
         await _signInDashboard(l10n, key, editor);
+      case 'switch-to-native':
+        await _switchToNativeSignIn(l10n, key, editor);
       case 'toolset' when extra != null && value is bool:
         await _configureToolset(l10n, key, editor, extra, value);
       case 'reload-skills':

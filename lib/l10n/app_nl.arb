@@ -3365,6 +3365,8 @@
   "hermesAuthNative": "Systeemeigen",
   "hermesAuthDashboard": "Dashboard",
   "hermesNativeSignIn": "Aanmelden met Hermes",
+  "hermesSwitchToNativeSignIn": "Overschakelen naar Aanmelden met Hermes",
+  "hermesNativeSignInOffer": "Deze server biedt ook Aanmelden met Hermes, dat rechtstreeks verbindt in plaats van via de dashboardpagina. Je meldt je nog één keer aan; de chats en instellingen van deze verbinding blijven behouden.",
   "hermesDashboardSignIn": "Dashboard-aanmelding openen",
   "hermesGatewayAccessHeaders": "Gateway-toegangsheaders",
   "hermesGatewayAccessHeadersHelp": "Optionele headers voor een beveiligd Hermes-dashboard.",

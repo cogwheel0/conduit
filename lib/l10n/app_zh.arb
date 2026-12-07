@@ -3366,6 +3366,8 @@
   "hermesAuthNative": "原生",
   "hermesAuthDashboard": "仪表板",
   "hermesNativeSignIn": "使用 Hermes 登录",
+  "hermesSwitchToNativeSignIn": "切换到“使用 Hermes 登录”",
+  "hermesNativeSignInOffer": "此服务器还支持“使用 Hermes 登录”，它直接连接，而不是通过仪表板页面。你需要再登录一次；此连接的聊天和设置会保留。",
   "hermesDashboardSignIn": "打开仪表板登录",
   "hermesGatewayAccessHeaders": "网关访问标头",
   "hermesGatewayAccessHeadersHelp": "用于受保护的 Hermes 仪表板的可选标头。",

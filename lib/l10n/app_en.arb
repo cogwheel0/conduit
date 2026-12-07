@@ -6904,6 +6904,14 @@
   "@hermesNativeSignIn": {
     "description": "Button that starts native Hermes sign-in."
   },
+  "hermesSwitchToNativeSignIn": "Switch to Sign In with Hermes",
+  "@hermesSwitchToNativeSignIn": {
+    "description": "Button in a Hermes Desktop Gateway connection that signs in with native Hermes sign-in and then moves the connection off the dashboard sign-in."
+  },
+  "hermesNativeSignInOffer": "This server also offers Sign In with Hermes, which connects directly instead of through the dashboard page. You sign in once more; this connection's chats and settings stay.",
+  "@hermesNativeSignInOffer": {
+    "description": "Footer under the button that moves a Hermes connection from the dashboard sign-in to native Hermes sign-in, shown when the server supports it."
+  },
   "hermesDashboardSignIn": "Open Dashboard Sign-In",
   "@hermesDashboardSignIn": {
     "description": "Button that opens Hermes dashboard sign-in."

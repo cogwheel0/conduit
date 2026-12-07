@@ -7075,6 +7075,8 @@
   "hermesAuthNative": "Natywne",
   "hermesAuthDashboard": "Panel",
   "hermesNativeSignIn": "Zaloguj się przez Hermes",
+  "hermesSwitchToNativeSignIn": "Przełącz na Zaloguj się przez Hermes",
+  "hermesNativeSignInOffer": "Ten serwer oferuje też Zaloguj się przez Hermes, które łączy się bezpośrednio, a nie przez stronę panelu. Zalogujesz się jeszcze raz; czaty i ustawienia tego połączenia pozostaną.",
   "hermesDashboardSignIn": "Otwórz logowanie do panelu",
   "hermesGatewayAccessHeaders": "Nagłówki i certyfikaty",
   "hermesGatewayAccessHeadersHelp": "Niestandardowe nagłówki żądań i zaufanie TLS dla chronionego serwera Hermes.",

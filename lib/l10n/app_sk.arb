@@ -5494,6 +5494,8 @@
   "hermesAuthNative": "Natívne",
   "hermesAuthDashboard": "Nástenka",
   "hermesNativeSignIn": "Prihlásiť sa cez Hermes",
+  "hermesSwitchToNativeSignIn": "Prepnúť na Prihlásiť sa cez Hermes",
+  "hermesNativeSignInOffer": "Tento server ponúka aj Prihlásiť sa cez Hermes, ktoré sa pripája priamo, nie cez stránku nástenky. Prihlásite sa ešte raz; čety a nastavenia tohto pripojenia zostanú.",
   "hermesDashboardSignIn": "Otvoriť prihlásenie do nástenky",
   "hermesGatewayAccessHeaders": "Prístupové hlavičky brány",
   "hermesGatewayAccessHeadersHelp": "Voliteľné hlavičky pre chránenú nástenku Hermes.",
