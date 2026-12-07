@@ -1670,6 +1670,12 @@ abstract final class ConduitMethodSpecs {
         params: AdminSettingsEdit.fromJson,
         result: AdminSettingsResult.fromJson,
       );
+  static const adminSettingsCheck =
+      ConduitMethodSpec<AdminSettingsEdit, AdminSettingsResult>(
+        ConduitMethods.adminSettingsCheck,
+        params: AdminSettingsEdit.fromJson,
+        result: AdminSettingsResult.fromJson,
+      );
   static const adminGroupsCreate =
       ConduitMethodSpec<AdminGroupNew, AdminGroupChangeResult>(
         ConduitMethods.adminGroupsCreate,
@@ -3176,6 +3182,7 @@ abstract final class ConduitMethodSpecs {
         adminPermissionsSaveDefaults,
         adminSettingsGet,
         adminSettingsSave,
+        adminSettingsCheck,
         adminGroupsCreate,
         adminGroupsUpdate,
         adminGroupsDelete,

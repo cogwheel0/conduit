@@ -1417,6 +1417,11 @@
       "result": "AdminSettingsResult"
     },
     {
+      "name": "admin.settings.check",
+      "params": "AdminSettingsEdit",
+      "result": "AdminSettingsResult"
+    },
+    {
       "name": "admin.groups.create",
       "params": "AdminGroupNew",
       "result": "AdminGroupChangeResult"

@@ -1296,6 +1296,42 @@ void main() {
     },
   );
 
+  test(
+    'Check Again reads the config and answers by core\'s rule, setting by '
+    'setting, writing nothing: an email stored trimmed is as sent, a title '
+    'held without its outer spaces is not',
+    () async {
+      answerSettingsGroups();
+      owui.answer('GET', settingsPath, 200, {
+        ...adminConfig(email: 'office@example.test'),
+        'PENDING_USER_OVERLAY_TITLE': 'Welcome',
+      });
+      owui.asked.clear();
+      final checked = await admin.checkSettings(
+        settingsEdit({
+          'ADMIN_EMAIL': (' office@example.test ', ''),
+          'PENDING_USER_OVERLAY_TITLE': (' Welcome ', ''),
+        }),
+      );
+      check(checked.outcome).equals(AdminSettingsOutcome.notStored);
+      check(checked.notStored).deepEquals(['PENDING_USER_OVERLAY_TITLE']);
+      check(checked.read?.failure).isNull();
+      check(owui.asked).not((it) => it.contains('POST $settingsPath'));
+      // All as sent: made.
+      final all = await admin.checkSettings(
+        settingsEdit({'ADMIN_EMAIL': (' office@example.test ', '')}),
+      );
+      check(all.outcome).equals(AdminSettingsOutcome.made);
+      // Not read: nothing is known.
+      owui.answer('GET', settingsPath, 500, {'detail': 'busy'});
+      final unread = await admin.checkSettings(
+        settingsEdit({'ADMIN_EMAIL': (' office@example.test ', '')}),
+      );
+      check(unread.outcome).equals(AdminSettingsOutcome.refused);
+      check(unread.refusal).equals(AdminRefusal.notSent);
+    },
+  );
+
   test('nothing is sent when the read before fails, when a value is not '
       'one the server takes, or when another account comes in during the '
       'read before', () async {

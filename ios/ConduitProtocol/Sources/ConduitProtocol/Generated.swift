@@ -47334,6 +47334,18 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AdminSettingsResult
   }
 
+  /// Check Again after a save whose outcome isn't known: reads the admin
+  /// config and tells, setting by setting, whether it holds each change as
+  /// a save would send it (made, or not stored for the ones it doesn't).
+  /// Writes nothing.
+  ///
+  /// `admin.settings.check`: AdminSettingsEdit -> AdminSettingsResult.
+  public enum AdminSettingsCheck: ConduitMethod {
+    public static let name = "admin.settings.check"
+    public typealias Params = ConduitProtocol.AdminSettingsEdit
+    public typealias Result = ConduitProtocol.AdminSettingsResult
+  }
+
   /// Makes a group (it uses the default permissions).
   ///
   /// `admin.groups.create`: AdminGroupNew -> AdminGroupChangeResult.
@@ -49504,6 +49516,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "admin.permissions.saveDefaults", params: "AdminDefaultPermissionsEdit", result: "AdminDefaultPermissionsResult"),
   MethodSpec(name: "admin.settings.get", params: "AdminSettingsQuery", result: "AdminSettings"),
   MethodSpec(name: "admin.settings.save", params: "AdminSettingsEdit", result: "AdminSettingsResult"),
+  MethodSpec(name: "admin.settings.check", params: "AdminSettingsEdit", result: "AdminSettingsResult"),
   MethodSpec(name: "admin.groups.create", params: "AdminGroupNew", result: "AdminGroupChangeResult"),
   MethodSpec(name: "admin.groups.update", params: "AdminGroupEdit", result: "AdminGroupChangeResult"),
   MethodSpec(name: "admin.groups.delete", params: "AdminGroupKey", result: "AdminGroupChangeResult"),

@@ -921,6 +921,66 @@ final class AdminService {
     );
   }
 
+  /// Check Again: reads the admin config and answers, setting by setting,
+  /// whether it holds each change as a save sends it (core's
+  /// `openWebUiAdminSettingsNotAsSent`): made when it holds them all, else
+  /// not stored for the ones it doesn't. Writes nothing; a config that
+  /// can't be read answers refused, not sent.
+  Future<AdminSettingsResult> checkSettings(AdminSettingsEdit e) =>
+      _guard(() async {
+        final (session, api, snapshot) = _begin(e.accountId);
+        _groupsHere();
+        await _afterChanges(e.accountId, session, api, snapshot);
+        _groupsHere();
+        final id = e.accountId;
+        AdminSettingsResult refused(
+          AdminRefusal? refusal, {
+          bool notAdmin = false,
+        }) => AdminSettingsResult(
+          accountId: id,
+          outcome: AdminSettingsOutcome.refused,
+          refusal: refusal,
+          notAdmin: notAdmin,
+        );
+        if (!_offered()) return refused(null, notAdmin: true);
+        final changes = <String, Object>{};
+        for (final c in e.changes) {
+          final value = _settingObject(c.value);
+          if (value == null ||
+              changes.containsKey(c.key) ||
+              openWebUiAdminSettingProblem(c.key, value) != null) {
+            return refused(AdminRefusal.other);
+          }
+          changes[c.key] = value;
+        }
+        final Map<String, Object?> now;
+        try {
+          now = await api.getAdminConfig(authSnapshot: snapshot);
+        } on OpenWebUiAdminException catch (error) {
+          _stillIn(id, session, api, snapshot);
+          _learn(error, session);
+          return switch (error.failure) {
+            OpenWebUiAdminFailure.notAdmin => refused(null, notAdmin: true),
+            OpenWebUiAdminFailure.sessionExpired => throw _sessionExpired,
+            _ => refused(AdminRefusal.notSent),
+          };
+        }
+        _stillIn(id, session, api, snapshot);
+        final notAsSent = openWebUiAdminSettingsNotAsSent(changes, now);
+        final missing = [
+          for (final key in openWebUiAdminSettingKinds.keys)
+            if (notAsSent.contains(key)) key,
+        ];
+        return AdminSettingsResult(
+          accountId: id,
+          outcome: missing.isEmpty
+              ? AdminSettingsOutcome.made
+              : AdminSettingsOutcome.notStored,
+          notStored: missing,
+          read: await _settingsFrom(id, now, session, api, snapshot),
+        );
+      });
+
   /// Logs a settings save's outcome and the names of the settings it
   /// changed: never a value.
   static void _logSettings(String outcome, Iterable<String> keys) =>

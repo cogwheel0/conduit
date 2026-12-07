@@ -177,6 +177,23 @@ void main() {
           'ADMIN_EMAIL': null,
         }),
       ).deepEquals({'DEFAULT_USER_ROLE', 'ADMIN_EMAIL'});
+      // Text is sent as typed (only an email and a group id are trimmed), so
+      // a title with outer spaces is not as sent when the server holds it
+      // trimmed; an email or a group id typed with them is.
+      check(
+        openWebUiAdminSettingsNotAsSent(
+          {
+            'PENDING_USER_OVERLAY_TITLE': ' Welcome ',
+            'ADMIN_EMAIL': ' office@example.test ',
+            'DEFAULT_GROUP_ID': ' g-crew ',
+          },
+          {
+            ...stored,
+            'PENDING_USER_OVERLAY_TITLE': 'Welcome',
+            'DEFAULT_GROUP_ID': 'g-crew',
+          },
+        ),
+      ).deepEquals({'PENDING_USER_OVERLAY_TITLE'});
     },
   );
 }

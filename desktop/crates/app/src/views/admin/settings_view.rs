@@ -84,9 +84,26 @@ impl AdminWindow {
     /// Check Again after a save left settings not known: a read that keeps
     /// the draft and settles each of them.
     fn check_settings(&mut self, cx: &mut Context<Self>) {
-        let generation = self.groups.next_read();
-        let request = self.settings.check_again(generation);
-        self.send_settings_read(request, cx);
+        let Some(edit) = self.settings.check_again() else {
+            return;
+        };
+        let call = cx.background_spawn(self.rpc(cx).call::<methods::AdminSettingsCheck>(&edit));
+        self._settings = Some(cx.spawn(async move |this, cx| {
+            let result = call.await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(result) => {
+                        this.settings.adopt_check(result);
+                    }
+                    Err(e) => {
+                        log::warn!("admin.settings.check: {}", e.code.as_str());
+                        this.settings.check_failed();
+                    }
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     fn send_settings_read(
@@ -195,7 +212,7 @@ impl AdminWindow {
                 Ask::Contact => l.desktop_admin_settings_ask_contact(),
             })
             .collect::<Vec<_>>()
-            .join("\n");
+            .join("\n\n");
         let spec = SheetSpec::new(title, message, l.save(), l.cancel()).cancel_default();
         let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         cx.spawn_in(window, async move |this, cx| {
@@ -301,20 +318,43 @@ impl AdminWindow {
         let shown_text = |key: &str| value(key).text.unwrap_or_default();
         // A row's help, then the server's value when it is shown under the
         // change (it changed elsewhere, or the save read it back otherwise).
-        let notes = |key: &str, help: Option<String>| -> Vec<SharedString> {
-            help.into_iter()
-                .chain(s.on_server(key).map(|now| {
-                    l.desktop_admin_settings_now_on_server(&server_value(key, &now, s, &l))
-                }))
-                .map(SharedString::from)
-                .collect()
+        let notes = |_key: &str, help: Option<String>| -> Vec<SharedString> {
+            help.into_iter().map(SharedString::from).collect()
+        };
+        // The server's value under a change (it changed elsewhere, or a save
+        // read it back otherwise): its own status node, so VoiceOver reads it
+        // before an informed Save.
+        let server_line = |key: &'static str, row: gpui_kit::Div| -> AnyElement {
+            let Some(now) = s.on_server(key) else {
+                return row.into_any_element();
+            };
+            let line = l.desktop_admin_settings_now_on_server(&server_value(key, &now, s, &l));
+            div()
+                .flex()
+                .flex_col()
+                .child(row)
+                .child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "admin-settings-on-server-{key}"
+                        )))
+                        .role(Role::Status)
+                        .aria_label(SharedString::from(line.clone()))
+                        .px(px(12.))
+                        .pb(px(8.))
+                        .text_size(px(t.metrics.small))
+                        .text_color(t.roles.text_subtle)
+                        .child(line),
+                )
+                .into_any_element()
         };
 
         // Sign-Ups.
         let mut sign_ups = vec![];
         if s.shows(SIGN_UPS) {
             let toggle = view.clone();
-            sign_ups.push(
+            sign_ups.push(server_line(
+                SIGN_UPS,
                 setting_row_notes(
                     l.desktop_admin_allow_sign_ups(),
                     notes(SIGN_UPS, None),
@@ -328,9 +368,8 @@ impl AdminWindow {
                         let _ = toggle.update(cx, |v, cx| v.toggle_setting(SIGN_UPS, cx));
                     })),
                     cx,
-                )
-                .into_any_element(),
-            );
+                ),
+            ));
         }
         if s.shows(DEFAULT_ROLE) {
             let role = shown_text(DEFAULT_ROLE);
@@ -339,7 +378,8 @@ impl AdminWindow {
                 Choice::new("user", l.desktop_admin_role_user()),
                 Choice::new("admin", l.desktop_admin_role_admin()),
             ];
-            sign_ups.push(
+            sign_ups.push(server_line(
+                DEFAULT_ROLE,
                 setting_row_notes(
                     l.desktop_admin_default_role(),
                     notes(DEFAULT_ROLE, Some(l.desktop_admin_default_role_help())),
@@ -353,9 +393,8 @@ impl AdminWindow {
                         cx,
                     ),
                     cx,
-                )
-                .into_any_element(),
-            );
+                ),
+            ));
         }
         if s.shows(DEFAULT_GROUP) {
             let group = shown_text(DEFAULT_GROUP);
@@ -376,7 +415,8 @@ impl AdminWindow {
                 let choice = Choice::new(g.id.clone(), g.name.clone());
                 choices.push(if i == 0 { choice.separated() } else { choice });
             }
-            sign_ups.push(
+            sign_ups.push(server_line(
+                DEFAULT_GROUP,
                 setting_row_notes(
                     l.desktop_admin_default_group(),
                     notes(DEFAULT_GROUP, Some(l.desktop_admin_default_group_help())),
@@ -390,9 +430,8 @@ impl AdminWindow {
                         cx,
                     ),
                     cx,
-                )
-                .into_any_element(),
-            );
+                ),
+            ));
         }
 
         // Waiting for Approval.
@@ -402,20 +441,21 @@ impl AdminWindow {
             (PENDING_MESSAGE, &self.pending_message),
         ] {
             if s.shows(key) {
-                waiting.push(
+                waiting.push(server_line(
+                    key,
                     setting_row_notes(
                         label(key, &l),
                         notes(key, None),
                         text_field(input, &label(key, &l), locked, window, cx),
                         cx,
-                    )
-                    .into_any_element(),
-                );
+                    ),
+                ));
             }
         }
         if s.shows(SHOW_CONTACT) {
             let toggle = view.clone();
-            waiting.push(
+            waiting.push(server_line(
+                SHOW_CONTACT,
                 setting_row_notes(
                     l.desktop_admin_show_contact(),
                     notes(SHOW_CONTACT, None),
@@ -429,12 +469,12 @@ impl AdminWindow {
                         let _ = toggle.update(cx, |v, cx| v.toggle_setting(SHOW_CONTACT, cx));
                     })),
                     cx,
-                )
-                .into_any_element(),
-            );
+                ),
+            ));
         }
         if s.shows(CONTACT_EMAIL) {
-            waiting.push(
+            waiting.push(server_line(
+                CONTACT_EMAIL,
                 setting_row_notes(
                     l.desktop_admin_contact_email(),
                     notes(CONTACT_EMAIL, None),
@@ -446,9 +486,8 @@ impl AdminWindow {
                         cx,
                     ),
                     cx,
-                )
-                .into_any_element(),
-            );
+                ),
+            ));
         }
 
         // What the page says about its latest read, with Try Again.
@@ -470,6 +509,7 @@ impl AdminWindow {
                         .role(Role::Status)
                         .aria_label(SharedString::from(said.clone()))
                         .flex_1()
+                        .min_w_0()
                         .text_size(px(t.metrics.small))
                         .text_color(t.roles.text_subtle)
                         .child(said),
@@ -565,6 +605,7 @@ impl AdminWindow {
                                 .role(Role::Status)
                                 .aria_label(SharedString::from(notice.clone()))
                                 .flex_1()
+                                .min_w_0()
                                 .text_size(px(t.metrics.small))
                                 .text_color(t.roles.text_subtle)
                                 .child(notice),

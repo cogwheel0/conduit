@@ -22056,6 +22056,21 @@ pub mod methods {
         type Result = super::AdminSettingsResult;
     }
 
+    /// Check Again after a save whose outcome isn't known: reads the admin
+    /// config and tells, setting by setting, whether it holds each change as
+    /// a save would send it (made, or not stored for the ones it doesn't).
+    /// Writes nothing.
+    ///
+    /// `admin.settings.check`: AdminSettingsEdit -> AdminSettingsResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminSettingsCheck;
+
+    impl RpcMethod for AdminSettingsCheck {
+        const NAME: &'static str = "admin.settings.check";
+        type Params = super::AdminSettingsEdit;
+        type Result = super::AdminSettingsResult;
+    }
+
     /// Makes a group (it uses the default permissions).
     ///
     /// `admin.groups.create`: AdminGroupNew -> AdminGroupChangeResult.
@@ -25980,6 +25995,11 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "admin.settings.save",
+        params: Some("AdminSettingsEdit"),
+        result: Some("AdminSettingsResult"),
+    },
+    MethodSpec {
+        name: "admin.settings.check",
         params: Some("AdminSettingsEdit"),
         result: Some("AdminSettingsResult"),
     },

@@ -2509,12 +2509,12 @@
   "desktopAdminSettingsAskSignUps": "Każdy, kto ma dostęp do {server}, może założyć konto.",
   "desktopAdminSettingsAskAdmin": "Każde nowe konto dostaje rolę administratora.",
   "desktopAdminSettingsAskContact": "Każdy, kto się zaloguje, także konta oczekujące na zatwierdzenie, zobaczy imię i e-mail kontaktu do administratora.",
-  "desktopAdminSettingsChangedElsewhere": "{settings} zmieniło się na serwerze, odkąd zacząłeś, więc nic nie zostało zapisane. Wartości z serwera są pokazane pod spodem; twoje zmiany zostają, a Zapisz je zastosuje.",
+  "desktopAdminSettingsChangedElsewhere": "Na serwerze zmieniono, odkąd zacząłeś: {settings}. Nic nie zostało zapisane. Wartość z serwera jest pokazana pod każdym ustawieniem; twoje zmiany zostają, a Zapisz je zastosuje.",
   "desktopAdminSettingsChangedElsewhereUnread": "{settings} zmieniło się na serwerze, odkąd zacząłeś, więc nic nie zostało zapisane. Nie udało się ponownie odczytać ustawień, więc wciąż widać je tak jak wcześniej, z twoimi zmianami.",
   "desktopAdminSettingsNotSent": "Nie udało się odczytać ustawień przed zapisaniem, więc nic nie zostało wysłane. Twoje zmiany wciąż tu są.",
   "desktopAdminSettingsNotStored": "Serwer odpowiedział, ale nie zachował: {settings}. Twoje zmiany wciąż tu są.",
   "desktopAdminSettingsNotKnown": "Serwer nie potwierdził zapisu, więc nie wiadomo, czy {settings} się zmieniło. Sprawdź to przed ponownym zapisaniem.",
-  "desktopAdminSettingsReadAgainFailed": "Nie udało się ponownie odczytać ustawień. Widać je tak, jak odczytano je ostatnio, z twoimi zmianami.",
+  "desktopAdminSettingsReadAgainFailed": "Nie udało się ponownie odczytać ustawień. Widać je tak, jak odczytano je ostatnio.",
   "desktopAdminSettingsGroupsUnread": "Nie udało się odczytać grup, więc domyślnej grupy nie można teraz zmienić.",
   "desktopAdminSettingsNowOnServer": "Teraz na serwerze: {value}."
 }

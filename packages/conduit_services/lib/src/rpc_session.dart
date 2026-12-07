@@ -748,6 +748,10 @@ class RpcSession {
       (p) => _need(_admin).saveSettings(p),
     );
     _on(
+      ConduitMethodSpecs.adminSettingsCheck,
+      (p) => _need(_admin).checkSettings(p),
+    );
+    _on(
       ConduitMethodSpecs.adminGroupsCreate,
       (p) => _need(_admin).createGroup(p),
     );
