@@ -1199,37 +1199,38 @@ void main() {
     test('evicts the oldest entries once the weight budget is exceeded', () {
       final service = MarkdownCompileService(workerManager: WorkerManager());
       addTearDown(service.dispose);
-      // 16 million combined weight, just under the budget.
-      service.memoizeSettledPrepared('1' * 4000000, '1p' * 2000000);
-      service.memoizeSettledPrepared('2' * 4000000, '2p' * 2000000);
+      // 6 million combined weight, under the budget.
+      service.memoizeSettledPrepared('1' * 1500000, '1p' * 750000);
+      service.memoizeSettledPrepared('2' * 1500000, '2p' * 750000);
 
-      // 2 million more weight crosses the budget and evicts the oldest
+      // 2.5 million more weight crosses the budget and evicts the oldest
       // entry.
-      service.memoizeSettledPrepared('3' * 1000000, '3p' * 500000);
+      service.memoizeSettledPrepared('3' * 1250000, '3p' * 625000);
 
-      expect(service.peekSettledPrepared('1' * 4000000), isNull);
-      expect(service.peekSettledPrepared('2' * 4000000), isNotNull);
-      expect(service.peekSettledPrepared('3' * 1000000), isNotNull);
+      expect(service.peekSettledPrepared('1' * 1500000), isNull);
+      expect(service.peekSettledPrepared('2' * 1500000), isNotNull);
+      expect(service.peekSettledPrepared('3' * 1250000), isNotNull);
     });
 
     test('refuses an entry heavier than the whole budget', () {
       final service = MarkdownCompileService(workerManager: WorkerManager());
       addTearDown(service.dispose);
 
-      service.memoizeSettledPrepared('x' * 17000000, 'y' * 1000);
+      final content = 'x' * 8400000;
+      service.memoizeSettledPrepared(content, 'y' * 1000);
 
-      expect(service.peekSettledPrepared('x' * 17000000), isNull);
+      expect(service.peekSettledPrepared(content), isNull);
     });
 
     test('re-memoizing an entry does not double-count its weight', () {
       final service = MarkdownCompileService(workerManager: WorkerManager());
       addTearDown(service.dispose);
-      // 9 million combined weight, just under the budget.
-      final key = 'k' * 8000000;
-      service.memoizeSettledPrepared(key, 'p' * 1000000);
+      // 4.5 million combined weight, just under the budget.
+      final key = 'k' * 4000000;
+      service.memoizeSettledPrepared(key, 'p' * 500000);
 
       // A replacement shrinks the entry; without the weight subtraction the
-      // stale 9 million plus the replacement exceeds the budget and evicts
+      // stale 4.5 million plus the replacement exceeds the budget and evicts
       // the entry itself.
       service.memoizeSettledPrepared(key, 'p' * 1000);
 
@@ -1239,15 +1240,15 @@ void main() {
     test('memory pressure clears the memo and its weight', () {
       final service = MarkdownCompileService(workerManager: WorkerManager());
       addTearDown(service.dispose);
-      service.memoizeSettledPrepared('1' * 8000000, '1p' * 1000000);
+      service.memoizeSettledPrepared('1' * 4000000, '1p' * 250000);
 
       service.handleMemoryPressure();
-      expect(service.peekSettledPrepared('1' * 8000000), isNull);
+      expect(service.peekSettledPrepared('1' * 4000000), isNull);
 
-      // Without the weight reset, a stale 9 million plus this reinsertion
+      // Without the weight reset, a stale 4.5 million plus this reinsertion
       // exceeds the budget and evicts the fresh entry.
-      service.memoizeSettledPrepared('2' * 8000000, '2p' * 1000000);
-      expect(service.peekSettledPrepared('2' * 8000000), isNotNull);
+      service.memoizeSettledPrepared('2' * 4000000, '2p' * 250000);
+      expect(service.peekSettledPrepared('2' * 4000000), isNotNull);
     });
 
     test('still evicts by count once the entry cap is exceeded', () {

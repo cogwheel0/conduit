@@ -93,7 +93,7 @@ class MarkdownCompileService {
       StreamingMarkdownPreparationEngine();
   static const int _settledPreparedMemoMaxEntries = 128;
   // Weight-bounded LRU; an entry heavier than the whole budget is refused.
-  static const int _settledPreparedMemoMaxWeight = 16777216;
+  static const int _settledPreparedMemoMaxWeight = 8388608;
   int _settledPreparedMemoWeight = 0;
   final LinkedHashMap<String, String> _settledPreparedMemo =
       LinkedHashMap<String, String>();
