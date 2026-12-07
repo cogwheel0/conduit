@@ -7,6 +7,7 @@ import XCTest
 private func chat(
   _ id: String,
   pinned: Bool = false,
+  archived: Bool = false,
   folderId: String? = nil,
   unread: Bool = false,
   answering: Bool = false,
@@ -14,7 +15,8 @@ private func chat(
   updated: Int = 1
 ) -> ChatSummary {
   ChatSummary(
-    id: id, title: "Kite knots \(id)", updatedAtMs: updated, pinned: pinned, folderId: folderId,
+    id: id, title: "Kite knots \(id)", updatedAtMs: updated, pinned: pinned, archived: archived,
+    folderId: folderId,
     readOnly: readOnly, unread: unread, answering: answering)
 }
 
@@ -358,32 +360,47 @@ final class ChatListModelTests: XCTestCase {
     await settle()
     XCTAssertEqual(host.count(Methods.ChatsFolder.self), 1)
 
-    // Chats moved into it, one of them pinned.
+    // Chats moved into it, one of them pinned and one archived.
     host.answer(
       Methods.ChatsList.self,
       list(
-        [chat("a", folderId: "f"), chat("b", folderId: "f"), chat("p", pinned: true, folderId: "f")],
+        [
+          chat("a", folderId: "f"), chat("b", folderId: "f"),
+          chat("p", pinned: true, folderId: "f"), chat("z", archived: true, folderId: "f"),
+        ],
         folders: [kites]))
     changed()
     await model.settled()
     await settle()
     XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
 
-    // The pinned one, which the folder's answer holds too, is deleted.
+    // The pinned one, which the folder's answer holds too, is deleted; then
+    // the archived one.
+    host.answer(
+      Methods.ChatsList.self,
+      list(
+        [
+          chat("a", folderId: "f"), chat("b", folderId: "f"),
+          chat("z", archived: true, folderId: "f"),
+        ], folders: [kites]))
+    changed()
+    await model.settled()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 3, "a pinned chat left it")
     host.answer(
       Methods.ChatsList.self,
       list([chat("a", folderId: "f"), chat("b", folderId: "f")], folders: [kites]))
     changed()
     await model.settled()
     await settle()
-    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 3, "a pinned chat left it")
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 4, "an archived chat left it")
 
     model.toggleFolder("f")
     await settle()
-    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 3, "nothing for a closed folder")
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 4, "nothing for a closed folder")
     model.toggleFolder("f")
     await settle()
-    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 4, "asked afresh as it opens")
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 5, "asked afresh as it opens")
   }
 
   func testPullToRefreshAsksOpenFoldersAgainOnceItHasPulled() async {
