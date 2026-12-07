@@ -41,28 +41,10 @@ extension HermesDesktopGatewayModel on HermesDesktopApiService {
     bool confirmed = false,
     bool Function()? stillCurrent,
   }) async {
-    final HermesModelChoice? before;
-    try {
-      before = await _gatewayMainModel();
-    } catch (error) {
-      _logModelFailure(
-        'hermes default model read before a change failed',
-        error,
-      );
-      return const HermesGatewayModelChange(
-        HermesGatewayModelOutcome.refused,
-        reason: HermesGatewayModelReason.failed,
-      );
-    }
-    HermesGatewayModelChange refused(HermesGatewayModelReason reason) =>
-        HermesGatewayModelChange(
-          HermesGatewayModelOutcome.refused,
-          reason: reason,
-          current: before,
-        );
-    if (before != seen) {
-      return refused(HermesGatewayModelReason.changedElsewhere);
-    }
+    const unread = HermesGatewayModelChange(
+      HermesGatewayModelOutcome.refused,
+      reason: HermesGatewayModelReason.failed,
+    );
     // A provider with its own endpoint is picked with it, as Hermes
     // Desktop sends it; read now, so the pick goes where the gateway's
     // setup says today.
@@ -74,7 +56,30 @@ extension HermesDesktopGatewayModel on HermesDesktopApiService {
         'hermes model offers read before a change failed',
         error,
       );
-      return refused(HermesGatewayModelReason.failed);
+      return unread;
+    }
+    // Read right before the change is sent. The gateway takes no value to
+    // compare against (POST `/api/model/set`), so this is no lock: a
+    // default changed elsewhere between this read and the write is still
+    // replaced.
+    final HermesModelChoice? before;
+    try {
+      before = await _gatewayMainModel();
+    } catch (error) {
+      _logModelFailure(
+        'hermes default model read before a change failed',
+        error,
+      );
+      return unread;
+    }
+    HermesGatewayModelChange refused(HermesGatewayModelReason reason) =>
+        HermesGatewayModelChange(
+          HermesGatewayModelOutcome.refused,
+          reason: reason,
+          current: before,
+        );
+    if (before != seen) {
+      return refused(HermesGatewayModelReason.changedElsewhere);
     }
     final Object? reply;
     try {
@@ -97,8 +102,14 @@ extension HermesDesktopGatewayModel on HermesDesktopApiService {
       return refused(HermesGatewayModelReason.failed);
     } on HermesDashboardRequestWithdrawn {
       return refused(HermesGatewayModelReason.failed);
-    } on HermesDashboardSignInExpired {
-      return refused(HermesGatewayModelReason.failed);
+    } on HermesDashboardSignInExpired catch (error) {
+      // A dashboard sign-in's 401 and 403 come here; only the gateway's
+      // own lock refusal is a lock.
+      return refused(
+        error.status == 403 && _isLockRefusal(error.detail)
+            ? HermesGatewayModelReason.locked
+            : HermesGatewayModelReason.failed,
+      );
     } catch (error) {
       final status = _modelRequestStatus(error);
       DebugLogger.warning(
@@ -113,7 +124,7 @@ extension HermesDesktopGatewayModel on HermesDesktopApiService {
           return refused(HermesGatewayModelReason.restartRequired);
         case 400:
           return refused(HermesGatewayModelReason.rejected);
-        case 403:
+        case 403 when _isLockRefusal(_modelRequestDetail(error)):
           return refused(HermesGatewayModelReason.locked);
         case final int status when status >= 400 && status < 500:
           return refused(HermesGatewayModelReason.failed);
@@ -231,6 +242,17 @@ extension HermesDesktopGatewayModel on HermesDesktopApiService {
     if (list is List)
       for (final entry in list.take(64)) ?hermesGatewayName(nameOf(entry)),
   ];
+
+  /// Whether a 403's [detail] is the gateway's refusal of a setting locked
+  /// where its configuration is managed (`ConfigLockedError`: "`PATH` is
+  /// locked by the `LEVEL` level"), not a sign-in's or a page's refusal.
+  static bool _isLockRefusal(String? detail) =>
+      detail != null && RegExp(r' is locked by the \S+ level').hasMatch(detail);
+
+  static String? _modelRequestDetail(Object error) => switch (error) {
+    HermesDesktopHttpException(:final detail) => detail,
+    _ => null,
+  };
 
   static int? _modelRequestStatus(Object error) => switch (error) {
     DioException(:final response) => response?.statusCode,

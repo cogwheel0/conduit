@@ -2659,14 +2659,19 @@ void main() {
       ).deepEquals(['u1', 'a1']);
     });
 
-    test('a chat on Automatic effort writes the gateway\'s default back '
-        'only to clear a level its session holds', () async {
-      for (final (session, writes) in [('medium', 0), ('high', 1)]) {
+    test('a chat on Automatic effort writes the gateway\'s default back, '
+        'read just before, whatever its session reports', () async {
+      // A level the session holds equal to the default is still its own
+      // (Hermes can't tell them apart), and a session read that would fail
+      // never stops the send.
+      for (final session in ['medium', 'high', 'refused']) {
         final gateway = _Gateway();
         gateway.handler = (method, params) => switch (method) {
-          'config.get' => {
-            'value': params.containsKey('session_id') ? session : 'medium',
-          },
+          'config.get' when params.containsKey('session_id') =>
+            session == 'refused'
+                ? throw const _Refusal(4001, 'session not found')
+                : {'value': session},
+          'config.get' => {'value': 'medium'},
           'prompt.submit' => () {
             scheduleMicrotask(gateway.finishTurn);
             return null;
@@ -2678,10 +2683,14 @@ void main() {
 
         await regenerateMessage(container, 'And drinks?', null);
 
-        check(
-          because: 'session at $session',
-          gateway.calls('config.set').where((p) => p['key'] == 'reasoning'),
-        ).length.equals(writes);
+        final writes = gateway
+            .calls('config.set')
+            .where((p) => p['key'] == 'reasoning')
+            .toList();
+        check(because: 'session at $session', writes).length.equals(1);
+        check(writes.single['value']).equals('medium');
+        check(writes.single['scope']).equals('global');
+        check(gateway.calls('prompt.submit')).length.equals(1);
       }
     });
 

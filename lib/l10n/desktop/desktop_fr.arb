@@ -2457,7 +2457,7 @@
   "desktopHermesStaleTasks": "{count, plural, =1{1 tâche d’arrière-plan utilise encore un autre fournisseur.} other{# tâches d’arrière-plan utilisent encore un autre fournisseur.}}",
   "desktopHermesRoutedTools": "Hermes fait désormais passer ces outils par Nous : {tools}.",
   "desktopHermesContextLength": "Longueur du contexte",
-  "desktopHermesContextDetected": "Automatique ({size} jetons détectés)",
+  "desktopHermesContextDetected": "Automatique ({size} tokens détectés)",
   "desktopHermesContextLengthHelp": "La part d’une discussion que le modèle lit en une fois. S’applique dès la prochaine réponse.",
   "desktopHermesReasoningDefaultHelp": "Les discussions dont l’effort de raisonnement est automatique utilisent cette valeur.",
   "desktopReasoningEffortUltra": "Ultra",

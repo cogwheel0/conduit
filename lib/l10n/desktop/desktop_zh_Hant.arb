@@ -2457,7 +2457,7 @@
   "desktopHermesStaleTasks": "{count, plural, other{# 個背景工作仍在使用其他供應商。}}",
   "desktopHermesRoutedTools": "Hermes 現在會透過 Nous 傳送這些工具：{tools}。",
   "desktopHermesContextLength": "上下文長度",
-  "desktopHermesContextDetected": "自動（偵測到 {size} 個權杖）",
+  "desktopHermesContextDetected": "自動（偵測到 {size} 個 token）",
   "desktopHermesContextLengthHelp": "模型一次讀取的聊天內容量。從下一次回答起生效。",
   "desktopHermesReasoningDefaultHelp": "推理強度為「自動」的聊天會使用此值。",
   "desktopReasoningEffortUltra": "超級",

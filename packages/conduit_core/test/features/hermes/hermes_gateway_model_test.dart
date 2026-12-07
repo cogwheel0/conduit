@@ -6,6 +6,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_gateway_model.dart';
+import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -53,8 +54,9 @@ final class _Socket {
       final method = frame['method'];
       if (id == null || method is! String) return;
       sent.add(method);
+      if (method == 'model.options') onOptions?.call();
       final result = method == 'model.options'
-          ? {'providers': providers}
+          ? (optionsReply ?? {'providers': providers})
           : const <String, Object?>{};
       scheduleMicrotask(
         () => incoming.add(
@@ -68,6 +70,12 @@ final class _Socket {
   final sink = _MockWebSocketSink();
   final incoming = StreamController<dynamic>.broadcast();
   final sent = <String>[];
+
+  /// Run as `model.options` is answered (another client acting meanwhile).
+  void Function()? onOptions;
+
+  /// Answers `model.options` instead of [providers].
+  Map<String, Object?>? optionsReply;
   List<Object?> providers = [
     {
       'slug': 'custom',
@@ -91,9 +99,13 @@ final class _Socket {
 /// [keeps] is false, and holds a pick for a confirmation while [holds].
 final class _Rest implements HttpClientAdapter {
   HermesModelChoice? main = _current;
+
+  /// What `/api/status` says: a dashboard sign-in's gateway requires one.
+  bool authRequired = false;
   bool keeps = true;
   bool holds = false;
   int setStatus = 200;
+  String setDetail = 'Restart required: $_secret';
   Map<String, Object?>? setReply;
 
   /// The reads of `/api/model/auxiliary` (counting from 1) that fail.
@@ -117,7 +129,10 @@ final class _Rest implements HttpClientAdapter {
     (int, Object?) answer;
     switch (path) {
       case '/api/status':
-        answer = (200, {'auth_required': false, 'gateway_running': true});
+        answer = (
+          200,
+          {'auth_required': authRequired, 'gateway_running': true},
+        );
       case '/api/model/auxiliary':
         _reads++;
         answer = readFails.contains(_reads)
@@ -153,7 +168,7 @@ final class _Rest implements HttpClientAdapter {
         );
         sets.add(body);
         if (setStatus != 200) {
-          answer = (setStatus, {'detail': 'Restart required: $_secret'});
+          answer = (setStatus, {'detail': setDetail});
         } else if (holds && body['confirm_expensive_model'] != true) {
           answer = (
             200,
@@ -196,6 +211,50 @@ final class _Rest implements HttpClientAdapter {
       },
     );
   }
+}
+
+/// A dashboard sign-in's bridge: the default is [_current]; POST
+/// `/api/model/set` answers [setStatus] with [setDetail].
+final class _Bridge implements HermesDashboardBridge {
+  int setStatus = 200;
+  String setDetail = '';
+  var sets = 0;
+
+  @override
+  Future<({int status, String body})> request(
+    String method,
+    Uri url, {
+    String? body,
+    bool urgent = false,
+    bool Function()? beforeSend,
+  }) async {
+    if (beforeSend?.call() == false) {
+      throw const HermesDashboardRequestWithdrawn();
+    }
+    if (url.path == '/api/auth/ws-ticket') {
+      return (status: 200, body: '{"ticket":"synthetic-ticket"}');
+    }
+    if (url.path == '/api/model/set') {
+      sets++;
+      return (status: setStatus, body: jsonEncode({'detail': setDetail}));
+    }
+    if (url.path == '/api/model/auxiliary') {
+      return (
+        status: 200,
+        body: jsonEncode({
+          'tasks': <Object?>[],
+          'main': {'provider': _current.provider, 'model': _current.model},
+        }),
+      );
+    }
+    return (status: 200, body: '{"auth_required":true}');
+  }
+
+  @override
+  Future<void> reload() async {}
+
+  @override
+  Future<void> close() async {}
 }
 
 final class _Records implements LogSink {
@@ -346,7 +405,9 @@ void main() {
             ),
             (
               'a locked setting',
-              (rest) => rest.setStatus = 403,
+              (rest) => rest
+                ..setStatus = 403
+                ..setDetail = 'model.default is locked by the managed level',
               HermesGatewayModelOutcome.refused,
               HermesGatewayModelReason.locked,
               1,
@@ -445,6 +506,7 @@ void main() {
         seen: _current,
         confirmed: true,
       );
+      check(refused.outcome).equals(HermesGatewayModelOutcome.refused);
       check(refused.reason).equals(HermesGatewayModelReason.rejected);
     });
   });
@@ -472,6 +534,96 @@ void main() {
     check(logs.lines.join('\n'))
       ..not((it) => it.contains(_endpoint))
       ..not((it) => it.contains(_secret));
+  });
+
+  test('a default changed while the offers are read is refused unsent: the '
+      'default is compared right before the change goes', () async {
+    final (service, rest, socket) = _service();
+    socket.onOptions = () => rest.main = const HermesModelChoice(
+      provider: 'custom',
+      model: 'changed-elsewhere',
+    );
+
+    final change = await service.changeGatewayModel(_wanted, seen: _current);
+
+    check(change.reason).equals(HermesGatewayModelReason.changedElsewhere);
+    check(change.current?.model).equals('changed-elsewhere');
+    check(rest.sets).isEmpty();
+  });
+
+  test('offers with no list are a failed read, an empty list is none set '
+      'up', () async {
+    final (service, rest, socket) = _service();
+    socket.optionsReply = {'error': 'busy'};
+    await check(service.gatewayModel()).throws<FormatException>();
+    final change = await service.changeGatewayModel(_wanted, seen: _current);
+    check(change.reason).equals(HermesGatewayModelReason.failed);
+    check(rest.sets).isEmpty();
+
+    socket.optionsReply = {'providers': <Object?>[]};
+    check((await service.gatewayModel()).options).isEmpty();
+  });
+
+  test('a 403 is a lock only when the gateway says the setting is locked, '
+      'on a token sign-in and on a dashboard sign-in', () async {
+    const lock = 'model.default is locked by the managed level';
+    for (final (detail, reason) in [
+      (lock, HermesGatewayModelReason.locked),
+      ('profile_scope_mismatch', HermesGatewayModelReason.failed),
+    ]) {
+      final (service, rest, _) = _service();
+      rest
+        ..setStatus = 403
+        ..setDetail = detail;
+      final change = await service.changeGatewayModel(_wanted, seen: _current);
+      check(because: detail, change.reason).equals(reason);
+    }
+    for (final (status, detail, reason) in [
+      (403, lock, HermesGatewayModelReason.locked),
+      (
+        403,
+        'Cookie-authenticated writes must come from this dashboard\'s own '
+            'page.',
+        HermesGatewayModelReason.failed,
+      ),
+      (401, 'Sign in again.', HermesGatewayModelReason.failed),
+      (
+        503,
+        'Restart required: synthetic',
+        HermesGatewayModelReason.restartRequired,
+      ),
+    ]) {
+      final bridge = _Bridge()
+        ..setStatus = status
+        ..setDetail = detail;
+      final socket = _Socket();
+      final service = HermesDesktopApiService(
+        config: HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+          mode: HermesBackendMode.desktopGateway,
+          desktopAuthKind: HermesDesktopAuthKind.dashboardCookie,
+        ),
+        // Status is read without the sign-in; everything else goes through
+        // the bridge.
+        dio: Dio()..httpClientAdapter = (_Rest()..authRequired = true),
+        dashboardBridgeFactory: ({required root, required accessHeaders}) =>
+            bridge,
+        rpc: HermesDesktopRpcClient(
+          channelFactory: (_, _, {httpClient}) => socket.channel,
+        ),
+        gatewayStartRetryDelays: const [Duration.zero],
+      );
+      addTearDown(() async {
+        service.close();
+        await socket.incoming.close();
+      });
+
+      final change = await service.changeGatewayModel(_wanted, seen: _current);
+
+      check(because: '$status $detail', change.reason).equals(reason);
+      check(because: '$status', bridge.sets).equals(1);
+    }
   });
 
   test('gateway text is shown plain and bounded', () {

@@ -187,14 +187,18 @@ String? hermesGatewayName(Object? value) {
 
 /// The models a `model.options` reply offers, from providers that are set
 /// up (at most 1,000), and each provider's own endpoint (`api_url`), which
-/// a pick of its models is sent with. The endpoints stay in core.
+/// a pick of its models is sent with. The endpoints stay in core. Throws
+/// when the reply holds no list of providers.
 ({List<HermesGatewayModelOption> options, Map<String, String> endpoints})
 parseHermesGatewayCatalogue(Map<String, dynamic> result) {
   final options = <HermesGatewayModelOption>[];
   final endpoints = <String, String>{};
   final seen = <HermesModelChoice>{};
   final providers = result['providers'];
-  if (providers is! List) return (options: options, endpoints: endpoints);
+  // No list at all is no answer, unlike an empty one (nothing set up).
+  if (providers is! List) {
+    throw const FormatException('Hermes answered its models without a list.');
+  }
   for (final raw in providers.take(1000)) {
     if (raw is! Map || raw['authenticated'] == false) continue;
     final provider = (raw['slug'] ?? raw['id'] ?? raw['name'])

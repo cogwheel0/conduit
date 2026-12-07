@@ -751,6 +751,33 @@ impl HermesAdminStore {
         .detach();
     }
 
+    /// Whether the default model can be changed now: its row free and
+    /// neither it nor the gateway settings left read-only by a change the
+    /// gateway didn't keep. Asked where a pick or a Yes would be sent.
+    pub fn can_change_model(&self) -> bool {
+        self.model.can_change() && !self.agent.read_only()
+    }
+
+    /// Reads the context length the gateway detects for a default a change
+    /// just made, when it left one to read ([`DefaultModel::ask_detected`]).
+    fn read_detected(&mut self, cx: &mut Context<Self>) {
+        let Some(rpc) = self.rpc() else { return };
+        let Some(ticket) = self.model.ask_detected() else {
+            return;
+        };
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewayModelGet>(&NoParams);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if s.agent_current(asked) && s.model.answer_detected(ticket, result) {
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Makes `choice` the gateway's default model where the row showed
     /// `seen` (`confirmed`: after the gateway asked, and Yes was said), for
     /// the connection and profile `opened` names: nothing when another is
@@ -765,7 +792,10 @@ impl HermesAdminStore {
         confirmed: bool,
         cx: &mut Context<Self>,
     ) -> Option<Task<Option<Ended>>> {
-        if !self.still_in_use(opened) || opened.agent_epoch != self.agent_epoch {
+        if !self.still_in_use(opened)
+            || opened.agent_epoch != self.agent_epoch
+            || !self.can_change_model()
+        {
             return None;
         }
         let rpc = self.rpc()?;
@@ -792,6 +822,7 @@ impl HermesAdminStore {
                     if ended == Ended::Dropped {
                         return None;
                     }
+                    s.read_detected(cx);
                     s.changed(cx);
                     matches!(ended, Ended::Confirm { .. }).then_some(ended)
                 })

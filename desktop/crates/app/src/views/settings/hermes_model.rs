@@ -35,11 +35,10 @@ use super::controls::value;
 const WIDTH: f32 = 460.;
 
 /// The Default Model row, for a usable Desktop Gateway; none for an API
-/// server. `read_only`: the Model section takes no change now.
+/// server.
 pub fn default_model_row(
     stores: &Stores,
     drawn: &Opened,
-    read_only: bool,
     l: &L10n,
     cx: &mut App,
 ) -> Option<AnyElement> {
@@ -63,8 +62,9 @@ pub fn default_model_row(
         Some(Section::Ready) => {
             let shown = shown_label(&model, l);
             let (stores, drawn_) = (stores.clone(), drawn.clone());
+            let can_change = stores.hermes_admin.read(cx).can_change_model();
             let pick = Button::new("hermes-default-model", shown)
-                .disabled(read_only || !model.can_change())
+                .disabled(!can_change)
                 .on_click(Rc::new(move |_, window, cx| {
                     open_picker(&stores, &drawn_, window, cx);
                 }));
@@ -392,7 +392,7 @@ impl Render for ModelPicker {
                             let choice = choice.clone();
                             let _ = view.update(cx, |v, cx| v.pick(choice, cx));
                         })
-                        .keyboard_control(Ring::Outset(f32::from(t.control_radius())), window, cx),
+                        .keyboard_list_item(Ring::Inset(6.), window, cx),
                 );
             }
         }
@@ -564,6 +564,55 @@ mod tests {
         });
         vcx.run_until_parked();
         assert_eq!(daemon.calls::<methods::HermesGatewayModelSet>().len(), 1);
+    }
+
+    /// No pick or Yes is sent while the gateway settings are read-only (a
+    /// change Hermes didn't keep): a picker or a question already open
+    /// sends nothing.
+    #[gpui_kit::test]
+    fn nothing_is_sent_while_the_settings_are_read_only(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx, "model-read-only");
+        daemon.returns::<methods::HermesGatewaySettingsGet>(conduit_protocol::HermesSettingsDto {
+            available: true,
+            settings: vec![conduit_protocol::HermesSettingDto {
+                key: crate::stores::hermes_agent_settings::keys::CHECKPOINTS.into(),
+                value: crate::stores::hermes_agent_settings::flag(false),
+                choices: vec![],
+            }],
+        });
+        daemon.returns::<methods::HermesGatewaySettingsSet>(
+            conduit_protocol::HermesSettingChange {
+                outcome: conduit_protocol::HermesSettingOutcome::Refused,
+                reason: Some(conduit_protocol::HermesSettingReason::NotStored),
+                setting: None,
+            },
+        );
+        stores
+            .hermes_admin
+            .update(cx, |a, cx| a.refresh_agent_settings(cx));
+        cx.run_until_parked();
+        stores.hermes_admin.update(cx, |a, cx| {
+            let opened = a.opened();
+            a.change_agent_setting(
+                &opened,
+                crate::stores::hermes_agent_settings::keys::CHECKPOINTS,
+                crate::stores::hermes_agent_settings::flag(true),
+                crate::stores::hermes_agent_settings::flag(false),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert!(
+            stores
+                .hermes_admin
+                .read_with(cx, |a, _| !a.can_change_model())
+        );
+
+        let vcx = cx.add_empty_window();
+        vcx.update(|_, cx| cx.set_global(AutoAnswer(Some(true))));
+        vcx.update(|window, cx| pick_fast(&stores, window, cx));
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::HermesGatewayModelSet>().is_empty());
     }
 
     /// The picker sends a pick once, against the default it showed, and

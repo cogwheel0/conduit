@@ -2457,7 +2457,7 @@
   "desktopHermesStaleTasks": "{count, plural, =1{1 Hintergrundaufgabe nutzt noch einen anderen Anbieter.} other{# Hintergrundaufgaben nutzen noch einen anderen Anbieter.}}",
   "desktopHermesRoutedTools": "Hermes leitet diese Werkzeuge jetzt über Nous: {tools}.",
   "desktopHermesContextLength": "Kontextlänge",
-  "desktopHermesContextDetected": "Automatisch ({size} Token erkannt)",
+  "desktopHermesContextDetected": "Automatisch ({size} Tokens erkannt)",
   "desktopHermesContextLengthHelp": "Wie viel von einem Chat das Modell auf einmal liest. Gilt ab der nächsten Antwort.",
   "desktopHermesReasoningDefaultHelp": "Chats mit automatischem Denkaufwand verwenden diesen Wert.",
   "desktopReasoningEffortUltra": "Ultra",

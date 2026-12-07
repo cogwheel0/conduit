@@ -79,6 +79,13 @@ pub struct ModelTicket {
     pub confirmed: bool,
 }
 
+/// A read of the new default's detected context length, as asked.
+#[derive(Clone, Debug)]
+pub struct DetectedTicket {
+    seq: u64,
+    model: Option<HermesGatewayModelChoiceDto>,
+}
+
 /// How a change's answer was taken.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ended {
@@ -99,6 +106,14 @@ pub enum Ended {
 pub struct DefaultModel {
     pub section: Option<Section>,
     current: Option<HermesGatewayModelChoiceDto>,
+    /// The default as the gateway last said it, by a read or a change's
+    /// ending: what the default model's capabilities are taken from (not
+    /// `current`, which shows a change's pick while it is out).
+    verified: Option<HermesGatewayModelChoiceDto>,
+    /// The default changed: the context length detected for the one before
+    /// is gone, and the new one's is to be read.
+    detected_wanted: bool,
+    detected_asked: u64,
     options: Vec<HermesGatewayModelOptionDto>,
     detected: Option<i64>,
     /// The change out: its seq, and what was shown just before it (put
@@ -133,6 +148,13 @@ impl DefaultModel {
     pub fn current_option(&self) -> Option<&HermesGatewayModelOptionDto> {
         let current = self.current.as_ref()?;
         self.options.iter().find(|o| o.choice == *current)
+    }
+
+    /// What the gateway says of the default it last confirmed: what the
+    /// rows that depend on the model follow, a change's pick never.
+    pub fn verified_option(&self) -> Option<&HermesGatewayModelOptionDto> {
+        let verified = self.verified.as_ref()?;
+        self.options.iter().find(|o| o.choice == *verified)
     }
 
     pub fn notice(&self) -> Option<&ModelNotice> {
@@ -186,13 +208,16 @@ impl DefaultModel {
             }
             Ok(dto) => {
                 self.options = dto.options;
-                self.detected = dto.detected_context_length;
                 // A change out keeps what it shows, and one that ended after
                 // this read was asked keeps what it left.
                 let left_alone =
                     self.change.is_some() || self.ended.is_some_and(|at| at >= ticket.seq);
                 if !left_alone {
-                    self.current = dto.current;
+                    // The size detected for the default this read shows.
+                    self.detected = dto.detected_context_length;
+                    self.detected_wanted = false;
+                    self.current = dto.current.clone();
+                    self.verified = dto.current;
                     self.notice = None;
                     self.notes = None;
                 }
@@ -207,6 +232,39 @@ impl DefaultModel {
                 }
             }
         }
+        true
+    }
+
+    /// A read for the new default's detected context length, when a change
+    /// left it to be read (taken once).
+    pub fn ask_detected(&mut self) -> Option<DetectedTicket> {
+        if !std::mem::take(&mut self.detected_wanted) {
+            return None;
+        }
+        self.detected_asked += 1;
+        Some(DetectedTicket {
+            seq: self.detected_asked,
+            model: self.verified.clone(),
+        })
+    }
+
+    /// The detected-length read `ticket` asked answered: its size is taken
+    /// only if it is the newest such read, no change is out, and the read is
+    /// of the default the store still shows; nothing else of it is.
+    pub fn answer_detected(
+        &mut self,
+        ticket: DetectedTicket,
+        answer: Result<HermesGatewayModelDto, RpcError>,
+    ) -> bool {
+        let Ok(dto) = answer else { return false };
+        if ticket.seq != self.detected_asked
+            || self.change.is_some()
+            || dto.current != ticket.model
+            || self.verified != ticket.model
+        {
+            return false;
+        }
+        self.detected = dto.detected_context_length;
         true
     }
 
@@ -261,25 +319,34 @@ impl DefaultModel {
                         notice: change.notice,
                     }),
                 ),
+                // A read came with it, its default none or a model.
                 HermesModelChangeOutcome::Confirm => {
                     ended = Ended::Confirm {
                         choice: ticket.choice.clone(),
                         seen: ticket.seen.clone(),
                         warning: change.warning,
                     };
-                    (change.current.or(rollback), None, None)
+                    (change.current, None, None)
+                }
+                // No read after it: what was shown stays.
+                HermesModelChangeOutcome::Unknown
+                    if change.reason == Some(HermesModelChangeReason::Unverified) =>
+                {
+                    (rollback, Some(ModelNotice::OutcomeUnverified), None)
                 }
                 HermesModelChangeOutcome::Unknown => {
-                    let notice = if change.reason == Some(HermesModelChangeReason::Unverified) {
-                        ModelNotice::OutcomeUnverified
-                    } else {
-                        ModelNotice::OutcomeUnknown
-                    };
-                    (change.current.or(rollback), Some(notice), None)
+                    (change.current, Some(ModelNotice::OutcomeUnknown), None)
+                }
+                // Refused before anything was read: what was shown stays.
+                HermesModelChangeOutcome::Refused
+                    if change.reason == Some(HermesModelChangeReason::Failed)
+                        && change.current.is_none() =>
+                {
+                    (rollback, Some(ModelNotice::SaveFailed), None)
                 }
                 HermesModelChangeOutcome::Refused => {
                     let notice = refusal(change.reason);
-                    (change.current.or(rollback), Some(notice), None)
+                    (change.current, Some(notice), None)
                 }
             },
             // The daemon couldn't be asked, or lost the answer.
@@ -300,6 +367,14 @@ impl DefaultModel {
         if notice == Some(ModelNotice::NotStored) {
             self.read_only = Some(self.reads_asked);
         }
+        // What the gateway now has (with no read, what was shown before).
+        // Another default than the one confirmed before: the size detected
+        // for that one is gone, and the new one's is to be read.
+        if current != self.verified {
+            self.detected = None;
+            self.detected_wanted = true;
+        }
+        self.verified = current.clone();
         self.current = current;
         self.notice = notice;
         self.notes = notes;
@@ -453,7 +528,7 @@ mod tests {
                 Ok(change(
                     HermesModelChangeOutcome::Refused,
                     Some(HermesModelChangeReason::Locked),
-                    None,
+                    Some("demo-model"),
                 )),
                 Some("demo-model"),
                 Some(ModelNotice::Locked),
@@ -469,6 +544,31 @@ mod tests {
             ),
             (
                 Err(rpc_error(ErrorCode::InvalidParams)),
+                Some("demo-model"),
+                Some(ModelNotice::SaveFailed),
+            ),
+            // A read that found no default shows none.
+            (
+                Ok(change(
+                    HermesModelChangeOutcome::Refused,
+                    Some(HermesModelChangeReason::ChangedElsewhere),
+                    None,
+                )),
+                None,
+                Some(ModelNotice::ChangedElsewhere),
+            ),
+            (
+                Ok(change(HermesModelChangeOutcome::Unknown, None, None)),
+                None,
+                Some(ModelNotice::OutcomeUnknown),
+            ),
+            // Refused before anything was read: what was shown stays.
+            (
+                Ok(change(
+                    HermesModelChangeOutcome::Refused,
+                    Some(HermesModelChangeReason::Failed),
+                    None,
+                )),
                 Some("demo-model"),
                 Some(ModelNotice::SaveFailed),
             ),
@@ -536,6 +636,55 @@ mod tests {
         let after = s.ask_read();
         assert!(s.answer_read(after, Ok(read("demo-fast"))));
         assert_eq!(s.notes(), None);
+    }
+
+    #[test]
+    fn the_rows_follow_the_confirmed_default_and_a_new_one_has_its_size_read() {
+        let mut s = shown();
+        let ticket = s.begin_change(choice("demo-fast"), None, false).unwrap();
+        // The pick is shown while it is out; what depends on the model
+        // still follows the default the gateway confirmed.
+        assert_eq!(s.current(), Some(&choice("demo-fast")));
+        assert_eq!(
+            s.verified_option().map(|o| o.choice.model.as_str()),
+            Some("demo-model")
+        );
+        assert!(s.ask_detected().is_none());
+        s.end_change(
+            &ticket,
+            Ok(HermesGatewayModelChange {
+                stale_tasks: vec!["vision".into()],
+                ..change(HermesModelChangeOutcome::Made, None, Some("demo-fast"))
+            }),
+        );
+        assert_eq!(
+            s.verified_option().map(|o| o.choice.model.as_str()),
+            Some("demo-fast")
+        );
+        // The old model's size is gone; the new one's is read once.
+        assert_eq!(s.detected(), None);
+        let detected = s.ask_detected().expect("the new size is read");
+        assert!(s.ask_detected().is_none());
+        let mut answer = read("demo-fast");
+        answer.detected_context_length = Some(32768);
+        assert!(s.answer_detected(detected, Ok(answer)));
+        assert_eq!(s.detected(), Some(32768));
+        // The change's notes stay.
+        assert_eq!(s.notes().map(|n| n.stale_tasks), Some(1));
+
+        // A size read for another default than the one shown is dropped.
+        let ticket = s.begin_change(choice("demo-model"), None, false).unwrap();
+        s.end_change(
+            &ticket,
+            Ok(change(
+                HermesModelChangeOutcome::Made,
+                None,
+                Some("demo-model"),
+            )),
+        );
+        let detected = s.ask_detected().unwrap();
+        assert!(!s.answer_detected(detected, Ok(read("other"))));
+        assert_eq!(s.detected(), None);
     }
 
     #[test]

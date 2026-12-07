@@ -573,15 +573,11 @@ fn model_rows(
     cx: &mut App,
 ) -> Vec<AnyElement> {
     let model = stores.hermes_admin.read(cx).model.clone();
-    let offered = model.current_option().cloned();
+    // The rows that depend on the model follow the default the gateway
+    // confirmed, not a pick still out.
+    let offered = model.verified_option().cloned();
     let mut rows = vec![];
-    rows.extend(super::hermes_model::default_model_row(
-        stores,
-        drawn,
-        s.read_only(),
-        l,
-        cx,
-    ));
+    rows.extend(super::hermes_model::default_model_row(stores, drawn, l, cx));
     if let Some(f) = s.field(keys::CONTEXT_LENGTH) {
         let input = fields.read(cx).context.clone();
         let title = l.desktop_hermes_context_length();
