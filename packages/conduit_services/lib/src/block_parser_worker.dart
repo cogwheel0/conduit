@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:isolate';
 
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -142,6 +143,8 @@ final class InlineBlockParser implements BlockParser {
 /// isolates.
 final class BlockParserWorker implements BlockParser {
   Isolate? _isolate;
+  Isolate? _exitingIsolate;
+  Completer<void>? _exited;
   SendPort? _workerPort;
   ReceivePort? _responsePort;
   Future<SendPort>? _starting;
@@ -157,16 +160,22 @@ final class BlockParserWorker implements BlockParser {
   /// Whether the background isolate has been started and not yet torn down.
   bool get isRunning => _isolate != null && !_closed;
 
+  /// Number of requests currently registered and awaiting a worker reply.
+  int get pendingCount => _pending.length;
+
+  /// Whether a spawned isolate has finished exiting.
+  bool get hasExited => _exited?.isCompleted ?? false;
+
   @override
   Future<List<ParsedBlocks>> parseBatch(List<BatchBlockItem> items) async {
     if (_closed) throw StateError('BlockParserWorker is closed');
     if (items.isEmpty) return const <ParsedBlocks>[];
-    final port = await _ensureStarted();
+    final port = _workerPort ?? await _ensureStarted();
     if (_closed) throw StateError('BlockParserWorker is closed');
     final id = _nextId++;
     final completer = Completer<Object?>();
     _pending[id] = completer;
-    port.send(_BatchCommand(id, items));
+    port.send(_BatchCommand(id, _stripBatchItems(items)));
     final result = await completer.future;
     return result! as List<ParsedBlocks>;
   }
@@ -174,12 +183,12 @@ final class BlockParserWorker implements BlockParser {
   @override
   Future<ParsedBlocks> parseStream(StreamBlockRequest request) async {
     if (_closed) throw StateError('BlockParserWorker is closed');
-    final port = await _ensureStarted();
+    final port = _workerPort ?? await _ensureStarted();
     if (_closed) throw StateError('BlockParserWorker is closed');
     final id = _nextId++;
     final completer = Completer<Object?>();
     _pending[id] = completer;
-    port.send(_StreamCommand(id, request));
+    port.send(_StreamCommand(id, _stripStreamRequest(request)));
     final result = await completer.future;
     return result! as ParsedBlocks;
   }
@@ -234,19 +243,23 @@ final class BlockParserWorker implements BlockParser {
       rethrow;
     }
 
+    final exitPort = ReceivePort();
+    final exited = Completer<void>();
+    isolate.addOnExitListener(exitPort.sendPort);
+    unawaited(
+      exitPort.first.whenComplete(() {
+        exitPort.close();
+        if (identical(_exitingIsolate, isolate)) _exitingIsolate = null;
+        if (!exited.isCompleted) exited.complete();
+      }),
+    );
+    _exited = exited;
+    _exitingIsolate = isolate;
+
     if (_closed) {
       responsePort.close();
-      final exitPort = ReceivePort();
-      isolate.addOnExitListener(exitPort.sendPort);
       isolate.kill(priority: Isolate.immediate);
-      try {
-        await exitPort.first.timeout(
-          const Duration(seconds: 2),
-          onTimeout: () => null,
-        );
-      } finally {
-        exitPort.close();
-      }
+      await exited.future.timeout(const Duration(seconds: 2), onTimeout: () {});
       if (!ready.isCompleted) {
         ready.completeError(StateError('BlockParserWorker is closed'));
       }
@@ -324,30 +337,54 @@ final class BlockParserWorker implements BlockParser {
 
   @override
   Future<void> dispose() async {
-    final isolate = _isolate;
     final starting = _starting;
-    if (isolate == null) {
-      close();
-      if (starting != null) {
-        await starting.then<void>((_) {}, onError: (_) {});
-      }
-      return;
-    }
-    final exitPort = ReceivePort();
-    isolate.addOnExitListener(exitPort.sendPort);
     close();
-    try {
-      await exitPort.first.timeout(
-        const Duration(seconds: 2),
-        onTimeout: () {
-          isolate.kill(priority: Isolate.immediate);
-          return null;
-        },
-      );
-    } finally {
-      exitPort.close();
+    if (starting != null) {
+      await starting.then<void>((_) {}, onError: (_) {});
     }
+    final exited = _exited;
+    if (exited == null || exited.isCompleted) return;
+    await exited.future.timeout(
+      const Duration(seconds: 2),
+      onTimeout: () async {
+        _exitingIsolate?.kill(priority: Isolate.immediate);
+        await exited.future.timeout(
+          const Duration(seconds: 2),
+          onTimeout: () {},
+        );
+      },
+    );
   }
+}
+
+List<BatchBlockItem> _stripBatchItems(List<BatchBlockItem> items) =>
+    <BatchBlockItem>[
+      for (final item in items)
+        if (item is MessageBlockItem && item.message.versions.isNotEmpty)
+          MessageBlockItem(
+            message: item.message.copyWith(
+              versions: const <core.ChatMessageVersion>[],
+            ),
+            carriedSources: item.carriedSources,
+          )
+        else
+          item,
+    ];
+
+StreamBlockRequest _stripStreamRequest(StreamBlockRequest request) {
+  final answer = request.answer;
+  if (answer.versions.isEmpty && answer.content.isEmpty) return request;
+  return StreamBlockRequest(
+    streamId: request.streamId,
+    answer: answer.copyWith(
+      content: '',
+      versions: const <core.ChatMessageVersion>[],
+    ),
+    content: request.content,
+    carriedSources: request.carriedSources,
+    streaming: request.streaming,
+    release: request.release,
+  );
 }
 
 ParsedBlocks _parseBatchItem(BatchBlockItem item) => switch (item) {
@@ -367,7 +404,8 @@ ParsedBlocks _parseBatchItem(BatchBlockItem item) => switch (item) {
 
 final class _StreamState {
   final StreamingContentBlocks live = StreamingContentBlocks();
-  int reportedClosedLength = 0;
+  String reportedPrefix = '';
+  List<int> reportedSourceNumbers = const <int>[];
 }
 
 ParsedBlocks _parseStreamRequest(
@@ -391,8 +429,16 @@ ParsedBlocks _parseStreamRequest(
   StreamingContentPrefix? closedPrefix;
   if (state != null && !request.release) {
     final closed = state.live.closedPrefix;
-    if (closed != null && closed.prefix.length != state.reportedClosedLength) {
-      state.reportedClosedLength = closed.prefix.length;
+    if (closed == null) {
+      state.reportedPrefix = '';
+      state.reportedSourceNumbers = const <int>[];
+    } else if (closed.prefix != state.reportedPrefix ||
+        !const ListEquality<int>().equals(
+          closed.sourceNumbers,
+          state.reportedSourceNumbers,
+        )) {
+      state.reportedPrefix = closed.prefix;
+      state.reportedSourceNumbers = closed.sourceNumbers;
       closedPrefix = closed;
     }
   }

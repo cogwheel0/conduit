@@ -124,35 +124,129 @@ void main() {
       expect(worker.isRunning, isFalse);
     });
 
-    test('dispose while running rejects in-flight work and exits', () async {
+    test(
+      'dispose while running rejects registered in-flight work and exits',
+      () async {
+        final worker = BlockParserWorker();
+        await worker.parseBatch(<BatchBlockItem>[
+          MessageBlockItem(message: answer(), carriedSources: const []),
+        ]);
+        expect(worker.isRunning, isTrue);
+
+        final inFlight = worker.parseBatch(<BatchBlockItem>[
+          MessageBlockItem(
+            message: answer(id: 'pending-1'),
+            carriedSources: const [],
+          ),
+        ]);
+        // On a warm worker the command is registered synchronously in _pending
+        // before yielding to the event loop, so dispose() must cancel it.
+        expect(worker.pendingCount, 1);
+        final rejected = expectLater(inFlight, throwsStateError);
+        await worker.dispose();
+        await rejected;
+        expect(worker.pendingCount, 0);
+        expect(worker.isClosed, isTrue);
+        expect(worker.isRunning, isFalse);
+        expect(worker.hasExited, isTrue);
+      },
+    );
+
+    test('close() followed by dispose() still awaits worker exit', () async {
       final worker = BlockParserWorker();
       await worker.parseBatch(<BatchBlockItem>[
         MessageBlockItem(message: answer(), carriedSources: const []),
       ]);
       expect(worker.isRunning, isTrue);
+      expect(worker.hasExited, isFalse);
 
-      final bigText = List<String>.filled(
-        40,
-        'Paragraph with `code` and \$5 [1].\n\n```dart\nfinal x = 1;\n```\n\n',
-      ).join();
-      final inFlight = worker.parseBatch(<BatchBlockItem>[
-        for (var i = 0; i < 6; i++)
-          MessageBlockItem(
-            message: answer(id: 'big-$i', content: bigText),
+      worker.close();
+      expect(worker.isClosed, isTrue);
+      await worker.dispose();
+      expect(worker.hasExited, isTrue);
+    });
+
+    test(
+      'reports replacement checkpoint when citation numbers change at same cut '
+      'and honors same-turn releaseStream on a warm worker',
+      () async {
+        final worker = BlockParserWorker();
+        addTearDown(worker.dispose);
+
+        const content = 'Paragraph one [1].\n\nParagraph two\n';
+        final msgNoSources = answer(
+          id: 'cite-stream',
+          content: '',
+          streaming: true,
+        ).copyWith(sources: const <ChatSourceReference>[]);
+        final msgWithSource = answer(
+          id: 'cite-stream',
+          content: '',
+          streaming: true,
+        );
+
+        final first = await worker.parseStream(
+          StreamBlockRequest(
+            streamId: 7,
+            answer: msgNoSources,
+            content: content,
             carriedSources: const [],
           ),
-      ]);
-      final settled = inFlight.then<Object?>(
-        (value) => value,
-        onError: (Object error) => error,
-      );
-      await worker.dispose();
-      final outcome = await settled;
-      // Either completed just before kill or rejected cleanly with StateError.
-      expect(outcome, anyOf(isA<List<ParsedBlocks>>(), isA<StateError>()));
-      expect(worker.isClosed, isTrue);
-      expect(worker.isRunning, isFalse);
-    });
+        );
+        expect(first.closedPrefix, isNotNull);
+        expect(first.closedPrefix!.sourceNumbers, isEmpty);
+
+        // Same prefix length, updated citation numbers: must emit a new
+        // checkpoint rather than suppressing it by length alone.
+        final second = await worker.parseStream(
+          StreamBlockRequest(
+            streamId: 7,
+            answer: msgWithSource,
+            content: content,
+            carriedSources: const [],
+          ),
+        );
+        expect(second.closedPrefix, isNotNull);
+        expect(second.closedPrefix!.prefix, first.closedPrefix!.prefix);
+        expect(second.closedPrefix!.sourceNumbers, <int>[1]);
+
+        // Unchanged prefix and citation numbers: checkpoint is omitted.
+        final third = await worker.parseStream(
+          StreamBlockRequest(
+            streamId: 7,
+            answer: msgWithSource,
+            content: '${content}more',
+            carriedSources: const [],
+          ),
+        );
+        expect(third.closedPrefix, isNull);
+
+        // Warm worker same-turn parseStream + releaseStream: the release
+        // command is ordered after the parse command so stream state is
+        // removed and the next parse for stream 7 starts fresh (reporting
+        // closedPrefix again).
+        final inFlight = worker.parseStream(
+          StreamBlockRequest(
+            streamId: 7,
+            answer: msgWithSource,
+            content: '${content}more!',
+            carriedSources: const [],
+          ),
+        );
+        worker.releaseStream(7);
+        await inFlight;
+
+        final fresh = await worker.parseStream(
+          StreamBlockRequest(
+            streamId: 7,
+            answer: msgWithSource,
+            content: content,
+            carriedSources: const [],
+          ),
+        );
+        expect(fresh.closedPrefix, isNotNull);
+      },
+    );
   });
 
   group('MessageBlocks.prepare', () {

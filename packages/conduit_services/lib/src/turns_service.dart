@@ -655,7 +655,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return null;
     }
     _refreshText(session, turn);
-    if (turn.hasParsedBlocks) {
+    final answer = _answerOf(session, turn);
+    final inputs = answer == null ? null : messageBlockInputsHash(answer);
+    if (turn.hasParsedBlocks &&
+        turn.parsedText == turn.text &&
+        (answer == null || turn.parsedBlockInputs == inputs)) {
       return TurnBlocks(
         chatId: turn.chatId,
         messageId: turn.messageId,
@@ -3441,7 +3445,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool finished = false,
   }) {
     final companion = turn.companions[id]!;
-    if (companion.hasParsedBlocks) {
+    final answer = session.scope.isDisposed
+        ? null
+        : session.scope.messages.where((m) => m.id == id).lastOrNull;
+    final inputs = answer == null ? null : messageBlockInputsHash(answer);
+    if (companion.hasParsedBlocks &&
+        companion.parsedText == companion.text &&
+        (answer == null || companion.parsedBlockInputs == inputs) &&
+        companion.parsedFinished == finished) {
       return TurnBlocks(
         chatId: turn.chatId,
         messageId: id,
@@ -3466,6 +3477,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         : session.scope.messages.where((m) => m.id == id).lastOrNull;
     if (answer != null) {
       companion.blocksEpoch++;
+      if (!finished && companion.blocksInFlight) {
+        companion.blocksReschedule = true;
+      }
       companion.lastBlocks = MessageBlocks.toDtos(
         assistantMessageBlocks(
           answer,
@@ -3479,6 +3493,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ),
       );
       companion.lastArtifacts = MessageBlocks.artifacts(companion.text);
+      companion.parsedText = companion.text;
+      companion.parsedBlockInputs = messageBlockInputsHash(answer);
+      companion.parsedFinished = finished;
       companion.hasParsedBlocks = true;
     }
     return TurnBlocks(
@@ -3997,6 +4014,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       session,
       turn,
     ).carriedSources(answer, content: text);
+    final blockInputs = messageBlockInputsHash(answer);
     final epoch = ++turn.blocksEpoch;
     turn.blocksInFlight = true;
     turn.blocksReschedule = false;
@@ -4007,6 +4025,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         epoch: epoch,
         answer: answer,
         text: text,
+        blockInputs: blockInputs,
         carried: carried,
         tasks: tasks,
       ),
@@ -4019,6 +4038,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required int epoch,
     required ChatMessage answer,
     required String text,
+    required int blockInputs,
     required List<ChatSourceReference> carried,
     required List<ChatTaskDto>? tasks,
   }) async {
@@ -4041,6 +4061,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
           error: error,
           stackTrace: stackTrace,
         );
+        if (!turn.finished &&
+            !turn.expiring &&
+            !session.scope.isDisposed &&
+            turn.blocksReschedule) {
+          turn.blocksReschedule = false;
+          _scheduleBlocks(session, turn);
+        }
       }
       return;
     }
@@ -4051,6 +4078,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         session.scope.isDisposed) {
       return;
     }
+    if (parsed.closedPrefix case final prefix?) {
+      turn.closedPrefix = prefix;
+    }
     if (turn.blocksEpoch != epoch) {
       if (turn.blocksReschedule) {
         turn.blocksReschedule = false;
@@ -4058,11 +4088,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       return;
     }
-    if (parsed.closedPrefix case final prefix?) {
-      turn.closedPrefix = prefix;
-    }
     turn.lastBlocks = parsed.blocks;
     turn.lastArtifacts = parsed.artifacts;
+    turn.parsedText = text;
+    turn.parsedBlockInputs = blockInputs;
     turn.hasParsedBlocks = true;
     _events.emit(
       ConduitEventSpecs.turnBlocks,
@@ -4116,6 +4145,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       session,
       turn,
     ).carriedSources(answer, content: text);
+    final blockInputs = messageBlockInputsHash(answer);
     final epoch = ++companion.blocksEpoch;
     companion.blocksInFlight = true;
     companion.blocksReschedule = false;
@@ -4128,6 +4158,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         epoch: epoch,
         answer: answer,
         text: text,
+        blockInputs: blockInputs,
         carried: carried,
       ),
     );
@@ -4141,6 +4172,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required int epoch,
     required ChatMessage answer,
     required String text,
+    required int blockInputs,
     required List<ChatSourceReference> carried,
   }) async {
     final ParsedBlocks parsed;
@@ -4162,6 +4194,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
           error: error,
           stackTrace: stackTrace,
         );
+        if (!companion.finished &&
+            !turn.finished &&
+            !turn.expiring &&
+            !session.scope.isDisposed &&
+            companion.blocksReschedule) {
+          companion.blocksReschedule = false;
+          _scheduleCompanionBlocks(session, turn, id);
+        }
       }
       return;
     }
@@ -4173,6 +4213,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         session.scope.isDisposed) {
       return;
     }
+    if (parsed.closedPrefix case final prefix?) {
+      companion.closedPrefix = prefix;
+    }
     if (companion.blocksEpoch != epoch) {
       if (companion.blocksReschedule) {
         companion.blocksReschedule = false;
@@ -4180,11 +4223,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       return;
     }
-    if (parsed.closedPrefix case final prefix?) {
-      companion.closedPrefix = prefix;
-    }
     companion.lastBlocks = parsed.blocks;
     companion.lastArtifacts = parsed.artifacts;
+    companion.parsedText = text;
+    companion.parsedBlockInputs = blockInputs;
+    companion.parsedFinished = false;
     companion.hasParsedBlocks = true;
     _events.emit(
       ConduitEventSpecs.turnBlocks,
@@ -4212,6 +4255,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final answer = _answerOf(session, turn);
     if (answer != null) {
       turn.blocksEpoch++;
+      if (!finished && turn.blocksInFlight) {
+        turn.blocksReschedule = true;
+      }
       turn.lastBlocks = MessageBlocks.toDtos(
         assistantMessageBlocks(
           answer,
@@ -4225,6 +4271,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ),
       );
       turn.lastArtifacts = MessageBlocks.artifacts(turn.text);
+      turn.parsedText = turn.text;
+      turn.parsedBlockInputs = messageBlockInputsHash(answer);
       turn.hasParsedBlocks = true;
     }
     return TurnBlocks(
@@ -6322,6 +6370,9 @@ final class _Companion {
   bool blocksReschedule = false;
   int blocksEpoch = 0;
   bool hasParsedBlocks = false;
+  String? parsedText;
+  int? parsedBlockInputs;
+  bool parsedFinished = false;
   StreamingContentPrefix? closedPrefix;
   List<MessageBlockDto> lastBlocks = const <MessageBlockDto>[];
   List<ArtifactDto> lastArtifacts = const <ArtifactDto>[];
@@ -6390,6 +6441,10 @@ final class _Turn {
 
   /// Whether at least one parse has populated [lastBlocks] and [lastArtifacts].
   bool hasParsedBlocks = false;
+
+  /// The text and block-input hash that [lastBlocks] were built for.
+  String? parsedText;
+  int? parsedBlockInputs;
 
   /// Closed prefix checkpoint from the background worker, reused on finish.
   StreamingContentPrefix? closedPrefix;

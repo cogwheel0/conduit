@@ -666,69 +666,83 @@ final class ChatsService {
       // turn, with all it showed, under the names the scope answers to.
       // Hermes's record has a row a tool step, which a turn's last row
       // only partly says.
-      List<core.ChatMessage>? shown;
-      while (shown == null) {
+      while (true) {
+        final connection = hermes.connection.gateway;
+        final List<core.ChatMessage> messages;
+        final int forgotten;
+        final int? revision;
         final open = turns?.openMessages(id);
         if (open != null && open.isNotEmpty) {
-          shown = open;
-          break;
+          forgotten = hermes.forgets(sessionId);
+          revision = turns?.staleHermesRevision(id);
+          messages = open;
+        } else {
+          final staleRevision = turns?.staleHermesRevision(id);
+          if (staleRevision == null) {
+            forgotten = hermes.forgets(sessionId);
+            final read = await hermes.transcript(sessionId);
+            // A restore or undo while this read was out: it may hold turns
+            // that one took off. The chat is read again as it is now.
+            if (hermes.forgets(sessionId) != forgotten) continue;
+            revision = null;
+            messages = read;
+          } else {
+            // A chat a restore or undo left stale is shown only as the
+            // gateway has it: a read that failed, or one no client was there
+            // to make, shows nothing of what it held before.
+            final List<core.ChatMessage>? read;
+            try {
+              read = await hermes.gatewayTranscript(sessionId);
+            } on Object catch (error) {
+              throw _staleNotRead(error);
+            }
+            if (read == null) throw _staleNotRead(null);
+            // Another restore or undo since this read began: it may hold turns
+            // that one took off, so it is neither installed nor shown. The chat
+            // is read again as it is now.
+            if (turns?.staleHermesRevision(id) != staleRevision) continue;
+            turns?.adoptHermesRead(
+              id,
+              read,
+              connection: connection,
+              revision: staleRevision,
+            );
+            forgotten = hermes.forgets(sessionId);
+            revision = turns?.staleHermesRevision(id);
+            messages = read;
+          }
         }
-        final connection = hermes.connection.gateway;
-        final revision = turns?.staleHermesRevision(id);
-        if (revision == null) {
-          final forgotten = hermes.forgets(sessionId);
-          final read = await hermes.transcript(sessionId);
-          // A restore or undo while this read was out: it may hold turns
-          // that one took off. The chat is read again as it is now.
-          if (hermes.forgets(sessionId) != forgotten) continue;
-          shown = read;
-          break;
+        final title =
+            await hermes.titleOf(sessionId) ??
+            (messages.isEmpty ? '' : messages.first.content.split('\n').first);
+        final parsedMessages = await _messages(messages);
+        // A restore, undo, or gateway reconnect while title or parsing ran:
+        // the transcript read above may include removed turns, so read again.
+        if (hermes.forgets(sessionId) != forgotten ||
+            turns?.staleHermesRevision(id) != revision ||
+            hermes.connection.gateway != connection) {
+          continue;
         }
-        // A chat a restore or undo left stale is shown only as the
-        // gateway has it: a read that failed, or one no client was there
-        // to make, shows nothing of what it held before.
-        final List<core.ChatMessage>? read;
-        try {
-          read = await hermes.gatewayTranscript(sessionId);
-        } on Object catch (error) {
-          throw _staleNotRead(error);
-        }
-        if (read == null) throw _staleNotRead(null);
-        // Another restore or undo since this read began: it may hold turns
-        // that one took off, so it is neither installed nor shown. The chat
-        // is read again as it is now.
-        if (turns?.staleHermesRevision(id) != revision) continue;
-        shown = read;
-        turns?.adoptHermesRead(
-          id,
-          read,
-          connection: connection,
-          revision: revision,
+        return ChatDetail(
+          summary: ChatSummary(
+            id: id,
+            title: title,
+            updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+          ),
+          messages: parsedMessages,
+          // Its history's actions, its agent's work, and its context
+          // window and usage.
+          abilities: hermes.abilities(sessionId),
+          hermes: hermes.chatState(sessionId),
         );
       }
-      final messages = shown;
-      return ChatDetail(
-        summary: ChatSummary(
-          id: id,
-          title:
-              await hermes.titleOf(sessionId) ??
-              (messages.isEmpty
-                  ? ''
-                  : messages.first.content.split('\n').first),
-          updatedAtMs: DateTime.now().millisecondsSinceEpoch,
-        ),
-        messages: await _messages(messages),
-        // Its history's actions, its agent's work, and its context
-        // window and usage.
-        abilities: hermes.abilities(sessionId),
-        hermes: hermes.chatState(sessionId),
-      );
     }
     // Never in the database, so never in the list. The transcript lives
     // only in the daemon's memory. Known by membership rather than by the
     // `local:` prefix, which a direct chat awaiting its first sync to Open
     // WebUI also carries -- and that one *is* in the database.
     if (_temporary.contains(id)) {
+      final account = captureAccount();
       final messages = _temporary.transcript(id);
       final now = DateTime.now();
       final title = messages.isEmpty
@@ -741,21 +755,29 @@ final class ChatsService {
         updatedAt: now,
         messages: messages,
       );
+      final parsedMessages = await _messages(
+        messages,
+        conversation: conversation,
+      );
+      final abilities = await _abilities(conversation, temporary: true);
+      if (!account.isCurrent || !_temporary.contains(id)) return null;
       return ChatDetail(
         summary: ChatSummary(
           id: id,
           title: title,
           updatedAtMs: now.millisecondsSinceEpoch,
         ),
-        messages: await _messages(messages, conversation: conversation),
+        messages: parsedMessages,
         temporary: true,
-        abilities: await _abilities(conversation, temporary: true),
+        abilities: abilities,
       );
     }
+    final account = captureAccount();
     final conversations = await readSettled(
       _container,
       conversationsProvider.future,
     );
+    if (!account.isCurrent) return null;
     // Only the pages the sidebar has loaded. A conversation further back --
     // a search hit, a `conduit://` link, a notification -- is still one to
     // open, so its absence here only means loading it without an envelope.
@@ -801,16 +823,19 @@ final class ChatsService {
     final shareId = conversation.shareId;
     final queued =
         await _queued?.forChat(id) ?? const <String, QueuedCompletionDto>{};
+    final parsedMessages = await _messages(
+      conversation.messages,
+      conversation: conversation,
+      queued: queued,
+    );
+    final abilities = await _abilities(conversation);
+    if (!account.isCurrent) return null;
     return ChatDetail(
       summary: opened,
-      messages: await _messages(
-        conversation.messages,
-        conversation: conversation,
-        queued: queued,
-      ),
+      messages: parsedMessages,
       systemPrompt: prompt == null || prompt.isEmpty ? null : prompt,
       readOnly: opened.readOnly,
-      abilities: await _abilities(conversation),
+      abilities: abilities,
       shareId: shareId == null || shareId.isEmpty ? null : shareId,
       tasks: chatTaskDtos(conversation.metadata),
     );
