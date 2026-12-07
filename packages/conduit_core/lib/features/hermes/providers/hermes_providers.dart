@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
-import 'package:riverpod/misc.dart' show Override;
+import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:uuid/uuid.dart';
@@ -2986,10 +2986,14 @@ void _noteHermesSessionTitle(
 /// Keeps the session list and the open chat on each title [service] hears
 /// Hermes give a session, for as long as [ref] lives.
 void followHermesSessionTitles(Ref ref, HermesDesktopApiService service) {
+  // Through the container: the list and the chat's messages depend on the
+  // service [ref] provides, and Riverpod refuses a provider reaching its own
+  // dependents. These are one-off commands, not dependencies.
+  final container = ref.container;
   final titles = service.sessionTitleChanges.listen((change) {
     _noteHermesSessionTitle(service, change.sessionId, change.title);
-    ref.invalidate(hermesSessionsProvider);
-    adoptHermesSessionTitle(ref, change.sessionId, change.title);
+    container.invalidate(hermesSessionsProvider);
+    _adoptHermesSessionTitle(container.read, change.sessionId, change.title);
   });
   ref.onDispose(titles.cancel);
 }
@@ -2997,10 +3001,17 @@ void followHermesSessionTitles(Ref ref, HermesDesktopApiService service) {
 /// Gives the open Hermes chat of session [sessionId] the title Hermes has
 /// for it: Hermes's title wins, as Hermes Desktop shows it, and a rename
 /// made here reaches Hermes first. A Bot Chat keeps its bot's name.
-void adoptHermesSessionTitle(Ref ref, String sessionId, String title) {
+void adoptHermesSessionTitle(Ref ref, String sessionId, String title) =>
+    _adoptHermesSessionTitle(ref.read, sessionId, title);
+
+void _adoptHermesSessionTitle(
+  T Function<T>(ProviderListenable<T> provider) read,
+  String sessionId,
+  String title,
+) {
   final adopted = title.trim();
   if (adopted.isEmpty || adopted == kHermesUntitledSessionTitle) return;
-  final active = ref.read(activeConversationProvider);
+  final active = read(activeConversationProvider);
   if (active == null ||
       !isNativeHermesConversation(active) ||
       active.metadata['hermesSessionId'] != sessionId ||
@@ -3011,18 +3022,16 @@ void adoptHermesSessionTitle(Ref ref, String sessionId, String title) {
   // The shown messages, not the chat's last snapshot of them: a same-chat
   // update takes its messages as the transcript, and a reply may be
   // streaming.
-  final shown = ref.read(chatMessagesProvider);
-  ref
-      .read(activeConversationProvider.notifier)
-      .set(
-        inheritNativeHermesConversationProvenance(
-          active,
-          active.copyWith(
-            title: adopted,
-            messages: shown.isEmpty ? active.messages : shown,
-          ),
-        ),
-      );
+  final shown = read(chatMessagesProvider);
+  read(activeConversationProvider.notifier).set(
+    inheritNativeHermesConversationProvenance(
+      active,
+      active.copyWith(
+        title: adopted,
+        messages: shown.isEmpty ? active.messages : shown,
+      ),
+    ),
+  );
 }
 
 /// [raw] session rows as summaries, newest first. Rows without an id go.

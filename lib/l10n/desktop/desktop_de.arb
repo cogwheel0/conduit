@@ -2481,5 +2481,11 @@
   "desktopAdminAccessNoTools": "Keine zugänglichen Werkzeuge",
   "desktopAdminAccessUnanswered": "Es konnte nicht gelesen werden, worauf diese Gruppe zugreifen kann.",
   "desktopAdminDefaultsNotSent": "Die Standardberechtigungen ließen sich vor dem Sichern nicht laden, deshalb wurde nichts gesendet. Deine Änderungen sind noch da.",
-  "desktopAdminDefaultsMadeUnread": "Die Änderung wurde ausgeführt, aber die Standardberechtigungen ließen sich nicht erneut laden. Hier siehst du, was gesichert wurde."
+  "desktopAdminDefaultsMadeUnread": "Die Änderung wurde ausgeführt, aber die Standardberechtigungen ließen sich nicht erneut laden. Hier siehst du, was gesichert wurde.",
+  "desktopHermesFallbackModels": "Ausweichmodelle",
+  "desktopHermesFallbackHelp": "Hermes versucht sie der Reihe nach, wenn das Standardmodell ausfällt. Gilt für neue Chats.",
+  "desktopHermesFallbackEmpty": "Diese Liste ist leer.",
+  "desktopHermesAddFallback": "Ausweichmodell hinzufügen…",
+  "desktopHermesFallbackLimit": "Hermes nimmt bis zu {count} Ausweichmodelle.",
+  "desktopHermesFallbackLegacy": "Hermes versucht auch {model}, aus einer älteren Einstellung."
 }

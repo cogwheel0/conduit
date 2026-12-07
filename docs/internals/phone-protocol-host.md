@@ -180,10 +180,10 @@ and Profile configurations use, therefore turns the setting into two: without
 it each package's object is left out of the link
 (`EXCLUDED_SOURCE_FILE_NAMES`), and with it the Swift condition
 `CONDUIT_NATIVE_SCREENS` is on, which every Swift user of the packages in
-`ios/Runner` is behind. The debug placeholder is behind `DEBUG` as well, and
-the chat list's measuring screens behind `DEBUG` or `CONDUIT_PROFILE` (which
-`Release.xcconfig` sets for the Profile configuration only), so a TestFlight
-build answers them `unavailable`. Excluding an object does not stop
+`ios/Runner` is behind. The debug placeholder is behind `DEBUG` as well, so
+a TestFlight build answers it `unavailable`, and the chat list's signposts
+record only under `DEBUG` or `CONDUIT_PROFILE` (which `Release.xcconfig` sets
+for the Profile configuration only). Excluding an object does not stop
 Xcode copying a package's resource bundle into the app, so the packages have
 no resources: the strings are generated as Swift tables, not `.lproj` files.
 What an App Store build does hold is the native-screen Pigeon call, which
@@ -331,11 +331,26 @@ on the page, as its own drawer does (`ResponsiveDrawerLayout` with an
 It streams each move (one `dragMoved`, an offset and the touch's time, which
 iOS turns into a signpost of the lag) and the drawer settles on release; its
 own pan, a tap on the page beside it and the escape gesture close it.
+It moves as the sliding sidebar does, in either of Flutter's layouts: the page
+is pushed aside, rounded, veiled and edged on Flutter's spring and thresholds,
+with the settle tap. UIKit moves both the panel and the page (Flutter's view,
+by its layer, with the veil and edge drawn over it in the drawer) in one
+animation, so the two cannot drift apart as they would with Flutter's layout
+pushing the page and UIKit following it a channel hop later; Flutter's
+layout leaves its page where it is while the drawer is external, and sends
+the corner radius and colours it would have used.
 What it hands off is a call Flutter answers, not the answer to a `present`:
 the drawer goes when the work is done or failed (Flutter's message is drawn
 under it), and stays otherwise. Settings is the exception, opened once the
 drawer has gone: its sheet presents over whatever is on top, and would leave
 with the drawer. A router move takes the drawer away by the cover's rule.
+The drawer cannot see what Flutter shows, so Flutter tells it, as it opens
+and again on each change while it is up (`NativeDrawerHostApi.update`): the
+open chat, which it tints and never marks unread, the folder or destination
+page shown, and the destinations the core's tab rule offers. Those open the
+sliding sidebar's full pages in either layout, and leave the tab of
+Flutter's sidebar, still built under the drawer, as it was: selecting it
+would set a second list of that destination to work.
 
 **No state restoration.** The app restores none of its own screens: after
 iOS ends it in the background, a launch starts at the splash route. A native

@@ -1321,11 +1321,6 @@ enum PlatformNativeScreen {
 
   /// The sidebar's archived chats, as a screen of their own.
   archivedChats,
-
-  /// Debug and profile builds only: the chat list's rows in SwiftUI, then
-  /// in UIKit, to measure which the native list should use.
-  chatListMeasureSwiftUI,
-  chatListMeasureUIKit,
 }
 
 /// How a native screen ended.
@@ -1394,15 +1389,55 @@ abstract class NativeScreenFlutterApi {
 
 /// What a native drawer shows: one value per drawer content.
 enum PlatformNativeDrawerContent {
-  /// Debug and profile builds only: proves the drawer's movement and its
-  /// hand-offs, and measures its lag.
-  placeholder,
+  /// The sidebar's Chats history.
+  chatList,
+}
+
+/// What Flutter shows under the drawer, which the drawer marks.
+class PlatformNativeDrawerShown {
+  PlatformNativeDrawerShown({
+    this.chatId,
+    this.folderId,
+    this.destination,
+    required this.destinations,
+    this.profileImage,
+    required this.pageCornerRadius,
+    required this.pageColor,
+    required this.pageTextColor,
+  });
+
+  /// The chat open in Flutter, as the protocol's `chats.list` names it.
+  String? chatId;
+
+  /// The folder whose page Flutter shows.
+  String? folderId;
+
+  /// The destination page Flutter shows, one of [destinations].
+  String? destination;
+
+  /// The sidebar's destinations besides its chats, in its order, by the
+  /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
+  List<String> destinations;
+
+  /// The sidebar profile button's image, as its native glass button draws
+  /// it: the account's photo or initials centred on a 44 pt canvas (PNG).
+  /// Null while it loads, or with no account to show.
+  Uint8List? profileImage;
+
+  /// What the page pushed aside looks like, as the sliding sidebar draws
+  /// it: the corner radius it reaches when open (the screen's), the page's
+  /// colour behind those corners and under its veil, and its text's colour,
+  /// toward which the veil greys and in which its edge is drawn (ARGB).
+  double pageCornerRadius;
+  int pageColor;
+  int pageTextColor;
 }
 
 class PlatformNativeDrawerRequest {
   PlatformNativeDrawerRequest({
     required this.content,
     required this.rightToLeft,
+    required this.shown,
   });
 
   PlatformNativeDrawerContent content;
@@ -1410,6 +1445,8 @@ class PlatformNativeDrawerRequest {
   /// Flutter's layout direction: the drawer comes from the trailing edge in
   /// a right-to-left language.
   bool rightToLeft;
+
+  PlatformNativeDrawerShown shown;
 }
 
 /// What the drawer asks Flutter to do.
@@ -1479,6 +1516,9 @@ abstract class NativeDrawerHostApi {
 
   /// Slides the drawer away, if it is up: Flutter went somewhere else.
   void close();
+
+  /// What Flutter shows changed while the drawer is up.
+  void update(PlatformNativeDrawerShown shown);
 }
 
 @FlutterApi()
@@ -1492,10 +1532,6 @@ abstract class NativeDrawerFlutterApi {
 
   /// The drawer has gone, or did not show after all.
   void closed();
-
-  /// Debug and profile builds only: the placeholder's way back to Flutter's
-  /// drawer.
-  void useFlutterDrawer();
 }
 
 /// Android only. Writes images to the shared Pictures collection.

@@ -2481,5 +2481,11 @@
   "desktopAdminAccessNoTools": "没有可访问的工具",
   "desktopAdminAccessUnanswered": "无法读取此群组可访问的内容。",
   "desktopAdminDefaultsNotSent": "保存前无法读取默认权限，因此未发送任何内容。你的更改仍在。",
-  "desktopAdminDefaultsMadeUnread": "更改已完成，但无法重新读取默认权限。此处显示的是已保存的内容。"
+  "desktopAdminDefaultsMadeUnread": "更改已完成，但无法重新读取默认权限。此处显示的是已保存的内容。",
+  "desktopHermesFallbackModels": "备用模型",
+  "desktopHermesFallbackHelp": "默认模型失败时，Hermes 会按顺序尝试这些模型。适用于新聊天。",
+  "desktopHermesFallbackEmpty": "此列表为空。",
+  "desktopHermesAddFallback": "添加备用模型…",
+  "desktopHermesFallbackLimit": "Hermes 最多接受 {count} 个备用模型。",
+  "desktopHermesFallbackLegacy": "Hermes 还会尝试 {model}（来自旧版设置）。"
 }

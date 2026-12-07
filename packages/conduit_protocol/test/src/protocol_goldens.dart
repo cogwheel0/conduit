@@ -4144,6 +4144,94 @@ const Map<String, String> protocolGoldens = <String, String>{
   "routedTools": []
 }''',
 
+  'hermesGatewayFallbacksDto': r'''
+{
+  "available": true,
+  "entries": [
+    {
+      "provider": "harbor-labs",
+      "model": "kestrel-pro"
+    },
+    {
+      "provider": "lumen-ai",
+      "model": "lumen-7b"
+    }
+  ],
+  "legacy": [
+    {
+      "provider": "lumen-ai",
+      "model": "lumen-reasoner"
+    }
+  ]
+}''',
+
+  'hermesGatewayFallbacksUnavailable': r'''
+{
+  "available": false,
+  "entries": [],
+  "legacy": []
+}''',
+
+  'hermesFallbackRowKept': r'''
+{
+  "from": 1
+}''',
+
+  'hermesFallbackRowAdded': r'''
+{
+  "added": {
+    "provider": "lumen-ai",
+    "model": "lumen-reasoner"
+  }
+}''',
+
+  'hermesGatewayFallbacksSet': r'''
+{
+  "seen": [
+    {
+      "provider": "harbor-labs",
+      "model": "kestrel-pro"
+    },
+    {
+      "provider": "lumen-ai",
+      "model": "lumen-7b"
+    }
+  ],
+  "rows": [
+    {
+      "from": 1
+    },
+    {
+      "added": {
+        "provider": "lumen-ai",
+        "model": "lumen-reasoner"
+      }
+    }
+  ],
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesGatewayFallbacksChange': r'''
+{
+  "outcome": "made",
+  "current": {
+    "available": true,
+    "entries": [
+      {
+        "provider": "lumen-ai",
+        "model": "lumen-7b"
+      }
+    ],
+    "legacy": []
+  }
+}''',
+
+  'hermesGatewayFallbacksChangeRefused': r'''
+{
+  "outcome": "refused",
+  "reason": "changedElsewhere"
+}''',
+
   'hermesJobDtoScheduled': r'''
 {
   "id": "j3",

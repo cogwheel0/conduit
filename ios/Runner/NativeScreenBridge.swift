@@ -124,19 +124,6 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
             }
           }
         }
-      case .chatListMeasureSwiftUI, .chatListMeasureUIKit:
-        #if DEBUG || CONDUIT_PROFILE
-          let toolkit: ChatListMeasureScreen.Toolkit =
-            screen == .chatListMeasureSwiftUI ? .swiftUI : .collectionView
-          return { _ in
-            ChatListMeasureScreen.make(
-              client: ProtocolProbeBridge.shared.connection,
-              toolkit: toolkit,
-              signposter: ProtocolProbeBridge.signposter)
-          }
-        #else
-          return nil
-        #endif
       }
     }
 
@@ -235,6 +222,12 @@ extension NativeScreenBridge: NativeDrawerHostApi {
       MainActor.assumeIsolated { drawer?.close() }
     #endif
   }
+
+  nonisolated func update(shown: PlatformNativeDrawerShown) throws {
+    #if CONDUIT_NATIVE_SCREENS
+      MainActor.assumeIsolated { drawer?.shown = DrawerShown(shown) }
+    #endif
+  }
 }
 
 #if CONDUIT_NATIVE_SCREENS
@@ -245,7 +238,7 @@ extension NativeScreenBridge: NativeDrawerHostApi {
     /// button are then not Flutter's to give.
     fileprivate func showDrawer(_ request: PlatformNativeDrawerRequest, dragging: Bool) -> Bool {
       guard drawer == nil,
-        let make = drawerContent(request.content),
+        let make = drawerContent(request),
         let root = host?.presentingViewController,
         root.presentedViewController == nil,
         !root.isBeingPresented, !root.isBeingDismissed,
@@ -254,6 +247,7 @@ extension NativeScreenBridge: NativeDrawerHostApi {
       let controller = NativeDrawerController(
         windowWidth: window.bounds.width,
         rightToLeft: request.rightToLeft,
+        shown: DrawerShown(request.shown),
         makeContent: make
       )
       controller.handOff = { [weak self] request in
@@ -273,25 +267,20 @@ extension NativeScreenBridge: NativeDrawerHostApi {
       return true
     }
 
-    /// Makes the drawer's content. Flutter asks for the placeholder in
-    /// debug and profile builds only (a profile build is where the drag's
-    /// lag is measured), which Swift cannot tell from a release build.
+    /// Makes the drawer's content.
     private func drawerContent(
-      _ content: PlatformNativeDrawerContent
+      _ request: PlatformNativeDrawerRequest
     ) -> ((NativeDrawerController) -> UIViewController)? {
-      switch content {
-      case .placeholder:
-        return { [weak self] drawer in
+      switch request.content {
+      case .chatList:
+        return { drawer in
           // The app's client of the host starts with the first native
-          // screen; the placeholder lists a few chats through it.
+          // screen.
           ProtocolProbeBridge.shared.connection?.start()
-          return NativeDrawerPlaceholder.make(
+          return ChatListScreen.make(
             client: ProtocolProbeBridge.shared.connection,
-            drawer: drawer
-          ) {
-            guard let messenger = self?.host?.messenger else { return }
-            NativeDrawerFlutterApi(binaryMessenger: messenger).useFlutterDrawer { _ in }
-          }
+            drawer: drawer,
+            signposter: ProtocolProbeBridge.signposter)
         }
       }
     }
@@ -324,6 +313,17 @@ extension NativeScreenBridge: NativeDrawerHostApi {
 #endif
 
 #if CONDUIT_NATIVE_SCREENS
+  extension DrawerShown {
+    fileprivate init(_ shown: PlatformNativeDrawerShown) {
+      self.init(
+        chatId: shown.chatId, folderId: shown.folderId, destination: shown.destination,
+        destinations: shown.destinations, profileImage: shown.profileImage?.data,
+        pageCornerRadius: shown.pageCornerRadius,
+        pageColor: UInt32(truncatingIfNeeded: shown.pageColor),
+        pageTextColor: UInt32(truncatingIfNeeded: shown.pageTextColor))
+    }
+  }
+
   /// The full-screen cover a native screen is pushed onto. Its root shows the
   /// window as it was when the screen opened; showing that root again, by
   /// the back button, the back swipe or `leave(openingChat:)`, takes the cover

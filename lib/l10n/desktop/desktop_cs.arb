@@ -2481,5 +2481,11 @@
   "desktopAdminAccessNoTools": "Žádné dostupné nástroje",
   "desktopAdminAccessUnanswered": "Nepodařilo se načíst, k čemu má tato skupina přístup.",
   "desktopAdminDefaultsNotSent": "Výchozí oprávnění se před uložením nepodařilo načíst, takže nic nebylo odesláno. Vaše změny tu stále jsou.",
-  "desktopAdminDefaultsMadeUnread": "Změna byla provedena, ale výchozí oprávnění se nepodařilo znovu načíst. Zobrazuje se to, co bylo uloženo."
+  "desktopAdminDefaultsMadeUnread": "Změna byla provedena, ale výchozí oprávnění se nepodařilo znovu načíst. Zobrazuje se to, co bylo uloženo.",
+  "desktopHermesFallbackModels": "Záložní modely",
+  "desktopHermesFallbackHelp": "Hermes je zkouší v tomto pořadí, když výchozí model selže. Platí pro nové chaty.",
+  "desktopHermesFallbackEmpty": "Tento seznam je prázdný.",
+  "desktopHermesAddFallback": "Přidat záložní model…",
+  "desktopHermesFallbackLimit": "Hermes přijme nejvýše {count} záložních modelů.",
+  "desktopHermesFallbackLegacy": "Hermes zkouší také {model}, z dřívějšího nastavení."
 }

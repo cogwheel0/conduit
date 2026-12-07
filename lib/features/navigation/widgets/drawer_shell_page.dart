@@ -29,7 +29,10 @@ import 'responsive_drawer_layout.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import 'sidebar_page.dart';
 import 'sidebar_user_pill.dart'
-    show flutterSettingsShowing, sidebarNativeProfilePresenterProvider;
+    show
+        flutterSettingsShowing,
+        sidebarNativeProfilePresenterProvider,
+        watchSidebarProfileImage;
 import 'sidebar_tab_registry.dart';
 import '../../terminal/providers/terminal_providers.dart';
 
@@ -58,12 +61,7 @@ class DrawerShellPage extends ConsumerWidget {
     final scrim = Platform.isIOS
         ? context.colorTokens.scrimMedium
         : context.colorTokens.scrimStrong;
-    // Hermes-only keeps Flutter's sidebar: it has no Chats list.
-    final nativeDrawer =
-        kNativeScreensBuilt &&
-        !isTablet &&
-        !ref.watch(hermesOnlyModeProvider) &&
-        ref.watch(nativeDrawerChosenProvider);
+    final nativeDrawer = !isTablet && ref.watch(nativeDrawerChosenProvider);
 
     return ResponsiveDrawerLayout(
       maxFraction: isTablet
@@ -115,7 +113,8 @@ class DrawerShellPage extends ConsumerWidget {
 }
 
 /// Hands what the native drawer asks for to the pages under it, from where
-/// the drawer's controller is in scope.
+/// the drawer's controller is in scope, and tells it which chat is open and
+/// which destinations the sidebar offers.
 class _NativeDrawerHandOffScope extends ConsumerStatefulWidget {
   const _NativeDrawerHandOffScope({required this.child});
 
@@ -136,7 +135,17 @@ class _NativeDrawerHandOffScopeState
   @override
   void initState() {
     super.initState();
-    NativeDrawer.instance.handOffs = _handOffs;
+    final drawer = NativeDrawer.instance..handOffs = _handOffs;
+    ref.listenManual(
+      activeConversationProvider.select((chat) => chat?.id),
+      (_, chatId) => drawer.showChat(chatId),
+      fireImmediately: true,
+    );
+    ref.listenManual(
+      sidebarNavigationSnapshotProvider.select((navigation) => navigation.tabs),
+      (_, tabs) => drawer.showDestinations(tabs),
+      fireImmediately: true,
+    );
   }
 
   @override
@@ -148,7 +157,27 @@ class _NativeDrawerHandOffScopeState
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    if (ref.watch(nativeDrawerChosenProvider)) {
+      // What the drawer draws as the sliding sidebar does: the profile
+      // button's own image, and the pushed page's corners and colours.
+      final theme = context.conduitTheme;
+      NativeDrawer.instance
+        ..showProfile(
+          watchSidebarProfileImage(
+            context,
+            ref,
+            raster: true,
+          )?.nativeAvatarBytes,
+        )
+        ..showPage(
+          cornerRadius: pushedContentCornerRadius(context),
+          color: theme.surfaceBackground.toARGB32(),
+          textColor: theme.textPrimary.toARGB32(),
+        );
+    }
+    return widget.child;
+  }
 }
 
 /// Closes the overlay sidebar when [sidebarOverlayDismissRequestProvider]
@@ -177,8 +206,11 @@ class _SidebarOverlayDismissListenerState
 
   void _displayRequestedFile() {
     final request = ref.read(terminalDisplayFileProvider);
-    if (!ref.read(appSettingsProvider).slidingSidebarEnabled ||
-        request == null) {
+    // Where Terminal is a page: the sliding layout, and under the native
+    // list, whose hidden tabbed sidebar keeps its Terminal tab idle.
+    if (request == null ||
+        !(ref.read(appSettingsProvider).slidingSidebarEnabled ||
+            ref.read(nativeDrawerChosenProvider))) {
       return;
     }
     if (!identical(request, _request)) {

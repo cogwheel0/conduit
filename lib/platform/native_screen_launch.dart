@@ -12,10 +12,14 @@ import '../features/chat/widgets/chat_share_sheet.dart';
 import '../features/navigation/providers/conversation_selection_provider.dart';
 import '../features/navigation/utils/sidebar_create_action.dart'
     show NewChatStart, startNewChatFromNativeDrawer;
+import '../features/navigation/providers/sidebar_providers.dart'
+    show sidebarNavigationSnapshotProvider;
 import '../features/navigation/widgets/chats_drawer.dart'
-    show openSidebarConversation;
+    show openSidebarConversation, showSidebarFolderPage;
 import '../features/navigation/widgets/drawer_shell_page.dart'
     show openAppSettings;
+import '../features/navigation/widgets/sidebar_page.dart'
+    show openSidebarDestinationPage;
 import '../shared/services/navigation_service.dart';
 import '../shared/utils/ui_utils.dart';
 import 'conduit_platform_apis.g.dart' show PlatformNativeDrawerHandOffOutcome;
@@ -69,7 +73,9 @@ Future<NativeScreenOutcome> presentNativeScreen(
 /// What the native drawer hands off goes where the sidebar's own controls
 /// take it: a chat opens as a tap in its Chats list opens one, New Chat as
 /// the Chats history's button does whichever history it shows, Settings as
-/// its button does.
+/// its button does, a folder as its row does, and Hermes, Notes, Terminal
+/// and Channels as the sliding sidebar's rows open their full pages, in
+/// either layout.
 NativeDrawerHandOffs nativeDrawerHandOffs(
   BuildContext context,
   WidgetRef ref,
@@ -97,6 +103,23 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
     };
   },
   openSettings: () => openAppSettings(ref),
+  openFolder: (folderId) {
+    if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
+    showSidebarFolderPage(ref, folderId);
+    return PlatformNativeDrawerHandOffOutcome.committed;
+  },
+  openDestination: (destination) {
+    if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
+    if (!ref
+        .read(sidebarNavigationSnapshotProvider)
+        .tabs
+        .contains(destination)) {
+      _sayCannotOpen(context);
+      return PlatformNativeDrawerHandOffOutcome.failed;
+    }
+    openSidebarDestinationPage(context, ref, destination, selectTab: false);
+    return PlatformNativeDrawerHandOffOutcome.committed;
+  },
   whereShown: () => _whereShown(context, ref),
 );
 

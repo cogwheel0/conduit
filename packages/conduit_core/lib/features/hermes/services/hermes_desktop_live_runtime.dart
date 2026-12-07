@@ -71,7 +71,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _announceQueuesOnConnect();
     _stateSubscription ??= _rpc.events.listen((event) {
       if (_rpc.sessionAuthority) _observeCanonicalEvent(event);
-      final startedBuffering = _eventBuffer.add(event);
+      _eventBuffer.add(event);
       // Buffered: no turn shows this session's events, so a restored chat
       // re-reads its cards once the saved decisions changed. Only a change
       // counts: reading the chat resumes it, which replays its open requests,
@@ -147,7 +147,10 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
           _resolvePendingDecisionEvent(event).then(refreshRestoredCards),
         );
       }
-      if (startedBuffering &&
+      // A reply no turn here shows (another client's) ends: the open chat
+      // reads it again, however many of its events came before, or a chat
+      // opened while it ran keeps showing it as running.
+      if (buffered &&
           (event.type == 'message.complete' ||
               (event.type == 'session.info' &&
                   event.payload['running'] == false))) {
@@ -722,8 +725,10 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
   /// [page], a Bot Chat's page read by cursor, with the rows before it read
   /// back to a question when it holds none (one turn longer than a page): a
   /// reply shown without its question can be neither retried nor branched
-  /// from. A cursor moves past whole reads, so each read back is kept whole,
-  /// a slice first. One that answers as a reset leaves the page as read.
+  /// from. A cursor moves past whole reads, so each read back is kept whole:
+  /// a slice, then at most one page, as for any chat. A question further back
+  /// is left to Show earlier, from where the reads got to. One that answers
+  /// as a reset leaves the page as read.
   Future<HermesTranscriptPage> _botChatPageFromQuestion(
     String storedId,
     HermesTranscriptPage page, {
@@ -736,14 +741,12 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     var cursor = page.nextCursor;
     var limit = kHermesDesktopTranscriptLookBackSlice;
     final seen = <String>{};
-    // Empty pages with ever new cursors would be read without end: past a
-    // few reads the page is shown as first read, its own cursor kept.
     var reads = 0;
     while (cursor != null &&
         rows.isNotEmpty &&
         !holdsQuestion(rows) &&
-        seen.add(cursor)) {
-      if (++reads > 20) return page;
+        seen.add(cursor) &&
+        reads++ < 2) {
       final HermesTranscriptPage? older;
       try {
         older = await _tryReadCanonicalBotChatTranscriptPage(
@@ -753,9 +756,9 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
           cancelToken: cancelToken,
         );
       } on HermesResponseTooLargeException {
-        // On an open, the page already read is shown as it is.
+        // On an open, the rows already read are shown as they are.
         if (!open) rethrow;
-        return page;
+        break;
       }
       if (older == null || older.reset) return page;
       rows = [...older.messages, ...rows];

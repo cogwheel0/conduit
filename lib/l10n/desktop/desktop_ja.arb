@@ -2481,5 +2481,11 @@
   "desktopAdminAccessNoTools": "アクセスできるツールはありません",
   "desktopAdminAccessUnanswered": "このグループがアクセスできるものを読み込めませんでした。",
   "desktopAdminDefaultsNotSent": "保存前にデフォルトの権限を読み込めなかったため、何も送信されませんでした。変更はそのまま残っています。",
-  "desktopAdminDefaultsMadeUnread": "変更は行われましたが、デフォルトの権限を再読み込みできませんでした。保存した内容を表示しています。"
+  "desktopAdminDefaultsMadeUnread": "変更は行われましたが、デフォルトの権限を再読み込みできませんでした。保存した内容を表示しています。",
+  "desktopHermesFallbackModels": "フォールバックモデル",
+  "desktopHermesFallbackHelp": "デフォルトのモデルが失敗したとき、Hermes はこれらを順に試します。新しいチャットに適用されます。",
+  "desktopHermesFallbackEmpty": "このリストは空です。",
+  "desktopHermesAddFallback": "フォールバックモデルを追加…",
+  "desktopHermesFallbackLimit": "Hermes が受け付けるフォールバックモデルは最大 {count} 個です。",
+  "desktopHermesFallbackLegacy": "Hermes は以前の設定にある {model} も試します。"
 }
