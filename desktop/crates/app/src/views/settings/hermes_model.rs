@@ -550,9 +550,9 @@ mod tests {
 
     /// A gateway on `demo-model` offering `demo-fast`, which it holds for a
     /// confirmation until one is given.
-    fn setup(cx: &mut TestAppContext, name: &str) -> (FakeDaemon, Stores) {
+    fn setup(cx: &mut TestAppContext) -> (FakeDaemon, Stores) {
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-{name}-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -611,7 +611,7 @@ mod tests {
     /// for the connection it was asked on.
     #[gpui_kit::test]
     fn a_held_pick_is_asked_and_yes_sends_it_once_confirmed(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "model-held");
+        let (daemon, stores) = setup(cx);
         let vcx = cx.add_empty_window();
         vcx.update(|_, cx| cx.set_global(AutoAnswer(Some(false))));
         vcx.update(|window, cx| pick_fast(&stores, window, cx));
@@ -639,7 +639,7 @@ mod tests {
     /// The question's Yes is good only for the connection it was asked on.
     #[gpui_kit::test]
     fn a_yes_after_a_switch_sends_nothing(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "model-held-switch");
+        let (daemon, stores) = setup(cx);
         let vcx = cx.add_empty_window();
         vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
         vcx.update(|window, cx| pick_fast(&stores, window, cx));
@@ -662,7 +662,7 @@ mod tests {
     /// sends nothing.
     #[gpui_kit::test]
     fn nothing_is_sent_while_the_settings_are_read_only(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "model-read-only");
+        let (daemon, stores) = setup(cx);
         daemon.returns::<methods::HermesGatewaySettingsGet>(conduit_protocol::HermesSettingsDto {
             available: true,
             settings: vec![conduit_protocol::HermesSettingDto {
@@ -710,7 +710,7 @@ mod tests {
     /// the default itself not at all.
     #[gpui_kit::test]
     fn a_pick_in_the_picker_is_sent_once_against_the_default_shown(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "model-picker");
+        let (daemon, stores) = setup(cx);
         let vcx = cx.add_empty_window();
         vcx.update(|_, cx| cx.set_global(AutoAnswer(Some(false))));
         let picker = vcx.update(|window, cx| {
@@ -733,7 +733,7 @@ mod tests {
     /// from the first model back to Search; Search keeps the keys going.
     #[gpui_kit::test]
     fn up_and_down_move_between_search_and_the_models(cx: &mut TestAppContext) {
-        let (_daemon, stores) = setup(cx, "model-keys");
+        let (_daemon, stores) = setup(cx);
         cx.update(|cx| cx.bind_keys(bindings()));
         let (picker, vcx) = cx.add_window_view(|window, cx| {
             let drawn = stores.hermes_admin.read(cx).opened();

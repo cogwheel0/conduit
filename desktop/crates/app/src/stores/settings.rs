@@ -541,10 +541,9 @@ mod tests {
         gpui_kit::Keystroke::parse_with_os(source, os).unwrap()
     }
 
-    fn store(dir: &str, system_dark: bool) -> SettingsStore {
-        let path = std::env::temp_dir()
-            .join(format!("conduit-settings-{dir}-{}", std::process::id()))
-            .join("desktop-preferences.json");
+    /// A store saving into a folder of the test's own, kept until the test ends.
+    fn store(system_dark: bool) -> SettingsStore {
+        let path = crate::temp_dir_kept_for_test().join("desktop-preferences.json");
         SettingsStore::new(
             Preferences::default(),
             path,
@@ -556,7 +555,7 @@ mod tests {
     #[gpui_kit::test]
     fn applying_installs_the_conduit_and_kit_themes(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let settings = cx.new(|_| store("apply", false));
+        let settings = cx.new(|_| store(false));
         settings.update(cx, |s, cx| s.apply(cx));
         cx.update(|cx| {
             let t = cx.global::<ConduitTheme>();
@@ -614,7 +613,7 @@ mod tests {
     #[gpui_kit::test]
     fn system_mode_follows_the_system(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let settings = cx.new(|_| store("system", false));
+        let settings = cx.new(|_| store(false));
         settings.update(cx, |s, cx| s.apply(cx));
         settings.update(cx, |s, cx| s.set_system_dark(true, cx));
         cx.update(|cx| assert!(cx.global::<ConduitTheme>().dark));
@@ -630,7 +629,7 @@ mod tests {
     #[gpui_kit::test]
     fn locale_override_and_shortcuts_persist(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let settings = cx.new(|_| store("locale", false));
+        let settings = cx.new(|_| store(false));
         settings.update(cx, |s, cx| s.apply(cx));
         settings.update(cx, |s, cx| s.set_locale(Some("ja".into()), cx));
         cx.update(|cx| assert_eq!(cx.global::<L10n>().locale(), "ja"));
@@ -665,7 +664,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn desktop_settings_save_and_announce(cx: &mut TestAppContext) {
-        let settings = cx.new(|_| store("desktop", false));
+        let settings = cx.new(|_| store(false));
         let events = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
         cx.update(|cx| {
             let events = events.clone();
@@ -693,7 +692,7 @@ mod tests {
     #[gpui_kit::test]
     fn a_profile_without_its_file_takes_the_daemons_preferences(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let settings = cx.new(|_| store("adopt", false));
+        let settings = cx.new(|_| store(false));
         // A first run: no file yet.
         let path = settings.read_with(cx, |s, _| s.path.clone());
         let _ = std::fs::remove_file(&path);
@@ -727,7 +726,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn recording_the_quick_ask_shortcut(cx: &mut TestAppContext) {
-        let settings = cx.new(|_| store("quick-ask", false));
+        let settings = cx.new(|_| store(false));
         // Turning Quick Ask off ends its recording: keys go back to the app.
         settings.update(cx, |s, cx| {
             s.record_quick_ask(true, cx);
@@ -835,7 +834,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn recording_a_shortcut(cx: &mut TestAppContext) {
-        let settings = cx.new(|_| store("record", false));
+        let settings = cx.new(|_| store(false));
         // Not recording: keystrokes pass through.
         assert!(!settings.update(cx, |s, cx| s.record(&key("secondary-b"), cx)));
         settings.update(cx, |s, cx| {
@@ -883,7 +882,7 @@ mod tests {
     #[gpui_kit::test]
     fn fixed_chords_are_refused_with_their_command(cx: &mut TestAppContext) {
         use crate::keymap::FixedCommand;
-        let settings = cx.new(|_| store("fixed", false));
+        let settings = cx.new(|_| store(false));
         // ⌘R is Regenerate's (Chat menu), not free for New Chat.
         settings.update(cx, |s, cx| s.record_for(Some(ShortcutAction::NewChat), cx));
         assert!(settings.update(cx, |s, cx| s.record(&key("secondary-r"), cx)));

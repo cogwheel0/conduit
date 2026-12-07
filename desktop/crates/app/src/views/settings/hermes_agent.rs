@@ -1159,9 +1159,9 @@ mod tests {
 
     /// A gateway whose settings read `settings(timeout)` for the connection
     /// in use, and whose changes are made.
-    fn setup(cx: &mut TestAppContext, name: &str) -> (FakeDaemon, Stores) {
+    fn setup(cx: &mut TestAppContext) -> (FakeDaemon, Stores) {
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-{name}-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1206,7 +1206,7 @@ mod tests {
     fn a_change_that_ends_after_a_switch_shows_nothing_under_the_new_connection(
         cx: &mut TestAppContext,
     ) {
-        let (daemon, stores) = setup(cx, "agent-switch");
+        let (daemon, stores) = setup(cx);
         let held = daemon.hold::<methods::HermesGatewaySettingsSet>();
         cx.update(|cx| {
             change(
@@ -1258,7 +1258,7 @@ mod tests {
     /// connection in use, with the value shown.
     #[gpui_kit::test]
     fn turning_approvals_off_or_secrets_shown_is_asked_first(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "agent-ask");
+        let (daemon, stores) = setup(cx);
         let vcx = cx.add_empty_window();
         vcx.update(|_, cx| cx.set_global(AutoAnswer(Some(false))));
         vcx.update(|window, cx| pick(&stores, keys::APPROVAL_MODE, "off", window, cx));
@@ -1295,7 +1295,7 @@ mod tests {
     /// Refresh reads them again and lets them change.
     #[gpui_kit::test]
     fn refresh_lifts_read_only_after_a_change_not_stored(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "agent-not-stored");
+        let (daemon, stores) = setup(cx);
         daemon.returns::<methods::HermesStatus>(Default::default());
         daemon.once::<methods::HermesGatewaySettingsSet>(Ok(HermesSettingChange {
             outcome: HermesSettingOutcome::Refused,
@@ -1373,7 +1373,7 @@ mod tests {
     /// as changed elsewhere rather than it overwriting a value never seen.
     #[gpui_kit::test]
     fn a_number_is_sent_against_the_value_shown_when_typing_began(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "agent-typed-seen");
+        let (daemon, stores) = setup(cx);
         let (fields, vcx) = fields_in_window(&stores, cx);
         draw(&stores, &fields, vcx);
         let timeout = fields.read_with(vcx, |f, _| f.timeout.clone());
@@ -1405,7 +1405,7 @@ mod tests {
     /// the field ends on the store's value.
     #[gpui_kit::test]
     fn typing_during_a_change_sends_nothing_and_ends_on_the_saved_value(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "agent-typed-busy");
+        let (daemon, stores) = setup(cx);
         let (fields, vcx) = fields_in_window(&stores, cx);
         draw(&stores, &fields, vcx);
         let timeout = fields.read_with(vcx, |f, _| f.timeout.clone());
@@ -1424,7 +1424,7 @@ mod tests {
     /// the value shown clears it, with nothing sent.
     #[gpui_kit::test]
     fn a_number_corrected_back_to_the_value_shown_clears_its_problem(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "agent-typed-fixed");
+        let (daemon, stores) = setup(cx);
         let (fields, vcx) = fields_in_window(&stores, cx);
         draw(&stores, &fields, vcx);
         let timeout = fields.read_with(vcx, |f, _| f.timeout.clone());
@@ -1453,7 +1453,7 @@ mod tests {
     /// read landed since.
     #[gpui_kit::test]
     fn a_command_is_added_to_the_list_as_drawn(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "agent-commands-seen");
+        let (daemon, stores) = setup(cx);
         let (fields, vcx) = fields_in_window(&stores, cx);
         draw(&stores, &fields, vcx);
         let with = |list: &[&str]| {
@@ -1502,7 +1502,7 @@ mod tests {
     /// use sends nothing.
     #[gpui_kit::test]
     fn a_yes_after_a_profile_change_changes_nothing(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "agent-held-profile");
+        let (daemon, stores) = setup(cx);
         let vcx = cx.add_empty_window();
         vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
         vcx.update(|window, cx| pick(&stores, keys::APPROVAL_MODE, "off", window, cx));
@@ -1528,7 +1528,7 @@ mod tests {
     /// comes into use; the field shows the new profile's value.
     #[gpui_kit::test]
     fn a_number_typed_before_a_profile_change_is_dropped(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "agent-typed-profile");
+        let (daemon, stores) = setup(cx);
         let (fields, vcx) = fields_in_window(&stores, cx);
         draw(&stores, &fields, vcx);
         let timeout = fields.read_with(vcx, |f, _| f.timeout.clone());
@@ -1556,7 +1556,7 @@ mod tests {
     /// before another profile came into use send nothing.
     #[gpui_kit::test]
     fn controls_drawn_before_a_profile_change_send_nothing(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "agent-drawn-profile");
+        let (daemon, stores) = setup(cx);
         daemon.returns::<methods::HermesGatewaySettingsGet>(with_commands(&["ls"]));
         stores
             .hermes_admin
@@ -1605,7 +1605,7 @@ mod tests {
     /// in use, even before the pane draws again: nothing is sent.
     #[gpui_kit::test]
     fn a_key_in_a_field_drawn_for_the_profile_before_starts_no_edit(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "agent-typed-stale");
+        let (daemon, stores) = setup(cx);
         let (fields, vcx) = fields_in_window(&stores, cx);
         draw(&stores, &fields, vcx);
         let timeout = fields.read_with(vcx, |f, _| f.timeout.clone());
@@ -1650,7 +1650,7 @@ mod tests {
     /// A Yes given after another connection came into use changes nothing.
     #[gpui_kit::test]
     fn a_yes_after_a_switch_changes_nothing(cx: &mut TestAppContext) {
-        let (daemon, stores) = setup(cx, "agent-held");
+        let (daemon, stores) = setup(cx);
         let vcx = cx.add_empty_window();
         vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
         vcx.update(|window, cx| pick(&stores, keys::APPROVAL_MODE, "off", window, cx));

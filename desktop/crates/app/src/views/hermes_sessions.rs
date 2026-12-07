@@ -509,7 +509,8 @@ mod tests {
     fn an_undo_hermes_did_not_answer_says_it_may_have_been_made(cx: &mut gpui_kit::TestAppContext) {
         use crate::stores::rpc::fake::FakeDaemon;
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-hundo-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -554,7 +555,8 @@ mod tests {
     fn a_deleted_hidden_session_leaves_hidden_chats(cx: &mut gpui_kit::TestAppContext) {
         use crate::stores::rpc::fake::FakeDaemon;
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-hdel-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
@@ -586,7 +588,8 @@ mod tests {
     ) {
         use crate::stores::rpc::fake::FakeDaemon;
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-hdel2-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
@@ -687,7 +690,8 @@ mod tests {
     fn mark_as_unread_goes_to_the_gateway(cx: &mut gpui_kit::TestAppContext) {
         use crate::stores::rpc::fake::FakeDaemon;
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-hunread-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

@@ -589,10 +589,9 @@ mod tests {
 
     fn pane<'a>(
         daemon: &FakeDaemon,
-        name: &str,
         cx: &'a mut TestAppContext,
     ) -> (Entity<ProfilePane>, &'a mut VisualTestContext) {
-        let scratch = std::env::temp_dir().join(format!("conduit-{name}-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -644,7 +643,7 @@ mod tests {
     fn rows_are_saved_with_the_details_and_read_back(cx: &mut TestAppContext) {
         let (daemon, _server) =
             daemon(&[("team_name", "Lighthouse"), ("tone", "Brief.\nNo emoji.")]);
-        let (view, vcx) = pane(&daemon, "user-variables-save", cx);
+        let (view, vcx) = pane(&daemon, cx);
         view.read_with(vcx, |p, cx| {
             assert_eq!(
                 p.typed_variables(cx),
@@ -722,7 +721,7 @@ mod tests {
     #[gpui_kit::test]
     fn typing_while_a_save_is_out_is_kept(cx: &mut TestAppContext) {
         let (daemon, _server) = daemon(&[("team_name", "Lighthouse")]);
-        let (view, vcx) = pane(&daemon, "user-variables-typing", cx);
+        let (view, vcx) = pane(&daemon, cx);
         let set_name = |view: &Entity<ProfilePane>, name: &str, vcx: &mut VisualTestContext| {
             view.update_in(vcx, |p, window, cx| {
                 p.name
@@ -772,7 +771,7 @@ mod tests {
                     ErrorCode::SessionExpired,
                 )));
             }
-            let (view, vcx) = pane(&daemon, "user-variables-closed", cx);
+            let (view, vcx) = pane(&daemon, cx);
             set_row(&view, 0, "team_name", "Harbour", vcx);
             let rows_out = daemon.hold::<methods::ProfileVariablesUpdate>();
             view.update_in(vcx, |p, window, cx| p.save(window, cx));
@@ -801,7 +800,7 @@ mod tests {
         refused.args.insert("reason".into(), "duplicate".into());
         refused.args.insert("row".into(), "1".into());
         daemon.once::<methods::ProfileVariablesUpdate>(Err(refused));
-        let (view, vcx) = pane(&daemon, "user-variables-refused", cx);
+        let (view, vcx) = pane(&daemon, cx);
         for _ in 0..2 {
             view.update_in(vcx, |p, window, cx| p.add_variable(window, cx));
         }
@@ -828,7 +827,7 @@ mod tests {
         let mut lost = RpcError::new(ErrorCode::ConnectionFailed);
         lost.args.insert("reason".into(), "outcomeUnknown".into());
         daemon.once::<methods::ProfileVariablesUpdate>(Err(lost));
-        let (view, vcx) = pane(&daemon, "user-variables-unknown", cx);
+        let (view, vcx) = pane(&daemon, cx);
         daemon.once::<methods::ProfileVariables>(Err(RpcError::new(ErrorCode::ServerError)));
         set_row(&view, 0, "team", "two", vcx);
         view.update_in(vcx, |p, window, cx| p.save(window, cx));
@@ -867,7 +866,7 @@ mod tests {
         let (daemon, _server) = daemon(&[]);
         daemon
             .once::<methods::ProfileVariablesUpdate>(Err(RpcError::new(ErrorCode::SessionExpired)));
-        let (view, vcx) = pane(&daemon, "user-variables-account", cx);
+        let (view, vcx) = pane(&daemon, cx);
         view.update_in(vcx, |p, window, cx| p.add_variable(window, cx));
         set_row(&view, 0, "team", "one", vcx);
         view.update_in(vcx, |p, window, cx| p.save(window, cx));
@@ -882,7 +881,7 @@ mod tests {
     fn a_failed_read_offers_try_again_and_saves_no_rows(cx: &mut TestAppContext) {
         let (daemon, _server) = daemon(&[("team", "one")]);
         daemon.once::<methods::ProfileVariables>(Err(RpcError::new(ErrorCode::ServerError)));
-        let (view, vcx) = pane(&daemon, "user-variables-read", cx);
+        let (view, vcx) = pane(&daemon, cx);
         view.update_in(vcx, |p, window, cx| {
             assert!(p.variables.load_failed && !p.variables.unknown);
             p.add_variable(window, cx);

@@ -243,20 +243,22 @@ mod tests {
     /// The manifest `ShareInbox.swift`'s tests write and compare against.
     const GOLDEN: &str = include_str!("../../../../packaging/macos/share/tests/manifest-v1.json");
 
-    struct Scratch(PathBuf);
+    /// The test's own inbox folder, removed when the test ends.
+    struct Scratch(tempfile::TempDir);
 
     impl Scratch {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir()
-                .join(format!("conduit-share-inbox-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).unwrap();
-            Self(dir)
+            Self(
+                tempfile::Builder::new()
+                    .prefix(&format!("conduit-share-inbox-{name}-"))
+                    .tempdir()
+                    .unwrap(),
+            )
         }
 
         /// A share as the extension leaves it.
         fn share(&self, id: &str, manifest: &str, files: &[&str]) -> PathBuf {
-            let entry = self.0.join(id);
+            let entry = self.0.path().join(id);
             for (i, name) in files.iter().enumerate() {
                 let dir = entry.join(format!("files/{i}"));
                 std::fs::create_dir_all(&dir).unwrap();
@@ -265,12 +267,6 @@ mod tests {
             std::fs::create_dir_all(&entry).unwrap();
             std::fs::write(entry.join(MANIFEST), manifest).unwrap();
             entry
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
@@ -294,7 +290,7 @@ mod tests {
     fn takes_a_share_once() {
         let s = Scratch::new("take");
         let entry = s.share(ID, GOLDEN, &["garden plan.pdf", "Image.png"]);
-        let shared = take(&s.0, ID).unwrap();
+        let shared = take(s.0.path(), ID).unwrap();
         assert_eq!(
             shared.files,
             vec![
@@ -306,34 +302,37 @@ mod tests {
         assert!(shared.text.unwrap().starts_with("What should go"));
         assert!(entry.join(TAKEN).exists() && !entry.join(MANIFEST).exists());
         // The same link again attaches nothing.
-        assert_eq!(take(&s.0, ID), Err(TakeError::Taken));
+        assert_eq!(take(s.0.path(), ID), Err(TakeError::Taken));
     }
 
     #[test]
     fn refuses_bad_ids_missing_and_newer_shares() {
         let s = Scratch::new("refuse");
-        assert_eq!(take(&s.0, "../etc"), Err(TakeError::BadId));
+        assert_eq!(take(s.0.path(), "../etc"), Err(TakeError::BadId));
         assert_eq!(
-            take(&s.0, &ID.to_uppercase()),
+            take(s.0.path(), &ID.to_uppercase()),
             Err(TakeError::BadId),
             "the extension writes lowercase ids"
         );
-        assert_eq!(take(&s.0, ID), Err(TakeError::Missing));
+        assert_eq!(take(s.0.path(), ID), Err(TakeError::Missing));
         s.share(ID, r#"{"version": 2, "texts": ["x"]}"#, &[]);
-        assert_eq!(take(&s.0, ID), Err(TakeError::NewerVersion(2)));
+        assert_eq!(take(s.0.path(), ID), Err(TakeError::NewerVersion(2)));
         let other = "00000000-0000-4000-8000-000000000000";
         s.share(other, "not json", &[]);
-        assert!(matches!(take(&s.0, other), Err(TakeError::Unreadable(_))));
+        assert!(matches!(
+            take(s.0.path(), other),
+            Err(TakeError::Unreadable(_))
+        ));
         // A share still being written is not there yet.
         let part = "11111111-1111-4111-8111-111111111111";
-        std::fs::create_dir_all(s.0.join(format!("{part}.part"))).unwrap();
-        assert_eq!(take(&s.0, part), Err(TakeError::Missing));
+        std::fs::create_dir_all(s.0.path().join(format!("{part}.part"))).unwrap();
+        assert_eq!(take(s.0.path(), part), Err(TakeError::Missing));
     }
 
     #[test]
     fn never_leaves_the_shares_folder() {
         let s = Scratch::new("paths");
-        let outside = s.0.join("outside.txt");
+        let outside = s.0.path().join("outside.txt");
         std::fs::write(&outside, b"not shared").unwrap();
         let manifest = format!(
             r#"{{"version": 1, "files": [
@@ -355,12 +354,12 @@ mod tests {
         std::fs::create_dir_all(entry.join("files/1")).unwrap();
         std::fs::write(entry.join("files/1/kept.txt"), b"kept").unwrap();
         // A folder on the way that is a link to a folder outside the share.
-        let away = s.0.join("away");
+        let away = s.0.path().join("away");
         std::fs::create_dir_all(&away).unwrap();
         std::fs::write(away.join("notes.txt"), b"not shared").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(&away, entry.join("files/2")).unwrap();
-        let shared = take(&s.0, ID).unwrap();
+        let shared = take(s.0.path(), ID).unwrap();
         assert_eq!(shared.files, vec![entry.join("files/1/kept.txt")]);
         assert_eq!(shared.text, None);
     }
@@ -392,19 +391,22 @@ mod tests {
         let taken = "33333333-3333-4333-8333-333333333333";
         s.share(fresh, GOLDEN, &[]);
         s.share(taken, GOLDEN, &[]);
-        take(&s.0, taken).unwrap();
-        std::fs::create_dir_all(s.0.join(format!("{fresh}.part"))).unwrap();
-        std::fs::create_dir_all(s.0.join("not-a-share")).unwrap();
+        take(s.0.path(), taken).unwrap();
+        std::fs::create_dir_all(s.0.path().join(format!("{fresh}.part"))).unwrap();
+        std::fs::create_dir_all(s.0.path().join("not-a-share")).unwrap();
         let now = SystemTime::now();
-        assert_eq!(prune(&s.0, now), 0, "nothing is old yet");
+        assert_eq!(prune(s.0.path(), now), 0, "nothing is old yet");
         // Eleven minutes on: the taken share goes.
-        assert_eq!(prune(&s.0, now + Duration::from_secs(11 * 60)), 1);
-        assert!(!s.0.join(taken).exists() && s.0.join(fresh).exists());
+        assert_eq!(prune(s.0.path(), now + Duration::from_secs(11 * 60)), 1);
+        assert!(!s.0.path().join(taken).exists() && s.0.path().join(fresh).exists());
         // A day on: the untaken share and the unfinished one go; other
         // folders stay.
-        assert_eq!(prune(&s.0, now + KEEP_UNTAKEN + Duration::from_secs(60)), 2);
-        assert!(s.0.join("not-a-share").exists());
-        assert_eq!(prune(&s.0.join("missing"), now), 0);
+        assert_eq!(
+            prune(s.0.path(), now + KEEP_UNTAKEN + Duration::from_secs(60)),
+            2
+        );
+        assert!(s.0.path().join("not-a-share").exists());
+        assert_eq!(prune(&s.0.path().join("missing"), now), 0);
     }
 
     #[test]

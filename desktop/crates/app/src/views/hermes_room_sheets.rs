@@ -1294,11 +1294,9 @@ mod tests {
     fn open<'a>(
         cx: &'a mut TestAppContext,
         daemon: &FakeDaemon,
-        tag: &str,
     ) -> (Entity<RoomInfoSheet>, &'a mut VisualTestContext) {
         daemon.returns::<methods::HermesRoomsWatch>(room());
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-hinfo-{tag}-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1317,7 +1315,7 @@ mod tests {
     #[gpui_kit::test]
     fn quit_asks_before_dropping_room_info_typed_but_not_saved(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let (sheet, vcx) = open(cx, &daemon, "unsaved");
+        let (sheet, vcx) = open(cx, &daemon);
         sheet.read_with(vcx, |s, cx| assert!(!s.unsaved(cx)));
         sheet.update_in(vcx, |s, window, cx| {
             s.type_into("name", "Seed swap", window, cx)
@@ -1334,7 +1332,7 @@ mod tests {
         );
         daemon.once::<methods::HermesRoomsSaveContext>(Err(RpcError::internal("no context")));
         daemon.returns::<methods::HermesRoomsSaveContext>(Default::default());
-        let (sheet, vcx) = open(cx, &daemon, "half");
+        let (sheet, vcx) = open(cx, &daemon);
         sheet.update_in(vcx, |s, window, cx| {
             s.type_into("name", "Seed swap", window, cx);
             s.type_into("purpose", "Seed trays", window, cx);
@@ -1460,7 +1458,7 @@ mod tests {
     fn an_emoji_name_too_long_for_hermes_is_not_sent(cx: &mut TestAppContext) {
         let long = "\u{1F331}".repeat(150);
         let daemon = FakeDaemon::new();
-        let (info, vcx) = open(cx, &daemon, "emoji");
+        let (info, vcx) = open(cx, &daemon);
         info.update_in(vcx, |s, window, cx| s.type_into("name", &long, window, cx));
         info.read_with(vcx, |s, _| assert!(!s.valid(), "Room Info would save it"));
         let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);

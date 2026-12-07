@@ -538,7 +538,8 @@ mod tests {
             "rpc.timeout",
             "slow",
         )));
-        let scratch = std::env::temp_dir().join(format!("conduit-notes-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
@@ -555,8 +556,8 @@ mod tests {
     fn the_notes_never_open_over_another_sheet(cx: &mut gpui_kit::TestAppContext) {
         use crate::stores::rpc::fake::FakeDaemon;
         let daemon = FakeDaemon::new();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-notes-sheet-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         cx.update(|cx| {
             crate::views::test_globals(cx);
             let stores = Stores::for_test(daemon.rpc(), &scratch, cx);

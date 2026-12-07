@@ -5083,7 +5083,7 @@ mod selection_tests {
         daemon: FakeDaemon,
         cx: &mut TestAppContext,
     ) -> (Stores, Entity<SidebarView>, &mut VisualTestContext) {
-        let scratch = std::env::temp_dir().join(format!("conduit-sidebar-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             gpui_kit::init(cx);
             conduit_components::theme::install(

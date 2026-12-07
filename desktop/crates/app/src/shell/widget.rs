@@ -388,11 +388,12 @@ mod tests {
         }
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("conduit-widget-test-{}-{name}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    /// A folder of the test's own, removed when the returned guard drops.
+    fn scratch(name: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(&format!("conduit-widget-test-{name}-"))
+            .tempdir()
+            .unwrap()
     }
 
     #[test]
@@ -514,7 +515,7 @@ mod tests {
     #[test]
     fn writes_the_whole_file_for_its_owner_only() {
         let dir = scratch("write");
-        let path = dir.join("nested").join(FILE_NAME);
+        let path = dir.path().join("nested").join(FILE_NAME);
         write(&path, b"{\"version\":1}\n").unwrap();
         write(&path, b"{\"version\":1,\"signedIn\":false}\n").unwrap();
         assert_eq!(
@@ -538,10 +539,10 @@ mod tests {
     #[test]
     fn a_failed_write_keeps_the_old_file() {
         let dir = scratch("fail");
-        let path = dir.join(FILE_NAME);
+        let path = dir.path().join(FILE_NAME);
         write(&path, b"old\n").unwrap();
         // The target is a folder now: the rename fails.
-        let blocked = dir.join("blocked");
+        let blocked = dir.path().join("blocked");
         std::fs::create_dir_all(blocked.join("inner")).unwrap();
         assert!(write(&blocked, b"new\n").is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "old\n");
@@ -551,11 +552,11 @@ mod tests {
     fn a_failed_write_leaves_no_copy_beside_it() {
         let dir = scratch("no-copy");
         // The target is a folder with something in it: the rename fails.
-        let blocked = dir.join("blocked");
+        let blocked = dir.path().join("blocked");
         std::fs::create_dir_all(blocked.join("inner")).unwrap();
         let err = write(&blocked, b"{\"chats\":[{\"title\":\"Seed swap notes\"}]}\n");
         assert!(err.is_err(), "the rename's own error comes back");
-        let names: Vec<String> = std::fs::read_dir(&dir)
+        let names: Vec<String> = std::fs::read_dir(dir.path())
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
@@ -565,7 +566,7 @@ mod tests {
     #[test]
     fn the_owner_is_a_tag_that_never_names_the_account() {
         let dir = scratch("owner");
-        let path = dir.join(FILE_NAME);
+        let path = dir.path().join(FILE_NAME);
         let tag = owner_tag(Some("librechat:lc-river"));
         assert_ne!(tag, owner_tag(Some("librechat:lc-meadow")));
         assert_eq!(tag, owner_tag(Some("librechat:lc-river")));
@@ -575,7 +576,7 @@ mod tests {
         assert_eq!(read_owner(&path), Some(tag));
         assert!(!std::fs::read_to_string(&path).unwrap().contains("lc-river"));
         // Nothing there, or no owner in it: nothing to keep.
-        assert_eq!(read_owner(&dir.join("missing.json")), None);
+        assert_eq!(read_owner(&dir.path().join("missing.json")), None);
         write(&path, b"{\"version\":1}\n").unwrap();
         assert_eq!(read_owner(&path), None);
         remove(&path).unwrap();
