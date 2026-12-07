@@ -797,6 +797,10 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        val action = intent.action
+        if (action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE) {
+            reconcileInterruptedShareImportIfNeeded()
+        }
         val sanitizedIntent = sanitizeLaunchIntent(intent) ?: intent
         setIntent(sanitizedIntent)
         super.onNewIntent(sanitizedIntent)
@@ -1183,6 +1187,7 @@ class MainActivity : FlutterFragmentActivity() {
         isInProgress: Boolean,
         errors: List<String> = emptyList()
     ): Boolean {
+        reconcileInterruptedShareImportIfNeeded()
         val began = pendingShareImports.begin(id) durableBegin@{
             val existingState = pendingShareState()
                 ?: return@durableBegin false

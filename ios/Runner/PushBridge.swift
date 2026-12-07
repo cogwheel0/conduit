@@ -19,14 +19,16 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
   private static let foregroundReplyTimeout: TimeInterval = 2
 
   private let appGroup = ConduitAppGroup.identifier()
-  private lazy var keys = PushKeyStore(accessGroup: appGroup)
+  private let keys: PushKeyStore
   private var flutterApi: PushFlutterApi?
   private var cachedTapKey: PushTapKey?
   private var launchTap: PlatformPushTap?
   private var tokenWaiters: [(Result<PlatformPushToken?, Error>) -> Void] = []
   private var tokenRequest = 0
+  private var launchRegistrationGeneration = 0
 
   private override init() {
+    keys = PushKeyStore(accessGroup: appGroup)
     super.init()
   }
 
@@ -48,13 +50,15 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
     // Apple asks apps to register on every launch so a rotated token is
     // noticed. Run the Keychain check off the main thread so cold launch
     // does not stall on securityd XPC before Flutter starts.
+    let registrationGeneration = launchRegistrationGeneration
     DispatchQueue.global(qos: .utility).async { [weak self] in
       guard let self else { return }
       #if DEBUG
         self.seedDebugSubscription()
       #endif
       guard self.hasRegisteredSubscriptions() else { return }
-      DispatchQueue.main.async {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.launchRegistrationGeneration == registrationGeneration else { return }
         UIApplication.shared.registerForRemoteNotifications()
       }
     }
@@ -280,6 +284,7 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
     guard transport == .apns else { return }
     UserDefaults.standard.removeObject(forKey: Self.tokenDefaultsKey)
     onMain {
+      self.launchRegistrationGeneration &+= 1
       UIApplication.shared.unregisterForRemoteNotifications()
     }
   }

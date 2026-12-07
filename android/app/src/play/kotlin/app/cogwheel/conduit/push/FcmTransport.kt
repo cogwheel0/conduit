@@ -50,6 +50,7 @@ internal object FcmTransport {
     fun isAvailable(context: Context): Boolean = options() != null && hasPlayServices(context)
 
     /** Starts Firebase at app start, but only once the user opted in. */
+    @Synchronized
     fun initializeIfOptedIn(context: Context) {
         if (!PushRuntime.config(context).fcmOptedIn) return
         try {
@@ -111,6 +112,7 @@ internal object FcmTransport {
      * again and the token is deleted, so Google stops issuing one. A later
      * [requestToken] opts in again.
      */
+    @Synchronized
     fun release(context: Context) {
         val appContext = context.applicationContext
         PushRuntime.config(appContext).fcmOptedIn = false

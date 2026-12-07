@@ -326,7 +326,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
       _secure.getHermesApiKey(connectionId),
       _secure.getHermesSessionKey(connectionId),
       _secure.getHermesDesktopCredentials(connectionId),
-    ]);
+    ], eagerError: true);
     final apiKey = values[0];
     final sessionKey = values[1];
     final desktopPayload = values[2];
