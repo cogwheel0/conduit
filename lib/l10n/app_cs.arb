@@ -7527,5 +7527,10 @@
   "labsArchivedChats": "Nativní archivované chaty",
   "labsFooter": "Vyzkoušejte nativní verze některých obrazovek. Mohou se změnit nebo zmizet. Relace Hermes mají vlastní seznam Archivováno.",
   "archivedChatsEmpty": "Žádné archivované chaty",
+  "chatShowEarlier": "Zobrazit starší",
+  "chatShowEarlierFailed": "Starší zprávy se nepodařilo načíst. Zkuste to znovu.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
   "memoryServerOff": "Paměti jsou na tomto serveru vypnuté."
 }

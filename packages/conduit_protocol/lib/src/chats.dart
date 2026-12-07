@@ -475,6 +475,10 @@ abstract class ChatDetail with _$ChatDetail {
     /// A shared chat opened from its link (`chats.openShared`), shown
     /// read-only: its link, and whether Clone Chat is offered.
     SharedLinkChatDto? sharedLink,
+
+    /// Whether older messages remain on the server before [messages] and can
+    /// be fetched on demand with `chats.loadOlder`.
+    @Default(false) bool hasOlder,
   }) = _ChatDetail;
 
   factory ChatDetail.fromJson(Map<String, dynamic> json) =>
@@ -1460,6 +1464,34 @@ abstract class ChatResult with _$ChatResult {
 
   factory ChatResult.fromJson(Map<String, dynamic> json) =>
       _$ChatResultFromJson(json);
+}
+
+/// Reply to `chats.loadOlder`: the older messages to add before the ones the
+/// window holds, in chronological order, and whether even older messages
+/// remain on the server.
+///
+/// With [hasOlder] false the page used up the older rows, and [messages] is
+/// the whole window the chat now holds rather than only the rows just read:
+/// a window that missed pages while another one paged takes them from this
+/// reply. Consumers take that window in the order given, keeping what only
+/// they hold where they showed it, even with [reset] unset: prepending the
+/// rows they lack could put them before rows they already hold. A page with
+/// [hasOlder] true is prepended, by id, unless [reset] is set, in which case
+/// [messages] replaces the window.
+@freezed
+abstract class ChatOlderResult with _$ChatOlderResult {
+  const factory ChatOlderResult({
+    @Default(<ChatMessageDto>[]) List<ChatMessageDto> messages,
+    @Default(false) bool hasOlder,
+
+    /// True when the server reset its paging cursor (for example after a
+    /// compaction rotation) and [messages] replaces the transcript instead
+    /// of prepending to it.
+    @Default(false) bool reset,
+  }) = _ChatOlderResult;
+
+  factory ChatOlderResult.fromJson(Map<String, dynamic> json) =>
+      _$ChatOlderResultFromJson(json);
 }
 
 /// Params for `chats.fork`: a new chat from the start of [chatId] to

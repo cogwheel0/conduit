@@ -1,6 +1,8 @@
 package app.cogwheel.conduit
 
+import android.content.Context
 import android.os.ParcelFileDescriptor
+import com.google.mlkit.common.MlKit
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.common.audio.AudioSource
@@ -18,7 +20,24 @@ import kotlinx.coroutines.flow.mapNotNull
 internal object OnDeviceSpeechEngine {
     val isIncluded: Boolean = true
 
-    fun create(locale: Locale, mode: OnDeviceMode): OnDeviceRecognizer {
+    @Volatile
+    private var mlKitInitialized: Boolean = false
+
+    private fun ensureMlKitInitialized(context: Context) {
+        if (mlKitInitialized) return
+        synchronized(this) {
+            if (mlKitInitialized) return
+            try {
+                MlKit.initialize(context.applicationContext)
+            } catch (_: IllegalStateException) {
+                // Already initialized in this process.
+            }
+            mlKitInitialized = true
+        }
+    }
+
+    fun create(context: Context, locale: Locale, mode: OnDeviceMode): OnDeviceRecognizer {
+        ensureMlKitInitialized(context)
         val options = speechRecognizerOptions {
             this.locale = locale
             preferredMode = when (mode) {

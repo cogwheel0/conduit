@@ -802,6 +802,7 @@ void main() {
       const AdminGroupKey(accountId: _account, groupId: 'g-night'),
     )).entries.map((e) => '${e.section}.${e.key}');
     Map<String, Object?> config({required bool webSearch}) => {
+      'version': '0.13.5',
       'features': {'enable_web_search': webSearch},
     };
     // Before any `/api/config` read answers, the app's config decides.
@@ -818,6 +819,7 @@ void main() {
     check(await drawn()).contains('features.web_search');
     // Each flag the web hides a switch by, as the config reports it.
     owui.answer('GET', '/api/config', 200, {
+      'version': '0.13.5',
       'features': {'enable_web_search': true, 'enable_notes': false},
     });
     check(await drawn()).not((it) => it.contains('features.notes'));
@@ -827,9 +829,41 @@ void main() {
     // app's older config (which still says off).
     owui.lose('GET', '/api/config');
     check(await drawn()).contains('features.web_search');
-    // Another account: nothing read for it yet, so the app's config decides.
+    // The same account signed in again: its flags last read stand.
     switchAccount();
-    check(await drawn()).not((it) => it.contains('features.web_search'));
+    check(await drawn()).contains('features.web_search');
+    // Another account on the same server reads its own; back with a read
+    // that fails, the first still has the flags last read for it, not the
+    // app's config.
+    final avery = api;
+    void signInAs(ApiService next) {
+      api = next;
+      epoch = Object();
+      container
+        ..invalidate(apiServiceProvider)
+        ..invalidate(openWebUiAuthSessionEpochProvider);
+    }
+
+    final blake = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'account-blake',
+        name: 'Harbour',
+        url: 'https://owui.example.test',
+      ),
+      workerManager: WorkerManager(),
+    );
+    blake.dio.httpClientAdapter = owui;
+    blake.updateAuthToken('blake-token');
+    signInAs(blake);
+    owui.answer('GET', '/api/config', 200, config(webSearch: false));
+    check(
+      (await admin.groupPermissions(
+        const AdminGroupKey(accountId: 'account-blake', groupId: 'g-night'),
+      )).entries.map((e) => '${e.section}.${e.key}'),
+    ).not((it) => it.contains('features.web_search'));
+    signInAs(avery);
+    owui.lose('GET', '/api/config');
+    check(await drawn()).contains('features.web_search');
     // A config read asked for one account that answers after another has
     // signed in and read its own leaves the newer account's flags alone.
     final slow = owui.hold('GET', '/api/config', 200, config(webSearch: true));
@@ -865,6 +899,7 @@ void main() {
     owui.answer('GET', path, 200, defaults());
     owui.answer('GET', '$path/defaults', 200, defaults());
     owui.answer('GET', '/api/config', 200, {
+      'version': '0.13.5',
       'features': {'enable_web_search': false},
     });
     const query = AdminDefaultPermissionsQuery(accountId: _account);

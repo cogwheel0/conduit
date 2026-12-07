@@ -319,6 +319,7 @@ class ChatTimelineViewport extends StatefulWidget {
     required this.onNativeScrollToTop,
     this.initialAnchor,
     this.pinnedUserMessageId,
+    this.leadingContent,
     this.liveFooter,
     this.trailingContent,
     this.hideUntilSettled = false,
@@ -360,6 +361,7 @@ class ChatTimelineViewport extends StatefulWidget {
   final ChatScrollAnchor? initialAnchor;
   final ChatTimelineRowBuilder rowBuilder;
   final String? pinnedUserMessageId;
+  final Widget? leadingContent;
   final Widget? liveFooter;
   final Widget? trailingContent;
   final double topContentInset;
@@ -411,6 +413,9 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   static const int _maxOldestSettleAttempts = 4;
   static const int _maxInitialPositionAttempts =
       debugChatTimelineInitialPositionMaxAttempts;
+  static const Key _leadingContentSliverKey = ValueKey<String>(
+    'chat-timeline-leading-content-sliver',
+  );
   static const Key _liveFooterSliverKey = ValueKey<String>(
     'chat-timeline-live-footer-sliver',
   );
@@ -2351,6 +2356,16 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
                   height: math.max(0, widget.topContentInset),
                 ),
               ),
+              if (widget.leadingContent case final leadingContent?)
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: widget.horizontalPadding,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    key: _leadingContentSliverKey,
+                    child: leadingContent,
+                  ),
+                ),
               SliverPadding(
                 padding: EdgeInsets.symmetric(
                   horizontal: widget.horizontalPadding,

@@ -29,6 +29,8 @@ impl AdminWindow {
                     Err(e) => {
                         log::warn!("admin.groups.access: {}", e.code.as_str());
                         if super::session_ended(&e) {
+                            this.groups.access_dropped(generation);
+                            cx.notify();
                             return;
                         }
                         AdminGroupAccess {

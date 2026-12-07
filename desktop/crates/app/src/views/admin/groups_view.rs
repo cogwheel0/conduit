@@ -296,6 +296,19 @@ impl AdminWindow {
             .set_offset(gpui_kit::point(px(0.), px(0.)));
     }
 
+    /// A group's tab chosen. Permissions and Access read on each entry,
+    /// keeping what they show: a change made meanwhile (a new parent) may
+    /// have changed it.
+    pub(super) fn enter_tab(&mut self, tab: GroupTab, cx: &mut Context<Self>) {
+        self.group_tab = tab;
+        match tab {
+            GroupTab::Permissions => self.read_permissions(cx),
+            GroupTab::Access => self.read_access(cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+
     fn pick_group(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let request = self.groups.select(id);
         if request.is_some() {
@@ -908,18 +921,13 @@ impl AdminWindow {
             let view = view.clone();
             move |i, _, cx| {
                 let _ = view.update(cx, |v, cx| {
-                    v.group_tab = match i {
+                    let tab = match i {
                         1 => GroupTab::Permissions,
                         2 => GroupTab::Members,
                         3 => GroupTab::Access,
                         _ => GroupTab::General,
                     };
-                    match v.group_tab {
-                        GroupTab::Permissions => v.read_permissions(cx),
-                        GroupTab::Access if v.groups.access_wanted() => v.read_access(cx),
-                        _ => {}
-                    }
-                    cx.notify();
+                    v.enter_tab(tab, cx);
                 });
             }
         }));

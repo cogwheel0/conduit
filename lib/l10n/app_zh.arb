@@ -5399,5 +5399,10 @@
   "labsArchivedChats": "原生已存档聊天",
   "labsFooter": "试用部分界面的原生版本。它们可能会更改或移除。Hermes 会话有自己的“已存档”列表。",
   "archivedChatsEmpty": "没有已存档的聊天",
+  "chatShowEarlier": "显示更早消息",
+  "chatShowEarlierFailed": "无法加载较早的消息。请重试。",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
   "memoryServerOff": "此服务器已关闭记忆功能。"
 }

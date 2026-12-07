@@ -31,13 +31,26 @@ impl AccessPane {
 
 impl GroupsState {
     /// Whether the Access tab, when it is the one shown, is to read: a group
-    /// is shown and what it reaches isn't read or being read.
+    /// is shown and what it reaches isn't read, being read, or said to have
+    /// failed (a read whose answer was dropped leaves it unread).
     pub fn access_wanted(&self) -> bool {
         !self.not_admin
             && self.creating.is_none()
-            && self
-                .group()
-                .is_some_and(|g| self.access.as_ref().is_none_or(|a| a.group_id != g.id))
+            && self.group().is_some_and(|g| {
+                self.access.as_ref().is_none_or(|a| {
+                    a.group_id != g.id || (a.read.is_none() && a.failed.is_none() && !a.reading())
+                })
+            })
+    }
+
+    /// The read numbered `generation` ended with no answer to adopt (the
+    /// session was renewed under it): no longer out.
+    pub fn access_dropped(&mut self, generation: u64) {
+        if let Some(pane) = self.access.as_mut()
+            && pane.asked == generation
+        {
+            pane.asked = 0;
+        }
     }
 
     /// A read of what the shown group reaches, starting its pane if it has
@@ -155,6 +168,11 @@ mod tests {
         assert!(s.adopt_access(g3, reach("a", 6)));
         assert_eq!(s.access.as_ref().unwrap().failed, None);
         assert_eq!(total(&s), Some(6));
+        // Entering the tab again reads again, keeping what it shows.
+        let (g5, _) = s.access_request().unwrap();
+        assert_eq!(total(&s), Some(6));
+        assert!(s.adopt_access(g5, reach("a", 7)));
+        assert_eq!(total(&s), Some(7));
         // Not an admin any more: the panel says so.
         let (g4, _) = s.access_request().unwrap();
         assert!(s.adopt_access(g4, failed("a", AdminReadFailure::NotAdmin)));
@@ -174,6 +192,24 @@ mod tests {
             },
         );
         s.settle_drafts();
+    }
+
+    #[test]
+    fn a_first_read_that_ends_without_an_answer_leaves_the_tab_unread() {
+        let mut s = showing(vec![group("a", None)], "a");
+        let (g, _) = s.access_request().unwrap();
+        assert!(!s.access_wanted());
+        // The session was renewed under it: no Loading for good.
+        s.access_dropped(g);
+        assert!(s.access_wanted());
+        assert!(!s.adopt_access(g, reach("a", 5)));
+        // With a read held, one dropped keeps it, and isn't asked again.
+        let (g, _) = s.access_request().unwrap();
+        assert!(s.adopt_access(g, reach("a", 5)));
+        let (g, _) = s.access_request().unwrap();
+        s.access_dropped(g);
+        assert!(!s.access_wanted());
+        assert_eq!(total(&s), Some(5));
     }
 
     #[test]
