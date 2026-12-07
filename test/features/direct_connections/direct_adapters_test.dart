@@ -3220,9 +3220,11 @@ void main() {
         utf8.encode(': heartbeat\n\n'),
         contentType: 'text/event-stream',
       );
+      // Heartbeats are not an answer: they cannot stretch the first wait.
       final heartbeatAdapter = OpenAiCompatibleAdapter(
         dioFactory: (_) => _dio(heartbeatHttp),
         closeClients: false,
+        streamFirstEventTimeout: const Duration(milliseconds: 15),
         streamIdleTimeout: const Duration(milliseconds: 100),
         streamMaxDuration: const Duration(milliseconds: 15),
       );
@@ -3240,7 +3242,7 @@ void main() {
 
       expect(
         heartbeatEvents.whereType<DirectStreamError>().single.message,
-        contains('time limit'),
+        contains('waiting for data'),
       );
       expect(heartbeatHttp.sourceCancelled, isTrue);
 
@@ -3317,6 +3319,7 @@ void main() {
       final adapter = OpenAiCompatibleAdapter(
         dioFactory: (_) => _dio(http),
         closeClients: false,
+        streamFirstEventTimeout: const Duration(milliseconds: 15),
         streamIdleTimeout: const Duration(milliseconds: 100),
         streamMaxDuration: const Duration(milliseconds: 15),
       );
@@ -3335,7 +3338,7 @@ void main() {
 
       expect(
         events.whereType<DirectStreamError>().single.message,
-        contains('time limit'),
+        contains('waiting for data'),
       );
       expect(events.whereType<DirectStreamDone>(), isEmpty);
       await http.cancellationStarted.future.timeout(const Duration(seconds: 1));
@@ -3739,6 +3742,7 @@ void main() {
       final adapter = OllamaAdapter(
         dioFactory: (_) => _dio(http),
         closeClients: false,
+        streamFirstEventTimeout: const Duration(milliseconds: 15),
         streamIdleTimeout: const Duration(milliseconds: 100),
         streamMaxDuration: const Duration(milliseconds: 15),
       );
@@ -3757,7 +3761,7 @@ void main() {
 
       expect(
         events.whereType<DirectStreamError>().single.message,
-        contains('time limit'),
+        contains('waiting for data'),
       );
       expect(events.whereType<DirectStreamDone>(), isEmpty);
       await http.cancellationStarted.future.timeout(const Duration(seconds: 1));
