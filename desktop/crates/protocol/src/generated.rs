@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.117.0";
+pub const PROTOCOL_VERSION: &str = "1.118.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -9556,6 +9556,148 @@ pub struct HermesSettingChange {
     pub reason: Option<HermesSettingReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setting: Option<HermesSettingDto>,
+}
+
+/// A model as a Hermes gateway names it: its provider's slug and its id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesGatewayModelChoiceDto {
+    pub provider: String,
+    pub model: String,
+}
+
+/// A model a Hermes gateway offers (from providers it has set up), with
+/// what it says of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesGatewayModelOptionDto {
+    pub choice: HermesGatewayModelChoiceDto,
+    pub name: String,
+    /// Its provider's name as the gateway gives it, else the provider's
+    /// slug.
+    pub provider_name: String,
+    /// Whether it takes a reasoning effort; null when the gateway doesn't
+    /// say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<bool>,
+    /// Whether it offers a faster, dearer tier.
+    #[serde(default)]
+    pub fast: bool,
+}
+
+/// Reply to `hermes.gatewayModel.get`: the connection in use's default
+/// model, the models it offers and the context length it detects for the
+/// default. Unavailable on an API server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesGatewayModelDto {
+    #[serde(default)]
+    pub available: bool,
+    /// Null when the gateway has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<HermesGatewayModelChoiceDto>,
+    #[serde(default)]
+    pub options: Vec<HermesGatewayModelOptionDto>,
+    /// Null when the gateway couldn't tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_context_length: Option<i64>,
+}
+
+/// How a change of a Hermes gateway's default model ended
+/// (`hermes.gatewayModel.set`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HermesModelChangeOutcome {
+    /// The read after it shows the model asked for.
+    #[serde(rename = "made")]
+    Made,
+    /// Not made: `HermesGatewayModelChange.reason` says why.
+    #[serde(rename = "refused")]
+    Refused,
+    /// Nothing was written: the gateway asks for a confirmation first
+    /// (`HermesGatewayModelChange.warning`). Answered yes, the same pick is
+    /// sent again with `confirmed`.
+    #[serde(rename = "confirm")]
+    Confirm,
+    /// It isn't known whether it was made.
+    ///
+    /// Also what a value this build does not know decodes as.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Why a change of the default model was refused, or, for an unknown one,
+/// `unverified` when the gateway couldn't be read again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HermesModelChangeReason {
+    /// The default wasn't the one shown: nothing was sent.
+    #[serde(rename = "changedElsewhere")]
+    ChangedElsewhere,
+    /// The gateway answered but kept the old model.
+    #[serde(rename = "notStored")]
+    NotStored,
+    /// The gateway refused the pick, or held a confirmed pick again.
+    #[serde(rename = "rejected")]
+    Rejected,
+    /// The gateway runs older code than its checkout and must be restarted
+    /// before its model can be changed. Nothing was written.
+    #[serde(rename = "restartRequired")]
+    RestartRequired,
+    /// The setting is fixed where the gateway's configuration is managed.
+    #[serde(rename = "locked")]
+    Locked,
+    /// The gateway refused the request, or couldn't be asked first.
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "unverified")]
+    Unverified,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Params for `hermes.gatewayModel.set`: make `choice` the default model if
+/// the gateway's default is still `seen` (null: it had none).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesGatewayModelSet {
+    pub choice: HermesGatewayModelChoiceDto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<HermesGatewayModelChoiceDto>,
+    /// The user said yes to the gateway's confirmation for `choice`.
+    #[serde(default)]
+    pub confirmed: bool,
+    /// The Hermes connection the request was made under: refused when none,
+    /// or once another is in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
+/// Reply to `hermes.gatewayModel.set`: the outcome, decided from a read
+/// made after the change, and what the gateway reported with it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesGatewayModelChange {
+    pub outcome: HermesModelChangeOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<HermesModelChangeReason>,
+    /// The default as read after the change (or before it, when refused
+    /// unsent); null when no read came or the gateway has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<HermesGatewayModelChoiceDto>,
+    /// With `HermesModelChangeOutcome.confirm`: the gateway's own words,
+    /// cleaned and bounded, shown as plain text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+    /// Background tasks still pinned to another provider.
+    #[serde(default)]
+    pub stale_tasks: Vec<String>,
+    /// Tools the gateway now routes through Nous.
+    #[serde(default)]
+    pub routed_tools: Vec<String>,
+    /// A note the gateway gave with the change, cleaned and bounded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
 }
 
 /// A Bot Mode bot: a Hermes profile the gateway marks as a bot, with its
@@ -22892,6 +23034,29 @@ pub mod methods {
         type Result = super::HermesSettingChange;
     }
 
+    /// The gateway's default model and the models it offers, and a change of
+    /// it (which the gateway may hold for a confirmation first).
+    ///
+    /// `hermes.gatewayModel.get`: no params -> HermesGatewayModelDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesGatewayModelGet;
+
+    impl RpcMethod for HermesGatewayModelGet {
+        const NAME: &'static str = "hermes.gatewayModel.get";
+        type Params = NoParams;
+        type Result = super::HermesGatewayModelDto;
+    }
+
+    /// `hermes.gatewayModel.set`: HermesGatewayModelSet -> HermesGatewayModelChange.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesGatewayModelSet;
+
+    impl RpcMethod for HermesGatewayModelSet {
+        const NAME: &'static str = "hermes.gatewayModel.set";
+        type Params = super::HermesGatewayModelSet;
+        type Result = super::HermesGatewayModelChange;
+    }
+
     /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
     /// Gateway's).
     ///
@@ -25985,6 +26150,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("HermesSettingChange"),
     },
     MethodSpec {
+        name: "hermes.gatewayModel.get",
+        params: None,
+        result: Some("HermesGatewayModelDto"),
+    },
+    MethodSpec {
+        name: "hermes.gatewayModel.set",
+        params: Some("HermesGatewayModelSet"),
+        result: Some("HermesGatewayModelChange"),
+    },
+    MethodSpec {
         name: "hermes.jobs.runs",
         params: Some("HermesJobRef"),
         result: Some("HermesSessions"),
@@ -27717,6 +27892,11 @@ pub mod conformance {
         "HermesDeliveryOptions",
         "HermesDeliveryTargetDto",
         "HermesErrorDto",
+        "HermesGatewayModelChange",
+        "HermesGatewayModelChoiceDto",
+        "HermesGatewayModelDto",
+        "HermesGatewayModelOptionDto",
+        "HermesGatewayModelSet",
         "HermesJobDto",
         "HermesJobEdit",
         "HermesJobNotice",
@@ -28498,6 +28678,11 @@ pub mod conformance {
             "HermesDeliveryOptions" => roundtrip::<super::HermesDeliveryOptions>(json),
             "HermesDeliveryTargetDto" => roundtrip::<super::HermesDeliveryTargetDto>(json),
             "HermesErrorDto" => roundtrip::<super::HermesErrorDto>(json),
+            "HermesGatewayModelChange" => roundtrip::<super::HermesGatewayModelChange>(json),
+            "HermesGatewayModelChoiceDto" => roundtrip::<super::HermesGatewayModelChoiceDto>(json),
+            "HermesGatewayModelDto" => roundtrip::<super::HermesGatewayModelDto>(json),
+            "HermesGatewayModelOptionDto" => roundtrip::<super::HermesGatewayModelOptionDto>(json),
+            "HermesGatewayModelSet" => roundtrip::<super::HermesGatewayModelSet>(json),
             "HermesJobDto" => roundtrip::<super::HermesJobDto>(json),
             "HermesJobEdit" => roundtrip::<super::HermesJobEdit>(json),
             "HermesJobNotice" => roundtrip::<super::HermesJobNotice>(json),

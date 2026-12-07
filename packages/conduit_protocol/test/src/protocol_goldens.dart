@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.117.0",
+  "protocolVersion": "1.118.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.117.0",
+  "protocolVersion": "1.118.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -4037,6 +4037,111 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "outcome": "unknown",
   "reason": "unverified"
+}''',
+
+  'hermesGatewayModelDto': r'''
+{
+  "available": true,
+  "current": {
+    "provider": "custom",
+    "model": "demo-model"
+  },
+  "options": [
+    {
+      "choice": {
+        "provider": "custom",
+        "model": "demo-model"
+      },
+      "name": "Demo Model",
+      "providerName": "Demo Lab",
+      "fast": false
+    },
+    {
+      "choice": {
+        "provider": "custom",
+        "model": "demo-fast"
+      },
+      "name": "demo-fast",
+      "providerName": "Demo Lab",
+      "reasoning": true,
+      "fast": true
+    }
+  ],
+  "detectedContextLength": 131072
+}''',
+
+  'hermesGatewayModelUnavailable': r'''
+{
+  "available": false,
+  "options": []
+}''',
+
+  'hermesGatewayModelChoiceDto': r'''
+{
+  "provider": "openrouter",
+  "model": "vendor/demo-model"
+}''',
+
+  'hermesGatewayModelOptionDto': r'''
+{
+  "choice": {
+    "provider": "custom",
+    "model": "demo-model"
+  },
+  "name": "Demo Model",
+  "providerName": "custom",
+  "reasoning": false,
+  "fast": false
+}''',
+
+  'hermesGatewayModelSet': r'''
+{
+  "choice": {
+    "provider": "custom",
+    "model": "demo-fast"
+  },
+  "seen": {
+    "provider": "custom",
+    "model": "demo-model"
+  },
+  "confirmed": true,
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesGatewayModelChange': r'''
+{
+  "outcome": "made",
+  "current": {
+    "provider": "nous",
+    "model": "demo-model"
+  },
+  "staleTasks": [
+    "vision"
+  ],
+  "routedTools": [
+    "web"
+  ],
+  "notice": "A larger window costs more."
+}''',
+
+  'hermesGatewayModelChangeConfirm': r'''
+{
+  "outcome": "confirm",
+  "current": {
+    "provider": "custom",
+    "model": "demo-model"
+  },
+  "warning": "demo-fast has known pricing above the threshold.",
+  "staleTasks": [],
+  "routedTools": []
+}''',
+
+  'hermesGatewayModelChangeRefused': r'''
+{
+  "outcome": "refused",
+  "reason": "restartRequired",
+  "staleTasks": [],
+  "routedTools": []
 }''',
 
   'hermesJobDtoScheduled': r'''

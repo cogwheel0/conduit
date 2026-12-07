@@ -418,6 +418,46 @@ void main() {
       ),
     );
     expect(await admin.gatewaySettings(), const HermesSettingsDto());
+
+    // The default model, the same way.
+    HermesGatewayModelSet pick(String? connection) => HermesGatewayModelSet(
+      choice: const HermesGatewayModelChoiceDto(
+        provider: 'custom',
+        model: 'demo-model',
+      ),
+      connection: connection,
+    );
+    await expectLater(
+      admin.setGatewayModel(pick(null)),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.args['reason'],
+          'reason',
+          'connectionRequired',
+        ),
+      ),
+    );
+    await expectLater(
+      admin.setGatewayModel(pick('$now-before')),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.sessionExpired,
+        ),
+      ),
+    );
+    await expectLater(
+      admin.setGatewayModel(pick(now)),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.unsupported,
+        ),
+      ),
+    );
+    expect(await admin.gatewayModel(), const HermesGatewayModelDto());
   });
 
   test('a dashboard sign-in is kept once the dashboard accepts it', () async {

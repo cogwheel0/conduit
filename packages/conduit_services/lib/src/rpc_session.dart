@@ -1517,6 +1517,14 @@ class RpcSession {
       (r) => _need(_hermesAdmin).setGatewaySetting(r),
     );
     _on(
+      ConduitMethodSpecs.hermesGatewayModelGet,
+      (_) => _need(_hermesAdmin).gatewayModel(),
+    );
+    _on(
+      ConduitMethodSpecs.hermesGatewayModelSet,
+      (r) => _need(_hermesAdmin).setGatewayModel(r),
+    );
+    _on(
       ConduitMethodSpecs.hermesJobsRuns,
       (p) => _need(_hermesAdmin).jobRuns(p.id, connection: p.connection),
     );

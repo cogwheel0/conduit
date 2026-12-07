@@ -111,6 +111,7 @@ final class _Gateway implements HttpClientAdapter {
 /// with secrets beside the settings.
 Map<String, Object?> _config() => {
   'model': 'demo-model',
+  'model_context_length': 0,
   'timezone': 'Europe/Lisbon',
   'display': {'personality': 'helpful', 'show_reasoning': true},
   'agent': {
@@ -236,6 +237,7 @@ void main() {
           'image_input_mode': 'auto',
           'max_turns': 'lots',
           'personalities': {'quiet': 'Say little.'},
+          'service_tier': 'cold',
         },
         'approvals': {'mode': 'sometimes', 'timeout': 'soon'},
       });
@@ -253,6 +255,14 @@ void main() {
       // such, not coerced.
       check(_of(settings, 'approvals.mode').unreadable).isTrue();
       check(_of(settings, 'approvals.timeout').unreadable).isTrue();
+      // The default model's: automatic context, an effort never set (Hermes
+      // then uses medium), and a tier Conduit doesn't offer, as stored.
+      check(_of(settings, 'model_context_length'))
+          .equals(const HermesGatewaySettingValue.number(0));
+      check(_of(settings, 'agent.reasoning_effort'))
+          .equals(const HermesGatewaySettingValue.text(''));
+      check(_of(settings, 'agent.service_tier'))
+          .equals(const HermesGatewaySettingValue.text('cold'));
       check(settings.firstWhere((s) => s.key == 'display.personality').choices)
           .contains('quiet');
       check(settings.firstWhere((s) => s.key == 'timezone').choices)
@@ -279,14 +289,35 @@ void main() {
           seen: const HermesGatewaySettingValue.number(300),
         );
 
+        // The context length's own name; 0 (automatic) is taken beside
+        // its bounds.
+        final pinned = await service.changeGatewaySetting(
+          'model_context_length',
+          const HermesGatewaySettingValue.number(32768),
+          seen: const HermesGatewaySettingValue.number(0),
+        );
+        final automatic = await service.changeGatewaySetting(
+          'model_context_length',
+          const HermesGatewaySettingValue.number(0),
+          seen: const HermesGatewaySettingValue.number(32768),
+        );
+
         check(change.outcome).equals(HermesGatewaySettingOutcome.made);
         check(change.setting?.value)
             .equals(const HermesGatewaySettingValue.number(120));
+        check(pinned.outcome).equals(HermesGatewaySettingOutcome.made);
+        check(automatic.outcome).equals(HermesGatewaySettingOutcome.made);
         check(gateway.puts).deepEquals([
           {
             'config': {
               'approvals': {'timeout': 120},
             },
+          },
+          {
+            'config': {'model_context_length': 32768},
+          },
+          {
+            'config': {'model_context_length': 0},
           },
         ]);
       },
@@ -376,6 +407,18 @@ void main() {
               HermesGatewaySettingValue.items(['ls', 'rm -rf a\nb']),
               HermesGatewaySettingValue.items(['ls']),
               HermesGatewaySettingReason.commandInvalid,
+            ),
+            (
+              'model_context_length',
+              const HermesGatewaySettingValue.number(512),
+              const HermesGatewaySettingValue.number(0),
+              HermesGatewaySettingReason.outOfRange,
+            ),
+            (
+              'agent.reasoning_effort',
+              const HermesGatewaySettingValue.text('hgih'),
+              const HermesGatewaySettingValue.text(''),
+              HermesGatewaySettingReason.notAllowed,
             ),
             (
               'approvals.mode',

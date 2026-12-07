@@ -42,6 +42,7 @@ pub mod controls;
 pub mod data_controls;
 pub mod hermes;
 pub mod hermes_agent;
+pub mod hermes_model;
 pub mod interface;
 pub mod librechat_memories;
 pub mod notifications;

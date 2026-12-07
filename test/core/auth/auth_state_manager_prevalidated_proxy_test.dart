@@ -22,6 +22,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 
+import '../../support/fake_time.dart';
+
 void main() {
   const previousConfig = ServerConfig(
     id: 'previous',
@@ -2006,7 +2008,7 @@ void main() {
     check(_hasCookieHeader(adapter.requests.single)).isFalse();
   });
 
-  test(
+  fakeTimeTest(
     'logout settles when a newer authentication attempt stays loading',
     () async {
       SharedPreferences.setMockInitialValues({});
@@ -2079,15 +2081,17 @@ void main() {
         return null;
       });
 
+      // The newer sign-in begins before the sign-out reaches its wait, and
+      // stays loading: the sign-out goes on once the grace is over.
       final logout = notifier.logout();
-      await logoutEntered.future;
       final newerLogin = notifier
           .login('new-user', 'password')
           .then<Object?>((value) => value, onError: (Object error) => error);
       await newerCaptureEntered.future;
+      await logoutEntered.future;
 
       releaseLogout.complete();
-      await logout.timeout(const Duration(seconds: 3));
+      await logout;
 
       final settled = container.read(authStateManagerProvider).requireValue;
       check(settled.isLoading).isFalse();
