@@ -566,7 +566,9 @@ impl AccountSecurityPane {
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                 let answer = lookup.await;
-                let _ = this.update(cx, |s, cx| s.authenticator_answered(&asked, &uri, answer, cx));
+                let _ = this.update(cx, |s, cx| {
+                    s.authenticator_answered(&asked, &uri, answer, cx)
+                });
             },
         )
         .detach();
@@ -1319,7 +1321,11 @@ impl AccountSecurityPane {
             .gap(px(10.))
             .px(px(12.))
             .py(px(10.))
-            .child(forms::form_note(l10n.two_step_enroll_description(), false, cx))
+            .child(forms::form_note(
+                l10n.two_step_enroll_description(),
+                false,
+                cx,
+            ))
             .child(setup)
             .child(forms::field(label, &self.code, None, error, window, cx))
             .child(
@@ -1900,7 +1906,10 @@ mod tests {
             v.replace(window, cx);
         });
         vcx.run_until_parked();
-        assert!(daemon.calls::<methods::ProfileTwoStepReplace>().is_empty(), "sent blank");
+        assert!(
+            daemon.calls::<methods::ProfileTwoStepReplace>().is_empty(),
+            "sent blank"
+        );
 
         type_code(&view, vcx, "424242");
         view.update_in(vcx, |v, window, cx| v.replace(window, cx));
@@ -1915,8 +1924,14 @@ mod tests {
         );
         view.read_with(vcx, |v, cx| {
             assert!(v.replacing && !v.regen_busy);
-            assert_eq!(v.setup.as_ref().map(|s| s.manual_key.as_str()), Some("DEMOKEYAAAA"));
-            assert!(forms::text(&v.code, cx).is_empty(), "the current code stayed typed");
+            assert_eq!(
+                v.setup.as_ref().map(|s| s.manual_key.as_str()),
+                Some("DEMOKEYAAAA")
+            );
+            assert!(
+                forms::text(&v.code, cx).is_empty(),
+                "the current code stayed typed"
+            );
         });
 
         daemon.once::<methods::ProfileTwoStepConfirm>(Err(conduit_daemon::protocol::error(
@@ -1928,7 +1943,10 @@ mod tests {
         vcx.run_until_parked();
         view.read_with(vcx, |v, _| {
             assert_eq!(v.regen_note, Some(RegenNote::InvalidCode));
-            assert!(v.replacing && v.setup.is_some(), "a wrong code ended the step");
+            assert!(
+                v.replacing && v.setup.is_some(),
+                "a wrong code ended the step"
+            );
         });
 
         daemon.once::<methods::ProfileTwoStepConfirm>(Err(conduit_daemon::protocol::error(
@@ -2040,9 +2058,13 @@ mod tests {
         vcx.run_until_parked();
         let (again, same_uri) = start(&view, vcx);
         assert_eq!(uri, same_uri);
-        view.update(vcx, |v, cx| v.authenticator_answered(&asked, &uri, Some(true), cx));
+        view.update(vcx, |v, cx| {
+            v.authenticator_answered(&asked, &uri, Some(true), cx)
+        });
         assert_eq!(vcx.opened_url(), None, "an expired step's link opened");
-        view.update(vcx, |v, cx| v.authenticator_answered(&again, &uri, Some(true), cx));
+        view.update(vcx, |v, cx| {
+            v.authenticator_answered(&again, &uri, Some(true), cx)
+        });
         assert_eq!(vcx.opened_url(), Some(uri));
     }
 
