@@ -97,6 +97,12 @@
     static let firstHeaderTop: CGFloat = 16
     static let headerTop: CGFloat = 20
     static let headerBottom: CGFloat = 4
+    /// The header title's line (titleMedium's 1.33 line height on 15 pt).
+    static let headerLine: CGFloat = 20
+    /// A folder row's disclosure chevron: Flutter's compact icon button draws
+    /// Cupertino's chevron at 16 pt (`IconSize.small`), a lighter, smaller
+    /// stroke than SF's at that size; SF at 13 pt light draws it as large.
+    static let disclosureSymbol: CGFloat = 13
     static let headerChevronColumn: CGFloat = 20
     static let headerChevronGap: CGFloat = 2
     /// A destination's symbol (`_SidebarDestinationGlyph`).
@@ -160,6 +166,9 @@
 
     override func viewDidLoad() {
       super.viewDidLoad()
+      // A list layout, for the swipes its rows will get; its cells would keep
+      // a least height of their own (52 pt on iOS 26), which the row cell
+      // overrides to be as tall as its content and no taller.
       var list = UICollectionLayoutListConfiguration(appearance: .plain)
       list.showsSeparators = false
       list.backgroundColor = .clear
@@ -505,6 +514,8 @@
     private var lineTop: NSLayoutConstraint!
     private var lineBottom: NSLayoutConstraint!
     private var leastHeight: NSLayoutConstraint!
+    private var centred: NSLayoutConstraint!
+    private var titleLine: NSLayoutConstraint!
     private var glyphWidth: NSLayoutConstraint!
 
     override init(frame: CGRect) {
@@ -546,8 +557,9 @@
       lineTop = line.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor)
       lineBottom = contentView.bottomAnchor.constraint(greaterThanOrEqualTo: line.bottomAnchor)
       leastHeight = contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 0)
+      titleLine = title.heightAnchor.constraint(greaterThanOrEqualToConstant: 0)
       glyphWidth = glyph.widthAnchor.constraint(equalToConstant: 0)
-      let centred = line.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
+      centred = line.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
       centred.priority = .defaultHigh
       NSLayoutConstraint.activate([
         highlightLeading,
@@ -560,7 +572,7 @@
           equalTo: contentView.leadingAnchor, constant: SidebarMetrics.gutter),
         guides.topAnchor.constraint(equalTo: contentView.topAnchor),
         guides.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-        guidesWidth, lineLeading, lineTrailing, lineTop, lineBottom, leastHeight, centred,
+        guidesWidth, lineLeading, lineTrailing, lineTop, lineBottom, leastHeight, titleLine, centred,
       ])
       // Below required, so the stack view can fold a hidden part to nothing.
       let sizes = [
@@ -576,6 +588,20 @@
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
+
+    /// The row's own height: the sidebar's 46 pt rows and 44 pt headers,
+    /// under the least height a list cell otherwise keeps.
+    override func preferredLayoutAttributesFitting(
+      _ layoutAttributes: UICollectionViewLayoutAttributes
+    ) -> UICollectionViewLayoutAttributes {
+      let attributes = super.preferredLayoutAttributesFitting(layoutAttributes)
+      let fitted = contentView.systemLayoutSizeFitting(
+        CGSize(width: layoutAttributes.size.width, height: UIView.layoutFittingCompressedSize.height),
+        withHorizontalFittingPriority: .required,
+        verticalFittingPriority: .fittingSizeLevel)
+      attributes.size.height = fitted.height.rounded(.up)
+      return attributes
+    }
 
     func show(
       _ row: ChatListRow, first: Bool, strings: ConduitStrings, colors: ChatListColors,
@@ -705,6 +731,8 @@
         // as the compact icon button does in Flutter's folder row.
         disclosure.isHidden = false
         disclosure.setImage(UIImage(systemName: open ? "chevron.down" : "chevron.forward"), for: .normal)
+        disclosure.setPreferredSymbolConfiguration(
+          .init(pointSize: SidebarMetrics.disclosureSymbol, weight: .light), forImageIn: .normal)
         disclosure.tintColor = colors.secondary
         disclosure.accessibilityLabel = folder.name
         Self.setExpanded(open, on: disclosure, strings: strings)
@@ -798,7 +826,13 @@
       lineTrailing.constant = trailing
       if case .header = row {} else { lineTop.constant = padding }
       lineBottom.constant = (row.isHeader ? SidebarMetrics.headerBottom : padding)
+      titleLine.constant =
+        row.isHeader
+        ? UIFontMetrics(forTextStyle: .subheadline).scaledValue(for: SidebarMetrics.headerLine) : 0
       leastHeight.constant = least
+      // A header sits 20 pt under what is above it and 4 pt over its rows;
+      // centring it would make the cell grow until both gaps were the larger.
+      centred.isActive = !row.isHeader
       paintHighlight()
       // The row speaks for itself; its symbols, badges and spinner are
       // drawn for the eye only.
