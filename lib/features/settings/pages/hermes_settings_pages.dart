@@ -2067,6 +2067,7 @@ class HermesSettingsPages extends SettingsPageModule {
         controller.mode == HermesBackendMode.desktopGateway &&
         controller.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
         saved.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
+        saved.accessHeaders.isEmpty &&
         controller.accessHeaders.isEmpty &&
         HermesConfig.connectionEndpoint(controller.url.text) == offeredFor &&
         HermesConfig.connectionEndpoint(saved.baseUrl) == offeredFor;
@@ -2081,12 +2082,32 @@ class HermesSettingsPages extends SettingsPageModule {
     String key,
     _Editor editor,
   ) async {
-    final controller = editor.controller!;
     // An edit sent with the tap (a new address, say) withdraws the offer:
     // the sign-in would be to a server the save then leaves.
     if (!_offersNativeSignIn(editor)) {
       return _applyEditor(l10n, key, editor, withPages: false);
     }
+    // A profile listing begun before the switch would pick the profile the
+    // switch saves: it is set aside, and the profiles are listed again once
+    // the switch ends, however it ends.
+    editor
+      ..profileEpoch += 1
+      ..profilesLoading = false;
+    try {
+      await _signInAndSwitch(l10n, key, editor);
+    } finally {
+      if (identical(_editors[key], editor)) {
+        await _loadProfiles(key, editor, force: true);
+      }
+    }
+  }
+
+  Future<void> _signInAndSwitch(
+    AppLocalizations l10n,
+    String key,
+    _Editor editor,
+  ) async {
+    final controller = editor.controller!;
     final saved = _saved(editor);
     // Stores the tokens beside the dashboard session, for the connection as
     // saved; the switch below takes them up.

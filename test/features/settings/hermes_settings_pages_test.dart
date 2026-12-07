@@ -15,6 +15,7 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_profile.da
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -173,6 +174,7 @@ final class _DashboardEditor {
   static Future<_DashboardEditor> open({
     required _OpenGateway gateway,
     required SecureKeyValueStore secrets,
+    HermesDashboardBridge? dashboard,
   }) async {
     _store(
       connections: _connections(
@@ -189,6 +191,10 @@ final class _DashboardEditor {
       overrides: [
         secureStorageProvider.overrideWithValue(secrets),
         browserAuthPortProvider.overrideWithValue(browser),
+        if (dashboard != null)
+          hostHermesDashboardBridgeFactoryProvider.overrideWithValue(
+            ({required root, required accessHeaders}) => dashboard,
+          ),
       ],
     );
     addTearDown(container.dispose);
@@ -564,6 +570,126 @@ void main() {
     check(editor.row(offer)).isNull();
     await editor.module.handleChange(offer, true, _l10n);
     check(editor.browser.opened).equals(0);
+  });
+
+  test('an access header saved after the offer appeared withdraws it, even '
+      'once the draft drops the header', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final blockedHttp = HttpOverrides.current;
+    HttpOverrides.global = _RealHttpOverrides();
+    addTearDown(() => HttpOverrides.global = blockedHttp);
+    final gateway = await _OpenGateway.start();
+    addTearDown(gateway.close);
+    final editor = await _DashboardEditor.open(
+      gateway: gateway,
+      secrets: secrets,
+    );
+    final offer = _DashboardEditor.offer;
+
+    await editor.module.handleChange(
+      _row('header-name', _work),
+      'X-Synthetic-Gate',
+      _l10n,
+    );
+    await editor.module.handleChange(
+      _row('header-value', _work),
+      'gate-value',
+      _l10n,
+    );
+    await editor.module.handleChange(_row('header-add', _work), true, _l10n);
+    await editor.module.handleChange(
+      _row('sign-in-dashboard', _work),
+      true,
+      _l10n,
+    );
+    check((await editor.saved()).accessHeaders).isNotEmpty();
+    await editor.module.handleChange(
+      hermesConnectionRowId('header-remove', _key(_work), 'X-Synthetic-Gate'),
+      true,
+      _l10n,
+    );
+
+    check(editor.row(offer)).isNull();
+    await editor.module.handleChange(offer, true, _l10n);
+    check(editor.browser.opened).equals(0);
+  });
+
+  group('a profile listing begun before the switch', () {
+    // The dashboard lists the profile the connection keeps when the editor
+    // opens; the listing asked again before the switch is held, and lists
+    // only `default`.
+    Future<(_DashboardEditor, _HeldDashboard)> openWhileListing(
+      _OpenGateway gateway,
+    ) async {
+      final dashboard = _HeldDashboard();
+      addTearDown(() {
+        if (!dashboard.release.isCompleted) dashboard.release.complete();
+      });
+      final editor = await _DashboardEditor.open(
+        gateway: gateway,
+        secrets: secrets,
+        dashboard: dashboard,
+      );
+      dashboard.holdsNext = true;
+      unawaited(
+        editor.module.handleChange(
+          _row('refresh-profiles', _work),
+          true,
+          _l10n,
+        ),
+      );
+      await dashboard.held.future;
+      return (editor, dashboard);
+    }
+
+    test('answering during the sign-in leaves the profile the switch saves, '
+        'and the profiles are listed again after it', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final blockedHttp = HttpOverrides.current;
+      HttpOverrides.global = _RealHttpOverrides();
+      addTearDown(() => HttpOverrides.global = blockedHttp);
+      final gateway = await _OpenGateway.start();
+      addTearDown(gateway.close);
+      final (editor, dashboard) = await openWhileListing(gateway);
+      editor.browser
+        ..signsIn = true
+        ..whileOpen = () async {
+          dashboard.release.complete();
+          await dashboard.answered.future;
+          // Time for the editor to take the answer.
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        };
+
+      await editor.module.handleChange(_DashboardEditor.offer, true, _l10n);
+
+      final saved = await editor.saved();
+      check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.nativePkce);
+      check(saved.desktopProfile).equals('travel');
+      check(gateway.profileListings).isGreaterThan(0);
+    });
+
+    test('a closed browser leaves nothing listing, and lists again', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final blockedHttp = HttpOverrides.current;
+      HttpOverrides.global = _RealHttpOverrides();
+      addTearDown(() => HttpOverrides.global = blockedHttp);
+      final gateway = await _OpenGateway.start();
+      addTearDown(gateway.close);
+      final (editor, dashboard) = await openWhileListing(gateway);
+      final listingsBefore = dashboard.listings;
+
+      await editor.module.handleChange(_DashboardEditor.offer, true, _l10n);
+
+      check(dashboard.listings).equals(listingsBefore + 1);
+      check(editor.row(_row('refresh-profiles', _work))?.pending)
+          .not((pending) => pending.equals(true));
+
+      // The listing set aside answers late, and picks nothing.
+      dashboard.release.complete();
+      await dashboard.answered.future;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      check(editor.row(_row('profile', _work))?.value).equals('travel');
+    });
   });
 
   testWidgets('a change on the Advanced page marks the editor edited', (
@@ -1396,6 +1522,9 @@ final class _OpenGateway {
   final HttpServer _server;
   final Completer<void> _statusAnswered = Completer<void>();
 
+  /// The profile listings asked at the root, as native sign-in asks them.
+  int profileListings = 0;
+
   String get baseUrl => 'http://127.0.0.1:${_server.port}';
 
   Future<void> _handle(HttpRequest request) async {
@@ -1423,6 +1552,7 @@ final class _OpenGateway {
           }),
         );
       case '/api/profiles':
+        profileListings++;
         request.response.write('{"profiles":[{"name":"default"}]}');
       default:
         request.response.statusCode = HttpStatus.notFound;
@@ -1433,11 +1563,53 @@ final class _OpenGateway {
   Future<void> close() => _server.close(force: true);
 }
 
+/// The dashboard's WebView, signed in. It lists `travel` and `default`,
+/// except the listing asked once [holdsNext] is set: that one waits for
+/// [release] and lists only `default`.
+final class _HeldDashboard implements HermesDashboardBridge {
+  bool holdsNext = false;
+  final Completer<void> held = Completer<void>();
+  final Completer<void> release = Completer<void>();
+  final Completer<void> answered = Completer<void>();
+  int listings = 0;
+
+  @override
+  Future<({int status, String body})> request(
+    String method,
+    Uri url, {
+    String? body,
+    bool urgent = false,
+    bool Function()? beforeSend,
+  }) async {
+    if (!url.path.endsWith('/profiles')) return (status: 404, body: '{}');
+    listings++;
+    if (holdsNext && !held.isCompleted) {
+      held.complete();
+      await release.future;
+      scheduleMicrotask(answered.complete);
+      return (status: 200, body: '{"profiles":[{"name":"default"}]}');
+    }
+    return (
+      status: 200,
+      body: '{"profiles":[{"name":"travel"},{"name":"default"}]}',
+    );
+  }
+
+  @override
+  Future<void> reload() async {}
+
+  @override
+  Future<void> close() async {}
+}
+
 /// The system browser's sign-in sheet: closed by the user, or, once
 /// [signsIn], signed in, which sends the gateway's redirect to the app's
 /// loopback listener.
 final class _ScriptedBrowser implements BrowserAuthPort {
   bool signsIn = false;
+
+  /// Runs while the sign-in sheet is open.
+  Future<void> Function()? whileOpen;
 
   /// How many sign-ins were shown.
   int opened = 0;
@@ -1452,6 +1624,7 @@ final class _ScriptedBrowser implements BrowserAuthPort {
     bool preferEphemeral = false,
   }) async {
     opened++;
+    await whileOpen?.call();
     if (!signsIn) return const BrowserAuthResult.cancelled();
     final callback = Uri.parse(url.queryParameters['redirect_uri']!).replace(
       queryParameters: {
