@@ -3009,11 +3009,12 @@ mod widget_tests {
         }
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("conduit-widget-feed-{}-{name}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    /// A folder of the test's own, removed when the returned guard drops.
+    fn scratch(name: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(&format!("conduit-widget-feed-{name}-"))
+            .tempdir()
+            .unwrap()
     }
 
     /// LibreChat owns the chats: another LibreChat account is another
@@ -3061,7 +3062,7 @@ mod widget_tests {
     #[test]
     fn the_snapshot_on_disk_keeps_its_owner_across_a_launch() {
         let dir = scratch("launch");
-        let path = dir.join(widget::FILE_NAME);
+        let path = dir.path().join(widget::FILE_NAME);
         let owner = widget::owner_tag(Some("a"));
         let old = Snapshot::signed_in(&[chat("c1", "Seed swap notes")], "en", "New Chat")
             .owned_by(owner.clone());
@@ -3079,13 +3080,15 @@ mod widget_tests {
     #[gpui_kit::test]
     fn a_refused_sign_out_write_takes_the_titles_away_and_tries_again(cx: &mut TestAppContext) {
         let dir = scratch("refused");
-        let path = dir.join(widget::FILE_NAME);
+        let path = dir.path().join(widget::FILE_NAME);
         let owner = widget::owner_tag(Some("a"));
         let old = Snapshot::signed_in(&[chat("c1", "Seed swap notes")], "en", "New Chat")
             .owned_by(owner.clone());
         widget::write(&path, &old.to_json()).unwrap();
         // The temporary file can't be made: every write fails.
-        let tmp = dir.join(format!(".{}.{}.tmp", widget::FILE_NAME, std::process::id()));
+        let tmp = dir
+            .path()
+            .join(format!(".{}.{}.tmp", widget::FILE_NAME, std::process::id()));
         std::fs::create_dir_all(tmp.join("inner")).unwrap();
         cx.update(|cx| {
             install_without_services(cx);
