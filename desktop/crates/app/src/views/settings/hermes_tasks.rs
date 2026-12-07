@@ -320,7 +320,16 @@ impl Render for TasksSheet {
 }
 
 impl SheetBody for TasksSheet {
+    /// A change of a task is out: its outcome is said in this sheet, so
+    /// Esc waits for it and Quit beeps (the request would go with the app).
+    fn busy(&self, cx: &App) -> bool {
+        self.stores.hermes_admin.read(cx).tasks.busy()
+    }
+
     fn cancel(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.busy(cx) {
+            return;
+        }
         sheet::dismiss(cx);
     }
 
@@ -874,6 +883,101 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["seen"][0]["task"], "vision");
         assert_eq!(sent[0]["connection"], "0a1b2c3d:a");
+    }
+
+    /// Quit while a change of a task is out, or while Hermes's question is
+    /// up on the sheet: a beep, no quit, and the sheet stays. Idle again,
+    /// Quit closes it and quits.
+    #[gpui_kit::test]
+    fn quit_waits_for_a_change_out_and_a_question_up(cx: &mut TestAppContext) {
+        use std::cell::Cell;
+        let (daemon, stores) = setup(cx);
+        let (_, vcx) = cx.add_window_view(|_, _| gpui_kit::Empty);
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::Beeps::default()));
+        let drawn = stores.hermes_admin.read_with(vcx, |a, _| a.opened());
+        vcx.update(|window, cx| open_sheet(&stores, &drawn, window, cx));
+        vcx.run_until_parked();
+        let up = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|_, cx| sheet::current::<TasksSheet>(cx))
+                .is_some()
+        };
+        let beeps = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|_, cx| cx.global::<crate::shell::sheet::Beeps>().0)
+        };
+        let quits = Rc::new(Cell::new(0));
+        let quit = |vcx: &mut gpui_kit::VisualTestContext, quits: &Rc<Cell<u32>>| {
+            let counted = quits.clone();
+            vcx.update(|_, cx| {
+                sheet::quit_with(cx, Rc::new(move |_| counted.set(counted.get() + 1)))
+            });
+            vcx.run_until_parked();
+        };
+        assert!(up(vcx));
+
+        // A change out.
+        let held = daemon.hold::<methods::HermesGatewayTasksSet>();
+        stores.hermes_admin.update(vcx, |a, cx| {
+            let edit = TaskEdit::Route {
+                task: "vision".into(),
+                seen: pinned("kestrel"),
+                target: pinned("lumen"),
+            };
+            a.change_tasks(&drawn, &edit, false, cx)
+                .expect("sent")
+                .detach();
+        });
+        quit(vcx, &quits);
+        assert_eq!(beeps(vcx), 1);
+        assert!(up(vcx));
+        assert_eq!(quits.get(), 0);
+        held.release();
+        vcx.run_until_parked();
+
+        // Hermes's question up on the sheet.
+        daemon.returns::<methods::HermesGatewayTasksSet>(HermesGatewayTasksChange {
+            outcome: HermesModelChangeOutcome::Confirm,
+            reason: None,
+            current: Some(tasks()),
+            warning: None,
+        });
+        vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+        let window = vcx
+            .update(|_, cx| sheet::current_window(cx))
+            .expect("sheet window");
+        let epoch = drawn.agent_epoch();
+        let _ = window.update(vcx, |_, window, cx| {
+            pick(
+                &stores,
+                epoch,
+                "vision",
+                &pinned("kestrel"),
+                &pinned("lumen"),
+                window,
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        quit(vcx, &quits);
+        assert_eq!(beeps(vcx), 2);
+        assert!(up(vcx));
+        assert_eq!(quits.get(), 0);
+
+        // Cancelled and idle: Quit closes the sheet and quits.
+        vcx.update(|_, cx| {
+            for answer in std::mem::take(&mut cx.global_mut::<HeldAnswers>().0) {
+                let _ = answer.send(false);
+            }
+        });
+        vcx.run_until_parked();
+        quit(vcx, &quits);
+        for _ in 0..2 {
+            vcx.run_until_parked();
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(5));
+        }
+        vcx.run_until_parked();
+        assert!(!up(vcx));
+        assert_eq!(quits.get(), 1);
     }
 
     /// No task changes while a change of the default model is out.
