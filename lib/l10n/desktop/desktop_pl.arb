@@ -2507,7 +2507,7 @@
   "desktopHermesUseTaskModelTitle": "Użyć {model} do zadania {task}?",
   "desktopHermesUseMainForAll": "Użyj modelu głównego dla wszystkich",
   "desktopHermesUseMainForAllTitle": "Użyć modelu głównego do wszystkich zadań w tle?",
-  "desktopHermesUseMainForAllMessage": "Własny model i wysiłek każdego zadania zostaną wyczyszczone.",
+  "desktopHermesUseMainForAllMessage": "Model i wysiłek ustawione dla każdego zadania w ustawieniach Hermesa zostaną wyczyszczone. Ustawione przez administratora pozostaną bez zmian.",
   "desktopHermesTaskModelFor": "Model dla zadania {task}",
   "desktopHermesTaskEffortFor": "Wysiłek rozumowania dla zadania {task}"
 }

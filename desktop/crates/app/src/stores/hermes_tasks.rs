@@ -45,7 +45,9 @@ pub enum TaskEdit {
         seen: HermesTaskRouteDto,
         target: HermesTaskRouteDto,
     },
-    UseMainForAll,
+    /// Every task the main model, for the tasks `seen` as the question
+    /// showed them (each with its route).
+    UseMainForAll { seen: Vec<HermesGatewayTaskDto> },
 }
 
 /// A read of the tasks, as asked.
@@ -142,10 +144,20 @@ impl BackgroundTasks {
             return false;
         }
         match edit {
-            TaskEdit::UseMainForAll => self.tasks.iter().any(|t| t.route.choice.is_some()),
+            TaskEdit::UseMainForAll { seen } => {
+                seen == &self.tasks && self.tasks.iter().any(|t| t.route.choice.is_some())
+            }
             TaskEdit::Route { task, seen, target } => {
                 self.task(task).is_some_and(|t| &t.route == seen) && route_allowed(seen, target)
             }
+        }
+    }
+
+    /// Use Main Model for All for the tasks as shown now: what a question
+    /// about it is good for.
+    pub fn use_main_for_all(&self) -> TaskEdit {
+        TaskEdit::UseMainForAll {
+            seen: self.tasks.clone(),
         }
     }
 
@@ -171,16 +183,16 @@ impl BackgroundTasks {
             return false;
         }
         self.reads_taken = ticket.seq;
+        // A change out keeps what it shows, and one that ended after this
+        // read was asked keeps what it left.
+        let left_alone = self.change.is_some() || self.ended.is_some_and(|at| at >= ticket.seq);
         match answer {
-            Ok(dto) if !dto.available => {
+            // Unavailable (an API server): left alone too while it applies.
+            Ok(dto) if !dto.available && !left_alone => {
                 self.section = Some(Section::Unavailable);
                 self.tasks.clear();
             }
             Ok(dto) => {
-                // A change out keeps what it shows, and one that ended after
-                // this read was asked keeps what it left.
-                let left_alone =
-                    self.change.is_some() || self.ended.is_some_and(|at| at >= ticket.seq);
                 if !left_alone {
                     self.tasks = dto.tasks;
                     self.notice = None;
@@ -210,6 +222,28 @@ impl BackgroundTasks {
         section_busy: bool,
     ) -> Option<TasksTicket> {
         if !self.can(edit, locked, section_busy) {
+            // Free to change, but not what was shown when it was asked (a
+            // read landed meanwhile): said, nothing sent.
+            let free = self.section == Some(Section::Ready)
+                && self.change.is_none()
+                && self.read_only.is_none()
+                && !locked
+                && !section_busy;
+            let moved = match edit {
+                TaskEdit::Route { task, seen, .. } => {
+                    self.task(task).is_some_and(|t| &t.route != seen)
+                }
+                TaskEdit::UseMainForAll { seen } => seen != &self.tasks,
+            };
+            if free && moved {
+                self.notice = Some(TasksNotice {
+                    task: match edit {
+                        TaskEdit::Route { task, .. } => Some(task.clone()),
+                        TaskEdit::UseMainForAll { .. } => None,
+                    },
+                    notice: ModelNotice::ChangedElsewhere,
+                });
+            }
             return None;
         }
         self.changes_asked += 1;
@@ -221,7 +255,7 @@ impl BackgroundTasks {
                     t.route = target.clone();
                 }
             }
-            TaskEdit::UseMainForAll => {
+            TaskEdit::UseMainForAll { .. } => {
                 for t in &mut self.tasks {
                     t.route.choice = None;
                 }
@@ -296,7 +330,7 @@ impl BackgroundTasks {
         self.notice = notice.map(|notice| TasksNotice {
             task: match &ticket.edit {
                 TaskEdit::Route { task, .. } => Some(task.clone()),
-                TaskEdit::UseMainForAll => None,
+                TaskEdit::UseMainForAll { .. } => None,
             },
             notice,
         });
@@ -311,7 +345,10 @@ fn route_allowed(seen: &HermesTaskRouteDto, target: &HermesTaskRouteDto) -> bool
     if target == seen {
         return false;
     }
+    // An effort as written that Conduit doesn't list is kept as it is; only
+    // a new one must be one Hermes knows.
     if let Some(effort) = &target.effort
+        && target.effort != seen.effort
         && !TASK_EFFORTS.contains(&effort.as_str())
     {
         return false;
@@ -481,7 +518,14 @@ mod tests {
                 false,
             ),
             (route("curator", main.clone(), pinned("lumen", None)), false),
-            (TaskEdit::UseMainForAll, true),
+            (s.use_main_for_all(), true),
+            // Use Main Model for All for tasks as they were before a read.
+            (
+                TaskEdit::UseMainForAll {
+                    seen: vec![task("vision", main.clone())],
+                },
+                false,
+            ),
         ];
         for (edit, want) in table {
             assert_eq!(s.can(&edit, false, false), want, "{edit:?}");
@@ -490,12 +534,54 @@ mod tests {
         let any = route("vision", pinned("kestrel", None), pinned("lumen", None));
         assert!(!s.can(&any, true, false));
         assert!(!s.can(&any, false, true));
-        assert!(!s.can(&TaskEdit::UseMainForAll, false, true));
-        assert!(!BackgroundTasks::default().can(&TaskEdit::UseMainForAll, false, false));
+        assert!(!s.can(&s.use_main_for_all(), false, true));
+        let unread = BackgroundTasks::default();
+        assert!(!unread.can(&unread.use_main_for_all(), false, false));
         // A change of the tasks out: nothing else.
         let mut out = shown();
         assert!(out.begin_change(&any, false, false, false).is_some());
-        assert!(!out.can(&TaskEdit::UseMainForAll, false, false));
+        assert!(!out.can(&out.use_main_for_all(), false, false));
+        // An effort as written that Conduit doesn't list doesn't stop
+        // another model; a new unlisted one is still refused.
+        let mut odd = BackgroundTasks::default();
+        let t = odd.ask_read();
+        odd.answer_read(
+            t,
+            Ok(list(vec![task("vision", pinned("kestrel", Some("turbo")))])),
+        );
+        let seen = pinned("kestrel", Some("turbo"));
+        assert!(odd.can(
+            &route("vision", seen.clone(), pinned("lumen", Some("turbo"))),
+            false,
+            false
+        ));
+        assert!(!odd.can(
+            &route("vision", seen, pinned("kestrel", Some("warp"))),
+            false,
+            false
+        ));
+
+        // Use Main Model for All once the tasks moved since its question:
+        // refused, and said.
+        let mut moved = shown();
+        let asked = moved.use_main_for_all();
+        let t = moved.ask_read();
+        moved.answer_read(
+            t,
+            Ok(list(vec![
+                task("vision", pinned("kestrel", None)),
+                task("compression", pinned("lumen", Some("high"))),
+            ])),
+        );
+        assert!(moved.begin_change(&asked, false, false, false).is_none());
+        assert_eq!(
+            moved.notice(),
+            Some(&TasksNotice {
+                task: None,
+                notice: ModelNotice::ChangedElsewhere
+            })
+        );
+
         // Every task on the main model: Use Main Model for All is off, and
         // Main Model isn't offered again, also to voice chat, whose effort
         // there is the one Hermes ships (none).
@@ -512,7 +598,7 @@ mod tests {
                 task("voice_chat", shipped.clone()),
             ])),
         );
-        assert!(!all_main.can(&TaskEdit::UseMainForAll, false, false));
+        assert!(!all_main.can(&all_main.use_main_for_all(), false, false));
         assert!(!all_main.can(&route("voice_chat", shipped, main.clone()), false, false));
     }
 
@@ -535,6 +621,8 @@ mod tests {
         let edit = route("vision", pinned("kestrel", None), pinned("lumen", None));
         let first = s.begin_change(&edit, false, false, false).unwrap();
         let during = s.ask_read();
+        // Asked while the change is out, first answered after it ended.
+        let later = s.ask_read();
         assert!(s.answer_read(
             during,
             Ok(list(vec![task("vision", pinned("other", None))]))
@@ -552,8 +640,24 @@ mod tests {
         assert_eq!(s.end_change(&first, Ok(made)), TasksEnded::Taken);
         assert!(!s.busy());
         // A read asked before it ended leaves what it ended on alone.
-        let before = during;
-        assert!(!s.answer_read(before, Ok(list(vec![]))));
+        assert!(s.answer_read(later, Ok(list(vec![task("vision", pinned("other", None))]))));
+        assert_eq!(s.task("vision").unwrap().route, pinned("lumen", None));
+
+        // An unavailable answer while a change is out changes nothing either.
+        let mut s = shown();
+        let t = s.begin_change(&edit, false, false, false).unwrap();
+        let during = s.ask_read();
+        assert!(s.answer_read(
+            during,
+            Ok(HermesGatewayTasksDto {
+                available: false,
+                tasks: vec![]
+            })
+        ));
+        let mut made = change(HermesModelChangeOutcome::Made, None);
+        made.current = Some(list(vec![task("vision", pinned("lumen", None))]));
+        s.end_change(&t, Ok(made));
+        assert_eq!(s.section, Some(Section::Ready));
         assert_eq!(s.task("vision").unwrap().route, pinned("lumen", None));
     }
 
@@ -619,7 +723,7 @@ mod tests {
         ] {
             let mut s = shown();
             let t = s
-                .begin_change(&TaskEdit::UseMainForAll, false, false, false)
+                .begin_change(&s.use_main_for_all(), false, false, false)
                 .unwrap();
             s.end_change(
                 &t,

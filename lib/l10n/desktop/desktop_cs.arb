@@ -2507,7 +2507,7 @@
   "desktopHermesUseTaskModelTitle": "Použít {model} pro {task}?",
   "desktopHermesUseMainForAll": "Použít hlavní model pro vše",
   "desktopHermesUseMainForAllTitle": "Použít hlavní model pro všechny úlohy na pozadí?",
-  "desktopHermesUseMainForAllMessage": "Vlastní model a úsilí každé úlohy se vymažou.",
+  "desktopHermesUseMainForAllMessage": "Model a úsilí nastavené pro jednotlivé úlohy v nastavení Hermesu se vymažou. Ty, které nastavil administrátor, zůstanou beze změny.",
   "desktopHermesTaskModelFor": "Model pro {task}",
   "desktopHermesTaskEffortFor": "Úsilí uvažování pro {task}"
 }

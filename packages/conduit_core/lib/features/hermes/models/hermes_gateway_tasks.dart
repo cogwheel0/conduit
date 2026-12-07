@@ -208,7 +208,13 @@ bool hermesTaskChangeAllowed(
     return false;
   }
   final effort = target.effort;
-  if (effort != null && !kHermesTaskEfforts.contains(effort)) return false;
+  // An effort as written that isn't one Hermes lists is kept as it is; only
+  // a new one must be listed.
+  if (effort != null &&
+      effort != seen.effort &&
+      !kHermesTaskEfforts.contains(effort)) {
+    return false;
+  }
   final choice = target.choice;
   if (choice == null) {
     if (effort != null) return false;
@@ -247,6 +253,21 @@ Map<String, Object?> hermesTaskChangeBody(
     },
     if (confirmed) 'confirm_expensive_model': true,
   };
+}
+
+/// [target] as it is sent ([hermesTaskChangeBody]): its provider and model
+/// without outer spaces. What the read after a change is compared with.
+HermesTaskRoute hermesTaskRouteSent(HermesTaskRoute target) {
+  final choice = target.choice;
+  return choice == null
+      ? target
+      : HermesTaskRoute(
+          choice: HermesModelChoice(
+            provider: choice.provider.trim(),
+            model: choice.model.trim(),
+          ),
+          effort: target.effort,
+        );
 }
 
 /// The body that resets every task to the main model. `model` is empty, so
@@ -349,10 +370,12 @@ HermesTaskRoute _routeOf(Map<Object?, Object?> slot, String task) {
 String? _effort(Object? value) {
   if (value == false) return 'none';
   if (value is! String) return null;
-  final effort = value.trim().toLowerCase();
+  final written = value.trim();
+  final effort = written.toLowerCase();
   if (effort.isEmpty) return null;
   if (const {'none', 'false', 'disabled'}.contains(effort)) return 'none';
-  return cleanHermesGatewayText(effort, limit: 40);
+  if (kHermesTaskEfforts.contains(effort)) return effort;
+  return cleanHermesGatewayText(written, limit: 40);
 }
 
 String? _text(Object? value) {

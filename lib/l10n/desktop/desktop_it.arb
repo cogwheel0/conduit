@@ -2507,7 +2507,7 @@
   "desktopHermesUseTaskModelTitle": "Usare {model} per {task}?",
   "desktopHermesUseMainForAll": "Usa il modello principale per tutte",
   "desktopHermesUseMainForAllTitle": "Usare il modello principale per tutte le attività in background?",
-  "desktopHermesUseMainForAllMessage": "Il modello e l’impegno propri di ogni attività vengono cancellati.",
+  "desktopHermesUseMainForAllMessage": "Il modello e l’impegno impostati per ogni attività nelle impostazioni di Hermes vengono cancellati. Quelli impostati da un amministratore restano invariati.",
   "desktopHermesTaskModelFor": "Modello per {task}",
   "desktopHermesTaskEffortFor": "Impegno di ragionamento per {task}"
 }

@@ -2507,7 +2507,7 @@
   "desktopHermesUseTaskModelTitle": "Utiliser {model} pour {task} ?",
   "desktopHermesUseMainForAll": "Utiliser le modèle principal pour toutes",
   "desktopHermesUseMainForAllTitle": "Utiliser le modèle principal pour toutes les tâches en arrière-plan ?",
-  "desktopHermesUseMainForAllMessage": "Le modèle et l’effort propres à chaque tâche sont effacés.",
+  "desktopHermesUseMainForAllMessage": "Le modèle et l’effort définis pour chaque tâche dans les réglages d’Hermes sont effacés. Ceux fixés par un administrateur restent inchangés.",
   "desktopHermesTaskModelFor": "Modèle pour {task}",
   "desktopHermesTaskEffortFor": "Effort de raisonnement pour {task}"
 }

@@ -165,6 +165,14 @@ impl DefaultModel {
         self.notes.as_ref()
     }
 
+    /// How many background tasks still use another provider, told again
+    /// after the tasks changed (the note stays only while it was said).
+    pub fn retell_stale_tasks(&mut self, count: usize) {
+        if let Some(notes) = &mut self.notes {
+            notes.stale_tasks = count;
+        }
+    }
+
     pub fn busy(&self) -> bool {
         self.change.is_some()
     }

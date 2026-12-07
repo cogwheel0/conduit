@@ -39,7 +39,8 @@ extension HermesDesktopGatewayTasks on HermesDesktopApiService {
         return listed.isNotEmpty && listed.first.route == seen;
       },
       tasks: [task],
-      expected: (_) => target,
+      // Compared with what is sent, not what was asked (outer spaces).
+      expected: (_) => hermesTaskRouteSent(target),
       stillCurrent: stillCurrent,
     );
   }

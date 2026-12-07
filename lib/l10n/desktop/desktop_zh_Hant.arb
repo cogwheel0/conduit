@@ -2507,7 +2507,7 @@
   "desktopHermesUseTaskModelTitle": "要將 {model} 用於「{task}」嗎？",
   "desktopHermesUseMainForAll": "全部使用主要模型",
   "desktopHermesUseMainForAllTitle": "要讓所有背景工作都使用主要模型嗎？",
-  "desktopHermesUseMainForAllMessage": "每個工作自己的模型和推理強度都會被清除。",
+  "desktopHermesUseMainForAllMessage": "在 Hermes 設定中為每個工作指定的模型和推理強度將被清除。管理員設定的項目維持不變。",
   "desktopHermesTaskModelFor": "「{task}」的模型",
   "desktopHermesTaskEffortFor": "「{task}」的推理強度"
 }

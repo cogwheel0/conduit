@@ -297,6 +297,17 @@ void main() {
         ..._config()['auxiliary']! as Map<String, Object?>,
         // As written: a reference stays text.
         'review': {'provider': 'lumen-ai', 'model': _reference},
+        // A level in any case is the level; anything else as written.
+        'approval': {
+          'provider': 'lumen-ai',
+          'model': 'lumen-7b',
+          'reasoning_effort': 'FutureMode',
+        },
+        'mcp': {
+          'provider': 'lumen-ai',
+          'model': 'lumen-7b',
+          'reasoning_effort': 'HIGH',
+        },
         'curator': {'provider': 'AUTO', 'model': ''},
       },
     });
@@ -315,6 +326,8 @@ void main() {
       ),
     );
     check(_shown(tasks, 'curator')).equals(const HermesTaskRoute());
+    check(_shown(tasks, 'approval').effort).equals('FutureMode');
+    check(_shown(tasks, 'mcp').effort).equals('high');
     // Voice chat ships effort none; written blank, it is the main model's.
     check(_shown(tasks, 'voice_chat')).equals(const HermesTaskRoute());
     check(
@@ -443,6 +456,56 @@ void main() {
       );
       check(unread.outcome).equals(HermesGatewayModelOutcome.unknown);
       check(unread.reason).equals(HermesGatewayModelReason.unverified);
+
+      // A model asked for with outer spaces is sent trimmed and judged on
+      // what was sent.
+      final padded = await service.changeGatewayTask(
+        'review',
+        const HermesTaskRoute(
+          choice: HermesModelChoice(
+            provider: ' lumen-ai ',
+            model: ' lumen-7b ',
+          ),
+        ),
+        seen: _shown(await service.gatewayTasks(), 'review'),
+      );
+      check(padded.outcome).equals(HermesGatewayModelOutcome.made);
+
+      // Voice chat back on the main model: Hermes writes its effort blank
+      // (it ships one), which reads back as the main model's.
+      final pinned = await service.changeGatewayTask(
+        'voice_chat',
+        const HermesTaskRoute(choice: _kestrel),
+        seen: _shown(await service.gatewayTasks(), 'voice_chat'),
+      );
+      check(pinned.outcome).equals(HermesGatewayModelOutcome.made);
+      final cleared = await service.changeGatewayTask(
+        'voice_chat',
+        const HermesTaskRoute(),
+        seen: _shown(pinned.current!, 'voice_chat'),
+      );
+      check(cleared.outcome).equals(HermesGatewayModelOutcome.made);
+      check(_shown(cleared.current!, 'voice_chat'))
+          .equals(const HermesTaskRoute());
+
+      // An effort as written that Hermes doesn't list stays, and doesn't
+      // stop another model; it isn't sent.
+      gateway.config = {
+        'auxiliary': {
+          'triage_specifier': {
+            'provider': 'lumen-ai',
+            'model': 'lumen-7b',
+            'reasoning_effort': 'Turbo',
+          },
+        },
+      };
+      final unlisted = await service.changeGatewayTask(
+        'triage_specifier',
+        const HermesTaskRoute(choice: _kestrel, effort: 'Turbo'),
+        seen: const HermesTaskRoute(choice: _lumen, effort: 'Turbo'),
+      );
+      check(unlisted.outcome).equals(HermesGatewayModelOutcome.made);
+      check(gateway.sets.last.containsKey('reasoning_effort')).isFalse();
     });
 
     test('is refused unsent when the task changed elsewhere, is gone, or '
@@ -601,18 +664,25 @@ void main() {
       final (service, gateway) = _service();
       gateway.rawReadFails.add(3);
       final tasks = await service.gatewayTasks();
-      await service.changeGatewayTask(
-        'vision',
-        const HermesTaskRoute(choice: _lumen),
-        seen: _shown(tasks, 'vision'),
-      );
-      await service.changeGatewayTask(
-        'compression',
-        const HermesTaskRoute(choice: _lumen, effort: 'low'),
-        seen: _shown(tasks, 'compression'),
-      );
+      final changes = [
+        await service.changeGatewayTask(
+          'vision',
+          const HermesTaskRoute(choice: _lumen),
+          seen: _shown(tasks, 'vision'),
+        ),
+        await service.changeGatewayTask(
+          'compression',
+          const HermesTaskRoute(choice: _lumen, effort: 'low'),
+          seen: _shown(tasks, 'compression'),
+        ),
+      ];
       final said = [
         for (final t in tasks.tasks) '${t.key} ${t.label} ${t.route}',
+        for (final c in changes) ...[
+          '${c.outcome} ${c.reason} ${c.warning}',
+          for (final t in c.current?.tasks ?? const <HermesGatewayTask>[])
+            '${t.key} ${t.label} ${t.route}',
+        ],
         ...gateway.sets.map(jsonEncode),
         ...logs.lines,
       ].join('\n');

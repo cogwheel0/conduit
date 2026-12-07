@@ -767,11 +767,21 @@ impl HermesAdminStore {
         .detach();
     }
 
-    /// Whether the default model can be changed now: its row free and
-    /// neither it nor the gateway settings left read-only by a change the
-    /// gateway didn't keep. Asked where a pick or a Yes would be sent.
+    /// Whether the default model can be changed now: its row free, the
+    /// Model section neither read-only after a change the gateway didn't
+    /// keep nor with another change out ([`Self::model_section_held`]).
+    /// Asked where a pick or a Yes would be sent.
     pub fn can_change_model(&self) -> bool {
-        self.model.can_change() && !self.model_section_read_only()
+        self.model.can_change() && !self.model_section_held()
+    }
+
+    /// Whether the Model section takes no change now: read-only after a
+    /// change the gateway didn't keep, or a change of it out (the default
+    /// model, the fallback list, a background task, or one of its
+    /// settings). The one test every control and send of the section asks,
+    /// so no two changes of it are ever out at once.
+    pub fn model_section_held(&self) -> bool {
+        self.model_section_read_only() || self.model_section_busy()
     }
 
     /// Whether a change the gateway didn't keep left the Model section
@@ -847,12 +857,16 @@ impl HermesAdminStore {
             return None;
         }
         let rpc = self.rpc()?;
-        let ticket = self.tasks.begin_change(
+        let Some(ticket) = self.tasks.begin_change(
             edit,
             confirmed,
             self.model_section_read_only(),
             self.model_section_busy(),
-        )?;
+        ) else {
+            // It may have said why (what was asked about moved since).
+            self.changed(cx);
+            return None;
+        };
         let asked = (self.generation, self.agent_epoch);
         type Change = std::pin::Pin<
             Box<
@@ -874,9 +888,9 @@ impl HermesAdminStore {
                     connection: opened.connection.clone(),
                 }),
             ),
-            TaskEdit::UseMainForAll => Box::pin(
+            TaskEdit::UseMainForAll { seen } => Box::pin(
                 rpc.call::<methods::HermesGatewayTasksUseMainForAll>(&HermesGatewayTasksReset {
-                    seen: ticket.seen.clone(),
+                    seen: seen.clone(),
                     connection: opened.connection.clone(),
                 }),
             ),
@@ -896,6 +910,24 @@ impl HermesAdminStore {
                     if ended == TasksEnded::Dropped {
                         return None;
                     }
+                    // Made: the note that tasks still use another provider is
+                    // told again from the read after it. Otherwise nothing is
+                    // known to have changed, and it stays.
+                    if ended == TasksEnded::Taken && s.tasks.notice().is_none() {
+                        let default = s.model.current().map(|c| c.provider.clone());
+                        let stale = s
+                            .tasks
+                            .tasks()
+                            .iter()
+                            .filter(|t| {
+                                t.route
+                                    .choice
+                                    .as_ref()
+                                    .is_some_and(|c| Some(&c.provider) != default.as_ref())
+                            })
+                            .count();
+                        s.model.retell_stale_tasks(stale);
+                    }
                     s.changed(cx);
                     matches!(ended, TasksEnded::Confirm { .. }).then_some(ended)
                 })
@@ -911,7 +943,7 @@ impl HermesAdminStore {
     /// control's enabled state, and the one its send makes.
     pub fn can_change_agent_setting(&self, key: &str) -> bool {
         self.agent.can_change(key)
-            && !(keys::MODEL_SECTION.contains(&key) && self.model_section_read_only())
+            && !(keys::MODEL_SECTION.contains(&key) && self.model_section_held())
     }
 
     /// Whether `edit` of the fallback list would send a request now: the
@@ -922,7 +954,7 @@ impl HermesAdminStore {
             .rows_for(
                 edit,
                 self.model.current(),
-                self.model_section_read_only(),
+                self.model_section_held(),
                 self.model.busy(),
             )
             .is_some()
@@ -966,7 +998,7 @@ impl HermesAdminStore {
             return false;
         }
         let Some(rpc) = self.rpc() else { return false };
-        let locked = self.model_section_read_only();
+        let locked = self.model_section_held();
         let default = self.model.current().cloned();
         let Some(ticket) =
             self.fallbacks

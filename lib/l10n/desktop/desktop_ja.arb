@@ -2507,7 +2507,7 @@
   "desktopHermesUseTaskModelTitle": "{task} に {model} を使いますか？",
   "desktopHermesUseMainForAll": "すべてにメインモデルを使用",
   "desktopHermesUseMainForAllTitle": "すべてのバックグラウンドタスクにメインモデルを使いますか？",
-  "desktopHermesUseMainForAllMessage": "各タスク独自のモデルと推論レベルは消去されます。",
+  "desktopHermesUseMainForAllMessage": "Hermes の設定で各タスクに指定したモデルと推論レベルは消去されます。管理者が設定したものはそのまま残ります。",
   "desktopHermesTaskModelFor": "{task} のモデル",
   "desktopHermesTaskEffortFor": "{task} の推論レベル"
 }

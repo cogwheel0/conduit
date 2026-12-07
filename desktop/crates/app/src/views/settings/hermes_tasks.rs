@@ -16,7 +16,9 @@ use conduit_components::views::kit::{Button, setting_row};
 use conduit_protocol::{HermesGatewayModelChoiceDto, HermesGatewayTaskDto, HermesTaskRouteDto};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, AsyncApp, Context, SharedString, Subscription, Window, div, px};
+use gpui_kit::{
+    AnyElement, App, AsyncApp, Context, FocusHandle, SharedString, Subscription, Window, div, px,
+};
 
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -89,7 +91,7 @@ pub fn stale_tasks_row(
     if stale == 0 {
         return None;
     }
-    let can = admin.can_edit_tasks(&TaskEdit::UseMainForAll);
+    let can = admin.can_edit_tasks(&admin.tasks.use_main_for_all());
     let (stores, drawn) = (stores.clone(), drawn.clone());
     let reset = Button::new(
         "hermes-stale-tasks-reset",
@@ -97,19 +99,40 @@ pub fn stale_tasks_row(
     )
     .disabled(!can)
     .on_click(Rc::new(move |_, window, cx| {
-        use_main_for_all(&stores, &drawn, window, cx)
+        reset_from_stale(&stores, &drawn, window, cx)
     }));
     Some(
         setting_row(l.desktop_hermes_stale_tasks(stale as i64), None, reset, cx).into_any_element(),
     )
 }
 
+/// The stale-tasks row's Use Main Model for All: opens the sheet and asks
+/// there, so the question, the wait (which holds Quit) and how it ended are
+/// all in one place.
+pub fn reset_from_stale(stores: &Stores, drawn: &Opened, window: &mut Window, cx: &mut App) {
+    open_sheet(stores, drawn, window, cx);
+    let Some(handle) = sheet::current_window(cx) else {
+        return;
+    };
+    let (stores, drawn) = (stores.clone(), drawn.clone());
+    cx.defer(move |cx| {
+        let _ = handle.update(cx, |_, window, cx| {
+            use_main_for_all(&stores, &drawn, window, cx)
+        });
+    });
+}
+
 /// Opens the sheet over Settings, for the connection and profile the row
 /// was drawn under.
 pub fn open_sheet(stores: &Stores, drawn: &Opened, window: &mut Window, cx: &mut App) {
     let (stores, drawn) = (stores.clone(), drawn.clone());
-    sheet::open(window, WIDTH, cx, move |_, cx| {
-        TasksSheet::new(stores, drawn, cx)
+    // The sheet focuses its own root, which listens for its menus' picks:
+    // a native menu sends them from the window's focus, and a click on a
+    // pop-up takes none.
+    sheet::open(window, WIDTH, cx, move |window, cx| {
+        let body = TasksSheet::new(stores, drawn, cx);
+        window.focus(&body.focus, cx);
+        body
     });
 }
 
@@ -159,6 +182,7 @@ pub struct TasksSheet {
     /// The connection and profile it was opened for: it closes once
     /// another is in use.
     drawn: Opened,
+    focus: FocusHandle,
     _admin: Subscription,
 }
 
@@ -175,7 +199,23 @@ impl TasksSheet {
         Self {
             stores,
             drawn,
+            focus: cx.focus_handle(),
             _admin: admin,
+        }
+    }
+
+    /// Whether Done, Esc or the window's close may close the sheet now:
+    /// not while a change of a task is out (its outcome, or the gateway's
+    /// question, is put in this sheet). A question up is window-modal, and
+    /// Quit asks it first ([`sheet::quit_with`]).
+    pub fn may_close(&self, cx: &App) -> bool {
+        !self.busy(cx)
+    }
+
+    /// Done: closes the sheet when it may.
+    pub fn done(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.may_close(cx) {
+            sheet::dismiss(cx);
         }
     }
 
@@ -189,6 +229,7 @@ impl TasksSheet {
         &self,
         task: &HermesGatewayTaskDto,
         tasks: &[HermesGatewayTaskDto],
+        said: Option<String>,
         l: &L10n,
         window: &mut Window,
         cx: &mut App,
@@ -262,7 +303,7 @@ impl TasksSheet {
             .gap(px(8.))
             .child(model)
             .children(effort);
-        setting_row(name, None, controls, cx).into_any_element()
+        setting_row(name, said.map(SharedString::from), controls, cx).into_any_element()
     }
 }
 
@@ -274,22 +315,22 @@ impl Render for TasksSheet {
         let tasks = admin.tasks.tasks().to_vec();
         let notice = admin.tasks.notice().cloned();
         let mut rows = vec![];
-        if let Some(n) = notice {
-            let title = n
-                .task
-                .as_ref()
-                .and_then(|k| tasks.iter().find(|t| &t.task == k))
-                .map_or_else(
-                    || l.desktop_hermes_background_tasks(),
-                    |t| task_label(t, &l),
-                );
+        // How the last change ended: under its task's row, so it says which
+        // task it is about; above the list for Use Main Model for All.
+        if let Some(n) = notice.as_ref().filter(|n| n.task.is_none()) {
+            let title = l.desktop_hermes_background_tasks();
             rows.push(note(notice_text(&n.notice, &title, &l), cx));
         }
         for task in &tasks {
-            rows.push(self.row(task, &tasks, &l, window, cx));
+            let said = notice
+                .as_ref()
+                .filter(|n| n.task.as_deref() == Some(task.task.as_str()))
+                .map(|n| notice_text(&n.notice, &task_label(task, &l), &l));
+            rows.push(self.row(task, &tasks, said, &l, window, cx));
         }
         div()
             .id("hermes-background-tasks")
+            .track_focus(&self.focus)
             .w_full()
             .flex()
             .flex_col()
@@ -326,11 +367,8 @@ impl SheetBody for TasksSheet {
         self.stores.hermes_admin.read(cx).tasks.busy()
     }
 
-    fn cancel(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.busy(cx) {
-            return;
-        }
-        sheet::dismiss(cx);
+    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.done(window, cx);
     }
 
     fn label(&self, cx: &App) -> SharedString {
@@ -343,8 +381,10 @@ impl SheetBody for TasksSheet {
             .stores
             .hermes_admin
             .read(cx)
-            .can_edit_tasks(&TaskEdit::UseMainForAll);
+            .can_edit_tasks(&self.stores.hermes_admin.read(cx).tasks.use_main_for_all());
         let (stores, drawn) = (self.stores.clone(), self.drawn.clone());
+        let may_close = self.may_close(cx);
+        let this = cx.entity().downgrade();
         Some(
             div()
                 .w_full()
@@ -362,7 +402,10 @@ impl SheetBody for TasksSheet {
                 .child(
                     Button::new("hermes-tasks-done", l.done())
                         .primary()
-                        .on_click(Rc::new(move |_, _, cx| sheet::dismiss(cx))),
+                        .disabled(!may_close)
+                        .on_click(Rc::new(move |_, window, cx| {
+                            let _ = this.update(cx, |s, cx| s.done(window, cx));
+                        })),
                 )
                 .into_any_element(),
         )
@@ -509,11 +552,9 @@ fn confirm_sheet(
 /// Use Main Model for All: asked first, then sent once for the connection
 /// and profile `drawn` names.
 fn use_main_for_all(stores: &Stores, drawn: &Opened, window: &mut Window, cx: &mut App) {
-    if !stores
-        .hermes_admin
-        .read(cx)
-        .can_edit_tasks(&TaskEdit::UseMainForAll)
-    {
+    // The question is good for the tasks as shown now, nothing else.
+    let edit = stores.hermes_admin.read(cx).tasks.use_main_for_all();
+    if !stores.hermes_admin.read(cx).can_edit_tasks(&edit) {
         return;
     }
     let l = cx.l10n().clone();
@@ -533,7 +574,7 @@ fn use_main_for_all(stores: &Stores, drawn: &Opened, window: &mut Window, cx: &m
             return;
         }
         let _ = handle.update(cx, |_, window, cx| {
-            change(&stores, &drawn, TaskEdit::UseMainForAll, false, window, cx);
+            change(&stores, &drawn, edit, false, window, cx);
         });
     })
     .detach();
@@ -980,6 +1021,213 @@ mod tests {
         assert_eq!(quits.get(), 1);
     }
 
+    /// The sheet opened over a window, as Settings opens it, with beeps
+    /// counted.
+    fn open_over<'a>(
+        stores: &Stores,
+        cx: &'a mut TestAppContext,
+    ) -> (Opened, &'a mut gpui_kit::VisualTestContext) {
+        let (_, vcx) = cx.add_window_view(|_, _| gpui_kit::Empty);
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::Beeps::default()));
+        let drawn = stores.hermes_admin.read_with(vcx, |a, _| a.opened());
+        vcx.update(|window, cx| open_sheet(stores, &drawn, window, cx));
+        vcx.run_until_parked();
+        (drawn, vcx)
+    }
+
+    /// A pick from a task's menu reaches the sheet the way a native menu
+    /// sends it: dispatched on the sheet's window, from the focus the sheet
+    /// opened with (a click on a pop-up takes no focus).
+    #[gpui_kit::test]
+    fn a_menu_pick_reaches_the_sheet_from_its_own_focus(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx);
+        let (drawn, vcx) = open_over(&stores, cx);
+        let window = vcx
+            .update(|_, cx| sheet::current_window(cx))
+            .expect("the sheet is up");
+        let menu = menu_id(drawn.agent_epoch(), "vision", &pinned("kestrel"));
+        let _ = window.update(vcx, |_, window, cx| {
+            window.dispatch_action(
+                Box::new(SettingsChoice {
+                    menu: menu.clone(),
+                    value: route_json(&pinned("lumen")),
+                }),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::HermesGatewayTasksSet>();
+        assert_eq!(sent.len(), 1, "the pick never reached the sheet");
+        assert_eq!(sent[0]["target"]["choice"]["model"], "lumen");
+    }
+
+    /// Done, Esc and the window's close ask one thing: while a change of a
+    /// task is out the sheet stays (Done is off), and once it ends Done
+    /// closes it.
+    #[gpui_kit::test]
+    fn the_sheet_stays_while_a_change_is_out(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx);
+        let (drawn, vcx) = open_over(&stores, cx);
+        let sheet_up = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|_, cx| sheet::current::<TasksSheet>(cx))
+        };
+        let body = sheet_up(vcx).expect("the sheet is up");
+        let window = vcx.update(|_, cx| sheet::current_window(cx)).unwrap();
+        let held = daemon.hold::<methods::HermesGatewayTasksSet>();
+        stores.hermes_admin.update(vcx, |a, cx| {
+            let edit = TaskEdit::Route {
+                task: "vision".into(),
+                seen: pinned("kestrel"),
+                target: pinned("lumen"),
+            };
+            a.change_tasks(&drawn, &edit, false, cx)
+                .expect("sent")
+                .detach();
+        });
+        assert!(!body.read_with(vcx, |s, cx| s.may_close(cx)));
+        let _ = window.update(vcx, |_, window, cx| {
+            body.update(cx, |s, cx| {
+                s.done(window, cx);
+                s.cancel(window, cx);
+            })
+        });
+        vcx.run_until_parked();
+        assert!(
+            sheet_up(vcx).is_some(),
+            "Done or Esc closed the sheet with a change out"
+        );
+        held.release();
+        vcx.run_until_parked();
+        assert!(body.read_with(vcx, |s, cx| s.may_close(cx)));
+        let _ = window.update(vcx, |_, window, cx| {
+            body.update(cx, |s, cx| s.done(window, cx))
+        });
+        for _ in 0..2 {
+            vcx.run_until_parked();
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(5));
+        }
+        assert!(sheet_up(vcx).is_none());
+    }
+
+    /// Use Main Model for All from the stale-tasks row opens the sheet and
+    /// asks there: the wait holds Quit, and how it ended (here, not stored)
+    /// is said in the sheet that stays up.
+    #[gpui_kit::test]
+    fn the_stale_tasks_reset_asks_and_ends_in_the_sheet(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx);
+        daemon.returns::<methods::HermesGatewayTasksUseMainForAll>(HermesGatewayTasksChange {
+            outcome: HermesModelChangeOutcome::Refused,
+            reason: Some(conduit_protocol::HermesModelChangeReason::NotStored),
+            current: Some(tasks()),
+            warning: None,
+        });
+        let (_, vcx) = cx.add_window_view(|_, _| gpui_kit::Empty);
+        vcx.update(|_, cx| {
+            cx.set_global(crate::shell::sheet::Beeps::default());
+            cx.set_global(AutoAnswer(Some(true)));
+        });
+        let drawn = stores.hermes_admin.read_with(vcx, |a, _| a.opened());
+        let held = daemon.hold::<methods::HermesGatewayTasksUseMainForAll>();
+        vcx.update(|window, cx| reset_from_stale(&stores, &drawn, window, cx));
+        vcx.run_until_parked();
+        assert!(
+            vcx.update(|_, cx| sheet::current::<TasksSheet>(cx))
+                .is_some(),
+            "the reset ran without the sheet"
+        );
+        assert_eq!(
+            daemon
+                .calls::<methods::HermesGatewayTasksUseMainForAll>()
+                .len(),
+            1
+        );
+        vcx.update(|_, cx| sheet::quit_with(cx, Rc::new(|_| panic!("quit during the reset"))));
+        vcx.run_until_parked();
+        assert_eq!(
+            vcx.update(|_, cx| cx.global::<crate::shell::sheet::Beeps>().0),
+            1
+        );
+        held.release();
+        vcx.run_until_parked();
+        assert!(
+            vcx.update(|_, cx| sheet::current::<TasksSheet>(cx))
+                .is_some()
+        );
+        stores.hermes_admin.read_with(vcx, |a, _| {
+            assert_eq!(
+                a.tasks.notice().map(|n| n.notice.clone()),
+                Some(crate::stores::hermes_default_model::ModelNotice::NotStored)
+            );
+            assert!(a.model_section_read_only());
+        });
+    }
+
+    /// The note that tasks still use another provider follows the tasks as
+    /// last read: a change of them that is made tells it again from the
+    /// read after it (none left: no note); one whose outcome isn't known
+    /// leaves it as it was.
+    #[gpui_kit::test]
+    fn the_stale_tasks_note_follows_the_tasks(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx);
+        let changed: conduit_protocol::HermesGatewayModelChange = serde_json::from_value(json!({
+            "outcome": "made",
+            "current": {"provider": "lumen-ai", "model": "lumen"},
+            "staleTasks": ["vision"],
+        }))
+        .unwrap();
+        daemon.returns::<methods::HermesGatewayModelSet>(changed);
+        stores.hermes_admin.update(cx, |a, cx| {
+            let drawn = a.opened();
+            a.change_default_model(&drawn, c("lumen"), Some(c("main")), false, cx)
+                .expect("sent")
+                .detach();
+        });
+        cx.run_until_parked();
+        let stale = |stores: &Stores, cx: &mut TestAppContext| {
+            stores
+                .hermes_admin
+                .read_with(cx, |a, _| a.model.notes().map(|n| n.stale_tasks))
+        };
+        assert_eq!(stale(&stores, cx), Some(1));
+
+        // Not known: what the note says stays.
+        daemon.returns::<methods::HermesGatewayTasksUseMainForAll>(HermesGatewayTasksChange {
+            outcome: HermesModelChangeOutcome::Unknown,
+            reason: Some(conduit_protocol::HermesModelChangeReason::Unverified),
+            current: None,
+            warning: None,
+        });
+        stores.hermes_admin.update(cx, |a, cx| {
+            let drawn = a.opened();
+            a.change_tasks(&drawn, &a.tasks.use_main_for_all(), false, cx)
+                .expect("sent")
+                .detach();
+        });
+        cx.run_until_parked();
+        assert_eq!(stale(&stores, cx), Some(1));
+
+        // Made, every task on the main model: no note.
+        let all_main: HermesGatewayTasksDto = serde_json::from_value(json!({
+            "available": true, "tasks": [{"task": "vision"}, {"task": "compression"}],
+        }))
+        .unwrap();
+        daemon.returns::<methods::HermesGatewayTasksUseMainForAll>(HermesGatewayTasksChange {
+            outcome: HermesModelChangeOutcome::Made,
+            reason: None,
+            current: Some(all_main),
+            warning: None,
+        });
+        stores.hermes_admin.update(cx, |a, cx| {
+            let drawn = a.opened();
+            a.change_tasks(&drawn, &a.tasks.use_main_for_all(), false, cx)
+                .expect("sent")
+                .detach();
+        });
+        cx.run_until_parked();
+        assert_eq!(stale(&stores, cx), Some(0));
+    }
+
     /// No task changes while a change of the default model is out.
     #[gpui_kit::test]
     fn nothing_changes_while_the_default_model_is_changing(cx: &mut TestAppContext) {
@@ -997,7 +1245,7 @@ mod tests {
                 .expect("sent")
                 .detach();
             assert!(!a.can_edit_tasks(&to_lumen));
-            assert!(!a.can_edit_tasks(&TaskEdit::UseMainForAll));
+            assert!(!a.can_edit_tasks(&a.tasks.use_main_for_all()));
             assert!(a.change_tasks(&drawn, &to_lumen, false, cx).is_none());
         });
         held.release();
