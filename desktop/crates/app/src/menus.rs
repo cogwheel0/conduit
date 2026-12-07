@@ -376,6 +376,7 @@ pub fn bind_keys(keymap: &Keymap, cx: &mut App) {
     // bound before, New Chat would take ⌘N and the palette ⌘K (Link).
     cx.bind_keys(crate::views::notes::editor::bindings());
     cx.bind_keys(crate::views::notes::list::bindings());
+    cx.bind_keys(crate::views::settings::hermes_model::bindings());
     let new_note = to_gpui(&area_stroke(AreaKey::NewNote));
     let new_note: Vec<KeyBinding> = [
         crate::views::notes::list::NOTES_LIST_CONTEXT,

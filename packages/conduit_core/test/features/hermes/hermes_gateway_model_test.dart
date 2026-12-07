@@ -331,6 +331,21 @@ void main() {
         ..has((o) => o.reasoning, 'reasoning').equals(true)
         ..has((o) => o.fast, 'fast').isTrue();
       check(model.options.first.reasoning).isNull();
+      // Each is shown under its provider's name as the gateway gives it,
+      // or its slug when it gives none.
+      check(model.options.map((o) => o.providerName))
+          .deepEquals(['Lab', 'Lab']);
+      check(
+        parseHermesGatewayCatalogue({
+          'providers': [
+            {
+              'slug': 'harbor',
+              'name': ' \n',
+              'models': ['m'],
+            },
+          ],
+        }).options.single.providerName,
+      ).equals('harbor');
       for (final path in ['/api/model/auxiliary', '/api/model/info']) {
         check(because: path, rest.queries[path]?['profile']).equals('ops');
       }
@@ -645,8 +660,21 @@ void main() {
   });
 
   test('gateway text is shown plain and bounded', () {
-    check(cleanHermesGatewayText('a\tb\r\nc\u{1F600}'))
-        .equals('a b \nc\u{1F600}');
+    check(cleanHermesGatewayText('a\tb\r\nC\u{1F600}'))
+        .equals('a b \nC\u{1F600}');
+    // A line Hermes wrapped mid-sentence is joined; paragraphs, indented
+    // lines and one-fact lines stay apart.
+    check(
+      cleanHermesGatewayText(
+        '!!! BANNER !!!\n\nSelecting it permits use of your\nprompts, and\n'
+        '(without a suffix).\n\nSee here:\n  https://example.invalid/\n\n'
+        'Input tokens: \$15.00\nOutput tokens: \$75.00',
+      ),
+    ).equals(
+      '!!! BANNER !!!\n\nSelecting it permits use of your prompts, and '
+      '(without a suffix).\n\nSee here:\n  https://example.invalid/\n\n'
+      'Input tokens: \$15.00\nOutput tokens: \$75.00',
+    );
     check(cleanHermesGatewayText('  \u0007 ')).isNull();
     check(cleanHermesGatewayText(42)).isNull();
     final long = cleanHermesGatewayText('\u{1F600}' * 2001)!;

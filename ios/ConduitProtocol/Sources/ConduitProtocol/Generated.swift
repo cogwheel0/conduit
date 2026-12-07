@@ -22678,6 +22678,9 @@ public struct HermesGatewayModelChoiceDto: Codable, Equatable, Sendable {
 public struct HermesGatewayModelOptionDto: Codable, Equatable, Sendable {
   public var choice: HermesGatewayModelChoiceDto
   public var name: String
+  /// Its provider's name as the gateway gives it, else the provider's
+  /// slug.
+  public var providerName: String
   /// Whether it takes a reasoning effort; null when the gateway doesn't
   /// say.
   public var reasoning: Bool?
@@ -22687,11 +22690,13 @@ public struct HermesGatewayModelOptionDto: Codable, Equatable, Sendable {
   public init(
     choice: HermesGatewayModelChoiceDto,
     name: String,
+    providerName: String,
     reasoning: Bool? = nil,
     fast: Bool = false
   ) {
     self.choice = choice
     self.name = name
+    self.providerName = providerName
     self.reasoning = reasoning
     self.fast = fast
   }
@@ -22699,6 +22704,7 @@ public struct HermesGatewayModelOptionDto: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case choice
     case name
+    case providerName
     case reasoning
     case fast
   }
@@ -22707,6 +22713,7 @@ public struct HermesGatewayModelOptionDto: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.choice = try container.decode(HermesGatewayModelChoiceDto.self, forKey: .choice)
     self.name = try container.decode(String.self, forKey: .name)
+    self.providerName = try container.decode(String.self, forKey: .providerName)
     self.reasoning = try container.decodeIfPresent(Bool.self, forKey: .reasoning)
     self.fast = try container.decodeIfPresent(Bool.self, forKey: .fast) ?? false
   }
@@ -22715,6 +22722,7 @@ public struct HermesGatewayModelOptionDto: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.choice, forKey: .choice)
     try container.encode(self.name, forKey: .name)
+    try container.encode(self.providerName, forKey: .providerName)
     try container.encodeIfPresent(self.reasoning, forKey: .reasoning)
     try container.encode(self.fast, forKey: .fast)
   }

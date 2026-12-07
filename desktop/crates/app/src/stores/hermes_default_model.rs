@@ -413,12 +413,14 @@ mod tests {
                 HermesGatewayModelOptionDto {
                     choice: choice("demo-model"),
                     name: "Demo Model".into(),
+                    provider_name: "custom".into(),
                     reasoning: Some(false),
                     fast: false,
                 },
                 HermesGatewayModelOptionDto {
                     choice: choice("demo-fast"),
                     name: "demo-fast".into(),
+                    provider_name: "custom".into(),
                     reasoning: Some(true),
                     fast: true,
                 },

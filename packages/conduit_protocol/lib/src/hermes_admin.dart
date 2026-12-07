@@ -785,6 +785,10 @@ abstract class HermesGatewayModelOptionDto with _$HermesGatewayModelOptionDto {
     required HermesGatewayModelChoiceDto choice,
     required String name,
 
+    /// Its provider's name as the gateway gives it, else the provider's
+    /// slug.
+    required String providerName,
+
     /// Whether it takes a reasoning effort; null when the gateway doesn't
     /// say.
     bool? reasoning,

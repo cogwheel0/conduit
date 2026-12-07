@@ -9501,6 +9501,9 @@ pub struct HermesGatewayModelChoiceDto {
 pub struct HermesGatewayModelOptionDto {
     pub choice: HermesGatewayModelChoiceDto,
     pub name: String,
+    /// Its provider's name as the gateway gives it, else the provider's
+    /// slug.
+    pub provider_name: String,
     /// Whether it takes a reasoning effort; null when the gateway doesn't
     /// say.
     #[serde(default, skip_serializing_if = "Option::is_none")]

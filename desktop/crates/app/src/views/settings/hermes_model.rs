@@ -17,8 +17,8 @@ use conduit_protocol::{HermesGatewayModelChoiceDto, HermesGatewayModelOptionDto}
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AsyncApp, Context, Entity, FontWeight, Role, SharedString,
-    Subscription, Window, div, px,
+    AnyElement, AnyWindowHandle, App, AsyncApp, Context, Entity, FocusHandle, FontWeight,
+    KeyBinding, Pixels, Role, ScrollHandle, SharedString, Subscription, Window, actions, div, px,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -33,6 +33,21 @@ use crate::views::sheet::{self, SheetBody};
 use super::controls::value;
 
 const WIDTH: f32 = 460.;
+
+/// The picker's key context: ↑ and ↓ move between Search and the models.
+pub const PICKER_CONTEXT: &str = "HermesModelPicker";
+
+actions!(hermes_model_picker, [SelectPrevious, SelectNext]);
+
+/// The picker's own keys. A single-line field passes ↑ and ↓ on, so they
+/// reach the picker from Search too.
+pub fn bindings() -> Vec<KeyBinding> {
+    let c = Some(PICKER_CONTEXT);
+    vec![
+        KeyBinding::new("up", SelectPrevious, c),
+        KeyBinding::new("down", SelectNext, c),
+    ]
+}
 
 /// The Default Model row, for a usable Desktop Gateway; none for an API
 /// server.
@@ -79,11 +94,11 @@ fn shown_label(model: &DefaultModel, l: &L10n) -> String {
     match model.current() {
         None => l.desktop_hermes_default_model_none(),
         Some(current) => {
-            let name = model
-                .current_option()
-                .map(|o| o.name.clone())
-                .unwrap_or_else(|| current.model.clone());
-            format!("{name} · {}", current.provider)
+            let (name, provider) = model.current_option().map_or_else(
+                || (current.model.clone(), current.provider.clone()),
+                |o| (o.name.clone(), o.provider_name.clone()),
+            );
+            format!("{name} · {provider}")
         }
     }
 }
@@ -196,31 +211,40 @@ pub fn confirm_sheet(
     )
 }
 
-/// The models `options` holds that `query` names (in their name, id or
-/// provider, ignoring case), grouped by provider in the order given.
+/// The models `options` holds that `query` names (in their name, id, or
+/// provider's slug or name, ignoring case), grouped by provider in the
+/// order given, each group under its provider's name.
 pub fn filtered<'a>(
     options: &'a [HermesGatewayModelOptionDto],
     query: &str,
 ) -> Vec<(String, Vec<&'a HermesGatewayModelOptionDto>)> {
     let query = query.trim().to_lowercase();
-    let mut groups: Vec<(String, Vec<&HermesGatewayModelOptionDto>)> = vec![];
+    let mut groups: Vec<(&str, String, Vec<&HermesGatewayModelOptionDto>)> = vec![];
     for option in options {
         let matches = query.is_empty()
             || option.name.to_lowercase().contains(&query)
             || option.choice.model.to_lowercase().contains(&query)
-            || option.choice.provider.to_lowercase().contains(&query);
+            || option.choice.provider.to_lowercase().contains(&query)
+            || option.provider_name.to_lowercase().contains(&query);
         if !matches {
             continue;
         }
         match groups
             .iter_mut()
-            .find(|(provider, _)| *provider == option.choice.provider)
+            .find(|(provider, _, _)| *provider == option.choice.provider)
         {
-            Some((_, list)) => list.push(option),
-            None => groups.push((option.choice.provider.clone(), vec![option])),
+            Some((_, _, list)) => list.push(option),
+            None => groups.push((
+                &option.choice.provider,
+                option.provider_name.clone(),
+                vec![option],
+            )),
         }
     }
     groups
+        .into_iter()
+        .map(|(_, name, list)| (name, list))
+        .collect()
 }
 
 /// The Default Model picker: a search field over the models the gateway
@@ -235,6 +259,16 @@ pub struct ModelPicker {
     seen: Option<HermesGatewayModelChoiceDto>,
     options: Vec<HermesGatewayModelOptionDto>,
     pub search: Entity<InputState>,
+    /// The list's scroll; its children are the headings and rows.
+    scroll: ScrollHandle,
+    /// The rows as last drawn, in order: each one's focus and its place
+    /// among the list's children.
+    rows: Vec<(FocusHandle, usize)>,
+    /// The focused row last scrolled into view.
+    revealed: Option<usize>,
+    /// The whole list's height, kept while a search filters it so the
+    /// sheet doesn't change size under the field.
+    list_height: Option<Pixels>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -266,8 +300,30 @@ impl ModelPicker {
             seen,
             options,
             search,
+            scroll: ScrollHandle::new(),
+            rows: vec![],
+            revealed: None,
+            list_height: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// ↑ or ↓: focus moves `delta` rows on, from Search to the first row
+    /// and from the first row back to Search.
+    pub fn step(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.rows.iter().position(|(h, _)| h.is_focused(window));
+        let next = match at {
+            None if delta > 0 => Some(0),
+            None => return,
+            Some(0) if delta < 0 => None,
+            Some(i) => Some((i as isize + delta).clamp(0, self.rows.len() as isize - 1) as usize),
+        };
+        match next.and_then(|i| self.rows.get(i)) {
+            Some((handle, _)) => window.focus(handle, cx),
+            None if next.is_none() => self.search.update(cx, |i, cx| i.focus(window, cx)),
+            None => {}
+        }
+        cx.notify();
     }
 
     /// `choice` picked: the picker closes, and it is sent unless it is the
@@ -319,24 +375,28 @@ impl Render for ModelPicker {
         let l = cx.l10n().clone();
         let query = forms::raw(&self.search, cx);
         let groups = filtered(&self.options, &query);
-        let mut list = div().flex().flex_col().gap(px(2.));
+        // One child of the scroll per heading and row, so a row's place is
+        // its index for the scroll handle.
+        let mut items: Vec<AnyElement> = vec![];
+        let mut rows = vec![];
         if self.options.is_empty() {
-            list = list.child(value(l.desktop_hermes_models_empty(), cx));
+            items.push(value(l.desktop_hermes_models_empty(), cx).into_any_element());
         } else if groups.is_empty() {
-            list = list.child(value(l.no_results(), cx));
+            items.push(value(l.no_results(), cx).into_any_element());
         }
         let view = cx.entity().downgrade();
-        for (provider, options) in groups {
-            list = list.child(
+        for (group, (provider, options)) in groups.into_iter().enumerate() {
+            items.push(
                 div()
-                    .id(SharedString::from(format!("hermes-model-group-{provider}")))
+                    .id(("hermes-model-group", group))
                     .pt(px(8.))
                     .pb(px(2.))
                     .role(Role::Heading)
                     .text_size(px(t.metrics.small))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(r.text_subtle)
-                    .child(SharedString::from(provider)),
+                    .child(SharedString::from(provider.clone()))
+                    .into_any_element(),
             );
             for option in options {
                 let choice = option.choice.clone();
@@ -346,13 +406,19 @@ impl Render for ModelPicker {
                     "hermes-model-{}-{}",
                     choice.provider, choice.model
                 ));
-                list = list.child(
+                let focus = conduit_components::views::focus::control_focus_handle(
+                    &id.clone().into(),
+                    window,
+                    cx,
+                );
+                rows.push((focus, items.len()));
+                items.push(
                     div()
                         .id(id)
                         .role(Role::Button)
                         .aria_label(SharedString::from(format!(
                             "{} · {}",
-                            option.name, choice.provider
+                            option.name, option.provider_name
                         )))
                         .px(px(8.))
                         .py(px(5.))
@@ -392,14 +458,34 @@ impl Render for ModelPicker {
                             let choice = choice.clone();
                             let _ = view.update(cx, |v, cx| v.pick(choice, cx));
                         })
-                        .keyboard_list_item(Ring::Inset(6.), window, cx),
+                        .keyboard_list_item(Ring::Inset(6.), window, cx)
+                        .into_any_element(),
                 );
             }
+        }
+        // A row Tab or an arrow focused is scrolled into view.
+        let focused = rows.iter().position(|(h, _)| h.is_focused(window));
+        if let Some(i) = focused
+            && self.revealed != Some(i)
+        {
+            self.scroll.scroll_to_item(rows[i].1);
+        }
+        self.revealed = focused;
+        self.rows = rows;
+        // The whole list's height, as last laid out with no search.
+        let laid = self.scroll.bounds().size.height;
+        if query.trim().is_empty() && laid > px(0.) {
+            self.list_height = Some(laid);
         }
         div()
             .id("hermes-model-picker")
             .role(Role::Dialog)
             .aria_label(SharedString::from(l.default_model()))
+            .key_context(PICKER_CONTEXT)
+            .on_action(
+                cx.listener(|this, _: &SelectPrevious, window, cx| this.step(-1, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &SelectNext, window, cx| this.step(1, window, cx)))
             .w_full()
             .flex()
             .flex_col()
@@ -415,9 +501,14 @@ impl Render for ModelPicker {
             .child(
                 div()
                     .id("hermes-model-list")
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
                     .max_h(px(360.))
+                    .when_some(self.list_height, |d, h| d.h(h))
+                    .track_scroll(&self.scroll)
                     .overflow_y_scroll()
-                    .child(list),
+                    .children(items),
             )
     }
 }
@@ -638,6 +729,41 @@ mod tests {
         assert_eq!(sent[0]["confirmed"], false);
     }
 
+    /// ↑ and ↓ move focus from Search to the models and between them, and
+    /// from the first model back to Search; Search keeps the keys going.
+    #[gpui_kit::test]
+    fn up_and_down_move_between_search_and_the_models(cx: &mut TestAppContext) {
+        let (_daemon, stores) = setup(cx, "model-keys");
+        cx.update(|cx| cx.bind_keys(bindings()));
+        let (picker, vcx) = cx.add_window_view(|window, cx| {
+            let drawn = stores.hermes_admin.read(cx).opened();
+            let parent = window.window_handle();
+            ModelPicker::new(stores.clone(), drawn, parent, window, cx)
+        });
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        // Where focus is: a row's place, or None for Search.
+        let mut at = |keys: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.simulate_keystrokes(keys);
+            vcx.run_until_parked();
+            picker.update_in(vcx, |p, window, cx| {
+                let row = p.rows.iter().position(|(h, _)| h.is_focused(window));
+                if row.is_none() {
+                    assert!(
+                        gpui_kit::Focusable::focus_handle(p.search.read(cx), cx).is_focused(window)
+                    );
+                }
+                row
+            })
+        };
+        assert_eq!(at("down", vcx), Some(0));
+        assert_eq!(at("down", vcx), Some(1));
+        assert_eq!(at("down", vcx), Some(1), "the last model keeps focus");
+        assert_eq!(at("up", vcx), Some(0));
+        assert_eq!(at("up", vcx), None, "the first model gives it to Search");
+        assert_eq!(at("up", vcx), None);
+    }
+
     fn option(provider: &str, model: &str, name: &str) -> HermesGatewayModelOptionDto {
         HermesGatewayModelOptionDto {
             choice: HermesGatewayModelChoiceDto {
@@ -645,13 +771,19 @@ mod tests {
                 model: model.into(),
             },
             name: name.into(),
+            // A provider Hermes names, and one it doesn't.
+            provider_name: if provider == "custom" {
+                "Demo Lab".into()
+            } else {
+                provider.into()
+            },
             reasoning: None,
             fast: false,
         }
     }
 
     #[test]
-    fn the_picker_finds_models_by_name_id_or_provider_grouped_by_provider() {
+    fn the_picker_finds_models_by_name_id_or_provider_grouped_under_its_name() {
         let options = vec![
             option("custom", "demo-model", "Demo Model"),
             option("openrouter", "vendor/fast-one", "Fast One"),
@@ -667,7 +799,7 @@ mod tests {
             names(""),
             vec![
                 (
-                    "custom".to_string(),
+                    "Demo Lab".to_string(),
                     vec!["demo-model".to_string(), "demo-fast".to_string()]
                 ),
                 (
@@ -683,7 +815,7 @@ mod tests {
                     "openrouter".to_string(),
                     vec!["vendor/fast-one".to_string()]
                 ),
-                ("custom".to_string(), vec!["demo-fast".to_string()]),
+                ("Demo Lab".to_string(), vec!["demo-fast".to_string()]),
             ]
         );
         assert_eq!(
@@ -691,6 +823,14 @@ mod tests {
             vec![(
                 "openrouter".to_string(),
                 vec!["vendor/fast-one".to_string()]
+            )]
+        );
+        // Under its provider's name, and found by it.
+        assert_eq!(
+            names("demo lab"),
+            vec![(
+                "Demo Lab".to_string(),
+                vec!["demo-model".to_string(), "demo-fast".to_string()]
             )]
         );
         assert!(names("nothing like it").is_empty());

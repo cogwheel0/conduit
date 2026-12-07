@@ -1675,6 +1675,7 @@ final class HermesAdminService {
           HermesGatewayModelOptionDto(
             choice: _modelChoiceDto(option.choice)!,
             name: option.name,
+            providerName: option.providerName,
             reasoning: option.reasoning,
             fast: option.fast,
           ),

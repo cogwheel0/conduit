@@ -2031,6 +2031,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
           model: 'demo-model',
         ),
         name: 'Demo Model',
+        providerName: 'Demo Lab',
       ),
       HermesGatewayModelOptionDto(
         choice: HermesGatewayModelChoiceDto(
@@ -2038,6 +2039,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
           model: 'demo-fast',
         ),
         name: 'demo-fast',
+        providerName: 'Demo Lab',
         reasoning: true,
         fast: true,
       ),
@@ -2055,6 +2057,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       model: 'demo-model',
     ),
     name: 'Demo Model',
+    providerName: 'custom',
     reasoning: false,
   ),
   'hermesGatewayModelSet': const HermesGatewayModelSet(

@@ -4053,6 +4053,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "model": "demo-model"
       },
       "name": "Demo Model",
+      "providerName": "Demo Lab",
       "fast": false
     },
     {
@@ -4061,6 +4062,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "model": "demo-fast"
       },
       "name": "demo-fast",
+      "providerName": "Demo Lab",
       "reasoning": true,
       "fast": true
     }
@@ -4087,6 +4089,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "model": "demo-model"
   },
   "name": "Demo Model",
+  "providerName": "custom",
   "reasoning": false,
   "fast": false
 }''',

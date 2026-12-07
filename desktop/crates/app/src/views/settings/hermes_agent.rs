@@ -1631,6 +1631,7 @@ mod tests {
                     model: "demo-model".into(),
                 },
                 name: "Demo Model".into(),
+                provider_name: "custom".into(),
                 reasoning,
                 fast,
             };

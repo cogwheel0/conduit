@@ -38,12 +38,16 @@ final class HermesGatewayModelOption {
   const HermesGatewayModelOption({
     required this.choice,
     required this.name,
+    required this.providerName,
     this.reasoning,
     this.fast = false,
   });
 
   final HermesModelChoice choice;
   final String name;
+
+  /// Its provider's name as the gateway gives it, else the provider's slug.
+  final String providerName;
 
   /// Whether it takes a reasoning effort; null when the gateway doesn't
   /// say.
@@ -152,9 +156,11 @@ final class HermesGatewayModelChange {
 const int kHermesGatewayTextLimit = 2000;
 
 /// [text] from the gateway as plain text that can be shown: control
-/// characters other than line breaks become spaces, and past [limit]
-/// characters it is cut between whole characters and ends with "…".
-/// Null for anything that isn't text, or is blank.
+/// characters other than line breaks become spaces, a line the gateway
+/// wrapped mid-sentence is joined to the next (its warnings are wrapped at
+/// about 70 characters for a terminal), and past [limit] characters it is
+/// cut between whole characters and ends with "…". Null for anything that
+/// isn't text, or is blank.
 String? cleanHermesGatewayText(
   Object? text, {
   int limit = kHermesGatewayTextLimit,
@@ -169,11 +175,34 @@ String? cleanHermesGatewayText(
       else
         rune,
   ];
-  final cleaned = String.fromCharCodes(runes).trim();
+  final cleaned = _unwrapped(String.fromCharCodes(runes)).trim();
   if (cleaned.isEmpty) return null;
   final kept = cleaned.runes.toList();
   if (kept.length <= limit) return cleaned;
   return '${String.fromCharCodes(kept.take(limit - 1))}…';
+}
+
+/// [text] with each line break inside a sentence made a space: where the
+/// line before ends without `.`, `!`, `?` or `:` and the next starts with a
+/// lowercase letter or `(`. Blank lines, indented lines and lines that each
+/// hold one fact ("Input tokens: …") stay apart.
+String _unwrapped(String text) {
+  final out = <String>[];
+  for (final line in text.split('\n')) {
+    final before = out.isEmpty ? '' : out.last.trimRight();
+    final first = line.isEmpty ? '' : String.fromCharCode(line.runes.first);
+    final continues =
+        before.isNotEmpty &&
+        !'.!?:'.contains(before[before.length - 1]) &&
+        (first == '(' ||
+            (first.toLowerCase() == first && first.toUpperCase() != first));
+    if (continues) {
+      out.last = '$before $line';
+    } else {
+      out.add(line);
+    }
+  }
+  return out.join('\n');
 }
 
 /// A name the gateway gives a task or a tool, kept only when it looks like
@@ -210,6 +239,12 @@ parseHermesGatewayCatalogue(Map<String, dynamic> result) {
     if (url is String && url.trim().isNotEmpty) {
       endpoints[provider] = url.trim();
     }
+    final providerName =
+        cleanHermesGatewayText(
+          raw['name']?.toString().replaceAll('\n', ' '),
+          limit: 200,
+        ) ??
+        provider;
     final capabilities = raw['capabilities'];
     for (final entry in models) {
       if (options.length >= 1000) break;
@@ -225,6 +260,7 @@ parseHermesGatewayCatalogue(Map<String, dynamic> result) {
         HermesGatewayModelOption(
           choice: choice,
           name: cleanHermesGatewayText(name, limit: 200) ?? id,
+          providerName: providerName,
           reasoning: caps is Map && caps['reasoning'] is bool
               ? caps['reasoning'] as bool
               : null,
