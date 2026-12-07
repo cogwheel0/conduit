@@ -1058,12 +1058,14 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
             ? rawOffset
             : offset;
         var pageRows = rows;
+        var leading = const <Map<String, dynamic>>[];
         var hasOlder = rows.length >= effectiveLimit;
         var nextOffset = effectiveOffset + rows.length;
         final firstQuestion = rows.indexWhere(
           (row) => hermesTranscriptUserContent(row) != null,
         );
         if (firstQuestion > 0) {
+          leading = rows.sublist(0, firstQuestion);
           pageRows = rows.sublist(firstQuestion);
           nextOffset -= firstQuestion;
           hasOlder = true;
@@ -1094,6 +1096,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
             (row) => hermesTranscriptUserContent(row) != null,
           );
           final taken = question < 0 ? before : before.sublist(question);
+          if (question > 0) leading = before.sublist(0, question);
           pageRows = [...taken, ...pageRows];
           nextOffset = readFrom + olderRows.length - meet + taken.length;
           hasOlder = question > 0 || olderRows.length >= limitOf(older);
@@ -1104,9 +1107,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
           hasOlder: hasOlder,
           nextOffset: hasOlder ? nextOffset : null,
           honoredLatest: true,
-          leading: firstQuestion > 0
-              ? rows.sublist(0, firstQuestion)
-              : const <Map<String, dynamic>>[],
+          leading: leading,
         );
       }
 
