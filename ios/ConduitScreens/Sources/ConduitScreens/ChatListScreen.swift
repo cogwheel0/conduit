@@ -870,6 +870,10 @@
       didSet { paintHighlight() }
     }
 
+    /// The panel's own colour under the row: the lifted row is drawn on it,
+    /// so the rows beneath do not show through.
+    var liftBackground: UIColor { colors?.background ?? .systemBackground }
+
     /// The highlight's rounded rectangle, in the cell's own points.
     var highlightPath: UIBezierPath {
       layoutIfNeeded()

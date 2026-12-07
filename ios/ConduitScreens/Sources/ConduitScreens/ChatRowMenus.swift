@@ -91,7 +91,7 @@
       guard let cell = cell as? SidebarRowCell else { return nil }
       let parameters = UIPreviewParameters()
       parameters.visiblePath = cell.highlightPath
-      parameters.backgroundColor = .clear
+      parameters.backgroundColor = cell.liftBackground
       return UITargetedPreview(view: cell, parameters: parameters)
     }
 
