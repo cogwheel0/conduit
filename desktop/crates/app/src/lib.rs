@@ -996,25 +996,38 @@ pub fn run() {
             windows::show_front(cx);
         }
 
-        // Load the platform updater (Sparkle / WinSparkle) and warm the three
-        // commonest tree-sitter grammars after the first window is on screen,
-        // so cold launch reaches first paint and spawns `conduitd` without
-        // waiting on dynamic framework loads or ~105-180ms of grammar setup.
-        cx.defer(|cx| {
-            updates::install(cx);
-            if updates::available(cx) {
-                menus::set_menus(cx);
-            }
-        });
+        // Load the platform updater (Sparkle / WinSparkle) after the first
+        // frame has painted rather than inside `cx.defer` (which runs before
+        // the initial frame draws), and build the three commonest tree-sitter
+        // highlighters on a background worker before installing them into the
+        // UI thread's cache.
         cx.spawn(async move |cx| {
-            for grammar in ["python", "rust", "bash"] {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(16))
-                    .await;
-                let _ = cx.update(|_| {
-                    conduit_components::views::markdown::preload_grammars(&[grammar]);
-                });
-            }
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(100))
+                .await;
+            let _ = cx.update(|cx| {
+                updates::install(cx);
+                if updates::available(cx) {
+                    menus::set_menus(cx);
+                }
+            });
+        })
+        .detach();
+        cx.spawn(async move |cx| {
+            let preloaded = cx
+                .background_executor()
+                .spawn(async {
+                    ["python", "rust", "bash"]
+                        .into_iter()
+                        .filter_map(conduit_components::views::markdown::prepare_grammar)
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = cx.update(|_| {
+                for grammar in preloaded {
+                    conduit_components::views::markdown::install_preloaded_grammar(grammar);
+                }
+            });
         })
         .detach();
 
