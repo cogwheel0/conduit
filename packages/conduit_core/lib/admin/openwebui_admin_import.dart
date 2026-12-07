@@ -158,13 +158,16 @@ OpenWebUiImportParse parseOpenWebUiImport(
       _ => null,
     };
     if (openWebUiEmailFormatValid(email)) seen.add(email.toLowerCase());
+    // An email column that isn't an email may be anything (a password,
+    // when the columns are swapped): not kept, whatever the row's problem.
+    // In a users file its columns are then out of place, and the name
+    // column may hold the password as well: not kept either.
+    final emailRead = openWebUiEmailFormatValid(email);
     rows.add(
       OpenWebUiImportRow(
         line: line,
-        name: name,
-        // A column that isn't an email may be anything (a password, when
-        // the columns are swapped): not kept, whatever the row's problem.
-        email: openWebUiEmailFormatValid(email) ? email : '',
+        name: emailRead || kind == OpenWebUiImportKind.members ? name : '',
+        email: emailRead ? email : '',
         role: role,
         password: password,
         problem: problem,

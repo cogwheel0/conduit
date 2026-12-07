@@ -44,7 +44,8 @@ void main() {
       '5 Wren "Kit" Abernathy|wren@example.test|pending|set|null',
       '6 ||null|none|format',
       '7 Odile Marsh|odile@example.test|null|set|role',
-      '8 Pax Holloway||user|set|email',
+      // Its email column isn't an email: neither that nor its name is kept.
+      '8 ||user|set|email',
       '9 Isolde Kettering|isolde@example.test|user|none|noPassword',
       '10 |nameless@example.test|user|set|noName',
       '11 Nell Again|NELL@example.test|user|set|duplicateInFile',
@@ -77,7 +78,10 @@ void main() {
       // The email and password swapped: the email column isn't an email.
       'Wren Abernathy,tide-lamp-0208,wren@example.test,user\n'
       // The same with no name: said as no name, and still not shown.
-      ',tide-lamp-0209,odile@example.test,user\n',
+      ',tide-lamp-0209,odile@example.test,user\n'
+      // The password first: the name column holds it, and the email
+      // column a name.
+      'tide-lamp-0210,Wren Abernathy,wren@example.test,user\n',
     );
     final shifted = parsed.rows
         .where((r) => r.problem == OpenWebUiImportProblem.format)
@@ -102,6 +106,18 @@ void main() {
     check(parsed.rows[7].email).isEmpty();
     check(parsed.rows[8].problem).equals(OpenWebUiImportProblem.noName);
     check(parsed.rows[8].email).isEmpty();
+    // Nor is the name of a row whose email column isn't one: its columns
+    // are out of place, and any of them may be the password.
+    for (final i in [7, 9]) {
+      check(
+        because: 'row $i',
+        parsed.rows[i].problem,
+      ).equals(OpenWebUiImportProblem.email);
+      check(
+        because: 'row $i',
+        '${parsed.rows[i].name}|${parsed.rows[i].email}',
+      ).equals('|');
+    }
   });
 
   test('a members file takes a name and an email; the same rules for the '
