@@ -6,6 +6,7 @@ import 'package:dio/dio.dart' show DioException, DioExceptionType;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         archiveConversation,
+        archiveOpenWebUiConversation,
         copyLibreChatConversation,
         pinConversation,
         OpenWebUiAccountChangedException,
@@ -1372,7 +1373,8 @@ final class ChatsService {
   }
 
   /// Direct's local chats and LibreChat's are archived where they are kept;
-  /// the rest on the server.
+  /// the rest on the server. Each leaves the chat the app shows, by the
+  /// core's rule, once archived.
   Future<void> _archive(String id, bool value) async {
     if (_isDirectLocal(id)) {
       return mutations.archiveConversation(_container, id, value);
@@ -1380,7 +1382,14 @@ final class ChatsService {
     if (_isLibreChat(id)) {
       return archiveConversation(_container, _libreChatScoped(id), value);
     }
-    await _onServer(id, (api) => api.archiveConversation(id, value));
+    // The chat the app shows leaves the screen by the core's rule, as the
+    // sidebar's archive leaves it.
+    await archiveOpenWebUiConversation(
+      _container,
+      id,
+      value,
+      () => _onServer(id, (api) => api.archiveConversation(id, value)),
+    );
   }
 
   /// Makes [change], a pin or archive of Open WebUI chat [id] that this

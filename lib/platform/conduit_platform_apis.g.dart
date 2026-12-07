@@ -223,6 +223,10 @@ enum PlatformNativeDrawerHandOffKind {
   /// Open the page of the sidebar destination named by `id`: `hermes`,
   /// `notes`, `terminal` or `channels`.
   openDestination,
+
+  /// Share the chat named by `id` with the app's share sheet, which shows
+  /// once the drawer has gone.
+  shareChat,
 }
 
 /// How Flutter took a hand-off.
@@ -7321,6 +7325,11 @@ abstract class NativeDrawerFlutterApi {
   /// The drawer has gone, or did not show after all.
   void closed();
 
+  /// The drawer shows the archived chats, or no longer does. They page into
+  /// the chat list the app's sidebar shares: while they show, the sidebar
+  /// leaves that list's archived chats as they are, and sets them back after.
+  void archivedShown(bool shown);
+
   static void setUp(
     NativeDrawerFlutterApi? api, {
     BinaryMessenger? binaryMessenger,
@@ -7369,6 +7378,31 @@ abstract class NativeDrawerFlutterApi {
         pigeonVar_channel.setMessageHandler((Object? message) async {
           try {
             api.closed();
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.archivedShown$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final bool arg_shown = args[0]! as bool;
+          try {
+            api.archivedShown(arg_shown);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

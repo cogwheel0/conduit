@@ -21,14 +21,7 @@ public final class ArchivedChatsModel: ObservableObject {
   }
 
   /// An action that did not happen, to say so.
-  public enum Failure: Equatable, Sendable {
-    case unarchive, pin, delete, rename, markUnread, duplicate, move, createFolder
-    case generateTitle
-    /// A pull to refresh failed with the list already shown.
-    case refresh
-    /// The model wrote no title.
-    case generateTitleNone
-  }
+  public typealias Failure = ChatActionFailure
 
   /// What the screen shows.
   public enum Content: Equatable, Sendable {
@@ -392,5 +385,17 @@ public final class ArchivedChatsModel: ObservableObject {
 
   static func code(of error: Error) -> ErrorCode {
     (error as? RpcError)?.code ?? .internal
+  }
+}
+
+extension ArchivedChatsModel: ChatRowActing {
+  /// Its chats are archived and not pinned: pinning or unarchiving one takes
+  /// it off this list, and nothing here asks the other way.
+  public func setPinned(_ id: String, _ pinned: Bool) async {
+    if pinned { await pin(id) }
+  }
+
+  public func setArchived(_ id: String, _ archived: Bool) async {
+    if !archived { await unarchive(id) }
   }
 }

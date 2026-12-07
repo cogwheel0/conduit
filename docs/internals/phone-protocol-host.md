@@ -341,9 +341,17 @@ layout leaves its page where it is while the drawer is external, and sends
 the corner radius and colours it would have used.
 What it hands off is a call Flutter answers, not the answer to a `present`:
 the drawer goes when the work is done or failed (Flutter's message is drawn
-under it), and stays otherwise. Settings is the exception, opened once the
-drawer has gone: its sheet presents over whatever is on top, and would leave
-with the drawer. A router move takes the drawer away by the cover's rule.
+under it), and stays otherwise. Settings and Share are the exceptions, opened
+once the drawer has gone: their sheets present over whatever is on top, and
+would leave with the drawer. A router move takes the drawer away by the
+cover's rule.
+The drawer's Archived panel pages archived chats into the shared list as the
+cover does, but Flutter keeps drawing under a drawer, and its sidebar's
+Chats list, still built there, would set its own choice back on its next
+frame, and the panel would set it again on the change: the drawer says while
+the panel shows (`NativeDrawerFlutterApi.archivedShown`, false again once the
+drawer has gone), and the sidebar leaves the list alone meanwhile and puts
+its choice back after.
 The drawer cannot see what Flutter shows, so Flutter tells it, as it opens
 and again on each change while it is up (`NativeDrawerHostApi.update`): the
 open chat, which it tints and never marks unread, the folder or destination

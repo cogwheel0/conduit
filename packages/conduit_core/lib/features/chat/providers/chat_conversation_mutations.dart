@@ -950,6 +950,32 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
   }
 }
 
+/// Archives (or unarchives) the Open WebUI chat [conversationId] by [send],
+/// the server's write, and leaves the chat on screen once the server has
+/// taken an archive: the open chat stays until then, so a refused one is left
+/// as it was, picks and all, with nothing to put back and no blank composer
+/// standing in for it meanwhile. Another chat opened or started meanwhile,
+/// with picks of its own, is left alone, and so is the same chat opened under
+/// another account or server. The sidebar's archive and a native screen's
+/// (`chats.setArchived`) both go through it.
+Future<void> archiveOpenWebUiConversation(
+  dynamic ref,
+  String conversationId,
+  bool archived,
+  Future<void> Function() send,
+) async {
+  final shown = _readProvider(ref, activeConversationProvider);
+  final ChatMutationOwnerToken? owner =
+      archived && _activeConversationMatchesSelection(shown, conversationId)
+      ? captureChatMutationOwner(ref, shown)
+      : null;
+  await send();
+  if (owner == null || !chatMutationTokenStillActive(ref, owner)) return;
+  clearSelectedFiltersForConversationBoundary(ref);
+  _readProvider(ref, activeConversationProvider.notifier).clear();
+  _readProvider(ref, chatMessagesProvider.notifier).clearMessages();
+}
+
 // Archive/Unarchive conversation
 Future<void> archiveConversation(
   dynamic ref,
@@ -964,10 +990,6 @@ Future<void> archiveConversation(
     ref,
     conversationId,
   );
-  final leavingActiveConversation =
-      archived &&
-      _activeConversationMatchesSelection(activeConversation, conversationId);
-
   if (_isLibreChatSelection(conversationId, listedConversation)) {
     await _writeLibreChatEnvelope(ref, conversationId, archived: archived);
     return;
@@ -1007,29 +1029,15 @@ Future<void> archiveConversation(
     return;
   }
 
-  // The open chat stays on screen until the server takes the archive: a
-  // refused one leaves it as it was, picks and all, with nothing to put back,
-  // and no blank composer stands in for it meanwhile. Another chat opened or
-  // started meanwhile, with picks of its own, is left alone, and so is the
-  // same chat opened under another account or server.
-  final ChatMutationOwnerToken? archivedOwner = leavingActiveConversation
-      ? captureChatMutationOwner(ref, activeConversation)
-      : null;
-  bool archivedChatStillShown() =>
-      archivedOwner != null && chatMutationTokenStillActive(ref, archivedOwner);
-
   try {
     if (api == null) throw Exception('No API service available');
 
-    await api.archiveConversation(rawId, archived);
-
-    // The chat is gone for good: it leaves the screen and its picks start
-    // again, unless the user has moved on meanwhile.
-    if (leavingActiveConversation && archivedChatStillShown()) {
-      clearSelectedFiltersForConversationBoundary(ref);
-      _readProvider(ref, activeConversationProvider.notifier).clear();
-      _readProvider(ref, chatMessagesProvider.notifier).clearMessages();
-    }
+    await archiveOpenWebUiConversation(
+      ref,
+      conversationId,
+      archived,
+      () => api.archiveConversation(rawId, archived),
+    );
 
     _readProvider(
       ref,

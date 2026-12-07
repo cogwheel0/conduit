@@ -1,8 +1,8 @@
 #if os(iOS)
+  import Combine
   import ConduitProtocol
   import ConduitStrings
   import ConduitTheme
-  import SwiftUI
   import UIKit
 
   /// The archived chats as a native screen, pushed over the app.
@@ -16,473 +16,350 @@
       handBack: @escaping (ArchivedChatsModel.Exit) -> Void
     ) -> UIViewController {
       let model = ArchivedChatsModel(client: client)
-      let controller = UIHostingController(rootView: ArchivedChatsView(model: model))
+      let controller = ArchivedListViewController(model: model, chrome: .screen, shownChat: nil)
       controller.navigationItem.title = model.strings.archived
       controller.navigationItem.largeTitleDisplayMode = .never
       model.onExit = handBack
-      // The app may be set to light or dark whatever the system is, and to
-      // a language of its own: the screen and its bar follow the app.
-      model.onAppearance = { [weak controller, weak model] appearance in
-        let style: UIUserInterfaceStyle =
-          switch appearance.style {
-          case .light: .light
-          case .dark: .dark
-          case .system: .unspecified
-          }
-        controller?.overrideUserInterfaceStyle = style
-        controller?.navigationController?.overrideUserInterfaceStyle = style
-        if let model { controller?.navigationItem.title = model.strings.archived }
-      }
       return controller
     }
   }
 
-  struct ArchivedChatsView: View {
-    @ObservedObject var model: ArchivedChatsModel
-    @StateObject private var prompts = ArchivedChatPrompts()
-
-    private var strings: ConduitStrings { model.strings }
-    private var palette: ConduitPalette { model.palette }
-
-    var body: some View {
-      content
-        .background(palette.color(.background).ignoresSafeArea())
-        .foregroundStyle(palette.color(.foreground))
-        .tint(palette.color(.primary))
-        .environment(\.layoutDirection, strings.rightToLeft ? .rightToLeft : .leftToRight)
-        .alert(
-          strings.deleteChatTitle,
-          isPresented: shown($prompts.deleting),
-          presenting: prompts.deleting
-        ) { id in
-          Button(strings.delete, role: .destructive) {
-            Task { await model.delete(id) }
-          }
-          Button(strings.cancel, role: .cancel) {}
-        } message: { _ in
-          Text(strings.deleteChatMessage)
-        }
-        .alert(
-          strings.renameChat, isPresented: shown($prompts.renaming), presenting: prompts.renaming
-        ) { id in
-          TextField(strings.enterChatName, text: $prompts.newTitle)
-          Button(strings.save) { Task { await model.rename(id, to: prompts.newTitle) } }
-            .disabled(prompts.newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-          Button(strings.cancel, role: .cancel) {}
-        }
-        .alert(
-          strings.newFolder, isPresented: shown($prompts.foldering), presenting: prompts.foldering
-        ) { id in
-          TextField(strings.folderName, text: $prompts.folderName)
-          Button(strings.create) {
-            Task { await model.moveToNewFolder(id, named: prompts.folderName) }
-          }
-          .disabled(prompts.folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-          Button(strings.cancel, role: .cancel) {}
-        }
-        .alert(
-          failureMessage ?? "",
-          isPresented: Binding(
-            get: { model.failure != nil },
-            set: { if !$0 { model.failure = nil } }
-          )
-        ) {
-          Button(strings.ok, role: .cancel) {}
-        }
+  /// The archived chats in the chat list's own rows, with its menus: on the
+  /// full screen above, with swipes too, or in the native drawer's panel,
+  /// where the chat list's Archived row slides it in and the drawer's own
+  /// sideways drag leaves no room for swipes.
+  final class ArchivedListViewController: UIViewController, UICollectionViewDelegate {
+    enum Chrome {
+      /// Pushed on the screen's navigation bar.
+      case screen
+      /// Inside the drawer's panel: a round back button and the title over
+      /// a fade, as the sliding sidebar's chrome.
+      case panel
     }
 
-    @ViewBuilder
-    private var content: some View {
-      switch model.content {
-      case .loading:
-        ProgressView()
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
+    /// The panel's back button was pressed.
+    var onBack: (() -> Void)?
+
+    private let model: ArchivedChatsModel
+    private let chrome: Chrome
+    private let shownChat: String?
+    private var watching: Set<AnyCancellable> = []
+    private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
+    private var collectionView: UICollectionView!
+    private var colors: ChatListColors
+    private lazy var menus = ChatRowMenus(target: model, presenter: self)
+    private var rows: [String: ChatListRow] = [:]
+    private let back = RoundButton()
+    private let titleLabel = UILabel()
+    private let topFade = FadeView(edge: .top)
+    private let status = UIActivityIndicatorView(style: .medium)
+    private let notice = UIStackView()
+    private let noticeImage = UIImageView(image: UIImage(systemName: "archivebox"))
+    private let noticeLabel = UILabel()
+    private let retry = UIButton(configuration: .bordered())
+
+    /// The id of the row that pages in more while a page is on its way.
+    private static let more = "more"
+
+    init(model: ArchivedChatsModel, chrome: Chrome, shownChat: String?) {
+      self.model = model
+      self.chrome = chrome
+      self.shownChat = shownChat
+      colors = ChatListColors(model.palette)
+      super.init(nibName: nil, bundle: nil)
+      model.onAppearance = { [weak self] appearance in
+        let style = appearance.style.interfaceStyle
+        self?.overrideUserInterfaceStyle = style
+        self?.navigationController?.overrideUserInterfaceStyle = style
+        if let self { self.navigationItem.title = self.model.strings.archived }
+      }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    /// Where VoiceOver starts: the back button in the panel.
+    var firstElement: Any? { chrome == .panel ? back : collectionView }
+
+    override func viewDidLoad() {
+      super.viewDidLoad()
+      var list = UICollectionLayoutListConfiguration(appearance: .plain)
+      list.showsSeparators = false
+      list.backgroundColor = .clear
+      if chrome == .screen {
+        list.leadingSwipeActionsConfigurationProvider = { [weak self] indexPath in
+          self?.swipes(at: indexPath, leading: true)
+        }
+        list.trailingSwipeActionsConfigurationProvider = { [weak self] indexPath in
+          self?.swipes(at: indexPath, leading: false)
+        }
+      }
+      collectionView = UICollectionView(
+        frame: view.bounds, collectionViewLayout: UICollectionViewCompositionalLayout.list(using: list))
+      collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      collectionView.backgroundColor = .clear
+      collectionView.delegate = self
+      // A list shorter than the view still pulls to refresh.
+      collectionView.alwaysBounceVertical = true
+      if chrome == .panel { collectionView.contentInsetAdjustmentBehavior = .never }
+      let refresh = UIRefreshControl()
+      refresh.addAction(
+        UIAction { [weak self, weak refresh] _ in
+          guard let self else { return }
+          Task {
+            await self.model.refresh()
+            refresh?.endRefreshing()
+          }
+        }, for: .valueChanged)
+      collectionView.refreshControl = refresh
+      view.addSubview(collectionView)
+
+      let cell = UICollectionView.CellRegistration<SidebarRowCell, String> { [weak self] cell, _, id in
+        guard let self, let row = self.rows[id] else { return }
+        cell.show(
+          row, first: false, strings: self.model.strings, colors: self.colors, model: nil,
+          menus: self.menus)
+      }
+      dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) {
+        collectionView, indexPath, id in
+        collectionView.dequeueConfiguredReusableCell(using: cell, for: indexPath, item: id)
+      }
+
+      status.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(status)
+      noticeImage.preferredSymbolConfiguration = .init(textStyle: .largeTitle)
+      noticeImage.isAccessibilityElement = false
+      noticeLabel.numberOfLines = 0
+      noticeLabel.textAlignment = .center
+      noticeLabel.font = .preferredFont(forTextStyle: .body)
+      noticeLabel.adjustsFontForContentSizeCategory = true
+      retry.addAction(
+        UIAction { [weak model] _ in
+          guard let model else { return }
+          Task { await model.retry() }
+        }, for: .primaryActionTriggered)
+      notice.axis = .vertical
+      notice.spacing = 12
+      notice.alignment = .center
+      for part in [noticeImage, noticeLabel, retry] { notice.addArrangedSubview(part) }
+      notice.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(notice)
+      NSLayoutConstraint.activate([
+        status.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+        status.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        notice.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        notice.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
+        notice.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
+      ])
+
+      if chrome == .panel {
+        view.addSubview(topFade)
+        titleLabel.font = UIFontMetrics(forTextStyle: .headline).scaledFont(
+          for: .systemFont(ofSize: 17, weight: .semibold))
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.maximumContentSizeCategory = .accessibilityMedium
+        titleLabel.textAlignment = .center
+        titleLabel.accessibilityTraits = .header
+        view.addSubview(titleLabel)
+        back.addAction(UIAction { [weak self] _ in self?.onBack?() }, for: .primaryActionTriggered)
+        view.addSubview(back)
+      }
+
+      model.$chats.combineLatest(model.$loadingMore, model.$hermesOnly)
+        .sink { [weak self] chats, loadingMore, _ in self?.apply(chats ?? [], loadingMore: loadingMore) }
+        .store(in: &watching)
+      model.$palette.combineLatest(model.$strings)
+        .dropFirst()
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _, _ in self?.restyle() }
+        .store(in: &watching)
+      model.objectWillChange
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in self?.showContent() }
+        .store(in: &watching)
+      model.$failure
+        .compactMap { $0 }
+        .receive(on: RunLoop.main)
+        .sink { [weak self] failure in
+          self?.menus.sayFailure(failure) { self?.model.failure = nil }
+        }
+        .store(in: &watching)
+      restyle()
+    }
+
+    /// The panel's chrome, laid out as the chat list's: the back button on
+    /// the bar under the status bar, the title centred on it.
+    override func viewDidLayoutSubviews() {
+      super.viewDidLayoutSubviews()
+      guard chrome == .panel else { return }
+      let bounds = view.bounds
+      let safe = view.safeAreaInsets
+      let size = SidebarMetrics.button
+      let rightToLeft = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+      let top = safe.top + SidebarMetrics.bar
+      topFade.frame = CGRect(x: 0, y: 0, width: bounds.width, height: top + SidebarMetrics.fade)
+      let y = safe.top + (SidebarMetrics.bar - size) / 2
+      back.frame = CGRect(
+        x: rightToLeft ? bounds.width - SidebarMetrics.chromeInset - size : SidebarMetrics.chromeInset,
+        y: y, width: size, height: size)
+      let inset = SidebarMetrics.chromeInset + size + SidebarMetrics.gap
+      titleLabel.frame = CGRect(x: inset, y: y, width: max(bounds.width - 2 * inset, 0), height: size)
+      let insets = UIEdgeInsets(
+        top: top, left: 0, bottom: max(safe.bottom, SidebarMetrics.bottomGap), right: 0)
+      if collectionView.contentInset != insets {
+        collectionView.contentInset = insets
+        collectionView.verticalScrollIndicatorInsets = insets
+      }
+    }
+
+    private func restyle() {
+      let strings = model.strings
+      colors = ChatListColors(model.palette)
+      menus.strings = strings
+      menus.colors = colors
+      view.backgroundColor = colors.background
+      view.tintColor = colors.primary
+      topFade.color = colors.background
+      titleLabel.text = strings.archived
+      titleLabel.textColor = colors.foreground
+      back.show(symbol: "chevron.backward", tint: colors.foreground)
+      back.accessibilityLabel = strings.back
+      retry.setTitle(strings.retry, for: .normal)
+      noticeImage.tintColor = colors.secondary
+      noticeLabel.textColor = colors.secondary
+      view.semanticContentAttribute = strings.rightToLeft ? .forceRightToLeft : .forceLeftToRight
+      var snapshot = dataSource.snapshot()
+      snapshot.reconfigureItems(snapshot.itemIdentifiers)
+      dataSource.apply(snapshot, animatingDifferences: false)
+      showContent()
+    }
+
+    private func showContent() {
+      let content = model.content
+      if content == .loading { status.startAnimating() } else { status.stopAnimating() }
+      let strings = model.strings
+      switch content {
       case .failed, .unreachable(canRetry: true):
-        notice(strings.failedToLoadChats, retry: true)
+        collectionView.isHidden = true
+        notice.isHidden = false
+        noticeImage.isHidden = true
+        noticeLabel.text = strings.failedToLoadChats
+        retry.isHidden = false
+        notice.isUserInteractionEnabled = true
       case .unreachable(canRetry: false):
-        notice(strings.failedToLoadChats, retry: false)
+        collectionView.isHidden = true
+        notice.isHidden = false
+        noticeImage.isHidden = true
+        noticeLabel.text = strings.failedToLoadChats
+        retry.isHidden = true
       case .empty:
         // Pull to refresh still works on the empty list.
-        List {}
-          .listStyle(.plain)
-          .scrollContentBackground(.hidden)
-          .overlay { empty }
-          .refreshable { await model.refresh() }
+        collectionView.isHidden = false
+        notice.isHidden = false
+        noticeImage.isHidden = false
+        noticeLabel.text = strings.archivedChatsEmpty
+        retry.isHidden = true
+        notice.isUserInteractionEnabled = false
+      case .loading:
+        collectionView.isHidden = true
+        notice.isHidden = true
       case .rows:
-        rows
+        collectionView.isHidden = false
+        notice.isHidden = true
       }
     }
 
-    private var empty: some View {
-      VStack(spacing: 12) {
-        Image(systemName: "archivebox")
-          .font(.largeTitle)
-          .accessibilityHidden(true)
-        Text(strings.archivedChatsEmpty)
-          .font(.body)
-          .multilineTextAlignment(.center)
+    /// The rows, as the chat list draws a chat: only those whose content
+    /// changed are drawn again.
+    private func apply(_ chats: [ChatSummary], loadingMore: Bool) {
+      var next: [String: ChatListRow] = [:]
+      var order: [String] = []
+      for chat in chats {
+        let row = ChatListRow.chat(
+          ChatLine(
+            chat: chat, depth: 0, selected: chat.id == shownChat, opening: false, showsPin: false,
+            folderId: nil))
+        guard next[row.id] == nil else { continue }
+        next[row.id] = row
+        order.append(row.id)
       }
-      .foregroundStyle(palette.color(.textSecondaryTone))
-      .padding()
+      if loadingMore {
+        next[Self.more] = .searchStatus(.searching)
+        order.append(Self.more)
+      }
+      let changed = order.filter { id in rows[id].map { $0 != next[id] } ?? false }
+      rows = next
+      var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+      snapshot.appendSections([0])
+      snapshot.appendItems(order)
+      if !changed.isEmpty { snapshot.reconfigureItems(changed) }
+      dataSource.apply(snapshot, animatingDifferences: false)
     }
 
-    private func notice(_ text: String, retry: Bool) -> some View {
-      VStack(spacing: 16) {
-        Text(text)
-          .multilineTextAlignment(.center)
-          .foregroundStyle(palette.color(.textSecondaryTone))
-        if retry {
-          Button(strings.retry) { Task { await model.retry() } }
-            .buttonStyle(.bordered)
-        }
-      }
-      .padding()
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
+    private func chatLine(at indexPath: IndexPath) -> ChatLine? {
+      guard let id = dataSource.itemIdentifier(for: indexPath), case .chat(let line)? = rows[id]
+      else { return nil }
+      return line
     }
 
-    private var rows: some View {
-      let colors = ArchivedRowColors.of(palette)
-      let canOpen = model.canOpen
-      let folders = model.folders
-      return List {
-        ForEach(model.chats ?? [], id: \.id) { chat in
-          ArchivedChatLine(
-            chat: chat,
-            canOpen: canOpen,
-            folders: folders,
-            strings: strings,
-            colors: colors,
-            model: model,
-            prompts: prompts
-          )
-          .equatable()
-          .listRowBackground(Color.clear)
-          .listRowSeparator(.hidden)
-        }
-        if model.loadingMore {
-          ProgressView()
-            .frame(maxWidth: .infinity)
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-        }
-      }
-      // Flat, as the app's own chat lists are: no card and no separators.
-      .listStyle(.plain)
-      .scrollContentBackground(.hidden)
-      .refreshable { await model.refresh() }
+    private func swipes(at indexPath: IndexPath, leading: Bool) -> UISwipeActionsConfiguration? {
+      guard let line = chatLine(at: indexPath) else { return nil }
+      return menus.swipes(line.chat, line.actions, leading: leading)
     }
 
-    private var failureMessage: String? {
-      switch model.failure {
-      case .unarchive: strings.failedToUpdateArchive
-      case .pin: strings.failedToUpdatePin
-      case .delete: strings.failedToDeleteChat
-      case .rename: strings.failedToRenameChat
-      case .markUnread: strings.failedToMarkChatUnread
-      case .duplicate: strings.libreChatCopyFailed
-      case .move: strings.failedToMoveChat
-      case .createFolder: strings.failedToCreateFolder
-      case .generateTitle: strings.generateTitleFailed
-      case .generateTitleNone: strings.generateTitleNone
-      case .refresh: strings.failedToLoadChats
-      case nil: nil
+    func collectionView(
+      _ collectionView: UICollectionView,
+      contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
+      point: CGPoint
+    ) -> UIContextMenuConfiguration? {
+      guard indexPaths.count == 1, let line = chatLine(at: indexPaths[0]), !line.actions.isEmpty
+      else { return nil }
+      return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+        self?.menus.menu(line.chat, line.actions)
       }
     }
 
-    private func shown<T>(_ item: Binding<T?>) -> Binding<Bool> {
-      Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
-    }
-  }
-
-  /// The chat a row asked to delete, rename or move into a new folder, by
-  /// id: the list presents each prompt once rather than every row holding
-  /// its own.
-  @MainActor
-  final class ArchivedChatPrompts: ObservableObject {
-    @Published var deleting: String?
-    @Published var renaming: String?
-    @Published var newTitle = ""
-    @Published var foldering: String?
-    @Published var folderName = ""
-
-    func delete(_ id: String) { deleting = id }
-
-    func rename(_ chat: ChatSummary) {
-      newTitle = chat.title
-      renaming = chat.id
+    /// The lift keeps to the row's highlight, so it stays inside the panel.
+    func collectionView(
+      _ collectionView: UICollectionView,
+      contextMenuConfiguration configuration: UIContextMenuConfiguration,
+      highlightPreviewForItemAt indexPath: IndexPath
+    ) -> UITargetedPreview? {
+      ChatRowMenus.preview(of: collectionView.cellForItem(at: indexPath))
     }
 
-    func moveToNewFolder(_ id: String) {
-      folderName = ""
-      foldering = id
-    }
-  }
-
-  /// The colours a row draws with, made once per palette: a fresh dynamic
-  /// colour per row would be one more object per row, and never equal to
-  /// the last, so every row would redraw.
-  @MainActor
-  final class ArchivedRowColors {
-    let id: ConduitPaletteID
-    let foreground: Color
-    let secondary: Color
-    let muted: Color
-    let warning: Color
-    let primary: Color
-    let destructive: Color
-
-    private init(_ palette: ConduitPalette) {
-      id = palette.id
-      foreground = palette.color(.foreground)
-      secondary = palette.color(.textSecondaryTone)
-      muted = palette.color(.muted)
-      warning = palette.color(.statusWarning60)
-      primary = palette.color(.primary)
-      destructive = palette.color(.destructive)
+    func collectionView(
+      _ collectionView: UICollectionView,
+      contextMenuConfiguration configuration: UIContextMenuConfiguration,
+      dismissalPreviewForItemAt indexPath: IndexPath
+    ) -> UITargetedPreview? {
+      ChatRowMenus.preview(of: collectionView.cellForItem(at: indexPath))
     }
 
-    private static var last: ArchivedRowColors?
+    // A row refusing the highlight is never selected, so both say the same:
+    // a chat that cannot open (Hermes only) and the paging row take neither.
+    func collectionView(_ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath)
+      -> Bool
+    { model.canOpen && chatLine(at: indexPath) != nil }
 
-    static func of(_ palette: ConduitPalette) -> ArchivedRowColors {
-      if let last, last.id == palette.id { return last }
-      let made = ArchivedRowColors(palette)
-      last = made
-      return made
-    }
-  }
+    func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath)
+      -> Bool
+    { model.canOpen && chatLine(at: indexPath) != nil }
 
-  /// One row with what it offers. It holds what it draws and ids to act on;
-  /// its menu and swipes are views of their own, built only when shown, so
-  /// a row the list has drawn keeps little of them. Equal rows are not
-  /// drawn again when the list changes elsewhere.
-  struct ArchivedChatLine: View, Equatable {
-    let chat: ChatSummary
-    let canOpen: Bool
-    let folders: [FolderSummary]
-    let strings: ConduitStrings
-    let colors: ArchivedRowColors
-    let model: ArchivedChatsModel
-    let prompts: ArchivedChatPrompts
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-      lhs.chat == rhs.chat && lhs.canOpen == rhs.canOpen && lhs.folders == rhs.folders
-        && lhs.strings.localization == rhs.strings.localization && lhs.colors === rhs.colors
-        && lhs.model === rhs.model && lhs.prompts === rhs.prompts
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+      collectionView.deselectItem(at: indexPath, animated: false)
+      guard let line = chatLine(at: indexPath) else { return }
+      model.open(line.chat.id)
     }
 
-    var body: some View {
-      let id = chat.id
+    func collectionView(
+      _ collectionView: UICollectionView,
+      willDisplay cell: UICollectionViewCell,
+      forItemAt indexPath: IndexPath
+    ) {
+      guard let line = chatLine(at: indexPath) else { return }
       let model = model
-      let prompts = prompts
-      let line = Button {
-        model.open(id)
-      } label: {
-        ArchivedChatRow(chat: chat, strings: strings, colors: colors)
-      }
-      .disabled(!canOpen)
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(Self.spoken(chat, strings))
-      .accessibilityAddTraits(.isButton)
-      .task(id: id) { await model.rowAppeared(id) }
-      if chat.readOnly {
-        // Another user's chat: the server refuses every change to it.
-        line
-      } else {
-        line
-          .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            ArchivedChatSwipe(
-              action: .unarchive, id: id, strings: strings, colors: colors, model: model,
-              prompts: prompts)
-          }
-          .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            ArchivedChatSwipe(
-              action: .delete, id: id, strings: strings, colors: colors, model: model,
-              prompts: prompts)
-          }
-          .contextMenu {
-            ArchivedChatMenu(
-              chat: chat, folders: folders, strings: strings, model: model, prompts: prompts)
-          }
-          .accessibilityAction(named: strings.unarchive) {
-            Task { await model.unarchive(id) }
-          }
-          .accessibilityAction(named: strings.delete) { prompts.delete(id) }
-      }
-    }
-
-    /// The title, then the states the row shows, as one phrase.
-    static func spoken(_ chat: ChatSummary, _ strings: ConduitStrings) -> String {
-      var parts = [ArchivedChatRow.title(chat, strings)]
-      if chat.unread { parts.append(strings.chatUnreadState) }
-      if chat.awaitingApproval {
-        parts.append(strings.chatWaitingForApproval)
-      } else if chat.answering {
-        parts.append(strings.chatComparisonSlotResponding)
-      }
-      if chat.onDevice { parts.append(strings.onDevice) }
-      return parts.joined(separator: ", ")
-    }
-  }
-
-  /// A row's swipe: Unarchive from the leading edge, Delete from the trailing.
-  struct ArchivedChatSwipe: View {
-    enum Action { case unarchive, delete }
-
-    let action: Action
-    let id: String
-    let strings: ConduitStrings
-    let colors: ArchivedRowColors
-    let model: ArchivedChatsModel
-    let prompts: ArchivedChatPrompts
-
-    var body: some View {
-      switch action {
-      case .unarchive:
-        Button {
-          Task { await model.unarchive(id) }
-        } label: {
-          Label(strings.unarchive, systemImage: "archivebox")
-        }
-        .tint(colors.primary)
-      case .delete:
-        Button {
-          prompts.delete(id)
-        } label: {
-          Label(strings.delete, systemImage: "trash")
-        }
-        .tint(colors.destructive)
-      }
-    }
-  }
-
-  /// The sidebar's menu for a chat, in its order.
-  struct ArchivedChatMenu: View {
-    let chat: ChatSummary
-    let folders: [FolderSummary]
-    let strings: ConduitStrings
-    let model: ArchivedChatsModel
-    let prompts: ArchivedChatPrompts
-
-    var body: some View {
-      let id = chat.id
-      Button {
-        Task { await model.unarchive(id) }
-      } label: {
-        Label(strings.unarchive, systemImage: "archivebox")
-      }
-      Button {
-        Task { await model.pin(id) }
-      } label: {
-        Label(strings.pin, systemImage: "pin")
-      }
-      if chat.menu.share {
-        Button {
-          model.share(id)
-        } label: {
-          Label(strings.shareChat, systemImage: "square.and.arrow.up")
-        }
-      }
-      Button {
-        prompts.rename(chat)
-      } label: {
-        Label(strings.rename, systemImage: "pencil")
-      }
-      if chat.menu.generateTitle {
-        Button {
-          Task { await model.generateTitle(id) }
-        } label: {
-          Label(strings.generateTitle, systemImage: "sparkles")
-        }
-      }
-      // As the sidebar offers it: on a chat already read.
-      if chat.menu.markUnread && !chat.unread {
-        Button {
-          Task { await model.markUnread(id) }
-        } label: {
-          Label(strings.markAsUnread, systemImage: "message.badge")
-        }
-      }
-      if chat.menu.duplicate {
-        Button {
-          Task { await model.duplicate(id) }
-        } label: {
-          Label(strings.libreChatDuplicateChat, systemImage: "plus.square.on.square")
-        }
-      }
-      if chat.menu.move {
-        Menu {
-          Button {
-            prompts.moveToNewFolder(id)
-          } label: {
-            Label(strings.newFolder, systemImage: "folder.badge.plus")
-          }
-          if chat.folderId != nil {
-            Button {
-              Task { await model.move(id, to: nil) }
-            } label: {
-              Label(strings.noFolder, systemImage: "folder.badge.minus")
-            }
-          }
-          ForEach(ArchivedChatsModel.moveTargets(for: chat, in: folders), id: \.id) { target in
-            Button {
-              Task { await model.move(id, to: target.id) }
-            } label: {
-              Label(target.path.joined(separator: " › "), systemImage: "folder")
-            }
-          }
-        } label: {
-          Label(strings.move, systemImage: "folder")
-        }
-      }
-      Button(role: .destructive) {
-        prompts.delete(id)
-      } label: {
-        Label(strings.delete, systemImage: "trash")
-      }
-    }
-  }
-
-  /// One archived chat: an unread dot, its title, an "On device" badge, and
-  /// at the trailing edge a raised hand while it waits for an approval or a
-  /// spinner while it answers.
-  struct ArchivedChatRow: View {
-    let chat: ChatSummary
-    let strings: ConduitStrings
-    let colors: ArchivedRowColors
-
-    @ScaledMetric(relativeTo: .body) private var dot: CGFloat = 8
-
-    static func title(_ chat: ChatSummary, _ strings: ConduitStrings) -> String {
-      chat.title.isEmpty ? strings.untitled : chat.title
-    }
-
-    var body: some View {
-      HStack(spacing: 10) {
-        Circle()
-          .fill(colors.foreground)
-          .frame(width: dot, height: dot)
-          .opacity(chat.unread ? 1 : 0)
-        Text(Self.title(chat, strings))
-          .font(chat.unread ? .body.weight(.semibold) : .body)
-          .foregroundStyle(colors.foreground)
-          .lineLimit(2)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        if chat.onDevice {
-          Text(strings.onDevice)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(colors.secondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(colors.muted, in: RoundedRectangle(cornerRadius: 4))
-        }
-        if chat.awaitingApproval {
-          Image(systemName: "hand.raised.fill")
-            .foregroundStyle(colors.warning)
-        } else if chat.answering {
-          ProgressView()
-        }
-      }
-      .padding(.vertical, 4)
+      Task { await model.rowAppeared(line.chat.id) }
     }
   }
 #endif

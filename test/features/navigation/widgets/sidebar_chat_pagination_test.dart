@@ -8,8 +8,10 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit/features/navigation/widgets/sidebar_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/platform/native_drawer.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'sidebar_page_test_support.dart';
@@ -235,6 +237,40 @@ void main() {
     await tester.tap(row);
     await tester.pumpAndSettle();
     expect(find.text('Old tide tables'), findsOneWidget);
+  });
+
+  testWidgets('while the native drawer shows the archived chats, the sidebar '
+      'leaves the list it shares with them as they set it, and puts its own '
+      'choice back after', (tester) async {
+    final archivedPagination = SidebarTestTestArchivedConversationPagination(
+      totalCount: 4,
+      pageSize: 2,
+    );
+    final archivedShowing = NativeDrawer.instance.archivedShowing;
+    addTearDown(() => archivedShowing.value = false);
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        archivedPagination: archivedPagination,
+      ),
+    );
+    await tester.pumpAndSettle();
+    check(archivedPagination.visible).isFalse();
+
+    archivedShowing.value = true;
+    // The drawer's archived chats page in through the host.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SidebarPage)),
+    );
+    await container
+        .read(conversationsProvider.notifier)
+        .setArchivedChatsVisible(true);
+    await tester.pumpAndSettle();
+    check(archivedPagination.visible).isTrue();
+
+    archivedShowing.value = false;
+    await tester.pumpAndSettle();
+    check(archivedPagination.visible).isFalse();
   });
 
   testWidgets(

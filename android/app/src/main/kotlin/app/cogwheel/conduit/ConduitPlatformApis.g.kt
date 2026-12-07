@@ -416,7 +416,12 @@ enum class PlatformNativeDrawerHandOffKind(val raw: Int) {
    * Open the page of the sidebar destination named by `id`: `hermes`,
    * `notes`, `terminal` or `channels`.
    */
-  OPEN_DESTINATION(4);
+  OPEN_DESTINATION(4),
+  /**
+   * Share the chat named by `id` with the app's share sheet, which shows
+   * once the drawer has gone.
+   */
+  SHARE_CHAT(5);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeDrawerHandOffKind? {
@@ -6555,6 +6560,28 @@ class NativeDrawerFlutterApi(private val binaryMessenger: BinaryMessenger, priva
     val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.closed$separatedMessageChannelSuffix"
     val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
     channel.send(null) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  /**
+   * The drawer shows the archived chats, or no longer does. They page into
+   * the chat list the app's sidebar shares: while they show, the sidebar
+   * leaves that list's archived chats as they are, and sets them back after.
+   */
+  fun archivedShown(shownArg: Boolean, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.archivedShown$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(shownArg)) {
       if (it is List<*>) {
         if (it.size > 1) {
           callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
