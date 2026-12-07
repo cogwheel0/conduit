@@ -223,6 +223,17 @@ final class ChatListModelTests: XCTestCase {
     host.send(.settingsChanged, named: "settings.changed")
     await settle()
     XCTAssertEqual(ids(model), ["header:pinned", "header:recent"])
+
+    // A read of the preferences that began before a tap here does not undo
+    // the tap.
+    host.hold(Methods.SettingsGetApp.self)
+    host.send(.settingsChanged, named: "settings.changed")
+    await settle()
+    model.toggleSection(.pinned)
+    await settle()
+    host.release(Methods.SettingsGetApp.self)
+    await settle()
+    XCTAssertEqual(ids(model), ["header:pinned", "chat:p", "header:recent"])
   }
 
   func testTheChatFlutterShowsIsSelectedAndNeverUnread() async {
@@ -583,6 +594,16 @@ final class ChatListModelTests: XCTestCase {
 
     host.send(.syncStatus(SyncState(everCompleted: true, online: false)), named: "sync.status")
     XCTAssertEqual(model.sync, SyncState(everCompleted: true, online: false))
+
+    // A read of the state that began before an event does not put the older
+    // state back.
+    host.hold(Methods.SyncGet.self)
+    host.emit(.connected(Self.handshake))
+    await settle()
+    host.send(.syncStatus(SyncState(everCompleted: true)), named: "sync.status")
+    host.release(Methods.SyncGet.self)
+    await settle()
+    XCTAssertEqual(model.sync, SyncState(everCompleted: true))
   }
 
   func testABurstOfChangesListsOnce() async {

@@ -214,6 +214,10 @@ public final class ChatListModel: ObservableObject {
   /// The listed chats filed in each folder, by the last list: a change
   /// makes that folder's answer stale.
   private var filed: [String: Set<String>] = [:]
+  /// Count the section taps here and the sync events: a read that began
+  /// before one holds the older state and must not put it back.
+  private var sectionTaps = 0
+  private var syncEvents = 0
   /// The chat picked here that Flutter is opening.
   private var opening: String?
   private var rowsByID: [String: ChatListRow] = [:]
@@ -275,6 +279,7 @@ public final class ChatListModel: ObservableObject {
     case .event(_, .success(.settingsChanged)):
       Task { await loadPreferences() }
     case .event(_, .success(.syncStatus(let state))):
+      syncEvents += 1
       if sync != state { sync = state }
     default:
       break
@@ -303,6 +308,7 @@ public final class ChatListModel: ObservableObject {
   }
 
   private func loadPreferences() async {
+    let taps = sectionTaps
     guard let client, let app = try? await client.call(Methods.SettingsGetApp.self) else { return }
     let read = ScreenAppearance(app)
     if read != appearance {
@@ -314,15 +320,17 @@ public final class ChatListModel: ObservableObject {
     let open: [ChatListSection.Kind: Bool] = [
       .pinned: app.drawerShowPinned, .folders: app.drawerShowFolders, .recent: app.drawerShowRecent,
     ]
-    if open != sectionOpen {
+    // A tap's own write is followed by `settings.changed`, which reads again.
+    if taps == sectionTaps, open != sectionOpen {
       sectionOpen = open
       republish()
     }
   }
 
   private func loadSync() async {
+    let events = syncEvents
     guard let client, let state = try? await client.call(Methods.SyncGet.self) else { return }
-    if sync != state { sync = state }
+    if events == syncEvents, sync != state { sync = state }
   }
 
   // MARK: Listing
@@ -421,6 +429,7 @@ public final class ChatListModel: ObservableObject {
     guard kind.collapsible else { return }
     let open = !(sectionOpen[kind] ?? true)
     sectionOpen[kind] = open
+    sectionTaps += 1
     republish()
     guard let client else { return }
     let patch =
