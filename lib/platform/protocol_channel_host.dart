@@ -25,15 +25,19 @@ bool protocolHostRuns({
 
 /// Listens for the client in this engine, when the build hosts it. Nothing
 /// is built until the client opens a session or a byte stream, which it does
-/// when the first native screen opens.
-void startProtocolChannelHost(ProviderContainer container) {
+/// when the first native screen opens. [onSent] runs as the host sends the
+/// client anything.
+void startProtocolChannelHost(
+  ProviderContainer container, {
+  void Function()? onSent,
+}) {
   if (!protocolHostRuns(
     defined: kNativeScreensBuilt,
     platform: defaultTargetPlatform,
   )) {
     return;
   }
-  ProtocolChannelHost(container: container).listen();
+  ProtocolChannelHost(container: container, onSent: onSent).listen();
 }
 
 /// [InProcessProtocolHost] over platform channels, for a native client in
@@ -66,7 +70,9 @@ final class ProtocolChannelHost {
     BinaryMessenger? messenger,
     PathsPort paths = const PhonePathsPort(),
     int maxUnacknowledged = 64,
+    void Function()? onSent,
   }) : _container = container,
+       _onSent = onSent,
        _paths = paths,
        _maxUnacknowledged = maxUnacknowledged,
        _control = BasicMessageChannel<Object?>(
@@ -92,6 +98,7 @@ final class ProtocolChannelHost {
   final ProviderContainer _container;
   final PathsPort _paths;
   final int _maxUnacknowledged;
+  final void Function()? _onSent;
   final BasicMessageChannel<Object?> _control;
   final BasicMessageChannel<String?> _rpc;
   final BasicMessageChannel<ByteData?> _bytes;
@@ -268,6 +275,7 @@ final class ProtocolChannelHost {
   }
 
   Future<void> _sendRpc(String id, String message) async {
+    _onSent?.call();
     final reply = await _rpc.send('$id\n$message');
     if (reply == null) throw StateError('no client took the message');
   }
@@ -312,6 +320,7 @@ final class ProtocolChannelHost {
   }
 
   Future<void> _sendFrame(Uint8List frame) async {
+    _onSent?.call();
     final reply = await _bytes.send(ByteData.sublistView(frame));
     if (reply == null) throw StateError('no client took the frame');
   }

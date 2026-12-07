@@ -299,14 +299,20 @@ background leaves it there until Flutter reports `resumed`. A widget that asks
 whether it is seen, such as the chat page keeping its chat read, follows
 Flutter's view instead (`viewLifecycleProvider`).
 
-No frame comes while covered. The chat notifier waits for a frame to publish
-streamed text only while the view draws: it follows `viewLifecycleProvider`
-for that alone, publishes at its cadence without a frame while the view is
-gone, and publishes at once a flush that was waiting for a frame when the
-cover went up. A socket provider that rebuilds connects after a frame, so its
-new socket waits for the cover to go: until then a screen hears of changes
-made elsewhere only through the pulls the core still runs, and pull to
-refresh (`chats.refresh`) pulls at once.
+No frame comes while covered, but one: once the host has sent a shown screen
+nothing for a second (`NativeScreens.hostSent`), one frame is forced. The
+engine tells Dart it is idle only after a frame, and that is when Dart
+collects before it must; without it, the garbage of the screen's requests
+stays until the screen goes. The forced frame is drawn nowhere (the covered
+view has no surface) and runs whatever was waiting for a frame. The chat
+notifier waits for a frame to publish streamed text only while the view
+draws: it follows `viewLifecycleProvider` for that alone, publishes at its
+cadence without a frame while the view is gone, and publishes at once a
+flush that was waiting for a frame when the cover went up. A socket provider
+that rebuilds connects after a frame, so its new socket waits for the cover
+to go or for that forced frame: until then a screen hears of changes made
+elsewhere only through the pulls the core still runs, and pull to refresh
+(`chats.refresh`) pulls at once.
 
 A build without native screens, a screen the build leaves out, and Android
 answer `unavailable`.

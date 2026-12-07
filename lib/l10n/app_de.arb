@@ -5403,5 +5403,6 @@
   "chatShowEarlierFailed": "Ältere Nachrichten konnten nicht geladen werden. Versuche es erneut.",
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
-  }
+  },
+  "memoryServerOff": "Erinnerungen sind auf diesem Server ausgeschaltet."
 }

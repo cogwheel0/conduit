@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.115.0"
+public let protocolVersion = "1.116.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14493,6 +14493,10 @@ public struct ChatSearchQuery: Codable, Equatable, Sendable {
 }
 
 /// One search hit: the chat, and where the match was.
+///
+/// The account in charge's server answers while it can, so a hit may be a
+/// chat this device has not pulled; chats kept on this device only are
+/// among the hits too.
 public struct ChatSearchHit: Codable, Equatable, Sendable {
   public var chatId: String
   public var title: String
@@ -14501,17 +14505,24 @@ public struct ChatSearchHit: Codable, Equatable, Sendable {
   /// have to reimplement the tokenizer to agree with it.
   public var snippet: String?
   public var updatedAtMs: Int
+  /// The chat as the list has it, for a row's menus and markers; null
+  /// for a chat the host's list does not hold (one past the loaded page,
+  /// or found only by the server), which a window can open but has no
+  /// menu rules for.
+  public var summary: ChatSummary?
 
   public init(
     chatId: String,
     title: String,
     snippet: String? = nil,
-    updatedAtMs: Int
+    updatedAtMs: Int,
+    summary: ChatSummary? = nil
   ) {
     self.chatId = chatId
     self.title = title
     self.snippet = snippet
     self.updatedAtMs = updatedAtMs
+    self.summary = summary
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14519,6 +14530,7 @@ public struct ChatSearchHit: Codable, Equatable, Sendable {
     case title
     case snippet
     case updatedAtMs
+    case summary
   }
 
   public init(from decoder: Decoder) throws {
@@ -14527,6 +14539,7 @@ public struct ChatSearchHit: Codable, Equatable, Sendable {
     self.title = try container.decode(String.self, forKey: .title)
     self.snippet = try container.decodeIfPresent(String.self, forKey: .snippet)
     self.updatedAtMs = try container.decode(Int.self, forKey: .updatedAtMs)
+    self.summary = try container.decodeIfPresent(ChatSummary.self, forKey: .summary)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14535,6 +14548,7 @@ public struct ChatSearchHit: Codable, Equatable, Sendable {
     try container.encode(self.title, forKey: .title)
     try container.encodeIfPresent(self.snippet, forKey: .snippet)
     try container.encode(self.updatedAtMs, forKey: .updatedAtMs)
+    try container.encodeIfPresent(self.summary, forKey: .summary)
   }
 }
 

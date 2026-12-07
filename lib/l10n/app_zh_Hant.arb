@@ -5403,5 +5403,6 @@
   "chatShowEarlierFailed": "無法載入較早的訊息。請再試一次。",
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
-  }
+  },
+  "memoryServerOff": "此伺服器已關閉記憶功能。"
 }

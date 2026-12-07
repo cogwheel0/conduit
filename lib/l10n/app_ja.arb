@@ -7225,5 +7225,6 @@
   "chatShowEarlierFailed": "以前のメッセージを読み込めませんでした。もう一度お試しください。",
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
-  }
+  },
+  "memoryServerOff": "このサーバーではメモリがオフになっています。"
 }

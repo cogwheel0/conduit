@@ -188,7 +188,7 @@ fn fast_config() -> RpcConfig {
     c.ping_interval = Duration::from_millis(100);
     c.ping_timeout = Duration::from_millis(400);
     c.call_timeout = Duration::from_secs(5);
-    c.connect_timeout = Duration::from_secs(2);
+    c.connect_timeout = Duration::from_secs(10);
     c.reconnect_base = Duration::from_millis(20);
     c.reconnect_cap = Duration::from_millis(80);
     c.unavailable_step = Duration::from_millis(20);
@@ -196,15 +196,20 @@ fn fast_config() -> RpcConfig {
     c
 }
 
+/// The client's next event, or `None` once it has stopped. The bound only
+/// ends a hung test: no assertion depends on how long an event takes.
+async fn next_event(rx: &mut mpsc::UnboundedReceiver<ClientEvent>) -> Option<ClientEvent> {
+    timeout(Duration::from_secs(60), rx.recv())
+        .await
+        .expect("the client hung: no event for a minute")
+}
+
 async fn wait_state(
     rx: &mut mpsc::UnboundedReceiver<ClientEvent>,
     pred: impl Fn(&ConnectionState) -> bool,
 ) -> ConnectionState {
     loop {
-        let e = timeout(Duration::from_secs(5), rx.recv())
-            .await
-            .expect("a state in time")
-            .expect("client alive");
+        let e = next_event(rx).await.expect("client alive");
         if let ClientEvent::State(s) = e
             && pred(&s)
         {
@@ -335,12 +340,17 @@ async fn an_unanswered_ping_means_dead() {
         }),
     )
     .await;
-    let (client, mut rx) = RpcClient::start(fast_config(), &tokio::runtime::Handle::current());
-    // Started before the session, so the time measured can only be longer
-    // than the client's own: the lower bound holds whatever the scheduling.
-    let started = std::time::Instant::now();
+    let config = fast_config();
+    let ping_timeout = config.ping_timeout;
+    let (client, mut rx) = RpcClient::start(config, &tokio::runtime::Handle::current());
+    // Read before the session, so the time measured can only be longer than
+    // the client's own: the lower bound holds whatever the scheduling.
+    let started = tokio::time::Instant::now();
     client.set_endpoint(Some(fake.port));
     wait_state(&mut rx, connected).await;
+    // Connected: the pings and their deadline run on a paused clock, which
+    // moves on whenever the runtime has nothing else to do.
+    tokio::time::pause();
     let s = wait_state(&mut rx, |s| {
         matches!(s, ConnectionState::Reconnecting { .. })
     })
@@ -349,8 +359,9 @@ async fn an_unanswered_ping_means_dead() {
         unreachable!()
     };
     assert!(error.contains("ping"), "{error}");
-    // Ping every 100 ms, dead after 400 ms without an answer.
-    assert!(started.elapsed() >= Duration::from_millis(350));
+    assert!(started.elapsed() >= ping_timeout);
+    // The reconnect is real socket I/O again.
+    tokio::time::resume();
     wait_state(&mut rx, connected).await;
     assert_eq!(fake.connections(), 2);
     client.shutdown();
@@ -388,18 +399,34 @@ async fn a_version_mismatch_is_fatal() {
             app: PROTOCOL_VERSION.into()
         }
     );
+    // From here on nothing waits on a socket: the clock is paused. A call
+    // that waited for a session instead of failing at once would end as a
+    // timeout when the paused clock passes its limit.
+    tokio::time::pause();
     assert_eq!(code(pending.await), codes::PROTOCOL_VERSION_MISMATCH);
     // Later calls fail at once rather than wait for a session.
-    let later = timeout(
-        Duration::from_secs(1),
-        client.call_value("chats.list", Value::Null),
-    )
-    .await
-    .expect("fails fast");
+    let later = client.call_value("chats.list", Value::Null).await;
     assert_eq!(code(later), codes::PROTOCOL_VERSION_MISMATCH);
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(fake.connections(), 1, "no reconnect after a mismatch");
+    // Well past any reconnect delay, then everything the client said until
+    // it stopped: it never tried again. Slept, not advanced: the paused
+    // clock then runs every timer that falls due on the way, so a reconnect
+    // scheduled for later would start before the shutdown below.
+    tokio::time::sleep(Duration::from_secs(10)).await;
     client.shutdown();
+    let mut after = vec![];
+    while let Some(e) = next_event(&mut rx).await {
+        after.push(e);
+    }
+    assert!(
+        !after.iter().any(|e| matches!(
+            e,
+            ClientEvent::State(
+                ConnectionState::Connecting { .. } | ConnectionState::Reconnecting { .. }
+            )
+        )),
+        "no reconnect after a mismatch: {after:?}"
+    );
+    assert_eq!(fake.connections(), 1, "no reconnect after a mismatch");
 }
 
 #[tokio::test]
@@ -512,11 +539,7 @@ async fn events_arrive_and_gaps_are_reported() {
     fake.push(event(3));
     let mut got = vec![];
     while got.len() < 3 {
-        match timeout(Duration::from_secs(5), rx.recv())
-            .await
-            .unwrap()
-            .unwrap()
-        {
+        match next_event(&mut rx).await.expect("client alive") {
             ClientEvent::State(_) => {}
             other => got.push(other),
         }
@@ -540,23 +563,24 @@ async fn events_arrive_and_gaps_are_reported() {
 
 #[tokio::test]
 async fn gives_up_after_eight_failed_connects_and_retry_starts_over() {
-    // A port nobody listens on.
-    let port = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
+    // A port that takes each connection and drops it: every connect fails
+    // at once, on every system (a port nobody listens on is refused at once
+    // on some and only after the connect timeout on others).
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((tcp, _)) = listener.accept().await {
+            drop(tcp);
+        }
+    });
     let mut config = fast_config();
-    config.reconnect_base = Duration::from_millis(1);
-    config.reconnect_cap = Duration::from_millis(5);
+    config.reconnect_base = Duration::ZERO;
+    config.reconnect_cap = Duration::ZERO;
     let (client, mut rx) = RpcClient::start(config, &tokio::runtime::Handle::current());
     client.set_endpoint(Some(port));
     let mut reconnects = 0;
     loop {
-        let e = timeout(Duration::from_secs(5), rx.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        match e {
+        match next_event(&mut rx).await.expect("client alive") {
             ClientEvent::State(ConnectionState::Reconnecting { .. }) => reconnects += 1,
             ClientEvent::State(ConnectionState::Failed { .. }) => break,
             _ => {}

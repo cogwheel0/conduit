@@ -7531,5 +7531,6 @@
   "chatShowEarlierFailed": "Starší zprávy se nepodařilo načíst. Zkuste to znovu.",
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
-  }
+  },
+  "memoryServerOff": "Paměti jsou na tomto serveru vypnuté."
 }

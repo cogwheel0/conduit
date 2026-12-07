@@ -3291,6 +3291,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     title: 'Rewriting the sync engine',
     snippet: 'the <b>outbox</b> drains oldest-first',
     updatedAtMs: 1758412800000,
+    summary: ChatSummary(
+      id: 'chat-7c1f0b2a',
+      title: 'Rewriting the sync engine',
+      updatedAtMs: 1758412800000,
+      pinned: true,
+      menu: ChatMenuAbilities(move: true, markUnread: true, tags: true),
+    ),
   ),
   'chatSearchResults': const ChatSearchResults(
     hits: <ChatSearchHit>[

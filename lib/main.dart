@@ -622,7 +622,12 @@ void main() {
 
       // Off by default; a const guard, so a build without native screens
       // carries none of the protocol host.
-      if (kNativeScreensBuilt) startProtocolChannelHost(providerContainer);
+      if (kNativeScreensBuilt) {
+        startProtocolChannelHost(
+          providerContainer,
+          onSent: NativeScreens.instance.hostSent,
+        );
+      }
 
       installConduitErrorWidgetBuilder();
 

@@ -1234,6 +1234,10 @@ abstract class ChatSearchQuery with _$ChatSearchQuery {
 }
 
 /// One search hit: the chat, and where the match was.
+///
+/// The account in charge's server answers while it can, so a hit may be a
+/// chat this device has not pulled; chats kept on this device only are
+/// among the hits too.
 @freezed
 abstract class ChatSearchHit with _$ChatSearchHit {
   const factory ChatSearchHit({
@@ -1245,6 +1249,12 @@ abstract class ChatSearchHit with _$ChatSearchHit {
     /// have to reimplement the tokenizer to agree with it.
     String? snippet,
     required int updatedAtMs,
+
+    /// The chat as the list has it, for a row's menus and markers; null
+    /// for a chat the host's list does not hold (one past the loaded page,
+    /// or found only by the server), which a window can open but has no
+    /// menu rules for.
+    ChatSummary? summary,
   }) = _ChatSearchHit;
 
   factory ChatSearchHit.fromJson(Map<String, dynamic> json) =>

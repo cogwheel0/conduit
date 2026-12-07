@@ -573,6 +573,7 @@ class ChatDatabaseRepository {
     String raw, {
     int limit = 50,
     int offset = 0,
+    bool? archived,
   }) async {
     if (limit <= 0) return const [];
     final normalizedOffset = offset < 0 ? 0 : offset;
@@ -582,8 +583,18 @@ class ChatDatabaseRepository {
     final account = _accountLocation;
     final searches = <Future<List<SearchHit>>>[
       if (account != null)
-        account.database.searchDao.search(raw, limit: sourceLimit, offset: 0),
-      _directLocalDatabase.searchDao.search(raw, limit: sourceLimit, offset: 0),
+        account.database.searchDao.search(
+          raw,
+          limit: sourceLimit,
+          offset: 0,
+          archived: archived,
+        ),
+      _directLocalDatabase.searchDao.search(
+        raw,
+        limit: sourceLimit,
+        offset: 0,
+        archived: archived,
+      ),
     ];
     final results = await Future.wait(searches);
     final merged = <LocatedSearchHit>[];
@@ -601,7 +612,7 @@ class ChatDatabaseRepository {
             LocatedSearchHit(storage: ChatStorageKind.directLocal, hit: hit),
       ),
     );
-    merged.sort(_compareSearchHits);
+    merged.sort(compareSearchHits);
     return merged.skip(normalizedOffset).take(limit).toList(growable: false);
   }
 
@@ -615,6 +626,8 @@ class ChatDatabaseRepository {
     required ChatStorageKind storage,
     int limit = 50,
     int offset = 0,
+    bool unsentOnly = false,
+    bool? archived,
   }) async {
     if (limit <= 0) return const [];
     final normalizedOffset = offset < 0 ? 0 : offset;
@@ -627,6 +640,8 @@ class ChatDatabaseRepository {
       raw,
       limit: limit,
       offset: normalizedOffset,
+      unsentOnly: unsentOnly,
+      archived: archived,
     );
     return hits
         .map((hit) => LocatedSearchHit(storage: storage, hit: hit))
@@ -951,7 +966,9 @@ int _compareListEntries(LocatedChatListEntry a, LocatedChatListEntry b) {
   return a.storage.index.compareTo(b.storage.index);
 }
 
-int _compareSearchHits(LocatedSearchHit a, LocatedSearchHit b) {
+/// The order [ChatDatabaseRepository.searchMergedChats] gives hits from
+/// several stores: most relevant first.
+int compareSearchHits(LocatedSearchHit a, LocatedSearchHit b) {
   final rank = a.hit.rank.compareTo(b.hit.rank);
   if (rank != 0) return rank;
   final updated = b.hit.updatedAt.compareTo(a.hit.updatedAt);

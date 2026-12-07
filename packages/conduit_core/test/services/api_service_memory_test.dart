@@ -139,6 +139,19 @@ void main() {
     );
   });
 
+  group('reading the list', () {
+    test('a 404, as Open WebUI answers with memories turned off, says so; '
+        'a refusal stays an error', () async {
+      adapter
+        ..status = 404
+        ..respondWith = const {'detail': 'Not found'};
+      await check(api.getMemories()).throws<ServerMemoriesOffException>();
+
+      adapter.status = 403;
+      await check(api.getMemories()).throws<DioException>();
+    });
+  });
+
   group('account fence', () {
     test(
       'every operation stays bound to the account that captured the snapshot',
@@ -193,6 +206,7 @@ void main() {
 
 final class _MemoryAdapter implements HttpClientAdapter {
   final requests = <RequestOptions>[];
+  int status = 200;
   Object respondWith = const <String, dynamic>{
     'id': 'm1',
     'user_id': 'u',
@@ -210,7 +224,7 @@ final class _MemoryAdapter implements HttpClientAdapter {
     requests.add(options);
     return ResponseBody.fromString(
       jsonEncode(respondWith),
-      200,
+      status,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },

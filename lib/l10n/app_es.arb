@@ -5403,5 +5403,6 @@
   "chatShowEarlierFailed": "No se pudieron cargar los mensajes anteriores. Inténtalo de nuevo.",
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
-  }
+  },
+  "memoryServerOff": "Las memorias están desactivadas en este servidor."
 }

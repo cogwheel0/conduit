@@ -24,6 +24,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/chat_search.dart';
 
 import 'package:conduit_core/services/attachment_upload_queue.dart';
 
