@@ -108,6 +108,7 @@ export 'package:conduit_core/network/io/public_health_probe.dart'
         requestUsesServerConnectivityOrigin;
 part 'api_service_admin_users.dart';
 part 'api_service_admin_groups.dart';
+part 'api_service_admin_settings.dart';
 part 'api_service_auth.dart';
 part 'api_service_automations.dart';
 part 'api_service_base.dart';
@@ -368,7 +369,8 @@ class ApiService extends _ApiServiceBase
         _EvaluationsApi,
         _CodeExecutionApi,
         _AdminUsersApi,
-        _AdminGroupsApi {
+        _AdminGroupsApi,
+        _AdminSettingsApi {
   ApiService({
     required super.serverConfig,
     required super.workerManager,
