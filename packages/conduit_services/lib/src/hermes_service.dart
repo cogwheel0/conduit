@@ -1397,9 +1397,9 @@ final class HermesService {
     String sessionId,
   ) async {
     // A change made while a read is out (an undo, an edit, a settled turn:
-    // [forget]) moves the window that read was asked for: its answer is
-    // dropped, and the read made again from the window as it now is, a few
-    // times.
+    // [forget]; a refresh that replaced the window) moves the window that
+    // read was asked for: its answer is dropped, and the read made again
+    // from the window as it now is, a few times.
     for (var attempt = 0; attempt < 3; attempt++) {
       final older = await _loadOlderOnce(
         sessionId,
@@ -1415,7 +1415,7 @@ final class HermesService {
   }
 
   /// One [loadOlder] read; null when [sessionId] was forgotten while it was
-  /// out, as the [forgotten] count says.
+  /// out, as the [forgotten] count says, or its window was replaced.
   Future<({List<ChatMessage> messages, bool hasOlder, bool reset})?>
   _loadOlderOnce(String sessionId, {required int forgotten}) async {
     final kept = _paging[sessionId];
@@ -1493,6 +1493,14 @@ final class HermesService {
     final latestPaging = _paging[sessionId];
     if (latestPaging == null) {
       return (messages: const <ChatMessage>[], hasOlder: false, reset: false);
+    }
+    // The page was read behind the window's oldest row: a refresh that
+    // replaced the window meanwhile leaves it following nothing, and it is
+    // read again behind the window as it now is.
+    if (paging.nextCursor == null &&
+        hermesOldestRowId(latestPaging.loadedRaw) !=
+            hermesOldestRowId(paging.loadedRaw)) {
+      return null;
     }
     final prepended = prependHermesOlderTranscriptPage(
       latestPaging.loadedRaw,

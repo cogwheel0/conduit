@@ -71,13 +71,15 @@ void main() {
   /// says so, every read is answered from the newest row, as a read that
   /// pages by cursor is. [transcript] answers `session.transcript`, a Bot
   /// Chat's read. [afterRead] runs once each read of the rows is answered,
-  /// with how many there have been. Returns the queries it was sent; past
-  /// 40 it refuses them.
+  /// with how many there have been; [beforeAnswer] is waited for before a
+  /// read is answered. Returns the queries it was sent; past 40 it refuses
+  /// them.
   Future<List<Map<String, String>>> useTailGateway(
     List<Map<String, dynamic>> rows, {
     bool Function()? ignoresOffsets,
     Object? Function(Map<String, dynamic> params)? transcript,
     void Function(int reads)? afterRead,
+    Future<void> Function(int reads)? beforeAnswer,
   }) async {
     final queries = <Map<String, String>>[];
     final gatewayServer = await HttpServer.bind(
@@ -169,6 +171,9 @@ void main() {
           final end = (start + limit).clamp(0, rows.length);
           slice = rows.sublist(start, end);
         }
+        // Read as the rows stood when asked; answered once let go.
+        final read = queries.length;
+        await beforeAnswer?.call(read);
         response.write(
           jsonEncode({
             'session_id': 'sess-1',
@@ -181,7 +186,7 @@ void main() {
             },
           }),
         );
-        afterRead?.call(queries.length);
+        afterRead?.call(read);
       } else {
         response.write('{}');
       }
@@ -1334,6 +1339,42 @@ void main() {
     ]);
   });
 
+  // A refresh that replaces the window while an older page is read (more
+  // rows arrived than a page holds) leaves that page following nothing: it
+  // is read again behind the window as it now is, and no row is skipped.
+  test('an older page read while a refresh replaces the window is read '
+      'again behind the new window', () async {
+    await connect();
+    final rows = [for (var i = 1; i <= 120; i++) messageRow(i)];
+    var holdRead = -1;
+    late Future<void> refreshed;
+    final queries = await useTailGateway(
+      rows,
+      beforeAnswer: (read) async {
+        if (read != holdRead) return;
+        rows.addAll([for (var i = 121; i <= 180; i++) messageRow(i)]);
+        refreshed = hermes.transcript('sess-1', reload: true);
+        await refreshed;
+      },
+    );
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+    );
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId('sess-1');
+    expect((await chats.get(chatId))!.messages.first.content, 'Message 71');
+
+    // The refresh lands while the older page's read is out.
+    holdRead = queries.length + 1;
+    final older = await chats.loadOlder(chatId);
+
+    expect(older.messages.map((message) => message.content), [
+      for (var i = 83; i <= 130; i++) 'Message $i',
+    ]);
+  });
+
   // An undo that lands while the older page is read moves the window the
   // read was asked for: the page is read again from the window as it now
   // is, so no row is skipped and the undone turn does not come back.
@@ -1478,13 +1519,13 @@ void main() {
 
     expect(older.reset, isTrue);
     expect(older.messages.map((message) => message.id), contains('kept-here'));
+    // The server's rows are the reset's, in order: neither of the rows it
+    // replaced stays.
     expect(
-      older.messages.map((message) => message.content),
-      containsAll(['Bot message 5', 'Bot message 6']),
-    );
-    expect(
-      older.messages.map((message) => message.content),
-      isNot(contains('Bot message 3')),
+      older.messages
+          .where((message) => message.id != 'kept-here')
+          .map((message) => message.content),
+      ['Bot message 5', 'Bot message 6'],
     );
   });
 }

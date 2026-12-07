@@ -727,6 +727,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
   Future<HermesTranscriptPage> _botChatPageFromQuestion(
     String storedId,
     HermesTranscriptPage page, {
+    required bool open,
     CancelToken? cancelToken,
   }) async {
     bool holdsQuestion(List<Map<String, dynamic>> rows) =>
@@ -743,12 +744,19 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         !holdsQuestion(rows) &&
         seen.add(cursor)) {
       if (++reads > 20) return page;
-      final older = await _tryReadCanonicalBotChatTranscriptPage(
-        storedId,
-        cursor: cursor,
-        limit: limit,
-        cancelToken: cancelToken,
-      );
+      final HermesTranscriptPage? older;
+      try {
+        older = await _tryReadCanonicalBotChatTranscriptPage(
+          storedId,
+          cursor: cursor,
+          limit: limit,
+          cancelToken: cancelToken,
+        );
+      } on HermesResponseTooLargeException {
+        // On an open, the page already read is shown as it is.
+        if (!open) rethrow;
+        return page;
+      }
       if (older == null || older.reset) return page;
       rows = [...older.messages, ...rows];
       cursor = older.nextCursor;
@@ -1004,6 +1012,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
             return _botChatPageFromQuestion(
               storedId,
               canonicalPage,
+              open: isInitialTail,
               cancelToken: cancelToken,
             );
           }
@@ -1077,9 +1086,10 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       // can be neither retried nor branched from. Rows before the first
       // question end an earlier turn, and are left to the older page, which
       // then starts with them. Rows that hold no question (one turn longer
-      // than a page) read back for one, a slice first, each read checked
-      // against the rows held ([readHermesRowsBefore]); null when one cannot
-      // be.
+      // than a page) read back for one: a slice, then at most one page, each
+      // read checked against the rows held ([readHermesRowsBefore]); null
+      // when one cannot be. A question further back is left to Show earlier,
+      // and the rows read so far are shown, so an open stays a few reads.
       Future<HermesTranscriptPage?> fromRows(
         List<Map<String, dynamic>> rows, {
         required int nextOffset,
@@ -1101,7 +1111,9 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
           olderRemain = true;
         }
         var readLimit = min(kHermesDesktopTranscriptLookBackSlice, pageLimit);
+        var readsBack = 0;
         while (lookBack &&
+            readsBack++ < 2 &&
             firstQuestion < 0 &&
             olderRemain &&
             pageRows.isNotEmpty &&

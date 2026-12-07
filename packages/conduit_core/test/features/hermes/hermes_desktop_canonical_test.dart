@@ -3420,6 +3420,32 @@ void main() {
       });
     }
 
+    // A turn far longer than a page: the open reads back a slice and one
+    // page for its question, then shows the rows it read, with where the
+    // next older page starts; the question is left to Show earlier.
+    test('an open reads back a slice and one page at most for its '
+        'question', () async {
+      final queries = <Map<String, String>>[];
+      final totalRows = <Map<String, Object?>>[
+        {'id': 1, 'role': 'user', 'content': 'row-1'},
+        for (var i = 2; i <= 201; i++)
+          {'id': i, 'role': 'assistant', 'content': 'row-$i'},
+      ];
+      final service = _service(
+        _Authority(),
+        rest: _newestFirst(totalRows, queries),
+      );
+
+      final page = await service.getSessionMessagesPage('local-1');
+
+      check(queries.map((query) => '${query['offset']}:${query['limit']}'))
+          .deepEquals(['0:50', '49:10', '58:50']);
+      check(page.messages.first['id']).equals(94);
+      check(page.messages.last['id']).equals(201);
+      check(page.hasOlder).isTrue();
+      check(page.nextOffset).equals(108);
+    });
+
     // A gateway that pages one row at a time: reading back for a question
     // from a page that holds none takes nothing new on each read, and stops
     // rather than read the same row without end.
@@ -3697,6 +3723,45 @@ void main() {
       check(tail.messages.map((r) => r['row_id'])).deepEquals([21]);
       check(tail.nextCursor).equals('cur-1');
       check(reads).isLessOrEqual(21);
+    });
+
+    // A Bot Chat page with no question reads back for one; when that read is
+    // too large for the socket, the open shows the page it already read,
+    // with its own cursor.
+    test('a Bot Chat open keeps its page when the read back for a question '
+        'is too large', () async {
+      final gateway = _Authority();
+      gateway.handler = (method, params) {
+        if (method == 'session.transcript' && params['order'] == 'latest') {
+          final newest = params['cursor'] == null;
+          return {
+            'session_id': params['session_id'],
+            'rows': [
+              {
+                'row_kind': 'message',
+                'row_id': newest ? 21 : 20,
+                'role': 'assistant',
+                // Past the socket's frame limit.
+                'text': newest
+                    ? 'Bot row 21'
+                    : 'x' * (kMaxHermesDesktopFrameCharacters + 1),
+              },
+            ],
+            'next_cursor': newest ? 'cur-1' : 'cur-2',
+            'reset': false,
+          };
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+      final stored = await service.openBotChat(
+        const HermesBot(name: 'default', title: 'Synthetic bot'),
+      );
+
+      final tail = await service.getSessionMessagesPage(stored);
+
+      check(tail.messages.map((r) => r['row_id'])).deepEquals([21]);
+      check(tail.nextCursor).equals('cur-1');
     });
 
     // A gateway that keeps handing out new cursors for empty pages: a read
