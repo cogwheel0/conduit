@@ -97,7 +97,20 @@ const channelSidebarCreateAction = SidebarCreateAction(
   handler: _createChannel,
 );
 
-Future<void> _startNewChat(BuildContext context, WidgetRef ref) async {
+/// The native drawer's New Chat: as the Chats history's, whichever history
+/// the hidden Flutter sidebar shows. Completes with whether a chat started.
+Future<bool> startNewChatFromNativeDrawer(
+  BuildContext context,
+  WidgetRef ref,
+) => _startNewChat(context, ref, anyHistory: true);
+
+/// Completes with whether a chat started. Unless [anyHistory], a model
+/// lookup outlived by a switch to another history starts nothing.
+Future<bool> _startNewChat(
+  BuildContext context,
+  WidgetRef ref, {
+  bool anyHistory = false,
+}) async {
   ConduitHaptics.selectionClick();
   final sliding = ref.read(appSettingsProvider).slidingSidebarEnabled;
   if (sliding) {
@@ -128,13 +141,14 @@ Future<void> _startNewChat(BuildContext context, WidgetRef ref) async {
             selectionGeneration &&
         (!ref.read(isManualModelSelectionProvider) ||
             (manual && identical(ref.read(selectedModelProvider), selected))) &&
-        ref.read(sidebarSelectedHistoryTabProvider) == SidebarTabId.chats;
+        (anyHistory ||
+            ref.read(sidebarSelectedHistoryTabProvider) == SidebarTabId.chats);
     var modelsFailed = false;
     final models = await ref.read(modelsProvider.future).catchError((Object _) {
       modelsFailed = true;
       return <Model>[];
     });
-    if (!context.mounted || !isCurrent()) return;
+    if (!context.mounted || !isCurrent()) return false;
     // This history starts chats on every backend but Hermes, which has its
     // own. Otherwise the choice follows the default a new chat restores.
     final usable = [
@@ -156,14 +170,14 @@ Future<void> _startNewChat(BuildContext context, WidgetRef ref) async {
           .read(optimizedStorageServiceProvider)
           .getLocalDefaultModel()
           .catchError((Object _) => null);
-      if (!context.mounted || !isCurrent()) return;
+      if (!context.mounted || !isCurrent()) return false;
       model = candidates.where((model) => model.id == cached?.id).firstOrNull;
     }
     if (model == null && candidates.isNotEmpty) {
       final serverDefault = await api?.getDefaultModel().catchError(
         (Object _) => null,
       );
-      if (!context.mounted || !isCurrent()) return;
+      if (!context.mounted || !isCurrent()) return false;
       model =
           candidates.where((model) => model.id == serverDefault).firstOrNull ??
           candidates.where((model) => model.name == serverDefault).singleOrNull;
@@ -182,7 +196,7 @@ Future<void> _startNewChat(BuildContext context, WidgetRef ref) async {
             ? l10n.failedToLoadModels
             : l10n.noModelsAvailable,
       );
-      return;
+      return false;
     }
     chat.startNewChat(ref, modelForNewConversation: model);
   } else {
@@ -190,6 +204,7 @@ Future<void> _startNewChat(BuildContext context, WidgetRef ref) async {
   }
   NavigationService.router.go(Routes.chat);
   _closeSidebarIfNeeded(context);
+  return true;
 }
 
 /// Messages the person has sent in the open transcript. Without one there is

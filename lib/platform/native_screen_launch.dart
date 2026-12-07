@@ -11,7 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/chat/widgets/chat_share_sheet.dart';
 import '../features/navigation/providers/conversation_selection_provider.dart';
 import '../features/navigation/utils/sidebar_create_action.dart'
-    show chatSidebarCreateAction;
+    show startNewChatFromNativeDrawer;
 import '../features/navigation/widgets/chats_drawer.dart'
     show openSidebarConversation;
 import '../features/navigation/widgets/drawer_shell_page.dart'
@@ -67,8 +67,9 @@ Future<NativeScreenOutcome> presentNativeScreen(
 );
 
 /// What the native drawer hands off goes where the sidebar's own controls
-/// take it: a chat opens as a tap in its Chats list opens one, New Chat and
-/// Settings as its buttons do.
+/// take it: a chat opens as a tap in its Chats list opens one, New Chat as
+/// the Chats history's button does whichever history it shows, Settings as
+/// its button does.
 NativeDrawerHandOffs nativeDrawerHandOffs(
   BuildContext context,
   WidgetRef ref,
@@ -87,9 +88,8 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
     };
   },
   cannotOpen: () => _sayCannotOpen(context),
-  newChat: () async {
-    if (context.mounted) await chatSidebarCreateAction.run(context, ref);
-  },
+  newChat: () async =>
+      context.mounted && await startNewChatFromNativeDrawer(context, ref),
   openSettings: () => openAppSettings(ref),
   whereShown: () => _whereShown(context, ref),
 );

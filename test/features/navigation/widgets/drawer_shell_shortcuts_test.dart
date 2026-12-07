@@ -32,6 +32,10 @@ import 'sidebar_page_test_support.dart';
 import 'package:conduit/features/navigation/widgets/sidebar_user_pill.dart'
     show sidebarNativeProfilePresenterProvider;
 import 'package:conduit/features/settings/settings_opener.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:conduit/platform/native_drawer.dart';
+import 'package:conduit/platform/native_screen_launch.dart'
+    show nativeDrawerHandOffs;
 
 void main() {
   tearDown(PlatformUiCapabilities.resetDebugOverrides);
@@ -483,6 +487,51 @@ void main() {
     expect(find.text(l10n.failedToLoadModels), findsOneWidget);
     expect(find.text(l10n.noModelsAvailable), findsNothing);
   });
+
+  for (final available in [true, false]) {
+    testWidgets('the native drawer\'s New Chat starts an Open WebUI chat '
+        'whichever history the sidebar shows, and fails when it cannot '
+        '(models: $available)', (tester) async {
+      tester.view.physicalSize = const Size(1024, 768);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const serverModel = Model(id: 'demo-model', name: 'Demo model');
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(),
+          hermesEnabled: true,
+          models: [if (available) serverModel],
+          shellChat: const Scaffold(body: Text('Chat content')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final page = tester.element(find.byType(SidebarPage));
+      final container = ProviderScope.containerOf(page, listen: false);
+      container
+          .read(sidebarHistoryTabProvider.notifier)
+          .select(SidebarTabId.hermes);
+      await tester.pumpAndSettle();
+
+      final drawer = NativeDrawer()
+        ..handOffs = nativeDrawerHandOffs(page, page as WidgetRef);
+      final answer = drawer.handOff(
+        PlatformNativeDrawerHandOff(
+          kind: PlatformNativeDrawerHandOffKind.newChat,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        await answer,
+        available
+            ? PlatformNativeDrawerHandOffOutcome.committed
+            : PlatformNativeDrawerHandOffOutcome.failed,
+      );
+      if (available) {
+        expect(container.read(selectedModelProvider)?.id, serverModel.id);
+      }
+    });
+  }
 
   testWidgets('a failed default retains an eligible selected model', (
     tester,

@@ -44,7 +44,8 @@ class NativeDrawerHandOffs {
   /// Says that the chat named cannot open.
   final void Function() cannotOpen;
 
-  final Future<void> Function() newChat;
+  /// Starts a new chat, completing with whether one started.
+  final Future<bool> Function() newChat;
 
   final void Function() openSettings;
 
@@ -222,8 +223,9 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
         case PlatformNativeDrawerHandOffKind.openChat:
           return await _openChat(handOffs, request.id);
         case PlatformNativeDrawerHandOffKind.newChat:
-          await handOffs.newChat();
-          return PlatformNativeDrawerHandOffOutcome.committed;
+          return await handOffs.newChat()
+              ? PlatformNativeDrawerHandOffOutcome.committed
+              : PlatformNativeDrawerHandOffOutcome.failed;
         case PlatformNativeDrawerHandOffKind.openSettings:
           // The sheet presents over whatever is on top, and the drawer going
           // would take it along: the drawer goes first.

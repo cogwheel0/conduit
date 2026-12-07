@@ -49,7 +49,7 @@ void main() {
   NativeDrawerHandOffs handOffs({
     FutureOr<Conversation?> Function(String id)? resolveChat,
     _Outcome opened = _Outcome.committed,
-    Future<void> Function()? newChat,
+    Future<bool> Function()? newChat,
     Object? Function()? whereShown,
   }) => NativeDrawerHandOffs(
     resolveChat:
@@ -59,7 +59,12 @@ void main() {
       return opened;
     },
     cannotOpen: () => did.add('cannot open'),
-    newChat: newChat ?? () async => did.add('new chat'),
+    newChat:
+        newChat ??
+        () async {
+          did.add('new chat');
+          return true;
+        },
     openSettings: () => did.add('settings'),
     whereShown: whereShown,
   );
@@ -87,30 +92,37 @@ void main() {
       ]);
     });
 
-    test('a lookup that waits is dropped once the person went elsewhere',
-        () async {
-      final lookup = Completer<Conversation?>();
-      var shown = 'chat page';
-      drawer.handOffs = handOffs(
-        resolveChat: (_) => lookup.future,
-        whereShown: () => shown,
-      );
+    test(
+      'a lookup that waits is dropped once the person went elsewhere',
+      () async {
+        final lookup = Completer<Conversation?>();
+        var shown = 'chat page';
+        drawer.handOffs = handOffs(
+          resolveChat: (_) => lookup.future,
+          whereShown: () => shown,
+        );
 
-      final answer = handOff(_Kind.openChat, 'chat-far');
-      shown = 'notes page';
-      lookup.complete(_chat('chat-far'));
+        final answer = handOff(_Kind.openChat, 'chat-far');
+        shown = 'notes page';
+        lookup.complete(_chat('chat-far'));
 
-      check(await answer).equals(_Outcome.cancelled);
-      check(did).isEmpty();
-    });
+        check(await answer).equals(_Outcome.cancelled);
+        check(did).isEmpty();
+      },
+    );
 
-    test('New Chat commits, and fails when it throws', () async {
-      drawer.handOffs = handOffs();
-      check(await handOff(_Kind.newChat)).equals(_Outcome.committed);
-      drawer.handOffs = handOffs(newChat: () async => throw StateError('x'));
-      check(await handOff(_Kind.newChat)).equals(_Outcome.failed);
-      check(did).deepEquals(['new chat']);
-    });
+    test(
+      'New Chat commits, and fails when none started or it throws',
+      () async {
+        drawer.handOffs = handOffs();
+        check(await handOff(_Kind.newChat)).equals(_Outcome.committed);
+        drawer.handOffs = handOffs(newChat: () async => false);
+        check(await handOff(_Kind.newChat)).equals(_Outcome.failed);
+        drawer.handOffs = handOffs(newChat: () async => throw StateError('x'));
+        check(await handOff(_Kind.newChat)).equals(_Outcome.failed);
+        check(did).deepEquals(['new chat']);
+      },
+    );
 
     test('Settings opens once the drawer has gone', () async {
       drawer.handOffs = handOffs();
@@ -138,8 +150,7 @@ void main() {
     });
   });
 
-  test('a drawer iOS cannot show is not open, and its drag sends nothing',
-      () {
+  test('a drawer iOS cannot show is not open, and its drag sends nothing', () {
     fakeAsync((async) {
       when(() => api.dragStarted(any())).thenAnswer((_) async => false);
 
