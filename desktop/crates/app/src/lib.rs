@@ -1005,7 +1005,7 @@ pub fn run() {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(100))
                 .await;
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 updates::install(cx);
                 if updates::available(cx) {
                     menus::set_menus(cx);
@@ -1023,7 +1023,7 @@ pub fn run() {
                         .collect::<Vec<_>>()
                 })
                 .await;
-            let _ = cx.update(|_| {
+            cx.update(|_| {
                 for grammar in preloaded {
                     conduit_components::views::markdown::install_preloaded_grammar(grammar);
                 }
