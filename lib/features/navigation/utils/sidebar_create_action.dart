@@ -97,16 +97,28 @@ const channelSidebarCreateAction = SidebarCreateAction(
   handler: _createChannel,
 );
 
+/// How a New Chat went.
+enum NewChatStart {
+  started,
+
+  /// Something newer came first while the model was looked up (another
+  /// chat, a page, a message sent): nothing started, and nothing to say.
+  overtaken,
+
+  /// No model to start one with: the person was told.
+  failed,
+}
+
 /// The native drawer's New Chat: as the Chats history's, whichever history
-/// the hidden Flutter sidebar shows. Completes with whether a chat started.
-Future<bool> startNewChatFromNativeDrawer(
+/// the hidden Flutter sidebar shows.
+Future<NewChatStart> startNewChatFromNativeDrawer(
   BuildContext context,
   WidgetRef ref,
 ) => _startNewChat(context, ref, anyHistory: true);
 
-/// Completes with whether a chat started. Unless [anyHistory], a model
-/// lookup outlived by a switch to another history starts nothing.
-Future<bool> _startNewChat(
+/// Unless [anyHistory], a model lookup outlived by a switch to another
+/// history starts nothing.
+Future<NewChatStart> _startNewChat(
   BuildContext context,
   WidgetRef ref, {
   bool anyHistory = false,
@@ -148,7 +160,7 @@ Future<bool> _startNewChat(
       modelsFailed = true;
       return <Model>[];
     });
-    if (!context.mounted || !isCurrent()) return false;
+    if (!context.mounted || !isCurrent()) return NewChatStart.overtaken;
     // This history starts chats on every backend but Hermes, which has its
     // own. Otherwise the choice follows the default a new chat restores.
     final usable = [
@@ -170,14 +182,14 @@ Future<bool> _startNewChat(
           .read(optimizedStorageServiceProvider)
           .getLocalDefaultModel()
           .catchError((Object _) => null);
-      if (!context.mounted || !isCurrent()) return false;
+      if (!context.mounted || !isCurrent()) return NewChatStart.overtaken;
       model = candidates.where((model) => model.id == cached?.id).firstOrNull;
     }
     if (model == null && candidates.isNotEmpty) {
       final serverDefault = await api?.getDefaultModel().catchError(
         (Object _) => null,
       );
-      if (!context.mounted || !isCurrent()) return false;
+      if (!context.mounted || !isCurrent()) return NewChatStart.overtaken;
       model =
           candidates.where((model) => model.id == serverDefault).firstOrNull ??
           candidates.where((model) => model.name == serverDefault).singleOrNull;
@@ -196,7 +208,7 @@ Future<bool> _startNewChat(
             ? l10n.failedToLoadModels
             : l10n.noModelsAvailable,
       );
-      return false;
+      return NewChatStart.failed;
     }
     chat.startNewChat(ref, modelForNewConversation: model);
   } else {
@@ -204,7 +216,7 @@ Future<bool> _startNewChat(
   }
   NavigationService.router.go(Routes.chat);
   _closeSidebarIfNeeded(context);
-  return true;
+  return NewChatStart.started;
 }
 
 /// Messages the person has sent in the open transcript. Without one there is

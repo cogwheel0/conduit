@@ -488,19 +488,29 @@ void main() {
     expect(find.text(l10n.noModelsAvailable), findsNothing);
   });
 
-  for (final available in [true, false]) {
+  for (final (models, superseded, expected) in [
+    (true, false, PlatformNativeDrawerHandOffOutcome.committed),
+    (false, false, PlatformNativeDrawerHandOffOutcome.failed),
+    (true, true, PlatformNativeDrawerHandOffOutcome.cancelled),
+  ]) {
     testWidgets('the native drawer\'s New Chat starts an Open WebUI chat '
-        'whichever history the sidebar shows, and fails when it cannot '
-        '(models: $available)', (tester) async {
+        'whichever history the sidebar shows, fails when it cannot, and is '
+        'cancelled when overtaken (models: $models, overtaken: $superseded)', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1024, 768);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       const serverModel = Model(id: 'demo-model', name: 'Demo model');
+      final serverDefault = Completer<String?>();
       await tester.pumpWidget(
         sidebarTestBuildHarness(
           controllers: SidebarTestSidebarHarnessControllers(),
           hermesEnabled: true,
-          models: [if (available) serverModel],
+          models: [if (models) serverModel],
+          loadServerDefaultModel: superseded
+              ? () => serverDefault.future
+              : null,
           shellChat: const Scaffold(body: Text('Chat content')),
         ),
       );
@@ -519,15 +529,27 @@ void main() {
           kind: PlatformNativeDrawerHandOffKind.newChat,
         ),
       );
+      await tester.pump();
+      if (superseded) {
+        // Another chat picked while the server's default is asked for.
+        final selection = container
+            .read(conversationSelectionProvider.notifier)
+            .select(
+              Conversation(
+                id: 'other-chat',
+                title: 'Other chat',
+                createdAt: DateTime.utc(2026),
+                updatedAt: DateTime.utc(2026),
+              ),
+            );
+        serverDefault.complete(serverModel.id);
+        await tester.pumpAndSettle();
+        await selection;
+      }
       await tester.pumpAndSettle();
 
-      expect(
-        await answer,
-        available
-            ? PlatformNativeDrawerHandOffOutcome.committed
-            : PlatformNativeDrawerHandOffOutcome.failed,
-      );
-      if (available) {
+      expect(await answer, expected);
+      if (expected == PlatformNativeDrawerHandOffOutcome.committed) {
         expect(container.read(selectedModelProvider)?.id, serverModel.id);
       }
     });

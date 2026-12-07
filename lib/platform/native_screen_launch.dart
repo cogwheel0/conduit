@@ -11,7 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/chat/widgets/chat_share_sheet.dart';
 import '../features/navigation/providers/conversation_selection_provider.dart';
 import '../features/navigation/utils/sidebar_create_action.dart'
-    show startNewChatFromNativeDrawer;
+    show NewChatStart, startNewChatFromNativeDrawer;
 import '../features/navigation/widgets/chats_drawer.dart'
     show openSidebarConversation;
 import '../features/navigation/widgets/drawer_shell_page.dart'
@@ -88,8 +88,14 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
     };
   },
   cannotOpen: () => _sayCannotOpen(context),
-  newChat: () async =>
-      context.mounted && await startNewChatFromNativeDrawer(context, ref),
+  newChat: () async {
+    if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
+    return switch (await startNewChatFromNativeDrawer(context, ref)) {
+      NewChatStart.started => PlatformNativeDrawerHandOffOutcome.committed,
+      NewChatStart.overtaken => PlatformNativeDrawerHandOffOutcome.cancelled,
+      NewChatStart.failed => PlatformNativeDrawerHandOffOutcome.failed,
+    };
+  },
   openSettings: () => openAppSettings(ref),
   whereShown: () => _whereShown(context, ref),
 );

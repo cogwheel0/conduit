@@ -49,7 +49,7 @@ void main() {
   NativeDrawerHandOffs handOffs({
     FutureOr<Conversation?> Function(String id)? resolveChat,
     _Outcome opened = _Outcome.committed,
-    Future<bool> Function()? newChat,
+    Future<_Outcome> Function()? newChat,
     Object? Function()? whereShown,
   }) => NativeDrawerHandOffs(
     resolveChat:
@@ -63,7 +63,7 @@ void main() {
         newChat ??
         () async {
           did.add('new chat');
-          return true;
+          return _Outcome.committed;
         },
     openSettings: () => did.add('settings'),
     whereShown: whereShown,
@@ -111,12 +111,9 @@ void main() {
       },
     );
 
-    test('New Chat commits, and fails when none started; a throw fails and '
-        'says so', () async {
+    test('New Chat commits, and a throw fails and says so', () async {
       drawer.handOffs = handOffs();
       check(await handOff(_Kind.newChat)).equals(_Outcome.committed);
-      drawer.handOffs = handOffs(newChat: () async => false);
-      check(await handOff(_Kind.newChat)).equals(_Outcome.failed);
       drawer.handOffs = handOffs(newChat: () async => throw StateError('x'));
       check(await handOff(_Kind.newChat)).equals(_Outcome.failed);
       // A lookup that throws fails the same way: the drawer goes, so the
