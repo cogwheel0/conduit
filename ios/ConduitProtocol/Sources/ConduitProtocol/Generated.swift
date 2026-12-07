@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.121.0"
+public let protocolVersion = "1.122.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3027,6 +3027,367 @@ public struct AdminGroupMemberChange: Codable, Equatable, Sendable, CustomString
     try container.encode(self.accountId, forKey: .accountId)
     try container.encode(self.groupId, forKey: .groupId)
     try container.encode(self.userIds, forKey: .userIds)
+  }
+}
+
+/// How a save of the admin settings ended (`admin.settings.save`), from
+/// the server's answer and a read of the settings made after it.
+public enum AdminSettingsOutcome: Codable, Hashable, Sendable {
+  /// The read after holds every change as sent.
+  case made
+  /// The server answered, but the read after doesn't hold the settings in
+  /// [AdminSettingsResult.notStored] as sent (it skips a value it doesn't
+  /// take); the other changes were made.
+  case notStored
+  /// Nothing was changed: [AdminSettingsResult.refusal] says why.
+  case refused
+  /// It isn't known whether the settings in [AdminSettingsResult.notKnown]
+  /// were saved: the answer never came (or was a 5xx) and the read after
+  /// doesn't show them, or the read after failed.
+  ///
+  /// Also what a value this build does not know decodes as, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "made": self = .made
+    case "notStored": self = .notStored
+    case "refused": self = .refused
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .made: return "made"
+    case .notStored: return "notStored"
+    case .refused: return "refused"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// An admin setting's value: a switch's [flag], or [text] (`''` for none).
+public struct AdminSettingValue: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminSettingValue(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var flag: Bool?
+  public var text: String?
+
+  public init(
+    flag: Bool? = nil,
+    text: String? = nil
+  ) {
+    self.flag = flag
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case flag
+    case text
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.flag = try container.decodeIfPresent(Bool.self, forKey: .flag)
+    self.text = try container.decodeIfPresent(String.self, forKey: .text)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.flag, forKey: .flag)
+    try container.encodeIfPresent(self.text, forKey: .text)
+  }
+}
+
+/// One admin setting Conduit edits, by the server's own field name (such
+/// as `ENABLE_SIGNUP`), as stored.
+public struct AdminSetting: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminSetting(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var key: String
+  public var value: AdminSettingValue
+  /// The value that, when a save turns the setting to it, asks first;
+  /// null when no value does.
+  public var asksWhen: AdminSettingValue?
+
+  public init(
+    key: String,
+    value: AdminSettingValue,
+    asksWhen: AdminSettingValue? = nil
+  ) {
+    self.key = key
+    self.value = value
+    self.asksWhen = asksWhen
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case key
+    case value
+    case asksWhen
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.key = try container.decode(String.self, forKey: .key)
+    self.value = try container.decode(AdminSettingValue.self, forKey: .value)
+    self.asksWhen = try container.decodeIfPresent(AdminSettingValue.self, forKey: .asksWhen)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.key, forKey: .key)
+    try container.encode(self.value, forKey: .value)
+    try container.encodeIfPresent(self.asksWhen, forKey: .asksWhen)
+  }
+}
+
+/// Params for `admin.settings.get`.
+public struct AdminSettingsQuery: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminSettingsQuery(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+
+  public init(
+    accountId: String
+  ) {
+    self.accountId = accountId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+  }
+}
+
+/// Reply to `admin.settings.get`: the settings Conduit edits that the
+/// server holds, in the order they are shown, and the groups a default
+/// group can be picked from, by name.
+public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminSettings(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var settings: [AdminSetting]
+  public var groups: [AdminGroupRef]
+  /// The settings were read but the groups weren't: [groups] is empty and
+  /// says nothing about which groups the server has.
+  public var groupsUnread: Bool
+  public var failure: AdminReadFailure?
+
+  public init(
+    accountId: String,
+    settings: [AdminSetting] = [],
+    groups: [AdminGroupRef] = [],
+    groupsUnread: Bool = false,
+    failure: AdminReadFailure? = nil
+  ) {
+    self.accountId = accountId
+    self.settings = settings
+    self.groups = groups
+    self.groupsUnread = groupsUnread
+    self.failure = failure
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case settings
+    case groups
+    case groupsUnread
+    case failure
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.settings = try container.decodeIfPresent([AdminSetting].self, forKey: .settings) ?? []
+    self.groups = try container.decodeIfPresent([AdminGroupRef].self, forKey: .groups) ?? []
+    self.groupsUnread = try container.decodeIfPresent(Bool.self, forKey: .groupsUnread) ?? false
+    self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.settings, forKey: .settings)
+    try container.encode(self.groups, forKey: .groups)
+    try container.encode(self.groupsUnread, forKey: .groupsUnread)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
+  }
+}
+
+/// A setting changed in a save: its [value], and the value [seen] when it
+/// was changed. [seen] is checked against a read of the server made just
+/// before the write: if that read holds another value, nothing is sent. The
+/// server keeps no version, so a change made elsewhere between that read
+/// and the write is overwritten, and reads back as made.
+public struct AdminSettingChange: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminSettingChange(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var key: String
+  public var value: AdminSettingValue
+  public var seen: AdminSettingValue
+
+  public init(
+    key: String,
+    value: AdminSettingValue,
+    seen: AdminSettingValue
+  ) {
+    self.key = key
+    self.value = value
+    self.seen = seen
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case key
+    case value
+    case seen
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.key = try container.decode(String.self, forKey: .key)
+    self.value = try container.decode(AdminSettingValue.self, forKey: .value)
+    self.seen = try container.decode(AdminSettingValue.self, forKey: .seen)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.key, forKey: .key)
+    try container.encode(self.value, forKey: .value)
+    try container.encode(self.seen, forKey: .seen)
+  }
+}
+
+/// Params for `admin.settings.save`: only the settings changed.
+public struct AdminSettingsEdit: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminSettingsEdit(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var changes: [AdminSettingChange]
+
+  public init(
+    accountId: String,
+    changes: [AdminSettingChange] = []
+  ) {
+    self.accountId = accountId
+    self.changes = changes
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case changes
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.changes = try container.decodeIfPresent([AdminSettingChange].self, forKey: .changes) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.changes, forKey: .changes)
+  }
+}
+
+/// Reply to `admin.settings.save`.
+public struct AdminSettingsResult: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminSettingsResult(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var outcome: AdminSettingsOutcome
+  /// Why, for [AdminSettingsOutcome.refused].
+  public var refusal: AdminRefusal?
+  public var notAdmin: Bool
+  /// With [AdminRefusal.changedElsewhere]: the changed settings the
+  /// server held another value for than the one seen.
+  public var changedElsewhere: [String]
+  public var notStored: [String]
+  public var notKnown: [String]
+  /// The settings as read after the save, or, when it was refused as
+  /// changed elsewhere, as read just before; null when not read.
+  public var read: AdminSettings?
+
+  public init(
+    accountId: String,
+    outcome: AdminSettingsOutcome,
+    refusal: AdminRefusal? = nil,
+    notAdmin: Bool = false,
+    changedElsewhere: [String] = [],
+    notStored: [String] = [],
+    notKnown: [String] = [],
+    read: AdminSettings? = nil
+  ) {
+    self.accountId = accountId
+    self.outcome = outcome
+    self.refusal = refusal
+    self.notAdmin = notAdmin
+    self.changedElsewhere = changedElsewhere
+    self.notStored = notStored
+    self.notKnown = notKnown
+    self.read = read
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case outcome
+    case refusal
+    case notAdmin
+    case changedElsewhere
+    case notStored
+    case notKnown
+    case read
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.outcome = try container.decode(AdminSettingsOutcome.self, forKey: .outcome)
+    self.refusal = try container.decodeIfPresent(AdminRefusal.self, forKey: .refusal)
+    self.notAdmin = try container.decodeIfPresent(Bool.self, forKey: .notAdmin) ?? false
+    self.changedElsewhere = try container.decodeIfPresent([String].self, forKey: .changedElsewhere) ?? []
+    self.notStored = try container.decodeIfPresent([String].self, forKey: .notStored) ?? []
+    self.notKnown = try container.decodeIfPresent([String].self, forKey: .notKnown) ?? []
+    self.read = try container.decodeIfPresent(AdminSettings.self, forKey: .read)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.refusal, forKey: .refusal)
+    try container.encode(self.notAdmin, forKey: .notAdmin)
+    try container.encode(self.changedElsewhere, forKey: .changedElsewhere)
+    try container.encode(self.notStored, forKey: .notStored)
+    try container.encode(self.notKnown, forKey: .notKnown)
+    try container.encodeIfPresent(self.read, forKey: .read)
   }
 }
 
@@ -46951,6 +47312,40 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AdminDefaultPermissionsResult
   }
 
+  /// The admin settings Conduit edits, as the server holds them, with the
+  /// groups a default group can be picked from.
+  ///
+  /// `admin.settings.get`: AdminSettingsQuery -> AdminSettings.
+  public enum AdminSettingsGet: ConduitMethod {
+    public static let name = "admin.settings.get"
+    public typealias Params = ConduitProtocol.AdminSettingsQuery
+    public typealias Result = ConduitProtocol.AdminSettings
+  }
+
+  /// Saves the admin settings changed, written into the server's admin
+  /// config as read just before (the server replaces it whole, the
+  /// two-step policy left out); refused with nothing sent if a changed
+  /// setting no longer holds the value seen. Told from a read after.
+  ///
+  /// `admin.settings.save`: AdminSettingsEdit -> AdminSettingsResult.
+  public enum AdminSettingsSave: ConduitMethod {
+    public static let name = "admin.settings.save"
+    public typealias Params = ConduitProtocol.AdminSettingsEdit
+    public typealias Result = ConduitProtocol.AdminSettingsResult
+  }
+
+  /// Check Again after a save whose outcome isn't known: reads the admin
+  /// config and tells, setting by setting, whether it holds each change as
+  /// a save would send it (made, or not stored for the ones it doesn't).
+  /// Writes nothing.
+  ///
+  /// `admin.settings.check`: AdminSettingsEdit -> AdminSettingsResult.
+  public enum AdminSettingsCheck: ConduitMethod {
+    public static let name = "admin.settings.check"
+    public typealias Params = ConduitProtocol.AdminSettingsEdit
+    public typealias Result = ConduitProtocol.AdminSettingsResult
+  }
+
   /// Makes a group (it uses the default permissions).
   ///
   /// `admin.groups.create`: AdminGroupNew -> AdminGroupChangeResult.
@@ -49119,6 +49514,9 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "admin.groups.access", params: "AdminGroupKey", result: "AdminGroupAccess"),
   MethodSpec(name: "admin.permissions.defaults", params: "AdminDefaultPermissionsQuery", result: "AdminDefaultPermissions"),
   MethodSpec(name: "admin.permissions.saveDefaults", params: "AdminDefaultPermissionsEdit", result: "AdminDefaultPermissionsResult"),
+  MethodSpec(name: "admin.settings.get", params: "AdminSettingsQuery", result: "AdminSettings"),
+  MethodSpec(name: "admin.settings.save", params: "AdminSettingsEdit", result: "AdminSettingsResult"),
+  MethodSpec(name: "admin.settings.check", params: "AdminSettingsEdit", result: "AdminSettingsResult"),
   MethodSpec(name: "admin.groups.create", params: "AdminGroupNew", result: "AdminGroupChangeResult"),
   MethodSpec(name: "admin.groups.update", params: "AdminGroupEdit", result: "AdminGroupChangeResult"),
   MethodSpec(name: "admin.groups.delete", params: "AdminGroupKey", result: "AdminGroupChangeResult"),
@@ -50067,6 +50465,13 @@ public enum Conformance {
     "AdminPermission",
     "AdminPermissionChange",
     "AdminRoleChange",
+    "AdminSetting",
+    "AdminSettingChange",
+    "AdminSettingValue",
+    "AdminSettings",
+    "AdminSettingsEdit",
+    "AdminSettingsQuery",
+    "AdminSettingsResult",
     "AdminUserDetail",
     "AdminUserEdit",
     "AdminUserNew",
@@ -50847,6 +51252,13 @@ public enum Conformance {
     case "AdminPermission": return try json.roundTrip(AdminPermission.self)
     case "AdminPermissionChange": return try json.roundTrip(AdminPermissionChange.self)
     case "AdminRoleChange": return try json.roundTrip(AdminRoleChange.self)
+    case "AdminSetting": return try json.roundTrip(AdminSetting.self)
+    case "AdminSettingChange": return try json.roundTrip(AdminSettingChange.self)
+    case "AdminSettingValue": return try json.roundTrip(AdminSettingValue.self)
+    case "AdminSettings": return try json.roundTrip(AdminSettings.self)
+    case "AdminSettingsEdit": return try json.roundTrip(AdminSettingsEdit.self)
+    case "AdminSettingsQuery": return try json.roundTrip(AdminSettingsQuery.self)
+    case "AdminSettingsResult": return try json.roundTrip(AdminSettingsResult.self)
     case "AdminUserDetail": return try json.roundTrip(AdminUserDetail.self)
     case "AdminUserEdit": return try json.roundTrip(AdminUserEdit.self)
     case "AdminUserNew": return try json.roundTrip(AdminUserNew.self)

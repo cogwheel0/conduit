@@ -1,0 +1,16 @@
+{
+  "accountId": "account-1",
+  "outcome": "notStored",
+  "notAdmin": false,
+  "changedElsewhere": [],
+  "notStored": [
+    "DEFAULT_USER_ROLE"
+  ],
+  "notKnown": [],
+  "read": {
+    "accountId": "account-1",
+    "settings": [],
+    "groups": [],
+    "groupsUnread": true
+  }
+}

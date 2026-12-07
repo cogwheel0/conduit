@@ -1129,6 +1129,22 @@ abstract final class ConduitMethods {
   static const String adminPermissionsSaveDefaults =
       'admin.permissions.saveDefaults';
 
+  /// The admin settings Conduit edits, as the server holds them, with the
+  /// groups a default group can be picked from.
+  static const String adminSettingsGet = 'admin.settings.get';
+
+  /// Saves the admin settings changed, written into the server's admin
+  /// config as read just before (the server replaces it whole, the
+  /// two-step policy left out); refused with nothing sent if a changed
+  /// setting no longer holds the value seen. Told from a read after.
+  static const String adminSettingsSave = 'admin.settings.save';
+
+  /// Check Again after a save whose outcome isn't known: reads the admin
+  /// config and tells, setting by setting, whether it holds each change as
+  /// a save would send it (made, or not stored for the ones it doesn't).
+  /// Writes nothing.
+  static const String adminSettingsCheck = 'admin.settings.check';
+
   /// Deletes a group.
   static const String adminGroupsDelete = 'admin.groups.delete';
 

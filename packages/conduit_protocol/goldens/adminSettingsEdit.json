@@ -1,0 +1,14 @@
+{
+  "accountId": "account-1",
+  "changes": [
+    {
+      "key": "ADMIN_EMAIL",
+      "value": {
+        "text": "office@example.test"
+      },
+      "seen": {
+        "text": ""
+      }
+    }
+  ]
+}

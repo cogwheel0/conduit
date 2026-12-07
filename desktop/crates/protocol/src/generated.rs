@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.121.0";
+pub const PROTOCOL_VERSION: &str = "1.122.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -1329,6 +1329,168 @@ pub struct AdminGroupMemberChange {
 impl std::fmt::Debug for AdminGroupMemberChange {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("AdminGroupMemberChange(<redacted>)")
+    }
+}
+
+/// How a save of the admin settings ended (`admin.settings.save`), from
+/// the server's answer and a read of the settings made after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminSettingsOutcome {
+    /// The read after holds every change as sent.
+    #[serde(rename = "made")]
+    Made,
+    /// The server answered, but the read after doesn't hold the settings in
+    /// `AdminSettingsResult.notStored` as sent (it skips a value it doesn't
+    /// take); the other changes were made.
+    #[serde(rename = "notStored")]
+    NotStored,
+    /// Nothing was changed: `AdminSettingsResult.refusal` says why.
+    #[serde(rename = "refused")]
+    Refused,
+    /// It isn't known whether the settings in `AdminSettingsResult.notKnown`
+    /// were saved: the answer never came (or was a 5xx) and the read after
+    /// doesn't show them, or the read after failed.
+    ///
+    /// Also what a value this build does not know decodes as.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// An admin setting's value: a switch's `flag`, or `text` (`''` for none).
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSettingValue {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flag: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+impl std::fmt::Debug for AdminSettingValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminSettingValue(<redacted>)")
+    }
+}
+
+/// One admin setting Conduit edits, by the server's own field name (such
+/// as `ENABLE_SIGNUP`), as stored.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSetting {
+    pub key: String,
+    pub value: AdminSettingValue,
+    /// The value that, when a save turns the setting to it, asks first;
+    /// null when no value does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asks_when: Option<AdminSettingValue>,
+}
+
+impl std::fmt::Debug for AdminSetting {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminSetting(<redacted>)")
+    }
+}
+
+/// Params for `admin.settings.get`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSettingsQuery {
+    pub account_id: String,
+}
+
+impl std::fmt::Debug for AdminSettingsQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminSettingsQuery(<redacted>)")
+    }
+}
+
+/// Reply to `admin.settings.get`: the settings Conduit edits that the
+/// server holds, in the order they are shown, and the groups a default
+/// group can be picked from, by name.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSettings {
+    pub account_id: String,
+    #[serde(default)]
+    pub settings: Vec<AdminSetting>,
+    #[serde(default)]
+    pub groups: Vec<AdminGroupRef>,
+    /// The settings were read but the groups weren't: `groups` is empty and
+    /// says nothing about which groups the server has.
+    #[serde(default)]
+    pub groups_unread: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AdminReadFailure>,
+}
+
+impl std::fmt::Debug for AdminSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminSettings(<redacted>)")
+    }
+}
+
+/// A setting changed in a save: its `value`, and the value `seen` when it
+/// was changed. `seen` is checked against a read of the server made just
+/// before the write: if that read holds another value, nothing is sent. The
+/// server keeps no version, so a change made elsewhere between that read
+/// and the write is overwritten, and reads back as made.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSettingChange {
+    pub key: String,
+    pub value: AdminSettingValue,
+    pub seen: AdminSettingValue,
+}
+
+impl std::fmt::Debug for AdminSettingChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminSettingChange(<redacted>)")
+    }
+}
+
+/// Params for `admin.settings.save`: only the settings changed.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSettingsEdit {
+    pub account_id: String,
+    #[serde(default)]
+    pub changes: Vec<AdminSettingChange>,
+}
+
+impl std::fmt::Debug for AdminSettingsEdit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminSettingsEdit(<redacted>)")
+    }
+}
+
+/// Reply to `admin.settings.save`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSettingsResult {
+    pub account_id: String,
+    pub outcome: AdminSettingsOutcome,
+    /// Why, for `AdminSettingsOutcome.refused`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<AdminRefusal>,
+    #[serde(default)]
+    pub not_admin: bool,
+    /// With `AdminRefusal.changedElsewhere`: the changed settings the
+    /// server held another value for than the one seen.
+    #[serde(default)]
+    pub changed_elsewhere: Vec<String>,
+    #[serde(default)]
+    pub not_stored: Vec<String>,
+    #[serde(default)]
+    pub not_known: Vec<String>,
+    /// The settings as read after the save, or, when it was refused as
+    /// changed elsewhere, as read just before; null when not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<AdminSettings>,
+}
+
+impl std::fmt::Debug for AdminSettingsResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminSettingsResult(<redacted>)")
     }
 }
 
@@ -21866,6 +22028,49 @@ pub mod methods {
         type Result = super::AdminDefaultPermissionsResult;
     }
 
+    /// The admin settings Conduit edits, as the server holds them, with the
+    /// groups a default group can be picked from.
+    ///
+    /// `admin.settings.get`: AdminSettingsQuery -> AdminSettings.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminSettingsGet;
+
+    impl RpcMethod for AdminSettingsGet {
+        const NAME: &'static str = "admin.settings.get";
+        type Params = super::AdminSettingsQuery;
+        type Result = super::AdminSettings;
+    }
+
+    /// Saves the admin settings changed, written into the server's admin
+    /// config as read just before (the server replaces it whole, the
+    /// two-step policy left out); refused with nothing sent if a changed
+    /// setting no longer holds the value seen. Told from a read after.
+    ///
+    /// `admin.settings.save`: AdminSettingsEdit -> AdminSettingsResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminSettingsSave;
+
+    impl RpcMethod for AdminSettingsSave {
+        const NAME: &'static str = "admin.settings.save";
+        type Params = super::AdminSettingsEdit;
+        type Result = super::AdminSettingsResult;
+    }
+
+    /// Check Again after a save whose outcome isn't known: reads the admin
+    /// config and tells, setting by setting, whether it holds each change as
+    /// a save would send it (made, or not stored for the ones it doesn't).
+    /// Writes nothing.
+    ///
+    /// `admin.settings.check`: AdminSettingsEdit -> AdminSettingsResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminSettingsCheck;
+
+    impl RpcMethod for AdminSettingsCheck {
+        const NAME: &'static str = "admin.settings.check";
+        type Params = super::AdminSettingsEdit;
+        type Result = super::AdminSettingsResult;
+    }
+
     /// Makes a group (it uses the default permissions).
     ///
     /// `admin.groups.create`: AdminGroupNew -> AdminGroupChangeResult.
@@ -25784,6 +25989,21 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AdminDefaultPermissionsResult"),
     },
     MethodSpec {
+        name: "admin.settings.get",
+        params: Some("AdminSettingsQuery"),
+        result: Some("AdminSettings"),
+    },
+    MethodSpec {
+        name: "admin.settings.save",
+        params: Some("AdminSettingsEdit"),
+        result: Some("AdminSettingsResult"),
+    },
+    MethodSpec {
+        name: "admin.settings.check",
+        params: Some("AdminSettingsEdit"),
+        result: Some("AdminSettingsResult"),
+    },
+    MethodSpec {
         name: "admin.groups.create",
         params: Some("AdminGroupNew"),
         result: Some("AdminGroupChangeResult"),
@@ -27821,6 +28041,13 @@ pub mod conformance {
         "AdminPermission",
         "AdminPermissionChange",
         "AdminRoleChange",
+        "AdminSetting",
+        "AdminSettingChange",
+        "AdminSettingValue",
+        "AdminSettings",
+        "AdminSettingsEdit",
+        "AdminSettingsQuery",
+        "AdminSettingsResult",
         "AdminUserDetail",
         "AdminUserEdit",
         "AdminUserNew",
@@ -28615,6 +28842,13 @@ pub mod conformance {
             "AdminPermission" => roundtrip::<super::AdminPermission>(json),
             "AdminPermissionChange" => roundtrip::<super::AdminPermissionChange>(json),
             "AdminRoleChange" => roundtrip::<super::AdminRoleChange>(json),
+            "AdminSetting" => roundtrip::<super::AdminSetting>(json),
+            "AdminSettingChange" => roundtrip::<super::AdminSettingChange>(json),
+            "AdminSettingValue" => roundtrip::<super::AdminSettingValue>(json),
+            "AdminSettings" => roundtrip::<super::AdminSettings>(json),
+            "AdminSettingsEdit" => roundtrip::<super::AdminSettingsEdit>(json),
+            "AdminSettingsQuery" => roundtrip::<super::AdminSettingsQuery>(json),
+            "AdminSettingsResult" => roundtrip::<super::AdminSettingsResult>(json),
             "AdminUserDetail" => roundtrip::<super::AdminUserDetail>(json),
             "AdminUserEdit" => roundtrip::<super::AdminUserEdit>(json),
             "AdminUserNew" => roundtrip::<super::AdminUserNew>(json),

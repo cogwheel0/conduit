@@ -1,0 +1,27 @@
+{
+  "accountId": "account-1",
+  "settings": [
+    {
+      "key": "DEFAULT_USER_ROLE",
+      "value": {
+        "text": "pending"
+      },
+      "asksWhen": {
+        "text": "admin"
+      }
+    },
+    {
+      "key": "DEFAULT_GROUP_ID",
+      "value": {
+        "text": "group-1"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "group-1",
+      "name": "Harbour Crew"
+    }
+  ],
+  "groupsUnread": false
+}

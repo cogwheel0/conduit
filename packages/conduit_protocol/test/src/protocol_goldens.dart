@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.121.0",
+  "protocolVersion": "1.122.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.121.0",
+  "protocolVersion": "1.122.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -11470,6 +11470,101 @@ const Map<String, String> protocolGoldens = <String, String>{
     "version": 7,
     "entries": [],
     "stock": []
+  }
+}''',
+
+  'adminSettingValue': r'''
+{
+  "text": "user"
+}''',
+
+  'adminSetting': r'''
+{
+  "key": "ENABLE_SIGNUP",
+  "value": {
+    "flag": false
+  },
+  "asksWhen": {
+    "flag": true
+  }
+}''',
+
+  'adminSettingsQuery': r'''
+{
+  "accountId": "account-1"
+}''',
+
+  'adminSettings': r'''
+{
+  "accountId": "account-1",
+  "settings": [
+    {
+      "key": "DEFAULT_USER_ROLE",
+      "value": {
+        "text": "pending"
+      },
+      "asksWhen": {
+        "text": "admin"
+      }
+    },
+    {
+      "key": "DEFAULT_GROUP_ID",
+      "value": {
+        "text": "group-1"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "group-1",
+      "name": "Harbour Crew"
+    }
+  ],
+  "groupsUnread": false
+}''',
+
+  'adminSettingChange': r'''
+{
+  "key": "ENABLE_SIGNUP",
+  "value": {
+    "flag": true
+  },
+  "seen": {
+    "flag": false
+  }
+}''',
+
+  'adminSettingsEdit': r'''
+{
+  "accountId": "account-1",
+  "changes": [
+    {
+      "key": "ADMIN_EMAIL",
+      "value": {
+        "text": "office@example.test"
+      },
+      "seen": {
+        "text": ""
+      }
+    }
+  ]
+}''',
+
+  'adminSettingsResult': r'''
+{
+  "accountId": "account-1",
+  "outcome": "notStored",
+  "notAdmin": false,
+  "changedElsewhere": [],
+  "notStored": [
+    "DEFAULT_USER_ROLE"
+  ],
+  "notKnown": [],
+  "read": {
+    "accountId": "account-1",
+    "settings": [],
+    "groups": [],
+    "groupsUnread": true
   }
 }''',
 

@@ -1,0 +1,9 @@
+{
+  "key": "ENABLE_SIGNUP",
+  "value": {
+    "flag": false
+  },
+  "asksWhen": {
+    "flag": true
+  }
+}
