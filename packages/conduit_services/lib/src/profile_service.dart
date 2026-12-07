@@ -669,7 +669,10 @@ final class ProfileService {
   /// and ends nothing here: the change was that account's.
   Future<OkResult> regenerateTwoStep(AccountTwoStepCode request) {
     final session = _session();
-    // New codes end the session: a replacement under way ends with it.
+    // New codes end the session: a replacement of this account under way
+    // ends with it. One asked for an account no longer in use touches
+    // nothing.
+    _apiFor(request.accountId);
     _dropReplacement();
     return _oneAtATime(() async {
       final auth =
@@ -777,6 +780,9 @@ final class ProfileService {
   /// failed and ends nothing.
   Future<OkResult> replaceTwoStep(AccountTwoStepCode request) {
     final session = _session();
+    // Asked for an account no longer in use: refused before anything is
+    // dropped.
+    _apiFor(request.accountId);
     _replacement = null;
     final ticket = ++_replacements;
     _startingFor = request.accountId;
@@ -916,6 +922,13 @@ final class ProfileService {
           );
         }
         _stillIn(session, api);
+        // Any other refusal (Open WebUI's 409 "Authentication changed in
+        // another request" or "is busy") ended the step here: told as
+        // expired, so the window drops the key and starts from a current
+        // code again.
+        if (error.failure == OpenWebUiTwoStepChangeFailure.refused) {
+          throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
+        }
         throw await _twoStepChangeError(error.failure, api);
       }
       if (identical(_replacement, replacement)) _dropReplacement();
@@ -988,6 +1001,7 @@ final class ProfileService {
   /// again, as a two-step change needs a sign-in less than five minutes old.
   /// Signs out as the account menu does, keeping what is stored for it.
   Future<OkResult> signInAgain(AccountChangeRef ref) async {
+    _apiFor(ref.accountId);
     _dropReplacement();
     final auth =
         _auth ??

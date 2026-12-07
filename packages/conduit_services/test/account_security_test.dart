@@ -710,7 +710,8 @@ void main() {
         profile.confirmTwoStep(asked(fresh)),
         ConduitErrorCodes.twoStepExpired,
       );
-      await auth.twoStepFinish();
+      // Continue: on to the sign-in form, and the codes are gone.
+      check((await auth.twoStepFinish()).twoStep).isNull();
 
       manager.signBackIn();
       check((await profile.replaceTwoStep(asked())).ok).isTrue();
@@ -814,10 +815,47 @@ void main() {
       );
       await refused(profile.twoStepSetup(_mine), ConduitErrorCodes.twoStepExpired);
       check(manager.logouts).equals(0);
+      // A 409 (changed in another request, or busy) ends the step too, told
+      // as expired so the window drops the key.
+      serve();
+      check((await profile.replaceTwoStep(asked())).ok).isTrue();
+      owui.answer('POST', confirm, 409, {
+        'detail': 'Authentication changed in another request. Please start again.',
+      });
+      await refused(
+        profile.confirmTwoStep(asked(fresh)),
+        ConduitErrorCodes.twoStepExpired,
+      );
+      await refused(profile.twoStepSetup(_mine), ConduitErrorCodes.twoStepExpired);
       // A current code starts it again.
       serve();
       check((await profile.replaceTwoStep(asked())).ok).isTrue();
       check((await profile.twoStepSetup(_mine)).manualKey).equals(key);
+    });
+
+    test('a request named for an account no longer in use drops nothing of '
+        'the replacement under way', () async {
+      serve();
+      check((await profile.replaceTwoStep(asked())).ok).isTrue();
+      const stale = 'account-avery';
+      await refused(
+        profile.regenerateTwoStep(
+          const AccountTwoStepCode(accountId: stale, code: typed),
+        ),
+        ConduitErrorCodes.sessionExpired,
+      );
+      await refused(
+        profile.replaceTwoStep(
+          const AccountTwoStepCode(accountId: stale, code: typed),
+        ),
+        ConduitErrorCodes.sessionExpired,
+      );
+      await refused(
+        profile.signInAgain(const AccountChangeRef(accountId: stale)),
+        ConduitErrorCodes.sessionExpired,
+      );
+      check((await profile.twoStepSetup(_mine)).manualKey).equals(key);
+      check(manager.logouts).equals(0);
     });
 
     test('a replacement started under one account is never confirmed or read '
