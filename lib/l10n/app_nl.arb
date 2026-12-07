@@ -5398,7 +5398,7 @@
   "labsArchivedChats": "Native gearchiveerde chats",
   "labsFooter": "Probeer native versies van sommige schermen. Ze kunnen veranderen of verdwijnen. Hermes-sessies houden hun eigen lijst Gearchiveerd.",
   "labsChatList": "Native chatlijst",
-  "labsChatListFooter": "Nog niet af: de native chatlijst heeft geen zoeken, geen menu’s of veegacties op chats en geen rij Gearchiveerd. Zet hem uit om die te gebruiken. Zolang Hermes je enige backend is, blijft de zijbalk zoals hij is.",
+  "labsChatListFooter": "Nog niet af: de native chatlijst heeft geen zoeken, geen menu’s op chats en geen rij Gearchiveerd. Zet hem uit om die te gebruiken. Zolang Hermes je enige backend is, blijft de zijbalk zoals hij is.",
   "chatListSectionExpanded": "Uitgevouwen",
   "chatListSectionCollapsed": "Ingevouwen",
   "archivedChatsEmpty": "Geen gearchiveerde chats",

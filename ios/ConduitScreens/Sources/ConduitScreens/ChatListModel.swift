@@ -218,8 +218,10 @@ public final class ChatListModel: ObservableObject {
   /// before one holds the older state and must not put it back.
   private var sectionTaps: [ChatListSection.Kind: Int] = [:]
   private var syncEvents = 0
-  /// The chat picked here that Flutter is opening.
+  /// The chat picked here that Flutter is opening, and the count of picks:
+  /// only the last one's answer stops the row's spinner.
   private var opening: String?
+  private var opens = 0
   private var rowsByID: [String: ChatListRow] = [:]
   private var pagingRows: Set<String> = []
 
@@ -407,12 +409,12 @@ public final class ChatListModel: ObservableObject {
     for _ in 0..<Self.hiddenPageLimit {
       // The screen went, or the row that asked did: no page after this one.
       guard run == pagingRun, !Task.isCancelled else { return }
-      let before = shownRowIDs
+      let before = listedRowIDs
       sent += 1
       let request = sent
       guard let answer = try? await client.call(Methods.ChatsLoadMore.self),
         show(answer, answering: request), hasMore,
-        shownRowIDs == before
+        listedRowIDs == before
       else { return }
     }
   }
@@ -422,7 +424,19 @@ public final class ChatListModel: ObservableObject {
   /// The screen went: a run of hidden pages under way asks for no more.
   public func stopPaging() { pagingRun += 1 }
 
-  private var shownRowIDs: [String] { sections.flatMap { $0.rows.map(\.id) } }
+  /// The rows a page can add to: every row but the open folders' chats and
+  /// loading rows, which a folder's own read changes while a page is out.
+  private var listedRowIDs: [String] {
+    sections.flatMap { section in
+      section.rows.compactMap { row in
+        switch row {
+        case .folderLoading: nil
+        case .chat(let line) where line.folderId != nil: nil
+        default: row.id
+        }
+      }
+    }
+  }
 
   // MARK: Sections and folders
 
@@ -517,10 +531,12 @@ public final class ChatListModel: ObservableObject {
   /// Hands a chat to Flutter to open; its row spins until Flutter says how
   /// it went.
   public func open(chat id: String) async {
+    opens += 1
+    let pick = opens
     opening = id
     republish()
     _ = await perform(.openChat(id))
-    guard opening == id else { return }
+    guard opens == pick else { return }
     opening = nil
     republish()
   }

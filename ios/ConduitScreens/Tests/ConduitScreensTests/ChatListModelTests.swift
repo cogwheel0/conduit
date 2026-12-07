@@ -517,8 +517,10 @@ final class ChatListModelTests: XCTestCase {
     await model.settled()
     await settle()
     XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2, "asked again")
-    host.release(Methods.ChatsFolder.self)
+    // The newer ask is answered first, then the older one.
+    host.release(Methods.ChatsFolder.self, newest: true)
     await settle()
+    XCTAssertEqual(ids(model), ["header:folders", "folder:f", "header:recent", "chat:moved"])
     host.release(Methods.ChatsFolder.self)
     await settle()
 
@@ -560,24 +562,30 @@ final class ChatListModelTests: XCTestCase {
   func testPickingAChatSpinsItsRowUntilFlutterAnswers() async {
     let model = await opened(list([chat("a")], folders: [FolderSummary(id: "f", name: "Kites")]))
     var asked: [DrawerHandOff] = []
-    var answer: CheckedContinuation<DrawerHandOffOutcome, Never>?
+    var answers: [CheckedContinuation<DrawerHandOffOutcome, Never>] = []
     // Tells the test once the stub holds the open's answer.
     let (holding, held) = AsyncStream<Void>.makeStream()
     model.handOff = { request in
       asked.append(request)
       guard case .openChat = request else { return .committed }
       return await withCheckedContinuation {
-        answer = $0
+        answers.append($0)
         held.yield()
       }
     }
 
+    // Tapped twice: the row spins until the second open is answered too.
     let opening = Task { await model.open(chat: "a") }
     var waiting = holding.makeAsyncIterator()
     _ = await waiting.next()
+    let again = Task { await model.open(chat: "a") }
+    _ = await waiting.next()
     XCTAssertEqual(line(model, "a")?.opening, true)
-    answer?.resume(returning: .cancelled)
+    answers[0].resume(returning: .cancelled)
     await opening.value
+    XCTAssertEqual(line(model, "a")?.opening, true, "the second open is still out")
+    answers[1].resume(returning: .cancelled)
+    await again.value
     XCTAssertEqual(line(model, "a")?.opening, false)
 
     await model.openFolder("f")
@@ -586,7 +594,10 @@ final class ChatListModelTests: XCTestCase {
     await model.openSettings()
     XCTAssertEqual(
       asked,
-      [.openChat("a"), .openFolder("f"), .openDestination("notes"), .newChat, .openSettings])
+      [
+        .openChat("a"), .openChat("a"), .openFolder("f"), .openDestination("notes"), .newChat,
+        .openSettings,
+      ])
   }
 
   func testTheSyncStateFollowsTheHost() async {
@@ -702,6 +713,32 @@ final class ChatListModelTests: XCTestCase {
 
     XCTAssertEqual(host.count(Methods.ChatsLoadMore.self), 3)
     XCTAssertEqual(ids(model), ["header:folders", "folder:f", "header:recent", "chat:d"])
+
+    // An open folder's chats arriving while a hidden page is out change
+    // rows the page did not: the next page is still asked for.
+    host = FakeHost()
+    let folders = closed + [FolderSummary(id: "g", name: "Reels", expanded: true)]
+    host.hold(Methods.ChatsFolder.self)
+    host.answer(
+      Methods.ChatsFolder.self,
+      FolderContents(folder: folders[1], chats: [chat("x", folderId: "g")]))
+    let other = await opened(list([chat("a", folderId: "f")], hasMore: true, folders: folders))
+    XCTAssertEqual(ids(other), ["header:folders", "folder:f", "folder:g", "loading:g"])
+    host.hold(Methods.ChatsLoadMore.self)
+    host.answer(
+      Methods.ChatsLoadMore.self,
+      list([chat("a", folderId: "f"), chat("b", folderId: "f")], hasMore: true, folders: folders),
+      list([chat("a", folderId: "f"), chat("b", folderId: "f"), chat("d")], folders: folders))
+    let paging = Task { await other.rowAppeared("folder:f") }
+    await settle()
+    host.release(Methods.ChatsFolder.self)
+    await settle()
+    host.release(Methods.ChatsLoadMore.self)
+    await paging.value
+
+    XCTAssertEqual(host.count(Methods.ChatsLoadMore.self), 2)
+    XCTAssertEqual(
+      ids(other), ["header:folders", "folder:f", "folder:g", "chat:g/x", "header:recent", "chat:d"])
   }
 
   func testAHostThatAlwaysHasMoreHiddenChatsStopsAfterALimit() async {
