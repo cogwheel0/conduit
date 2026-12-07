@@ -135,10 +135,12 @@ final hermesSessionSearchProvider = Provider.autoDispose
       // No Hermes list shows a hidden chat; this device remembers the ones it
       // hid, and neither the gateway's search nor a list read while hiding
       // one failed leaves them out.
-      bool hidden(String id) =>
-          scope != null &&
-          HermesSetAsideSessionStore.find(scope: scope, sessionId: id)?.kind ==
-              HermesSetAsideKind.hidden;
+      final setAside = {
+        if (scope != null)
+          for (final record in HermesSetAsideSessionStore.forScope(scope))
+            record.sessionId: record.kind,
+      };
+      bool hidden(String id) => setAside[id] == HermesSetAsideKind.hidden;
       if (value.kind != HermesSessionSearchKind.fullText) {
         return AsyncData(
           HermesSessionSearchResult(
