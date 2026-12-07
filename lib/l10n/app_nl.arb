@@ -3171,6 +3171,8 @@
   "hermesConversationsTitle": "Gesprekken",
   "hermesBotsTitle": "Bots",
   "hermesConversationsLoadError": "Kan Hermes-gesprekken niet laden.\nControleer de verbinding in Instellingen → Hermes Agent.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Deze Hermes-verbinding kan niet in chats zoeken, dus alleen chattitels worden doorzocht.",
+  "hermesSearchTitlesOnlyUnreachable": "Hermes-zoeken is nu niet bereikbaar, dus alleen de titels van al geladen chats worden doorzocht.",
   "hermesSchedulesLoading": "Planningen laden…",
   "hermesSchedulesUnavailable": "Planningen niet beschikbaar",
   "hermesNoSchedulesYet": "Geen planningen",
