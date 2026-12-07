@@ -48,19 +48,46 @@ Future<CoreHostBindings> openDesktopCoreHost({
   required DaemonDirectories directories,
 }) async {
   Hive.init(p.join(directories.paths.userData, 'hive'));
-  final results = await Future.wait<Object?>(<Future<Object?>>[
+  final secureStoreFuture = _captureStartupOutcome(
     DaemonSecureStore.open(
       file: File(p.join(directories.paths.userData, 'secure_store.bin')),
       masterKey: base64.decode(config.masterKey),
     ),
+  );
+  final preferencesFuture = _captureStartupOutcome(
     DaemonKeyValueStore.open(
       File(p.join(directories.paths.userData, 'preferences.json')),
     ),
-    _openHiveBoxes(),
-  ]);
-  final secureStore = results[0]! as DaemonSecureStore;
-  final preferences = results[1]! as DaemonKeyValueStore;
-  final boxes = results[2]! as ({HiveBoxes value, List<Box<dynamic>> all});
+  );
+  final boxesFuture = _captureStartupOutcome(_openHiveBoxes());
+
+  final secureResult = await secureStoreFuture;
+  final preferencesResult = await preferencesFuture;
+  final boxesResult = await boxesFuture;
+
+  // Preserve original error precedence so SecureStoreCorruptException always
+  // surfaces (exit 77) even if another concurrent store open fails first.
+  final firstError =
+      secureResult.error ?? preferencesResult.error ?? boxesResult.error;
+  if (firstError != null) {
+    final openedBoxes = boxesResult.value;
+    if (openedBoxes != null) {
+      for (final box in openedBoxes.all) {
+        try {
+          if (box.isOpen) await box.close();
+        } catch (_) {}
+      }
+    }
+    final stackTrace = secureResult.error != null
+        ? secureResult.stackTrace!
+        : preferencesResult.error != null
+        ? preferencesResult.stackTrace!
+        : boxesResult.stackTrace!;
+    Error.throwWithStackTrace(firstError, stackTrace);
+  }
+  final secureStore = secureResult.value!;
+  final preferences = preferencesResult.value!;
+  final boxes = boxesResult.value!;
 
   PreferencesStore.installLoader(() async => preferences);
   await PreferencesStore.ensureInitialized();
@@ -81,6 +108,15 @@ Future<CoreHostBindings> openDesktopCoreHost({
       }
     },
   );
+}
+
+Future<({T? value, Object? error, StackTrace? stackTrace})>
+_captureStartupOutcome<T>(Future<T> future) async {
+  try {
+    return (value: await future, error: null, stackTrace: null);
+  } catch (error, stackTrace) {
+    return (value: null, error: error, stackTrace: stackTrace);
+  }
 }
 
 Future<({HiveBoxes value, List<Box<dynamic>> all})> _openHiveBoxes() async {
