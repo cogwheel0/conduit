@@ -1559,7 +1559,9 @@ final class HermesService {
   /// the session's end, or a reply added some, so the offset of the next
   /// older page is the count of those rows, and only they may make up the
   /// window an older page completes. A window paged by cursor (a Bot Chat)
-  /// is not moved by offsets and stays as it is.
+  /// is not moved by offsets and stays as it is. Reads that stop meeting
+  /// (rows were taken off between them) start over, a few times; past that
+  /// the window stays as it was.
   Future<HermesTranscriptPagingState> _rebasedPaging(
     HermesDesktopApiService service,
     HermesTranscriptPagingState paging,
@@ -1571,54 +1573,62 @@ final class HermesService {
       if (rowId != null && (oldest == null || rowId < oldest)) oldest = rowId;
     }
     if (oldest == null) return paging;
-    final from = oldest;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final rebased = await _rebaseFrom(service, paging, oldest);
+      if (rebased != null) return rebased;
+    }
+    return paging;
+  }
+
+  /// One pass of [_rebasedPaging] back to row [from]; null when two reads
+  /// no longer meet. Each read after the first overlaps the window by a row
+  /// and joins it there by row id: rows a reply adds between reads move the
+  /// offsets, and would otherwise come twice.
+  Future<HermesTranscriptPagingState?> _rebaseFrom(
+    HermesDesktopApiService service,
+    HermesTranscriptPagingState paging,
+    int from,
+  ) async {
+    bool atOrAfter(Map<String, dynamic> row) =>
+        (hermesTranscriptRowId(row) ?? from) >= from;
     final window = <Map<String, dynamic>>[];
-    var hasOlder = false;
-    int? readBackTo;
     while (true) {
       final page = await service.getSessionMessagesPage(
         paging.sessionId,
-        offset: window.length,
+        offset: window.isEmpty ? 0 : window.length - 1,
       );
       if (!page.honoredLatest || page.byCursor) return paging;
-      int? pageOldest;
-      for (final row in page.messages) {
-        final rowId = hermesTranscriptRowId(row);
-        if (rowId != null && (pageOldest == null || rowId < pageOldest)) {
-          pageOldest = rowId;
-        }
+      final rows = [...page.leading, ...page.messages];
+      var older = rows;
+      if (window.isNotEmpty) {
+        final edge = hermesTranscriptRowId(window.first);
+        final meet = edge == null
+            ? -1
+            : rows.lastIndexWhere((row) => hermesTranscriptRowId(row) == edge);
+        if (meet < 0) return null;
+        older = rows.sublist(0, meet);
+        // A read that brings nothing older while more is said to be there
+        // would be asked again without end: the window stays as it was.
+        if (older.isEmpty && page.hasOlder) return paging;
       }
-      // A read that reaches no further back than the one before it would be
-      // asked again without end: the window stays as it was.
-      if (pageOldest != null &&
-          readBackTo != null &&
-          pageOldest >= readBackTo) {
-        return paging;
-      }
-      readBackTo = pageOldest ?? readBackTo;
-      final reached = page.messages.any(
+      final reached = older.any(
         (row) => (hermesTranscriptRowId(row) ?? from) <= from,
       );
       window.insertAll(0, [
-        for (final row in page.messages)
-          if ((hermesTranscriptRowId(row) ?? from) >= from) row,
+        for (final row in older)
+          if (atOrAfter(row)) row,
       ]);
-      if (reached || !page.hasOlder || page.messages.isEmpty) {
-        hasOlder =
-            page.hasOlder ||
-            page.messages.any(
-              (row) => (hermesTranscriptRowId(row) ?? from) < from,
-            );
-        break;
+      if (reached || !page.hasOlder || older.isEmpty) {
+        final hasOlder = page.hasOlder || older.any((row) => !atOrAfter(row));
+        return HermesTranscriptPagingState(
+          sessionId: paging.sessionId,
+          loadedRaw: window,
+          hasOlder: hasOlder,
+          nextOffset: hasOlder ? window.length : null,
+          honoredLatest: true,
+        );
       }
     }
-    return HermesTranscriptPagingState(
-      sessionId: paging.sessionId,
-      loadedRaw: window,
-      hasOlder: hasOlder,
-      nextOffset: hasOlder ? window.length : null,
-      honoredLatest: true,
-    );
   }
 
   /// [window], [sessionId]'s whole loaded window mapped afresh, under the

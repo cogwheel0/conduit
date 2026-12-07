@@ -70,11 +70,14 @@ void main() {
   /// test changes later are what it answers with. While [ignoresOffsets]
   /// says so, every read is answered from the newest row, as a read that
   /// pages by cursor is. [transcript] answers `session.transcript`, a Bot
-  /// Chat's read. Returns the queries it was sent; past 40 it refuses them.
+  /// Chat's read. [afterRead] runs once each read of the rows is answered,
+  /// with how many there have been. Returns the queries it was sent; past
+  /// 40 it refuses them.
   Future<List<Map<String, String>>> useTailGateway(
     List<Map<String, dynamic>> rows, {
     bool Function()? ignoresOffsets,
     Object? Function(Map<String, dynamic> params)? transcript,
+    void Function(int reads)? afterRead,
   }) async {
     final queries = <Map<String, String>>[];
     final gatewayServer = await HttpServer.bind(
@@ -152,9 +155,10 @@ void main() {
         final offset = ignoresOffsets?.call() == true
             ? 0
             : int.parse(request.uri.queryParameters['offset'] ?? '0');
-        // Both orders are honored, as a gateway's are: a client that asked
-        // for `oldest` would get the chat from its first row, not its tail.
-        final newestFirst = request.uri.queryParameters['order'] != 'oldest';
+        // Only an explicit `latest` reads from the tail, as a gateway's
+        // does: a read that asks for another order, or none, gets the chat
+        // from its first row.
+        final newestFirst = request.uri.queryParameters['order'] == 'latest';
         final List<Map<String, dynamic>> slice;
         if (newestFirst) {
           final end = (rows.length - offset).clamp(0, rows.length);
@@ -172,11 +176,12 @@ void main() {
             'pagination': {
               'limit': limit,
               'offset': offset,
-              'order': 'latest',
+              'order': newestFirst ? 'latest' : 'oldest',
               'returned': slice.length,
             },
           }),
         );
+        afterRead?.call(queries.length);
       } else {
         response.write('{}');
       }
@@ -1250,9 +1255,51 @@ void main() {
     ignoring = true;
     hermes.forget('sess-1');
     final asked = queries.length;
-    await chats.loadOlder(chatId).then((_) {}, onError: (Object _) {});
+    final older = await chats.loadOlder(chatId);
 
-    expect(queries.length - asked, lessThan(5));
+    // The walk back read the newest rows, then the same rows again for the
+    // older offset, and stopped; the older page was asked once, and none of
+    // the newest rows it was answered with came back as older ones.
+    expect(queries.length - asked, 3);
+    expect(
+      older.messages.map((message) => message.content),
+      everyElement(isIn([for (var i = 21; i <= 70; i++) 'Message $i'])),
+    );
+  });
+
+  // Rows arriving between two reads of the walk back move the offsets: the
+  // reads meet at a row both hold, and none comes twice.
+  test('an older page after a change holds each row once though rows arrive '
+      'during it', () async {
+    await connect();
+    final rows = [for (var i = 1; i <= 70; i++) messageRow(i)];
+    var arriveAfter = -1;
+    final queries = await useTailGateway(
+      rows,
+      afterRead: (reads) {
+        if (reads == arriveAfter) {
+          rows.addAll([messageRow(121), messageRow(122)]);
+        }
+      },
+    );
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+    );
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId('sess-1');
+    await chats.get(chatId);
+
+    rows.addAll([for (var i = 71; i <= 120; i++) messageRow(i)]);
+    hermes.forget('sess-1');
+    // Two rows arrive right after the walk back's first read.
+    arriveAfter = queries.length + 1;
+    final older = await chats.loadOlder(chatId);
+
+    expect(older.messages.map((message) => message.content), [
+      for (var i = 1; i <= 120; i++) 'Message $i',
+    ]);
   });
 
   // A turn that settled here has no row ids in the chat: the whole window
@@ -1318,9 +1365,13 @@ void main() {
     };
     await useTailGateway(
       const [],
+      // The reset answers with a fresh slice: rows the first page did not
+      // hold.
       transcript: (params) => {
         'session_id': params['session_id'],
-        'rows': [botRow(3), botRow(4)],
+        'rows': params['cursor'] == null
+            ? [botRow(3), botRow(4)]
+            : [botRow(5), botRow(6)],
         'next_cursor': params['cursor'] == null ? 'cursor-1' : null,
         'reset': params['cursor'] != null,
       },
@@ -1359,5 +1410,13 @@ void main() {
 
     expect(older.reset, isTrue);
     expect(older.messages.map((message) => message.id), contains('kept-here'));
+    expect(
+      older.messages.map((message) => message.content),
+      containsAll(['Bot message 5', 'Bot message 6']),
+    );
+    expect(
+      older.messages.map((message) => message.content),
+      isNot(contains('Bot message 3')),
+    );
   });
 }
