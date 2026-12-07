@@ -51,6 +51,14 @@ final class RedactedTests: XCTestCase {
         )
       ),
       (
+        "AdminDefaultPermissions",
+        AdminDefaultPermissions(
+          accountId: "a",
+          version: 7,
+          entries: [AdminPermission(section: "workspace", key: "tools", own: true)]
+        )
+      ),
+      (
         "AdminGroupMember",
         AdminGroupMember(id: "u-nell", name: "Nell Brightwater", email: "nell.brightwater@example.test")
       ),

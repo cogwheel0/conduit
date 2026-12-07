@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.114.0"
+public let protocolVersion = "1.116.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -2406,6 +2406,180 @@ public struct AdminGroupPermissions: Codable, Equatable, Sendable, CustomStringC
     try container.encode(self.updatedAt, forKey: .updatedAt)
     try container.encode(self.entries, forKey: .entries)
     try container.encodeIfPresent(self.failure, forKey: .failure)
+  }
+}
+
+/// Params for `admin.permissions.defaults`.
+public struct AdminDefaultPermissionsQuery: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminDefaultPermissionsQuery(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+
+  public init(
+    accountId: String
+  ) {
+    self.accountId = accountId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+  }
+}
+
+/// Reply to `admin.permissions.defaults`: the switches every user starts from, in the editor's order (each `own` its stored value), at [version]; the server's stock values for Reset to Defaults in [stock]; none with a [failure].
+public struct AdminDefaultPermissions: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminDefaultPermissions(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  /// A digest of the defaults as read (the server keeps no version): a
+  /// save is refused with nothing sent if they no longer read the same.
+  public var version: Int
+  public var entries: [AdminPermission]
+  public var stock: [AdminPermissionChange]
+  public var failure: AdminReadFailure?
+
+  public init(
+    accountId: String,
+    version: Int = 0,
+    entries: [AdminPermission] = [],
+    stock: [AdminPermissionChange] = [],
+    failure: AdminReadFailure? = nil
+  ) {
+    self.accountId = accountId
+    self.version = version
+    self.entries = entries
+    self.stock = stock
+    self.failure = failure
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case version
+    case entries
+    case stock
+    case failure
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 0
+    self.entries = try container.decodeIfPresent([AdminPermission].self, forKey: .entries) ?? []
+    self.stock = try container.decodeIfPresent([AdminPermissionChange].self, forKey: .stock) ?? []
+    self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.version, forKey: .version)
+    try container.encode(self.entries, forKey: .entries)
+    try container.encode(self.stock, forKey: .stock)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
+  }
+}
+
+/// Params for `admin.permissions.saveDefaults`: the switches changed, with the [seenVersion] editing began on. The server replaces the defaults whole, so the daemon writes these into the defaults as read just before the write and sends every section.
+public struct AdminDefaultPermissionsEdit: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminDefaultPermissionsEdit(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var seenVersion: Int
+  public var permissionChanges: [AdminPermissionChange]
+
+  public init(
+    accountId: String,
+    seenVersion: Int,
+    permissionChanges: [AdminPermissionChange] = []
+  ) {
+    self.accountId = accountId
+    self.seenVersion = seenVersion
+    self.permissionChanges = permissionChanges
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case seenVersion
+    case permissionChanges
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.seenVersion = try container.decode(Int.self, forKey: .seenVersion)
+    self.permissionChanges = try container.decodeIfPresent([AdminPermissionChange].self, forKey: .permissionChanges) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.seenVersion, forKey: .seenVersion)
+    try container.encode(self.permissionChanges, forKey: .permissionChanges)
+  }
+}
+
+/// Reply to `admin.permissions.saveDefaults`: its outcome by the one rule, then the defaults read back (after a refusal too).
+public struct AdminDefaultPermissionsResult: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminDefaultPermissionsResult(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var outcome: AdminChangeOutcome
+  public var refusal: AdminRefusal?
+  public var notAdmin: Bool
+  public var read: AdminDefaultPermissions?
+
+  public init(
+    accountId: String,
+    outcome: AdminChangeOutcome,
+    refusal: AdminRefusal? = nil,
+    notAdmin: Bool = false,
+    read: AdminDefaultPermissions? = nil
+  ) {
+    self.accountId = accountId
+    self.outcome = outcome
+    self.refusal = refusal
+    self.notAdmin = notAdmin
+    self.read = read
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case outcome
+    case refusal
+    case notAdmin
+    case read
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.outcome = try container.decode(AdminChangeOutcome.self, forKey: .outcome)
+    self.refusal = try container.decodeIfPresent(AdminRefusal.self, forKey: .refusal)
+    self.notAdmin = try container.decodeIfPresent(Bool.self, forKey: .notAdmin) ?? false
+    self.read = try container.decodeIfPresent(AdminDefaultPermissions.self, forKey: .read)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.refusal, forKey: .refusal)
+    try container.encode(self.notAdmin, forKey: .notAdmin)
+    try container.encodeIfPresent(self.read, forKey: .read)
   }
 }
 
@@ -45978,6 +46152,27 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AdminGroupPermissions
   }
 
+  /// The default permissions every user starts from, with a version to
+  /// save against and the server's stock values.
+  ///
+  /// `admin.permissions.defaults`: AdminDefaultPermissionsQuery -> AdminDefaultPermissions.
+  public enum AdminPermissionsDefaults: ConduitMethod {
+    public static let name = "admin.permissions.defaults"
+    public typealias Params = ConduitProtocol.AdminDefaultPermissionsQuery
+    public typealias Result = ConduitProtocol.AdminDefaultPermissions
+  }
+
+  /// Saves the switches changed in the default permissions, written into
+  /// them as freshly read (the server replaces them whole); refused with
+  /// nothing sent if they changed since editing began.
+  ///
+  /// `admin.permissions.saveDefaults`: AdminDefaultPermissionsEdit -> AdminDefaultPermissionsResult.
+  public enum AdminPermissionsSaveDefaults: ConduitMethod {
+    public static let name = "admin.permissions.saveDefaults"
+    public typealias Params = ConduitProtocol.AdminDefaultPermissionsEdit
+    public typealias Result = ConduitProtocol.AdminDefaultPermissionsResult
+  }
+
   /// Makes a group (it uses the default permissions).
   ///
   /// `admin.groups.create`: AdminGroupNew -> AdminGroupChangeResult.
@@ -48104,6 +48299,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "admin.groups.list", params: "AdminGroupListQuery", result: "AdminGroupList"),
   MethodSpec(name: "admin.groups.get", params: "AdminGroupKey", result: "AdminGroupDetail"),
   MethodSpec(name: "admin.groups.permissions", params: "AdminGroupKey", result: "AdminGroupPermissions"),
+  MethodSpec(name: "admin.permissions.defaults", params: "AdminDefaultPermissionsQuery", result: "AdminDefaultPermissions"),
+  MethodSpec(name: "admin.permissions.saveDefaults", params: "AdminDefaultPermissionsEdit", result: "AdminDefaultPermissionsResult"),
   MethodSpec(name: "admin.groups.create", params: "AdminGroupNew", result: "AdminGroupChangeResult"),
   MethodSpec(name: "admin.groups.update", params: "AdminGroupEdit", result: "AdminGroupChangeResult"),
   MethodSpec(name: "admin.groups.delete", params: "AdminGroupKey", result: "AdminGroupChangeResult"),
@@ -49023,6 +49220,10 @@ public enum Conformance {
     "AddMessagePair",
     "AdminAddResult",
     "AdminChangeResult",
+    "AdminDefaultPermissions",
+    "AdminDefaultPermissionsEdit",
+    "AdminDefaultPermissionsQuery",
+    "AdminDefaultPermissionsResult",
     "AdminGroup",
     "AdminGroupChangeResult",
     "AdminGroupDetail",
@@ -49786,6 +49987,10 @@ public enum Conformance {
     case "AddMessagePair": return try json.roundTrip(AddMessagePair.self)
     case "AdminAddResult": return try json.roundTrip(AdminAddResult.self)
     case "AdminChangeResult": return try json.roundTrip(AdminChangeResult.self)
+    case "AdminDefaultPermissions": return try json.roundTrip(AdminDefaultPermissions.self)
+    case "AdminDefaultPermissionsEdit": return try json.roundTrip(AdminDefaultPermissionsEdit.self)
+    case "AdminDefaultPermissionsQuery": return try json.roundTrip(AdminDefaultPermissionsQuery.self)
+    case "AdminDefaultPermissionsResult": return try json.roundTrip(AdminDefaultPermissionsResult.self)
     case "AdminGroup": return try json.roundTrip(AdminGroup.self)
     case "AdminGroupChangeResult": return try json.roundTrip(AdminGroupChangeResult.self)
     case "AdminGroupDetail": return try json.roundTrip(AdminGroupDetail.self)

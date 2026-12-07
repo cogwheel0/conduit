@@ -8,6 +8,8 @@
 //! it, and the window closes when another account takes over or the
 //! session ends. What it holds apart from drawing is in [`state`].
 
+mod defaults;
+mod defaults_view;
 mod group_permissions_view;
 pub mod groups;
 mod groups_view;
@@ -157,6 +159,7 @@ pub struct AdminWindow {
     _group: Option<Task<()>>,
     _members: Option<Task<()>>,
     _permissions: Option<Task<()>>,
+    _defaults: Option<Task<()>>,
     _picker: Option<Task<()>>,
     search: Entity<InputState>,
     edit_name: Entity<InputState>,
@@ -383,6 +386,7 @@ impl AdminWindow {
             _group: None,
             _members: None,
             _permissions: None,
+            _defaults: None,
             _picker: None,
             search,
             edit_name,
@@ -1173,6 +1177,9 @@ impl AdminWindow {
                 self.read_members(cx);
                 if self.groups.permissions.is_some() {
                     self.read_permissions(cx);
+                }
+                if self.groups.defaults.is_some() {
+                    self.read_defaults(cx);
                 }
                 // Add Members' people too: one may have been deleted.
                 let request = self.groups.people_again();

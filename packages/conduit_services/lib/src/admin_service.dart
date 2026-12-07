@@ -370,6 +370,7 @@ final class AdminService {
             authSnapshot: snapshot,
           );
           _stillIn(key.accountId, session, api, snapshot);
+          final hidden = _container.read(openWebUiPermissionsHiddenProvider);
           return AdminGroupPermissions(
             accountId: key.accountId,
             groupId: key.groupId,
@@ -380,13 +381,14 @@ final class AdminService {
                 inherited: inherited,
                 defaults: defaults,
               ))
-                AdminPermission(
-                  section: e.section,
-                  key: e.key,
-                  own: e.own,
-                  granted: e.granted,
-                  sensitive: e.sensitive,
-                ),
+                if (!hidden.contains((e.section, e.key)))
+                  AdminPermission(
+                    section: e.section,
+                    key: e.key,
+                    own: e.own,
+                    granted: e.granted,
+                    sensitive: e.sensitive,
+                  ),
             ],
           );
         } on OpenWebUiAdminException catch (e) {
@@ -394,6 +396,170 @@ final class AdminService {
           return failed(_readFailure(e, session));
         }
       });
+
+  /// The default permissions every user starts from, as the editor draws
+  /// them (each switch its stored value), at a version a save is checked
+  /// against, with the server's stock values for Reset to Defaults.
+  Future<AdminDefaultPermissions> defaultPermissions(
+    AdminDefaultPermissionsQuery q,
+  ) => _guard(() async {
+    final (session, api, snapshot) = _begin(q.accountId);
+    _groupsHere();
+    await _afterChanges(q.accountId, session, api, snapshot);
+    _groupsHere();
+    if (!_offered()) {
+      return AdminDefaultPermissions(
+        accountId: q.accountId,
+        failure: AdminReadFailure.notAdmin,
+      );
+    }
+    return _readDefaults(q.accountId, session, api, snapshot);
+  });
+
+  Future<AdminDefaultPermissions> _readDefaults(
+    String accountId,
+    Object session,
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) async {
+    try {
+      final read = await api.getDefaultPermissions(authSnapshot: snapshot);
+      _stillIn(accountId, session, api, snapshot);
+      _groupsHere();
+      final stock = await api.getStockDefaultPermissions(
+        authSnapshot: snapshot,
+      );
+      _stillIn(accountId, session, api, snapshot);
+      final hidden = _container.read(openWebUiPermissionsHiddenProvider);
+      bool shown(OpenWebUiPermissionEntry e) =>
+          !hidden.contains((e.section, e.key));
+      return AdminDefaultPermissions(
+        accountId: accountId,
+        version: openWebUiPermissionsVersion(read),
+        entries: [
+          for (final e in openWebUiDefaultPermissionEntries(read))
+            if (shown(e))
+              AdminPermission(
+                section: e.section,
+                key: e.key,
+                own: e.own,
+                sensitive: e.sensitive,
+              ),
+        ],
+        stock: [
+          for (final e in openWebUiDefaultPermissionEntries(stock))
+            if (shown(e) && e.own != null)
+              AdminPermissionChange(
+                section: e.section,
+                key: e.key,
+                value: e.own!,
+              ),
+        ],
+      );
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(accountId, session, api, snapshot);
+      return AdminDefaultPermissions(
+        accountId: accountId,
+        failure: _readFailure(e, session),
+      );
+    }
+  }
+
+  /// Saves the switches changed in the default permissions. The server
+  /// keeps no version and replaces the whole object, so the defaults are
+  /// read just before the write: refused with nothing sent if they no
+  /// longer read as when editing began, otherwise the switches changed
+  /// are written into that read and every section sent. Between that read
+  /// and the write (one round trip) a change made elsewhere, to any
+  /// switch, is put back. Read back after, refused too.
+  Future<AdminDefaultPermissionsResult> saveDefaultPermissions(
+    AdminDefaultPermissionsEdit e,
+  ) {
+    final (Object, ApiService, ApiAuthSnapshot) begun;
+    try {
+      begun = _begin(e.accountId);
+      _groupsHere();
+    } on RpcError catch (error) {
+      return Future<AdminDefaultPermissionsResult>.error(error);
+    }
+    return _oneAtATime(
+      () => _guard(() async {
+        final (session, api, snapshot) = begun;
+        _stillIn(e.accountId, session, api, snapshot);
+        if (!_offered()) {
+          return AdminDefaultPermissionsResult(
+            accountId: e.accountId,
+            outcome: AdminChangeOutcome.refused,
+            notAdmin: true,
+          );
+        }
+        _groupsHere();
+        AdminChangeOutcome outcome;
+        AdminRefusal? refusal;
+        try {
+          final Map<String, Object?> now;
+          try {
+            now = await api.getDefaultPermissions(authSnapshot: snapshot);
+          } on OpenWebUiAdminException catch (error) {
+            if (error.failure
+                case OpenWebUiAdminFailure.notAdmin ||
+                    OpenWebUiAdminFailure.sessionExpired) {
+              rethrow;
+            }
+            throw const _NotSent();
+          }
+          _stillIn(e.accountId, session, api, snapshot);
+          _groupsHere();
+          if (openWebUiPermissionsVersion(now) != e.seenVersion) {
+            throw const _ChangedElsewhere();
+          }
+          await api.saveDefaultPermissions(
+            openWebUiDefaultPermissionsBody(now, {
+              for (final c in e.permissionChanges) (c.section, c.key): c.value,
+            }),
+            authSnapshot: snapshot,
+          );
+          outcome = AdminChangeOutcome.made;
+        } on _ChangedElsewhere {
+          outcome = AdminChangeOutcome.refused;
+          refusal = AdminRefusal.changedElsewhere;
+        } on _NotSent {
+          outcome = AdminChangeOutcome.refused;
+          refusal = AdminRefusal.notSent;
+        } on OpenWebUiAdminException catch (error) {
+          _stillIn(e.accountId, session, api, snapshot);
+          _learn(error, session);
+          switch (error.failure) {
+            case OpenWebUiAdminFailure.notAdmin:
+              return AdminDefaultPermissionsResult(
+                accountId: e.accountId,
+                outcome: AdminChangeOutcome.refused,
+                notAdmin: true,
+              );
+            case OpenWebUiAdminFailure.sessionExpired:
+              throw _sessionExpired;
+            case OpenWebUiAdminFailure.outcomeUnknown:
+              outcome = AdminChangeOutcome.unknown;
+            case _:
+              outcome = AdminChangeOutcome.refused;
+              refusal = _refusals[error.refusal ?? OpenWebUiAdminRefusal.other];
+          }
+        }
+        _stillIn(e.accountId, session, api, snapshot);
+        DebugLogger.info(
+          'admin-default-permissions',
+          scope: 'admin/groups',
+          data: {'outcome': outcome.name},
+        );
+        return AdminDefaultPermissionsResult(
+          accountId: e.accountId,
+          outcome: outcome,
+          refusal: refusal,
+          read: await _readDefaults(e.accountId, session, api, snapshot),
+        );
+      }),
+    );
+  }
 
   /// One page of a group's members.
   Future<AdminGroupMembersPage> groupMembers(AdminGroupMembersQuery q) =>

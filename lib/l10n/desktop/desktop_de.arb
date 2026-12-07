@@ -2443,5 +2443,13 @@
   "desktopAdminPermFeaturesAutomations": "Automationen",
   "desktopAdminPermFeaturesCalendar": "Kalender",
   "desktopAdminPermFeaturesWebhooks": "Webhooks",
-  "desktopAdminPermSettingsInterface": "Oberflächeneinstellungen"
+  "desktopAdminPermSettingsInterface": "Oberflächeneinstellungen",
+  "desktopAdminDefaultPermissions": "Standardberechtigungen",
+  "desktopAdminDefaultsIntro": "Alle mit der Rolle „Benutzer“ beginnen damit. Eine Gruppe kann nur etwas hinzufügen.",
+  "desktopAdminDefaultsAskTitle": "Ändern, was alle Benutzer dürfen?",
+  "desktopAdminDefaultsAskMessage": "Diese Berechtigungen gelten für alle mit der Rolle „Benutzer“ auf {server}, in jeder Gruppe.",
+  "desktopAdminDefaultsAskSave": "Für alle ändern",
+  "desktopAdminDefaultsChangedElsewhereKept": "Die Standardberechtigungen wurden anderswo geändert, seit du begonnen hast, deshalb wurden deine Änderungen nicht gesichert. Du siehst jetzt den Stand des Servers, deine Änderungen sind noch da und können gesichert werden.",
+  "desktopAdminDefaultsNotSent": "Die Standardberechtigungen ließen sich vor dem Sichern nicht laden, deshalb wurde nichts gesendet. Deine Änderungen sind noch da.",
+  "desktopAdminDefaultsMadeUnread": "Die Änderung wurde ausgeführt, aber die Standardberechtigungen ließen sich nicht erneut laden. Hier siehst du, was gesichert wurde."
 }

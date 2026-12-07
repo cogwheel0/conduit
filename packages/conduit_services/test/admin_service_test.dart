@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
+import 'package:conduit_core/admin/openwebui_admin_permissions.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -61,9 +62,11 @@ void main() {
   late AdminService admin;
   late _Records records;
   var groupsOffered = true;
+  var hidden = <(String, String)>{};
 
   setUp(() {
     groupsOffered = true;
+    hidden = {};
     records = _Records();
     DebugLogger.sink = records;
     addTearDown(() => DebugLogger.sink = const NullLogSink());
@@ -88,6 +91,7 @@ void main() {
         openWebUiAdminGroupsOfferedProvider.overrideWith(
           (ref) => groupsOffered,
         ),
+        openWebUiPermissionsHiddenProvider.overrideWith((ref) => hidden),
       ],
     );
     addTearDown(container.dispose);
@@ -747,6 +751,88 @@ void main() {
       const AdminGroupKey(accountId: _account, groupId: 'g-night'),
     );
     check(lost.failure).equals(AdminReadFailure.unreachable);
+    // A switch whose server feature is off isn't drawn.
+    hidden = {('features', 'notes')};
+    container.invalidate(openWebUiPermissionsHiddenProvider);
+    owui.answer('GET', '/api/v1/users/default/permissions', 200, {
+      'features': {'notes': true},
+    });
+    final shown = await admin.groupPermissions(
+      const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+    );
+    check(
+      shown.entries.map((e) => '${e.section}.${e.key}'),
+    ).not((it) => it.contains('features.notes'));
+  });
+
+  test('the defaults are read with a version and the stock values; a save '
+      'writes only the switches changed into the defaults read just before '
+      'it and sends every section, and is refused with nothing sent if '
+      'they changed since or could not be read', () async {
+    Map<String, Object?> defaults({bool edit = true}) => {
+      'workspace': {'tools': false},
+      'sharing': {'public_models': false},
+      'access_grants': {'allow_users': true},
+      'chat': {'edit': edit, 'controls': true},
+      'features': {'notes': true, 'web_search': true},
+      'settings': {'interface': true},
+    };
+    const path = '/api/v1/users/default/permissions';
+    owui.answer('GET', path, 200, defaults());
+    owui.answer('GET', '$path/defaults', 200, defaults());
+    hidden = {('features', 'web_search')};
+    container.invalidate(openWebUiPermissionsHiddenProvider);
+    const query = AdminDefaultPermissionsQuery(accountId: _account);
+    final read = await admin.defaultPermissions(query);
+    check(read.failure).isNull();
+    check(read.version).equals(openWebUiPermissionsVersion(defaults()));
+    check(read.entries.map((e) => '${e.section}.${e.key}=${e.own}')).deepEquals([
+      'workspace.tools=false',
+      'sharing.public_models=false',
+      'access_grants.allow_users=true',
+      'chat.edit=true',
+      'chat.controls=true',
+      'features.notes=true',
+      'settings.interface=true',
+    ]);
+    check(read.entries.where((e) => e.granted)).isEmpty();
+    check(
+      read.stock.map((c) => '${c.section}.${c.key}=${c.value}'),
+    ).not((it) => it.contains('features.web_search=true'));
+    check(read.stock).length.equals(7);
+    AdminDefaultPermissionsEdit edit(int seen) => AdminDefaultPermissionsEdit(
+      accountId: _account,
+      seenVersion: seen,
+      permissionChanges: const [
+        AdminPermissionChange(section: 'chat', key: 'edit', value: false),
+      ],
+    );
+    // Made: every section sent, only chat.edit changed, then read back.
+    owui.bodies.clear();
+    owui.answer('POST', path, 200, defaults(edit: false));
+    final made = await admin.saveDefaultPermissions(edit(read.version));
+    check(made.outcome).equals(AdminChangeOutcome.made);
+    check(owui.bodies).length.equals(1);
+    check(jsonDecode(owui.bodies.single) as Map).deepEquals(
+      defaults(edit: false),
+    );
+    check(made.read?.version).isNotNull();
+    // Changed elsewhere since editing began: nothing sent.
+    owui.answer('GET', path, 200, defaults(edit: false));
+    owui.asked.clear();
+    final stale = await admin.saveDefaultPermissions(edit(read.version));
+    check(stale.outcome).equals(AdminChangeOutcome.refused);
+    check(stale.refusal).equals(AdminRefusal.changedElsewhere);
+    check(owui.asked).not((it) => it.contains('POST $path'));
+    check(stale.read?.version).equals(
+      openWebUiPermissionsVersion(defaults(edit: false)),
+    );
+    // Not read: nothing sent, and the answer says so.
+    owui.lose('GET', path);
+    owui.asked.clear();
+    final unread = await admin.saveDefaultPermissions(edit(read.version));
+    check(unread.refusal).equals(AdminRefusal.notSent);
+    check(owui.asked).not((it) => it.contains('POST $path'));
   });
 
   test('a members page past the last, after members left, comes back as '
@@ -903,6 +989,12 @@ void main() {
       () => admin.listGroups(const AdminGroupListQuery(accountId: _account)),
       () => admin.groupPermissions(
         const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+      ),
+      () => admin.defaultPermissions(
+        const AdminDefaultPermissionsQuery(accountId: _account),
+      ),
+      () => admin.saveDefaultPermissions(
+        const AdminDefaultPermissionsEdit(accountId: _account, seenVersion: 1),
       ),
       () => admin.getGroup(
         const AdminGroupKey(accountId: _account, groupId: 'g-night'),

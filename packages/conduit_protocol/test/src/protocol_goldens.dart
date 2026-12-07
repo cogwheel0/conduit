@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.114.0",
+  "protocolVersion": "1.116.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.114.0",
+  "protocolVersion": "1.116.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -11109,6 +11109,72 @@ const Map<String, String> protocolGoldens = <String, String>{
       "sensitive": true
     }
   ]
+}''',
+
+  'adminDefaultPermissionsQuery': r'''
+{
+  "accountId": "account-1"
+}''',
+
+  'adminDefaultPermissions': r'''
+{
+  "accountId": "account-1",
+  "version": 4503599627370495,
+  "entries": [
+    {
+      "section": "chat",
+      "key": "edit",
+      "own": true,
+      "granted": false,
+      "sensitive": false
+    },
+    {
+      "section": "features",
+      "key": "api_keys",
+      "own": false,
+      "granted": false,
+      "sensitive": true
+    }
+  ],
+  "stock": [
+    {
+      "section": "chat",
+      "key": "edit",
+      "value": true
+    },
+    {
+      "section": "features",
+      "key": "api_keys",
+      "value": false
+    }
+  ]
+}''',
+
+  'adminDefaultPermissionsEdit': r'''
+{
+  "accountId": "account-1",
+  "seenVersion": 4503599627370495,
+  "permissionChanges": [
+    {
+      "section": "chat",
+      "key": "edit",
+      "value": false
+    }
+  ]
+}''',
+
+  'adminDefaultPermissionsResult': r'''
+{
+  "accountId": "account-1",
+  "outcome": "refused",
+  "refusal": "changedElsewhere",
+  "notAdmin": false,
+  "read": {
+    "accountId": "account-1",
+    "version": 7,
+    "entries": [],
+    "stock": []
+  }
 }''',
 
   'adminGroupChangeResult': r'''

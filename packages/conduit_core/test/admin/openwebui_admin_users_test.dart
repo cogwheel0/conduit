@@ -565,7 +565,7 @@ void main() {
 
     test(
       'a group edit sends the name and description, the parent only when '
-      'moved, the sharing only when changed, and never permissions',
+      'moved, the sharing only when changed, and permissions only when given',
       () async {
         final snapshot = api.captureAuthSnapshot();
         const path = '/api/v1/groups/id/g1/update';
@@ -697,7 +697,8 @@ void main() {
     );
 
     test('a group\'s permissions are read as stored, the defaults and what '
-        'it inherits as the server answers them', () async {
+        'it inherits as the server answers them; the defaults\' stock values '
+        'are read and the defaults saved whole', () async {
       final snapshot = api.captureAuthSnapshot();
       Object a1c2(String name) => _groupFixture('a1c2/$name');
       server.answer(
@@ -747,6 +748,30 @@ void main() {
             onError: (Object e) => e as OpenWebUiAdminException,
           );
       check(missing?.failure).equals(OpenWebUiAdminFailure.notFound);
+      Object a1c3(String name) => _groupFixture('a1c3/$name');
+      server.answer(
+        'GET',
+        '/api/v1/users/default/permissions/defaults',
+        200,
+        a1c3('default_permissions_stock'),
+      );
+      final stock = await api.getStockDefaultPermissions(
+        authSnapshot: snapshot,
+      );
+      check(stock).deepEquals(a1c3('default_permissions_stock') as Map);
+      // The body goes as given: the six sections, each whole.
+      final body = Map<String, Object?>.from(
+        a1c3('default_permissions_saved') as Map,
+      );
+      server.bodies.clear();
+      server.answer(
+        'POST',
+        '/api/v1/users/default/permissions',
+        200,
+        a1c3('default_permissions_saved'),
+      );
+      await api.saveDefaultPermissions(body, authSnapshot: snapshot);
+      check(server.bodies.single! as Map).deepEquals(body);
     });
 
     test('creating, deleting and changing members: what each sends, and '

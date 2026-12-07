@@ -15,6 +15,7 @@ use conduit_protocol::{
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, FontWeight, Role, SharedString, Window, div, px};
 
+use super::group_permissions_view::SwitchesPane;
 use super::groups::{GroupAction, GroupListing, GroupNotice, GroupRead, ReadFailed, SubgroupsGo};
 use super::{AdminWindow, GroupTab, Section, clear, edit_field, message_pane, note, set};
 use crate::actions::SettingsChoice;
@@ -280,6 +281,15 @@ impl AdminWindow {
     }
 
     pub(super) fn select_group(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.groups.selected.as_deref() == Some(id.as_str()) {
+            return;
+        }
+        self.leaving_switches(window, cx, move |this, window, cx| {
+            this.pick_group(id, window, cx);
+        });
+    }
+
+    fn pick_group(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let request = self.groups.select(id);
         if request.is_some() {
             // The search ends with the query it asked.
@@ -336,6 +346,10 @@ impl AdminWindow {
     }
 
     fn begin_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leaving_switches(window, cx, Self::open_create);
+    }
+
+    fn open_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.groups.begin_create() {
             return;
         }
@@ -494,6 +508,9 @@ impl AdminWindow {
         if self.group_tab == GroupTab::Permissions && self.groups.permissions_wanted() {
             self.read_permissions(cx);
         }
+        if self.groups.defaults_wanted() {
+            self.read_defaults(cx);
+        }
         if let Some(i) = self.groups.reveal_row() {
             self.groups_scroll.scroll_to_item(i);
         }
@@ -632,6 +649,17 @@ impl AdminWindow {
                             }))
                     }),
             )
+            .child(super::defaults_view::defaults_row(
+                self.groups.defaults.is_some(),
+                &l,
+                &t,
+                {
+                    let view = view.clone();
+                    move |window, cx| {
+                        let _ = view.update(cx, |v, cx| v.show_defaults(window, cx));
+                    }
+                },
+            ))
             .child(
                 conduit_components::views::table::own_keys(
                     div()
@@ -696,6 +724,9 @@ impl AdminWindow {
         let t = cx.conduit().clone();
         let busy = self.groups.changing.is_some() || self.groups.busy_elsewhere;
         let view = cx.entity().downgrade();
+        if self.groups.defaults.is_some() {
+            return self.defaults_pane(server, busy, cx);
+        }
         if let Some(draft) = self.groups.creating.clone() {
             let parent_choices = self.parent_choices(None, &l);
             let parent = draft.parent.clone().unwrap_or_default();
@@ -858,7 +889,7 @@ impl AdminWindow {
         }));
         let body = match self.group_tab {
             GroupTab::General => self.general_form(&group, busy, window, cx),
-            GroupTab::Permissions => self.permissions_form(server, busy, cx),
+            GroupTab::Permissions => self.permissions_form(SwitchesPane::Group, server, busy, cx),
             GroupTab::Members => self.members_list(server, busy, window, cx),
         };
         div()
@@ -1565,7 +1596,7 @@ pub(super) fn failed_pane(
 }
 
 /// What a group notice says.
-fn notice_text(notice: GroupNotice, l: &L10n) -> String {
+pub(super) fn notice_text(notice: GroupNotice, l: &L10n) -> String {
     match notice {
         GroupNotice::OutcomeUnknown => l.desktop_account_change_outcome_unknown(),
         GroupNotice::Unverified => l.desktop_account_change_unverified(),

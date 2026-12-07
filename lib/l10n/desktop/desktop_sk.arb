@@ -2443,5 +2443,13 @@
   "desktopAdminPermFeaturesAutomations": "Automatizácie",
   "desktopAdminPermFeaturesCalendar": "Kalendár",
   "desktopAdminPermFeaturesWebhooks": "Webhooky",
-  "desktopAdminPermSettingsInterface": "Nastavenia rozhrania"
+  "desktopAdminPermSettingsInterface": "Nastavenia rozhrania",
+  "desktopAdminDefaultPermissions": "Predvolené oprávnenia",
+  "desktopAdminDefaultsIntro": "S týmito začína každý s rolou Používateľ. Skupina môže len pridávať.",
+  "desktopAdminDefaultsAskTitle": "Zmeniť, čo môže každý používateľ?",
+  "desktopAdminDefaultsAskMessage": "Tieto oprávnenia platia pre každého s rolou Používateľ na {server}, v každej skupine.",
+  "desktopAdminDefaultsAskSave": "Zmeniť pre všetkých",
+  "desktopAdminDefaultsChangedElsewhereKept": "Predvolené oprávnenia sa od začiatku úprav zmenili inde, takže vaše zmeny neboli uložené. Teraz ukazujú stav servera a vaše zmeny tu zostávajú na uloženie.",
+  "desktopAdminDefaultsNotSent": "Predvolené oprávnenia sa pred uložením nepodarilo načítať, takže nič nebolo odoslané. Vaše zmeny tu stále sú.",
+  "desktopAdminDefaultsMadeUnread": "Zmena bola vykonaná, ale predvolené oprávnenia sa nepodarilo znova načítať. Zobrazuje sa to, čo bolo uložené."
 }

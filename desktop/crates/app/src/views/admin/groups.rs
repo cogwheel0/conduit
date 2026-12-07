@@ -32,6 +32,7 @@ use conduit_protocol::{
     AdminGroupShare, AdminReadFailure, AdminRefusal, AdminUserPage, AdminUserQuery, AdminUserSort,
 };
 
+use super::defaults::DefaultsPane;
 use super::permissions::{PermissionsDraft, Switch};
 
 /// A notice beside a group after a change, true only while the group shown
@@ -75,7 +76,7 @@ pub enum GroupNotice {
 }
 
 impl GroupNotice {
-    fn refused(refusal: Option<AdminRefusal>) -> Self {
+    pub(super) fn refused(refusal: Option<AdminRefusal>) -> Self {
         match refusal {
             Some(AdminRefusal::NotFound) => Self::Gone,
             Some(AdminRefusal::ParentCycle) => Self::ParentCycle,
@@ -94,6 +95,8 @@ pub enum GroupAction {
     Edit,
     /// A save of the switches of the group's permissions.
     Permissions,
+    /// A save of the default permissions.
+    Defaults,
     Delete,
     AddMembers,
     RemoveMembers,
@@ -282,6 +285,8 @@ pub struct GroupsState {
     pub general: Option<GeneralDraft>,
     /// The Permissions tab's draft, for the group shown.
     pub permissions: Option<PermissionsDraft>,
+    /// The Default Permissions pane, while it is shown in place of a group.
+    pub defaults: Option<DefaultsPane>,
     pub creating: Option<CreateDraft>,
     pub picker: Option<Picker>,
     /// The name of the group just deleted, for the pane to say so.
@@ -298,7 +303,7 @@ pub struct GroupsState {
     /// with the group read, [`GroupNotice::Unverified`] without).
     unconfirmed: Option<String>,
     refresh: bool,
-    ended: u64,
+    pub(super) ended: u64,
 }
 
 impl GroupsState {
@@ -319,6 +324,7 @@ impl GroupsState {
             not_admin: false,
             general: None,
             permissions: None,
+            defaults: None,
             creating: None,
             picker: None,
             deleted: None,
@@ -342,6 +348,9 @@ impl GroupsState {
         self.people_generation += 1;
         if let Some(draft) = self.permissions.as_mut() {
             draft.forget_reads();
+        }
+        if let Some(pane) = self.defaults.as_mut() {
+            pane.draft.forget_reads();
         }
     }
 
@@ -460,15 +469,10 @@ impl GroupsState {
         if self.selected.as_deref() == Some(id.as_str()) {
             return None;
         }
-        // A form whose change is out keeps its answer: nobody else picked.
-        if self.changing.as_ref().is_some_and(|c| {
-            matches!(
-                c.action,
-                GroupAction::Create | GroupAction::Edit | GroupAction::AddMembers
-            )
-        }) {
+        if self.form_change_out() {
             return None;
         }
+        self.defaults = None;
         self.selected = Some(id.clone());
         self.unconfirmed = None;
         self.reveal = false;
@@ -486,6 +490,20 @@ impl GroupsState {
         self.member_query.clear();
         self.member_page = 1;
         self.detail_request()
+    }
+
+    /// A form whose change is out keeps its answer: nobody picks another
+    /// group or pane meanwhile.
+    pub(super) fn form_change_out(&self) -> bool {
+        self.changing.as_ref().is_some_and(|c| {
+            matches!(
+                c.action,
+                GroupAction::Create
+                    | GroupAction::Edit
+                    | GroupAction::AddMembers
+                    | GroupAction::Defaults
+            )
+        })
     }
 
     pub fn detail_request(&mut self) -> Option<(u64, AdminGroupKey)> {
@@ -629,6 +647,7 @@ impl GroupsState {
         }
         match action {
             GroupAction::Create => true,
+            GroupAction::Defaults => self.defaults.is_some(),
             GroupAction::RemoveMembers => self.group().is_some() && self.member.is_some(),
             _ => self.group().is_some(),
         }
@@ -822,6 +841,7 @@ impl GroupsState {
         self.members = None;
         self.member = None;
         self.deleted = None;
+        self.defaults = None;
         self.creating = Some(CreateDraft::default());
         true
     }
@@ -1041,14 +1061,14 @@ impl GroupsState {
 
     // ---- a change's one completion path ----
 
-    fn start(&mut self, action: GroupAction, target: Option<String>) {
+    pub(super) fn start(&mut self, action: GroupAction, target: Option<String>) {
         self.changing = Some(GroupChange { action, target });
         self.unconfirmed = None;
         // A read of the group still out is older than the change.
         self.detail_generation += 1;
     }
 
-    fn end_change(&mut self) -> Option<GroupChange> {
+    pub(super) fn end_change(&mut self) -> Option<GroupChange> {
         let change = self.changing.take()?;
         self.ended += 1;
         self.list_generation += 1;
@@ -1327,6 +1347,7 @@ impl GroupsState {
         }
         if self.not_admin {
             self.creating = None;
+            self.defaults = None;
         }
     }
 }

@@ -2443,5 +2443,13 @@
   "desktopAdminPermFeaturesAutomations": "Автоматизации",
   "desktopAdminPermFeaturesCalendar": "Календарь",
   "desktopAdminPermFeaturesWebhooks": "Вебхуки",
-  "desktopAdminPermSettingsInterface": "Настройки интерфейса"
+  "desktopAdminPermSettingsInterface": "Настройки интерфейса",
+  "desktopAdminDefaultPermissions": "Разрешения по умолчанию",
+  "desktopAdminDefaultsIntro": "С этими разрешениями начинает каждый с ролью «Пользователь». Группа может только добавлять к ним.",
+  "desktopAdminDefaultsAskTitle": "Изменить, что может каждый пользователь?",
+  "desktopAdminDefaultsAskMessage": "Эти разрешения действуют для всех с ролью «Пользователь» на {server}, в каждой группе.",
+  "desktopAdminDefaultsAskSave": "Изменить для всех",
+  "desktopAdminDefaultsChangedElsewhereKept": "Разрешения по умолчанию изменились в другом месте с тех пор, как вы начали, поэтому ваши изменения не сохранены. Сейчас показано то, что есть на сервере, а ваши изменения остались, их можно сохранить.",
+  "desktopAdminDefaultsNotSent": "Разрешения по умолчанию не удалось прочитать перед сохранением, поэтому ничего не отправлено. Ваши изменения на месте.",
+  "desktopAdminDefaultsMadeUnread": "Изменение внесено, но разрешения по умолчанию не удалось прочитать снова. Показано то, что было сохранено."
 }

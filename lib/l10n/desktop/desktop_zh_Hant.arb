@@ -2443,5 +2443,13 @@
   "desktopAdminPermFeaturesAutomations": "自動化",
   "desktopAdminPermFeaturesCalendar": "行事曆",
   "desktopAdminPermFeaturesWebhooks": "Webhook",
-  "desktopAdminPermSettingsInterface": "介面設定"
+  "desktopAdminPermSettingsInterface": "介面設定",
+  "desktopAdminDefaultPermissions": "預設權限",
+  "desktopAdminDefaultsIntro": "所有使用者角色的人都從這些權限開始。群組只能在此基礎上新增。",
+  "desktopAdminDefaultsAskTitle": "變更每位使用者可以做的事？",
+  "desktopAdminDefaultsAskMessage": "這些權限適用於 {server} 上所有使用者角色的人，在每個群組中都有效。",
+  "desktopAdminDefaultsAskSave": "為所有人變更",
+  "desktopAdminDefaultsChangedElsewhereKept": "自你開始編輯以來，預設權限已在別處變更，因此你的變更未儲存。現在顯示的是伺服器上的內容，你的變更仍保留在此，可再次儲存。",
+  "desktopAdminDefaultsNotSent": "儲存前無法讀取預設權限，因此未傳送任何內容。你的變更仍在。",
+  "desktopAdminDefaultsMadeUnread": "變更已完成，但無法重新讀取預設權限。此處顯示的是已儲存的內容。"
 }
