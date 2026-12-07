@@ -228,8 +228,13 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
               : PlatformNativeDrawerHandOffOutcome.failed;
         case PlatformNativeDrawerHandOffKind.openSettings:
           // The sheet presents over whatever is on top, and the drawer going
-          // would take it along: the drawer goes first.
+          // would take it along: the drawer goes first. A page gone to
+          // meanwhile (a notification, a link) stays uncovered.
+          final shownAsked = handOffs.whereShown?.call();
           await _closeAndWait();
+          if (handOffs.whereShown?.call() != shownAsked) {
+            return PlatformNativeDrawerHandOffOutcome.cancelled;
+          }
           handOffs.openSettings();
           return PlatformNativeDrawerHandOffOutcome.committed;
         case PlatformNativeDrawerHandOffKind.openFolder:

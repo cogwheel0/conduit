@@ -124,16 +124,24 @@ void main() {
       },
     );
 
-    test('Settings opens once the drawer has gone', () async {
-      drawer.handOffs = handOffs();
-      drawer.open(TextDirection.ltr);
+    test('Settings opens once the drawer has gone, unless the person went '
+        'elsewhere meanwhile', () async {
+      var shown = 'chat page';
+      drawer.handOffs = handOffs(whereShown: () => shown);
+      for (final elsewhere in [false, true]) {
+        drawer.open(TextDirection.ltr);
 
-      final answer = handOff(_Kind.openSettings);
-      await untilCalled(() => api.close());
-      check(did).isEmpty();
-      drawer.closed();
+        final answer = handOff(_Kind.openSettings);
+        await untilCalled(() => api.close());
+        check(did).length.equals(elsewhere ? 1 : 0);
+        // A notification opened another page while the drawer slid away.
+        if (elsewhere) shown = 'notes page';
+        drawer.closed();
 
-      check(await answer).equals(_Outcome.committed);
+        check(await answer)
+            .equals(elsewhere ? _Outcome.cancelled : _Outcome.committed);
+        clearInteractions(api);
+      }
       check(did).deepEquals(['settings']);
     });
 
