@@ -1166,10 +1166,10 @@ List<int> composerAttachmentGridRows({
   return rows;
 }
 
-/// How many columns the attach panel's grid draws: its widest row, but never
-/// fewer than three while three fit, so one or two tiles keep the width they
-/// would have beside a third and the rest of their row stays blank. Mirrors
-/// `attachmentGridColumns` in the native iOS panel.
+/// How many columns the attach panel's grid draws: its widest row, except
+/// that one or two tiles take three columns while three fit, so they keep the
+/// width they would have beside a third and the rest of their row stays
+/// blank. Mirrors `attachmentGridColumns` in the native iOS panel.
 @visibleForTesting
 int composerAttachmentGridColumns({
   required int count,
@@ -1184,6 +1184,7 @@ int composerAttachmentGridColumns({
     minimumTileWidth: minimumTileWidth,
   );
   if (rows.isEmpty) return 0;
+  if (count >= 3) return rows.first;
   final fitting = ((availableWidth + spacing) / (minimumTileWidth + spacing))
       .floor();
   final fewest = fitting < 1 ? 1 : (fitting < 3 ? fitting : 3);

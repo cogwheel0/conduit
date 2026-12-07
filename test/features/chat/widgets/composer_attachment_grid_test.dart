@@ -48,6 +48,8 @@ void main() {
       expect(composerAttachmentGridColumns(count: 5, availableWidth: 362), 5);
       expect(composerAttachmentGridColumns(count: 5, availableWidth: 300), 3);
       expect(composerAttachmentGridColumns(count: 7, availableWidth: 300), 4);
+      // Four that fit three to a row still balance two and two.
+      expect(composerAttachmentGridColumns(count: 4, availableWidth: 240), 2);
     });
 
     test('never asks for more columns than fit', () {

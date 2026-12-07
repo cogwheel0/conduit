@@ -733,13 +733,13 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
         return rows
     }
 
-    /// The fewest columns the grid draws while that many fit: one or two
-    /// tiles keep the width they would have beside a third, and the rest of
-    /// their row stays blank, as a shorter last row's does.
+    /// The columns fewer tiles than this take while that many fit: one or
+    /// two tiles keep the width they would have beside a third, and the rest
+    /// of their row stays blank, as a shorter last row's does.
     static let attachmentGridMinimumColumns = 3
 
     /// How many columns a grid of [count] tiles draws: its widest row, or
-    /// [attachmentGridMinimumColumns] when that row is shorter.
+    /// [attachmentGridMinimumColumns] for fewer tiles than that.
     static func attachmentGridColumns(
         count: Int,
         availableWidth: CGFloat,
@@ -754,6 +754,7 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
         ).first else {
             return 0
         }
+        if count >= attachmentGridMinimumColumns { return widest }
         let fitting = max(1, Int((availableWidth + spacing) / (minimumTileWidth + spacing)))
         return max(widest, min(attachmentGridMinimumColumns, fitting))
     }
