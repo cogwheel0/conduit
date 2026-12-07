@@ -41,7 +41,8 @@ class NativeDrawerHandOffs {
   final Future<PlatformNativeDrawerHandOffOutcome> Function(Conversation chat)
   openChat;
 
-  /// Says that the chat named cannot open.
+  /// Shows the app's usual error: the chat named cannot open, or a hand-off
+  /// failed on its way.
   final void Function() cannotOpen;
 
   /// Starts a new chat, completing with whether one started.
@@ -245,6 +246,8 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
       }
     } on Object catch (error, stackTrace) {
       _logFailure('hand-off', error, stackTrace);
+      // The drawer goes on failed: the app says why.
+      handOffs.cannotOpen();
       return PlatformNativeDrawerHandOffOutcome.failed;
     }
   }

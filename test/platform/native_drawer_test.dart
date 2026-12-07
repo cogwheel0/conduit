@@ -111,18 +111,20 @@ void main() {
       },
     );
 
-    test(
-      'New Chat commits, and fails when none started or it throws',
-      () async {
-        drawer.handOffs = handOffs();
-        check(await handOff(_Kind.newChat)).equals(_Outcome.committed);
-        drawer.handOffs = handOffs(newChat: () async => false);
-        check(await handOff(_Kind.newChat)).equals(_Outcome.failed);
-        drawer.handOffs = handOffs(newChat: () async => throw StateError('x'));
-        check(await handOff(_Kind.newChat)).equals(_Outcome.failed);
-        check(did).deepEquals(['new chat']);
-      },
-    );
+    test('New Chat commits, and fails when none started; a throw fails and '
+        'says so', () async {
+      drawer.handOffs = handOffs();
+      check(await handOff(_Kind.newChat)).equals(_Outcome.committed);
+      drawer.handOffs = handOffs(newChat: () async => false);
+      check(await handOff(_Kind.newChat)).equals(_Outcome.failed);
+      drawer.handOffs = handOffs(newChat: () async => throw StateError('x'));
+      check(await handOff(_Kind.newChat)).equals(_Outcome.failed);
+      // A lookup that throws fails the same way: the drawer goes, so the
+      // app says why.
+      drawer.handOffs = handOffs(resolveChat: (_) => throw StateError('x'));
+      check(await handOff(_Kind.openChat, 'chat-ebb')).equals(_Outcome.failed);
+      check(did).deepEquals(['new chat', 'cannot open', 'cannot open']);
+    });
 
     test('Settings opens once the drawer has gone, unless the person went '
         'elsewhere meanwhile', () async {
