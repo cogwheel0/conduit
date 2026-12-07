@@ -9942,6 +9942,65 @@ pub struct HermesGatewayModelChange {
     pub notice: Option<String>,
 }
 
+/// Reply to `hermes.gatewayFallbacks.get`: the models a Hermes gateway
+/// tries, in order, when its default model fails. Only each entry's
+/// provider and model: what else an entry holds (its key, endpoint, wire)
+/// never leaves core. Unavailable on an API server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesGatewayFallbacksDto {
+    #[serde(default)]
+    pub available: bool,
+    #[serde(default)]
+    pub entries: Vec<HermesGatewayModelChoiceDto>,
+    /// Entries of the gateway's older `fallback_model` setting that it
+    /// still tries after `entries` and that none of them names: shown,
+    /// not edited.
+    #[serde(default)]
+    pub legacy: Vec<HermesGatewayModelChoiceDto>,
+}
+
+/// A row of a changed fallback list: the entry shown at place `from`
+/// (with everything it holds), or a model `added` to the list. Exactly
+/// one is set.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesFallbackRowDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<HermesGatewayModelChoiceDto>,
+}
+
+/// Params for `hermes.gatewayFallbacks.set`: write the list `rows` make of
+/// the one shown (`seen`), if the gateway still holds that list, for the
+/// connection named `connection` (refused when none or another is in use).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesGatewayFallbacksSet {
+    #[serde(default)]
+    pub seen: Vec<HermesGatewayModelChoiceDto>,
+    #[serde(default)]
+    pub rows: Vec<HermesFallbackRowDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
+/// How `hermes.gatewayFallbacks.set` ended, decided from a read made
+/// after it (`HermesSettingOutcome` and `HermesSettingReason` as for a
+/// gateway setting).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesGatewayFallbacksChange {
+    pub outcome: HermesSettingOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<HermesSettingReason>,
+    /// The list as read after the change (or before it, when refused
+    /// unsent after a read); null when none came.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<HermesGatewayFallbacksDto>,
+}
+
 /// A Bot Mode bot: a Hermes profile the gateway marks as a bot, with its
 /// face. Opened with `hermes.bots.open`, as its permanent Bot Chat.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -23352,6 +23411,29 @@ pub mod methods {
         type Result = super::HermesGatewayModelChange;
     }
 
+    /// The models the gateway tries when its default model fails, and a
+    /// change of that list (written whole).
+    ///
+    /// `hermes.gatewayFallbacks.get`: no params -> HermesGatewayFallbacksDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesGatewayFallbacksGet;
+
+    impl RpcMethod for HermesGatewayFallbacksGet {
+        const NAME: &'static str = "hermes.gatewayFallbacks.get";
+        type Params = NoParams;
+        type Result = super::HermesGatewayFallbacksDto;
+    }
+
+    /// `hermes.gatewayFallbacks.set`: HermesGatewayFallbacksSet -> HermesGatewayFallbacksChange.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesGatewayFallbacksSet;
+
+    impl RpcMethod for HermesGatewayFallbacksSet {
+        const NAME: &'static str = "hermes.gatewayFallbacks.set";
+        type Params = super::HermesGatewayFallbacksSet;
+        type Result = super::HermesGatewayFallbacksChange;
+    }
+
     /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
     /// Gateway's).
     ///
@@ -26475,6 +26557,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("HermesGatewayModelChange"),
     },
     MethodSpec {
+        name: "hermes.gatewayFallbacks.get",
+        params: None,
+        result: Some("HermesGatewayFallbacksDto"),
+    },
+    MethodSpec {
+        name: "hermes.gatewayFallbacks.set",
+        params: Some("HermesGatewayFallbacksSet"),
+        result: Some("HermesGatewayFallbacksChange"),
+    },
+    MethodSpec {
         name: "hermes.jobs.runs",
         params: Some("HermesJobRef"),
         result: Some("HermesSessions"),
@@ -28218,6 +28310,10 @@ pub mod conformance {
         "HermesDeliveryOptions",
         "HermesDeliveryTargetDto",
         "HermesErrorDto",
+        "HermesFallbackRowDto",
+        "HermesGatewayFallbacksChange",
+        "HermesGatewayFallbacksDto",
+        "HermesGatewayFallbacksSet",
         "HermesGatewayModelChange",
         "HermesGatewayModelChoiceDto",
         "HermesGatewayModelDto",
@@ -29015,6 +29111,12 @@ pub mod conformance {
             "HermesDeliveryOptions" => roundtrip::<super::HermesDeliveryOptions>(json),
             "HermesDeliveryTargetDto" => roundtrip::<super::HermesDeliveryTargetDto>(json),
             "HermesErrorDto" => roundtrip::<super::HermesErrorDto>(json),
+            "HermesFallbackRowDto" => roundtrip::<super::HermesFallbackRowDto>(json),
+            "HermesGatewayFallbacksChange" => {
+                roundtrip::<super::HermesGatewayFallbacksChange>(json)
+            }
+            "HermesGatewayFallbacksDto" => roundtrip::<super::HermesGatewayFallbacksDto>(json),
+            "HermesGatewayFallbacksSet" => roundtrip::<super::HermesGatewayFallbacksSet>(json),
             "HermesGatewayModelChange" => roundtrip::<super::HermesGatewayModelChange>(json),
             "HermesGatewayModelChoiceDto" => roundtrip::<super::HermesGatewayModelChoiceDto>(json),
             "HermesGatewayModelDto" => roundtrip::<super::HermesGatewayModelDto>(json),

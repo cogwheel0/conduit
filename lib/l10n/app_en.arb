@@ -12222,6 +12222,22 @@
   "@labsFooter": {
     "description": "Footer under the Labs page's switches in Settings: what the page does, that its screens are not final, and that Hermes's archived sessions are not part of the native Archived screen. 'Hermes' is a product name; keep it. 'Archived' is the name of the list, as the sidebar labels it."
   },
+  "labsChatList": "Native Chat List",
+  "@labsChatList": {
+    "description": "Switch on the Labs page in Settings that makes the sidebar's chat list a native iPhone list in the same drawer. 'Native' means built with the iPhone's own controls."
+  },
+  "labsChatListFooter": "Not finished yet: the native chat list has no search, no menus on chats, and no Archived row. Turn it off to use them. While Hermes is your only backend, the sidebar stays as it is.",
+  "@labsChatListFooter": {
+    "description": "Footer under the Labs page's Native Chat List switch: the native chat list is unfinished and lacks search, the chats' menus, and the Archived row (the sidebar's row that lists archived chats; use the same word as the sidebar's 'archived'), so turning the switch off brings them back; and with Hermes as the only backend the app's own sidebar is kept. 'Hermes' is a product name; keep it."
+  },
+  "chatListSectionExpanded": "Expanded",
+  "@chatListSectionExpanded": {
+    "description": "Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is open and shows its chats. One word."
+  },
+  "chatListSectionCollapsed": "Collapsed",
+  "@chatListSectionCollapsed": {
+    "description": "Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is closed and hides its chats. One word."
+  },
   "archivedChatsEmpty": "No archived chats",
   "@archivedChatsEmpty": {
     "description": "Shown on the native Archived chats screen when no chat is archived, for example after the last one was unarchived."

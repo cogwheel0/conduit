@@ -98,12 +98,25 @@ extension HermesDesktopGatewaySettings on HermesDesktopApiService {
     String key,
     HermesGatewaySettingValue value,
     bool Function()? stillCurrent,
-  ) async {
+  ) => _sendGatewayConfig(
+    hermesGatewaySettingPatch(key, value),
+    key: key,
+    stillCurrent: stillCurrent,
+  );
+
+  /// Sends [patch] (only the keys it holds) to PUT `/api/config`, once:
+  /// how the request ended, or null when [stillCurrent] withdrew it
+  /// unsent. Only [key] and a status reach the log.
+  Future<HermesGatewaySettingSend?> _sendGatewayConfig(
+    Map<String, Object?> patch, {
+    required String key,
+    bool Function()? stillCurrent,
+  }) async {
     try {
       await _requestJson(
         'PUT',
         '/api/config',
-        body: {'config': hermesGatewaySettingPatch(key, value)},
+        body: {'config': patch},
         resend: false,
         dashboardBeforeSend: stillCurrent,
         beforeNativeSend: stillCurrent,

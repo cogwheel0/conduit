@@ -1491,6 +1491,11 @@ abstract final class ConduitMethods {
   static const String hermesGatewayModelGet = 'hermes.gatewayModel.get';
   static const String hermesGatewayModelSet = 'hermes.gatewayModel.set';
 
+  /// The models the gateway tries when its default model fails, and a
+  /// change of that list (written whole).
+  static const String hermesGatewayFallbacksGet = 'hermes.gatewayFallbacks.get';
+  static const String hermesGatewayFallbacksSet = 'hermes.gatewayFallbacks.set';
+
   /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
   /// Gateway's).
   static const String hermesJobsRuns = 'hermes.jobs.runs';

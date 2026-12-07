@@ -58,6 +58,56 @@ final class DrawerMotionTests: XCTestCase {
   }
 }
 
+extension DrawerMotionTests {
+  func testThePageIsPushedAsideWithThePanel() {
+    // As the sliding Flutter sidebar pushes its page: by the panel's width,
+    // toward the trailing edge, the leading one right to left.
+    XCTAssertEqual(DrawerMotion(width: 300, rightToLeft: false).pageOffset(at: 0.5), 150)
+    XCTAssertEqual(DrawerMotion(width: 300, rightToLeft: true).pageOffset(at: 0.5), -150)
+    XCTAssertEqual(DrawerMotion(width: 300, rightToLeft: false).pageOffset(at: 0), 0)
+  }
+
+  func testThePagesCornersVeilAndEdgeComeUpWithTheDrawer() {
+    // `_kPushedContent…` in responsive_drawer_layout.dart: the screen's
+    // corner radius, a veil to half, a hairline edge to 12 %.
+    XCTAssertEqual(
+      DrawerMotion.pageFrame(at: 1, cornerRadius: 55),
+      DrawerPageFrame(cornerRadius: 55, veilAlpha: 0.5, edgeAlpha: 0.12))
+    XCTAssertEqual(
+      DrawerMotion.pageFrame(at: 0.5, cornerRadius: 40),
+      DrawerPageFrame(cornerRadius: 20, veilAlpha: 0.25, edgeAlpha: 0.06))
+    XCTAssertEqual(
+      DrawerMotion.pageFrame(at: 0, cornerRadius: 40),
+      DrawerPageFrame(cornerRadius: 0, veilAlpha: 0, edgeAlpha: 0))
+  }
+}
+
+final class DrawerSettleFeedbackTests: XCTestCase {
+  func testATapMarksComingToRestOnTheOtherSideOnce() {
+    var feedback = DrawerSettleFeedback()
+    feedback.settling(open: true)
+    // Within a point of where it heads: the tap comes then, not at rest.
+    XCTAssertFalse(feedback.moved(distanceToTarget: 12))
+    XCTAssertTrue(feedback.moved(distanceToTarget: 0.8))
+    XCTAssertFalse(feedback.moved(distanceToTarget: 0), "once")
+    feedback.settling(open: false)
+    XCTAssertTrue(feedback.moved(distanceToTarget: 0))
+  }
+
+  func testNoTapWhenItSettlesWhereItAlreadyRested() {
+    var feedback = DrawerSettleFeedback()
+    // A drag that went nowhere settles closed, where it began.
+    feedback.settling(open: false)
+    XCTAssertFalse(feedback.moved(distanceToTarget: 0))
+    // Caught on its way out by a finger: no tap until it settles again.
+    feedback.settling(open: true)
+    feedback.interrupted()
+    XCTAssertFalse(feedback.moved(distanceToTarget: 0))
+    feedback.settling(open: true)
+    XCTAssertTrue(feedback.moved(distanceToTarget: 0.5))
+  }
+}
+
 final class DrawerPresentationTests: XCTestCase {
   func testTheButtonSlidesItInOncePresented() {
     var presentation = DrawerPresentation()

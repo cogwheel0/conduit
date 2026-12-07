@@ -14,6 +14,10 @@ pub struct AccessPane {
     pub read: Option<AdminGroupAccess>,
     /// The latest read failed: Try Again, over what was last read.
     pub failed: Option<AdminReadFailure>,
+    /// The latest read ended with no answer (the session ended under it):
+    /// nothing reads by itself until the tab is entered again, Refresh or
+    /// Try Again.
+    pub unanswered: bool,
     /// The read out, by its number; 0 with none.
     asked: u64,
 }
@@ -32,24 +36,27 @@ impl AccessPane {
 impl GroupsState {
     /// Whether the Access tab, when it is the one shown, is to read: a group
     /// is shown and what it reaches isn't read, being read, or said to have
-    /// failed (a read whose answer was dropped leaves it unread).
+    /// failed or gone unanswered (only an entry or Try Again reads then).
     pub fn access_wanted(&self) -> bool {
         !self.not_admin
             && self.creating.is_none()
             && self.group().is_some_and(|g| {
                 self.access.as_ref().is_none_or(|a| {
-                    a.group_id != g.id || (a.read.is_none() && a.failed.is_none() && !a.reading())
+                    a.group_id != g.id
+                        || (a.read.is_none() && a.failed.is_none() && !a.unanswered && !a.reading())
                 })
             })
     }
 
     /// The read numbered `generation` ended with no answer to adopt (the
-    /// session was renewed under it): no longer out.
+    /// session ended under it): no longer out, and said so, with nothing
+    /// read again by itself.
     pub fn access_dropped(&mut self, generation: u64) {
         if let Some(pane) = self.access.as_mut()
             && pane.asked == generation
         {
             pane.asked = 0;
+            pane.unanswered = true;
         }
     }
 
@@ -65,11 +72,14 @@ impl GroupsState {
                 group_id: id.clone(),
                 read: None,
                 failed: None,
+                unanswered: false,
                 asked: 0,
             });
         }
         let generation = self.next_read();
-        self.access.as_mut()?.asked = generation;
+        let pane = self.access.as_mut()?;
+        pane.asked = generation;
+        pane.unanswered = false;
         Some((
             generation,
             AdminGroupKey {
@@ -195,17 +205,22 @@ mod tests {
     }
 
     #[test]
-    fn a_first_read_that_ends_without_an_answer_leaves_the_tab_unread() {
+    fn a_read_that_ends_without_an_answer_is_said_and_waits_for_the_next_entry() {
         let mut s = showing(vec![group("a", None)], "a");
         let (g, _) = s.access_request().unwrap();
         assert!(!s.access_wanted());
-        // The session was renewed under it: no Loading for good.
+        // The session ended under it: said (no Loading for good), and not
+        // read again by itself.
         s.access_dropped(g);
-        assert!(s.access_wanted());
+        let pane = s.access.clone().unwrap();
+        assert!(pane.unanswered && !pane.reading());
+        assert!(!s.access_wanted());
         assert!(!s.adopt_access(g, reach("a", 5)));
-        // With a read held, one dropped keeps it, and isn't asked again.
+        // Entered again (or Try Again): read, and no longer said.
         let (g, _) = s.access_request().unwrap();
+        assert!(!s.access.as_ref().unwrap().unanswered);
         assert!(s.adopt_access(g, reach("a", 5)));
+        // With a read held, one dropped keeps it, and isn't asked again.
         let (g, _) = s.access_request().unwrap();
         s.access_dropped(g);
         assert!(!s.access_wanted());

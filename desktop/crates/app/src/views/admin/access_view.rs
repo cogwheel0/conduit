@@ -14,9 +14,14 @@ use super::groups_view::failed_pane;
 use crate::l10n::ActiveL10n as _;
 
 impl AdminWindow {
-    /// Reads what the shown group reaches. One completion path; an answer
-    /// to an older read, or for another group, is dropped.
+    /// Reads what the shown group reaches, only while the tab is on screen
+    /// ([`Self::access_on_screen`]): the server reads every model,
+    /// knowledge base and tool for it. One completion path; an answer to an
+    /// older read, or for another group, is dropped.
     pub(super) fn read_access(&mut self, cx: &mut Context<Self>) {
+        if !self.access_on_screen() {
+            return;
+        }
         let Some((generation, key)) = self.groups.access_request() else {
             return;
         };
@@ -67,9 +72,19 @@ impl AdminWindow {
             },
         );
         let failed = pane.failed.map(|f| ReadFailed::of(GroupRead::Group, f));
+        // The session ended under the last read: said, with Try Again.
+        let unanswered = |retry: conduit_components::views::kit::ClickHandler| {
+            super::message_pane(
+                l.desktop_admin_access_unanswered(),
+                Some((l.desktop_try_again(), retry)),
+                &t,
+            )
+            .into_any_element()
+        };
         let Some(read) = pane.read else {
             return match failed {
                 Some(failed) => failed_pane(failed, server, retry, &l, &t),
+                None if pane.unanswered => unanswered(retry),
                 None => {
                     super::note("admin-access-loading", l.desktop_loading(), &t).into_any_element()
                 }
@@ -100,7 +115,10 @@ impl AdminWindow {
             .flex_col()
             .gap(px(14.))
             .when_some(failed, |d, failed| {
-                d.child(failed_pane(failed, server, retry, &l, &t))
+                d.child(failed_pane(failed, server, retry.clone(), &l, &t))
+            })
+            .when(pane.unanswered && failed.is_none(), |d| {
+                d.child(unanswered(retry.clone()))
             })
             .children(kinds.into_iter().map(|(id, title, list, none)| {
                 let count = if list.items.is_empty() {
@@ -117,30 +135,51 @@ impl AdminWindow {
                     .gap(px(4.))
                     .child(conduit_components::views::kit::heading(
                         SharedString::from(format!("admin-access-{id}-heading")),
-                        title,
+                        title.clone(),
                         3,
                         t.metrics.control,
                         FontWeight::SEMIBOLD,
                         t.roles.text,
                     ))
+                    // Read in the order drawn: the count, then each name.
                     .child(
                         div()
+                            .id(SharedString::from(format!("admin-access-{id}-count")))
+                            .role(Role::Label)
+                            .aria_label(SharedString::from(count.clone()))
                             .text_size(px(t.metrics.small))
                             .text_color(t.roles.text_subtle)
                             .child(count),
                     )
-                    .children(list.items.into_iter().map(|item| {
-                        let name = if item.name.is_empty() {
-                            item.id
-                        } else {
-                            item.name
-                        };
-                        div()
-                            .text_size(px(t.metrics.control))
-                            .text_color(t.roles.text)
-                            .truncate()
-                            .child(name)
-                    }))
+                    .when(!list.items.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .id(SharedString::from(format!("admin-access-{id}-items")))
+                                .role(Role::List)
+                                .aria_label(SharedString::from(title.clone()))
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .children(list.items.into_iter().map(|item| {
+                                    let name = if item.name.is_empty() {
+                                        item.id.clone()
+                                    } else {
+                                        item.name
+                                    };
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "admin-access-{id}-item-{}",
+                                            item.id
+                                        )))
+                                        .role(Role::ListItem)
+                                        .aria_label(SharedString::from(name.clone()))
+                                        .text_size(px(t.metrics.control))
+                                        .text_color(t.roles.text)
+                                        .truncate()
+                                        .child(name)
+                                })),
+                        )
+                    })
             }))
             .into_any_element()
     }

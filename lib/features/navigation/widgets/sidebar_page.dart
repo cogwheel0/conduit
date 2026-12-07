@@ -8,17 +8,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:conduit_core/services/settings_service.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesOnlyModeProvider;
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
-    show kNativeScreensBuilt, nativeScreensOfferedProvider;
+    show kNativeScreensBuilt;
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
-import 'package:flutter/foundation.dart' show kDebugMode, kReleaseMode;
+import 'package:flutter/foundation.dart' show kDebugMode;
 
 import 'package:conduit_core/sync/sync_engine.dart';
 
 import '../../../core/services/haptic_service.dart';
-import '../../../platform/native_drawer.dart';
+import '../../../platform/native_drawer.dart' show nativeDrawerChosenProvider;
 import '../../../platform/native_screen_launch.dart';
 import '../../../platform/native_screens.dart';
 import '../../../shared/services/navigation_service.dart';
@@ -627,10 +625,17 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
       selectSidebarTab(context, ref, index);
     }
 
+    // Under the native drawer this sidebar is built but never shown, and
+    // the drawer opens the destinations as full pages: a destination tab
+    // left selected here would keep a second list of it at work.
+    final chatsIndex = navigation.tabs.indexOf(SidebarTabId.chats);
+    final stackIndex = ref.watch(nativeDrawerChosenProvider) && chatsIndex >= 0
+        ? chatsIndex
+        : activeIndex;
     final sidebarTabStack = _withHistoryHeader(
       _SidebarTabStack(
         tabs: tabs,
-        activeIndex: activeIndex,
+        activeIndex: stackIndex,
         showBottomNavigation: hasBottomNavigationBar,
       ),
     );
@@ -735,13 +740,26 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
 void _selectSlidingSidebarTab(BuildContext context, WidgetRef ref, int index) {
   final navigation = ref.read(sidebarNavigationSnapshotProvider);
   if (index < 0 || index >= navigation.tabs.length) return;
-  final selected = sidebarTabDescriptor(navigation.tabs[index]);
+  openSidebarDestinationPage(context, ref, navigation.tabs[index]);
+}
+
+/// Shows [destination]'s full page, as the sliding sidebar's rows do. The
+/// native chat list leaves the sidebar's own tab as it is ([selectTab]
+/// false): in the tabbed layout, Flutter's sidebar under it would show the
+/// destination's list too, a second one at work.
+void openSidebarDestinationPage(
+  BuildContext context,
+  WidgetRef ref,
+  SidebarTabId destination, {
+  bool selectTab = true,
+}) {
+  final selected = sidebarTabDescriptor(destination);
   final current = sidebarTabForLocation(NavigationService.currentRoute ?? '');
   if (current != selected.id) {
     sidebarTabDescriptor(current).behavior.onDeselected(ref);
     selected.behavior.onSelected(ref);
   }
-  ref.read(sidebarActiveTabProvider.notifier).set(selected.id);
+  if (selectTab) ref.read(sidebarActiveTabProvider.notifier).set(selected.id);
   closeSidebarSearch(ref);
   NavigationService.router.go(selected.location);
   closeSidebarDrawerIfOverlay(context);
@@ -976,8 +994,7 @@ class _SlidingSidebarPage extends ConsumerWidget {
 }
 
 /// [child]'s histories under [header], and in debug iOS builds with native
-/// screens under the native placeholder's entry first, whatever the backend,
-/// then (debug and profile builds) the chat list's measuring entries.
+/// screens under the native placeholder's entry first, whatever the backend.
 Widget _withHistoryHeader(Widget child, [Widget? header]) {
   final rows = [
     if (kDebugMode && kNativeScreensBuilt && Platform.isIOS)
@@ -986,11 +1003,6 @@ Widget _withHistoryHeader(Widget child, [Widget? header]) {
         label: 'Native placeholder (debug)',
         screen: NativeScreen.placeholder,
       ),
-    // Profile builds too, where the drawer's lag is measured.
-    if (!kReleaseMode && kNativeScreensBuilt && Platform.isIOS)
-      const _NativeDrawerEntry(),
-    if (!kReleaseMode && kNativeScreensBuilt && Platform.isIOS)
-      const _ChatListMeasureEntries(),
     ?header,
   ];
   if (rows.isEmpty) return child;
@@ -1005,73 +1017,19 @@ Widget _withHistoryHeader(Widget child, [Widget? header]) {
   );
 }
 
-/// Debug and profile builds with native screens only, on an iPhone, and not
-/// while Hermes is the only backend (it keeps Flutter's sidebar): the row
-/// that makes the native drawer the phone's sidebar.
-class _NativeDrawerEntry extends ConsumerWidget {
-  const _NativeDrawerEntry();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final offered = ref.watch(nativeScreensOfferedProvider).value ?? false;
-    if (!offered || ref.watch(hermesOnlyModeProvider)) {
-      return const SizedBox.shrink();
-    }
-    return const _NativeDebugEntry(
-      key: ValueKey<String>('sidebar-native-drawer'),
-      label: 'Native drawer (debug)',
-    );
-  }
-}
-
-/// Debug and profile builds with native screens only, on an iPhone, and not
-/// while Hermes is the only backend (there is no Chats list): the chat
-/// list's rows in SwiftUI and in UIKit, to measure which the native list
-/// should use. Nothing on them is wired.
-class _ChatListMeasureEntries extends ConsumerWidget {
-  const _ChatListMeasureEntries();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final offered = ref.watch(nativeScreensOfferedProvider).value ?? false;
-    if (!offered || ref.watch(hermesOnlyModeProvider)) {
-      return const SizedBox.shrink();
-    }
-    return const Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _NativeDebugEntry(
-          key: ValueKey<String>('sidebar-native-chat-list-swiftui'),
-          label: 'Chat list, SwiftUI (measure)',
-          screen: NativeScreen.chatListMeasureSwiftUI,
-        ),
-        _NativeDebugEntry(
-          key: ValueKey<String>('sidebar-native-chat-list-uikit'),
-          label: 'Chat list, UIKit (measure)',
-          screen: NativeScreen.chatListMeasureUIKit,
-        ),
-      ],
-    );
-  }
-}
-
 /// Opens a native screen that stands for no Flutter screen directly: the
 /// placeholder, which proves the way into a native screen and back
-/// (docs/internals/phone-protocol-host.md), or a measuring screen. Its
-/// label is debug text, not an app string.
-///
-/// With no [screen], it makes the native drawer the phone's sidebar
-/// instead, until its placeholder hands Flutter's back or the app restarts:
-/// the drag and the bar button then open the native drawer.
+/// (docs/internals/phone-protocol-host.md). Its label is debug text, not an
+/// app string.
 class _NativeDebugEntry extends ConsumerWidget {
   const _NativeDebugEntry({
     required super.key,
     required this.label,
-    this.screen,
+    required this.screen,
   });
 
   final String label;
-  final NativeScreen? screen;
+  final NativeScreen screen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1079,7 +1037,7 @@ class _NativeDebugEntry extends ConsumerWidget {
     final scaler = MediaQuery.textScalerOf(context);
     return ChatStyleSidebarTile(
       selected: false,
-      onTap: () => unawaited(_open(context, ref)),
+      onTap: () => unawaited(presentNativeScreen(context, ref, screen)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(
           minHeight: kConversationTileMinHeight,
@@ -1119,16 +1077,6 @@ class _NativeDebugEntry extends ConsumerWidget {
         ),
       ),
     );
-  }
-
-  Future<void> _open(BuildContext context, WidgetRef ref) async {
-    final screen = this.screen;
-    if (screen != null) {
-      await presentNativeScreen(context, ref, screen);
-      return;
-    }
-    closeSidebarDrawerIfOverlay(context);
-    NativeDrawer.instance.debugChosen.value = true;
   }
 }
 

@@ -542,7 +542,7 @@ impl AdminWindow {
         if self.group_tab == GroupTab::Permissions && self.groups.permissions_wanted() {
             self.read_permissions(cx);
         }
-        if self.group_tab == GroupTab::Access && self.groups.access_wanted() {
+        if self.groups.access_wanted() {
             self.read_access(cx);
         }
         if self.groups.defaults_wanted() {

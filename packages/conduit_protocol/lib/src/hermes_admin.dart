@@ -913,3 +913,74 @@ abstract class HermesGatewayModelChange with _$HermesGatewayModelChange {
   factory HermesGatewayModelChange.fromJson(Map<String, dynamic> json) =>
       _$HermesGatewayModelChangeFromJson(json);
 }
+
+/// Reply to `hermes.gatewayFallbacks.get`: the models a Hermes gateway
+/// tries, in order, when its default model fails. Only each entry's
+/// provider and model: what else an entry holds (its key, endpoint, wire)
+/// never leaves core. Unavailable on an API server.
+@freezed
+abstract class HermesGatewayFallbacksDto with _$HermesGatewayFallbacksDto {
+  const factory HermesGatewayFallbacksDto({
+    @Default(false) bool available,
+    @Default(<HermesGatewayModelChoiceDto>[])
+    List<HermesGatewayModelChoiceDto> entries,
+
+    /// Entries of the gateway's older `fallback_model` setting that it
+    /// still tries after [entries] and that none of them names: shown,
+    /// not edited.
+    @Default(<HermesGatewayModelChoiceDto>[])
+    List<HermesGatewayModelChoiceDto> legacy,
+  }) = _HermesGatewayFallbacksDto;
+
+  factory HermesGatewayFallbacksDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesGatewayFallbacksDtoFromJson(json);
+}
+
+/// A row of a changed fallback list: the entry shown at place [from]
+/// (with everything it holds), or a model [added] to the list. Exactly
+/// one is set.
+@freezed
+abstract class HermesFallbackRowDto with _$HermesFallbackRowDto {
+  const factory HermesFallbackRowDto({
+    int? from,
+    HermesGatewayModelChoiceDto? added,
+  }) = _HermesFallbackRowDto;
+
+  factory HermesFallbackRowDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesFallbackRowDtoFromJson(json);
+}
+
+/// Params for `hermes.gatewayFallbacks.set`: write the list [rows] make of
+/// the one shown ([seen]), if the gateway still holds that list, for the
+/// connection named [connection] (refused when none or another is in use).
+@freezed
+abstract class HermesGatewayFallbacksSet with _$HermesGatewayFallbacksSet {
+  const factory HermesGatewayFallbacksSet({
+    @Default(<HermesGatewayModelChoiceDto>[])
+    List<HermesGatewayModelChoiceDto> seen,
+    @Default(<HermesFallbackRowDto>[]) List<HermesFallbackRowDto> rows,
+    String? connection,
+  }) = _HermesGatewayFallbacksSet;
+
+  factory HermesGatewayFallbacksSet.fromJson(Map<String, dynamic> json) =>
+      _$HermesGatewayFallbacksSetFromJson(json);
+}
+
+/// How `hermes.gatewayFallbacks.set` ended, decided from a read made
+/// after it ([HermesSettingOutcome] and [HermesSettingReason] as for a
+/// gateway setting).
+@freezed
+abstract class HermesGatewayFallbacksChange
+    with _$HermesGatewayFallbacksChange {
+  const factory HermesGatewayFallbacksChange({
+    required HermesSettingOutcome outcome,
+    HermesSettingReason? reason,
+
+    /// The list as read after the change (or before it, when refused
+    /// unsent after a read); null when none came.
+    HermesGatewayFallbacksDto? current,
+  }) = _HermesGatewayFallbacksChange;
+
+  factory HermesGatewayFallbacksChange.fromJson(Map<String, dynamic> json) =>
+      _$HermesGatewayFallbacksChangeFromJson(json);
+}
