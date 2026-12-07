@@ -2085,6 +2085,62 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     outcome: HermesModelChangeOutcome.refused,
     reason: HermesModelChangeReason.restartRequired,
   ),
+  'hermesGatewayFallbacksDto': const HermesGatewayFallbacksDto(
+    available: true,
+    entries: <HermesGatewayModelChoiceDto>[
+      HermesGatewayModelChoiceDto(
+        provider: 'harbor-labs',
+        model: 'kestrel-pro',
+      ),
+      HermesGatewayModelChoiceDto(provider: 'lumen-ai', model: 'lumen-7b'),
+    ],
+    legacy: <HermesGatewayModelChoiceDto>[
+      HermesGatewayModelChoiceDto(
+        provider: 'lumen-ai',
+        model: 'lumen-reasoner',
+      ),
+    ],
+  ),
+  'hermesGatewayFallbacksUnavailable': const HermesGatewayFallbacksDto(),
+  'hermesFallbackRowKept': const HermesFallbackRowDto(from: 1),
+  'hermesFallbackRowAdded': const HermesFallbackRowDto(
+    added: HermesGatewayModelChoiceDto(
+      provider: 'lumen-ai',
+      model: 'lumen-reasoner',
+    ),
+  ),
+  'hermesGatewayFallbacksSet': const HermesGatewayFallbacksSet(
+    seen: <HermesGatewayModelChoiceDto>[
+      HermesGatewayModelChoiceDto(
+        provider: 'harbor-labs',
+        model: 'kestrel-pro',
+      ),
+      HermesGatewayModelChoiceDto(provider: 'lumen-ai', model: 'lumen-7b'),
+    ],
+    rows: <HermesFallbackRowDto>[
+      HermesFallbackRowDto(from: 1),
+      HermesFallbackRowDto(
+        added: HermesGatewayModelChoiceDto(
+          provider: 'lumen-ai',
+          model: 'lumen-reasoner',
+        ),
+      ),
+    ],
+    connection: '0a1b2c3d:2',
+  ),
+  'hermesGatewayFallbacksChange': const HermesGatewayFallbacksChange(
+    outcome: HermesSettingOutcome.made,
+    current: HermesGatewayFallbacksDto(
+      available: true,
+      entries: <HermesGatewayModelChoiceDto>[
+        HermesGatewayModelChoiceDto(provider: 'lumen-ai', model: 'lumen-7b'),
+      ],
+    ),
+  ),
+  'hermesGatewayFallbacksChangeRefused': const HermesGatewayFallbacksChange(
+    outcome: HermesSettingOutcome.refused,
+    reason: HermesSettingReason.changedElsewhere,
+  ),
   'hermesJobDtoScheduled': const HermesJobDto(
     id: 'j3',
     name: 'Standup',
@@ -6276,6 +6332,14 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesGatewayModelChange': HermesGatewayModelChange.fromJson,
       'hermesGatewayModelChangeConfirm': HermesGatewayModelChange.fromJson,
       'hermesGatewayModelChangeRefused': HermesGatewayModelChange.fromJson,
+      'hermesGatewayFallbacksDto': HermesGatewayFallbacksDto.fromJson,
+      'hermesGatewayFallbacksUnavailable': HermesGatewayFallbacksDto.fromJson,
+      'hermesFallbackRowKept': HermesFallbackRowDto.fromJson,
+      'hermesFallbackRowAdded': HermesFallbackRowDto.fromJson,
+      'hermesGatewayFallbacksSet': HermesGatewayFallbacksSet.fromJson,
+      'hermesGatewayFallbacksChange': HermesGatewayFallbacksChange.fromJson,
+      'hermesGatewayFallbacksChangeRefused':
+          HermesGatewayFallbacksChange.fromJson,
       'hermesApprovalModeSet': HermesApprovalModeSet.fromJson,
       'hermesJobDtoScheduled': HermesJobDto.fromJson,
       'hermesJobsScheduling': HermesJobs.fromJson,

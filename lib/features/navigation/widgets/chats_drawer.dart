@@ -61,6 +61,18 @@ IconData sidebarSectionDisclosureIcon(bool isExpanded) {
   return isExpanded ? Icons.expand_more : Icons.chevron_right_rounded;
 }
 
+/// Shows the folder page of [folderId], as the sidebar's folder row does;
+/// false when it is already shown.
+bool showSidebarFolderPage(WidgetRef ref, String folderId) {
+  if (NavigationService.currentFolderId == folderId) return false;
+  ref.read(pendingFolderIdProvider.notifier).clear();
+  NavigationService.router.goNamed(
+    RouteNames.folder,
+    pathParameters: {'id': folderId},
+  );
+  return true;
+}
+
 class ChatsDrawer extends ConsumerStatefulWidget {
   const ChatsDrawer({super.key});
 
@@ -506,16 +518,8 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   }
 
   void _openFolderPage(String folderId) {
-    if (NavigationService.currentFolderId == folderId) {
-      return;
-    }
-
+    if (!showSidebarFolderPage(ref, folderId)) return;
     ConduitHaptics.selectionClick();
-    ref.read(pendingFolderIdProvider.notifier).clear();
-    NavigationService.router.goNamed(
-      RouteNames.folder,
-      pathParameters: {'id': folderId},
-    );
 
     if (mounted) {
       closeSidebarDrawerIfOverlay(context);

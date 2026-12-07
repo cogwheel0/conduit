@@ -346,13 +346,7 @@ enum class PlatformNativeScreen(val raw: Int) {
   /** Debug builds only: proves the way in and out. */
   PLACEHOLDER(0),
   /** The sidebar's archived chats, as a screen of their own. */
-  ARCHIVED_CHATS(1),
-  /**
-   * Debug and profile builds only: the chat list's rows in SwiftUI, then
-   * in UIKit, to measure which the native list should use.
-   */
-  CHAT_LIST_MEASURE_SWIFT_UI(2),
-  CHAT_LIST_MEASURE_UIKIT(3);
+  ARCHIVED_CHATS(1);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeScreen? {
@@ -400,11 +394,8 @@ enum class PlatformSceneActivation(val raw: Int) {
 
 /** What a native drawer shows: one value per drawer content. */
 enum class PlatformNativeDrawerContent(val raw: Int) {
-  /**
-   * Debug and profile builds only: proves the drawer's movement and its
-   * hand-offs, and measures its lag.
-   */
-  PLACEHOLDER(0);
+  /** The sidebar's Chats history. */
+  CHAT_LIST(0);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeDrawerContent? {
@@ -4095,6 +4086,93 @@ data class PlatformNativeScreenResult (
   }
 }
 
+/**
+ * What Flutter shows under the drawer, which the drawer marks.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeDrawerShown (
+  /** The chat open in Flutter, as the protocol's `chats.list` names it. */
+  val chatId: String? = null,
+  /** The folder whose page Flutter shows. */
+  val folderId: String? = null,
+  /** The destination page Flutter shows, one of [destinations]. */
+  val destination: String? = null,
+  /**
+   * The sidebar's destinations besides its chats, in its order, by the
+   * core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
+   */
+  val destinations: List<String>,
+  /**
+   * The sidebar profile button's image, as its native glass button draws
+   * it: the account's photo or initials centred on a 44 pt canvas (PNG).
+   * Null while it loads, or with no account to show.
+   */
+  val profileImage: ByteArray? = null,
+  /**
+   * What the page pushed aside looks like, as the sliding sidebar draws
+   * it: the corner radius it reaches when open (the screen's), the page's
+   * colour behind those corners and under its veil, and its text's colour,
+   * toward which the veil greys and in which its edge is drawn (ARGB).
+   */
+  val pageCornerRadius: Double,
+  val pageColor: Long,
+  val pageTextColor: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeDrawerShown {
+      val chatId = pigeonVar_list[0] as String?
+      val folderId = pigeonVar_list[1] as String?
+      val destination = pigeonVar_list[2] as String?
+      val destinations = pigeonVar_list[3] as List<String>
+      val profileImage = pigeonVar_list[4] as ByteArray?
+      val pageCornerRadius = pigeonVar_list[5] as Double
+      val pageColor = pigeonVar_list[6] as Long
+      val pageTextColor = pigeonVar_list[7] as Long
+      return PlatformNativeDrawerShown(chatId, folderId, destination, destinations, profileImage, pageCornerRadius, pageColor, pageTextColor)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      chatId,
+      folderId,
+      destination,
+      destinations,
+      profileImage,
+      pageCornerRadius,
+      pageColor,
+      pageTextColor,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeDrawerShown
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.folderId, other.folderId) && ConduitPlatformApisPigeonUtils.deepEquals(this.destination, other.destination) && ConduitPlatformApisPigeonUtils.deepEquals(this.destinations, other.destinations) && ConduitPlatformApisPigeonUtils.deepEquals(this.profileImage, other.profileImage) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageCornerRadius, other.pageCornerRadius) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.chatId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.folderId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destination)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destinations)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.profileImage)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageCornerRadius)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageColor)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageTextColor)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeDrawerShown(chatId=$chatId, folderId=$folderId, destination=$destination, destinations=$destinations, profileImage=${profileImage?.contentToString()}, pageCornerRadius=$pageCornerRadius, pageColor=$pageColor, pageTextColor=$pageTextColor)"
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class PlatformNativeDrawerRequest (
   val content: PlatformNativeDrawerContent,
@@ -4102,20 +4180,23 @@ data class PlatformNativeDrawerRequest (
    * Flutter's layout direction: the drawer comes from the trailing edge in
    * a right-to-left language.
    */
-  val rightToLeft: Boolean
+  val rightToLeft: Boolean,
+  val shown: PlatformNativeDrawerShown
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): PlatformNativeDrawerRequest {
       val content = pigeonVar_list[0] as PlatformNativeDrawerContent
       val rightToLeft = pigeonVar_list[1] as Boolean
-      return PlatformNativeDrawerRequest(content, rightToLeft)
+      val shown = pigeonVar_list[2] as PlatformNativeDrawerShown
+      return PlatformNativeDrawerRequest(content, rightToLeft, shown)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       content,
       rightToLeft,
+      shown,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -4126,17 +4207,18 @@ data class PlatformNativeDrawerRequest (
       return true
     }
     val other = other as PlatformNativeDrawerRequest
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.content, other.content) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.content, other.content) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.shown, other.shown)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.content)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.rightToLeft)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.shown)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeDrawerRequest(content=$content, rightToLeft=$rightToLeft)"
+    return "PlatformNativeDrawerRequest(content=$content, rightToLeft=$rightToLeft, shown=$shown)"
   }
 }
 
@@ -4993,45 +5075,50 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
       }
       208.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeDrawerRequest.fromList(it)
+          PlatformNativeDrawerShown.fromList(it)
         }
       }
       209.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeDrawerHandOff.fromList(it)
+          PlatformNativeDrawerRequest.fromList(it)
         }
       }
       210.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushSubscription.fromList(it)
+          PlatformNativeDrawerHandOff.fromList(it)
         }
       }
       211.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushToken.fromList(it)
+          PlatformPushSubscription.fromList(it)
         }
       }
       212.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushConfig.fromList(it)
+          PlatformPushToken.fromList(it)
         }
       }
       213.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushMessage.fromList(it)
+          PlatformPushConfig.fromList(it)
         }
       }
       214.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushTap.fromList(it)
+          PlatformPushMessage.fromList(it)
         }
       }
       215.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBrowserAuthRequest.fromList(it)
+          PlatformPushTap.fromList(it)
         }
       }
       216.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformBrowserAuthRequest.fromList(it)
+        }
+      }
+      217.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           PlatformBrowserAuthResult.fromList(it)
         }
@@ -5357,40 +5444,44 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
         stream.write(207)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeDrawerRequest -> {
+      is PlatformNativeDrawerShown -> {
         stream.write(208)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeDrawerHandOff -> {
+      is PlatformNativeDrawerRequest -> {
         stream.write(209)
         writeValue(stream, value.toList())
       }
-      is PlatformPushSubscription -> {
+      is PlatformNativeDrawerHandOff -> {
         stream.write(210)
         writeValue(stream, value.toList())
       }
-      is PlatformPushToken -> {
+      is PlatformPushSubscription -> {
         stream.write(211)
         writeValue(stream, value.toList())
       }
-      is PlatformPushConfig -> {
+      is PlatformPushToken -> {
         stream.write(212)
         writeValue(stream, value.toList())
       }
-      is PlatformPushMessage -> {
+      is PlatformPushConfig -> {
         stream.write(213)
         writeValue(stream, value.toList())
       }
-      is PlatformPushTap -> {
+      is PlatformPushMessage -> {
         stream.write(214)
         writeValue(stream, value.toList())
       }
-      is PlatformBrowserAuthRequest -> {
+      is PlatformPushTap -> {
         stream.write(215)
         writeValue(stream, value.toList())
       }
-      is PlatformBrowserAuthResult -> {
+      is PlatformBrowserAuthRequest -> {
         stream.write(216)
+        writeValue(stream, value.toList())
+      }
+      is PlatformBrowserAuthResult -> {
+        stream.write(217)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -6305,6 +6396,8 @@ interface NativeDrawerHostApi {
   fun dragEnded(velocity: Double)
   /** Slides the drawer away, if it is up: Flutter went somewhere else. */
   fun close()
+  /** What Flutter shows changed while the drawer is up. */
+  fun update(shown: PlatformNativeDrawerShown)
 
   companion object {
     /** The codec used by NativeDrawerHostApi. */
@@ -6402,6 +6495,24 @@ interface NativeDrawerHostApi {
           channel.setMessageHandler(null)
         }
       }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDrawerHostApi.update$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val shownArg = args[0] as PlatformNativeDrawerShown
+            val wrapped: List<Any?> = try {
+              api.update(shownArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
     }
   }
 }
@@ -6442,27 +6553,6 @@ class NativeDrawerFlutterApi(private val binaryMessenger: BinaryMessenger, priva
 {
     val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
     val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.closed$separatedMessageChannelSuffix"
-    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
-    channel.send(null) {
-      if (it is List<*>) {
-        if (it.size > 1) {
-          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
-        } else {
-          callback(Result.success(Unit))
-        }
-      } else {
-        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
-      }
-    }
-  }
-  /**
-   * Debug and profile builds only: the placeholder's way back to Flutter's
-   * drawer.
-   */
-  fun useFlutterDrawer(callback: (Result<Unit>) -> Unit)
-{
-    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
-    val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.useFlutterDrawer$separatedMessageChannelSuffix"
     val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
     channel.send(null) {
       if (it is List<*>) {

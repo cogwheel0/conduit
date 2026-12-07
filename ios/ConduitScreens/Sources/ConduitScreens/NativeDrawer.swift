@@ -2,7 +2,10 @@ import Foundation
 
 /// The native drawer's movement as numbers: where it is (0 closed, 1 open),
 /// where a drag puts it, and where a release settles it. It moves as the
-/// Flutter drawer does (`responsive_drawer_layout.dart`), which it replaces.
+/// sliding Flutter sidebar does (`responsive_drawer_layout.dart` with
+/// `roundPushedContent`), whichever layout Flutter's sidebar is set to: the
+/// page is pushed aside with the panel, its corners round, a veil and an
+/// edge come up on it, and nothing dims it.
 public struct DrawerMotion: Equatable, Sendable {
   /// Faster than this, in points a second, a release goes the way it moves.
   public static let flingVelocity = 300.0
@@ -39,6 +42,32 @@ public struct DrawerMotion: Equatable, Sendable {
     return Self.clamped(1 - offset / width * (rightToLeft ? 1 : -1))
   }
 
+  /// How far the page beside the panel is pushed toward the trailing edge
+  /// (the leading one right to left) at `progress`: by the panel's width.
+  public func pageOffset(at progress: Double) -> Double {
+    progress * width * (rightToLeft ? -1 : 1)
+  }
+
+  /// How far the veil over the pushed page comes up, and the grey it is:
+  /// this far from the page's colour toward its text's
+  /// (`_kPushedContentVeilOpacity`, `_kPushedContentVeilTone`).
+  public static let pageVeilOpacity = 0.5
+  public static let pageVeilTone = 0.16
+  /// The hairline round the pushed page, in its text's colour
+  /// (`_kPushedContentEdgeOpacity`, `_kPushedContentEdgeWidth`).
+  public static let pageEdgeOpacity = 0.12
+  public static let pageEdgeWidth = 1.0
+
+  /// The pushed page's frame at `progress`, its corners reaching
+  /// `cornerRadius` (the screen's, as Flutter reports it) when open.
+  public static func pageFrame(at progress: Double, cornerRadius: Double) -> DrawerPageFrame {
+    let progress = clamped(progress)
+    return DrawerPageFrame(
+      cornerRadius: cornerRadius * progress,
+      veilAlpha: pageVeilOpacity * progress,
+      edgeAlpha: pageEdgeOpacity * progress)
+  }
+
   /// A sideways movement on screen, in points toward open.
   public func towardOpen(_ dx: Double) -> Double {
     rightToLeft ? -dx : dx
@@ -64,6 +93,51 @@ public struct DrawerMotion: Equatable, Sendable {
 
   private static func clamped(_ progress: Double) -> Double {
     min(max(progress, 0), 1)
+  }
+}
+
+/// How the page beside the open drawer looks at one point of the movement.
+public struct DrawerPageFrame: Equatable, Sendable {
+  public var cornerRadius: Double
+  public var veilAlpha: Double
+  public var edgeAlpha: Double
+
+  public init(cornerRadius: Double, veilAlpha: Double, edgeAlpha: Double) {
+    self.cornerRadius = cornerRadius
+    self.veilAlpha = veilAlpha
+    self.edgeAlpha = edgeAlpha
+  }
+}
+
+/// When the drawer plays its light tap: as the sliding Flutter sidebar's
+/// settle haptic, once it lands within a point of the end it heads for
+/// (before the spring comes to rest), and only when that end is not the
+/// one it last rested at.
+public struct DrawerSettleFeedback: Equatable, Sendable {
+  /// Within this many points of its end, the drawer counts as there
+  /// (`_kSettleLandingDistance`).
+  public static let landingDistance = 1.0
+
+  private var restedOpen = false
+  private var heading: Bool?
+
+  public init() {}
+
+  /// A settle toward open (or closed) began.
+  public mutating func settling(open: Bool) {
+    heading = open == restedOpen ? nil : open
+  }
+
+  /// A finger caught it: the release settles it again.
+  public mutating func interrupted() { heading = nil }
+
+  /// It moved to `distanceToTarget` points from where it heads; true when
+  /// that is the moment to tap.
+  public mutating func moved(distanceToTarget: Double) -> Bool {
+    guard let heading, distanceToTarget <= Self.landingDistance else { return false }
+    self.heading = nil
+    restedOpen = heading
+    return true
   }
 }
 
@@ -123,6 +197,48 @@ public struct DrawerPresentation: Equatable, Sendable {
     if presented { return true }
     closedEarly = true
     return false
+  }
+}
+
+/// What Flutter shows under the drawer, as it tells it when the drawer
+/// opens and again whenever that changes while it is up.
+public struct DrawerShown: Equatable, Sendable {
+  /// The chat Flutter has open, as `chats.list` names it.
+  public var chatId: String?
+  /// The folder whose page Flutter shows.
+  public var folderId: String?
+  /// The destination page Flutter shows, one of `destinations`.
+  public var destination: String?
+  /// The destinations the sidebar offers besides its chats, in its order:
+  /// `hermes`, `notes`, `terminal`, `channels`, by the core's tab rule.
+  public var destinations: [String]
+  /// The sidebar profile button's image as its native glass button draws
+  /// it (PNG, a 44 pt canvas); nil while it loads.
+  public var profileImage: Data?
+  /// The pushed page's look: the radius its corners reach when open, its
+  /// colour, and its text's colour (ARGB), as the sliding sidebar draws it.
+  public var pageCornerRadius: Double
+  public var pageColor: UInt32
+  public var pageTextColor: UInt32
+
+  public init(
+    chatId: String? = nil,
+    folderId: String? = nil,
+    destination: String? = nil,
+    destinations: [String] = [],
+    profileImage: Data? = nil,
+    pageCornerRadius: Double = 36,
+    pageColor: UInt32 = 0xFFFF_FFFF,
+    pageTextColor: UInt32 = 0xFF00_0000
+  ) {
+    self.chatId = chatId
+    self.folderId = folderId
+    self.destination = destination
+    self.destinations = destinations
+    self.profileImage = profileImage
+    self.pageCornerRadius = pageCornerRadius
+    self.pageColor = pageColor
+    self.pageTextColor = pageTextColor
   }
 }
 

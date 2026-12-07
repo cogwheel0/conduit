@@ -51,6 +51,7 @@ pub mod files;
 pub mod hermes_admin;
 pub mod hermes_agent_settings;
 pub mod hermes_default_model;
+pub mod hermes_fallbacks;
 pub mod hermes_rooms;
 pub mod hermes_work;
 pub mod interface;

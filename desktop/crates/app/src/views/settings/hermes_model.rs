@@ -27,6 +27,7 @@ use crate::stores::Stores;
 use crate::stores::hermes_admin::Opened;
 use crate::stores::hermes_agent_settings::Section;
 use crate::stores::hermes_default_model::{DefaultModel, Ended, ModelNotice};
+use crate::stores::hermes_fallbacks::FallbackEdit;
 use crate::views::forms;
 use crate::views::sheet::{self, SheetBody};
 
@@ -47,6 +48,20 @@ pub fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("up", SelectPrevious, c),
         KeyBinding::new("down", SelectNext, c),
     ]
+}
+
+/// How a change of the Model section's `title` ended, as said under it.
+pub fn notice_text(notice: &ModelNotice, title: &str, l: &L10n) -> String {
+    match notice {
+        ModelNotice::SaveFailed => l.desktop_hermes_setting_save_failed(title),
+        ModelNotice::OutcomeUnknown => l.desktop_hermes_setting_outcome_unknown(),
+        ModelNotice::OutcomeUnverified => l.desktop_hermes_setting_outcome_unverified(),
+        ModelNotice::ChangedElsewhere => l.desktop_hermes_setting_changed_elsewhere(title),
+        ModelNotice::NotStored => l.desktop_hermes_settings_not_stored(),
+        ModelNotice::RestartRequired => l.desktop_hermes_model_restart_required(),
+        ModelNotice::Rejected => l.desktop_hermes_model_rejected(),
+        ModelNotice::Locked => l.desktop_hermes_setting_locked(),
+    }
 }
 
 /// The Default Model row, for a usable Desktop Gateway; none for an API
@@ -107,17 +122,7 @@ fn shown_label(model: &DefaultModel, l: &L10n) -> String {
 /// with a change it made, else what the default model is for.
 fn subtitle(model: &DefaultModel, title: &str, l: &L10n) -> Option<SharedString> {
     if let Some(notice) = model.notice() {
-        let said = match notice {
-            ModelNotice::SaveFailed => l.desktop_hermes_setting_save_failed(title),
-            ModelNotice::OutcomeUnknown => l.desktop_hermes_setting_outcome_unknown(),
-            ModelNotice::OutcomeUnverified => l.desktop_hermes_setting_outcome_unverified(),
-            ModelNotice::ChangedElsewhere => l.desktop_hermes_setting_changed_elsewhere(title),
-            ModelNotice::NotStored => l.desktop_hermes_settings_not_stored(),
-            ModelNotice::RestartRequired => l.desktop_hermes_model_restart_required(),
-            ModelNotice::Rejected => l.desktop_hermes_model_rejected(),
-            ModelNotice::Locked => l.desktop_hermes_setting_locked(),
-        };
-        return Some(said.into());
+        return Some(notice_text(notice, title, l).into());
     }
     if let Some(notes) = model.notes() {
         let mut said = vec![];
@@ -139,6 +144,14 @@ fn subtitle(model: &DefaultModel, title: &str, l: &L10n) -> Option<SharedString>
 
 /// Opens the picker over the models the gateway offers, for the
 /// connection and profile the row was drawn under.
+/// Add Fallback Model…: the same picker, for a model added at the end.
+pub fn open_fallback_picker(stores: &Stores, drawn: &Opened, window: &mut Window, cx: &mut App) {
+    let (stores, drawn, parent) = (stores.clone(), drawn.clone(), window.window_handle());
+    sheet::open(window, WIDTH, cx, move |w, cx| {
+        ModelPicker::for_fallback(stores, drawn, parent, w, cx)
+    });
+}
+
 fn open_picker(stores: &Stores, drawn: &Opened, window: &mut Window, cx: &mut App) {
     let (stores, drawn, parent) = (stores.clone(), drawn.clone(), window.window_handle());
     sheet::open(window, WIDTH, cx, move |w, cx| {
@@ -211,6 +224,19 @@ pub fn confirm_sheet(
     )
 }
 
+/// What Add Fallback Model… offers: the models the gateway offers but the
+/// default and those listed already.
+pub fn fallback_offers(
+    options: Vec<HermesGatewayModelOptionDto>,
+    default: Option<&HermesGatewayModelChoiceDto>,
+    listed: &[HermesGatewayModelChoiceDto],
+) -> Vec<HermesGatewayModelOptionDto> {
+    options
+        .into_iter()
+        .filter(|o| default != Some(&o.choice) && !listed.contains(&o.choice))
+        .collect()
+}
+
 /// The models `options` holds that `query` names (in their name, id, or
 /// provider's slug or name, ignoring case), grouped by provider in the
 /// order given, each group under its provider's name.
@@ -247,11 +273,23 @@ pub fn filtered<'a>(
         .collect()
 }
 
-/// The Default Model picker: a search field over the models the gateway
-/// offers. A pick closes it and is sent for the connection and profile the
-/// row was drawn under, against the default the row showed then.
+/// What a pick in the picker is for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PickFor {
+    /// The gateway's default model.
+    Default,
+    /// A model added at the end of the fallback list: the default and the
+    /// models listed already aren't offered.
+    Fallback,
+}
+
+/// The Default Model picker (and Add Fallback Model…'s): a search field
+/// over the models the gateway offers. A pick closes it and is sent for
+/// the connection and profile the row was drawn under, against what the
+/// row showed then.
 pub struct ModelPicker {
     stores: Stores,
+    purpose: PickFor,
     drawn: Opened,
     /// The window the picker hangs from: a question the gateway asks after
     /// the pick is put on it.
@@ -280,6 +318,28 @@ impl ModelPicker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::with_purpose(stores, drawn, parent, PickFor::Default, window, cx)
+    }
+
+    /// The picker for Add Fallback Model….
+    pub fn for_fallback(
+        stores: Stores,
+        drawn: Opened,
+        parent: AnyWindowHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::with_purpose(stores, drawn, parent, PickFor::Fallback, window, cx)
+    }
+
+    fn with_purpose(
+        stores: Stores,
+        drawn: Opened,
+        parent: AnyWindowHandle,
+        purpose: PickFor,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let l = cx.l10n().clone();
         let search = forms::input(l.desktop_search(), false, window, cx);
         let subscriptions =
@@ -291,10 +351,15 @@ impl ModelPicker {
                 }),
             ];
         search.update(cx, |i, cx| i.focus(window, cx));
-        let model = &stores.hermes_admin.read(cx).model;
-        let (seen, options) = (model.current().cloned(), model.options().to_vec());
+        let admin = stores.hermes_admin.read(cx);
+        let model = &admin.model;
+        let (seen, mut options) = (model.current().cloned(), model.options().to_vec());
+        if purpose == PickFor::Fallback {
+            options = fallback_offers(options, seen.as_ref(), admin.fallbacks.entries());
+        }
         Self {
             stores,
+            purpose,
             drawn,
             parent,
             seen,
@@ -330,6 +395,13 @@ impl ModelPicker {
     /// default already.
     pub fn pick(&mut self, choice: HermesGatewayModelChoiceDto, cx: &mut Context<Self>) {
         sheet::dismiss(cx);
+        if self.purpose == PickFor::Fallback {
+            let edit = FallbackEdit::Add(choice);
+            self.stores
+                .hermes_admin
+                .update(cx, |a, cx| a.change_fallbacks(&self.drawn, &edit, cx));
+            return;
+        }
         if self.seen.as_ref() == Some(&choice) {
             return;
         }
@@ -349,7 +421,10 @@ impl SheetBody for ModelPicker {
     }
 
     fn label(&self, cx: &App) -> SharedString {
-        cx.l10n().default_model().into()
+        match self.purpose {
+            PickFor::Default => cx.l10n().default_model().into(),
+            PickFor::Fallback => cx.l10n().desktop_hermes_fallback_models().into(),
+        }
     }
 
     fn footer(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -400,7 +475,8 @@ impl Render for ModelPicker {
             );
             for option in options {
                 let choice = option.choice.clone();
-                let selected = self.seen.as_ref() == Some(&choice);
+                let selected =
+                    self.purpose == PickFor::Default && self.seen.as_ref() == Some(&choice);
                 let view = view.clone();
                 let id = SharedString::from(format!(
                     "hermes-model-{}-{}",
@@ -468,7 +544,9 @@ impl Render for ModelPicker {
         if let Some(i) = focused
             && self.revealed != Some(i)
         {
-            self.scroll.scroll_to_item(rows[i].1);
+            // The first row brings its group's heading with it.
+            self.scroll
+                .scroll_to_item(if i == 0 { 0 } else { rows[i].1 });
         }
         self.revealed = focused;
         self.rows = rows;
@@ -480,7 +558,7 @@ impl Render for ModelPicker {
         div()
             .id("hermes-model-picker")
             .role(Role::Dialog)
-            .aria_label(SharedString::from(l.default_model()))
+            .aria_label(SheetBody::label(self, cx))
             .key_context(PICKER_CONTEXT)
             .on_action(
                 cx.listener(|this, _: &SelectPrevious, window, cx| this.step(-1, window, cx)),

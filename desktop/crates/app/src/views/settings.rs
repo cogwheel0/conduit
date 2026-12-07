@@ -42,6 +42,7 @@ pub mod controls;
 pub mod data_controls;
 pub mod hermes;
 pub mod hermes_agent;
+pub mod hermes_fallbacks;
 pub mod hermes_model;
 pub mod interface;
 pub mod librechat_memories;
@@ -912,6 +913,12 @@ impl SettingsView {
             hermes::MCP_MENU | hermes::CATALOG_MENU => {
                 hermes::choose(&self.stores, menu, value, window, cx)
             }
+            menu if menu.starts_with(hermes_fallbacks::MENU_PREFIX) => hermes_fallbacks::choose(
+                &self.stores,
+                &menu[hermes_fallbacks::MENU_PREFIX.len()..],
+                value,
+                cx,
+            ),
             menu if menu.starts_with(hermes_agent::MENU_PREFIX) => hermes_agent::choose(
                 &self.stores,
                 &menu[hermes_agent::MENU_PREFIX.len()..],

@@ -2474,5 +2474,11 @@
   "desktopAdminDefaultsChangedElsewhereKept": "Le autorizzazioni predefinite sono state modificate altrove da quando hai iniziato, quindi le tue modifiche non sono state salvate. Ora mostrano ciò che ha il server, con le tue modifiche ancora qui da salvare.",
   "desktopAdminDefaultsChangedElsewhereUnread": "Le autorizzazioni predefinite sono state modificate altrove da quando hai iniziato, quindi le tue modifiche non sono state salvate. Non è stato possibile rileggerle, quindi vengono ancora mostrate com’erano, con le tue modifiche.",
   "desktopAdminDefaultsNotSent": "Non è stato possibile leggere le autorizzazioni predefinite prima del salvataggio, quindi non è stato inviato nulla. Le tue modifiche sono ancora qui.",
-  "desktopAdminDefaultsMadeUnread": "La modifica è stata fatta, ma non è stato possibile rileggere le autorizzazioni predefinite. Qui vedi ciò che è stato salvato."
+  "desktopAdminDefaultsMadeUnread": "La modifica è stata fatta, ma non è stato possibile rileggere le autorizzazioni predefinite. Qui vedi ciò che è stato salvato.",
+  "desktopHermesFallbackModels": "Modelli di riserva",
+  "desktopHermesFallbackHelp": "Hermes li prova in ordine quando il modello predefinito non riesce. Vale per le nuove chat.",
+  "desktopHermesFallbackEmpty": "Questo elenco è vuoto.",
+  "desktopHermesAddFallback": "Aggiungi modello di riserva…",
+  "desktopHermesFallbackLimit": "Hermes accetta fino a {count} modelli di riserva.",
+  "desktopHermesFallbackLegacy": "Hermes prova anche {model}, da un’impostazione precedente."
 }
