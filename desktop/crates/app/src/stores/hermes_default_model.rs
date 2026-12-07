@@ -415,11 +415,13 @@ mod tests {
 
     #[test]
     fn a_change_ends_on_the_read_after_it_or_on_what_was_shown_before() {
-        let cases: Vec<(
+        // An answer, then the model and notice it leaves.
+        type Case = (
             Result<HermesGatewayModelChange, RpcError>,
-            Option<&str>,
+            Option<&'static str>,
             Option<ModelNotice>,
-        )> = vec![
+        );
+        let cases: Vec<Case> = vec![
             (
                 Ok(change(
                     HermesModelChangeOutcome::Made,
