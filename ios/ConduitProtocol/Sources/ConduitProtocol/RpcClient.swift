@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // JSON-RPC 2.0 over whatever carries frames to the core: the counterpart of
 // the Rust crate's rpc.rs and transport.rs. The types it moves are in
@@ -113,17 +114,27 @@ public protocol RpcTransport: Sendable {
 /// for an id nobody waits on is dropped. Events go to `onEvent` with their
 /// envelope; a known event whose payload does not fit its DTO arrives as the
 /// decoding error.
+///
+/// `signposter` takes two intervals per reply, for measuring: `rpc.parse`,
+/// reading a frame into a `JSONValue`, and `rpc.decode`, that value into the
+/// method's result.
 public actor RpcClient {
   public typealias EventHandler = @Sendable (EventEnvelope, Result<ConduitEvent, Error>) -> Void
 
   private let transport: RpcTransport
   private let onEvent: EventHandler?
+  private let signposter: OSSignposter
   private var nextId: Int64 = 1
   private var pending: [Int64: CheckedContinuation<JSONValue, Error>] = [:]
 
-  public init(transport: RpcTransport, onEvent: EventHandler? = nil) {
+  public init(
+    transport: RpcTransport,
+    onEvent: EventHandler? = nil,
+    signposter: OSSignposter = .disabled
+  ) {
     self.transport = transport
     self.onEvent = onEvent
+    self.signposter = signposter
   }
 
   /// Calls `method` with `params` and decodes its reply.
@@ -158,6 +169,9 @@ public actor RpcClient {
       // wins the race leaves nothing here to resume.
       Task { await self.settle(id, with: .failure(CancellationError())) }
     }
+    let decoding = signposter.beginInterval(
+      "rpc.decode", id: signposter.makeSignpostID(), "\(M.name, privacy: .public)")
+    defer { signposter.endInterval("rpc.decode", decoding) }
     do {
       return try result.decode(M.Result.self)
     } catch {
@@ -174,8 +188,11 @@ public actor RpcClient {
   /// Takes a frame the transport received: a reply settles its call, an
   /// event goes to `onEvent`, and anything else is ignored.
   public func receive(_ frame: Data) {
-    guard case .object(let message)? = try? JSONDecoder().decode(JSONValue.self, from: frame)
-    else { return }
+    let parsing = signposter.beginInterval(
+      "rpc.parse", id: signposter.makeSignpostID(), "\(frame.count) bytes")
+    let parsed = try? JSONDecoder().decode(JSONValue.self, from: frame)
+    signposter.endInterval("rpc.parse", parsing)
+    guard case .object(let message)? = parsed else { return }
     if message["method"] == nil, let idValue = message["id"] {
       guard case .int(let id) = idValue else { return }
       if let error = message["error"] {
