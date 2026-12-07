@@ -614,11 +614,38 @@ void main() {
     check(editor.browser.opened).equals(0);
   });
 
+  test('a second tap during the switch opens no second sign-in', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final blockedHttp = HttpOverrides.current;
+    HttpOverrides.global = _RealHttpOverrides();
+    addTearDown(() => HttpOverrides.global = blockedHttp);
+    final gateway = await _OpenGateway.start();
+    addTearDown(gateway.close);
+    final editor = await _DashboardEditor.open(
+      gateway: gateway,
+      secrets: secrets,
+    );
+    final offer = _DashboardEditor.offer;
+    editor.browser
+      ..signsIn = true
+      ..whileOpen = () async {
+        if (editor.browser.opened != 1) return;
+        check(editor.row(offer)?.disabled).equals(true);
+        await editor.module.handleChange(offer, true, _l10n);
+      };
+
+    await editor.module.handleChange(offer, true, _l10n);
+
+    check(editor.browser.opened).equals(1);
+    check((await editor.saved()).desktopAuthKind)
+        .equals(HermesDesktopAuthKind.nativePkce);
+  });
+
   group('a profile listing begun before the switch', () {
     // The dashboard lists the profile the connection keeps when the editor
     // opens; the listing asked again before the switch is held, and lists
     // only `default`.
-    Future<(_DashboardEditor, _HeldDashboard)> openWhileListing(
+    Future<(_DashboardEditor, _HeldDashboard, Future<void>)> openWhileListing(
       _OpenGateway gateway,
     ) async {
       final dashboard = _HeldDashboard();
@@ -631,15 +658,14 @@ void main() {
         dashboard: dashboard,
       );
       dashboard.holdsNext = true;
-      unawaited(
-        editor.module.handleChange(
-          _row('refresh-profiles', _work),
-          true,
-          _l10n,
-        ),
+      // Ends once the editor has taken the held listing's answer.
+      final refreshing = editor.module.handleChange(
+        _row('refresh-profiles', _work),
+        true,
+        _l10n,
       );
       await dashboard.held.future;
-      return (editor, dashboard);
+      return (editor, dashboard, refreshing.then<void>((_) {}));
     }
 
     test('answering during the sign-in leaves the profile the switch saves, '
@@ -650,14 +676,12 @@ void main() {
       addTearDown(() => HttpOverrides.global = blockedHttp);
       final gateway = await _OpenGateway.start();
       addTearDown(gateway.close);
-      final (editor, dashboard) = await openWhileListing(gateway);
+      final (editor, dashboard, refreshing) = await openWhileListing(gateway);
       editor.browser
         ..signsIn = true
         ..whileOpen = () async {
           dashboard.release.complete();
-          await dashboard.answered.future;
-          // Time for the editor to take the answer.
-          await Future<void>.delayed(const Duration(milliseconds: 100));
+          await refreshing;
         };
 
       await editor.module.handleChange(_DashboardEditor.offer, true, _l10n);
@@ -665,7 +689,15 @@ void main() {
       final saved = await editor.saved();
       check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.nativePkce);
       check(saved.desktopProfile).equals('travel');
+      // Listed again with the new sign-in, which lists only `default`: the
+      // page still shows the profile the connection keeps, as saved.
       check(gateway.profileListings).isGreaterThan(0);
+      check(editor.row(_row('profile', _work))?.value).equals('travel');
+      check(
+        editor.container
+            .read(settingsPagesProvider)[_DashboardEditor.page]!
+            .edited,
+      ).isFalse();
     });
 
     test('a closed browser leaves nothing listing, and lists again', () async {
@@ -675,7 +707,7 @@ void main() {
       addTearDown(() => HttpOverrides.global = blockedHttp);
       final gateway = await _OpenGateway.start();
       addTearDown(gateway.close);
-      final (editor, dashboard) = await openWhileListing(gateway);
+      final (editor, dashboard, refreshing) = await openWhileListing(gateway);
       final listingsBefore = dashboard.listings;
 
       await editor.module.handleChange(_DashboardEditor.offer, true, _l10n);
@@ -686,8 +718,7 @@ void main() {
 
       // The listing set aside answers late, and picks nothing.
       dashboard.release.complete();
-      await dashboard.answered.future;
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await refreshing;
       check(editor.row(_row('profile', _work))?.value).equals('travel');
     });
   });
@@ -1570,7 +1601,6 @@ final class _HeldDashboard implements HermesDashboardBridge {
   bool holdsNext = false;
   final Completer<void> held = Completer<void>();
   final Completer<void> release = Completer<void>();
-  final Completer<void> answered = Completer<void>();
   int listings = 0;
 
   @override
@@ -1586,7 +1616,6 @@ final class _HeldDashboard implements HermesDashboardBridge {
     if (holdsNext && !held.isCompleted) {
       held.complete();
       await release.future;
-      scheduleMicrotask(answered.complete);
       return (status: 200, body: '{"profiles":[{"name":"default"}]}');
     }
     return (

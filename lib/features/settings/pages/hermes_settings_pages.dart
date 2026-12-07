@@ -1091,6 +1091,10 @@ final class _Editor {
   /// The endpoint of a saved connection that signs in through the
   /// dashboard, whose server recommends native sign-in instead.
   String? nativeSignInOfferedFor;
+
+  /// A switch to native sign-in is under way: one at a time, or a second
+  /// browser sign-in would store tokens over the first one's.
+  bool nativeSwitchUnderWay = false;
   String? notice;
 
   /// Work that can rotate an inactive connection's stored tokens; a switch
@@ -1628,7 +1632,7 @@ class HermesSettingsPages extends SettingsPageModule {
           editor.saving ||
           controller.operation == HermesConnectionOperation.saving ||
           controller.operation == HermesConnectionOperation.finishing,
-      switching: editor.switching,
+      switching: editor.switching || editor.nativeSwitchUnderWay,
       edited: editor.edited,
       notice: editor.notice,
       management: showManagement
@@ -2082,22 +2086,27 @@ class HermesSettingsPages extends SettingsPageModule {
     String key,
     _Editor editor,
   ) async {
+    if (editor.nativeSwitchUnderWay) return;
     // An edit sent with the tap (a new address, say) withdraws the offer:
     // the sign-in would be to a server the save then leaves.
     if (!_offersNativeSignIn(editor)) {
       return _applyEditor(l10n, key, editor, withPages: false);
     }
-    // A profile listing begun before the switch would pick the profile the
-    // switch saves: it is set aside, and the profiles are listed again once
-    // the switch ends, however it ends.
+    // A switch of sign-in never changes the profile. A listing begun before
+    // it would pick the one the switch saves: it is set aside, and the
+    // profiles are listed again once the switch ends, however it ends,
+    // keeping the one selected (the row offers it even when unlisted).
     editor
+      ..nativeSwitchUnderWay = true
       ..profileEpoch += 1
       ..profilesLoading = false;
     try {
+      await _applyEditor(l10n, key, editor, withPages: false);
       await _signInAndSwitch(l10n, key, editor);
     } finally {
+      editor.nativeSwitchUnderWay = false;
       if (identical(_editors[key], editor)) {
-        await _loadProfiles(key, editor, force: true);
+        await _loadProfiles(key, editor, force: true, keepProfile: true);
       }
     }
   }
@@ -2182,6 +2191,7 @@ class HermesSettingsPages extends SettingsPageModule {
     String key,
     _Editor editor, {
     bool force = false,
+    bool keepProfile = false,
   }) async {
     if (editor.profilesLoading && !force) return;
     final controller = editor.controller!;
@@ -2258,7 +2268,8 @@ class HermesSettingsPages extends SettingsPageModule {
           _authIdentity(editor, current) != identity) {
         return;
       }
-      if (profiles.isNotEmpty &&
+      if (!keepProfile &&
+          profiles.isNotEmpty &&
           !profiles.contains(controller.desktopProfile)) {
         controller.setDesktopProfile(
           profiles.contains('default') ? 'default' : profiles.first,
