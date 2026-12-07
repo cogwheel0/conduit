@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit/features/navigation/widgets/sidebar_user_pill.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit_core/navigation/routes.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +15,7 @@ Future<void> _pumpSidebar(
   WidgetTester tester, {
   required bool sliding,
   SidebarNativeProfilePresenter? present,
+  bool appOpener = false,
 }) async {
   await tester.pumpWidget(
     sidebarTestBuildHarness(
@@ -22,6 +24,7 @@ Future<void> _pumpSidebar(
       directPreferred: true,
       hasApiService: false,
       profilePresenter: present,
+      appSettingsOpener: appOpener,
       profilePage: const Scaffold(
         key: _settingsPage,
         body: Text('Settings destination'),
@@ -85,6 +88,54 @@ void main() {
       },
     );
   }
+
+  // go_router never completes the push that opened a page it drops or
+  // rebuilds, so the button cannot wait for Settings to be closed.
+  for (final (left, leave) in <(String, Future<void> Function(WidgetTester))>[
+    (
+      'the router goes elsewhere',
+      (tester) async {
+        NavigationService.router.go(Routes.chat);
+        await tester.pumpAndSettle();
+      },
+    ),
+    (
+      'the router refreshes before Settings closes',
+      (tester) async {
+        NavigationService.router.refresh();
+        await tester.pumpAndSettle();
+        NavigationService.router.pop();
+        await tester.pumpAndSettle();
+      },
+    ),
+  ]) {
+    for (final appOpener in [false, true]) {
+      testWidgets('the profile button opens Settings again after $left '
+          '(app opener: $appOpener)', (tester) async {
+        await _pumpSidebar(tester, sliding: false, appOpener: appOpener);
+        await tester.tap(find.byKey(_profileButton));
+        await tester.pumpAndSettle();
+        expect(find.byKey(_settingsPage), findsOneWidget);
+
+        await leave(tester);
+        expect(find.byKey(_settingsPage), findsNothing);
+
+        await tester.tap(find.byKey(_profileButton));
+        await tester.pumpAndSettle();
+        expect(find.byKey(_settingsPage), findsOneWidget);
+      });
+    }
+  }
+
+  testWidgets('Settings pushed over a page counts as showing', (tester) async {
+    await _pumpSidebar(tester, sliding: false);
+    expect(flutterSettingsShowing(), isFalse);
+
+    unawaited(NavigationService.router.push(Routes.profile));
+    await tester.pumpAndSettle();
+
+    expect(flutterSettingsShowing(), isTrue);
+  });
 
   testWidgets('slow native Settings presentation only starts once', (
     tester,

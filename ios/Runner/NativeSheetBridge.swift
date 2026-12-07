@@ -7633,6 +7633,7 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
             configureNavigationCell(cell, item: item, showsDisclosure: false)
             let toggle = UISwitch()
             toggle.isOn = item.value as? Bool ?? false
+            toggle.isEnabled = !item.disabled && !detail.busy
             toggle.addAction(UIAction { [weak self, weak toggle] _ in
                 self?.onControlChanged(item, toggle?.isOn ?? false)
             }, for: .valueChanged)

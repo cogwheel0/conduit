@@ -1,15 +1,18 @@
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
-import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
-import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
+import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show conversationsProvider;
+    show activeConversationProvider;
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAccountProvider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/chat/widgets/chat_share_sheet.dart';
+import '../features/navigation/providers/conversation_selection_provider.dart';
 import '../features/navigation/widgets/chats_drawer.dart'
     show openSidebarConversation;
+import '../shared/services/navigation_service.dart';
 import '../shared/utils/ui_utils.dart';
 import 'native_screens.dart';
 
@@ -33,7 +36,7 @@ Future<void> openSwitchableScreen(
 /// Shows [screen] over Flutter. A chat it hands back opens as a tap in the
 /// sidebar's Chats list opens one, or is shared as the list's menu shares
 /// it, once the screen has gone; one that cannot open here (the core's
-/// `handedBackChat`) says so.
+/// `resolveHandedBackChat`) says so.
 Future<NativeScreenOutcome> presentNativeScreen(
   BuildContext context,
   WidgetRef ref,
@@ -41,14 +44,25 @@ Future<NativeScreenOutcome> presentNativeScreen(
   Future<void> Function()? orElse,
 }) => NativeScreens.instance.present(
   screen,
-  resolveChat: (chatId) => context.mounted
-      ? handedBackChat(
-          chatId,
-          listed: ref.read(conversationsProvider).value ?? const [],
-          availability: ref.read(sidebarTabAvailabilityProvider),
+  resolveChat: (chatId, {required sharing}) => context.mounted
+      ? resolveHandedBackChat(ref, chatId, sharing: sharing)
+      : null,
+  // Another chat picked, a page gone to, New Chat (which, in the tabbed
+  // layout, changes neither the route nor the selection), or another account
+  // in charge, while a chat is read.
+  whereShown: () => context.mounted
+      ? (
+          NavigationService.currentRoute,
+          NavigationService.currentRouteRevision,
+          ref.read(conversationSelectionProvider).generation,
+          ref.read(activeConversationProvider)?.id,
+          ref.read(primaryAccountProvider),
         )
       : null,
-  openChat: (chat) => openSidebarConversation(context, ref, chat),
+  openChat: (chat) async {
+    if (!context.mounted) return;
+    await openSidebarConversation(context, ref, chat);
+  },
   shareChat: (chat) async {
     if (!context.mounted) return;
     await showChatShareSheet(context: context, conversation: chat);

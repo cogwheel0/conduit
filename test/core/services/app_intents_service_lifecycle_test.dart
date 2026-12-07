@@ -5,7 +5,17 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/app_intents_service.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
+import 'package:conduit_core/services/settings_service.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
@@ -726,6 +736,75 @@ void main() {
     // Durable upload ownership, not age, determines whether the file lives.
     check(await file.exists()).isTrue();
   });
+
+  test(
+    'resetting chat on external open clears active conversation before prefill',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      // Opening goes to /chat first. Without a router of its own, this would
+      // reach the one an earlier file in the same shard disposed.
+      final router = GoRouter(
+        initialLocation: Routes.chat,
+        routes: [
+          GoRoute(path: Routes.chat, builder: (_, _) => const SizedBox()),
+        ],
+      );
+      NavigationService.attachRouter(router);
+      addTearDown(router.dispose);
+      final container = ProviderContainer(
+        overrides: [
+          chatEntryReadyProvider.overrideWithValue(true),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          selectedModelProvider.overrideWithValue(null),
+          temporaryChatEnforcedProvider.overrideWithValue(false),
+          appSettingsProvider.overrideWith(_DefaultModelSettings.new),
+          defaultModelProvider.overrideWith((ref) async => null),
+          activeConversationProvider.overrideWith(_SeededConversation.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      Conversation? activeWhenPrefilled = Conversation(
+        id: 'sentinel',
+        title: 'Sentinel',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      container.listen<String?>(prefilledInputTextProvider, (previous, next) {
+        if (next != null) {
+          activeWhenPrefilled = container.read(activeConversationProvider);
+        }
+      });
+
+      await container
+          .read(appIntentCoordinatorProvider.notifier)
+          .openChatFromExternal(
+            prompt: 'Summarize this note',
+            focusComposer: false,
+            resetChat: true,
+          );
+
+      check(activeWhenPrefilled).isNull();
+      check(container.read(prefilledInputTextProvider)).equals(
+        'Summarize this note',
+      );
+    },
+  );
+}
+
+final class _DefaultModelSettings extends AppSettingsNotifier {
+  @override
+  AppSettings build() => const AppSettings(defaultModel: 'general');
+}
+
+final class _SeededConversation extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => Conversation(
+    id: 'chat-1',
+    title: 'Source',
+    createdAt: DateTime(2026),
+    updatedAt: DateTime(2026),
+  );
 }
 
 Future<File> _createAppIntentStagingFile(String suffix) async {

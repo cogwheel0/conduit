@@ -2301,6 +2301,11 @@ final hermesOnlyModeProvider = Provider<bool>((ref) {
   // unset preference. A deliberate Direct primary must never inherit Hermes'
   // sidebar/profile presentation merely because Hermes is also configured.
   if (preferredBackend == PreferredBackend.direct) return false;
+  // A LibreChat account in charge owns the Chats tab, and is not an
+  // OpenWebUI server: the active server below reads null while it is.
+  if (ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
+    return false;
+  }
   final activeServer = ref.watch(activeServerProvider);
   if (activeServer.hasValue && activeServer.requireValue == null) return true;
   if (preferredBackend != PreferredBackend.hermes) {

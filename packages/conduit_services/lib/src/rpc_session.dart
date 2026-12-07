@@ -708,6 +708,32 @@ class RpcSession {
     );
     _on(ConduitMethodSpecs.adminUsersDelete, (p) => _need(_admin).delete(p));
     _on(ConduitMethodSpecs.adminUsersAdd, (p) => _need(_admin).add(p));
+    _on(ConduitMethodSpecs.adminGroupsList, (p) => _need(_admin).listGroups(p));
+    _on(ConduitMethodSpecs.adminGroupsGet, (p) => _need(_admin).getGroup(p));
+    _on(
+      ConduitMethodSpecs.adminGroupsCreate,
+      (p) => _need(_admin).createGroup(p),
+    );
+    _on(
+      ConduitMethodSpecs.adminGroupsUpdate,
+      (p) => _need(_admin).updateGroup(p),
+    );
+    _on(
+      ConduitMethodSpecs.adminGroupsDelete,
+      (p) => _need(_admin).deleteGroup(p),
+    );
+    _on(
+      ConduitMethodSpecs.adminGroupsMembers,
+      (p) => _need(_admin).groupMembers(p),
+    );
+    _on(
+      ConduitMethodSpecs.adminGroupsAddMembers,
+      (p) => _need(_admin).addGroupMembers(p),
+    );
+    _on(
+      ConduitMethodSpecs.adminGroupsRemoveMembers,
+      (p) => _need(_admin).removeGroupMembers(p),
+    );
     _on(ConduitMethodSpecs.librechatProbe, (p) => _need(_libreChat).probe(p));
     _on(ConduitMethodSpecs.librechatSignIn, (p) => _need(_libreChat).signIn(p));
     _on(ConduitMethodSpecs.librechatVerify, (p) => _need(_libreChat).verify(p));
@@ -961,6 +987,11 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.foldersDelete,
       (r) => _requireChats().deleteFolder(r.folderId),
+    );
+    _on(ConduitMethodSpecs.foldersMove, (r) => _requireChats().moveFolder(r));
+    _on(
+      ConduitMethodSpecs.foldersSetExpanded,
+      (r) => _requireChats().setFolderExpanded(r),
     );
     _on(
       ConduitMethodSpecs.foldersGet,
