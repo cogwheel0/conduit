@@ -17,6 +17,10 @@ import 'package:conduit/features/terminal/widgets/terminal_tab.dart';
 import 'package:conduit/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit/features/terminal/models/terminal_models.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:conduit/platform/native_drawer.dart';
+import 'package:conduit/platform/native_screen_launch.dart'
+    show nativeDrawerHandOffs;
 import 'package:conduit/shared/widgets/sidebar_layout_contract.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -28,6 +32,7 @@ import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -109,6 +114,106 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  for (final hiddenTab in [SidebarTabId.chats, SidebarTabId.terminal]) {
+    testWidgets('with the native chat list chosen, the tabbed layout keeps a '
+        'destination page, and the drawer opens one and a folder page '
+        '(Flutter\'s sidebar left on ${hiddenTab.name})', (tester) async {
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(
+            initialTab: hiddenTab,
+          ),
+          shellChat: _chat(),
+          slidingSidebarEnabled: false,
+          initialLocation: Routes.terminal,
+          extraOverrides: [nativeDrawerChosenProvider.overrideWithValue(true)],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(NavigationService.currentRoute, Routes.terminal);
+
+      NavigationService.router.go(Routes.chat);
+      await tester.pumpAndSettle();
+      final page = tester.element(find.byType(SidebarPage));
+      final drawer = NativeDrawer()
+        ..handOffs = nativeDrawerHandOffs(page, page as WidgetRef);
+      Future<PlatformNativeDrawerHandOffOutcome> handOff(
+        PlatformNativeDrawerHandOffKind kind,
+        String id,
+      ) => drawer.handOff(PlatformNativeDrawerHandOff(kind: kind, id: id));
+
+      expect(
+        await handOff(
+          PlatformNativeDrawerHandOffKind.openDestination,
+          'terminal',
+        ),
+        PlatformNativeDrawerHandOffOutcome.committed,
+      );
+      await tester.pumpAndSettle();
+      expect(NavigationService.currentRoute, Routes.terminal);
+      expect(
+        find.byWidgetPredicate((w) => w is TerminalTab && w.isActive),
+        findsOneWidget,
+      );
+
+      expect(
+        await handOff(
+          PlatformNativeDrawerHandOffKind.openFolder,
+          'folder-kites',
+        ),
+        PlatformNativeDrawerHandOffOutcome.committed,
+      );
+      await tester.pumpAndSettle();
+      expect(NavigationService.currentFolderId, 'folder-kites');
+      // Flutter's sidebar, built under the native drawer, keeps no list of
+      // its own at work, whichever tab it was left on.
+      expect(
+        find.byWidgetPredicate((w) => w is TerminalTab && w.isActive),
+        findsNothing,
+      );
+
+      // So a file a chat asks to show opens the Terminal page, as in the
+      // sliding layout.
+      ProviderScope.containerOf(
+        page,
+      ).read(terminalDisplayFileProvider.notifier).show('/demo/report.txt');
+      await tester.pumpAndSettle();
+      expect(NavigationService.currentRoute, Routes.terminal);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('turning the native list off on a destination page in the '
+      'tabbed layout lands on that tab of Flutter\'s sidebar', (tester) async {
+    final chosen = ValueNotifier(true);
+    addTearDown(chosen.dispose);
+    final controllers = SidebarTestSidebarHarnessControllers();
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: controllers,
+        shellChat: _chat(),
+        slidingSidebarEnabled: false,
+        initialLocation: Routes.notes,
+        extraOverrides: [
+          nativeDrawerChosenProvider.overrideWith((ref) {
+            void changed() => ref.invalidateSelf();
+            chosen.addListener(changed);
+            ref.onDispose(() => chosen.removeListener(changed));
+            return chosen.value;
+          }),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(NavigationService.currentRoute, Routes.notes);
+
+    chosen.value = false;
+    await tester.pumpAndSettle();
+
+    expect(NavigationService.currentRoute, Routes.chat);
+    expect(controllers.activeTabNotifier.currentValue, SidebarTabId.notes);
   });
 
   testWidgets('legacy Notes links select the Notes tab', (tester) async {

@@ -1,5 +1,10 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesOnlyModeProvider;
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
+import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart'
+    show SidebarTabId;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
@@ -7,19 +12,22 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart' show RouteInformation, TextDirection;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/navigation/widgets/sidebar_tab_registry.dart'
+    show sidebarTabForLocation;
 import '../shared/widgets/sidebar_layout_contract.dart' show ExternalDrawer;
 import 'conduit_platform_apis.g.dart';
 import 'native_screens.dart' show routeChangeClosesNativeScreen;
 
-/// Debug and profile builds only, until Labs has a switch: whether the
-/// phone's sidebar is the native drawer ([NativeDrawer.debugChosen]).
-final nativeDrawerChosenProvider = Provider<bool>((ref) {
-  final chosen = NativeDrawer.instance.debugChosen;
-  void changed() => ref.invalidateSelf();
-  chosen.addListener(changed);
-  ref.onDispose(() => chosen.removeListener(changed));
-  return chosen.value;
-});
+/// Whether the phone's sidebar is the native drawer with the native chat
+/// list: in a build with native screens, on an iPhone where the person chose
+/// it in Labs, and not while Hermes is the only backend, which has no Chats
+/// list and keeps Flutter's sidebar.
+final nativeDrawerChosenProvider = Provider<bool>(
+  (ref) =>
+      kNativeScreensBuilt &&
+      !ref.watch(hermesOnlyModeProvider) &&
+      ref.watch(nativeScreenChosenProvider(chatListScreen)),
+);
 
 /// What Flutter does when the native drawer hands something off, given by
 /// the page under the drawer.
@@ -30,6 +38,8 @@ class NativeDrawerHandOffs {
     required this.cannotOpen,
     required this.newChat,
     required this.openSettings,
+    required this.openFolder,
+    required this.openDestination,
     this.whereShown,
   });
 
@@ -50,6 +60,15 @@ class NativeDrawerHandOffs {
   final Future<PlatformNativeDrawerHandOffOutcome> Function() newChat;
 
   final void Function() openSettings;
+
+  /// Opens the folder page of the folder with this id, as the sidebar's
+  /// folder row does.
+  final PlatformNativeDrawerHandOffOutcome Function(String folderId) openFolder;
+
+  /// Opens the full page of [destination], as the sliding sidebar's rows do:
+  /// failed (the person told) when the sidebar no longer offers it.
+  final PlatformNativeDrawerHandOffOutcome Function(SidebarTabId destination)
+  openDestination;
 
   /// What Flutter shows, compared by `==`: a lookup that has to wait is
   /// dropped when this changed meanwhile, as `NativeScreens.present` does.
@@ -72,10 +91,6 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
 
   final NativeDrawerHostApi _api;
 
-  /// Debug and profile builds only, until Labs has a switch: whether the
-  /// phone's sidebar is this drawer. Not saved.
-  final ValueNotifier<bool> debugChosen = ValueNotifier(false);
-
   /// Set by the page under the drawer while it is shown.
   NativeDrawerHandOffs? handOffs;
 
@@ -90,17 +105,107 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   ValueListenable<RouteInformation>? _routes;
   RouteInformation? _route;
 
+  /// The chat open in Flutter, and the destinations the sidebar offers.
+  String? _chatId;
+  List<SidebarTabId> _destinations = const [];
+
+  /// The profile button's image, and the pushed page's look, until the
+  /// shell says otherwise: the layout's own fallback radius, white and black.
+  Uint8List? _profileImage;
+  double _pageCornerRadius = 36;
+  int _pageColor = 0xFFFFFFFF;
+  int _pageTextColor = 0xFF000000;
+
+  /// What the drawer was last told Flutter shows.
+  PlatformNativeDrawerShown? _told;
+
   @override
   bool get isOpen => _shown;
 
   /// Listens for what the drawer says.
   void attach() => NativeDrawerFlutterApi.setUp(this);
 
-  PlatformNativeDrawerRequest _request(TextDirection direction) =>
-      PlatformNativeDrawerRequest(
-        content: PlatformNativeDrawerContent.placeholder,
-        rightToLeft: direction == TextDirection.rtl,
-      );
+  PlatformNativeDrawerRequest _request(TextDirection direction) {
+    final shown = _told = _shownNow();
+    return PlatformNativeDrawerRequest(
+      content: PlatformNativeDrawerContent.chatList,
+      rightToLeft: direction == TextDirection.rtl,
+      shown: shown,
+    );
+  }
+
+  /// The chat Flutter has open, which the drawer tints and never marks
+  /// unread; null on a new chat.
+  void showChat(String? chatId) {
+    _chatId = chatId;
+    _tellShown();
+  }
+
+  /// The sidebar's destinations besides its chats, by the core's tab rule.
+  void showDestinations(List<SidebarTabId> destinations) {
+    _destinations = [
+      for (final destination in destinations)
+        if (destination != SidebarTabId.chats) destination,
+    ];
+    _tellShown();
+  }
+
+  /// The sidebar profile button's image, as its native glass button draws
+  /// it; null while it loads or with no account to show.
+  void showProfile(Uint8List? image) {
+    _profileImage = image;
+    _tellShown();
+  }
+
+  /// How the page the drawer pushes aside looks, as the sliding sidebar
+  /// draws it (`pushedContentCornerRadius`, the page's and its text's
+  /// colours).
+  void showPage({
+    required double cornerRadius,
+    required int color,
+    required int textColor,
+  }) {
+    _pageCornerRadius = cornerRadius;
+    _pageColor = color;
+    _pageTextColor = textColor;
+    _tellShown();
+  }
+
+  /// What Flutter shows now: the open chat, and the folder or destination
+  /// page from where the router is.
+  PlatformNativeDrawerShown _shownNow() {
+    final location = _route?.uri;
+    final segments = location?.pathSegments ?? const <String>[];
+    final destination = location == null
+        ? SidebarTabId.chats
+        : sidebarTabForLocation(location.path);
+    return PlatformNativeDrawerShown(
+      chatId: _chatId,
+      folderId: segments.length == 2 && segments.first == 'folder'
+          ? segments[1]
+          : null,
+      destination: destination == SidebarTabId.chats ? null : destination.name,
+      destinations: [for (final destination in _destinations) destination.name],
+      profileImage: _profileImage,
+      pageCornerRadius: _pageCornerRadius,
+      pageColor: _pageColor,
+      pageTextColor: _pageTextColor,
+    );
+  }
+
+  /// Tells the drawer, while it is up, what Flutter shows, when that
+  /// changed since it was last told.
+  void _tellShown() {
+    if (!_shown) return;
+    final shown = _shownNow();
+    if (shown == _told) return;
+    _told = shown;
+    unawaited(
+      _api.update(shown).catchError((Object error, StackTrace stackTrace) {
+        _logFailure('update', error, stackTrace);
+      }),
+    );
+  }
 
   @override
   void open(TextDirection direction) {
@@ -178,6 +283,7 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
     // The router also notifies when it only refreshes, with the same value.
     final navigated = !identical(routes.value, _route);
     _route = routes.value;
+    _tellShown();
     if (!_shown || !navigated) return;
     if (!routeChangeClosesNativeScreen(routes.value)) return;
     DebugLogger.log('close-on-route', scope: 'platform/native-drawer');
@@ -191,12 +297,6 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
     final gone = _gone;
     _gone = null;
     gone?.complete();
-  }
-
-  @override
-  void useFlutterDrawer() {
-    debugChosen.value = false;
-    close();
   }
 
   /// Closes the drawer and completes once it has gone.
@@ -238,10 +338,19 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
           handOffs.openSettings();
           return PlatformNativeDrawerHandOffOutcome.committed;
         case PlatformNativeDrawerHandOffKind.openFolder:
+          final folderId = request.id;
+          if (folderId == null || folderId.isEmpty) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          return handOffs.openFolder(folderId);
         case PlatformNativeDrawerHandOffKind.openDestination:
-          // The chat list stage: a folder's id comes from the list, and the
-          // destination pages open only in the sliding layout today.
-          return PlatformNativeDrawerHandOffOutcome.unsupported;
+          final destination = SidebarTabId.values.asNameMap()[request.id];
+          if (destination == null || destination == SidebarTabId.chats) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          return handOffs.openDestination(destination);
       }
     } on Object catch (error, stackTrace) {
       _logFailure('hand-off', error, stackTrace);

@@ -37,63 +37,64 @@ void main() {
     ).then((_) => container);
   }
 
-  NativeSheetItemConfig archivedRow(ProviderContainer container) => container
+  NativeSheetItemConfig row(ProviderContainer container, String id) => container
       .read(settingsPagesProvider)[NativeSheetRoutes.labs]!
       .sections
-      .single
-      .items
-      .single;
+      .expand((section) => section.items)
+      .singleWhere((item) => item.id == id);
 
-  testWidgets('the page shows the switch as stored, with what Labs is for', (
-    tester,
-  ) async {
-    final container = await open(tester, ['archived_chats']);
+  testWidgets('the page shows the switches as stored, with what Labs is for '
+      'and what the chat list lacks', (tester) async {
+    final container = await open(tester, ['chat_list']);
 
     final page = container.read(settingsPagesProvider)[NativeSheetRoutes.labs]!;
     expect(page.title, _l10n.labsTitle);
-    expect(page.sections.single.footer, _l10n.labsFooter);
-    final row = archivedRow(container);
-    expect(row.title, _l10n.labsArchivedChats);
-    expect(row.kind, NativeSheetItemKind.toggle);
-    expect(row.value, isTrue);
-  });
-
-  testWidgets('the switch chooses the native screen and back, keeping it '
-      'device-wide, and the page follows', (tester) async {
-    final container = await open(tester, null);
-    expect(archivedRow(container).value, isFalse);
-    expect(
-      container.read(nativeScreenChosenProvider(archivedChatsScreen)),
-      isFalse,
-    );
-
-    await settle(
-      tester,
-      () => labs(container).handleChange(labsArchivedChatsRowId, true, _l10n),
-    );
-    expect(archivedRow(container).value, isTrue);
-    expect(PreferencesStore.getStringList(PreferenceKeys.nativeScreens), [
-      'archived_chats',
+    expect(page.sections.map((section) => section.footer), [
+      _l10n.labsFooter,
+      _l10n.labsChatListFooter,
     ]);
-    await settle(
-      tester,
-      () => container.read(nativeScreensOfferedProvider.future),
-    );
-    expect(
-      container.read(nativeScreenChosenProvider(archivedChatsScreen)),
-      isTrue,
-    );
-
-    await settle(
-      tester,
-      () => labs(container).handleChange(labsArchivedChatsRowId, false, _l10n),
-    );
-    expect(archivedRow(container).value, isFalse);
-    expect(
-      PreferencesStore.getStringList(PreferenceKeys.nativeScreens),
-      isEmpty,
-    );
+    final archived = row(container, labsArchivedChatsRowId);
+    expect(archived.title, _l10n.labsArchivedChats);
+    expect(archived.kind, NativeSheetItemKind.toggle);
+    expect(archived.value, isFalse);
+    final chatList = row(container, labsChatListRowId);
+    expect(chatList.title, _l10n.labsChatList);
+    expect(chatList.kind, NativeSheetItemKind.toggle);
+    expect(chatList.value, isTrue);
   });
+
+  for (final (id, screen) in [
+    (labsArchivedChatsRowId, archivedChatsScreen),
+    (labsChatListRowId, chatListScreen),
+  ]) {
+    testWidgets('the switch $id chooses its native screen and back, keeping '
+        'it device-wide, and the page follows', (tester) async {
+      final container = await open(tester, null);
+      expect(row(container, id).value, isFalse);
+      expect(container.read(nativeScreenChosenProvider(screen)), isFalse);
+
+      await settle(tester, () => labs(container).handleChange(id, true, _l10n));
+      expect(row(container, id).value, isTrue);
+      expect(PreferencesStore.getStringList(PreferenceKeys.nativeScreens), [
+        screen.id,
+      ]);
+      await settle(
+        tester,
+        () => container.read(nativeScreensOfferedProvider.future),
+      );
+      expect(container.read(nativeScreenChosenProvider(screen)), isTrue);
+
+      await settle(
+        tester,
+        () => labs(container).handleChange(id, false, _l10n),
+      );
+      expect(row(container, id).value, isFalse);
+      expect(
+        PreferencesStore.getStringList(PreferenceKeys.nativeScreens),
+        isEmpty,
+      );
+    });
+  }
 
   testWidgets('another page\'s row is not its', (tester) async {
     final container = await open(tester, null);
