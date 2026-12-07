@@ -38,6 +38,17 @@ class SyncTerminalException implements Exception {
   String toString() => 'SyncTerminalException($statusCode): $message';
 }
 
+/// Open WebUI refused to create a chat in its folder (404): the folder is
+/// gone, or no longer one the account may write to.
+final class ChatFolderGoneException implements Exception {
+  const ChatFolderGoneException(this.folderId);
+
+  final String folderId;
+
+  @override
+  String toString() => 'ChatFolderGoneException($folderId)';
+}
+
 /// What the outbox keeps of a [StaleParentRefusal]: no words to show, as
 /// `'offline'` is none. The queued answer shows only its notice.
 const String kStaleParentError = 'staleParent';
@@ -150,7 +161,8 @@ abstract interface class SyncApiClient {
   /// [chatBlob] MUST be the COMPLETE `rowsToBlob` blob with `id` set to `''`
   /// (the server mints the row id and ignores any blob `id` —
   /// `routers/chats.py:create_new_chat`). Returns the full `ChatResponse`
-  /// map (`id`, `created_at`, `updated_at`).
+  /// map (`id`, `created_at`, `updated_at`). Throws
+  /// [ChatFolderGoneException] when the server refuses [folderId].
   Future<Map<String, dynamic>> createChat(
     Map<String, dynamic> chatBlob, {
     String? folderId,

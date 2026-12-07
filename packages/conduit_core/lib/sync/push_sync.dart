@@ -139,7 +139,15 @@ class PushSync {
           'createChat deferred until folder remap completes: $localId',
         );
       }
-      final resp = await client.createChat(blob, folderId: chat.folderId);
+      Map<String, dynamic> resp;
+      try {
+        resp = await client.createChat(blob, folderId: chat.folderId);
+      } on ChatFolderGoneException {
+        // The server made nothing: the chat is created outside any folder,
+        // here too, as a refused move is.
+        resp = await client.createChat(blob);
+        await _db.chatsDao.updateEnvelope(localId, folderId: const Value(null));
+      }
       final serverId = resp['id'];
       if (serverId is! String || serverId.isEmpty) {
         throw StateError('createChat response without a string id');
@@ -354,8 +362,15 @@ class PushSync {
             ? resp['folder_id'] as String
             : null;
         final movedFolder = chat.folderId != serverFolderId;
-        if (movedFolder) {
-          await client.moveChatToFolder(chatId, chat.folderId);
+        if (movedFolder &&
+            await client.moveChatToFolder(chatId, chat.folderId) == null) {
+          // Open WebUI answers 404 for a folder it no longer has (a missing
+          // chat is a 401): the chat stays where the server keeps it, here
+          // too, or every later push would ask again.
+          await _db.chatsDao.updateEnvelope(
+            chatId,
+            folderId: Value(serverFolderId),
+          );
         }
 
         // pin/archive toggle-delta (B1): the server only exposes stateless

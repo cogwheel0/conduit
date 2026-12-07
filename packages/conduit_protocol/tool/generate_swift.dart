@@ -256,6 +256,13 @@ final class SwiftEmitter {
     String where(DtoField field) => '${dto.name}.${field.name}';
     final defaults = <DtoField, String>{};
     for (final field in dto.fields) {
+      if (dto.redacted &&
+          const {'description', 'debugDescription'}.contains(field.name)) {
+        throw GeneratorError(
+          '${where(field)}: a redacted type prints itself through '
+          '`${field.name}`, so a field cannot take that name',
+        );
+      }
       if (field.isOptional) {
         if (field.defaultValue != null && field.defaultValue is! NullLiteral) {
           throw GeneratorError(

@@ -1,0 +1,22 @@
+{
+  "accountId": "account-1",
+  "outcome": "made",
+  "groupId": "group-1",
+  "notAdmin": false,
+  "detail": {
+    "accountId": "account-1",
+    "groupId": "group-1",
+    "group": {
+      "id": "group-1",
+      "name": "Harbour Crew",
+      "groupDescription": "",
+      "memberCount": 0,
+      "updatedAt": 0,
+      "customPermissions": false
+    }
+  },
+  "droppedUserIds": [
+    "user-9"
+  ],
+  "membersUnchecked": false
+}

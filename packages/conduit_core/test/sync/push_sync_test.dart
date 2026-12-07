@@ -902,6 +902,51 @@ void main() {
       check(await db.messagesDao.getForChat(localId)).length.equals(1);
     });
 
+    // A chat started on a folder's page, sent after the folder was deleted:
+    // Open WebUI answers the create 404.
+    test('a new chat whose folder the server no longer has is created once, '
+        'outside any folder', () async {
+      const localId = 'local:in-gone-folder';
+      await seedLocalChat(
+        db,
+        id: localId,
+        folderId: 'gone-folder',
+        messageCount: 2,
+      );
+
+      final serverId = await push.pushCreateChat(localId);
+
+      check(server.getChatList()).length.equals(1);
+      final stored = server.getChatById(serverId!)!;
+      check(stored['folder_id']).isNull();
+      final history = (stored['chat'] as Map)['history'] as Map;
+      check([for (final m in (history['messages'] as Map).values) m['content']])
+          .deepEquals(['message 1 of $localId', 'message 2 of $localId']);
+      final chat = (await db.chatsDao.getChat(serverId))!;
+      check(chat.folderId).isNull();
+      check(chat.dirty).isFalse();
+      check(await db.chatsDao.getChat(localId)).isNull();
+    });
+
+    test('a create refused for another reason keeps its folder', () async {
+      server.seedFolder('srv-folder');
+      const localId = 'local:in-folder';
+      await seedLocalChat(
+        db,
+        id: localId,
+        folderId: 'srv-folder',
+        messageCount: 1,
+      );
+      client.failCreateChats = 1;
+
+      await check(push.pushCreateChat(localId)).throws<StateError>();
+
+      check(client.createChatCalls).equals(1);
+      check(server.getChatList()).isEmpty();
+      check((await db.chatsDao.getChat(localId))!.folderId)
+          .equals('srv-folder');
+    });
+
     test('remap and dirty clear share one server-id lock span', () async {
       final recordingLocks = _RecordingChatLocks();
       final recordingPush = PushSync(
@@ -951,6 +996,35 @@ void main() {
         'currentId': 'a1',
       },
     };
+
+    // A folder deleted elsewhere, or by a delete whose cleanup an older
+    // read undid: Open WebUI answers the move 404 and keeps the chat where
+    // it is.
+    test('a move into a folder the server no longer has leaves the chat '
+        'where the server keeps it', () async {
+      server.seedChat(
+        id: 'srv-moved',
+        blob: beanRows(),
+        createdAt: 100,
+        updatedAt: 7000,
+      );
+      await PullSync(
+        client: client,
+        db: db,
+        locks: chatLocks,
+        remapper: remapper,
+      ).pullChat('srv-moved');
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        'srv-moved',
+        folderId: const Value('gone-folder'),
+        enqueue: true,
+      );
+
+      await push.pushUpdateChat('srv-moved');
+
+      check(server.getChatById('srv-moved')!['folder_id']).isNull();
+      check((await db.chatsDao.getChat('srv-moved'))!.folderId).isNull();
+    });
 
     test('a compaction summary the server stored survives a save made here, '
         'on its message only', () async {

@@ -54,6 +54,12 @@ class ServerVersionCompat {
   /// (`/api/v1/auths/mfa/status`).
   static const String twoStepVersion = '0.12.0';
 
+  /// The first Open WebUI release whose groups the admin panel can manage:
+  /// before it there is no group hierarchy (`parent_group_id`) and no
+  /// members route (`/api/v1/groups/id/{id}/members`), and an update
+  /// writes the group's `data` whole.
+  static const String adminGroupsVersion = '0.12.0';
+
   /// The first Open WebUI release that stores a note as pages, with its
   /// attachments as links in the page content.
   static const String notePagesVersion = '0.12.5';
