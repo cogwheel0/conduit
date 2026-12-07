@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.118.0",
+  "protocolVersion": "1.121.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.118.0",
+  "protocolVersion": "1.121.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -10970,7 +10970,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "email": "juniper.vale@example.test",
   "role": "pending",
   "lastActiveAt": 1764940000000,
-  "createdAt": 1764930000000
+  "createdAt": 1764930000000,
+  "groupIds": [
+    "group-2",
+    "group-5"
+  ]
 }''',
 
   'adminUserPage': r'''
@@ -10989,7 +10993,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "email": "juniper.vale@example.test",
       "role": "superuser",
       "lastActiveAt": 0,
-      "createdAt": 0
+      "createdAt": 0,
+      "groupIds": []
     }
   ]
 }''',
@@ -11029,7 +11034,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "email": "",
     "role": "user",
     "lastActiveAt": 0,
-    "createdAt": 0
+    "createdAt": 0,
+    "groupIds": []
   },
   "groups": [
     {
@@ -11074,7 +11080,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "email": "",
       "role": "user",
       "lastActiveAt": 0,
-      "createdAt": 0
+      "createdAt": 0,
+      "groupIds": []
     },
     "groups": [],
     "isActive": false,
@@ -11237,6 +11244,46 @@ const Map<String, String> protocolGoldens = <String, String>{
       "sensitive": true
     }
   ]
+}''',
+
+  'adminAccessItem': r'''
+{
+  "id": "model-3",
+  "name": "Lantern 8B"
+}''',
+
+  'adminAccessList': r'''
+{
+  "items": [
+    {
+      "id": "kb-1",
+      "name": "Field Notes"
+    }
+  ],
+  "total": 4
+}''',
+
+  'adminGroupAccess': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-2",
+  "models": {
+    "items": [
+      {
+        "id": "model-3",
+        "name": "Lantern 8B"
+      }
+    ],
+    "total": 12
+  },
+  "knowledge": {
+    "items": [],
+    "total": 0
+  },
+  "tools": {
+    "items": [],
+    "total": 3
+  }
 }''',
 
   'adminDefaultPermissionsQuery': r'''

@@ -5464,6 +5464,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     role: 'pending',
     lastActiveAt: 1764940000000,
     createdAt: 1764930000000,
+    groupIds: ['group-2', 'group-5'],
   ),
   'adminUserPage': const AdminUserPage(
     accountId: 'account-1',
@@ -5607,6 +5608,20 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         sensitive: true,
       ),
     ],
+  ),
+  'adminAccessItem': const AdminAccessItem(id: 'model-3', name: 'Lantern 8B'),
+  'adminAccessList': const AdminAccessList(
+    items: [AdminAccessItem(id: 'kb-1', name: 'Field Notes')],
+    total: 4,
+  ),
+  'adminGroupAccess': const AdminGroupAccess(
+    accountId: 'account-1',
+    groupId: 'group-2',
+    models: AdminAccessList(
+      items: [AdminAccessItem(id: 'model-3', name: 'Lantern 8B')],
+      total: 12,
+    ),
+    tools: AdminAccessList(total: 3),
   ),
   'adminDefaultPermissionsQuery': const AdminDefaultPermissionsQuery(
     accountId: 'account-1',
@@ -6840,6 +6855,9 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'adminPermissionChange': AdminPermissionChange.fromJson,
       'adminPermission': AdminPermission.fromJson,
       'adminGroupPermissions': AdminGroupPermissions.fromJson,
+      'adminAccessItem': AdminAccessItem.fromJson,
+      'adminAccessList': AdminAccessList.fromJson,
+      'adminGroupAccess': AdminGroupAccess.fromJson,
       'adminDefaultPermissionsQuery': AdminDefaultPermissionsQuery.fromJson,
       'adminDefaultPermissions': AdminDefaultPermissions.fromJson,
       'adminDefaultPermissionsEdit': AdminDefaultPermissionsEdit.fromJson,
