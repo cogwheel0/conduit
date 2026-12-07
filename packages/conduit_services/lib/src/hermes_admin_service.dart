@@ -10,6 +10,8 @@ import 'package:conduit_core/features/hermes/models/hermes_gateway_model.dart'
     as core_model;
 import 'package:conduit_core/features/hermes/models/hermes_gateway_settings.dart'
     as core_settings;
+import 'package:conduit_core/features/hermes/models/hermes_gateway_tasks.dart'
+    as core_tasks;
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
 import 'package:conduit_core/features/hermes/models/hermes_side_task.dart'
@@ -1791,6 +1793,106 @@ final class HermesAdminService {
     entries: [for (final c in fallbacks.entries) _modelChoiceDto(c)!],
     legacy: [for (final c in fallbacks.legacy) _modelChoiceDto(c)!],
   );
+
+  // ---------------------------------------------------------------------------
+  // hermes.gatewayTasks.*
+  // ---------------------------------------------------------------------------
+
+  /// The background tasks of the connection in use: which tasks there are,
+  /// and the model and effort each uses as written in its config (only a
+  /// provider, a model and an effort). Unavailable on an API server. A
+  /// read that fails is refused with no word of what the gateway said.
+  Future<HermesGatewayTasksDto> gatewayTasks() => _bound(null, (scope) async {
+    final service = _container.read(hermesApiServiceProvider);
+    if (service is! HermesDesktopApiService) {
+      return const HermesGatewayTasksDto();
+    }
+    final core_tasks.HermesGatewayTasks tasks;
+    try {
+      tasks = await service.gatewayTasks();
+    } catch (error) {
+      throw _settingsReadFailed(error);
+    }
+    _check(scope);
+    return _tasksDto(tasks);
+  });
+
+  /// Makes one task use the route [request] names, where it showed its
+  /// `seen`, for the connection it names. The outcome comes from a read
+  /// made after it, and nothing is retried.
+  Future<HermesGatewayTasksChange> setGatewayTask(
+    HermesGatewayTaskSet request,
+  ) => _change(request.connection, (scope) async {
+    final service = _gatewayService();
+    _check(scope);
+    final change = await service.changeGatewayTask(
+      request.task,
+      _taskRoute(request.target),
+      seen: _taskRoute(request.seen),
+      confirmed: request.confirmed,
+      // Withdrawn, unsent, once another connection is in use.
+      stillCurrent: () => _current(scope),
+    );
+    _check(scope);
+    return _tasksChangeDto(change);
+  });
+
+  /// Makes every task use the main model, if the tasks are still the ones
+  /// shown, for the connection [request] names.
+  Future<HermesGatewayTasksChange> useMainModelForAllTasks(
+    HermesGatewayTasksReset request,
+  ) => _change(request.connection, (scope) async {
+    final service = _gatewayService();
+    _check(scope);
+    final change = await service.useMainModelForAllTasks(
+      seen: [
+        for (final task in request.seen)
+          (task: task.task, route: _taskRoute(task.route)),
+      ],
+      stillCurrent: () => _current(scope),
+    );
+    _check(scope);
+    return _tasksChangeDto(change);
+  });
+
+  static HermesGatewayTasksChange _tasksChangeDto(
+    core_tasks.HermesGatewayTasksChange change,
+  ) => HermesGatewayTasksChange(
+    outcome: HermesModelChangeOutcome.values.byName(change.outcome.name),
+    reason: switch (change.reason) {
+      null => null,
+      final reason => HermesModelChangeReason.values.byName(reason.name),
+    },
+    current: switch (change.current) {
+      null => null,
+      final current => _tasksDto(current),
+    },
+    warning: change.warning,
+  );
+
+  static HermesGatewayTasksDto _tasksDto(core_tasks.HermesGatewayTasks tasks) =>
+      HermesGatewayTasksDto(
+        available: true,
+        tasks: [
+          for (final task in tasks.tasks)
+            HermesGatewayTaskDto(
+              task: task.key,
+              label: task.label,
+              plugin: task.plugin,
+              inheritsFrom: task.inheritsFrom,
+              route: HermesTaskRouteDto(
+                choice: _modelChoiceDto(task.route.choice),
+                effort: task.route.effort,
+              ),
+            ),
+        ],
+      );
+
+  static core_tasks.HermesTaskRoute _taskRoute(HermesTaskRouteDto route) =>
+      core_tasks.HermesTaskRoute(
+        choice: _modelChoice(route.choice),
+        effort: route.effort,
+      );
 
   static HermesGatewayModelChoiceDto? _modelChoiceDto(
     core_model.HermesModelChoice? choice,
