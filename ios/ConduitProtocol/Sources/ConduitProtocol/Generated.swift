@@ -15047,8 +15047,11 @@ public struct ChatResult: Codable, Equatable, Sendable {
 /// With [hasOlder] false the page used up the older rows, and [messages] is
 /// the whole window the chat now holds rather than only the rows just read:
 /// a window that missed pages while another one paged takes them from this
-/// reply. Consumers prepend what they do not already hold, by id, unless
-/// [reset] is set, in which case [messages] replaces the window.
+/// reply. Consumers take that window in the order given, keeping what only
+/// they hold where they showed it, even with [reset] unset: prepending the
+/// rows they lack could put them before rows they already hold. A page with
+/// [hasOlder] true is prepended, by id, unless [reset] is set, in which case
+/// [messages] replaces the window.
 public struct ChatOlderResult: Codable, Equatable, Sendable {
   public var messages: [ChatMessageDto]
   public var hasOlder: Bool
