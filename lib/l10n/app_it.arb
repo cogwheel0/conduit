@@ -5398,6 +5398,10 @@
   "labsTitle": "Laboratorio",
   "labsArchivedChats": "Chat archiviate native",
   "labsFooter": "Prova le versioni native di alcune schermate. Potrebbero cambiare o scomparire. Le sessioni Hermes mantengono il proprio elenco Archiviati.",
+  "labsChatList": "Elenco chat nativo",
+  "labsChatListFooter": "Non ancora completo: l’elenco chat nativo non ha la ricerca, né menu o scorrimenti sulle chat, né la riga Archiviati. Disattivalo per usarli. Finché Hermes è il tuo unico backend, la barra laterale resta com’è.",
+  "chatListSectionExpanded": "Espanso",
+  "chatListSectionCollapsed": "Compresso",
   "archivedChatsEmpty": "Nessuna chat archiviata",
   "memoryServerOff": "Le memorie sono disattivate su questo server."
 }

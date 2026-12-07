@@ -5170,6 +5170,10 @@
   "labsTitle": "실험실",
   "labsArchivedChats": "네이티브 보관된 채팅",
   "labsFooter": "일부 화면의 네이티브 버전을 사용해 보세요. 변경되거나 없어질 수 있습니다. Hermes 세션에는 자체 보관됨 목록이 있습니다.",
+  "labsChatList": "네이티브 채팅 목록",
+  "labsChatListFooter": "아직 완성되지 않았습니다. 네이티브 채팅 목록에는 검색, 채팅 메뉴나 스와이프, 보관됨 행이 없습니다. 이 기능을 사용하려면 끄세요. Hermes가 유일한 백엔드인 동안에는 사이드바가 그대로 유지됩니다.",
+  "chatListSectionExpanded": "펼쳐짐",
+  "chatListSectionCollapsed": "접힘",
   "archivedChatsEmpty": "보관된 채팅이 없습니다",
   "memoryServerOff": "이 서버에서는 메모리가 꺼져 있습니다."
 }

@@ -17,6 +17,10 @@ import 'package:conduit/features/terminal/widgets/terminal_tab.dart';
 import 'package:conduit/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit/features/terminal/models/terminal_models.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:conduit/platform/native_drawer.dart';
+import 'package:conduit/platform/native_screen_launch.dart'
+    show nativeDrawerHandOffs;
 import 'package:conduit/shared/widgets/sidebar_layout_contract.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -109,6 +113,54 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('with the native chat list chosen, the tabbed layout keeps a '
+      'destination page, and the drawer opens one and a folder page', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        shellChat: _chat(),
+        slidingSidebarEnabled: false,
+        initialLocation: Routes.terminal,
+        extraOverrides: [nativeDrawerChosenProvider.overrideWithValue(true)],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(NavigationService.currentRoute, Routes.terminal);
+
+    NavigationService.router.go(Routes.chat);
+    await tester.pumpAndSettle();
+    final page = tester.element(find.byType(SidebarPage));
+    final drawer = NativeDrawer()
+      ..handOffs = nativeDrawerHandOffs(page, page as WidgetRef);
+    Future<PlatformNativeDrawerHandOffOutcome> handOff(
+      PlatformNativeDrawerHandOffKind kind,
+      String id,
+    ) => drawer.handOff(PlatformNativeDrawerHandOff(kind: kind, id: id));
+
+    expect(
+      await handOff(
+        PlatformNativeDrawerHandOffKind.openDestination,
+        'terminal',
+      ),
+      PlatformNativeDrawerHandOffOutcome.committed,
+    );
+    await tester.pumpAndSettle();
+    expect(NavigationService.currentRoute, Routes.terminal);
+    expect(
+      find.byWidgetPredicate((w) => w is TerminalTab && w.isActive),
+      findsOneWidget,
+    );
+
+    expect(
+      await handOff(PlatformNativeDrawerHandOffKind.openFolder, 'folder-kites'),
+      PlatformNativeDrawerHandOffOutcome.committed,
+    );
+    await tester.pumpAndSettle();
+    expect(NavigationService.currentFolderId, 'folder-kites');
   });
 
   testWidgets('legacy Notes links select the Notes tab', (tester) async {

@@ -1,21 +1,51 @@
 import Combine
 import ConduitProtocol
+import ConduitStrings
+import ConduitTheme
 import Foundation
 import os
 
+/// A chat as a row draws it: the chat, how deep in the folder tree, and the
+/// marks that depend on what Flutter shows.
+public struct ChatLine: Equatable, Sendable {
+  public let chat: ChatSummary
+  /// Folders deep, 0 outside any.
+  public let depth: Int
+  /// The chat Flutter shows under the drawer: tinted, and never unread.
+  public let selected: Bool
+  /// Picked here, and Flutter has not yet said how its opening went.
+  public let opening: Bool
+  /// Pinned, in a section other than Pinned.
+  public let showsPin: Bool
+
+  /// The dot and the bold title: as the host lists it, but never on the
+  /// chat Flutter shows or one answering (the core's `isConversationUnread`).
+  public var unread: Bool { chat.unread && !selected && !chat.answering }
+}
+
 /// One row of the chat list.
 public enum ChatListRow: Equatable, Identifiable, Sendable {
-  /// A chat, `depth` folders deep (0 outside any).
-  case chat(ChatSummary, depth: Int)
-  case folder(FolderSummary, depth: Int, open: Bool)
-  /// The Archived row, with the number of archived chats.
-  case archived(count: Int)
+  /// A sidebar destination that opens as Flutter's full page: `hermes`,
+  /// `notes`, `terminal` or `channels`.
+  case destination(String, selected: Bool)
+  /// A section's header, which opens and closes it.
+  case header(ChatListSection.Kind, open: Bool)
+  /// `selected` while Flutter shows its folder page.
+  case folder(FolderSummary, depth: Int, open: Bool, selected: Bool)
+  /// An open folder whose chats are on their way, with none to show yet.
+  case folderLoading(folderId: String, depth: Int)
+  case chat(ChatLine)
+  /// No chat to list.
+  case empty
 
   public var id: String {
     switch self {
-    case .chat(let chat, _): "chat:\(chat.id)"
-    case .folder(let folder, _, _): "folder:\(folder.id)"
-    case .archived: "archived"
+    case .destination(let name, _): "destination:\(name)"
+    case .header(let kind, _): "header:\(kind.rawValue)"
+    case .folder(let folder, _, _, _): "folder:\(folder.id)"
+    case .folderLoading(let id, _): "loading:\(id)"
+    case .chat(let line): "chat:\(line.chat.id)"
+    case .empty: "empty"
     }
   }
 }
@@ -23,7 +53,10 @@ public enum ChatListRow: Equatable, Identifiable, Sendable {
 /// A section of the chat list, in the sidebar's order.
 public struct ChatListSection: Equatable, Identifiable, Sendable {
   public enum Kind: String, Hashable, Sendable {
-    case pinned, folders, recent, archived
+    case destinations, pinned, folders, recent, empty
+
+    /// Whether it has a header that opens and closes it.
+    public var collapsible: Bool { self == .pinned || self == .folders || self == .recent }
   }
 
   public let kind: Kind
@@ -32,10 +65,12 @@ public struct ChatListSection: Equatable, Identifiable, Sendable {
   public var id: Kind { kind }
 }
 
-/// The sidebar's Chats history as a native list shows it: Pinned, the
-/// folder tree, Recent and the Archived row, from the shared list the host
-/// keeps (`chats.list`), paged in as the list nears its end and listed
-/// again on `chats.changed`.
+/// The sidebar's Chats history as the native drawer shows it: the other
+/// destinations, Pinned, the folder tree and Recent, from the shared list
+/// the host keeps (`chats.list`), paged in as the list nears its end and
+/// listed again on `chats.changed`. An open folder's chats are asked for as
+/// it opens (`chats.folder`), as the Flutter sidebar does. Picking something
+/// hands it to Flutter (`handOff`).
 ///
 /// Only the newest answer is shown: an answer to a request sent before
 /// one whose answer is already shown is dropped. Changes that arrive
@@ -56,13 +91,29 @@ public final class ChatListModel: ObservableObject {
   @Published public private(set) var sections: [ChatListSection] = []
   /// Whether a list has arrived.
   @Published public private(set) var loaded = false
-  @Published public private(set) var loadingMore = false
   @Published public private(set) var connection: HostConnectionState
   @Published public private(set) var loadError: ErrorCode?
+  /// The sync engine as the host last reported it.
+  @Published public private(set) var sync: SyncState?
+  @Published public private(set) var appearance = ScreenAppearance()
+  @Published public private(set) var palette = ConduitPalette.named(nil)
+  @Published public private(set) var strings = ConduitStrings(languageTag: nil)
   /// The rows, by id, whose content differs from the last publish, for a
   /// view that redraws rows itself. New and removed rows are not in it.
   public private(set) var changedRows: Set<String> = []
   public private(set) var hasMore = false
+
+  /// What Flutter shows under the drawer, as it reports it.
+  public var shown: DrawerShown {
+    didSet { if shown != oldValue { republish() } }
+  }
+
+  /// Asks Flutter to do what a tap asks for, and says how it went. Set by
+  /// the screen, to the drawer's `perform`.
+  public var handOff: ((DrawerHandOff) async -> DrawerHandOffOutcome)?
+
+  /// Told the app's look and language each time they are read.
+  public var onAppearance: ((ScreenAppearance) -> Void)?
 
   /// How many rows from the end a shown row asks for the next page.
   static let pagingDistance = 10
@@ -75,26 +126,47 @@ public final class ChatListModel: ObservableObject {
   private let signposter: OSSignposter
   private var watching: AnyObject?
 
-  /// The last answer shown, for folders opened and closed after it.
+  /// The last answer shown, for what changes here after it.
   private var list: ChatList?
-  /// Folders opened or closed here; any other is as the host lists it.
+  /// Folders opened or closed here that the host has not yet listed so.
   private var folderOpen: [String: Bool] = [:]
+  /// Pinned, Folders and Recent, open or closed (`AppPreferences`).
+  private var sectionOpen: [ChatListSection.Kind: Bool] = [:]
+  /// An open folder's chats as `chats.folder` answered them since it
+  /// opened; none until the first answer.
+  private var folderContents: [String: [ChatSummary]] = [:]
+  /// Numbers each folder's requests: only the newest answer counts, and
+  /// none once the folder closed.
+  private var folderRequests: [String: Int] = [:]
+  private var folderLoading: Set<String> = []
+  /// The listed chats filed in each folder, by the last list: a change asks
+  /// an open folder for its chats again.
+  private var filed: [String: Set<String>] = [:]
+  /// The chat picked here that Flutter is opening.
+  private var opening: String?
   private var rowsByID: [String: ChatListRow] = [:]
   private var pagingRows: Set<String> = []
 
   /// Numbers each request as it is sent; `shown` is the newest whose
   /// answer is shown.
   private var sent = 0
-  private var shown = 0
+  private var shownAnswer = 0
   private var listing: Task<Void, Never>?
   private var listAgain = false
+  /// Whether a page is on its way.
+  public private(set) var loadingMore = false
 
-  public init(client: ScreenHostClient?, signposter: OSSignposter = .disabled) {
+  public init(
+    client: ScreenHostClient?,
+    shown: DrawerShown = DrawerShown(),
+    signposter: OSSignposter = .disabled
+  ) {
     self.client = client
+    self.shown = shown
     self.signposter = signposter
     connection = client?.state ?? .idle
     watching = client?.watch { [weak self] event in self?.take(event) }
-    if connection == .connected { relist() }
+    if connection == .connected { load() }
   }
 
   public var content: Content {
@@ -119,13 +191,29 @@ public final class ChatListModel: ObservableObject {
     guard let client else { return }
     if connection != client.state { connection = client.state }
     switch event {
+    // A new session numbers its events afresh: everything is read again.
     case .connected:
-      relist()
+      load()
     case .event(_, .success(.chatsChanged)):
       signposter.emitEvent("chats.changed")
       relist()
+    case .event(_, .success(.settingsChanged)):
+      Task { await loadPreferences() }
+    case .event(_, .success(.syncStatus(let state))):
+      if sync != state { sync = state }
     default:
       break
+    }
+  }
+
+  /// The app's look and the sections' state, then the list and the sync
+  /// state: a list shown before the preferences would open sections that
+  /// then close.
+  private func load() {
+    Task {
+      await loadPreferences()
+      relist()
+      await loadSync()
     }
   }
 
@@ -135,8 +223,31 @@ public final class ChatListModel: ObservableObject {
     case .disconnected(.refused), .disconnected(.handshakeFailed):
       client?.reconnect()
     default:
-      relist()
+      load()
     }
+  }
+
+  private func loadPreferences() async {
+    guard let client, let app = try? await client.call(Methods.SettingsGetApp.self) else { return }
+    let read = ScreenAppearance(app)
+    if read != appearance {
+      appearance = read
+      palette = read.palette
+      strings = read.strings
+    }
+    onAppearance?(read)
+    let open: [ChatListSection.Kind: Bool] = [
+      .pinned: app.drawerShowPinned, .folders: app.drawerShowFolders, .recent: app.drawerShowRecent,
+    ]
+    if open != sectionOpen {
+      sectionOpen = open
+      republish()
+    }
+  }
+
+  private func loadSync() async {
+    guard let client, let state = try? await client.call(Methods.SyncGet.self) else { return }
+    if sync != state { sync = state }
   }
 
   // MARK: Listing
@@ -161,16 +272,6 @@ public final class ChatListModel: ObservableObject {
     while let listing { await listing.value }
   }
 
-  /// Lists `times` times, one after another: the cost of that many
-  /// `chats.changed`, for measuring. Stops when its task is cancelled.
-  public func relist(times: Int) async {
-    for _ in 0..<times {
-      guard !Task.isCancelled else { return }
-      relist()
-      await settled()
-    }
-  }
-
   private func listOnce() async {
     guard let client else { return }
     sent += 1
@@ -178,11 +279,30 @@ public final class ChatListModel: ObservableObject {
     do {
       let answer = try await client.call(Methods.ChatsList.self)
       show(answer, answering: request)
-      if request >= shown, loadError != nil { loadError = nil }
+      if request >= shownAnswer, loadError != nil { loadError = nil }
     } catch {
-      guard request > shown else { return }
+      guard request > shownAnswer else { return }
       loadError = (error as? RpcError)?.code ?? .internal
     }
+  }
+
+  /// Pull to refresh: the chats pulled now and those deleted elsewhere
+  /// gone (`chats.refresh`), and each open folder's chats asked for again.
+  /// Offline, or with no account, the list comes back as this device has it.
+  public func refresh() async {
+    guard let client else { return }
+    switch connection {
+    case .disconnected(.refused), .disconnected(.handshakeFailed):
+      client.reconnect()
+      return
+    default:
+      break
+    }
+    sent += 1
+    let request = sent
+    for id in folderContents.keys { loadContents(of: id) }
+    guard let answer = try? await client.call(Methods.ChatsRefresh.self) else { return }
+    show(answer, answering: request)
   }
 
   /// The next page, when a row near the end shows. A page whose chats
@@ -213,12 +333,94 @@ public final class ChatListModel: ObservableObject {
 
   private var shownRowIDs: [String] { sections.flatMap { $0.rows.map(\.id) } }
 
-  // MARK: Folders
+  // MARK: Sections and folders
 
+  /// Opens or closes Pinned, Folders or Recent, and keeps it in the app's
+  /// preferences, which the Flutter sidebar shares.
+  public func toggleSection(_ kind: ChatListSection.Kind) {
+    guard kind.collapsible else { return }
+    let open = !(sectionOpen[kind] ?? true)
+    sectionOpen[kind] = open
+    republish()
+    guard let client else { return }
+    let patch =
+      switch kind {
+      case .pinned: AppPreferencesPatch(drawerShowPinned: open)
+      case .folders: AppPreferencesPatch(drawerShowFolders: open)
+      default: AppPreferencesPatch(drawerShowRecent: open)
+      }
+    Task { _ = try? await client.call(Methods.SettingsSetApp.self, patch) }
+  }
+
+  /// Opens or closes a folder at once, and keeps that on the server for
+  /// the next launch and the account's other clients (`folders.setExpanded`);
+  /// where that fails it stays so on this device, as in the Flutter sidebar.
   public func toggleFolder(_ id: String) {
     guard let list, let folder = list.folders.first(where: { $0.id == id }) else { return }
-    folderOpen[id] = !(folderOpen[id] ?? folder.expanded)
-    publish(list)
+    let open = !(folderOpen[id] ?? folder.expanded)
+    folderOpen[id] = open
+    if !open { forgetContents(of: id) }
+    republish()
+    guard let client else { return }
+    sent += 1
+    let request = sent
+    Task {
+      guard
+        let answer = try? await client.call(
+          Methods.FoldersSetExpanded.self, SetFolderExpanded(id: id, expanded: open))
+      else { return }
+      show(answer, answering: request)
+    }
+  }
+
+  /// Asks for an open folder's chats; the newest answer counts.
+  private func loadContents(of id: String) {
+    guard let client else { return }
+    let request = (folderRequests[id] ?? 0) + 1
+    folderRequests[id] = request
+    folderLoading.insert(id)
+    Task {
+      let answer = try? await client.call(Methods.ChatsFolder.self, FolderRef(folderId: id))
+      guard folderRequests[id] == request else { return }
+      folderLoading.remove(id)
+      // A failed answer leaves the chats the list has filed in it, as the
+      // Flutter sidebar does: an owned folder's from this device, a shared
+      // folder's none.
+      folderContents[id] = answer?.chats ?? folderContents[id] ?? []
+      republish()
+    }
+  }
+
+  /// A closed folder asks afresh when it opens again.
+  private func forgetContents(of id: String) {
+    folderContents[id] = nil
+    folderLoading.remove(id)
+    folderRequests[id] = (folderRequests[id] ?? 0) + 1
+  }
+
+  // MARK: Hand-offs
+
+  /// Hands a chat to Flutter to open; its row spins until Flutter says how
+  /// it went.
+  public func open(chat id: String) async {
+    opening = id
+    republish()
+    _ = await perform(.openChat(id))
+    guard opening == id else { return }
+    opening = nil
+    republish()
+  }
+
+  public func openFolder(_ id: String) async { _ = await perform(.openFolder(id)) }
+
+  public func openDestination(_ name: String) async { _ = await perform(.openDestination(name)) }
+
+  public func newChat() async { _ = await perform(.newChat) }
+
+  public func openSettings() async { _ = await perform(.openSettings) }
+
+  private func perform(_ request: DrawerHandOff) async -> DrawerHandOffOutcome {
+    await handOff?(request) ?? .failed
   }
 
   // MARK: Publishing
@@ -226,17 +428,42 @@ public final class ChatListModel: ObservableObject {
   /// Shows `answer` unless a newer one is shown; says whether it did.
   @discardableResult
   private func show(_ answer: ChatList, answering request: Int) -> Bool {
-    guard request > shown else { return false }
-    shown = request
+    guard request > shownAnswer else { return false }
+    shownAnswer = request
     list = answer
+    // What the host now lists as asked here needs no keeping.
+    for folder in answer.folders where folderOpen[folder.id] == folder.expanded {
+      folderOpen[folder.id] = nil
+    }
+    var nowFiled: [String: Set<String>] = [:]
+    let known = Set(answer.folders.map(\.id))
+    for chat in answer.chats where !chat.pinned && !chat.archived {
+      guard let folderId = chat.folderId, known.contains(folderId) else { continue }
+      nowFiled[folderId, default: []].insert(chat.id)
+    }
+    let refiled = folderContents.keys.filter { (filed[$0] ?? []) != (nowFiled[$0] ?? []) }
+    filed = nowFiled
     publish(answer)
+    for id in refiled { loadContents(of: id) }
     return true
+  }
+
+  private func republish() {
+    guard let list else { return }
+    publish(list)
   }
 
   /// Sets only what changed: a list that repeats the rows publishes nothing.
   private func publish(_ answer: ChatList) {
     let state = signposter.beginInterval("model.apply", id: signposter.makeSignpostID())
-    let next = rows(of: answer)
+    var (next, openFolders) = rows(of: answer)
+    // An open folder shown without its chats asks for them, and shows that
+    // they are on their way.
+    let unasked = openFolders.filter { folderContents[$0] == nil && !folderLoading.contains($0) }
+    if !unasked.isEmpty {
+      unasked.forEach(loadContents(of:))
+      (next, openFolders) = rows(of: answer)
+    }
     var byID: [String: ChatListRow] = [:]
     var changed: Set<String> = []
     for section in next {
@@ -257,29 +484,91 @@ public final class ChatListModel: ObservableObject {
     signposter.endInterval("model.apply", state, "\(ordered.count) rows")
   }
 
-  private func rows(of answer: ChatList) -> [ChatListSection] {
+  /// The rows, and the open folders they show.
+  private func rows(of answer: ChatList) -> ([ChatListSection], [String]) {
     let sorted = sidebarChatSections(
       chats: answer.chats, folders: answer.folders, foldersEnabled: answer.foldersEnabled)
+    var seen: Set<String> = []
+    var openFolders: [String] = []
+    func line(_ chat: ChatSummary, depth: Int, inPinned: Bool = false) -> ChatListRow? {
+      let row = ChatListRow.chat(
+        ChatLine(
+          chat: chat, depth: depth, selected: chat.id == shown.chatId, opening: chat.id == opening,
+          showsPin: chat.pinned && !inPinned))
+      return seen.insert(row.id).inserted ? row : nil
+    }
+    func isOpen(_ kind: ChatListSection.Kind) -> Bool { sectionOpen[kind] ?? true }
+    func section(_ kind: ChatListSection.Kind, _ rows: [ChatListRow]) -> ChatListSection {
+      ChatListSection(kind: kind, rows: [.header(kind, open: isOpen(kind))] + rows)
+    }
+
     var sections: [ChatListSection] = []
+    let destinations = shown.destinations.map {
+      ChatListRow.destination($0, selected: $0 == shown.destination)
+    }
+    if !destinations.isEmpty {
+      sections.append(ChatListSection(kind: .destinations, rows: destinations))
+    }
     if !sorted.pinned.isEmpty {
-      sections.append(.init(kind: .pinned, rows: sorted.pinned.map { .chat($0, depth: 0) }))
+      let rows = isOpen(.pinned) ? sorted.pinned.compactMap { line($0, depth: 0, inPinned: true) } : []
+      sections.append(section(.pinned, rows))
     }
-    var tree: [ChatListRow] = []
-    func add(_ node: SidebarFolderNode, depth: Int) {
-      let open = folderOpen[node.folder.id] ?? node.folder.expanded
-      tree.append(.folder(node.folder, depth: depth, open: open))
-      guard open else { return }
-      for child in node.children { add(child, depth: depth + 1) }
-      tree += node.chats.map { .chat($0, depth: depth + 1) }
+    if !sorted.folders.isEmpty {
+      let listedIDs = Set(answer.chats.map(\.id))
+      var tree: [ChatListRow] = []
+      func add(_ node: SidebarFolderNode, depth: Int) {
+        let id = node.folder.id
+        let open = folderOpen[id] ?? node.folder.expanded
+        tree.append(.folder(node.folder, depth: depth, open: open, selected: id == shown.folderId))
+        guard open else { return }
+        openFolders.append(id)
+        for child in node.children { add(child, depth: depth + 1) }
+        let chats = folderChats(
+          listed: node.chats, contents: folderContents[id],
+          listedElsewhere: listedIDs.subtracting(node.chats.map(\.id)))
+        if chats.isEmpty, folderLoading.contains(id) {
+          tree.append(.folderLoading(folderId: id, depth: depth + 1))
+        }
+        tree += chats.compactMap { line($0, depth: depth + 1) }
+      }
+      if isOpen(.folders) {
+        for node in sorted.folders { add(node, depth: 0) }
+      }
+      sections.append(section(.folders, tree))
     }
-    for node in sorted.folders { add(node, depth: 0) }
-    if !tree.isEmpty { sections.append(.init(kind: .folders, rows: tree)) }
     if !sorted.recent.isEmpty {
-      sections.append(.init(kind: .recent, rows: sorted.recent.map { .chat($0, depth: 0) }))
+      let rows = isOpen(.recent) ? sorted.recent.compactMap { line($0, depth: 0) } : []
+      sections.append(section(.recent, rows))
     }
-    if answer.archivedCount > 0 {
-      sections.append(.init(kind: .archived, rows: [.archived(count: answer.archivedCount)]))
+    if sorted.pinned.isEmpty, sorted.folders.isEmpty, sorted.recent.isEmpty {
+      sections.append(ChatListSection(kind: .empty, rows: [.empty]))
     }
-    return sections
+    return (sections, openFolders)
   }
+}
+
+/// An open folder's chats: those `chats.folder` answered, merged with
+/// those the list has filed in it, newest first. A chat the list holds is
+/// drawn as the list has it, whose marks (answering, unread) stay current;
+/// one the list files elsewhere (moved, pinned, archived since) is left
+/// out. Until the folder has answered, the list's alone.
+func folderChats(
+  listed: [ChatSummary],
+  contents: [ChatSummary]?,
+  listedElsewhere: Set<String>
+) -> [ChatSummary] {
+  guard let contents else { return listed }
+  let byID = Dictionary(listed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+  var merged: [ChatSummary] = []
+  var seen: Set<String> = []
+  for chat in contents where !listedElsewhere.contains(chat.id) && seen.insert(chat.id).inserted {
+    merged.append(byID[chat.id] ?? chat)
+  }
+  for chat in listed where seen.insert(chat.id).inserted { merged.append(chat) }
+  return merged.enumerated()
+    .sorted { a, b in
+      a.element.updatedAtMs != b.element.updatedAtMs
+        ? a.element.updatedAtMs > b.element.updatedAtMs : a.offset < b.offset
+    }
+    .map(\.element)
 }

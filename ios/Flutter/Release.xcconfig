@@ -22,7 +22,7 @@ _NATIVE_SCREENS_EXCLUDED_NO = ConduitProtocol.o ConduitTheme.o ConduitStrings.o 
 EXCLUDED_SOURCE_FILE_NAMES = $(inherited) $(_NATIVE_SCREENS_EXCLUDED_$(CONDUIT_NATIVE_SCREENS))
 _NATIVE_SCREENS_CONDITION_YES = CONDUIT_NATIVE_SCREENS
 // A profile build (the Runner's Profile configuration, which uses this file
-// too) also has CONDUIT_PROFILE: the chat list's measuring screens and their
-// signposts, which a debug build has under DEBUG and a release build never.
+// too) also has CONDUIT_PROFILE: the chat list's signposts, which a debug
+// build has under DEBUG and a release build never.
 _PROFILE_CONDITION_Profile = CONDUIT_PROFILE
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(_NATIVE_SCREENS_CONDITION_$(CONDUIT_NATIVE_SCREENS)) $(_PROFILE_CONDITION_$(CONFIGURATION))

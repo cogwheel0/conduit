@@ -178,11 +178,6 @@ enum PlatformNativeScreen {
 
   /// The sidebar's archived chats, as a screen of their own.
   archivedChats,
-
-  /// Debug and profile builds only: the chat list's rows in SwiftUI, then
-  /// in UIKit, to measure which the native list should use.
-  chatListMeasureSwiftUI,
-  chatListMeasureUIKit,
 }
 
 /// How a native screen ended.
@@ -211,9 +206,8 @@ enum PlatformSceneActivation {
 
 /// What a native drawer shows: one value per drawer content.
 enum PlatformNativeDrawerContent {
-  /// Debug and profile builds only: proves the drawer's movement and its
-  /// hand-offs, and measures its lag.
-  placeholder,
+  /// The sidebar's Chats history.
+  chatList,
 }
 
 /// What the drawer asks Flutter to do.
@@ -4835,10 +4829,77 @@ class PlatformNativeScreenResult {
   }
 }
 
+/// What Flutter shows under the drawer, which the drawer marks.
+class PlatformNativeDrawerShown {
+  PlatformNativeDrawerShown({
+    this.chatId,
+    this.folderId,
+    this.destination,
+    required this.destinations,
+  });
+
+  /// The chat open in Flutter, as the protocol's `chats.list` names it.
+  String? chatId;
+
+  /// The folder whose page Flutter shows.
+  String? folderId;
+
+  /// The destination page Flutter shows, one of [destinations].
+  String? destination;
+
+  /// The sidebar's destinations besides its chats, in its order, by the
+  /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
+  List<String> destinations;
+
+  List<Object?> _toList() {
+    return <Object?>[chatId, folderId, destination, destinations];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeDrawerShown decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeDrawerShown(
+      chatId: result[0] as String?,
+      folderId: result[1] as String?,
+      destination: result[2] as String?,
+      destinations: (result[3]! as List<Object?>).cast<String>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeDrawerShown ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(chatId, other.chatId) &&
+        _deepEquals(folderId, other.folderId) &&
+        _deepEquals(destination, other.destination) &&
+        _deepEquals(destinations, other.destinations);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeDrawerShown(chatId: $chatId, folderId: $folderId, destination: $destination, destinations: $destinations)';
+  }
+}
+
 class PlatformNativeDrawerRequest {
   PlatformNativeDrawerRequest({
     required this.content,
     required this.rightToLeft,
+    required this.shown,
   });
 
   PlatformNativeDrawerContent content;
@@ -4847,8 +4908,10 @@ class PlatformNativeDrawerRequest {
   /// a right-to-left language.
   bool rightToLeft;
 
+  PlatformNativeDrawerShown shown;
+
   List<Object?> _toList() {
-    return <Object?>[content, rightToLeft];
+    return <Object?>[content, rightToLeft, shown];
   }
 
   Object encode() {
@@ -4860,6 +4923,7 @@ class PlatformNativeDrawerRequest {
     return PlatformNativeDrawerRequest(
       content: result[0]! as PlatformNativeDrawerContent,
       rightToLeft: result[1]! as bool,
+      shown: result[2]! as PlatformNativeDrawerShown,
     );
   }
 
@@ -4874,7 +4938,8 @@ class PlatformNativeDrawerRequest {
       return true;
     }
     return _deepEquals(content, other.content) &&
-        _deepEquals(rightToLeft, other.rightToLeft);
+        _deepEquals(rightToLeft, other.rightToLeft) &&
+        _deepEquals(shown, other.shown);
   }
 
   @override
@@ -4883,7 +4948,7 @@ class PlatformNativeDrawerRequest {
 
   @override
   String toString() {
-    return 'PlatformNativeDrawerRequest(content: $content, rightToLeft: $rightToLeft)';
+    return 'PlatformNativeDrawerRequest(content: $content, rightToLeft: $rightToLeft, shown: $shown)';
   }
 }
 
@@ -5665,32 +5730,35 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PlatformNativeScreenResult) {
       buffer.putUint8(207);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeDrawerRequest) {
+    } else if (value is PlatformNativeDrawerShown) {
       buffer.putUint8(208);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeDrawerHandOff) {
+    } else if (value is PlatformNativeDrawerRequest) {
       buffer.putUint8(209);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushSubscription) {
+    } else if (value is PlatformNativeDrawerHandOff) {
       buffer.putUint8(210);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushToken) {
+    } else if (value is PlatformPushSubscription) {
       buffer.putUint8(211);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushConfig) {
+    } else if (value is PlatformPushToken) {
       buffer.putUint8(212);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushMessage) {
+    } else if (value is PlatformPushConfig) {
       buffer.putUint8(213);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushTap) {
+    } else if (value is PlatformPushMessage) {
       buffer.putUint8(214);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBrowserAuthRequest) {
+    } else if (value is PlatformPushTap) {
       buffer.putUint8(215);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBrowserAuthResult) {
+    } else if (value is PlatformBrowserAuthRequest) {
       buffer.putUint8(216);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformBrowserAuthResult) {
+      buffer.putUint8(217);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -5907,22 +5975,24 @@ class _PigeonCodec extends StandardMessageCodec {
       case 207:
         return PlatformNativeScreenResult.decode(readValue(buffer)!);
       case 208:
-        return PlatformNativeDrawerRequest.decode(readValue(buffer)!);
+        return PlatformNativeDrawerShown.decode(readValue(buffer)!);
       case 209:
-        return PlatformNativeDrawerHandOff.decode(readValue(buffer)!);
+        return PlatformNativeDrawerRequest.decode(readValue(buffer)!);
       case 210:
-        return PlatformPushSubscription.decode(readValue(buffer)!);
+        return PlatformNativeDrawerHandOff.decode(readValue(buffer)!);
       case 211:
-        return PlatformPushToken.decode(readValue(buffer)!);
+        return PlatformPushSubscription.decode(readValue(buffer)!);
       case 212:
-        return PlatformPushConfig.decode(readValue(buffer)!);
+        return PlatformPushToken.decode(readValue(buffer)!);
       case 213:
-        return PlatformPushMessage.decode(readValue(buffer)!);
+        return PlatformPushConfig.decode(readValue(buffer)!);
       case 214:
-        return PlatformPushTap.decode(readValue(buffer)!);
+        return PlatformPushMessage.decode(readValue(buffer)!);
       case 215:
-        return PlatformBrowserAuthRequest.decode(readValue(buffer)!);
+        return PlatformPushTap.decode(readValue(buffer)!);
       case 216:
+        return PlatformBrowserAuthRequest.decode(readValue(buffer)!);
+      case 217:
         return PlatformBrowserAuthResult.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -7180,6 +7250,27 @@ class NativeDrawerHostApi {
       isNullValid: true,
     );
   }
+
+  /// What Flutter shows changed while the drawer is up.
+  Future<void> update(PlatformNativeDrawerShown shown) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeDrawerHostApi.update$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[shown],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
 }
 
 abstract class NativeDrawerFlutterApi {
@@ -7193,10 +7284,6 @@ abstract class NativeDrawerFlutterApi {
 
   /// The drawer has gone, or did not show after all.
   void closed();
-
-  /// Debug and profile builds only: the placeholder's way back to Flutter's
-  /// drawer.
-  void useFlutterDrawer();
 
   static void setUp(
     NativeDrawerFlutterApi? api, {
@@ -7246,29 +7333,6 @@ abstract class NativeDrawerFlutterApi {
         pigeonVar_channel.setMessageHandler((Object? message) async {
           try {
             api.closed();
-            return wrapResponse(empty: true);
-          } on PlatformException catch (e) {
-            return wrapResponse(error: e);
-          } catch (e) {
-            return wrapResponse(
-              error: PlatformException(code: 'error', message: e.toString()),
-            );
-          }
-        });
-      }
-    }
-    {
-      final pigeonVar_channel = BasicMessageChannel<Object?>(
-        'dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.useFlutterDrawer$messageChannelSuffix',
-        pigeonChannelCodec,
-        binaryMessenger: binaryMessenger,
-      );
-      if (api == null) {
-        pigeonVar_channel.setMessageHandler(null);
-      } else {
-        pigeonVar_channel.setMessageHandler((Object? message) async {
-          try {
-            api.useFlutterDrawer();
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

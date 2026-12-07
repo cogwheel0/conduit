@@ -1321,11 +1321,6 @@ enum PlatformNativeScreen {
 
   /// The sidebar's archived chats, as a screen of their own.
   archivedChats,
-
-  /// Debug and profile builds only: the chat list's rows in SwiftUI, then
-  /// in UIKit, to measure which the native list should use.
-  chatListMeasureSwiftUI,
-  chatListMeasureUIKit,
 }
 
 /// How a native screen ended.
@@ -1394,15 +1389,38 @@ abstract class NativeScreenFlutterApi {
 
 /// What a native drawer shows: one value per drawer content.
 enum PlatformNativeDrawerContent {
-  /// Debug and profile builds only: proves the drawer's movement and its
-  /// hand-offs, and measures its lag.
-  placeholder,
+  /// The sidebar's Chats history.
+  chatList,
+}
+
+/// What Flutter shows under the drawer, which the drawer marks.
+class PlatformNativeDrawerShown {
+  PlatformNativeDrawerShown({
+    this.chatId,
+    this.folderId,
+    this.destination,
+    required this.destinations,
+  });
+
+  /// The chat open in Flutter, as the protocol's `chats.list` names it.
+  String? chatId;
+
+  /// The folder whose page Flutter shows.
+  String? folderId;
+
+  /// The destination page Flutter shows, one of [destinations].
+  String? destination;
+
+  /// The sidebar's destinations besides its chats, in its order, by the
+  /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
+  List<String> destinations;
 }
 
 class PlatformNativeDrawerRequest {
   PlatformNativeDrawerRequest({
     required this.content,
     required this.rightToLeft,
+    required this.shown,
   });
 
   PlatformNativeDrawerContent content;
@@ -1410,6 +1428,8 @@ class PlatformNativeDrawerRequest {
   /// Flutter's layout direction: the drawer comes from the trailing edge in
   /// a right-to-left language.
   bool rightToLeft;
+
+  PlatformNativeDrawerShown shown;
 }
 
 /// What the drawer asks Flutter to do.
@@ -1479,6 +1499,9 @@ abstract class NativeDrawerHostApi {
 
   /// Slides the drawer away, if it is up: Flutter went somewhere else.
   void close();
+
+  /// What Flutter shows changed while the drawer is up.
+  void update(PlatformNativeDrawerShown shown);
 }
 
 @FlutterApi()
@@ -1492,10 +1515,6 @@ abstract class NativeDrawerFlutterApi {
 
   /// The drawer has gone, or did not show after all.
   void closed();
-
-  /// Debug and profile builds only: the placeholder's way back to Flutter's
-  /// drawer.
-  void useFlutterDrawer();
 }
 
 /// Android only. Writes images to the shared Pictures collection.

@@ -126,6 +126,32 @@ public struct DrawerPresentation: Equatable, Sendable {
   }
 }
 
+/// What Flutter shows under the drawer, as it tells it when the drawer
+/// opens and again whenever that changes while it is up.
+public struct DrawerShown: Equatable, Sendable {
+  /// The chat Flutter has open, as `chats.list` names it.
+  public var chatId: String?
+  /// The folder whose page Flutter shows.
+  public var folderId: String?
+  /// The destination page Flutter shows, one of `destinations`.
+  public var destination: String?
+  /// The destinations the sidebar offers besides its chats, in its order:
+  /// `hermes`, `notes`, `terminal`, `channels`, by the core's tab rule.
+  public var destinations: [String]
+
+  public init(
+    chatId: String? = nil,
+    folderId: String? = nil,
+    destination: String? = nil,
+    destinations: [String] = []
+  ) {
+    self.chatId = chatId
+    self.folderId = folderId
+    self.destination = destination
+    self.destinations = destinations
+  }
+}
+
 /// What the drawer asks the app to do.
 public enum DrawerHandOff: Equatable, Sendable {
   /// The chat with this id, as the protocol's `chats.list` gives it.

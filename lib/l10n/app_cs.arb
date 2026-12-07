@@ -7526,6 +7526,10 @@
   "labsTitle": "Laboratoř",
   "labsArchivedChats": "Nativní archivované chaty",
   "labsFooter": "Vyzkoušejte nativní verze některých obrazovek. Mohou se změnit nebo zmizet. Relace Hermes mají vlastní seznam Archivováno.",
+  "labsChatList": "Nativní seznam chatů",
+  "labsChatListFooter": "Zatím není hotový: nativní seznam chatů nemá vyhledávání, nabídky ani přejetí u chatů a nemá řádek Archivováno. Chcete-li je použít, vypněte ho. Dokud je Hermes vaším jediným backendem, postranní panel zůstává, jak je.",
+  "chatListSectionExpanded": "Rozbaleno",
+  "chatListSectionCollapsed": "Sbaleno",
   "archivedChatsEmpty": "Žádné archivované chaty",
   "memoryServerOff": "Paměti jsou na tomto serveru vypnuté."
 }

@@ -56,3 +56,22 @@ failedToCreateFolder
 libreChatCopyFailed
 generateTitleNone
 generateTitleFailed
+
+# The chat list in the native drawer (ios/ConduitScreens/ChatListScreen.swift,
+# standing for lib/features/navigation/widgets/chats_drawer.dart and the
+# sidebar's bar and tabs). Its rows also use the Archived chats keys above.
+sidebarChatsTab
+sidebarHermesTab
+sidebarNotesTab
+sidebarTerminalTab
+sidebarChannelsTab
+sidebarSyncingChats
+settingsTitle
+newChat
+pinned
+folders
+recent
+sharedBadge
+noConversationsYet
+chatListSectionExpanded
+chatListSectionCollapsed

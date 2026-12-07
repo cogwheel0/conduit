@@ -58,12 +58,7 @@ class DrawerShellPage extends ConsumerWidget {
     final scrim = Platform.isIOS
         ? context.colorTokens.scrimMedium
         : context.colorTokens.scrimStrong;
-    // Hermes-only keeps Flutter's sidebar: it has no Chats list.
-    final nativeDrawer =
-        kNativeScreensBuilt &&
-        !isTablet &&
-        !ref.watch(hermesOnlyModeProvider) &&
-        ref.watch(nativeDrawerChosenProvider);
+    final nativeDrawer = !isTablet && ref.watch(nativeDrawerChosenProvider);
 
     return ResponsiveDrawerLayout(
       maxFraction: isTablet
@@ -115,7 +110,8 @@ class DrawerShellPage extends ConsumerWidget {
 }
 
 /// Hands what the native drawer asks for to the pages under it, from where
-/// the drawer's controller is in scope.
+/// the drawer's controller is in scope, and tells it which chat is open and
+/// which destinations the sidebar offers.
 class _NativeDrawerHandOffScope extends ConsumerStatefulWidget {
   const _NativeDrawerHandOffScope({required this.child});
 
@@ -136,7 +132,17 @@ class _NativeDrawerHandOffScopeState
   @override
   void initState() {
     super.initState();
-    NativeDrawer.instance.handOffs = _handOffs;
+    final drawer = NativeDrawer.instance..handOffs = _handOffs;
+    ref.listenManual(
+      activeConversationProvider.select((chat) => chat?.id),
+      (_, chatId) => drawer.showChat(chatId),
+      fireImmediately: true,
+    );
+    ref.listenManual(
+      sidebarNavigationSnapshotProvider.select((navigation) => navigation.tabs),
+      (_, tabs) => drawer.showDestinations(tabs),
+      fireImmediately: true,
+    );
   }
 
   @override

@@ -276,10 +276,6 @@ enum PlatformNativeScreen: Int, CaseIterable {
   case placeholder = 0
   /// The sidebar's archived chats, as a screen of their own.
   case archivedChats = 1
-  /// Debug and profile builds only: the chat list's rows in SwiftUI, then
-  /// in UIKit, to measure which the native list should use.
-  case chatListMeasureSwiftUI = 2
-  case chatListMeasureUIKit = 3
 }
 
 /// How a native screen ended.
@@ -305,9 +301,8 @@ enum PlatformSceneActivation: Int, CaseIterable {
 
 /// What a native drawer shows: one value per drawer content.
 enum PlatformNativeDrawerContent: Int, CaseIterable {
-  /// Debug and profile builds only: proves the drawer's movement and its
-  /// hand-offs, and measures its lag.
-  case placeholder = 0
+  /// The sidebar's Chats history.
+  case chatList = 0
 }
 
 /// What the drawer asks Flutter to do.
@@ -4082,45 +4077,107 @@ struct PlatformNativeScreenResult: Hashable, CustomStringConvertible {
   }
 }
 
+/// What Flutter shows under the drawer, which the drawer marks.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlatformNativeDrawerShown: Hashable, CustomStringConvertible {
+  /// The chat open in Flutter, as the protocol's `chats.list` names it.
+  var chatId: String? = nil
+  /// The folder whose page Flutter shows.
+  var folderId: String? = nil
+  /// The destination page Flutter shows, one of [destinations].
+  var destination: String? = nil
+  /// The sidebar's destinations besides its chats, in its order, by the
+  /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
+  var destinations: [String]
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeDrawerShown? {
+    let chatId: String? = nilOrValue(pigeonVar_list[0])
+    let folderId: String? = nilOrValue(pigeonVar_list[1])
+    let destination: String? = nilOrValue(pigeonVar_list[2])
+    let destinations = pigeonVar_list[3] as! [String]
+
+    return PlatformNativeDrawerShown(
+      chatId: chatId,
+      folderId: folderId,
+      destination: destination,
+      destinations: destinations
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      chatId,
+      folderId,
+      destination,
+      destinations,
+    ]
+  }
+  static func == (lhs: PlatformNativeDrawerShown, rhs: PlatformNativeDrawerShown) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.folderId, rhs.folderId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destination, rhs.destination) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destinations, rhs.destinations)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlatformNativeDrawerShown")
+    ConduitPlatformApisPigeonInternal.deepHash(value: chatId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: folderId, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: destination, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: destinations, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlatformNativeDrawerShown(chatId: \(String(describing: chatId)), folderId: \(String(describing: folderId)), destination: \(String(describing: destination)), destinations: \(String(describing: destinations)))"
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct PlatformNativeDrawerRequest: Hashable, CustomStringConvertible {
   var content: PlatformNativeDrawerContent
   /// Flutter's layout direction: the drawer comes from the trailing edge in
   /// a right-to-left language.
   var rightToLeft: Bool
+  var shown: PlatformNativeDrawerShown
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
   static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeDrawerRequest? {
     let content = pigeonVar_list[0] as! PlatformNativeDrawerContent
     let rightToLeft = pigeonVar_list[1] as! Bool
+    let shown = pigeonVar_list[2] as! PlatformNativeDrawerShown
 
     return PlatformNativeDrawerRequest(
       content: content,
-      rightToLeft: rightToLeft
+      rightToLeft: rightToLeft,
+      shown: shown
     )
   }
   func toList() -> [Any?] {
     return [
       content,
       rightToLeft,
+      shown,
     ]
   }
   static func == (lhs: PlatformNativeDrawerRequest, rhs: PlatformNativeDrawerRequest) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.content, rhs.content) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.rightToLeft, rhs.rightToLeft)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.content, rhs.content) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.rightToLeft, rhs.rightToLeft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.shown, rhs.shown)
   }
 
   func hash(into hasher: inout Hasher) {
     hasher.combine("PlatformNativeDrawerRequest")
     ConduitPlatformApisPigeonInternal.deepHash(value: content, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: rightToLeft, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: shown, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeDrawerRequest(content: \(String(describing: content)), rightToLeft: \(String(describing: rightToLeft)))"
+    return "PlatformNativeDrawerRequest(content: \(String(describing: content)), rightToLeft: \(String(describing: rightToLeft)), shown: \(String(describing: shown)))"
   }
 }
 
@@ -4798,22 +4855,24 @@ private class ConduitPlatformApisPigeonCodecReader: FlutterStandardReader {
     case 207:
       return PlatformNativeScreenResult.fromList(self.readValue() as! [Any?])
     case 208:
-      return PlatformNativeDrawerRequest.fromList(self.readValue() as! [Any?])
+      return PlatformNativeDrawerShown.fromList(self.readValue() as! [Any?])
     case 209:
-      return PlatformNativeDrawerHandOff.fromList(self.readValue() as! [Any?])
+      return PlatformNativeDrawerRequest.fromList(self.readValue() as! [Any?])
     case 210:
-      return PlatformPushSubscription.fromList(self.readValue() as! [Any?])
+      return PlatformNativeDrawerHandOff.fromList(self.readValue() as! [Any?])
     case 211:
-      return PlatformPushToken.fromList(self.readValue() as! [Any?])
+      return PlatformPushSubscription.fromList(self.readValue() as! [Any?])
     case 212:
-      return PlatformPushConfig.fromList(self.readValue() as! [Any?])
+      return PlatformPushToken.fromList(self.readValue() as! [Any?])
     case 213:
-      return PlatformPushMessage.fromList(self.readValue() as! [Any?])
+      return PlatformPushConfig.fromList(self.readValue() as! [Any?])
     case 214:
-      return PlatformPushTap.fromList(self.readValue() as! [Any?])
+      return PlatformPushMessage.fromList(self.readValue() as! [Any?])
     case 215:
-      return PlatformBrowserAuthRequest.fromList(self.readValue() as! [Any?])
+      return PlatformPushTap.fromList(self.readValue() as! [Any?])
     case 216:
+      return PlatformBrowserAuthRequest.fromList(self.readValue() as! [Any?])
+    case 217:
       return PlatformBrowserAuthResult.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -5060,32 +5119,35 @@ private class ConduitPlatformApisPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? PlatformNativeScreenResult {
       super.writeByte(207)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeDrawerRequest {
+    } else if let value = value as? PlatformNativeDrawerShown {
       super.writeByte(208)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformNativeDrawerHandOff {
+    } else if let value = value as? PlatformNativeDrawerRequest {
       super.writeByte(209)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPushSubscription {
+    } else if let value = value as? PlatformNativeDrawerHandOff {
       super.writeByte(210)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPushToken {
+    } else if let value = value as? PlatformPushSubscription {
       super.writeByte(211)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPushConfig {
+    } else if let value = value as? PlatformPushToken {
       super.writeByte(212)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPushMessage {
+    } else if let value = value as? PlatformPushConfig {
       super.writeByte(213)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPushTap {
+    } else if let value = value as? PlatformPushMessage {
       super.writeByte(214)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformBrowserAuthRequest {
+    } else if let value = value as? PlatformPushTap {
       super.writeByte(215)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformBrowserAuthResult {
+    } else if let value = value as? PlatformBrowserAuthRequest {
       super.writeByte(216)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformBrowserAuthResult {
+      super.writeByte(217)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -5988,6 +6050,8 @@ protocol NativeDrawerHostApi {
   func dragEnded(velocity: Double) throws
   /// Slides the drawer away, if it is up: Flutter went somewhere else.
   func close() throws
+  /// What Flutter shows changed while the drawer is up.
+  func update(shown: PlatformNativeDrawerShown) throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -6080,6 +6144,22 @@ class NativeDrawerHostApiSetup {
     } else {
       closeChannel.setMessageHandler(nil)
     }
+    /// What Flutter shows changed while the drawer is up.
+    let updateChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeDrawerHostApi.update\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      updateChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let shownArg = args[0] as! PlatformNativeDrawerShown
+        do {
+          try api.update(shown: shownArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      updateChannel.setMessageHandler(nil)
+    }
   }
 }
 
@@ -6090,9 +6170,6 @@ protocol NativeDrawerFlutterApiProtocol {
   func handOff(request requestArg: PlatformNativeDrawerHandOff, completion: @escaping (Result<PlatformNativeDrawerHandOffOutcome, PigeonError>) -> Void)
   /// The drawer has gone, or did not show after all.
   func closed(completion: @escaping (Result<Void, PigeonError>) -> Void)
-  /// Debug and profile builds only: the placeholder's way back to Flutter's
-  /// drawer.
-  func useFlutterDrawer(completion: @escaping (Result<Void, PigeonError>) -> Void)
 }
 class NativeDrawerFlutterApi: NativeDrawerFlutterApiProtocol {
   private let binaryMessenger: FlutterBinaryMessenger
@@ -6130,26 +6207,6 @@ class NativeDrawerFlutterApi: NativeDrawerFlutterApiProtocol {
   /// The drawer has gone, or did not show after all.
   func closed(completion: @escaping (Result<Void, PigeonError>) -> Void) {
     let channelName: String = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.closed\(messageChannelSuffix)"
-    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
-    channel.sendMessage(nil) { response in
-      guard let listResponse = response as? [Any?] else {
-        completion(.failure(createConnectionError(withChannelName: channelName)))
-        return
-      }
-      if listResponse.count > 1 {
-        let code: String = listResponse[0] as! String
-        let message: String? = nilOrValue(listResponse[1])
-        let details: String? = nilOrValue(listResponse[2])
-        completion(.failure(PigeonError(code: code, message: message, details: details)))
-      } else {
-        completion(.success(()))
-      }
-    }
-  }
-  /// Debug and profile builds only: the placeholder's way back to Flutter's
-  /// drawer.
-  func useFlutterDrawer(completion: @escaping (Result<Void, PigeonError>) -> Void) {
-    let channelName: String = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.useFlutterDrawer\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
     channel.sendMessage(nil) { response in
       guard let listResponse = response as? [Any?] else {

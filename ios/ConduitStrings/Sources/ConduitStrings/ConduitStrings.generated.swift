@@ -55,6 +55,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Chat se nepodařilo zkopírovat. Zkontrolujte připojení a zkuste to znovu."),
         "generateTitleNone": .text("Server pro tento chat nevytvořil název. Generování názvů může být vypnuté."),
         "generateTitleFailed": .text("Název se nepodařilo vygenerovat. Zkuste to znovu."),
+        "sidebarChatsTab": .text("Chaty"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Poznámky"),
+        "sidebarTerminalTab": .text("Terminál"),
+        "sidebarChannelsTab": .text("Kanály"),
+        "sidebarSyncingChats": .text("Synchronizují se chaty"),
+        "settingsTitle": .text("Nastavení"),
+        "newChat": .text("Nový chat"),
+        "pinned": .text("Připnuté"),
+        "folders": .text("Složky"),
+        "recent": .text("Nedávné"),
+        "sharedBadge": .text("Sdíleno"),
+        "noConversationsYet": .text("Zatím žádné konverzace"),
+        "chatListSectionExpanded": .text("Rozbaleno"),
+        "chatListSectionCollapsed": .text("Sbaleno"),
       ])
     case "de":
       return (.oneOther, [
@@ -100,6 +115,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Der Chat konnte nicht kopiert werden. Prüfe deine Verbindung und versuche es erneut."),
         "generateTitleNone": .text("Der Server hat keinen Titel für diesen Chat erstellt. Möglicherweise ist die Titelgenerierung deaktiviert."),
         "generateTitleFailed": .text("Der Titel konnte nicht generiert werden. Bitte versuche es erneut."),
+        "sidebarChatsTab": .text("Chats"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Notizen"),
+        "sidebarTerminalTab": .text("Terminal"),
+        "sidebarChannelsTab": .text("Kanäle"),
+        "sidebarSyncingChats": .text("Chats werden synchronisiert"),
+        "settingsTitle": .text("Einstellungen"),
+        "newChat": .text("Neuer Chat"),
+        "pinned": .text("Angeheftet"),
+        "folders": .text("Ordner"),
+        "recent": .text("Zuletzt"),
+        "sharedBadge": .text("Geteilt"),
+        "noConversationsYet": .text("Noch keine Unterhaltungen"),
+        "chatListSectionExpanded": .text("Erweitert"),
+        "chatListSectionCollapsed": .text("Reduziert"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -145,6 +175,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("No se pudo copiar el chat. Comprueba tu conexión e inténtalo de nuevo."),
         "generateTitleNone": .text("El servidor no creó un título para esta conversación. Puede que la generación de títulos esté desactivada."),
         "generateTitleFailed": .text("No se pudo generar un título. Inténtalo de nuevo."),
+        "sidebarChatsTab": .text("Chats"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Notas"),
+        "sidebarTerminalTab": .text("Terminal"),
+        "sidebarChannelsTab": .text("Canales"),
+        "sidebarSyncingChats": .text("Sincronizando chats"),
+        "settingsTitle": .text("Ajustes"),
+        "newChat": .text("Nueva conversación"),
+        "pinned": .text("Anclado"),
+        "folders": .text("Carpetas"),
+        "recent": .text("Reciente"),
+        "sharedBadge": .text("Compartido"),
+        "noConversationsYet": .text("Aún no hay conversaciones"),
+        "chatListSectionExpanded": .text("Expandido"),
+        "chatListSectionCollapsed": .text("Contraído"),
       ])
     case "fr":
       return (.french, [
@@ -190,6 +235,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Impossible de copier la discussion. Vérifiez votre connexion et réessayez."),
         "generateTitleNone": .text("Le serveur n'a pas créé de titre pour ce chat. La génération de titres est peut-être désactivée."),
         "generateTitleFailed": .text("Impossible de générer un titre. Veuillez réessayer."),
+        "sidebarChatsTab": .text("Discussions"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Notes"),
+        "sidebarTerminalTab": .text("Terminal"),
+        "sidebarChannelsTab": .text("Canaux"),
+        "sidebarSyncingChats": .text("Synchronisation des chats"),
+        "settingsTitle": .text("Réglages"),
+        "newChat": .text("Nouveau chat"),
+        "pinned": .text("Épinglé"),
+        "folders": .text("Dossiers"),
+        "recent": .text("Récent"),
+        "sharedBadge": .text("Partagé"),
+        "noConversationsYet": .text("Aucune conversation pour l'instant"),
+        "chatListSectionExpanded": .text("Développé"),
+        "chatListSectionCollapsed": .text("Réduit"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -235,6 +295,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Impossibile copiare la chat. Controlla la connessione e riprova."),
         "generateTitleNone": .text("Il server non ha creato un titolo per questa chat. La generazione dei titoli potrebbe essere disattivata."),
         "generateTitleFailed": .text("Impossibile generare un titolo. Riprova."),
+        "sidebarChatsTab": .text("Chat"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Note"),
+        "sidebarTerminalTab": .text("Terminale"),
+        "sidebarChannelsTab": .text("Canali"),
+        "sidebarSyncingChats": .text("Sincronizzazione delle chat"),
+        "settingsTitle": .text("Impostazioni"),
+        "newChat": .text("Nuova chat"),
+        "pinned": .text("Fissati"),
+        "folders": .text("Cartelle"),
+        "recent": .text("Recenti"),
+        "sharedBadge": .text("Condivisa"),
+        "noConversationsYet": .text("Ancora nessuna conversazione"),
+        "chatListSectionExpanded": .text("Espanso"),
+        "chatListSectionCollapsed": .text("Compresso"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -280,6 +355,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("チャットをコピーできませんでした。接続を確認してもう一度お試しください。"),
         "generateTitleNone": .text("サーバーはこのチャットのタイトルを作成しませんでした。タイトル生成がオフになっている可能性があります。"),
         "generateTitleFailed": .text("タイトルを生成できませんでした。もう一度お試しください。"),
+        "sidebarChatsTab": .text("チャット"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("ノート"),
+        "sidebarTerminalTab": .text("ターミナル"),
+        "sidebarChannelsTab": .text("チャンネル"),
+        "sidebarSyncingChats": .text("チャットを同期しています"),
+        "settingsTitle": .text("設定"),
+        "newChat": .text("新しいチャット"),
+        "pinned": .text("ピン留め"),
+        "folders": .text("フォルダー"),
+        "recent": .text("最近"),
+        "sharedBadge": .text("共有済み"),
+        "noConversationsYet": .text("まだ会話がありません"),
+        "chatListSectionExpanded": .text("展開"),
+        "chatListSectionCollapsed": .text("折りたたみ"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -325,6 +415,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("채팅을 복사하지 못했습니다. 연결을 확인하고 다시 시도하세요."),
         "generateTitleNone": .text("서버가 이 채팅의 제목을 만들지 않았습니다. 제목 생성이 꺼져 있을 수 있습니다."),
         "generateTitleFailed": .text("제목을 생성할 수 없습니다. 다시 시도해 주세요."),
+        "sidebarChatsTab": .text("채팅"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("노트"),
+        "sidebarTerminalTab": .text("터미널"),
+        "sidebarChannelsTab": .text("채널"),
+        "sidebarSyncingChats": .text("채팅 동기화 중"),
+        "settingsTitle": .text("설정"),
+        "newChat": .text("새 채팅"),
+        "pinned": .text("고정됨"),
+        "folders": .text("폴더"),
+        "recent": .text("최근"),
+        "sharedBadge": .text("공유됨"),
+        "noConversationsYet": .text("아직 대화가 없습니다"),
+        "chatListSectionExpanded": .text("펼쳐짐"),
+        "chatListSectionCollapsed": .text("접힘"),
       ])
     case "nl":
       return (.oneOther, [
@@ -370,6 +475,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("De chat kon niet worden gekopieerd. Controleer je verbinding en probeer het opnieuw."),
         "generateTitleNone": .text("De server heeft geen titel voor deze chat gemaakt. Mogelijk staat het genereren van titels uit."),
         "generateTitleFailed": .text("Kan geen titel genereren. Probeer het opnieuw."),
+        "sidebarChatsTab": .text("Chats"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Notities"),
+        "sidebarTerminalTab": .text("Terminal"),
+        "sidebarChannelsTab": .text("Kanalen"),
+        "sidebarSyncingChats": .text("Chats synchroniseren"),
+        "settingsTitle": .text("Instellingen"),
+        "newChat": .text("Nieuwe chat"),
+        "pinned": .text("Vastgepind"),
+        "folders": .text("Mappen"),
+        "recent": .text("Recent"),
+        "sharedBadge": .text("Gedeeld"),
+        "noConversationsYet": .text("Nog geen gesprekken"),
+        "chatListSectionExpanded": .text("Uitgevouwen"),
+        "chatListSectionCollapsed": .text("Ingevouwen"),
       ])
     case "pl":
       return (.polish, [
@@ -415,6 +535,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Nie udało się skopiować czatu. Sprawdź połączenie i spróbuj ponownie."),
         "generateTitleNone": .text("Serwer nie utworzył tytułu dla tego czatu. Generowanie tytułów może być wyłączone."),
         "generateTitleFailed": .text("Nie udało się wygenerować tytułu. Spróbuj ponownie."),
+        "sidebarChatsTab": .text("Czaty"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Notatki"),
+        "sidebarTerminalTab": .text("Terminal"),
+        "sidebarChannelsTab": .text("Kanały"),
+        "sidebarSyncingChats": .text("Synchronizowanie czatów"),
+        "settingsTitle": .text("Ustawienia"),
+        "newChat": .text("Nowy czat"),
+        "pinned": .text("Przypięte"),
+        "folders": .text("Foldery"),
+        "recent": .text("Ostatnie"),
+        "sharedBadge": .text("Udostępniony"),
+        "noConversationsYet": .text("Brak rozmów"),
+        "chatListSectionExpanded": .text("Rozwinięte"),
+        "chatListSectionCollapsed": .text("Zwinięte"),
       ])
     case "ru":
       return (.russian, [
@@ -460,6 +595,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Не удалось скопировать чат. Проверьте подключение и повторите попытку."),
         "generateTitleNone": .text("Сервер не создал название для этого чата. Возможно, генерация названий отключена."),
         "generateTitleFailed": .text("Не удалось сгенерировать название. Попробуйте ещё раз."),
+        "sidebarChatsTab": .text("Чаты"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Заметки"),
+        "sidebarTerminalTab": .text("Терминал"),
+        "sidebarChannelsTab": .text("Каналы"),
+        "sidebarSyncingChats": .text("Синхронизация чатов"),
+        "settingsTitle": .text("Настройки"),
+        "newChat": .text("Новый чат"),
+        "pinned": .text("Закреплено"),
+        "folders": .text("Папки"),
+        "recent": .text("Недавние"),
+        "sharedBadge": .text("Общий"),
+        "noConversationsYet": .text("Пока нет разговоров"),
+        "chatListSectionExpanded": .text("Развёрнуто"),
+        "chatListSectionCollapsed": .text("Свёрнуто"),
       ])
     case "sk":
       return (.czech, [
@@ -505,6 +655,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Chat sa nepodarilo skopírovať. Skontrolujte pripojenie a skúste to znova."),
         "generateTitleNone": .text("Server pre tento chat nevytvoril názov. Generovanie názvov môže byť vypnuté."),
         "generateTitleFailed": .text("Názov sa nepodarilo vygenerovať. Skúste to znova."),
+        "sidebarChatsTab": .text("Chaty"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Poznámky"),
+        "sidebarTerminalTab": .text("Terminál"),
+        "sidebarChannelsTab": .text("Kanály"),
+        "sidebarSyncingChats": .text("Synchronizujú sa chaty"),
+        "settingsTitle": .text("Nastavenia"),
+        "newChat": .text("Nový chat"),
+        "pinned": .text("Pripnuté"),
+        "folders": .text("Priečinky"),
+        "recent": .text("Nedávne"),
+        "sharedBadge": .text("Zdieľané"),
+        "noConversationsYet": .text("Zatiaľ žiadne konverzácie"),
+        "chatListSectionExpanded": .text("Rozbalené"),
+        "chatListSectionCollapsed": .text("Zbalené"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -550,6 +715,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("无法复制对话。请检查网络连接后重试。"),
         "generateTitleNone": .text("服务器没有为此对话生成标题。标题生成可能已关闭。"),
         "generateTitleFailed": .text("无法生成标题，请重试。"),
+        "sidebarChatsTab": .text("聊天"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("笔记"),
+        "sidebarTerminalTab": .text("终端"),
+        "sidebarChannelsTab": .text("频道"),
+        "sidebarSyncingChats": .text("正在同步聊天"),
+        "settingsTitle": .text("设置"),
+        "newChat": .text("新对话"),
+        "pinned": .text("已置顶"),
+        "folders": .text("文件夹"),
+        "recent": .text("最近"),
+        "sharedBadge": .text("已分享"),
+        "noConversationsYet": .text("尚无对话"),
+        "chatListSectionExpanded": .text("已展开"),
+        "chatListSectionCollapsed": .text("已折叠"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -595,6 +775,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("無法複製對話。請檢查網路連線後再試一次。"),
         "generateTitleNone": .text("伺服器沒有為此對話產生標題。標題產生功能可能已關閉。"),
         "generateTitleFailed": .text("無法產生標題，請再試一次。"),
+        "sidebarChatsTab": .text("聊天"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("筆記"),
+        "sidebarTerminalTab": .text("終端機"),
+        "sidebarChannelsTab": .text("頻道"),
+        "sidebarSyncingChats": .text("正在同步聊天"),
+        "settingsTitle": .text("設定"),
+        "newChat": .text("新對話"),
+        "pinned": .text("已置頂"),
+        "folders": .text("文件夾"),
+        "recent": .text("最近"),
+        "sharedBadge": .text("已分享"),
+        "noConversationsYet": .text("尚無對話"),
+        "chatListSectionExpanded": .text("已展開"),
+        "chatListSectionCollapsed": .text("已收合"),
       ])
     default:
       return (.oneOther, [
@@ -640,6 +835,21 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Couldn't copy the chat. Check your connection and try again."),
         "generateTitleNone": .text("The server didn't make a title for this chat. Title generation may be turned off."),
         "generateTitleFailed": .text("Couldn't generate a title. Please try again."),
+        "sidebarChatsTab": .text("Chats"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Notes"),
+        "sidebarTerminalTab": .text("Terminal"),
+        "sidebarChannelsTab": .text("Channels"),
+        "sidebarSyncingChats": .text("Syncing chats"),
+        "settingsTitle": .text("Settings"),
+        "newChat": .text("New Chat"),
+        "pinned": .text("Pinned"),
+        "folders": .text("Folders"),
+        "recent": .text("Recent"),
+        "sharedBadge": .text("Shared"),
+        "noConversationsYet": .text("No conversations yet"),
+        "chatListSectionExpanded": .text("Expanded"),
+        "chatListSectionCollapsed": .text("Collapsed"),
       ])
     }
   }
@@ -688,6 +898,21 @@ extension ConduitStrings {
     ("libreChatCopyFailed", \.libreChatCopyFailed),
     ("generateTitleNone", \.generateTitleNone),
     ("generateTitleFailed", \.generateTitleFailed),
+    ("sidebarChatsTab", \.sidebarChatsTab),
+    ("sidebarHermesTab", \.sidebarHermesTab),
+    ("sidebarNotesTab", \.sidebarNotesTab),
+    ("sidebarTerminalTab", \.sidebarTerminalTab),
+    ("sidebarChannelsTab", \.sidebarChannelsTab),
+    ("sidebarSyncingChats", \.sidebarSyncingChats),
+    ("settingsTitle", \.settingsTitle),
+    ("newChat", \.newChat),
+    ("pinned", \.pinned),
+    ("folders", \.folders),
+    ("recent", \.recent),
+    ("sharedBadge", \.sharedBadge),
+    ("noConversationsYet", \.noConversationsYet),
+    ("chatListSectionExpanded", \.chatListSectionExpanded),
+    ("chatListSectionCollapsed", \.chatListSectionCollapsed),
   ]
 
   /// Archived
@@ -899,4 +1124,79 @@ extension ConduitStrings {
   ///
   /// Error shown when generating or saving a chat title failed.
   public var generateTitleFailed: String { self.table.text("generateTitleFailed") }
+
+  /// Chats
+  ///
+  /// Label for the Chats tab in the sidebar
+  public var sidebarChatsTab: String { self.table.text("sidebarChatsTab") }
+
+  /// Hermes
+  ///
+  /// Compact label for the Hermes sidebar tab.
+  public var sidebarHermesTab: String { self.table.text("sidebarHermesTab") }
+
+  /// Notes
+  ///
+  /// Label for the Notes tab in the sidebar
+  public var sidebarNotesTab: String { self.table.text("sidebarNotesTab") }
+
+  /// Terminal
+  ///
+  /// Label for the Terminal tab in the sidebar
+  public var sidebarTerminalTab: String { self.table.text("sidebarTerminalTab") }
+
+  /// Channels
+  ///
+  /// Label for the Channels tab in the sidebar
+  public var sidebarChannelsTab: String { self.table.text("sidebarChannelsTab") }
+
+  /// Syncing chats
+  ///
+  /// Accessibility label for sidebar progress while chats are syncing
+  public var sidebarSyncingChats: String { self.table.text("sidebarSyncingChats") }
+
+  /// Settings
+  ///
+  /// Title of the native Settings sheet.
+  public var settingsTitle: String { self.table.text("settingsTitle") }
+
+  /// New Chat
+  ///
+  /// Action to start a new chat.
+  public var newChat: String { self.table.text("newChat") }
+
+  /// Pinned
+  ///
+  /// Filter/tab for pinned items.
+  public var pinned: String { self.table.text("pinned") }
+
+  /// Folders
+  ///
+  /// Tab listing chat folders.
+  public var folders: String { self.table.text("folders") }
+
+  /// Recent
+  ///
+  /// List filter for recently used items.
+  public var recent: String { self.table.text("recent") }
+
+  /// Shared
+  ///
+  /// Short badge on a folder another user shared with this account.
+  public var sharedBadge: String { self.table.text("sharedBadge") }
+
+  /// No conversations yet
+  ///
+  /// Empty state when the user has no chats.
+  public var noConversationsYet: String { self.table.text("noConversationsYet") }
+
+  /// Expanded
+  ///
+  /// Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is open and shows its chats. One word.
+  public var chatListSectionExpanded: String { self.table.text("chatListSectionExpanded") }
+
+  /// Collapsed
+  ///
+  /// Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is closed and hides its chats. One word.
+  public var chatListSectionCollapsed: String { self.table.text("chatListSectionCollapsed") }
 }

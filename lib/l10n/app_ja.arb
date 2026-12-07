@@ -7220,6 +7220,10 @@
   "labsTitle": "ラボ",
   "labsArchivedChats": "ネイティブのアーカイブ済みチャット",
   "labsFooter": "一部の画面のネイティブ版を試せます。変更または削除される場合があります。Hermes セッションには独自の「アーカイブ済み」リストがあります。",
+  "labsChatList": "ネイティブのチャットリスト",
+  "labsChatListFooter": "まだ完成していません。ネイティブのチャットリストには検索、チャットのメニューやスワイプ、「アーカイブ済み」の行がありません。これらを使うにはオフにしてください。Hermes が唯一のバックエンドの間は、サイドバーはそのままです。",
+  "chatListSectionExpanded": "展開",
+  "chatListSectionCollapsed": "折りたたみ",
   "archivedChatsEmpty": "アーカイブ済みのチャットはありません",
   "memoryServerOff": "このサーバーではメモリがオフになっています。"
 }

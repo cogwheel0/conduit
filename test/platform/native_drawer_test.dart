@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/native_drawer.dart';
+import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart'
+    show SidebarTabId;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
@@ -25,10 +27,12 @@ typedef _Kind = PlatformNativeDrawerHandOffKind;
 
 void main() {
   setUpAll(() {
+    registerFallbackValue(PlatformNativeDrawerShown(destinations: []));
     registerFallbackValue(
       PlatformNativeDrawerRequest(
-        content: PlatformNativeDrawerContent.placeholder,
+        content: PlatformNativeDrawerContent.chatList,
         rightToLeft: false,
+        shown: PlatformNativeDrawerShown(destinations: []),
       ),
     );
   });
@@ -42,6 +46,7 @@ void main() {
     when(() => api.open(any())).thenAnswer((_) async => true);
     when(() => api.dragStarted(any())).thenAnswer((_) async => true);
     when(() => api.close()).thenAnswer((_) async {});
+    when(() => api.update(any())).thenAnswer((_) async {});
     drawer = NativeDrawer(api: api);
     did = [];
   });
@@ -66,6 +71,14 @@ void main() {
           return _Outcome.committed;
         },
     openSettings: () => did.add('settings'),
+    openFolder: (id) {
+      did.add('folder $id');
+      return _Outcome.committed;
+    },
+    openDestination: (destination) {
+      did.add('destination ${destination.name}');
+      return _Outcome.committed;
+    },
     whereShown: whereShown,
   );
 
@@ -144,16 +157,102 @@ void main() {
       check(did).deepEquals(['settings']);
     });
 
-    test('a folder and a destination are not supported yet, and nothing '
-        'happens without a page to hand off to', () async {
+    test('a folder and a destination open their pages; one the drawer '
+        'cannot name fails and says so, and nothing happens without a page '
+        'to hand off to', () async {
       drawer.handOffs = handOffs();
       check(await handOff(_Kind.openFolder, 'folder-1'))
-          .equals(_Outcome.unsupported);
+          .equals(_Outcome.committed);
       check(await handOff(_Kind.openDestination, 'notes'))
-          .equals(_Outcome.unsupported);
+          .equals(_Outcome.committed);
+      check(await handOff(_Kind.openFolder)).equals(_Outcome.failed);
+      check(await handOff(_Kind.openDestination, 'chats'))
+          .equals(_Outcome.failed);
+      check(await handOff(_Kind.openDestination, 'gallery'))
+          .equals(_Outcome.failed);
       drawer.handOffs = null;
       check(await handOff(_Kind.newChat)).equals(_Outcome.failed);
-      check(did).isEmpty();
+      check(did).deepEquals([
+        'folder folder-1',
+        'destination notes',
+        'cannot open',
+        'cannot open',
+        'cannot open',
+      ]);
+    });
+  });
+
+  group('what Flutter shows', () {
+    late _Routes routes;
+
+    setUp(() {
+      routes = _Routes(RouteInformation(uri: Uri.parse('/chat')));
+      addTearDown(routes.dispose);
+      drawer.followRoutes(routes);
+    });
+
+    PlatformNativeDrawerShown opened() =>
+        (verify(() => api.open(captureAny())).captured.single
+                as PlatformNativeDrawerRequest)
+            .shown;
+
+    List<PlatformNativeDrawerShown> updates() => [
+      for (final shown in verify(() => api.update(captureAny())).captured)
+        shown as PlatformNativeDrawerShown,
+    ];
+
+    test('the drawer opens knowing the open chat and the destinations', () {
+      drawer
+        ..showChat('chat-ebb')
+        ..showDestinations([
+          SidebarTabId.chats,
+          SidebarTabId.hermes,
+          SidebarTabId.notes,
+        ]);
+      verifyNever(() => api.update(any()));
+
+      drawer.open(TextDirection.ltr);
+
+      check(opened()).equals(
+        PlatformNativeDrawerShown(
+          chatId: 'chat-ebb',
+          destinations: ['hermes', 'notes'],
+        ),
+      );
+    });
+
+    test('while it is up it hears each change once, and nothing after it '
+        'has gone', () {
+      drawer
+        ..showDestinations([SidebarTabId.chats, SidebarTabId.notes])
+        ..open(TextDirection.ltr);
+
+      drawer.showChat('chat-flood');
+      drawer.showChat('chat-flood');
+      routes.value = RouteInformation(uri: Uri.parse('/folder/folder-kites'));
+      routes.value = RouteInformation(uri: Uri.parse('/notes'));
+      drawer.showDestinations([SidebarTabId.notes]);
+
+      check(updates()).deepEquals([
+        PlatformNativeDrawerShown(
+          chatId: 'chat-flood',
+          destinations: ['notes'],
+        ),
+        PlatformNativeDrawerShown(
+          chatId: 'chat-flood',
+          folderId: 'folder-kites',
+          destinations: ['notes'],
+        ),
+        PlatformNativeDrawerShown(
+          chatId: 'chat-flood',
+          destination: 'notes',
+          destinations: ['notes'],
+        ),
+      ]);
+
+      drawer.closed();
+      drawer.showChat('chat-ebb');
+      verifyNever(() => api.update(any()));
     });
   });
 

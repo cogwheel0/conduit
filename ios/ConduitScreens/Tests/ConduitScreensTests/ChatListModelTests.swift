@@ -8,11 +8,14 @@ private func chat(
   _ id: String,
   pinned: Bool = false,
   folderId: String? = nil,
-  unread: Bool = false
+  unread: Bool = false,
+  answering: Bool = false,
+  readOnly: Bool = false,
+  updated: Int = 1
 ) -> ChatSummary {
   ChatSummary(
-    id: id, title: "Kite knots \(id)", updatedAtMs: 1, pinned: pinned, folderId: folderId,
-    unread: unread)
+    id: id, title: "Kite knots \(id)", updatedAtMs: updated, pinned: pinned, folderId: folderId,
+    readOnly: readOnly, unread: unread, answering: answering)
 }
 
 private func list(
@@ -94,9 +97,11 @@ final class ChatListModelTests: XCTestCase {
     for _ in 0..<50 { await Task.yield() }
   }
 
-  private func opened(_ first: ChatList) async -> ChatListModel {
+  private func opened(_ first: ChatList, shown: DrawerShown = DrawerShown()) async
+    -> ChatListModel
+  {
     host.answer(Methods.ChatsList.self, first)
-    let model = ChatListModel(client: host)
+    let model = ChatListModel(client: host, shown: shown)
     await settle()
     return model
   }
@@ -109,7 +114,12 @@ final class ChatListModelTests: XCTestCase {
     model.sections.flatMap { $0.rows.map(\.id) }
   }
 
-  func testRowsFollowTheSectionsWithOpenFoldersAndTheArchivedRow() async {
+  private func line(_ model: ChatListModel, _ id: String) -> ChatLine? {
+    guard case .chat(let line)? = model.row("chat:\(id)") else { return nil }
+    return line
+  }
+
+  func testRowsFollowTheSectionsUnderTheirHeadersWithOpenFolders() async {
     let model = await opened(
       list(
         [
@@ -122,21 +132,246 @@ final class ChatListModelTests: XCTestCase {
           FolderSummary(id: "in", name: "Inner", parentId: "outer"),
         ]))
 
-    XCTAssertEqual(model.sections.map(\.kind), [.pinned, .folders, .recent, .archived])
+    XCTAssertEqual(model.sections.map(\.kind), [.pinned, .folders, .recent])
     // An open folder shows its subfolders, then its chats; a closed one
-    // shows neither.
+    // shows neither. Archived chats have no row yet.
     XCTAssertEqual(
-      ids(model), ["chat:p", "folder:outer", "folder:in", "chat:f", "chat:r", "archived"])
+      ids(model),
+      [
+        "header:pinned", "chat:p", "header:folders", "folder:outer", "folder:in", "chat:f",
+        "header:recent", "chat:r",
+      ])
     XCTAssertEqual(
-      model.sections[1].rows[1],
-      .folder(FolderSummary(id: "in", name: "Inner", parentId: "outer"), depth: 1, open: false))
+      model.row("folder:in"),
+      .folder(
+        FolderSummary(id: "in", name: "Inner", parentId: "outer"), depth: 1, open: false,
+        selected: false))
+    XCTAssertEqual(line(model, "f")?.depth, 1)
 
     model.toggleFolder("in")
     XCTAssertEqual(
       ids(model),
-      ["chat:p", "folder:outer", "folder:in", "chat:g", "chat:f", "chat:r", "archived"])
+      [
+        "header:pinned", "chat:p", "header:folders", "folder:outer", "folder:in", "chat:g",
+        "chat:f", "header:recent", "chat:r",
+      ])
     model.toggleFolder("outer")
-    XCTAssertEqual(ids(model), ["chat:p", "folder:outer", "chat:r", "archived"])
+    XCTAssertEqual(
+      ids(model), ["header:pinned", "chat:p", "header:folders", "folder:outer", "header:recent", "chat:r"])
+  }
+
+  func testAClosedSectionShowsItsHeaderAloneAndTheChoiceIsKept() async {
+    host.answer(Methods.SettingsGetApp.self, AppPreferences(drawerShowRecent: false))
+    let model = await opened(list([chat("p", pinned: true), chat("r")]))
+    XCTAssertEqual(ids(model), ["header:pinned", "chat:p", "header:recent"])
+    XCTAssertEqual(model.row("header:recent"), .header(.recent, open: false))
+
+    model.toggleSection(.recent)
+    model.toggleSection(.pinned)
+    await settle()
+
+    XCTAssertEqual(ids(model), ["header:pinned", "header:recent", "chat:r"])
+    XCTAssertEqual(
+      host.params(Methods.SettingsSetApp.self),
+      [AppPreferencesPatch(drawerShowRecent: true), AppPreferencesPatch(drawerShowPinned: false)])
+
+    // Another window closed Recent: the app's preferences say so.
+    host.answer(
+      Methods.SettingsGetApp.self, AppPreferences(drawerShowPinned: false, drawerShowRecent: false))
+    host.send(.settingsChanged, named: "settings.changed")
+    await settle()
+    XCTAssertEqual(ids(model), ["header:pinned", "header:recent"])
+  }
+
+  func testTheChatFlutterShowsIsSelectedAndNeverUnread() async {
+    let model = await opened(
+      list([chat("a", unread: true), chat("b", unread: true), chat("c", unread: true, answering: true)]),
+      shown: DrawerShown(chatId: "a"))
+
+    XCTAssertEqual(line(model, "a")?.selected, true)
+    XCTAssertEqual(line(model, "a")?.unread, false, "the open chat")
+    XCTAssertEqual(line(model, "b")?.unread, true)
+    XCTAssertEqual(line(model, "c")?.unread, false, "an answering chat")
+
+    model.shown = DrawerShown(chatId: "b")
+
+    XCTAssertEqual(line(model, "a")?.selected, false)
+    XCTAssertEqual(line(model, "a")?.unread, true)
+    XCTAssertEqual(line(model, "b")?.selected, true)
+    XCTAssertEqual(line(model, "b")?.unread, false)
+    XCTAssertEqual(model.changedRows, ["chat:a", "chat:b"])
+  }
+
+  func testDestinationsComeFirstAndTheFolderPageShownIsSelected() async {
+    let model = await opened(
+      list([chat("r")], folders: [FolderSummary(id: "f", name: "Kites")]),
+      shown: DrawerShown(folderId: "f", destination: "notes", destinations: ["hermes", "notes"]))
+
+    XCTAssertEqual(
+      ids(model),
+      ["destination:hermes", "destination:notes", "header:folders", "folder:f", "header:recent", "chat:r"])
+    XCTAssertEqual(model.row("destination:notes"), .destination("notes", selected: true))
+    XCTAssertEqual(model.row("destination:hermes"), .destination("hermes", selected: false))
+    XCTAssertEqual(
+      model.row("folder:f"),
+      .folder(FolderSummary(id: "f", name: "Kites"), depth: 0, open: false, selected: true))
+
+    model.shown = DrawerShown()
+    XCTAssertEqual(ids(model), ["header:folders", "folder:f", "header:recent", "chat:r"])
+  }
+
+  func testNothingToListShowsTheEmptyRowUnderTheDestinations() async {
+    let model = await opened(list([], archived: 3), shown: DrawerShown(destinations: ["notes"]))
+    XCTAssertEqual(model.sections.map(\.kind), [.destinations, .empty])
+    XCTAssertEqual(ids(model), ["destination:notes", "empty"])
+  }
+
+  func testAFolderOpensAtOnceAndIsKeptOnTheServer() async {
+    let closed = FolderSummary(id: "f", name: "Kites")
+    let model = await opened(list([chat("a", folderId: "f")], folders: [closed]))
+    var open = closed
+    open.expanded = true
+    host.hold(Methods.FoldersSetExpanded.self)
+    host.answer(Methods.FoldersSetExpanded.self, list([chat("a", folderId: "f")], folders: [open]))
+
+    model.toggleFolder("f")
+    XCTAssertEqual(model.row("folder:f"), .folder(closed, depth: 0, open: true, selected: false))
+    await settle()
+    XCTAssertEqual(
+      host.params(Methods.FoldersSetExpanded.self), [SetFolderExpanded(id: "f", expanded: true)])
+
+    host.release(Methods.FoldersSetExpanded.self)
+    await settle()
+    XCTAssertEqual(model.row("folder:f"), .folder(open, depth: 0, open: true, selected: false))
+
+    // The host lists it as asked, so another client closing it shows here.
+    host.answer(Methods.ChatsList.self, list([chat("a", folderId: "f")], folders: [closed]))
+    changed()
+    await model.settled()
+    XCTAssertEqual(ids(model), ["header:folders", "folder:f"])
+  }
+
+  func testAnOpenFolderShowsItsChatsAsTheFolderAnswersThem() async {
+    let kites = FolderSummary(id: "f", name: "Kites", expanded: true)
+    let shared = FolderSummary(id: "s", name: "Tides", expanded: true, shared: true)
+    host.hold(Methods.ChatsFolder.self)
+    host.answer(
+      Methods.ChatsFolder.self,
+      FolderContents(
+        folder: kites,
+        chats: [
+          // As the server has them: no marks, and one moved out since.
+          chat("listed", folderId: "f", updated: 5), chat("deep", folderId: "f", updated: 9),
+          chat("moved", folderId: "f", updated: 7),
+        ]),
+      FolderContents(
+        folder: shared, chats: [chat("theirs", folderId: "s", readOnly: true, updated: 3)]))
+    let model = await opened(
+      list(
+        [chat("listed", folderId: "f", answering: true, updated: 5), chat("moved", updated: 7)],
+        folders: [kites, shared]))
+
+    // While they come: the list's own chats, or a loading row without any.
+    XCTAssertEqual(
+      ids(model),
+      [
+        "header:folders", "folder:f", "chat:listed", "folder:s", "loading:s", "header:recent",
+        "chat:moved",
+      ])
+    XCTAssertEqual(host.params(Methods.ChatsFolder.self).map(\.folderId), ["f", "s"])
+
+    host.release(Methods.ChatsFolder.self)
+    host.release(Methods.ChatsFolder.self)
+    await settle()
+
+    XCTAssertEqual(
+      ids(model),
+      [
+        "header:folders", "folder:f", "chat:deep", "chat:listed", "folder:s", "chat:theirs",
+        "header:recent", "chat:moved",
+      ])
+    XCTAssertEqual(line(model, "listed")?.chat.answering, true, "drawn as the list has it")
+    XCTAssertEqual(line(model, "theirs")?.chat.readOnly, true)
+    XCTAssertEqual(line(model, "deep")?.depth, 1)
+  }
+
+  func testAFolderAsksAgainWhenItOpensAgainOrItsListedChatsChange() async {
+    let kites = FolderSummary(id: "f", name: "Kites", expanded: true)
+    host.answer(Methods.ChatsFolder.self, FolderContents(folder: kites))
+    let model = await opened(list([chat("a", folderId: "f")], folders: [kites]))
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 1)
+
+    // A chat in it starts answering: nothing to ask the folder.
+    host.answer(Methods.ChatsList.self, list([chat("a", folderId: "f", answering: true)], folders: [kites]))
+    changed()
+    await model.settled()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 1)
+
+    // A chat moved into it.
+    host.answer(
+      Methods.ChatsList.self,
+      list([chat("a", folderId: "f"), chat("b", folderId: "f")], folders: [kites]))
+    changed()
+    await model.settled()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
+
+    model.toggleFolder("f")
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2, "nothing for a closed folder")
+    model.toggleFolder("f")
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 3, "asked afresh as it opens")
+  }
+
+  func testPullToRefreshPullsAndAsksOpenFoldersAgain() async {
+    let kites = FolderSummary(id: "f", name: "Kites", expanded: true)
+    host.answer(Methods.ChatsFolder.self, FolderContents(folder: kites))
+    let model = await opened(list([chat("a")], folders: [kites]))
+    host.answer(Methods.ChatsRefresh.self, list([chat("a"), chat("b")], folders: [kites]))
+
+    await model.refresh()
+    await settle()
+
+    XCTAssertEqual(host.count(Methods.ChatsRefresh.self), 1)
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
+    XCTAssertEqual(ids(model), ["header:folders", "folder:f", "header:recent", "chat:a", "chat:b"])
+  }
+
+  func testPickingAChatSpinsItsRowUntilFlutterAnswers() async {
+    let model = await opened(list([chat("a")], folders: [FolderSummary(id: "f", name: "Kites")]))
+    var asked: [DrawerHandOff] = []
+    var answer: CheckedContinuation<DrawerHandOffOutcome, Never>?
+    model.handOff = { request in
+      asked.append(request)
+      guard case .openChat = request else { return .committed }
+      return await withCheckedContinuation { answer = $0 }
+    }
+
+    let opening = Task { await model.open(chat: "a") }
+    await settle()
+    XCTAssertEqual(line(model, "a")?.opening, true)
+    answer?.resume(returning: .cancelled)
+    await opening.value
+    XCTAssertEqual(line(model, "a")?.opening, false)
+
+    await model.openFolder("f")
+    await model.openDestination("notes")
+    await model.newChat()
+    await model.openSettings()
+    XCTAssertEqual(
+      asked,
+      [.openChat("a"), .openFolder("f"), .openDestination("notes"), .newChat, .openSettings])
+  }
+
+  func testTheSyncStateFollowsTheHost() async {
+    host.answer(Methods.SyncGet.self, SyncState(running: true, progress: 0.25))
+    let model = await opened(list([chat("a")]))
+    XCTAssertEqual(model.sync, SyncState(running: true, progress: 0.25))
+
+    host.send(.syncStatus(SyncState(everCompleted: true, online: false)), named: "sync.status")
+    XCTAssertEqual(model.sync, SyncState(everCompleted: true, online: false))
   }
 
   func testABurstOfChangesListsOnce() async {
@@ -151,7 +386,7 @@ final class ChatListModelTests: XCTestCase {
     await model.settled()
 
     XCTAssertEqual(host.count(Methods.ChatsList.self), 2, "one list for the burst")
-    XCTAssertEqual(ids(model), ["chat:a", "chat:b"])
+    XCTAssertEqual(ids(model), ["header:recent", "chat:a", "chat:b"])
   }
 
   func testChangesWhileAListIsOnItsWayAskOnceMoreAfterIt() async {
@@ -170,7 +405,7 @@ final class ChatListModelTests: XCTestCase {
     await model.settled()
 
     XCTAssertEqual(host.count(Methods.ChatsList.self), 3, "once more, not five times")
-    XCTAssertEqual(ids(model), ["chat:new"])
+    XCTAssertEqual(ids(model), ["header:recent", "chat:new"])
   }
 
   func testALateOlderAnswerDoesNotReplaceANewerList() async {
@@ -188,12 +423,12 @@ final class ChatListModelTests: XCTestCase {
     host.answer(Methods.ChatsList.self, list([chat("z"), chat("a"), chat("b"), chat("c")]))
     changed()
     await model.settled()
-    XCTAssertEqual(ids(model), ["chat:z", "chat:a", "chat:b", "chat:c"])
+    XCTAssertEqual(ids(model), ["header:recent", "chat:z", "chat:a", "chat:b", "chat:c"])
 
     host.release(Methods.ChatsLoadMore.self)
     await paging.value
 
-    XCTAssertEqual(ids(model), ["chat:z", "chat:a", "chat:b", "chat:c"])
+    XCTAssertEqual(ids(model), ["header:recent", "chat:z", "chat:a", "chat:b", "chat:c"])
     XCTAssertFalse(model.hasMore)
     XCTAssertFalse(model.loadingMore)
   }
@@ -207,7 +442,7 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertEqual(host.count(Methods.ChatsLoadMore.self), 0)
 
     await model.rowAppeared("chat:b")
-    XCTAssertEqual(ids(model), ["chat:a", "chat:b", "chat:c"])
+    XCTAssertEqual(ids(model), ["header:recent", "chat:a", "chat:b", "chat:c"])
     XCTAssertFalse(model.hasMore)
 
     await model.rowAppeared("chat:c")
@@ -232,7 +467,7 @@ final class ChatListModelTests: XCTestCase {
     await model.rowAppeared("folder:f")
 
     XCTAssertEqual(host.count(Methods.ChatsLoadMore.self), 3)
-    XCTAssertEqual(ids(model), ["folder:f", "chat:d"])
+    XCTAssertEqual(ids(model), ["header:folders", "folder:f", "header:recent", "chat:d"])
   }
 
   func testAHostThatAlwaysHasMoreHiddenChatsStopsAfterALimit() async {
@@ -265,21 +500,6 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertFalse(model.loadingMore)
   }
 
-  func testRelistingStopsWhenCancelled() async {
-    let model = await opened(list([chat("a")]))
-    host.hold(Methods.ChatsList.self)
-    let relisting = Task { await model.relist(times: 20) }
-    await settle()
-    XCTAssertEqual(host.count(Methods.ChatsList.self), 2, "the first of twenty on its way")
-
-    relisting.cancel()
-    host.release(Methods.ChatsList.self)
-    await relisting.value
-    await model.settled()
-
-    XCTAssertEqual(host.count(Methods.ChatsList.self), 2, "none after the cancel")
-  }
-
   func testAnUnchangedRowKeepsItsIdentityAcrossARefetch() async {
     let model = await opened(list([chat("a"), chat("b"), chat("c")]))
     let before = model.sections
@@ -298,9 +518,9 @@ final class ChatListModelTests: XCTestCase {
     await model.settled()
 
     XCTAssertEqual(changes, 1)
-    XCTAssertEqual(ids(model), ["chat:a", "chat:b", "chat:c"])
+    XCTAssertEqual(ids(model), ["header:recent", "chat:a", "chat:b", "chat:c"])
     XCTAssertEqual(model.changedRows, ["chat:b"], "only the row that changed is redrawn")
-    XCTAssertEqual(model.sections[0].rows[0], before[0].rows[0])
-    XCTAssertEqual(model.sections[0].rows[2], before[0].rows[2])
+    XCTAssertEqual(model.sections[0].rows[1], before[0].rows[1])
+    XCTAssertEqual(model.sections[0].rows[3], before[0].rows[3])
   }
 }
