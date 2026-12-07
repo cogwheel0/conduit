@@ -1315,14 +1315,6 @@ abstract class _ApiServiceBase {
     await _readServerConfig();
   }
 
-  /// The server's memory default as this client knows it, waiting at most 5
-  /// seconds for a [getBackendConfig] read under way when it knows none yet,
-  /// as on a first launch with no saved config. Off while it cannot be told.
-  Future<bool> _knownMemoryDefault() async {
-    await _awaitBackendConfigReadIfUnknown();
-    return _memoryDefault == true;
-  }
-
   /// Reads `/api/config`, on the same terms as the version, when neither a
   /// read under way nor an earlier one has told this client the server's
   /// memory default.
@@ -1331,6 +1323,9 @@ abstract class _ApiServiceBase {
     if (_memoryDefault == null) await _readServerConfig();
   }
 
+  /// Waits at most 5 seconds in all for the [getBackendConfig] reads under
+  /// way while this client knows no memory default, as on a first launch
+  /// with no saved config.
   Future<void> _awaitBackendConfigReadIfUnknown() async {
     final waited = clock.stopwatch()..start();
     while (_memoryDefault == null && _backendConfigReads.isNotEmpty) {

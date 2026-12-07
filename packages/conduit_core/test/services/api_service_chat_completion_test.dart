@@ -2143,9 +2143,8 @@ void main() {
     );
     await refresh;
 
-    check(
-      (server.completionBodies.single['features'] as Map)['memory'],
-    ).equals(true);
+    check((server.completionBodies.single['features'] as Map)['memory'])
+        .equals(true);
     check(server.paths.where((path) => path == '/api/config')).length.equals(1);
   });
 
@@ -2246,6 +2245,38 @@ void main() {
     ).isFalse();
   });
 
+  test('a send that waits for a stop under way follows the memory default '
+      'a config read told meanwhile', () async {
+    final server = _VersionedServer(
+      version: '0.9.6',
+      features: {'enable_memories': true},
+      completions: [
+        _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+      ],
+    );
+    final api = _buildApiServiceForTest(server)
+      ..seedMemoryDefault(
+        const BackendConfig(version: '0.13.5', enableMemories: true),
+      );
+    final stop = Completer<void>();
+    unawaited(api.holdingChatCompletions('chat-1', () => stop.future));
+
+    final send = api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+      userSettings: const <String, dynamic>{},
+    );
+    await api.getBackendConfig();
+    stop.complete();
+    await send;
+
+    check(
+      (server.completionBodies.single['features'] as Map).containsKey('memory'),
+    ).isFalse();
+  });
+
   test('a settings answer that is not settings is refused, and a new '
       "account's null reads as none", () async {
     for (final (body, contentType) in const [
@@ -2295,9 +2326,8 @@ void main() {
     await first;
     await send;
 
-    check(
-      (server.completionBodies.single['features'] as Map)['memory'],
-    ).equals(true);
+    check((server.completionBodies.single['features'] as Map)['memory'])
+        .equals(true);
   });
 
   test('settings that could not be read leave memory off', () async {

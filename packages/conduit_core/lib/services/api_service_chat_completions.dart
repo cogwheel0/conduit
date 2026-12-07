@@ -158,11 +158,13 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
   }) async {
     final sender = authSnapshot ?? captureAuthSnapshot();
     // Settings that could not be read say nothing of the account's choice,
-    // so the server's default counts only when they were read. It is learned
-    // before the continuation check, which a config read can inform.
+    // so the server's default counts only when they were read. A config
+    // read under way is waited for before the continuation check, which it
+    // can inform; the default itself is read where the request is built, so
+    // one learned while the send waited is the one it follows.
     final followsServerMemory =
         userSettings != null && memorySettingIn(userSettings) == null;
-    var memoryDefault = followsServerMemory && await _knownMemoryDefault();
+    if (followsServerMemory) await _awaitBackendConfigReadIfUnknown();
     if (continueAnswer &&
         (responseMessageId == null ||
             responseMessageId.isEmpty ||
@@ -268,8 +270,6 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     // same for every account, so the read is not bound to [sender].
     if (regenerationMessageId != null || queueIfRunning) {
       await _readServerVersionIfUnknown();
-      // That read may have told the server's memory default anew.
-      memoryDefault = followsServerMemory && _memoryDefault == true;
     }
     var includeClientModelFields = _sendsClientModelFields ?? true;
     // Another send can learn the version while this one waits on its refusal.
@@ -326,7 +326,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         queue: askToQueue,
         metadataFormat: metadataFormat,
         includeClientModelFields: includeClientModelFields,
-        memoryDefault: memoryDefault,
+        memoryDefault: followsServerMemory && _memoryDefault == true,
       );
       askToQueue = false;
 
