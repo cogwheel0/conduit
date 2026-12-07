@@ -734,14 +734,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required List<Model>? models,
     required ApiService? apiService,
   }) {
+    final active = ref.read(activeConversationProvider);
+    final paging = ref.read(hermesTranscriptPagingProvider);
     return _stableLayoutCache.resolve(
       messages: messages,
       models: models,
       apiService: apiService,
       directModelRegistry: ref.read(directModelRegistryProvider),
-      hermesBot: chatHermesBotPresentation(
-        ref.read(activeConversationProvider),
-      ),
+      hermesBot: chatHermesBotPresentation(active),
+      followsUnloadedRows:
+          paging != null &&
+          paging.hasOlder &&
+          paging.sessionId == active?.metadata['hermesSessionId']?.toString(),
     );
   }
 
@@ -6072,10 +6076,15 @@ typedef ChatGroupingPlacement = ({
 /// reachable, and so acts as its own one-row action group. That does not
 /// affect the header pass: header suppression is decided by the model name
 /// alone, exactly as before grouped bars existed.
+///
+/// [followsUnloadedRows] says [rows] continue earlier rows not loaded yet. Its
+/// first answer is drawn as announced by them, as it will be once they arrive,
+/// so their arrival does not change its height.
 @visibleForTesting
 List<ChatGroupingPlacement> debugResolveAssistantGroupingForTesting(
-  List<ChatGroupingRow> rows,
-) {
+  List<ChatGroupingRow> rows, {
+  bool followsUnloadedRows = false,
+}) {
   // Display model of the response currently being grouped; null once a user
   // turn closes it. Drives header suppression only.
   String? openGroupModelName;
@@ -6083,6 +6092,13 @@ List<ChatGroupingPlacement> debugResolveAssistantGroupingForTesting(
   // survives user turns, so consecutive answers from the same model stay
   // unlabeled and a header appears only when the responding model changes.
   String? lastAnnouncedModelName;
+  if (followsUnloadedRows) {
+    for (final row in rows) {
+      if (row.isUser || row.isSkipped) continue;
+      lastAnnouncedModelName = row.displayModelName;
+      break;
+    }
+  }
   // Members of the action group being accumulated. It tracks the header group
   // except that a versioned row is always alone in its own.
   var openActionGroup = <int>[];
@@ -6340,6 +6356,7 @@ final class _ChatListStableLayoutCache {
   ApiService? _apiService;
   int? _directModelRegistryRevision;
   HermesBotChatPresentation? _hermesBot;
+  bool? _followsUnloadedRows;
   int _signatureBuildCount = 0;
 
   void invalidate() {
@@ -6350,6 +6367,7 @@ final class _ChatListStableLayoutCache {
     _apiService = null;
     _directModelRegistryRevision = null;
     _hermesBot = null;
+    _followsUnloadedRows = null;
   }
 
   _ChatListStableLayoutMetadata resolve({
@@ -6358,6 +6376,7 @@ final class _ChatListStableLayoutCache {
     required ApiService? apiService,
     required DirectModelRegistry directModelRegistry,
     HermesBotChatPresentation? hermesBot,
+    bool followsUnloadedRows = false,
   }) {
     final cached = _metadata;
     final registryRevision = directModelRegistry.revision;
@@ -6369,13 +6388,17 @@ final class _ChatListStableLayoutCache {
         identical(_models, models) &&
         identical(_apiService, apiService) &&
         _directModelRegistryRevision == registryRevision &&
-        _hermesBot == hermesBot) {
+        _hermesBot == hermesBot &&
+        _followsUnloadedRows == followsUnloadedRows) {
       return cached;
     }
 
     _signatureBuildCount += 1;
     final nextKey = _ChatListStableLayoutCacheKey(
-      signature: _buildChatListStableLayoutSignature(messages),
+      signature: _buildChatListStableLayoutSignature(
+        messages,
+        followsUnloadedRows: followsUnloadedRows,
+      ),
       models: models,
       apiService: apiService,
       directModelRegistryRevision: registryRevision,
@@ -6386,6 +6409,7 @@ final class _ChatListStableLayoutCache {
     _apiService = apiService;
     _directModelRegistryRevision = registryRevision;
     _hermesBot = hermesBot;
+    _followsUnloadedRows = followsUnloadedRows;
     if (cached != null && _key == nextKey) return cached;
 
     final next = _buildChatListStableLayoutMetadata(
@@ -6394,6 +6418,7 @@ final class _ChatListStableLayoutCache {
       apiService: apiService,
       directModelRegistry: directModelRegistry,
       hermesBot: hermesBot,
+      followsUnloadedRows: followsUnloadedRows,
     );
     _metadata = next;
     _key = nextKey;
@@ -6415,9 +6440,11 @@ class _ChatListStableLayoutMetadata {
 }
 
 _ChatListStableLayoutSignature _buildChatListStableLayoutSignature(
-  List<ChatMessage> messages,
-) {
-  final buffer = StringBuffer();
+  List<ChatMessage> messages, {
+  bool followsUnloadedRows = false,
+}) {
+  // Older rows not loaded yet change how the first answer is grouped.
+  final buffer = StringBuffer(followsUnloadedRows ? '<\u0000' : '');
   for (final message in messages) {
     buffer
       ..write(message.id)
@@ -6471,6 +6498,7 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
   required ApiService? apiService,
   DirectModelRegistry? directModelRegistry,
   HermesBotChatPresentation? hermesBot,
+  bool followsUnloadedRows = false,
 }) {
   final modelLookup = _buildChatModelLookup(
     models,
@@ -6508,7 +6536,10 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
     ));
   }
 
-  final grouping = debugResolveAssistantGroupingForTesting(groupingRows);
+  final grouping = debugResolveAssistantGroupingForTesting(
+    groupingRows,
+    followsUnloadedRows: followsUnloadedRows,
+  );
 
   for (var index = 0; index < messages.length; index++) {
     final message = messages[index];
