@@ -533,6 +533,13 @@ public final class ChatListModel: ObservableObject {
   private func publish(_ answer: ChatList) {
     let state = signposter.beginInterval("model.apply", id: signposter.makeSignpostID())
     var (next, openFolders) = rows(of: answer)
+    // A folder out of sight (its parent or the Folders section closed)
+    // forgets its answer, and asks again when it shows again, as one that
+    // reopens does: a shared folder's new chats come by no other way.
+    let visible = Set(openFolders)
+    for id in Set(folderContents.keys).union(folderLoading) where !visible.contains(id) {
+      forgetContents(of: id)
+    }
     // An open folder shown without its chats asks for them, and shows that
     // they are on their way.
     let unasked = openFolders.filter { folderContents[$0] == nil && !folderLoading.contains($0) }

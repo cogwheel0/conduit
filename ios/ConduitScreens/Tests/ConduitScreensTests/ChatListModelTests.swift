@@ -412,6 +412,27 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertEqual(ids(model), ["header:folders", "folder:f", "header:recent", "chat:a"])
   }
 
+  func testAFolderOutOfSightIsAskedAgainWhenItShowsAgain() async {
+    let outer = FolderSummary(id: "outer", name: "Outer", expanded: true)
+    let inner = FolderSummary(id: "in", name: "Inner", parentId: "outer", expanded: true)
+    host.answer(Methods.ChatsFolder.self, FolderContents(folder: inner))
+    let model = await opened(list([chat("a")], folders: [outer, inner]))
+    XCTAssertEqual(host.params(Methods.ChatsFolder.self).map(\.folderId), ["outer", "in"])
+
+    // Its parent closes and opens: the child, still open, is asked afresh.
+    model.toggleFolder("outer")
+    model.toggleFolder("outer")
+    await settle()
+    XCTAssertEqual(
+      host.params(Methods.ChatsFolder.self).map(\.folderId), ["outer", "in", "outer", "in"])
+
+    // So it is when the Folders section closes and opens.
+    model.toggleSection(.folders)
+    model.toggleSection(.folders)
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 6)
+  }
+
   func testPickingAChatSpinsItsRowUntilFlutterAnswers() async {
     let model = await opened(list([chat("a")], folders: [FolderSummary(id: "f", name: "Kites")]))
     var asked: [DrawerHandOff] = []
