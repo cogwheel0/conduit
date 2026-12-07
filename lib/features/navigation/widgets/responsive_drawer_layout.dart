@@ -598,6 +598,9 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
       );
       return;
     }
+    // A drag of this drawer that the external one replaced on its way (the
+    // native list's choice resolves as the app starts) moves it no further.
+    if (widget.externalDrawer != null) return;
     _updateDrawerDragFromTotalDelta(
       _dragCumulativeDelta + (d.primaryDelta ?? 0.0),
     );
@@ -608,6 +611,12 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     if (_externalDrag case final external?) {
       _externalDrag = null;
       external.dragEnded(d.primaryVelocity ?? 0.0);
+      return;
+    }
+    // Its release leaves it closed, and opens neither drawer.
+    if (widget.externalDrawer != null) {
+      _resetDragState();
+      _closeOwnPanel();
       return;
     }
     _endDrawerDragWithVelocity(d.primaryVelocity ?? 0.0);
