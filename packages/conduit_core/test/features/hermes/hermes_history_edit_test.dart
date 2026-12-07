@@ -30,6 +30,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
@@ -1181,6 +1182,55 @@ void main() {
         ),
       ).isNull();
     });
+
+    test('matches a tail-loaded message by durable row id against full history', () {
+      final fullTranscript = [
+        {'id': 1, 'role': 'user', 'content': 'Again'},
+        {'id': 2, 'role': 'assistant', 'content': 'One'},
+        {'id': 3, 'role': 'user', 'content': 'Middle'},
+        {'id': 4, 'role': 'assistant', 'content': 'Two'},
+        {'id': 5, 'role': 'user', 'content': 'Again'},
+        {'id': 6, 'role': 'assistant', 'content': 'Three'},
+      ];
+      // Simulate a tail-only chat open showing only the newest turn.
+      final tailMessages = hermesMessagesToChatMessages(
+        fullTranscript.sublist(4),
+      );
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: fullTranscript,
+          messages: tailMessages,
+          index: 0,
+        ),
+      ).equals(4);
+      final branch = hermesBranchCut(
+        transcript: fullTranscript,
+        messages: tailMessages,
+        index: 1,
+      );
+      check(branch).isNotNull();
+      check(branch!.throughRowId).equals(6);
+      check(branch.end).equals(6);
+
+      // A new prompt sent after opening the tail carries no row_id yet; it
+      // anchors off the previous tail message's durable row_id instead of 0.
+      final withNewTurn = [
+        ...fullTranscript,
+        {'id': 7, 'role': 'user', 'content': 'Again'},
+        {'id': 8, 'role': 'assistant', 'content': 'Four'},
+      ];
+      final screenWithNew = [
+        ...tailMessages,
+        _message('new-u', 'user', 'Again'),
+      ];
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: withNewTurn,
+          messages: screenWithNew,
+          index: 2,
+        ),
+      ).equals(6);
+    });
   });
 
   test('a cutting submit confirms the cut', () {
@@ -1629,6 +1679,53 @@ void main() {
       );
 
       check(target).isNotNull().has((t) => t.rowId, 'rowId').isNull();
+    });
+
+    // A chat opened on its newest page shows turns the session holds
+    // earlier: the first turn it shows is no proof of where the session
+    // starts, so a prompt that never reached it is sent again rather than
+    // cutting at a guessed row.
+    test('an unsent turn on a chat opened at the tail is not cut', () async {
+      final service = _service(_Gateway(), _Rest(_transcript));
+
+      await check(
+        hermesDesktopRewindTarget(
+          service: service,
+          conversation: conversation,
+          messages: [_message('t1', 'user', 'Recent question')],
+          replayedUserIndex: 0,
+          promptNeverSent: true,
+        ),
+      ).throws<StateError>();
+    });
+
+    test('an unsent first turn of a session that began here is cut', () async {
+      final service = _service(
+        _Gateway(),
+        _Rest([
+          {'id': 11, 'role': 'user', 'content': 'Snacks?'},
+          {'id': 12, 'role': 'assistant', 'content': 'Lemonade.'},
+        ]),
+      );
+      final chat = [
+        _message('kept', 'user', 'Plan a picnic'),
+        _message('kept-a', 'assistant', '').copyWith(
+          metadata: const {kHermesModelSwitchKeptKey: true},
+        ),
+        _message('sent', 'user', 'Snacks?'),
+      ];
+
+      final target = await hermesDesktopRewindTarget(
+        service: service,
+        conversation: conversation,
+        messages: chat,
+        replayedUserIndex: 0,
+        promptNeverSent: true,
+      );
+
+      // The session holds one turn, the chat shows two: nothing earlier can
+      // be hidden, so the kept prompt's cut takes the turns after it.
+      check(target).isNotNull().has((t) => t.rowId, 'rowId').equals(11);
     });
 
     test('a prompt kept off a model switch does not move the cut', () async {

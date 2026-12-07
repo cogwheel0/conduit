@@ -129,22 +129,23 @@ void main() {
 
   group('header across turns', () {
     test('a header appears only when the responding model changes', () {
-      final placements = debugResolveAssistantGroupingForTesting([
-        user,
-        hermes,
-        user,
-        hermes,
-        user,
-        gpt,
-        user,
-        hermes,
-      ]);
+      final rows = [user, hermes, user, hermes, user, gpt, user, hermes];
+      final placements = debugResolveAssistantGroupingForTesting(rows);
 
       check(placements.map((p) => p.showModelHeader).toList())
           .deepEquals([false, true, false, false, false, true, false, true]);
       // Hiding the header never merges answers: each turn keeps its own bar.
       check(placements.map((p) => p.showActionBar).toList())
           .deepEquals([false, true, false, true, false, true, false, true]);
+
+      // A chat's newest page draws its first answer as the earlier answers,
+      // not loaded yet, will have announced it.
+      final newestPage = debugResolveAssistantGroupingForTesting(
+        rows,
+        followsUnloadedRows: true,
+      );
+      check(newestPage.map((p) => p.showModelHeader).toList())
+          .deepEquals([false, false, false, false, false, true, false, true]);
     });
   });
 
