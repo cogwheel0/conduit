@@ -805,7 +805,9 @@ void main() {
       });
       check(
         await api.getServerFeatures(authSnapshot: snapshot),
-      ).deepEquals({'enable_notes': false, 'enable_tools': true});
+      ).isNotNull().deepEquals({'enable_notes': false, 'enable_tools': true});
+      server.answer('GET', '/api/config', 200, ['sign in']);
+      check(await api.getServerFeatures(authSnapshot: snapshot)).isNull();
     });
 
     test('creating, deleting and changing members: what each sends, and '

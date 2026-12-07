@@ -181,8 +181,9 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
   }
 
   /// The server's feature flags as `/api/config` reports them now (its
-  /// `features`), with nothing else that config read does.
-  Future<Map<String, Object?>> getServerFeatures({
+  /// `features`), with nothing else that config read does; null when the
+  /// answer isn't a config at all.
+  Future<Map<String, Object?>?> getServerFeatures({
     required ApiAuthSnapshot authSnapshot,
   }) async {
     final response = await _dio.get(
@@ -190,7 +191,8 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
       options: _withAuthSnapshot(Options(), authSnapshot),
     );
     final body = _jsonInBytes(response.data);
-    final features = body is Map ? body['features'] : null;
+    if (body is! Map) return null;
+    final features = body['features'];
     return features is Map ? Map<String, Object?>.from(features) : const {};
   }
 
