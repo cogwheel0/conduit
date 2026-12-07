@@ -1533,8 +1533,8 @@ mod tests {
     /// with its events, as Computer does when it opens again.
     #[gpui_kit::test]
     fn a_follower_leaves_by_subscribing_to_nothing(cx: &mut gpui_kit::TestAppContext) {
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-connection-follow-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let connection = cx.update(|cx| {
             ConnectionStore::start(
                 ConnectionOptions {

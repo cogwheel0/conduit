@@ -1735,7 +1735,8 @@ mod tests {
             serde_json::json!({"id": "k1", "name": "Trail notes", "description": "",
                                "fileCount": 0, "external": false}),
         ));
-        let dir = std::env::temp_dir().join(format!("conduit-kb-upload-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         std::fs::create_dir_all(&dir).unwrap();
         let files = ["ridge.pdf", "pass.pdf"].map(|name| {
             let path = dir.join(name);

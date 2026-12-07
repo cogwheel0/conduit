@@ -1709,7 +1709,8 @@ mod chat_menu_tests {
         let daemon = chats();
         let (stores, settings, view, vcx) = bench_with_settings(&daemon, cx);
         crate::install_main_for_test(stores.clone(), settings, view.clone(), vcx);
-        let dir = std::env::temp_dir().join(format!("conduit-open-with-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         let _ = std::fs::create_dir_all(&dir);
         let file = dir.join("Packing list.txt");
         let _ = std::fs::write(&file, b"Tent, stove");
@@ -1868,8 +1869,7 @@ mod chat_menu_tests {
         Entity<MainWindow>,
         &'a mut VisualTestContext,
     ) {
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-main-window-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

@@ -2744,8 +2744,8 @@ mod language_tests {
             available: true,
             ..Default::default()
         });
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-iface-read-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -2780,8 +2780,8 @@ mod language_tests {
             HermesSettingValueDto, HermesSettingsDto, methods,
         };
         let daemon = FakeDaemon::new();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-hermes-reread-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -2877,7 +2877,8 @@ mod language_tests {
     fn leaving_profile_drops_the_api_key_pane(cx: &mut TestAppContext) {
         use crate::stores::accounts::tests::{account, list};
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-secpane-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -2911,7 +2912,8 @@ mod language_tests {
     fn another_account_starts_the_account_panes_over(cx: &mut TestAppContext) {
         use crate::stores::accounts::tests::{account, list};
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-panes-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -2996,8 +2998,8 @@ mod language_tests {
                 "unreadable",
             ))
         });
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-notify-tab-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -3031,8 +3033,8 @@ mod language_tests {
     #[gpui_kit::test]
     fn a_settings_window_with_nothing_focused_takes_focus_back(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-settings-blur-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -3052,7 +3054,8 @@ mod language_tests {
     #[gpui_kit::test]
     fn the_languages_are_one_keyboard_stop_whose_arrows_choose(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-language-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let chosen: Rc<RefCell<Vec<Option<String>>>> = Rc::default();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
@@ -3089,8 +3092,8 @@ mod language_tests {
         use crate::menus::appkit_enables;
         use crate::prefs::TEXT_SIZE_MAX;
         let daemon = FakeDaemon::new();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-settings-menus-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             crate::register_actions(cx);

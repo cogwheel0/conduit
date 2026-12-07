@@ -2709,7 +2709,8 @@ mod route_tests {
             cue: false,
             system_sound: false,
         });
-        let scratch = std::env::temp_dir().join(format!("conduit-route-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             install_without_services(cx);
             crate::stores::Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -2780,7 +2781,8 @@ mod route_tests {
             cue: false,
             system_sound: false,
         });
-        let scratch = std::env::temp_dir().join(format!("conduit-held-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             install_without_services(cx);
             crate::stores::Stores::for_test(daemon.rpc(), &scratch, cx)
