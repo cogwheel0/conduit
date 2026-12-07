@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes 可能会在其电脑上运行一条命令。Conduit 无法判断是哪条。",
   "desktopTwoStepManageNote": "请使用新的验证码确认。更改会让所有设备退出登录。",
   "desktopTwoStepRegenerate": "生成恢复码",
+  "desktopTwoStepReplace": "替换身份验证器",
   "desktopTwoStepSignInFirst": "更改身份验证器设置前，请重新登录。",
   "desktopTwoStepSignInAgain": "重新登录",
   "desktopTwoStepCodesNotShown": "你的恢复码可能已被替换，但无法显示新的恢复码。请登录，然后在设置中生成新的恢复码。",
