@@ -5399,7 +5399,7 @@
   "labsArchivedChats": "Discussions archivées natives",
   "labsFooter": "Essayez les versions natives de certains écrans. Elles peuvent changer ou disparaître. Les sessions Hermes conservent leur propre liste Archivé.",
   "labsChatList": "Liste des discussions native",
-  "labsChatListFooter": "Pas encore terminée : la liste des discussions native n’a ni recherche, ni menus sur les discussions, ni ligne Archivé. Désactivez-la pour les utiliser. Tant que Hermes est votre seul backend, la barre latérale reste telle quelle.",
+  "labsChatListFooter": "Pas encore terminée : la liste des discussions native ne permet pas de créer, renommer, déplacer ni supprimer des dossiers. Désactivez-la pour les modifier. Tant que Hermes est votre seul backend, la barre latérale reste telle quelle.",
   "chatListSectionExpanded": "Développé",
   "chatListSectionCollapsed": "Réduit",
   "archivedChatsEmpty": "Aucune discussion archivée",
