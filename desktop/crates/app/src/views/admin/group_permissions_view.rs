@@ -13,7 +13,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Window, div, px};
 
 use super::groups::{GroupRead, ReadFailed};
-use super::permissions::{path, switch};
+use super::permissions::{path, row_id, switch};
 use super::{AdminWindow, permission_labels};
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::SheetSpec;
@@ -160,7 +160,7 @@ impl AdminWindow {
                     .children(std::mem::take(rows)),
             )
         };
-        for (i, e) in draft.entries().to_vec().into_iter().enumerate() {
+        for e in draft.entries().to_vec() {
             let sw = switch(&e);
             let p = path(&sw);
             let title = permission_labels::section(&l, &e.section).unwrap_or(e.section.clone());
@@ -190,8 +190,7 @@ impl AdminWindow {
                     .flex_col()
                     .gap(px(2.))
                     .child(
-                        // By row: two switches may join to the same path.
-                        Switch::new(SharedString::from(format!("admin-perm-{i}")), label, on)
+                        Switch::new(SharedString::from(row_id(&sw)), label, on)
                             .disabled(busy || draft.refresh_failed)
                             .on_click(toggle),
                     )

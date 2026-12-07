@@ -33,6 +33,13 @@ pub fn path(s: &Switch) -> String {
     format!("{}.{}", s.0, s.1)
 }
 
+/// A row's element id: the same for a switch wherever it is drawn, so
+/// focus stays with it when rows come or go, and never shared by two (the
+/// section's length keeps `a.b` + `c` apart from `a` + `b.c`).
+pub fn row_id(s: &Switch) -> String {
+    format!("admin-perm-{}-{}.{}", s.0.len(), s.0, s.1)
+}
+
 #[derive(Clone, PartialEq)]
 pub struct PermissionsDraft {
     pub group_id: String,
@@ -143,7 +150,10 @@ impl PermissionsDraft {
                     .iter()
                     .map(|e| (switch(e), e.own.unwrap_or(false)))
                     .collect();
-                self.changes.retain(|s, v| own.get(s) != Some(v));
+                // And a change to a switch no longer drawn goes with it:
+                // nothing is written over what can't be seen.
+                self.changes
+                    .retain(|s, v| own.get(s).is_some_and(|own| own != v));
                 let changes = &self.changes;
                 self.over.retain(|s, _| changes.contains_key(s));
                 if self.changes.is_empty() {
@@ -488,6 +498,7 @@ pub(crate) mod tests {
             ("custom.section".to_string(), "flag".to_string()),
             ("custom".to_string(), "section.flag".to_string()),
         );
+        assert_ne!(row_id(&a), row_id(&b), "each row has its own id");
         d.toggle(&b);
         assert!(d.value(&a), "the other one is left as it was");
         assert!(d.value(&b));
@@ -564,6 +575,24 @@ pub(crate) mod tests {
         assert!(!d.adopt(old, reply("g-lamp", 130, lamp_room())));
         let (g, _) = d.request("a");
         assert!(!d.adopt(g, reply("g-other", 130, lamp_room())));
+        // A switch no longer drawn (the group now stores a value there this
+        // app doesn't know) takes its change with it: nothing is written
+        // over what can't be seen.
+        let mut d = read(100);
+        d.set(&sw("workspace.tools"), true);
+        d.set(&sw("chat.edit"), true);
+        let (g, _) = d.request("a");
+        let mut fewer = lamp_room();
+        fewer.remove(0);
+        d.adopt(g, reply("g-lamp", 110, fewer));
+        let sent: Vec<(String, String)> = d
+            .edit("a")
+            .unwrap()
+            .permission_changes
+            .into_iter()
+            .map(|c| (c.section, c.key))
+            .collect();
+        assert_eq!(sent, vec![("chat".into(), "edit".into())]);
     }
 
     #[test]
