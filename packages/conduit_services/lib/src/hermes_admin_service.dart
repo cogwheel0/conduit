@@ -4,6 +4,8 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/models/hermes_gateway_fallbacks.dart'
+    as core_fallbacks;
 import 'package:conduit_core/features/hermes/models/hermes_gateway_model.dart'
     as core_model;
 import 'package:conduit_core/features/hermes/models/hermes_gateway_settings.dart'
@@ -1714,6 +1716,81 @@ final class HermesAdminService {
       notice: change.notice,
     );
   });
+
+  // ---------------------------------------------------------------------------
+  // hermes.gatewayFallbacks.*
+  // ---------------------------------------------------------------------------
+
+  /// The models the connection in use tries when its default model fails,
+  /// as written in its config: only each entry's provider and model.
+  /// Unavailable on an API server. A read that fails is refused with no
+  /// word of what the gateway said.
+  Future<HermesGatewayFallbacksDto> gatewayFallbacks() =>
+      _bound(null, (scope) async {
+        final service = _container.read(hermesApiServiceProvider);
+        if (service is! HermesDesktopApiService) {
+          return const HermesGatewayFallbacksDto();
+        }
+        final core_fallbacks.HermesGatewayFallbacks fallbacks;
+        try {
+          fallbacks = await service.gatewayFallbacks();
+        } catch (error) {
+          throw _settingsReadFailed(error);
+        }
+        _check(scope);
+        return _fallbacksDto(fallbacks);
+      });
+
+  /// Writes the fallback list the rows make of the one shown, for the
+  /// connection [request] names, if the gateway still holds that list. The
+  /// outcome comes from a read made after it, and nothing is retried.
+  Future<HermesGatewayFallbacksChange> setGatewayFallbacks(
+    HermesGatewayFallbacksSet request,
+  ) => _change(request.connection, (scope) async {
+    final service = _gatewayService();
+    _check(scope);
+    final rows = <core_fallbacks.HermesFallbackRow>[];
+    for (final row in request.rows) {
+      switch ((row.from, row.added)) {
+        case (final int from, null):
+          rows.add(core_fallbacks.HermesFallbackKept(from));
+        case (null, final HermesGatewayModelChoiceDto added):
+          rows.add(core_fallbacks.HermesFallbackAdded(_modelChoice(added)!));
+        default:
+          // Neither or both: not a row the list can take.
+          return const HermesGatewayFallbacksChange(
+            outcome: HermesSettingOutcome.refused,
+            reason: HermesSettingReason.notAllowed,
+          );
+      }
+    }
+    final change = await service.changeGatewayFallbacks(
+      rows,
+      seen: [for (final c in request.seen) _modelChoice(c)!],
+      // Withdrawn, unsent, once another connection is in use.
+      stillCurrent: () => _current(scope),
+    );
+    _check(scope);
+    return HermesGatewayFallbacksChange(
+      outcome: HermesSettingOutcome.values.byName(change.outcome.name),
+      reason: switch (change.reason) {
+        null => null,
+        final reason => HermesSettingReason.values.byName(reason.name),
+      },
+      current: switch (change.current) {
+        null => null,
+        final current => _fallbacksDto(current),
+      },
+    );
+  });
+
+  static HermesGatewayFallbacksDto _fallbacksDto(
+    core_fallbacks.HermesGatewayFallbacks fallbacks,
+  ) => HermesGatewayFallbacksDto(
+    available: true,
+    entries: [for (final c in fallbacks.entries) _modelChoiceDto(c)!],
+    legacy: [for (final c in fallbacks.legacy) _modelChoiceDto(c)!],
+  );
 
   static HermesGatewayModelChoiceDto? _modelChoiceDto(
     core_model.HermesModelChoice? choice,

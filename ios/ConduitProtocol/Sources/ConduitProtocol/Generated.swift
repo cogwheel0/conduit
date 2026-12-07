@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.119.0"
+public let protocolVersion = "1.120.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -23223,6 +23223,162 @@ public struct HermesGatewayModelChange: Codable, Equatable, Sendable {
     try container.encode(self.staleTasks, forKey: .staleTasks)
     try container.encode(self.routedTools, forKey: .routedTools)
     try container.encodeIfPresent(self.notice, forKey: .notice)
+  }
+}
+
+/// Reply to `hermes.gatewayFallbacks.get`: the models a Hermes gateway
+/// tries, in order, when its default model fails. Only each entry's
+/// provider and model: what else an entry holds (its key, endpoint, wire)
+/// never leaves core. Unavailable on an API server.
+public struct HermesGatewayFallbacksDto: Codable, Equatable, Sendable {
+  public var available: Bool
+  public var entries: [HermesGatewayModelChoiceDto]
+  /// Entries of the gateway's older `fallback_model` setting that it
+  /// still tries after [entries] and that none of them names: shown,
+  /// not edited.
+  public var legacy: [HermesGatewayModelChoiceDto]
+
+  public init(
+    available: Bool = false,
+    entries: [HermesGatewayModelChoiceDto] = [],
+    legacy: [HermesGatewayModelChoiceDto] = []
+  ) {
+    self.available = available
+    self.entries = entries
+    self.legacy = legacy
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case available
+    case entries
+    case legacy
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+    self.entries = try container.decodeIfPresent([HermesGatewayModelChoiceDto].self, forKey: .entries) ?? []
+    self.legacy = try container.decodeIfPresent([HermesGatewayModelChoiceDto].self, forKey: .legacy) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.available, forKey: .available)
+    try container.encode(self.entries, forKey: .entries)
+    try container.encode(self.legacy, forKey: .legacy)
+  }
+}
+
+/// A row of a changed fallback list: the entry shown at place [from]
+/// (with everything it holds), or a model [added] to the list. Exactly
+/// one is set.
+public struct HermesFallbackRowDto: Codable, Equatable, Sendable {
+  public var from: Int?
+  public var added: HermesGatewayModelChoiceDto?
+
+  public init(
+    from: Int? = nil,
+    added: HermesGatewayModelChoiceDto? = nil
+  ) {
+    self.from = from
+    self.added = added
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case from
+    case added
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.from = try container.decodeIfPresent(Int.self, forKey: .from)
+    self.added = try container.decodeIfPresent(HermesGatewayModelChoiceDto.self, forKey: .added)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.from, forKey: .from)
+    try container.encodeIfPresent(self.added, forKey: .added)
+  }
+}
+
+/// Params for `hermes.gatewayFallbacks.set`: write the list [rows] make of
+/// the one shown ([seen]), if the gateway still holds that list, for the
+/// connection named [connection] (refused when none or another is in use).
+public struct HermesGatewayFallbacksSet: Codable, Equatable, Sendable {
+  public var seen: [HermesGatewayModelChoiceDto]
+  public var rows: [HermesFallbackRowDto]
+  public var connection: String?
+
+  public init(
+    seen: [HermesGatewayModelChoiceDto] = [],
+    rows: [HermesFallbackRowDto] = [],
+    connection: String? = nil
+  ) {
+    self.seen = seen
+    self.rows = rows
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case seen
+    case rows
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.seen = try container.decodeIfPresent([HermesGatewayModelChoiceDto].self, forKey: .seen) ?? []
+    self.rows = try container.decodeIfPresent([HermesFallbackRowDto].self, forKey: .rows) ?? []
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.seen, forKey: .seen)
+    try container.encode(self.rows, forKey: .rows)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// How `hermes.gatewayFallbacks.set` ended, decided from a read made
+/// after it ([HermesSettingOutcome] and [HermesSettingReason] as for a
+/// gateway setting).
+public struct HermesGatewayFallbacksChange: Codable, Equatable, Sendable {
+  public var outcome: HermesSettingOutcome
+  public var reason: HermesSettingReason?
+  /// The list as read after the change (or before it, when refused
+  /// unsent after a read); null when none came.
+  public var current: HermesGatewayFallbacksDto?
+
+  public init(
+    outcome: HermesSettingOutcome,
+    reason: HermesSettingReason? = nil,
+    current: HermesGatewayFallbacksDto? = nil
+  ) {
+    self.outcome = outcome
+    self.reason = reason
+    self.current = current
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case reason
+    case current
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(HermesSettingOutcome.self, forKey: .outcome)
+    self.reason = try container.decodeIfPresent(HermesSettingReason.self, forKey: .reason)
+    self.current = try container.decodeIfPresent(HermesGatewayFallbacksDto.self, forKey: .current)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.reason, forKey: .reason)
+    try container.encodeIfPresent(self.current, forKey: .current)
   }
 }
 
@@ -47665,6 +47821,23 @@ public enum Methods {
     public typealias Result = ConduitProtocol.HermesGatewayModelChange
   }
 
+  /// The models the gateway tries when its default model fails, and a
+  /// change of that list (written whole).
+  ///
+  /// `hermes.gatewayFallbacks.get`: no params -> HermesGatewayFallbacksDto.
+  public enum HermesGatewayFallbacksGet: ConduitMethod {
+    public static let name = "hermes.gatewayFallbacks.get"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.HermesGatewayFallbacksDto
+  }
+
+  /// `hermes.gatewayFallbacks.set`: HermesGatewayFallbacksSet -> HermesGatewayFallbacksChange.
+  public enum HermesGatewayFallbacksSet: ConduitMethod {
+    public static let name = "hermes.gatewayFallbacks.set"
+    public typealias Params = ConduitProtocol.HermesGatewayFallbacksSet
+    public typealias Result = ConduitProtocol.HermesGatewayFallbacksChange
+  }
+
   /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
   /// Gateway's).
   ///
@@ -48917,6 +49090,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.gatewaySettings.set", params: "HermesSettingSet", result: "HermesSettingChange"),
   MethodSpec(name: "hermes.gatewayModel.get", params: nil, result: "HermesGatewayModelDto"),
   MethodSpec(name: "hermes.gatewayModel.set", params: "HermesGatewayModelSet", result: "HermesGatewayModelChange"),
+  MethodSpec(name: "hermes.gatewayFallbacks.get", params: nil, result: "HermesGatewayFallbacksDto"),
+  MethodSpec(name: "hermes.gatewayFallbacks.set", params: "HermesGatewayFallbacksSet", result: "HermesGatewayFallbacksChange"),
   MethodSpec(name: "hermes.jobs.runs", params: "HermesJobRef", result: "HermesSessions"),
   MethodSpec(name: "hermes.jobs.stop", params: "HermesJobRef", result: "HermesJobs"),
   MethodSpec(name: "hermes.jobs.delivery", params: nil, result: "HermesDeliveryOptions"),
@@ -50033,6 +50208,10 @@ public enum Conformance {
     "HermesDeliveryOptions",
     "HermesDeliveryTargetDto",
     "HermesErrorDto",
+    "HermesFallbackRowDto",
+    "HermesGatewayFallbacksChange",
+    "HermesGatewayFallbacksDto",
+    "HermesGatewayFallbacksSet",
     "HermesGatewayModelChange",
     "HermesGatewayModelChoiceDto",
     "HermesGatewayModelDto",
@@ -50806,6 +50985,10 @@ public enum Conformance {
     case "HermesDeliveryOptions": return try json.roundTrip(HermesDeliveryOptions.self)
     case "HermesDeliveryTargetDto": return try json.roundTrip(HermesDeliveryTargetDto.self)
     case "HermesErrorDto": return try json.roundTrip(HermesErrorDto.self)
+    case "HermesFallbackRowDto": return try json.roundTrip(HermesFallbackRowDto.self)
+    case "HermesGatewayFallbacksChange": return try json.roundTrip(HermesGatewayFallbacksChange.self)
+    case "HermesGatewayFallbacksDto": return try json.roundTrip(HermesGatewayFallbacksDto.self)
+    case "HermesGatewayFallbacksSet": return try json.roundTrip(HermesGatewayFallbacksSet.self)
     case "HermesGatewayModelChange": return try json.roundTrip(HermesGatewayModelChange.self)
     case "HermesGatewayModelChoiceDto": return try json.roundTrip(HermesGatewayModelChoiceDto.self)
     case "HermesGatewayModelDto": return try json.roundTrip(HermesGatewayModelDto.self)

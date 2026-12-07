@@ -2474,5 +2474,11 @@
   "desktopAdminDefaultsChangedElsewhereKept": "Výchozí oprávnění se od začátku úprav změnila jinde, takže vaše změny nebyly uloženy. Nyní ukazují stav serveru a vaše změny tu zůstávají k uložení.",
   "desktopAdminDefaultsChangedElsewhereUnread": "Výchozí oprávnění se od začátku úprav změnila jinde, takže vaše změny nebyly uloženy. Nepodařilo se je znovu načíst, takže se stále zobrazují tak, jak byla, i s vašimi změnami.",
   "desktopAdminDefaultsNotSent": "Výchozí oprávnění se před uložením nepodařilo načíst, takže nic nebylo odesláno. Vaše změny tu stále jsou.",
-  "desktopAdminDefaultsMadeUnread": "Změna byla provedena, ale výchozí oprávnění se nepodařilo znovu načíst. Zobrazuje se to, co bylo uloženo."
+  "desktopAdminDefaultsMadeUnread": "Změna byla provedena, ale výchozí oprávnění se nepodařilo znovu načíst. Zobrazuje se to, co bylo uloženo.",
+  "desktopHermesFallbackModels": "Záložní modely",
+  "desktopHermesFallbackHelp": "Hermes je zkouší v tomto pořadí, když výchozí model selže. Platí pro nové chaty.",
+  "desktopHermesFallbackEmpty": "Tento seznam je prázdný.",
+  "desktopHermesAddFallback": "Přidat záložní model…",
+  "desktopHermesFallbackLimit": "Hermes přijme nejvýše {count} záložních modelů.",
+  "desktopHermesFallbackLegacy": "Hermes zkouší také {model}, z dřívějšího nastavení."
 }

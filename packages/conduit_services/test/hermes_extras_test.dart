@@ -458,6 +458,41 @@ void main() {
       ),
     );
     expect(await admin.gatewayModel(), const HermesGatewayModelDto());
+
+    // The fallback models, the same way.
+    HermesGatewayFallbacksSet order(String? connection) =>
+        HermesGatewayFallbacksSet(connection: connection);
+    await expectLater(
+      admin.setGatewayFallbacks(order(null)),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.args['reason'],
+          'reason',
+          'connectionRequired',
+        ),
+      ),
+    );
+    await expectLater(
+      admin.setGatewayFallbacks(order('$now-before')),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.sessionExpired,
+        ),
+      ),
+    );
+    await expectLater(
+      admin.setGatewayFallbacks(order(now)),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.unsupported,
+        ),
+      ),
+    );
+    expect(await admin.gatewayFallbacks(), const HermesGatewayFallbacksDto());
   });
 
   test('a dashboard sign-in is kept once the dashboard accepts it', () async {

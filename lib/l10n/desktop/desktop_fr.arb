@@ -2474,5 +2474,11 @@
   "desktopAdminDefaultsChangedElsewhereKept": "Les autorisations par défaut ont été modifiées ailleurs depuis que vous avez commencé, vos modifications n’ont donc pas été enregistrées. Elles affichent maintenant l’état du serveur, avec vos modifications toujours là, à enregistrer.",
   "desktopAdminDefaultsChangedElsewhereUnread": "Les autorisations par défaut ont été modifiées ailleurs depuis que vous avez commencé, vos modifications n’ont donc pas été enregistrées. Elles n’ont pas pu être relues : elles s’affichent donc toujours telles qu’elles étaient, avec vos modifications.",
   "desktopAdminDefaultsNotSent": "Les autorisations par défaut n’ont pas pu être lues avant l’enregistrement, rien n’a donc été envoyé. Vos modifications sont toujours là.",
-  "desktopAdminDefaultsMadeUnread": "La modification a été faite, mais les autorisations par défaut n’ont pas pu être relues. Ceci montre ce qui a été enregistré."
+  "desktopAdminDefaultsMadeUnread": "La modification a été faite, mais les autorisations par défaut n’ont pas pu être relues. Ceci montre ce qui a été enregistré.",
+  "desktopHermesFallbackModels": "Modèles de secours",
+  "desktopHermesFallbackHelp": "Hermes les essaie dans l’ordre quand le modèle par défaut échoue. S’applique aux nouvelles discussions.",
+  "desktopHermesFallbackEmpty": "Cette liste est vide.",
+  "desktopHermesAddFallback": "Ajouter un modèle de secours…",
+  "desktopHermesFallbackLimit": "Hermes accepte jusqu’à {count} modèles de secours.",
+  "desktopHermesFallbackLegacy": "Hermes essaie aussi {model}, issu d’un ancien réglage."
 }
