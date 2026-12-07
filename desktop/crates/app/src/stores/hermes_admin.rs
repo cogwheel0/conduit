@@ -26,10 +26,10 @@ use std::time::Duration;
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     Event, HermesCatalog, HermesConnectionRef, HermesConnections, HermesGatewayFallbacksSet,
-    HermesGatewayModelChoiceDto, HermesGatewayModelSet, HermesJobNotice, HermesJobRef, HermesJobs,
-    HermesMcpCatalogEntryDto, HermesMcpServers, HermesRef, HermesSessionDto, HermesSettingSet,
-    HermesSettingValueDto, HermesStatus, HermesToggle, HermesToolsetToggle, NoParams, NoticeLevel,
-    events, methods,
+    HermesGatewayModelChoiceDto, HermesGatewayModelSet, HermesGatewayTaskSet,
+    HermesGatewayTasksReset, HermesJobNotice, HermesJobRef, HermesJobs, HermesMcpCatalogEntryDto,
+    HermesMcpServers, HermesRef, HermesSessionDto, HermesSettingSet, HermesSettingValueDto,
+    HermesStatus, HermesToggle, HermesToolsetToggle, NoParams, NoticeLevel, events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -39,6 +39,7 @@ use crate::stores::connection::ConnectionEvent;
 use crate::stores::hermes_agent_settings::{AgentSettings, keys};
 use crate::stores::hermes_default_model::{DefaultModel, Ended};
 use crate::stores::hermes_fallbacks::{FallbackEdit, FallbackModels};
+use crate::stores::hermes_tasks::{BackgroundTasks, TaskEdit, TasksEnded};
 use crate::stores::navigation::{Area, AreaItem, NavigationEvent, NavigationStore, Selection};
 use crate::stores::rpc::Rpc;
 
@@ -145,6 +146,9 @@ pub struct HermesAdminStore {
     /// The models the gateway tries when its default fails, read and
     /// started again with [`Self::model`].
     pub fallbacks: FallbackModels,
+    /// The models the gateway's background tasks use, read and started
+    /// again with [`Self::model`].
+    pub tasks: BackgroundTasks,
     /// Moves on whenever [`Self::agent`] starts again (another connection,
     /// another profile of the same one, a reset): an answer asked before is
     /// dropped. Its own count, so another profile doesn't drop the answers
@@ -620,6 +624,7 @@ impl HermesAdminStore {
         self.agent = AgentSettings::default();
         self.model = DefaultModel::default();
         self.fallbacks = FallbackModels::default();
+        self.tasks = BackgroundTasks::default();
         self.agent_epoch += 1;
     }
 
@@ -646,6 +651,7 @@ impl HermesAdminStore {
         let Some(rpc) = self.rpc() else { return };
         self.refresh_default_model(&rpc, cx);
         self.refresh_fallbacks(&rpc, cx);
+        self.refresh_tasks(&rpc, cx);
         let ticket = self.agent.ask_read();
         let asked = (self.generation, self.agent_epoch);
         let call = rpc.call::<methods::HermesGatewaySettingsGet>(&NoParams);
@@ -770,11 +776,133 @@ impl HermesAdminStore {
 
     /// Whether a change the gateway didn't keep left the Model section
     /// read-only until it is read again: the default model and the
-    /// fallback models each mark it from their own answer, and the mark of
-    /// either (or of the gateway settings) holds both, and the section's
-    /// gateway settings ([`Self::can_change_agent_setting`]).
+    /// fallback models and the background tasks each mark it from their own
+    /// answer, and the mark of any (or of the gateway settings) holds them
+    /// all, and the section's gateway settings
+    /// ([`Self::can_change_agent_setting`]).
     pub fn model_section_read_only(&self) -> bool {
-        self.model.read_only() || self.fallbacks.read_only() || self.agent.read_only()
+        self.model.read_only()
+            || self.fallbacks.read_only()
+            || self.tasks.read_only()
+            || self.agent.read_only()
+    }
+
+    /// Whether a change of the Model section is out: the default model,
+    /// the fallback list, the background tasks, or one of its settings.
+    pub fn model_section_busy(&self) -> bool {
+        self.model.busy()
+            || self.fallbacks.busy()
+            || self.tasks.busy()
+            || keys::MODEL_SECTION.iter().any(|k| self.agent.busy(k))
+    }
+
+    /// Whether `edit` of the background tasks would send a request now:
+    /// the test for its control's enabled state, and the one its send makes
+    /// ([`BackgroundTasks::can`]).
+    pub fn can_edit_tasks(&self, edit: &TaskEdit) -> bool {
+        self.tasks.can(
+            edit,
+            self.model_section_read_only(),
+            self.model_section_busy(),
+        )
+    }
+
+    /// Reads the background tasks, with the default model; taken by the
+    /// same rules ([`BackgroundTasks::answer_read`]).
+    fn refresh_tasks(&mut self, rpc: &Rpc, cx: &mut Context<Self>) {
+        let ticket = self.tasks.ask_read();
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewayTasksGet>(&NoParams);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.agent_current(asked) {
+                    return;
+                }
+                if let Err(e) = &result {
+                    log::info!("hermes.gatewayTasks.get: {e}");
+                }
+                if s.tasks.answer_read(ticket, result) {
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Changes the background tasks by `edit` (`confirmed`: after the
+    /// gateway asked, and Yes was said), for the connection and profile
+    /// `opened` names: nothing when another is in use now, or the edit
+    /// would send nothing ([`Self::can_edit_tasks`]). The task ends with
+    /// the question to put when the gateway holds a model for a
+    /// confirmation first; nothing was written then.
+    pub fn change_tasks(
+        &mut self,
+        opened: &Opened,
+        edit: &TaskEdit,
+        confirmed: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Option<TasksEnded>>> {
+        if !self.still_in_use(opened) || opened.agent_epoch != self.agent_epoch {
+            return None;
+        }
+        let rpc = self.rpc()?;
+        let ticket = self.tasks.begin_change(
+            edit,
+            confirmed,
+            self.model_section_read_only(),
+            self.model_section_busy(),
+        )?;
+        let asked = (self.generation, self.agent_epoch);
+        type Change = std::pin::Pin<
+            Box<
+                dyn std::future::Future<
+                        Output = Result<
+                            conduit_protocol::HermesGatewayTasksChange,
+                            conduit_daemon::RpcError,
+                        >,
+                    >,
+            >,
+        >;
+        let call: Change = match &ticket.edit {
+            TaskEdit::Route { task, seen, target } => Box::pin(
+                rpc.call::<methods::HermesGatewayTasksSet>(&HermesGatewayTaskSet {
+                    task: task.clone(),
+                    target: target.clone(),
+                    seen: seen.clone(),
+                    confirmed: ticket.confirmed,
+                    connection: opened.connection.clone(),
+                }),
+            ),
+            TaskEdit::UseMainForAll => Box::pin(
+                rpc.call::<methods::HermesGatewayTasksUseMainForAll>(&HermesGatewayTasksReset {
+                    seen: ticket.seen.clone(),
+                    connection: opened.connection.clone(),
+                }),
+            ),
+        };
+        self.changed(cx);
+        Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                this.update(cx, |s, cx| {
+                    if !s.agent_current(asked) {
+                        return None;
+                    }
+                    if let Err(e) = &result {
+                        log::info!("hermes.gatewayTasks change: {e}");
+                    }
+                    let ended = s.tasks.end_change(&ticket, result);
+                    if ended == TasksEnded::Dropped {
+                        return None;
+                    }
+                    s.changed(cx);
+                    matches!(ended, TasksEnded::Confirm { .. }).then_some(ended)
+                })
+                .ok()
+                .flatten()
+            }),
+        )
     }
 
     /// Whether gateway setting `key` can be changed now: by its own rule
