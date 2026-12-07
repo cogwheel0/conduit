@@ -1595,27 +1595,36 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return null;
     }
     final l10n = AppLocalizations.of(context)!;
+    final loading = paging.isLoadingOlder;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Spacing.sm),
       child: Center(
-        child: paging.isLoadingOlder
-            ? const SizedBox(
-                height: TouchTarget.minimum,
-                child: Center(
-                  child: SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: AdaptiveProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-              )
-            : AdaptiveButton(
+        // The spinner shows in the button's place at the button's size: the
+        // chat below would move if the header changed height.
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Visibility(
+              visible: !loading,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: AdaptiveButton(
                 key: const ValueKey<String>('chat-show-earlier-button'),
                 onPressed: _loadOlderHermesMessages,
                 label: l10n.chatShowEarlier,
                 style: AdaptiveButtonStyle.tinted,
                 size: AdaptiveButtonSize.small,
               ),
+            ),
+            if (loading)
+              const SizedBox(
+                width: 20,
+                height: 20,
+                child: AdaptiveProgressIndicator(strokeWidth: 2),
+              ),
+          ],
+        ),
       ),
     );
   }
