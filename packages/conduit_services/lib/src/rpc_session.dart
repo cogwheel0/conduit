@@ -731,6 +731,19 @@ class RpcSession {
       (p) => _need(_admin).groupPermissions(p),
     );
     _on(
+      ConduitMethodSpecs.adminImportPreview,
+      (p) => _need(_admin).importPreview(p),
+    );
+    _on(ConduitMethodSpecs.adminImportRow, (p) => _need(_admin).importRow(p));
+    _on(
+      ConduitMethodSpecs.adminImportCheck,
+      (p) => _need(_admin).importCheck(p),
+    );
+    _on(
+      ConduitMethodSpecs.adminImportCancel,
+      (p) => _need(_admin).importCancel(p),
+    );
+    _on(
       ConduitMethodSpecs.adminGroupsAccess,
       (p) => _need(_admin).groupAccess(p),
     );

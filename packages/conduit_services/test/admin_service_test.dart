@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -1118,6 +1119,190 @@ void main() {
     check(container.read(openWebUiAdminPanelOfferedProvider)).isFalse();
   });
 
+  /// An import file of invented people, in its own folder.
+  String importFile(String text) {
+    final dir = Directory.systemTemp.createTempSync('conduit-import-test-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/people.csv')..writeAsStringSync(text);
+    return file.path;
+  }
+
+  /// Every password the import files hold: none may appear but in the
+  /// body of its own add.
+  const passwords = ['tide-lamp-0101', 'tide-lamp-0102', 'tide-lamp-0103'];
+  void noPassword(String where, String text) {
+    for (final password in passwords) {
+      check(because: where, text).not((it) => it.contains(password));
+    }
+  }
+
+  test('an import is read by its path and its rows held for the session; '
+      'the window gets each row without its password; rows go one at a '
+      'time, made, refused or not known; a row not known is looked up before '
+      'it is sent again; no password reaches a log, an answer or the window, '
+      'and the rows go once every one is answered', () async {
+    final path = importFile(
+      'Name,Email,Password,Role\n'
+      'Nell Brightwater,nell@example.test,tide-lamp-0101,user\n'
+      'Quill Ashdown,quill@example.test,tide-lamp-0102,admin\n'
+      'Wren Abernathy,wren@example.test,tide-lamp-0103,pending\n'
+      'Odile Marsh,odile@example.test,tide-lamp-0104,owner\n'
+      'Nell Again,NELL@example.test,tide-lamp-0105,user\n',
+    );
+    final preview = await admin.importPreview(
+      AdminImportFile(accountId: _account, path: path),
+    );
+    check(preview.failure).isNull();
+    check(preview.importId).isNotEmpty();
+    check(
+      preview.rows.map((r) => '${r.line} ${r.hasPassword} ${r.problem?.name}'),
+    ).deepEquals([
+      '2 true null',
+      '3 true null',
+      '4 true null',
+      '5 true role',
+      '6 true duplicateInFile',
+    ]);
+    final told = <String>[jsonEncode(preview.toJson())];
+    AdminImportRowKey row(int line) => AdminImportRowKey(
+      accountId: _account,
+      importId: preview.importId,
+      line: line,
+    );
+    Future<AdminImportRowResult> send(int line) async {
+      final r = await admin.importRow(row(line));
+      told.add(jsonEncode(r.toJson()));
+      return r;
+    }
+
+    // Made: the password goes in the add's own body, nowhere else.
+    owui.answer('POST', '/api/v1/auths/add', 200, {'id': 'u-nell'});
+    check((await send(2)).outcome).equals(AdminChangeOutcome.made);
+    check(owui.bodies.last).contains('tide-lamp-0101');
+    // Refused by the server, with its reason: not offered again.
+    owui.answer('POST', '/api/v1/auths/add', 400, {
+      'detail': 'Uh-oh! This email is already registered.',
+    });
+    final taken = await send(3);
+    check(taken.outcome).equals(AdminChangeOutcome.refused);
+    check(taken.refusal).equals(AdminRefusal.emailTaken);
+    check(taken.retry).isFalse();
+    // Cut off: not known, and not sent again until looked up.
+    owui.lose('POST', '/api/v1/auths/add');
+    check((await send(4)).outcome).equals(AdminChangeOutcome.unknown);
+    final asked = owui.asked.length;
+    check((await send(4)).outcome).equals(AdminChangeOutcome.unknown);
+    check(owui.asked.length).equals(asked);
+    // Looked up: nobody with that email, so it may be sent again...
+    owui.answer('GET', '/api/v1/users/', 200, {
+      'users': [_person('u-other', 'Wren Elsewhere', 'user')],
+      'total': 1,
+    });
+    final checked = await admin.importCheck(row(4));
+    told.add(jsonEncode(checked.toJson()));
+    check(checked.outcome).equals(AdminChangeOutcome.refused);
+    check(checked.retry).isTrue();
+    // ...and sent again, made.
+    owui.answer('POST', '/api/v1/auths/add', 200, {'id': 'u-wren'});
+    check((await send(4)).outcome).equals(AdminChangeOutcome.made);
+    // Every row answered: the rows (and their passwords) are gone.
+    await check(admin.importRow(row(2))).throws<RpcError>(
+      (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+    );
+    for (final text in told) {
+      noPassword('what the window was told', text);
+    }
+    noPassword('the log', records.lines.join('\n'));
+  });
+
+  test('a row not known whose person is there is made when looked up; the '
+      'held rows go on cancel, on a new preview and when the session '
+      'changes; a file over a limit, or one not read, holds nothing', () async {
+    String people(int n) => 'Name,Email,Password,Role\n${[
+      for (var i = 0; i < n; i++)
+        'Person $i,person$i@example.test,tide-lamp-0101,user',
+    ].join('\n')}\n';
+    Future<AdminImportPreview> preview(String text) => admin.importPreview(
+      AdminImportFile(accountId: _account, path: importFile(text)),
+    );
+    AdminImportRowKey row(AdminImportPreview p, int line) =>
+        AdminImportRowKey(accountId: _account, importId: p.importId, line: line);
+    Future<void> gone(AdminImportPreview p) async {
+      await check(admin.importRow(row(p, 2))).throws<RpcError>();
+    }
+
+    // Not known, then found: made, with nothing sent again.
+    final first = await preview(people(2));
+    owui.lose('POST', '/api/v1/auths/add');
+    await admin.importRow(row(first, 2));
+    owui.answer('GET', '/api/v1/users/', 200, {
+      'users': [_person('u-p0', 'Person 0', 'user')..['email'] = 'PERSON0@example.test'],
+      'total': 1,
+    });
+    final adds = owui.asked.where((a) => a.startsWith('POST')).length;
+    check((await admin.importCheck(row(first, 2))).outcome)
+        .equals(AdminChangeOutcome.made);
+    check(owui.asked.where((a) => a.startsWith('POST'))).length.equals(adds);
+    // Cancel.
+    await admin.importCancel(
+      AdminImportKey(accountId: _account, importId: first.importId),
+    );
+    await gone(first);
+    // A new preview.
+    final second = await preview(people(2));
+    final third = await preview(people(2));
+    await gone(second);
+    // Another session.
+    switchAccount();
+    await gone(third);
+    // Over a limit, or not a file: refused, holding nothing (and what was
+    // held before it is gone too).
+    final fourth = await preview(people(2));
+    final big = await preview(people(1001));
+    check(big.failure).equals(AdminImportFailure.tooManyRows);
+    check(big.importId).isEmpty();
+    await gone(fourth);
+    final missing = await admin.importPreview(
+      const AdminImportFile(accountId: _account, path: '/nonexistent/people.csv'),
+    );
+    check(missing.failure).equals(AdminImportFailure.unreadable);
+    noPassword('the log', records.lines.join('\n'));
+  });
+
+  test('a group members import adds the people its emails name; one not on '
+      'the server is refused as not found, and nothing else is sent', () async {
+    final path = importFile(
+      'Name,Email\nLinden Marsh,linden@example.test\nNobody,nobody@example.test\n',
+    );
+    final preview = await admin.importPreview(
+      AdminImportFile(
+        accountId: _account,
+        path: path,
+        kind: AdminImportKind.members,
+        groupId: 'g-night',
+      ),
+    );
+    check(preview.rows.map((r) => r.problem)).deepEquals([null, null]);
+    AdminImportRowKey row(int line) => AdminImportRowKey(
+      accountId: _account,
+      importId: preview.importId,
+      line: line,
+    );
+    owui.answer('GET', '/api/v1/users/', 200, {
+      'users': [_person('u-linden', 'Linden Marsh', 'user')..['email'] = 'linden@example.test'],
+      'total': 1,
+    });
+    owui.answer('POST', '/api/v1/groups/id/g-night/users/add', 200, group('g-night'));
+    check((await admin.importRow(row(2))).outcome).equals(AdminChangeOutcome.made);
+    check(owui.bodies.last).contains('u-linden');
+    owui.answer('GET', '/api/v1/users/', 200, {'users': <Object>[], 'total': 0});
+    final adds = owui.asked.where((a) => a.startsWith('POST')).length;
+    final nobody = await admin.importRow(row(3));
+    check(nobody.outcome).equals(AdminChangeOutcome.refused);
+    check(nobody.refusal).equals(AdminRefusal.notFound);
+    check(owui.asked.where((a) => a.startsWith('POST'))).length.equals(adds);
+  });
+
   test('on a server known to be older than 0.12 every group call is refused '
       'as unsupported with nothing sent; a non-admin is still told so', () async {
     groupsOffered = false;
@@ -1130,6 +1315,14 @@ void main() {
       ),
       () => admin.groupAccess(
         const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+      ),
+      () => admin.importPreview(
+        const AdminImportFile(
+          accountId: _account,
+          path: '/nonexistent/people.csv',
+          kind: AdminImportKind.members,
+          groupId: 'g-night',
+        ),
       ),
       () => admin.defaultPermissions(
         const AdminDefaultPermissionsQuery(accountId: _account),
