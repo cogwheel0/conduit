@@ -251,7 +251,10 @@
         under.transform = pageShift
         under.layer.cornerCurve = .continuous
         under.layer.cornerRadius = CGFloat(frame.cornerRadius)
-        under.layer.masksToBounds = frame.cornerRadius > 0
+        // Clipped from the first frame until the page is put back: the flag
+        // does not animate, so following `progress`, which a close sets to
+        // its end before the spring runs, would square the corners at once.
+        under.layer.masksToBounds = true
       }
     }
 
