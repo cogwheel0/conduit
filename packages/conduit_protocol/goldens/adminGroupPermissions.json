@@ -1,0 +1,20 @@
+{
+  "accountId": "account-1",
+  "groupId": "group-2",
+  "updatedAt": 1796452828,
+  "entries": [
+    {
+      "section": "features",
+      "key": "notes",
+      "granted": true,
+      "sensitive": false
+    },
+    {
+      "section": "features",
+      "key": "api_keys",
+      "own": true,
+      "granted": false,
+      "sensitive": true
+    }
+  ]
+}

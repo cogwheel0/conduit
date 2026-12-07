@@ -152,7 +152,7 @@ mixin _ModelsApi on _ApiServiceBase {
   // Get default model configuration from OpenWebUI user settings
   Future<String?> getDefaultModel() async {
     try {
-      final settings = await getServerUserSettingsModel();
+      final settings = ServerUserSettings.fromJson(await getUserSettings());
       final defaultModel = settings.defaultModelId;
       if (defaultModel != null) {
         DebugLogger.log(

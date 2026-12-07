@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.113.0";
+pub const PROTOCOL_VERSION: &str = "1.115.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -964,7 +964,7 @@ fn default_admin_group_new_share() -> AdminGroupShare {
     AdminGroupShare::Members
 }
 
-/// Params for `admin.groups.update`: only what changed, with the `updatedAt` seen when editing began. Never permissions.
+/// Params for `admin.groups.update`: only what changed, with the `updatedAt` seen when editing began. Permissions are sent only when `permissionChanges` has some, and then the server replaces the group's whole permissions object.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminGroupEdit {
@@ -982,11 +982,78 @@ pub struct AdminGroupEdit {
     pub parent_group_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub share: Option<AdminGroupShare>,
+    /// Switches changed in the group's permissions: written into the
+    /// group's permissions as read just before the write, and the whole
+    /// object sent (the server replaces it), so a change made elsewhere
+    /// between that read and the write is put back.
+    #[serde(default)]
+    pub permission_changes: Vec<AdminPermissionChange>,
 }
 
 impl std::fmt::Debug for AdminGroupEdit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("AdminGroupEdit(<redacted>)")
+    }
+}
+
+/// One switch changed in a group's permissions.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminPermissionChange {
+    /// As the server names them (either may hold a dot).
+    pub section: String,
+    pub key: String,
+    pub value: bool,
+}
+
+impl std::fmt::Debug for AdminPermissionChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminPermissionChange(<redacted>)")
+    }
+}
+
+/// One switch of a group's permissions, as the server returns them.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminPermission {
+    pub section: String,
+    pub key: String,
+    /// The group's own value; null when it doesn't set it (it grants
+    /// nothing here).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<bool>,
+    /// Its members get it anyway, from the defaults or a parent group.
+    #[serde(default)]
+    pub granted: bool,
+    /// Turning it on asks first.
+    #[serde(default)]
+    pub sensitive: bool,
+}
+
+impl std::fmt::Debug for AdminPermission {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminPermission(<redacted>)")
+    }
+}
+
+/// Reply to `admin.groups.permissions`: a group's switches in the editor's
+/// order, with the `updatedAt` they were read at; none with a `failure`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupPermissions {
+    pub account_id: String,
+    pub group_id: String,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub entries: Vec<AdminPermission>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AdminReadFailure>,
+}
+
+impl std::fmt::Debug for AdminGroupPermissions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupPermissions(<redacted>)")
     }
 }
 
@@ -21317,6 +21384,19 @@ pub mod methods {
         type Result = super::AdminGroupDetail;
     }
 
+    /// A group's permissions: its own switches, what its members get anyway
+    /// (the defaults and its parents) and which switches ask first.
+    ///
+    /// `admin.groups.permissions`: AdminGroupKey -> AdminGroupPermissions.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminGroupsPermissions;
+
+    impl RpcMethod for AdminGroupsPermissions {
+        const NAME: &'static str = "admin.groups.permissions";
+        type Params = super::AdminGroupKey;
+        type Result = super::AdminGroupPermissions;
+    }
+
     /// Makes a group (it uses the default permissions).
     ///
     /// `admin.groups.create`: AdminGroupNew -> AdminGroupChangeResult.
@@ -21329,8 +21409,9 @@ pub mod methods {
         type Result = super::AdminGroupChangeResult;
     }
 
-    /// Changes a group's name, description, parent or sharing, never its
-    /// permissions; refused with nothing sent if it changed since editing began.
+    /// Changes a group's name, description, parent, sharing or the switches
+    /// of its permissions changed (written into the group as freshly read);
+    /// refused with nothing sent if it changed since editing began.
     ///
     /// `admin.groups.update`: AdminGroupEdit -> AdminGroupChangeResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -25143,6 +25224,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AdminGroupDetail"),
     },
     MethodSpec {
+        name: "admin.groups.permissions",
+        params: Some("AdminGroupKey"),
+        result: Some("AdminGroupPermissions"),
+    },
+    MethodSpec {
         name: "admin.groups.create",
         params: Some("AdminGroupNew"),
         result: Some("AdminGroupChangeResult"),
@@ -27147,8 +27233,11 @@ pub mod conformance {
         "AdminGroupMembersPage",
         "AdminGroupMembersQuery",
         "AdminGroupNew",
+        "AdminGroupPermissions",
         "AdminGroupRef",
         "AdminPasswordChange",
+        "AdminPermission",
+        "AdminPermissionChange",
         "AdminRoleChange",
         "AdminUserDetail",
         "AdminUserEdit",
@@ -27917,8 +28006,11 @@ pub mod conformance {
             "AdminGroupMembersPage" => roundtrip::<super::AdminGroupMembersPage>(json),
             "AdminGroupMembersQuery" => roundtrip::<super::AdminGroupMembersQuery>(json),
             "AdminGroupNew" => roundtrip::<super::AdminGroupNew>(json),
+            "AdminGroupPermissions" => roundtrip::<super::AdminGroupPermissions>(json),
             "AdminGroupRef" => roundtrip::<super::AdminGroupRef>(json),
             "AdminPasswordChange" => roundtrip::<super::AdminPasswordChange>(json),
+            "AdminPermission" => roundtrip::<super::AdminPermission>(json),
+            "AdminPermissionChange" => roundtrip::<super::AdminPermissionChange>(json),
             "AdminRoleChange" => roundtrip::<super::AdminRoleChange>(json),
             "AdminUserDetail" => roundtrip::<super::AdminUserDetail>(json),
             "AdminUserEdit" => roundtrip::<super::AdminUserEdit>(json),

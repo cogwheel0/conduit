@@ -683,43 +683,48 @@ void main() {
     },
   );
 
-  testWidgets('iOS destination search stays inside the navigation bar', (
-    tester,
-  ) async {
-    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
-    PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
-    PlatformUiCapabilities.debugNativeIOS26Override = false;
-    addTearDown(PlatformUiCapabilities.resetDebugOverrides);
-    await tester.pumpWidget(
-      sidebarTestBuildHarness(
-        controllers: SidebarTestSidebarHarnessControllers(),
-        initialLocation: Routes.notes,
-        theme: ThemeData(platform: TargetPlatform.iOS),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(ConduitGlassSearchField), findsNothing);
-    await tester.tap(
-      find.byKey(const ValueKey<String>('destination-search-button')),
-    );
-    await tester.pumpAndSettle();
-    final search = find.descendant(
-      of: find.byType(SidebarDestinationPage),
-      matching: find.byType(ConduitGlassSearchField),
-    );
-    expect(
-      tester.getCenter(search).dy,
-      closeTo(
-        tester
-            .getCenter(
-              find.byKey(const ValueKey<String>('sidebar-page-back-button')),
-            )
-            .dy,
-        1,
-      ),
-    );
-    expect(tester.takeException(), isNull);
-  });
+  for (final hermes in [false, true]) {
+    testWidgets('iOS destination search stays inside the navigation bar '
+        '(Hermes: $hermes)', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
+      PlatformUiCapabilities.debugNativeIOS26Override = false;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(),
+          initialLocation: hermes ? Routes.hermesSessions : Routes.notes,
+          hermesOnly: hermes,
+          hermesEnabled: hermes,
+          hasApiService: !hermes,
+          isAuthenticated: !hermes,
+          theme: ThemeData(platform: TargetPlatform.iOS),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ConduitGlassSearchField), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('destination-search-button')),
+      );
+      await tester.pumpAndSettle();
+      final search = find.descendant(
+        of: find.byType(SidebarDestinationPage),
+        matching: find.byType(ConduitGlassSearchField),
+      );
+      expect(
+        tester.getCenter(search).dy,
+        closeTo(
+          tester
+              .getCenter(
+                find.byKey(const ValueKey<String>('sidebar-page-back-button')),
+              )
+              .dy,
+          1,
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('on iOS 26 a destination\'s Search and Create share one glass '
       'capsule', (tester) async {

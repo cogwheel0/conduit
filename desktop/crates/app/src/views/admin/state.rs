@@ -94,6 +94,9 @@ pub enum Notice {
     PasswordSet,
     /// The person was signed out on every device.
     SignedOut,
+    /// The change was made, but the person couldn't be read again: they
+    /// show as last read.
+    MadeUnread,
 }
 
 impl Notice {
@@ -937,6 +940,21 @@ impl UsersState {
             Action::Password if made => self.password_for = None,
             _ => {}
         }
+        // A read-back that fails for a reason Try Again may get past never
+        // un-reads the person: they stay as last read, with their forms,
+        // and nothing is offered until they read again.
+        if detail.failure == Some(AdminReadFailure::Unreachable)
+            && let Some(shown) = self.shown.as_mut()
+            && shown.user_id == id
+            && shown.detail.as_ref().is_some_and(|d| d.user.is_some())
+        {
+            shown.refresh_failed = true;
+            shown.notice = match notice {
+                None if made => Some(Notice::MadeUnread),
+                n => n,
+            };
+            return true;
+        }
         self.shown = Some(Shown {
             user_id: id,
             detail: Some(detail),
@@ -1252,8 +1270,8 @@ mod tests {
         s.adopt_detail(g, detail("b", "user"));
         assert_eq!(s.shown.as_ref().unwrap().notice, None);
 
-        // Not known, and the read back failed too: nothing earlier shown as
-        // current.
+        // Not known, and the read back failed too: the person stays as last
+        // read, said not known and not read again, with nothing offered.
         let mut s = showing_pending(vec![person("b", "pending")], "b");
         s.approve_request().unwrap();
         s.adopt_change(change(
@@ -1266,7 +1284,8 @@ mod tests {
         ));
         let shown = s.shown.as_ref().unwrap();
         assert_eq!(shown.notice, Some(Notice::Unverified));
-        assert!(shown.detail.as_ref().unwrap().user.is_none());
+        assert!(shown.refresh_failed);
+        assert!(!s.can_change(Action::Approve));
         assert_eq!(s.rows()[0].role, "pending");
     }
 
@@ -1748,21 +1767,14 @@ mod tests {
                 // Selecting someone else lets the line go.
                 s.select("b".into());
                 assert!(s.deleted.is_none());
-            } else if s
-                .shown
-                .as_ref()
-                .unwrap()
-                .detail
-                .as_ref()
-                .unwrap()
-                .user
-                .is_some()
-            {
+            } else if !s.shown.as_ref().unwrap().refresh_failed {
                 let shown = s.shown.as_ref().unwrap();
                 assert_eq!(shown.notice, Some(Notice::OutcomeUnknown));
                 assert!(s.can_change(Action::Delete));
             } else {
+                // Not read again: kept as last read, said, nothing offered.
                 assert_eq!(s.shown.as_ref().unwrap().notice, Some(Notice::Unverified));
+                assert!(!s.can_change(Action::Delete));
             }
         }
     }
@@ -1952,12 +1964,9 @@ mod tests {
             ..detail("a", "user")
         };
         type Way = fn(&mut UsersState, &AdminUserDetail);
-        let ways: [(&str, Way); 8] = [
-            ("another change's read-back failed", |s, unreachable| {
-                let asked = s.ask(Action::SignOut).unwrap();
-                s.asked_request(&asked, String::new()).unwrap();
-                s.adopt_change(change(AdminChangeOutcome::Made, unreachable.clone()));
-            }),
+        let ways: [(&str, Way); 7] = [
+            // (A change whose read-back fails for a reason Try Again may get
+            // past keeps them: a_change_whose_read_back_fails_keeps_the_person_and_their_drafts.)
             // (A refresh that failed for a reason Try Again may get past
             // keeps them: a_refresh_that_fails_keeps_the_person_and_drafts.)
             ("the admin role lost (a page says so)", |s, _| {
@@ -2346,6 +2355,78 @@ mod tests {
                 assert!(s.can_change(Action::Add), "Add User over a failed read");
                 assert!(!s.role_menu_offered(), "role menu over a failed read");
             }
+        }
+    }
+
+    #[test]
+    fn a_change_whose_read_back_fails_keeps_the_person_and_their_drafts() {
+        let unreachable = AdminUserDetail {
+            user: None,
+            failure: Some(AdminReadFailure::Unreachable),
+            ..detail("a", "user")
+        };
+        // (the change, its outcome) → the Edit form kept, the notice
+        type Start = fn(&mut UsersState);
+        let rows: [(&str, Start, AdminChangeOutcome, bool, Option<Notice>); 4] = [
+            (
+                "an edit made",
+                |s| {
+                    s.edit_request("Wren Hollis", "a@example.test").unwrap();
+                },
+                AdminChangeOutcome::Made,
+                false,
+                Some(Notice::MadeUnread),
+            ),
+            (
+                "an edit refused",
+                |s| {
+                    s.edit_request("Wren Hollis", "a@example.test").unwrap();
+                },
+                AdminChangeOutcome::Refused,
+                true,
+                Some(Notice::Refused),
+            ),
+            (
+                "an edit not known",
+                |s| {
+                    s.edit_request("Wren Hollis", "a@example.test").unwrap();
+                },
+                AdminChangeOutcome::Unknown,
+                false,
+                Some(Notice::Unverified),
+            ),
+            (
+                "a role made",
+                |s| {
+                    s.role_request(AdminRole::Pending).unwrap();
+                },
+                AdminChangeOutcome::Made,
+                true,
+                Some(Notice::MadeUnread),
+            ),
+        ];
+        for (label, start, outcome, form, notice) in rows {
+            let mut s = showing(vec![person("a", "user")], "a", "user");
+            s.begin_edit().unwrap();
+            start(&mut s);
+            if label == "a role made" {
+                // The Edit form isn't the change here; it stays open.
+            }
+            let mut answer = change(outcome, unreachable.clone());
+            if outcome == AdminChangeOutcome::Refused {
+                answer.refusal = Some(AdminRefusal::Other);
+            }
+            assert!(s.adopt_change(answer), "{label}");
+            s.settle_drafts();
+            let shown = s.shown.clone().unwrap();
+            assert!(shown.refresh_failed, "{label}: kept as last read");
+            assert!(
+                shown.detail.as_ref().is_some_and(|d| d.user.is_some()),
+                "{label}: the person still shown"
+            );
+            assert_eq!(s.edit_shown(), form, "{label}: form");
+            assert_eq!(shown.notice, notice, "{label}: notice");
+            assert!(!s.can_change(Action::Edit), "{label}: nothing until read");
         }
     }
 }

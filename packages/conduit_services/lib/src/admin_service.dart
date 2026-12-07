@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
 import 'package:conduit_core/admin/openwebui_admin_groups.dart';
+import 'package:conduit_core/admin/openwebui_admin_permissions.dart';
 import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
@@ -334,6 +335,66 @@ final class AdminService {
     return _readGroup(key.accountId, key.groupId, session, api, snapshot);
   });
 
+  /// A group's permissions as the editor draws them: its own switches as
+  /// stored, what its members get anyway (the server's preview of what it
+  /// inherits, filled from the defaults read where the server doesn't fill
+  /// it), and which switches ask first, at the `updatedAt` read.
+  Future<AdminGroupPermissions> groupPermissions(AdminGroupKey key) =>
+      _guard(() async {
+        final (session, api, snapshot) = _begin(key.accountId);
+        _groupsHere();
+        await _afterChanges(key.accountId, session, api, snapshot);
+        _groupsHere();
+        AdminGroupPermissions failed(AdminReadFailure f) =>
+            AdminGroupPermissions(
+              accountId: key.accountId,
+              groupId: key.groupId,
+              failure: f,
+            );
+        if (!_offered()) return failed(AdminReadFailure.notAdmin);
+        try {
+          final group = await api.getAdminGroup(
+            key.groupId,
+            authSnapshot: snapshot,
+          );
+          _stillIn(key.accountId, session, api, snapshot);
+          // The server's version may have become known while this waited.
+          _groupsHere();
+          final inherited = await api.getAdminGroupInheritedPermissions(
+            key.groupId,
+            authSnapshot: snapshot,
+          );
+          _stillIn(key.accountId, session, api, snapshot);
+          _groupsHere();
+          final defaults = await api.getDefaultPermissions(
+            authSnapshot: snapshot,
+          );
+          _stillIn(key.accountId, session, api, snapshot);
+          return AdminGroupPermissions(
+            accountId: key.accountId,
+            groupId: key.groupId,
+            updatedAt: group.updatedAt,
+            entries: [
+              for (final e in openWebUiPermissionEntries(
+                own: group.permissions,
+                inherited: inherited,
+                defaults: defaults,
+              ))
+                AdminPermission(
+                  section: e.section,
+                  key: e.key,
+                  own: e.own,
+                  granted: e.granted,
+                  sensitive: e.sensitive,
+                ),
+            ],
+          );
+        } on OpenWebUiAdminException catch (e) {
+          _stillIn(key.accountId, session, api, snapshot);
+          return failed(_readFailure(e, session));
+        }
+      });
+
   /// One page of a group's members.
   Future<AdminGroupMembersPage> groupMembers(AdminGroupMembersQuery q) =>
       _guard(() async {
@@ -435,7 +496,11 @@ final class AdminService {
   /// Changes a group: read first, and refused with nothing sent if it
   /// changed since editing began (its `updatedAt`; the server keeps no
   /// version). The server needs the name and description every time: those
-  /// not edited are sent as just read. Permissions are never sent.
+  /// not edited are sent as just read. Permissions are sent only when
+  /// switches changed: written into the group's permissions as that read
+  /// found them, and the whole object sent, since the server replaces it.
+  /// Between that read and the write (one round trip) a change made
+  /// elsewhere, to any switch, is put back; before that read, it refuses.
   Future<AdminGroupChangeResult> updateGroup(AdminGroupEdit e) => _groupChange(
     e.accountId,
     e.groupId,
@@ -466,6 +531,14 @@ final class AdminService {
         moveTo: e.parentGroupId,
         share: e.share == null ? null : _shares[e.share],
         data: now.data,
+        // The server replaces the object: the rest (unknown keys too) goes
+        // back as this read found it.
+        permissions: e.permissionChanges.isEmpty
+            ? null
+            : mergeOpenWebUiPermissions(now.permissions, {
+                for (final c in e.permissionChanges)
+                  (c.section, c.key): c.value,
+              }),
         authSnapshot: snapshot,
       );
       return e.groupId;

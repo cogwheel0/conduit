@@ -41,6 +41,15 @@ final class RedactedTests: XCTestCase {
       ),
       ("AdminAddResult", AdminAddResult(accountId: "a", outcome: .made, userId: "u-nell")),
       ("AdminGroup", AdminGroup(id: "g-harbour", name: "Harbour Crew")),
+      ("AdminPermission", AdminPermission(section: "workspace", key: "tools", own: true)),
+      (
+        "AdminGroupPermissions",
+        AdminGroupPermissions(
+          accountId: "a",
+          groupId: "g-harbour",
+          entries: [AdminPermission(section: "workspace", key: "tools", own: true)]
+        )
+      ),
       (
         "AdminGroupMember",
         AdminGroupMember(id: "u-nell", name: "Nell Brightwater", email: "nell.brightwater@example.test")

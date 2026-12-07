@@ -711,6 +711,10 @@ class RpcSession {
     _on(ConduitMethodSpecs.adminGroupsList, (p) => _need(_admin).listGroups(p));
     _on(ConduitMethodSpecs.adminGroupsGet, (p) => _need(_admin).getGroup(p));
     _on(
+      ConduitMethodSpecs.adminGroupsPermissions,
+      (p) => _need(_admin).groupPermissions(p),
+    );
+    _on(
       ConduitMethodSpecs.adminGroupsCreate,
       (p) => _need(_admin).createGroup(p),
     );

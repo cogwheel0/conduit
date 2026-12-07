@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -8,6 +11,8 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -147,7 +152,117 @@ void main() {
         check(shown.memoryEnabled).isFalse();
       },
     );
+
+    for (final (own, shown) in [(null, true), (false, false)]) {
+      test('Memory set to $own shows $shown after a config read turns the '
+          "server's default on", () async {
+        final config = <String, dynamic>{
+          'version': '0.13.5',
+          'features': <String, dynamic>{'enable_memories': false},
+        };
+        final server = FakeUserSettingsServer(<String, dynamic>{
+          'ui': <String, dynamic>{'memory': ?own},
+        });
+        final api = ApiService(
+          serverConfig: _serverConfig,
+          workerManager: WorkerManager(),
+          authToken: 'account-a',
+        )..dio.httpClientAdapter = _ConfigRoute(config, server);
+        addTearDown(api.dispose);
+        final container = _container(
+          api: api,
+          appSettings: const AppSettings(),
+          activeServer: _serverConfig,
+        );
+        addTearDown(container.dispose);
+        await container.read(personalizationSettingsProvider.future);
+
+        (config['features'] as Map<String, dynamic>)['enable_memories'] = true;
+        await api.getBackendConfig();
+
+        check(container.read(personalizationSettingsProvider).requireValue)
+            .has((s) => s.memoryEnabled, 'memoryEnabled')
+            .equals(shown);
+      });
+    }
+
+    test('a load that finishes after a new client took over shows that '
+        "client's memory default", () async {
+      ApiService client(bool memoryDefault, FakeUserSettingsServer server) =>
+          ApiService(
+              serverConfig: _serverConfig,
+              workerManager: WorkerManager(),
+              authToken: 'account-a',
+            )
+            ..dio.httpClientAdapter = _ConfigRoute(<String, dynamic>{
+              'version': '0.13.5',
+              'features': <String, dynamic>{'enable_memories': memoryDefault},
+            }, server);
+      final first = FakeUserSettingsServer(<String, dynamic>{});
+      final a = client(false, first);
+      addTearDown(a.dispose);
+      final b = client(true, FakeUserSettingsServer(<String, dynamic>{}));
+      addTearDown(b.dispose);
+      await b.getBackendConfig();
+      final container = _container(
+        api: a,
+        appSettings: const AppSettings(),
+        activeServer: _serverConfig,
+      );
+      addTearDown(container.dispose);
+      await container.read(personalizationSettingsProvider.future);
+
+      first.gateFirstGet();
+      final refreshing = container
+          .read(personalizationSettingsProvider.notifier)
+          .refresh();
+      await first.firstGetEntered.future;
+      container.updateOverrides(
+        _overrides(
+          api: b,
+          appSettings: const AppSettings(),
+          activeServer: _serverConfig,
+        ),
+      );
+      check(container.read(apiServiceProvider)).identicalTo(b);
+      first.releaseFirstGet.complete();
+      await refreshing;
+
+      check(container.read(personalizationSettingsProvider).requireValue)
+          .has((s) => s.memoryEnabled, 'memoryEnabled')
+          .isTrue();
+    });
   });
+}
+
+/// Answers `/api/config` with [config] as it stands at each read, and
+/// everything else from [settings].
+final class _ConfigRoute implements HttpClientAdapter {
+  _ConfigRoute(this.config, this.settings);
+
+  final Map<String, dynamic> config;
+  final FakeUserSettingsServer settings;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.uri.path != '/api/config') {
+      return settings.fetch(options, requestStream, cancelFuture);
+    }
+    return ResponseBody.fromString(
+      jsonEncode(config),
+      200,
+      headers: <String, List<String>>{
+        Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 ProviderContainer _container({
@@ -155,14 +270,22 @@ ProviderContainer _container({
   required AppSettings appSettings,
   required ServerConfig activeServer,
 }) => ProviderContainer(
-  overrides: [
-    apiServiceProvider.overrideWithValue(api),
-    appSettingsProvider.overrideWith(
-      () => _TestAppSettingsNotifier(appSettings),
-    ),
-    activeServerProvider.overrideWith((ref) => activeServer),
-  ],
+  overrides: _overrides(
+    api: api,
+    appSettings: appSettings,
+    activeServer: activeServer,
+  ),
 );
+
+List<Override> _overrides({
+  required ApiService api,
+  required AppSettings appSettings,
+  required ServerConfig activeServer,
+}) => [
+  apiServiceProvider.overrideWithValue(api),
+  appSettingsProvider.overrideWith(() => _TestAppSettingsNotifier(appSettings)),
+  activeServerProvider.overrideWith((ref) => activeServer),
+];
 
 class _TestAppSettingsNotifier extends AppSettingsNotifier {
   _TestAppSettingsNotifier(this._initial);

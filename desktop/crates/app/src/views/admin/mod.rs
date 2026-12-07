@@ -8,8 +8,11 @@
 //! it, and the window closes when another account takes over or the
 //! session ends. What it holds apart from drawing is in [`state`].
 
+mod group_permissions_view;
 pub mod groups;
 mod groups_view;
+mod permission_labels;
+pub mod permissions;
 pub mod state;
 
 use std::rc::Rc;
@@ -132,6 +135,7 @@ impl Freshness {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GroupTab {
     General,
+    Permissions,
     Members,
 }
 
@@ -152,6 +156,7 @@ pub struct AdminWindow {
     _groups_list: Option<Task<()>>,
     _group: Option<Task<()>>,
     _members: Option<Task<()>>,
+    _permissions: Option<Task<()>>,
     _picker: Option<Task<()>>,
     search: Entity<InputState>,
     edit_name: Entity<InputState>,
@@ -377,6 +382,7 @@ impl AdminWindow {
             _groups_list: None,
             _group: None,
             _members: None,
+            _permissions: None,
             _picker: None,
             search,
             edit_name,
@@ -1165,6 +1171,9 @@ impl AdminWindow {
                 let request = self.groups.detail_request();
                 self.read_group(request, cx);
                 self.read_members(cx);
+                if self.groups.permissions.is_some() {
+                    self.read_permissions(cx);
+                }
                 // Add Members' people too: one may have been deleted.
                 let request = self.groups.people_again();
                 self.read_people_for(request, cx);
@@ -1946,6 +1955,7 @@ fn notice_text(notice: Notice, l: &L10n) -> String {
         Notice::AddUnknown => l.desktop_admin_add_unknown(),
         Notice::PasswordSet => l.desktop_admin_password_set(),
         Notice::SignedOut => l.desktop_admin_signed_out(),
+        Notice::MadeUnread => l.desktop_admin_user_made_unread(),
     }
 }
 

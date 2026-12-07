@@ -5511,6 +5511,39 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     seenUpdatedAt: 1796452828,
     name: 'Night Crew',
     move: true,
+    permissionChanges: [
+      AdminPermissionChange(
+        section: 'workspace',
+        key: 'tools',
+        value: true,
+      ),
+    ],
+  ),
+  'adminPermissionChange': const AdminPermissionChange(
+    section: 'features',
+    key: 'api_keys',
+    value: false,
+  ),
+  'adminPermission': const AdminPermission(
+    section: 'workspace',
+    key: 'tools',
+    own: true,
+    granted: false,
+    sensitive: true,
+  ),
+  'adminGroupPermissions': const AdminGroupPermissions(
+    accountId: 'account-1',
+    groupId: 'group-2',
+    updatedAt: 1796452828,
+    entries: [
+      AdminPermission(section: 'features', key: 'notes', granted: true),
+      AdminPermission(
+        section: 'features',
+        key: 'api_keys',
+        own: true,
+        sensitive: true,
+      ),
+    ],
   ),
   'adminGroupChangeResult': const AdminGroupChangeResult(
     accountId: 'account-1',
@@ -6700,6 +6733,9 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'adminGroupDetail': AdminGroupDetail.fromJson,
       'adminGroupNew': AdminGroupNew.fromJson,
       'adminGroupEdit': AdminGroupEdit.fromJson,
+      'adminPermissionChange': AdminPermissionChange.fromJson,
+      'adminPermission': AdminPermission.fromJson,
+      'adminGroupPermissions': AdminGroupPermissions.fromJson,
       'adminGroupChangeResult': AdminGroupChangeResult.fromJson,
       'adminGroupMembersQuery': AdminGroupMembersQuery.fromJson,
       'adminGroupMembersPage': AdminGroupMembersPage.fromJson,

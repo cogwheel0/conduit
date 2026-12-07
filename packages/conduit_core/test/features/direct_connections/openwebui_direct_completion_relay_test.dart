@@ -7,6 +7,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_completio
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/services/openwebui_direct_completion_relay.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -535,6 +536,174 @@ void main() {
       ]);
     });
   });
+
+  // A local server can read a long prompt for many minutes before its first
+  // token; keep-alive comments, SSE fields, empty deltas, and usage and
+  // routing frames before it are not an answer.
+  test('relays a first answer that comes 20 minutes in', () {
+    fakeAsync((async) {
+      final body = StreamController<Uint8List>();
+      void line(String text) => body.add(utf8.encode('$text\n\n'));
+      final emitted = <Object>[];
+      final run = _startStreamingRelay(_SseHttpAdapter(body), emitted);
+      var done = false;
+      run.done.then((_) => done = true);
+
+      async.elapse(const Duration(seconds: 1));
+      line(': keep-alive');
+      line('retry: 1000');
+      line('id: 1');
+      line('event: message');
+      line('data: {"choices":[{"delta":{"role":"assistant"}}]}');
+      line('data: {"choices":[{"delta":{"content":""}}]}');
+      line('data: {"usage":{"total_tokens":3}}');
+      line('data: {"openrouter_metadata":{"attempt":1}}');
+      async.elapse(const Duration(minutes: 20));
+      line('data: {"choices":[{"delta":{"content":"High tide"}}]}');
+      line('data: [DONE]');
+      unawaited(body.close());
+      async.elapse(const Duration(seconds: 1));
+
+      expect(done, isTrue, reason: '$emitted');
+      expect(
+        emitted,
+        contains('data: {"choices":[{"delta":{"content":"High tide"}}]}'),
+      );
+      expect(emitted.last, const <String, dynamic>{'done': true});
+    });
+  });
+
+  // Once the provider answers, a 5-minute pause ends the relay: an answer in
+  // any field the consumer reads counts.
+  for (final delta in [
+    '{"thinking":"Tide tables first."}',
+    '{"refusal":"I cannot look that up."}',
+    '{"content":[{"type":"text","text":"High"}]}',
+  ]) {
+    test('takes $delta as the start of the answer', () {
+      fakeAsync((async) {
+        final body = StreamController<Uint8List>();
+        void line(String text) => body.add(utf8.encode('$text\n\n'));
+        const late = 'data: {"choices":[{"delta":{"content":" tide"}}]}';
+        final emitted = <Object>[];
+        _startStreamingRelay(_SseHttpAdapter(body), emitted);
+
+        async.elapse(const Duration(minutes: 1));
+        line('data: {"choices":[{"delta":$delta}]}');
+        // Still read just before the 5-minute pause runs out, and not after.
+        async.elapse(const Duration(minutes: 4, seconds: 59));
+        line(': keep-alive');
+        async.elapse(const Duration(minutes: 5, seconds: 1));
+        line(late);
+        async.elapse(const Duration(seconds: 1));
+
+        expect(emitted, contains('data: {"choices":[{"delta":$delta}]}'));
+        expect(emitted, contains(': keep-alive'));
+        expect(emitted, isNot(contains(late)));
+      });
+    });
+  }
+
+  test('gives headers and body one 30-minute wait for the first answer', () {
+    fakeAsync((async) {
+      const keepAlive = ': keep-alive';
+      const answer = 'data: {"choices":[{"delta":{"content":"High tide"}}]}';
+      final emitted = <Object>[];
+      _startStreamingRelay(
+        _HeldHeadersHttpAdapter(
+          headersAfter: const Duration(minutes: 25),
+          frames: [
+            (const Duration(minutes: 29), '$keepAlive\n\n'),
+            (const Duration(minutes: 31), '$answer\n\n'),
+          ],
+        ),
+        emitted,
+      );
+
+      // Headers 25 minutes in leave the body 5 minutes, not 30: the relay
+      // still reads 29 minutes in, and stops before an answer 31 minutes in.
+      async.elapse(const Duration(minutes: 32));
+
+      expect(emitted, contains(keepAlive));
+      expect(emitted, isNot(contains(answer)));
+    });
+  });
+}
+
+OpenWebUiDirectCompletionRelayRun _startStreamingRelay(
+  HttpClientAdapter http,
+  List<Object> emitted,
+) =>
+    OpenWebUiDirectCompletionRelay(
+      emitChannel: (_, payload) => _recordEmission(emitted, payload),
+      dioFactory: (_) => _dio(http),
+      closeClients: false,
+    ).start(
+      profile: _profile(),
+      trustedRemoteModelId: 'trusted-model',
+      trustedUrlIndex: 2,
+      expectedAccountId: 'user-1',
+      expectedSessionId: 'socket-1',
+      payload: _payload(
+        formData: <String, dynamic>{'model': 'model', 'stream': true},
+      ),
+      acknowledge: (_) {},
+    );
+
+/// Answers at once with [body] as an event stream.
+final class _SseHttpAdapter extends _RecordingHttpAdapter {
+  _SseHttpAdapter(StreamController<Uint8List> body)
+    : super(
+        response: ResponseBody(
+          body.stream,
+          200,
+          headers: const <String, List<String>>{
+            'content-type': <String>['text/event-stream'],
+          },
+        ),
+      );
+}
+
+/// Holds the response headers for [headersAfter], as dart:io's adapter
+/// waits for them under the request's receive timeout, then sends each frame
+/// at its time from the request's start.
+final class _HeldHeadersHttpAdapter implements HttpClientAdapter {
+  _HeldHeadersHttpAdapter({required this.headersAfter, this.frames = const []});
+
+  final Duration headersAfter;
+  final List<(Duration, String)> frames;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final body = StreamController<Uint8List>();
+    unawaited(cancelFuture?.whenComplete(body.close));
+    await Future<void>.delayed(headersAfter).timeout(
+      options.receiveTimeout!,
+      onTimeout: () => throw DioException.receiveTimeout(
+        timeout: options.receiveTimeout!,
+        requestOptions: options,
+      ),
+    );
+    for (final (at, frame) in frames) {
+      Timer(at - headersAfter, () {
+        if (!body.isClosed) body.add(utf8.encode(frame));
+      });
+    }
+    return ResponseBody(
+      body.stream,
+      200,
+      headers: const <String, List<String>>{
+        'content-type': <String>['text/event-stream'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 bool _recordEmission(List<Object> emitted, Object payload) {

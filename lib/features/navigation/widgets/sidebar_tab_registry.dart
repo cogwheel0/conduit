@@ -113,7 +113,10 @@ Widget _hermesBody({
   required bool showBottomNavigation,
   required bool active,
   TextEditingController? searchController,
-}) => HermesSessionsTab(showBottomNavigationBar: showBottomNavigation);
+}) => HermesSessionsTab(
+  showBottomNavigationBar: showBottomNavigation,
+  searchController: searchController,
+);
 
 Widget _notesBody({
   required bool showBottomNavigation,
