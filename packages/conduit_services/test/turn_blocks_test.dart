@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
@@ -355,4 +356,443 @@ void main() {
     expect(last.blocks.last.kind, MessageBlockKind.error);
     expect(last.blocks.last.error, contains('scripted refusal'));
   });
+
+  test('in-flight streaming parse coalesces and never emits after completion or dispose', () async {
+    // Use a milestone-driven SSE fixture with no artificial word delays so
+    // every ordering invariant below is synchronized strictly on stream and
+    // parser gates.
+    final stepped = await _SteppedSseOpenAi.start();
+    addTearDown(stepped.close);
+    final steppedSaved = await DirectService(runtime.container).save(
+      DirectConnectionEdit(
+        name: 'Stepped',
+        kind: DirectKind.openai,
+        baseUrl: stepped.baseUrl,
+        manualModelIds: const <String>['stepped-model'],
+      ),
+    );
+    final steppedModel = DirectModelId.encode(
+      steppedSaved.connections.last.id,
+      'stepped-model',
+    );
+
+    String blockText(TurnBlocks frame) => frame.blocks
+        .where((b) => b.kind == MessageBlockKind.text)
+        .map((b) => b.markdown ?? '')
+        .join('\n');
+
+    final gated = _GatedBlockParser();
+    final isolatedEvents = EventBus();
+    final isolatedTurns = TurnsService(
+      runtime.container,
+      isolatedEvents,
+      blockParser: gated,
+    );
+    final seen = <EventEnvelope>[];
+    final completed = Completer<void>();
+    isolatedEvents.attach('w1', (envelope) {
+      seen.add(envelope);
+      if (envelope.event == ConduitEvents.turnCompleted &&
+          !completed.isCompleted) {
+        completed.complete();
+      }
+    });
+    addTearDown(() async {
+      gated.releaseAll();
+      await isolatedTurns.dispose();
+      await gated.dispose();
+    });
+
+    final stream1Future = stepped.nextStream();
+    final accepted = await isolatedTurns.send(
+      SendTurn(model: steppedModel, text: 'Coalesce and finish'),
+    );
+    subscribeWindow(isolatedEvents, isolatedTurns, 'w1', <String>[
+      accepted.chatId,
+    ]);
+    final stream1 = await stream1Future;
+
+    // Hold the first intermediate streaming parse while the turn runs to
+    // completion: no second intermediate parse should queue concurrently, and
+    // releasing the stale parse after completion must emit nothing.
+    await stream1.send('First ');
+    final firstStream = await gated.firstStreamingStarted.future;
+    expect(gated.maxConcurrentStreaming, 1);
+
+    await stream1.send('second.');
+    await stream1.finish();
+    await completed.future;
+
+    final countAtCompletion = seen.length;
+    final eventsAtCompletion = seen.map((e) => e.event).toList();
+    expect(
+      eventsAtCompletion.lastIndexOf(ConduitEvents.turnBlocks),
+      lessThan(eventsAtCompletion.indexOf(ConduitEvents.turnCompleted)),
+    );
+
+    // Release the held intermediate parse now that the turn has completed.
+    firstStream.complete();
+    await gated.firstStreamingFinished.future;
+    await Future<void>.microtask(() {});
+    expect(seen.length, countAtCompletion);
+    expect(gated.maxConcurrentStreaming, 1);
+    expect(gated.releasedStreams, isNotEmpty);
+
+    // Second turn: hold an intermediate parse across dispose() and verify
+    // releasing it afterward emits nothing.
+    final gated2 = _GatedBlockParser();
+    final disposeEvents = EventBus();
+    final disposeTurns = TurnsService(
+      runtime.container,
+      disposeEvents,
+      blockParser: gated2,
+    );
+    final seen2 = <EventEnvelope>[];
+    disposeEvents.attach('w2', seen2.add);
+    addTearDown(() async {
+      gated2.releaseAll();
+      await disposeTurns.dispose();
+      await gated2.dispose();
+    });
+
+    final stream2Future = stepped.nextStream();
+    final accepted2 = await disposeTurns.send(
+      SendTurn(model: steppedModel, text: 'Hold across dispose'),
+    );
+    subscribeWindow(disposeEvents, disposeTurns, 'w2', <String>[
+      accepted2.chatId,
+    ]);
+    final stream2 = await stream2Future;
+    await stream2.send('Still streaming');
+    final heldDuringDispose = await gated2.firstStreamingStarted.future;
+
+    await disposeTurns.dispose();
+    final countAfterDispose = seen2.length;
+    heldDuringDispose.complete();
+    await gated2.firstStreamingFinished.future;
+    await Future<void>.microtask(() {});
+    expect(seen2.length, countAfterDispose);
+    await stream2.finish();
+
+    // Third turn: while parse #1 for "Alpha " is held, "Beta" arrives. A late
+    // catch-up window must receive blocks for "Alpha Beta" (not stale "Alpha "),
+    // releasing parse #1 must not emit "Alpha " backward, and the already-
+    // subscribed window must still receive parsed blocks for "Alpha Beta".
+    final gated3 = _GatedBlockParser();
+    final catchUpEvents = EventBus();
+    final catchUpTurns = TurnsService(
+      runtime.container,
+      catchUpEvents,
+      blockParser: gated3,
+    );
+    final seenExisting = <EventEnvelope>[];
+    final seenCatchUp = <EventEnvelope>[];
+    final sawBetaDelta = Completer<void>();
+    final sawExistingBetaBlocks = Completer<void>();
+    catchUpEvents.attach('w3-existing', (envelope) {
+      seenExisting.add(envelope);
+      if (envelope.event == ConduitEvents.turnDelta &&
+          TurnDelta.fromJson(envelope.payload).text == 'Alpha Beta' &&
+          !sawBetaDelta.isCompleted) {
+        sawBetaDelta.complete();
+      }
+      if (envelope.event == ConduitEvents.turnBlocks &&
+          blockText(TurnBlocks.fromJson(envelope.payload)).contains('Beta') &&
+          !sawExistingBetaBlocks.isCompleted) {
+        sawExistingBetaBlocks.complete();
+      }
+    });
+    catchUpEvents.attach('w3-late', seenCatchUp.add);
+    addTearDown(() async {
+      gated3.releaseAll();
+      await catchUpTurns.dispose();
+      await gated3.dispose();
+    });
+
+    final stream3Future = stepped.nextStream();
+    final accepted3 = await catchUpTurns.send(
+      SendTurn(model: steppedModel, text: 'Catch-up freshness and epoch'),
+    );
+    // Subscribe w3-existing directly on the bus without calling progressBlocks()
+    // so w3-late is the first catch-up parse while parse #1 is held.
+    catchUpEvents.subscribe(
+      'w3-existing',
+      EventSubscription(scopes: <String>[accepted3.chatId]),
+    );
+    final stream3 = await stream3Future;
+    await stream3.send('Alpha ');
+    final supersededParse = await gated3.firstStreamingStarted.future;
+
+    await stream3.send('Beta');
+    await sawBetaDelta.future;
+
+    subscribeWindow(catchUpEvents, catchUpTurns, 'w3-late', <String>[
+      accepted3.chatId,
+    ]);
+    final lateFrames = seenCatchUp
+        .where((e) => e.event == ConduitEvents.turnBlocks)
+        .map((e) => TurnBlocks.fromJson(e.payload))
+        .toList();
+    expect(lateFrames, hasLength(1));
+    expect(blockText(lateFrames.single), contains('Alpha Beta'));
+
+    // Release the older worker parse: it must not emit "Alpha " backward, and
+    // it must reschedule so w3-existing receives "Alpha Beta" blocks.
+    supersededParse.complete();
+    await gated3.firstStreamingFinished.future;
+    await sawExistingBetaBlocks.future;
+    final allFramesAfter = <TurnBlocks>[
+      for (final e in <EventEnvelope>[...seenExisting, ...seenCatchUp])
+        if (e.event == ConduitEvents.turnBlocks) TurnBlocks.fromJson(e.payload),
+    ];
+    expect(
+      allFramesAfter.every((f) => blockText(f).contains('Alpha Beta')),
+      isTrue,
+    );
+    await stream3.finish();
+
+    // Fourth turn: if a held streaming parse throws while a newer snapshot is
+    // pending (blocksReschedule), the error path still schedules and publishes
+    // the newer snapshot.
+    final gated4 = _GatedBlockParser(failFirst: true);
+    final errorEvents = EventBus();
+    final errorTurns = TurnsService(
+      runtime.container,
+      errorEvents,
+      blockParser: gated4,
+    );
+    final sawRetryDelta = Completer<void>();
+    final sawRecoveredBlocks = Completer<TurnBlocks>();
+    errorEvents.attach('w4', (envelope) {
+      if (envelope.event == ConduitEvents.turnDelta &&
+          TurnDelta.fromJson(envelope.payload).text == 'One Two' &&
+          !sawRetryDelta.isCompleted) {
+        sawRetryDelta.complete();
+      }
+      if (envelope.event == ConduitEvents.turnBlocks &&
+          !sawRecoveredBlocks.isCompleted) {
+        sawRecoveredBlocks.complete(TurnBlocks.fromJson(envelope.payload));
+      }
+    });
+    addTearDown(() async {
+      gated4.releaseAll();
+      await errorTurns.dispose();
+      await gated4.dispose();
+    });
+
+    final stream4Future = stepped.nextStream();
+    final accepted4 = await errorTurns.send(
+      SendTurn(model: steppedModel, text: 'Error reschedules pending'),
+    );
+    errorEvents.subscribe(
+      'w4',
+      EventSubscription(scopes: <String>[accepted4.chatId]),
+    );
+    final stream4 = await stream4Future;
+    await stream4.send('One ');
+    final failingParse = await gated4.firstStreamingStarted.future;
+
+    await stream4.send('Two');
+    await sawRetryDelta.future;
+
+    failingParse.complete();
+    await gated4.firstStreamingFinished.future;
+    final recovered = await sawRecoveredBlocks.future;
+    expect(blockText(recovered), contains('One Two'));
+    await stream4.finish();
+  });
+}
+
+/// A deterministic [BlockParser] that holds the first intermediate streaming
+/// parse on a [Completer] while letting final (`release: true`) parses pass.
+final class _GatedBlockParser implements BlockParser {
+  _GatedBlockParser({this.failFirst = false});
+
+  final bool failFirst;
+  final InlineBlockParser _inner = InlineBlockParser();
+  final Completer<Completer<void>> firstStreamingStarted =
+      Completer<Completer<void>>();
+  final Completer<void> firstStreamingFinished = Completer<void>();
+  final List<Completer<void>> _gates = <Completer<void>>[];
+  final List<int> releasedStreams = <int>[];
+  int _inFlightStreaming = 0;
+  int maxConcurrentStreaming = 0;
+
+  void releaseAll() {
+    for (final gate in _gates) {
+      if (!gate.isCompleted) gate.complete();
+    }
+  }
+
+  @override
+  bool get isClosed => _inner.isClosed;
+
+  @override
+  Future<List<ParsedBlocks>> parseBatch(List<BatchBlockItem> items) =>
+      _inner.parseBatch(items);
+
+  @override
+  Future<ParsedBlocks> parseStream(StreamBlockRequest request) async {
+    if (request.release) {
+      releasedStreams.add(request.streamId);
+      return _inner.parseStream(request);
+    }
+    _inFlightStreaming++;
+    if (_inFlightStreaming > maxConcurrentStreaming) {
+      maxConcurrentStreaming = _inFlightStreaming;
+    }
+    var heldFirst = false;
+    try {
+      if (!firstStreamingStarted.isCompleted) {
+        heldFirst = true;
+        final gate = Completer<void>();
+        _gates.add(gate);
+        firstStreamingStarted.complete(gate);
+        await gate.future;
+        if (failFirst) {
+          throw StateError('simulated streaming parse failure');
+        }
+      }
+      return await _inner.parseStream(request);
+    } finally {
+      _inFlightStreaming--;
+      if (heldFirst && !firstStreamingFinished.isCompleted) {
+        firstStreamingFinished.complete();
+      }
+    }
+  }
+
+  @override
+  void releaseStream(int streamId) {
+    releasedStreams.add(streamId);
+    _inner.releaseStream(streamId);
+  }
+
+  @override
+  void close() {
+    releaseAll();
+    _inner.close();
+  }
+
+  @override
+  Future<void> dispose() async {
+    releaseAll();
+    await _inner.dispose();
+  }
+}
+
+/// Gate-driven OpenAI SSE fixture with zero wall-clock delays.
+final class _SteppedSseOpenAi {
+  _SteppedSseOpenAi._(this._server);
+
+  final HttpServer _server;
+  final List<Completer<_SteppedSseStream>> _waiters =
+      <Completer<_SteppedSseStream>>[];
+  final List<_SteppedSseStream> _streams = <_SteppedSseStream>[];
+
+  String get baseUrl => 'http://127.0.0.1:${_server.port}/v1';
+
+  static Future<_SteppedSseOpenAi> start() async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final fixture = _SteppedSseOpenAi._(server);
+    server.listen((request) => unawaited(fixture._handle(request)));
+    return fixture;
+  }
+
+  Future<_SteppedSseStream> nextStream() {
+    final waiter = Completer<_SteppedSseStream>();
+    _waiters.add(waiter);
+    return waiter.future;
+  }
+
+  Future<void> close() async {
+    for (final stream in _streams) {
+      await stream.finish();
+    }
+    await _server.close(force: true);
+  }
+
+  Future<void> _handle(HttpRequest request) async {
+    final response = request.response;
+    if (request.uri.path.endsWith('/models')) {
+      await request.drain<void>();
+      response.headers.contentType = ContentType.json;
+      response.write(
+        jsonEncode(<String, dynamic>{
+          'data': [
+            {'id': 'stepped-model', 'object': 'model'},
+          ],
+        }),
+      );
+      await response.close();
+      return;
+    }
+    await request.drain<void>();
+    response.headers.contentType = ContentType(
+      'text',
+      'event-stream',
+      charset: 'utf-8',
+    );
+    response.bufferOutput = false;
+    final stream = _SteppedSseStream(response);
+    _streams.add(stream);
+    if (_waiters.isNotEmpty) {
+      _waiters.removeAt(0).complete(stream);
+    }
+    await stream._done.future;
+  }
+}
+
+final class _SteppedSseStream {
+  _SteppedSseStream(this._response);
+
+  final HttpResponse _response;
+  final Completer<void> _done = Completer<void>();
+  bool _sentRole = false;
+  bool _closed = false;
+
+  Future<void> send(String content) async {
+    if (_closed) return;
+    try {
+      _response.write(
+        'data: ${jsonEncode(<String, dynamic>{
+          'id': 'c',
+          'object': 'chat.completion.chunk',
+          'choices': [
+            {
+              'index': 0,
+              'delta': <String, dynamic>{if (!_sentRole) 'role': 'assistant', 'content': content},
+              'finish_reason': null,
+            },
+          ],
+        })}\n\n',
+      );
+      _sentRole = true;
+      await _response.flush();
+    } on Object {
+      // Client disconnected (e.g. dispose test).
+    }
+  }
+
+  Future<void> finish() async {
+    if (_closed) return;
+    _closed = true;
+    try {
+      _response.write(
+        'data: ${jsonEncode(<String, dynamic>{
+          'id': 'c',
+          'object': 'chat.completion.chunk',
+          'choices': [
+            {'index': 0, 'delta': const <String, dynamic>{}, 'finish_reason': 'stop'},
+          ],
+        })}\n\n',
+      );
+      _response.write('data: [DONE]\n\n');
+      await _response.close();
+    } on Object {
+      // Client disconnected.
+    } finally {
+      if (!_done.isCompleted) _done.complete();
+    }
+  }
 }
