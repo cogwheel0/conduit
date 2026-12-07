@@ -15,6 +15,8 @@ use conduit_protocol::{
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, FontWeight, Role, SharedString, Window, div, px};
 
+use super::defaults::Leave;
+use super::group_permissions_view::SwitchesPane;
 use super::groups::{GroupAction, GroupListing, GroupNotice, GroupRead, ReadFailed, SubgroupsGo};
 use super::{AdminWindow, GroupTab, Section, clear, edit_field, message_pane, note, set};
 use crate::actions::SettingsChoice;
@@ -203,7 +205,10 @@ impl AdminWindow {
     }
 
     /// The group list's own keys: the arrows, Home and End move the
-    /// selection (as the Users table's).
+    /// selection (as the Users table's), Default Permissions the row above
+    /// the first group ([`GroupsState::list_step`]).
+    ///
+    /// [`GroupsState::list_step`]: super::groups::GroupsState::list_step
     fn group_key(
         &mut self,
         ev: &gpui_kit::KeyDownEvent,
@@ -214,24 +219,19 @@ impl AdminWindow {
             return false;
         }
         let key = ev.keystroke.key.as_str();
-        let ids: Vec<String> = self
-            .groups
-            .tree()
-            .iter()
-            .map(|(g, _)| g.id.clone())
-            .collect();
-        let at = self
-            .groups
-            .selected
-            .as_ref()
-            .and_then(|s| ids.iter().position(|i| i == s));
-        match conduit_components::views::table::row_step(key, at, ids.len()) {
-            Some(i) => {
-                self.select_group(ids[i].clone(), window, cx);
-                self.groups_scroll.scroll_to_item(i);
+        match self.groups.list_step(key) {
+            Some(Leave::Defaults) => {
+                self.show_defaults(window, cx);
                 true
             }
-            None => matches!(key, "up" | "down" | "home" | "end"),
+            Some(Leave::Group(id)) => {
+                if let Some(i) = self.groups.tree().iter().position(|(g, _)| g.id == id) {
+                    self.groups_scroll.scroll_to_item(i);
+                }
+                self.select_group(id, window, cx);
+                true
+            }
+            _ => matches!(key, "up" | "down" | "home" | "end"),
         }
     }
 
@@ -280,11 +280,29 @@ impl AdminWindow {
     }
 
     pub(super) fn select_group(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.leaving_switches(
+            Leave::Group(id.clone()),
+            window,
+            cx,
+            move |this, window, cx| {
+                this.pick_group(id, window, cx);
+            },
+        );
+    }
+
+    /// A new group or pane starts at its top.
+    pub(super) fn detail_to_top(&self) {
+        self.group_detail_scroll
+            .set_offset(gpui_kit::point(px(0.), px(0.)));
+    }
+
+    fn pick_group(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let request = self.groups.select(id);
         if request.is_some() {
             // The search ends with the query it asked.
             clear(&self.member_search, window, cx);
             self.group_tab = GroupTab::General;
+            self.detail_to_top();
             self.read_members(cx);
         }
         self.read_group(request, cx);
@@ -314,6 +332,17 @@ impl AdminWindow {
                 match result {
                     Ok(result) => {
                         this.groups.adopt_change(result);
+                        // A save's notice is drawn above its buttons: both
+                        // in view.
+                        if this.group_tab == GroupTab::Permissions
+                            && this
+                                .groups
+                                .shown
+                                .as_ref()
+                                .is_some_and(|s| s.notice.is_some())
+                        {
+                            this.group_detail_scroll.scroll_to_bottom();
+                        }
                     }
                     Err(e) => {
                         log::warn!("{method}: {}", e.code.as_str());
@@ -336,9 +365,14 @@ impl AdminWindow {
     }
 
     fn begin_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leaving_switches(Leave::NewGroup, window, cx, Self::open_create);
+    }
+
+    fn open_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.groups.begin_create() {
             return;
         }
+        self.detail_to_top();
         clear(&self.new_group_name, window, cx);
         clear(&self.new_group_description, window, cx);
         let focus = gpui_kit::Focusable::focus_handle(self.new_group_name.read(cx), cx);
@@ -494,6 +528,9 @@ impl AdminWindow {
         if self.group_tab == GroupTab::Permissions && self.groups.permissions_wanted() {
             self.read_permissions(cx);
         }
+        if self.groups.defaults_wanted() {
+            self.read_defaults(cx);
+        }
         if let Some(i) = self.groups.reveal_row() {
             self.groups_scroll.scroll_to_item(i);
         }
@@ -564,6 +601,7 @@ impl AdminWindow {
                     div()
                         .text_size(px(m.small))
                         .text_color(on_selection(r.text_subtle, &t, selected && key))
+                        .truncate()
                         .child(format!("{members} · {kind}")),
                 )
                 .on_click(move |_, window, cx| {
@@ -632,6 +670,22 @@ impl AdminWindow {
                             }))
                     }),
             )
+            .child(super::defaults_view::defaults_row(
+                self.groups.defaults.is_some(),
+                key,
+                &l,
+                &t,
+                {
+                    let view = view.clone();
+                    move |window, cx| {
+                        let _ = view.update(cx, |v, cx| {
+                            // As a group row: the list's keys go on from here.
+                            window.focus(&v.groups_focus, cx);
+                            v.show_defaults(window, cx);
+                        });
+                    }
+                },
+            ))
             .child(
                 conduit_components::views::table::own_keys(
                     div()
@@ -674,6 +728,7 @@ impl AdminWindow {
                     .h_full()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&self.group_detail_scroll)
                     .border_l_1()
                     .border_color(r.divider)
                     .px(px(16.))
@@ -696,6 +751,9 @@ impl AdminWindow {
         let t = cx.conduit().clone();
         let busy = self.groups.changing.is_some() || self.groups.busy_elsewhere;
         let view = cx.entity().downgrade();
+        if self.groups.defaults.is_some() {
+            return self.defaults_pane(server, busy, cx);
+        }
         if let Some(draft) = self.groups.creating.clone() {
             let parent_choices = self.parent_choices(None, &l);
             let parent = draft.parent.clone().unwrap_or_default();
@@ -858,7 +916,9 @@ impl AdminWindow {
         }));
         let body = match self.group_tab {
             GroupTab::General => self.general_form(&group, busy, window, cx),
-            GroupTab::Permissions => self.permissions_form(server, busy, cx),
+            GroupTab::Permissions => {
+                self.permissions_form(SwitchesPane::Group, server, busy, notice.clone(), cx)
+            }
             GroupTab::Members => self.members_list(server, busy, window, cx),
         };
         div()
@@ -878,7 +938,11 @@ impl AdminWindow {
             ))
             .child(tab)
             .child(body)
-            .when_some(notice, |d, n| d.child(note("admin-group-notice", n, &t)))
+            // On the Permissions tab, the notice is drawn by its buttons.
+            .when_some(
+                notice.filter(|_| self.group_tab != GroupTab::Permissions),
+                |d, n| d.child(note("admin-group-notice", n, &t)),
+            )
             .when_some(also, |d, n| d.child(note("admin-group-notice-also", n, &t)))
             // A refresh that failed: the group as last read, and why it
             // couldn't be read again.
@@ -1565,7 +1629,7 @@ pub(super) fn failed_pane(
 }
 
 /// What a group notice says.
-fn notice_text(notice: GroupNotice, l: &L10n) -> String {
+pub(super) fn notice_text(notice: GroupNotice, l: &L10n) -> String {
     match notice {
         GroupNotice::OutcomeUnknown => l.desktop_account_change_outcome_unknown(),
         GroupNotice::Unverified => l.desktop_account_change_unverified(),

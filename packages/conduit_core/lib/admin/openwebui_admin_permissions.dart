@@ -1,8 +1,15 @@
-/// A group's permissions as the admin panel edits them: the switches drawn
-/// from what the server returns, what each one's members already get
-/// elsewhere, the sparse merge a save writes, and the switches that ask
-/// first. Pure Dart; the reads are in the API service.
+/// Permissions as the admin panel edits them, a group's and the defaults
+/// every user has: the switches drawn from what the server returns, what
+/// each one's members already get elsewhere, the merge a save writes, the
+/// switches that ask first and those hidden with their server feature.
+/// Pure Dart; the reads are in the API service.
 library;
+
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
+import 'package:conduit_core/models/backend_config.dart';
 
 /// The sections in the web's order; any other section the server returns
 /// follows them, as it comes.
@@ -176,4 +183,83 @@ Map<String, Object?> _fill(
     }
   }
   return out;
+}
+
+/// The defaults' switches: each its stored value, as the server returns
+/// them (a key its model lacks, such as `sharing.automations` on 0.13.5,
+/// isn't returned, so isn't drawn). Nothing grants them elsewhere: they
+/// are what every user starts from.
+List<OpenWebUiPermissionEntry> openWebUiDefaultPermissionEntries(
+  Map<String, Object?> defaults,
+) => openWebUiPermissionEntries(
+  own: defaults,
+  inherited: const {},
+  defaults: const {},
+);
+
+/// What a defaults save sends: the defaults as just read with only the
+/// switches changed written in, every section kept (the server replaces
+/// the whole object and refuses a body without all six). Keys the server
+/// returned go back as they were; none is added, so a change to a key the
+/// read lacks is dropped.
+Map<String, Object?> openWebUiDefaultPermissionsBody(
+  Map<String, Object?> read,
+  Map<(String, String), bool> changes,
+) => {
+  for (final section in openWebUiPermissionSections)
+    section: const <String, Object?>{},
+  ...mergeOpenWebUiPermissions(read, {
+    for (final c in changes.entries)
+      if (_section(read, c.key.$1).containsKey(c.key.$2)) c.key: c.value,
+  }),
+};
+
+/// A version of permissions as read, for a save's changed-elsewhere check
+/// where the server keeps none: a digest of their canonical JSON (keys in
+/// order), so it moves with any change to any value and not with key
+/// order. Fits in 53 bits, so every client reads it exactly.
+int openWebUiPermissionsVersion(Map<String, Object?> permissions) {
+  Object? canonical(Object? v) => switch (v) {
+    final Map<Object?, Object?> m => {
+      for (final k in (m.keys.map((k) => '$k').toList()..sort()))
+        k: canonical(m[k]),
+    },
+    final List<Object?> l => [for (final e in l) canonical(e)],
+    _ => v,
+  };
+  final bytes = sha256.convert(utf8.encode(jsonEncode(canonical(permissions))));
+  var version = 0;
+  for (final b in bytes.bytes.take(7)) {
+    version = (version << 8) | b;
+  }
+  return version & ((1 << 53) - 1);
+}
+
+/// The switches the web hides because their server feature is off, for
+/// the flags this app reads ([BackendConfig]): hidden only when the
+/// active server's config says the feature is off; not said, or said for
+/// another server, they're shown.
+Set<(String, String)> openWebUiPermissionsHidden({
+  required BackendConfig? config,
+  required String? activeServerId,
+}) {
+  if (config == null ||
+      activeServerId == null ||
+      config.serverId != activeServerId) {
+    return const {};
+  }
+  return {
+    if (config.enableWebSearch == false) ('features', 'web_search'),
+    if (config.enableMessageRating == false) ('chat', 'rate_response'),
+    if (config.enableUserWebhooks == false) ('features', 'webhooks'),
+    if (config.enableCodeInterpreter == false) ('features', 'code_interpreter'),
+    if (config.enableAutomations == false) ...{
+      ('features', 'automations'),
+      ('sharing', 'automations'),
+    },
+    if (config.enableCalendar == false) ...{
+      ('features', 'calendar'),
+      ('sharing', 'public_calendars'),
+    },
+  };
 }

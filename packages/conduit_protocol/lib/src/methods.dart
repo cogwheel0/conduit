@@ -1094,6 +1094,16 @@ abstract final class ConduitMethods {
   /// (the defaults and its parents) and which switches ask first.
   static const String adminGroupsPermissions = 'admin.groups.permissions';
 
+  /// The default permissions every user starts from, with a version to
+  /// save against and the server's stock values.
+  static const String adminPermissionsDefaults = 'admin.permissions.defaults';
+
+  /// Saves the switches changed in the default permissions, written into
+  /// them as freshly read (the server replaces them whole); refused with
+  /// nothing sent if they changed since editing began.
+  static const String adminPermissionsSaveDefaults =
+      'admin.permissions.saveDefaults';
+
   /// Deletes a group.
   static const String adminGroupsDelete = 'admin.groups.delete';
 

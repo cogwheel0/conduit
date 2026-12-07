@@ -3484,7 +3484,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           answer,
           content: companion.text,
           streaming: finished ? false : null,
-          live: finished ? null : companion.live,
+          live: companion.live,
           carriedSources: _citations(
             session,
             turn,
@@ -3987,7 +3987,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           answer,
           content: turn.text,
           streaming: finished ? false : null,
-          live: finished ? null : turn.live,
+          live: turn.live,
           carriedSources: _citations(
             session,
             turn,

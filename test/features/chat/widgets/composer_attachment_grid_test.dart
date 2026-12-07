@@ -35,4 +35,28 @@ void main() {
       );
     });
   });
+
+  group('composerAttachmentGridColumns', () {
+    test('gives one or two tiles the columns of three', () {
+      // A lone Files tile stretched across the whole panel.
+      expect(composerAttachmentGridColumns(count: 1, availableWidth: 362), 3);
+      expect(composerAttachmentGridColumns(count: 2, availableWidth: 362), 3);
+    });
+
+    test('keeps the widest row for three or more tiles', () {
+      expect(composerAttachmentGridColumns(count: 3, availableWidth: 362), 3);
+      expect(composerAttachmentGridColumns(count: 5, availableWidth: 362), 5);
+      expect(composerAttachmentGridColumns(count: 5, availableWidth: 300), 3);
+      expect(composerAttachmentGridColumns(count: 7, availableWidth: 300), 4);
+      // Four that fit three to a row still balance two and two.
+      expect(composerAttachmentGridColumns(count: 4, availableWidth: 240), 2);
+    });
+
+    test('never asks for more columns than fit', () {
+      // 140 pt holds two tiles of the minimum width, 60 pt one.
+      expect(composerAttachmentGridColumns(count: 1, availableWidth: 140), 2);
+      expect(composerAttachmentGridColumns(count: 1, availableWidth: 60), 1);
+      expect(composerAttachmentGridColumns(count: 0, availableWidth: 362), 0);
+    });
+  });
 }

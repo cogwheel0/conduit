@@ -80,6 +80,50 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
     return Map<String, Object?>.from(body);
   }
 
+  /// The server's stock default permissions (Reset to Defaults), through
+  /// the same six sections as [getDefaultPermissions].
+  Future<Map<String, Object?>> getStockDefaultPermissions({
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.get(
+        '/api/v1/users/default/permissions/defaults',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
+    } on DioException catch (e) {
+      throw await _adminError('permissions', e, authSnapshot, changes: false);
+    }
+    final body = response.data;
+    if (body is! Map) {
+      throw _adminFailure(
+        'permissions',
+        OpenWebUiAdminFailure.unreachable,
+        200,
+      );
+    }
+    return Map<String, Object?>.from(body);
+  }
+
+  /// Saves the default permissions. The server replaces the whole stored
+  /// object with [permissions], refuses a body without all six sections,
+  /// and drops keys its model doesn't have.
+  Future<void> saveDefaultPermissions(
+    Map<String, Object?> permissions, {
+    required ApiAuthSnapshot authSnapshot,
+  }) => _adminChange(
+    'default-permissions',
+    () => _dio.post(
+      '/api/v1/users/default/permissions',
+      data: permissions,
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    ),
+    authSnapshot,
+  );
+
   /// What a group's members get before the group's own permissions: the
   /// defaults and every ancestor's, as the server combines them (its
   /// preview's `inherited_permissions`; 0.13.4 on fill in its built-in set).

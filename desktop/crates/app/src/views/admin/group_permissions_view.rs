@@ -7,17 +7,25 @@
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::views::kit::{Button, Switch};
+use conduit_components::views::kit::{Button, Switch, setting_row_notes};
 use conduit_protocol::{AdminGroupPermissions, AdminReadFailure, methods};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Window, div, px};
 
+use super::defaults::{Leave, Leaving};
 use super::groups::{GroupRead, ReadFailed};
-use super::permissions::{path, row_id, switch};
+use super::permissions::{PermissionsDraft, path, row_id, switch};
 use super::{AdminWindow, permission_labels};
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::SheetSpec;
 use crate::views::forms;
+
+/// Which switches a permissions form draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SwitchesPane {
+    Group,
+    Defaults,
+}
 
 impl AdminWindow {
     /// Reads the shown group's permissions (its draft starts if it has
@@ -102,11 +110,65 @@ impl AdminWindow {
         .detach();
     }
 
-    /// The Permissions tab of the group shown.
+    /// A way out of the group or pane shown ([`GroupsState::leaving`]):
+    /// nothing while it isn't allowed now; asked first, as Settings asks
+    /// before closing unsaved edits, when switches would be lost (Discard
+    /// goes on if it still may; Cancel keeps the switches); else at once.
+    pub(super) fn leaving_switches(
+        &mut self,
+        to: Leave,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        match self.groups.leaving(&to) {
+            Leaving::Refused => return,
+            Leaving::Go => {
+                then(self, window, cx);
+                return;
+            }
+            Leaving::Ask => {}
+        }
+        let l = cx.l10n().clone();
+        let spec = SheetSpec::new(
+            l.desktop_discard_changes_title(),
+            l.desktop_discard_changes_message(),
+            l.desktop_discard(),
+            l.cancel(),
+        )
+        .destructive();
+        let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if !ask.await {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.groups.leaving(&to) == Leaving::Refused {
+                    return;
+                }
+                this.groups.discard_switches();
+                then(this, window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn draft_mut(&mut self, pane: SwitchesPane) -> Option<&mut PermissionsDraft> {
+        match pane {
+            SwitchesPane::Group => self.groups.permissions.as_mut(),
+            SwitchesPane::Defaults => self.groups.defaults.as_mut().map(|p| &mut p.draft),
+        }
+    }
+
+    /// The switches of the group shown (its Permissions tab) or of the
+    /// defaults (their pane), with Reset to Defaults, Cancel and Save.
     pub(super) fn permissions_form(
         &mut self,
+        pane: SwitchesPane,
         server: &str,
         busy: bool,
+        notice: Option<String>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let l = cx.l10n().clone();
@@ -114,26 +176,29 @@ impl AdminWindow {
         let r = t.roles;
         let m = t.metrics;
         let view = cx.entity().downgrade();
-        let Some(draft) = self.groups.permissions.clone() else {
+        let Some(draft) = self.draft_mut(pane).cloned() else {
             return div().into_any_element();
         };
         let retry = {
             let view = view.clone();
             Rc::new(
                 move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut gpui_kit::App| {
-                    let _ = view.update(cx, |v, cx| v.read_permissions(cx));
+                    let _ = view.update(cx, |v, cx| match pane {
+                        SwitchesPane::Group => v.read_permissions(cx),
+                        SwitchesPane::Defaults => v.read_defaults(cx),
+                    });
                 },
             )
         };
         if draft.read.is_none() {
+            let read = match pane {
+                SwitchesPane::Group => GroupRead::Group,
+                SwitchesPane::Defaults => GroupRead::List,
+            };
             return match draft.failure {
-                Some(f) => super::groups_view::failed_pane(
-                    ReadFailed::of(GroupRead::Group, f),
-                    server,
-                    retry,
-                    &l,
-                    &t,
-                ),
+                Some(f) => {
+                    super::groups_view::failed_pane(ReadFailed::of(read, f), server, retry, &l, &t)
+                }
                 None => div().into_any_element(),
             };
         }
@@ -176,7 +241,7 @@ impl AdminWindow {
                 Rc::new(
                     move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut gpui_kit::App| {
                         let _ = view.update(cx, |v, cx| {
-                            if let Some(d) = v.groups.permissions.as_mut() {
+                            if let Some(d) = v.draft_mut(pane) {
                                 d.toggle(&sw);
                             }
                             cx.notify();
@@ -184,38 +249,45 @@ impl AdminWindow {
                     },
                 )
             };
+            // As Settings draws a switch: the label leading, what its
+            // members get anyway under it, the switch trailing.
+            // Each note on its own line: how two sentences join differs
+            // between languages.
+            let notes: Vec<SharedString> = [
+                e.granted.then(|| l.desktop_admin_perm_granted()),
+                draft
+                    .shows_still_granted(&e)
+                    .then(|| l.desktop_admin_perm_still_granted()),
+            ]
+            .into_iter()
+            .flatten()
+            .map(SharedString::from)
+            .collect();
             rows.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(
-                        Switch::new(SharedString::from(row_id(&sw)), label, on)
-                            .disabled(busy || draft.refresh_failed)
-                            .on_click(toggle),
-                    )
-                    .when(e.granted, |d| {
-                        d.child(
-                            div()
-                                .text_size(px(m.small))
-                                .text_color(r.text_subtle)
-                                .child(l.desktop_admin_perm_granted()),
-                        )
-                    })
-                    .when(draft.shows_still_granted(&e), |d| {
-                        d.child(
-                            div()
-                                .text_size(px(m.small))
-                                .text_color(r.text_subtle)
-                                .child(l.desktop_admin_perm_still_granted()),
-                        )
-                    })
-                    .into_any_element(),
+                setting_row_notes(
+                    label.clone(),
+                    notes,
+                    Switch::new(SharedString::from(row_id(&sw)), label, on)
+                        .disabled(busy || draft.refresh_failed)
+                        .on_click(toggle),
+                    cx,
+                )
+                .px(px(0.))
+                .into_any_element(),
             );
         }
         body = flush(body, &section, &mut rows);
         let changed = !draft.changes.is_empty();
-        let saves = self.groups.permissions_save_of().is_some();
+        let (saves, resets) = match pane {
+            SwitchesPane::Group => (self.groups.permissions_save_of().is_some(), true),
+            SwitchesPane::Defaults => (
+                self.groups.defaults_save_of().is_some(),
+                self.groups
+                    .defaults
+                    .as_ref()
+                    .is_some_and(|p| !p.stock.is_empty()),
+            ),
+        };
         let (reset, revert, save) = (view.clone(), view.clone(), view);
         body.when(draft.refresh_failed, |d| {
             d.child(super::groups_view::failed_pane(
@@ -226,13 +298,22 @@ impl AdminWindow {
                 &t,
             ))
         })
+        // A save's outcome, where Save was pressed.
+        .when_some(notice, |d, n| {
+            d.child(super::note("admin-perm-notice", n, &t))
+        })
         .child(forms::form_buttons(vec![
             Button::new("admin-perm-reset", l.desktop_admin_perm_reset_defaults())
-                .disabled(busy || draft.refresh_failed)
+                .disabled(busy || draft.refresh_failed || !resets)
                 .on_click(Rc::new(move |_, _, cx| {
                     let _ = reset.update(cx, |v, cx| {
-                        if let Some(d) = v.groups.permissions.as_mut() {
-                            d.reset_to_defaults();
+                        match pane {
+                            SwitchesPane::Group => {
+                                if let Some(d) = v.groups.permissions.as_mut() {
+                                    d.reset_to_defaults();
+                                }
+                            }
+                            SwitchesPane::Defaults => v.groups.reset_defaults_to_stock(),
                         }
                         cx.notify();
                     });
@@ -242,7 +323,7 @@ impl AdminWindow {
                 .disabled(busy || !changed)
                 .on_click(Rc::new(move |_, _, cx| {
                     let _ = revert.update(cx, |v, cx| {
-                        if let Some(d) = v.groups.permissions.as_mut() {
+                        if let Some(d) = v.draft_mut(pane) {
                             d.revert();
                         }
                         cx.notify();
@@ -253,7 +334,10 @@ impl AdminWindow {
                 .primary()
                 .disabled(!saves)
                 .on_click(Rc::new(move |_, window, cx| {
-                    let _ = save.update(cx, |v, cx| v.save_permissions(window, cx));
+                    let _ = save.update(cx, |v, cx| match pane {
+                        SwitchesPane::Group => v.save_permissions(window, cx),
+                        SwitchesPane::Defaults => v.save_defaults(window, cx),
+                    });
                 }))
                 .into_any_element(),
         ]))

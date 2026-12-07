@@ -28,13 +28,13 @@ void main() {
   test('every admin type carries the marker the Rust and Swift generators '
       'read', () {
     final source = File('lib/src/admin.dart').readAsStringSync();
-    final classes = RegExp(r'((?:@\w+\s*\n)+)abstract class (\w+) with')
+    final classes = RegExp(r'((?:@\w+\s*\n)+)abstract class (\w+)\s+with')
         .allMatches(source)
         .toList();
     expect(classes, isNotEmpty);
     for (final c in classes) {
       expect(c.group(1), contains('@redactedOutsideDart'), reason: c.group(2));
     }
-    expect(classes.map((c) => c.group(2)), hasLength(27));
+    expect(classes.map((c) => c.group(2)), hasLength(31));
   });
 }

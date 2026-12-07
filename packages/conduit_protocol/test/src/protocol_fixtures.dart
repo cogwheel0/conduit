@@ -5524,11 +5524,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     name: 'Night Crew',
     move: true,
     permissionChanges: [
-      AdminPermissionChange(
-        section: 'workspace',
-        key: 'tools',
-        value: true,
-      ),
+      AdminPermissionChange(section: 'workspace', key: 'tools', value: true),
     ],
   ),
   'adminPermissionChange': const AdminPermissionChange(
@@ -5556,6 +5552,39 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         sensitive: true,
       ),
     ],
+  ),
+  'adminDefaultPermissionsQuery': const AdminDefaultPermissionsQuery(
+    accountId: 'account-1',
+  ),
+  'adminDefaultPermissions': const AdminDefaultPermissions(
+    accountId: 'account-1',
+    version: 4503599627370495,
+    entries: [
+      AdminPermission(section: 'chat', key: 'edit', own: true),
+      AdminPermission(
+        section: 'features',
+        key: 'api_keys',
+        own: false,
+        sensitive: true,
+      ),
+    ],
+    stock: [
+      AdminPermissionChange(section: 'chat', key: 'edit', value: true),
+      AdminPermissionChange(section: 'features', key: 'api_keys', value: false),
+    ],
+  ),
+  'adminDefaultPermissionsEdit': const AdminDefaultPermissionsEdit(
+    accountId: 'account-1',
+    seenVersion: 4503599627370495,
+    permissionChanges: [
+      AdminPermissionChange(section: 'chat', key: 'edit', value: false),
+    ],
+  ),
+  'adminDefaultPermissionsResult': const AdminDefaultPermissionsResult(
+    accountId: 'account-1',
+    outcome: AdminChangeOutcome.refused,
+    refusal: AdminRefusal.changedElsewhere,
+    read: AdminDefaultPermissions(accountId: 'account-1', version: 7),
   ),
   'adminGroupChangeResult': const AdminGroupChangeResult(
     accountId: 'account-1',
@@ -6749,6 +6778,10 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'adminPermissionChange': AdminPermissionChange.fromJson,
       'adminPermission': AdminPermission.fromJson,
       'adminGroupPermissions': AdminGroupPermissions.fromJson,
+      'adminDefaultPermissionsQuery': AdminDefaultPermissionsQuery.fromJson,
+      'adminDefaultPermissions': AdminDefaultPermissions.fromJson,
+      'adminDefaultPermissionsEdit': AdminDefaultPermissionsEdit.fromJson,
+      'adminDefaultPermissionsResult': AdminDefaultPermissionsResult.fromJson,
       'adminGroupChangeResult': AdminGroupChangeResult.fromJson,
       'adminGroupMembersQuery': AdminGroupMembersQuery.fromJson,
       'adminGroupMembersPage': AdminGroupMembersPage.fromJson,

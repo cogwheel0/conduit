@@ -583,6 +583,89 @@ abstract class AdminGroupPermissions with _$AdminGroupPermissions {
   String toString() => 'AdminGroupPermissions(<redacted>)';
 }
 
+/// Params for `admin.permissions.defaults`.
+@freezed
+@redactedOutsideDart
+abstract class AdminDefaultPermissionsQuery
+    with _$AdminDefaultPermissionsQuery {
+  const AdminDefaultPermissionsQuery._();
+
+  const factory AdminDefaultPermissionsQuery({required String accountId}) =
+      _AdminDefaultPermissionsQuery;
+
+  factory AdminDefaultPermissionsQuery.fromJson(Map<String, dynamic> json) =>
+      _$AdminDefaultPermissionsQueryFromJson(json);
+
+  @override
+  String toString() => 'AdminDefaultPermissionsQuery(<redacted>)';
+}
+
+/// Reply to `admin.permissions.defaults`: the switches every user starts from, in the editor's order (each `own` its stored value), at [version]; the server's stock values for Reset to Defaults in [stock]; none with a [failure].
+@freezed
+@redactedOutsideDart
+abstract class AdminDefaultPermissions with _$AdminDefaultPermissions {
+  const AdminDefaultPermissions._();
+
+  const factory AdminDefaultPermissions({
+    required String accountId,
+
+    /// A digest of the defaults as read (the server keeps no version): a
+    /// save is refused with nothing sent if they no longer read the same.
+    @Default(0) int version,
+    @Default(<AdminPermission>[]) List<AdminPermission> entries,
+    @Default(<AdminPermissionChange>[]) List<AdminPermissionChange> stock,
+    AdminReadFailure? failure,
+  }) = _AdminDefaultPermissions;
+
+  factory AdminDefaultPermissions.fromJson(Map<String, dynamic> json) =>
+      _$AdminDefaultPermissionsFromJson(json);
+
+  @override
+  String toString() => 'AdminDefaultPermissions(<redacted>)';
+}
+
+/// Params for `admin.permissions.saveDefaults`: the switches changed, with the [seenVersion] editing began on. The server replaces the defaults whole, so the daemon writes these into the defaults as read just before the write and sends every section.
+@freezed
+@redactedOutsideDart
+abstract class AdminDefaultPermissionsEdit with _$AdminDefaultPermissionsEdit {
+  const AdminDefaultPermissionsEdit._();
+
+  const factory AdminDefaultPermissionsEdit({
+    required String accountId,
+    required int seenVersion,
+    @Default(<AdminPermissionChange>[])
+    List<AdminPermissionChange> permissionChanges,
+  }) = _AdminDefaultPermissionsEdit;
+
+  factory AdminDefaultPermissionsEdit.fromJson(Map<String, dynamic> json) =>
+      _$AdminDefaultPermissionsEditFromJson(json);
+
+  @override
+  String toString() => 'AdminDefaultPermissionsEdit(<redacted>)';
+}
+
+/// Reply to `admin.permissions.saveDefaults`: its outcome by the one rule, then the defaults read back (after a refusal too).
+@freezed
+@redactedOutsideDart
+abstract class AdminDefaultPermissionsResult
+    with _$AdminDefaultPermissionsResult {
+  const AdminDefaultPermissionsResult._();
+
+  const factory AdminDefaultPermissionsResult({
+    required String accountId,
+    required AdminChangeOutcome outcome,
+    AdminRefusal? refusal,
+    @Default(false) bool notAdmin,
+    AdminDefaultPermissions? read,
+  }) = _AdminDefaultPermissionsResult;
+
+  factory AdminDefaultPermissionsResult.fromJson(Map<String, dynamic> json) =>
+      _$AdminDefaultPermissionsResultFromJson(json);
+
+  @override
+  String toString() => 'AdminDefaultPermissionsResult(<redacted>)';
+}
+
 /// Reply to a group change: its outcome by the one rule, then the group read back (after a refusal too). [droppedUserIds] are people an add asked for whom the group still lacks after it.
 @freezed
 @redactedOutsideDart

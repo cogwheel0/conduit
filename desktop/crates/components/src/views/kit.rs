@@ -1214,6 +1214,18 @@ pub fn setting_row(
     control: impl IntoElement,
     cx: &App,
 ) -> Div {
+    setting_row_notes(title, subtitle.into_iter().collect(), control, cx)
+}
+
+/// [`setting_row`] with several notes under the title, each on its own
+/// line (never joined into one string: how two sentences join differs
+/// between languages).
+pub fn setting_row_notes(
+    title: impl Into<SharedString>,
+    notes: Vec<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
     let t = cx.conduit();
     let r = t.roles;
     div()
@@ -1239,14 +1251,12 @@ pub fn setting_row(
                         .text_color(r.text)
                         .child(title.into()),
                 )
-                .when_some(subtitle, |d, s| {
-                    d.child(
-                        div()
-                            .text_size(px(t.metrics.small))
-                            .text_color(r.text_subtle)
-                            .child(s),
-                    )
-                }),
+                .children(notes.into_iter().map(|note| {
+                    div()
+                        .text_size(px(t.metrics.small))
+                        .text_color(r.text_subtle)
+                        .child(note)
+                })),
         )
         .child(control)
 }
