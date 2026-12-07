@@ -321,6 +321,9 @@
       animator.addCompletion { [weak self] position in
         guard let self, position == .end, self.animator === animator else { return }
         self.animator = nil
+        // Layout skips the page while the spring runs: a width change on the
+        // way (a rotation) is put right where it comes to rest.
+        self.apply()
         self.heading = nil
         self.landed(distance: 0)
         self.stopFollowingLanding()
