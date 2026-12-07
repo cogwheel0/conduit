@@ -96,7 +96,7 @@ abstract class _ApiServiceBase {
     String channelId,
     String messageId,
   );
-  Future<ServerUserSettings> getServerUserSettingsModel();
+  Future<Map<String, dynamic>> getUserSettings({ApiAuthSnapshot? authSnapshot});
   Future<bool> deleteChatRaw(String id, {ApiAuthSnapshot? authSnapshot});
   Future<Map<String, dynamic>?> getChatRaw(
     String id, {
@@ -146,6 +146,15 @@ abstract class _ApiServiceBase {
   // Whether the server serves its terminals at `/api/v1/machines`: null until
   // its version says.
   bool? _servesMachines;
+  // What memory is for an account with no Memory setting of its own: null
+  // until a signed-in read of `/api/config`, or the app's saved copy of one
+  // ([seedMemoryDefault]), says.
+  bool? _memoryDefault;
+  final StreamController<void> _memoryDefaultChanges =
+      StreamController<void>.broadcast();
+  // The [getBackendConfig] reads under way, each settling once the config
+  // answers or the read fails: any of them can tell it.
+  final Set<Future<void>> _backendConfigReads = <Future<void>>{};
   // Whether `/api/config` has answered with a version that can be told, and
   // the read of it a request is waiting on.
   bool _serverVersionRead = false;
@@ -1309,6 +1318,45 @@ abstract class _ApiServiceBase {
 
   Future<void> _readServerVersionIfUnknown() async {
     if (_serverVersionRead) return;
+    await _readServerConfig();
+  }
+
+  /// Reads `/api/config`, on the same terms as the version, when neither a
+  /// read under way nor an earlier one has told this client the server's
+  /// memory default.
+  Future<void> _readMemoryDefaultIfUnknown() async {
+    await _awaitBackendConfigReadIfUnknown();
+    if (_memoryDefault == null) await _readServerConfig();
+  }
+
+  /// Waits at most 5 seconds in all for the [getBackendConfig] reads under
+  /// way while this client knows no memory default, as on a first launch
+  /// with no saved config.
+  Future<void> _awaitBackendConfigReadIfUnknown() async {
+    final waited = clock.stopwatch()..start();
+    while (_memoryDefault == null && _backendConfigReads.isNotEmpty) {
+      final left = const Duration(seconds: 5) - waited.elapsed;
+      if (left <= Duration.zero) return;
+      await Future.any(_backendConfigReads.toList())
+          .timeout(left, onTimeout: () {});
+    }
+  }
+
+  /// Takes the server's memory default from [config], the app's saved copy
+  /// of the server's last answer, until a read of this client's own says:
+  /// a send right after launch, or after that read fails, then follows it.
+  /// What memory is for an account with no Memory setting of its own, as a
+  /// send reads it; [memoryDefaultChanges] tells when that changes.
+  bool get serverMemoryDefault => _memoryDefault == true;
+
+  Stream<void> get memoryDefaultChanges => _memoryDefaultChanges.stream;
+
+  void seedMemoryDefault(BackendConfig config) {
+    if (_memoryDefault != null) return;
+    _setMemoryDefault(config.version, config.enableMemories);
+  }
+
+  Future<void> _readServerConfig() async {
     final reading = _serverVersionReading ??= () async {
       try {
         final response = await _dio.get('/api/config');
@@ -1317,6 +1365,7 @@ abstract class _ApiServiceBase {
             : response.data;
         if (data is Map) {
           _setChatRequestMetadataFormatFromVersion(data['version']);
+          _setMemoryDefaultFromConfig(data);
         }
       } finally {
         _serverVersionReading = null;
@@ -1362,6 +1411,36 @@ abstract class _ApiServiceBase {
       ServerVersionCompat.machinesVersion,
     );
     if (servesMachines != null) _servesMachines = servesMachines;
+  }
+
+  /// Open WebUI's web client turns memory on for an account with no setting
+  /// of its own when the server's `features.enable_memories` says so, from
+  /// [ServerVersionCompat.memoryDefaultVersion]; an older one leaves it off.
+  /// The flag reaches only a signed-in read.
+  void _setMemoryDefaultFromConfig(Map<dynamic, dynamic> config) {
+    final features = config['features'];
+    _setMemoryDefault(
+      config['version']?.toString(),
+      features is Map ? features['enable_memories'] : null,
+    );
+  }
+
+  void _setMemoryDefault(String? version, Object? enabled) {
+    final before = serverMemoryDefault;
+    final followsServer = ServerVersionCompat.knownAtLeast(
+      version,
+      ServerVersionCompat.memoryDefaultVersion,
+    );
+    // An answer whose version cannot be told is followed as an older
+    // server's, as the app's saved copy of it will be on the next launch.
+    if (followsServer != true) {
+      _memoryDefault = false;
+    } else if (enabled is bool) {
+      _memoryDefault = enabled;
+    }
+    if (serverMemoryDefault != before && !_memoryDefaultChanges.isClosed) {
+      _memoryDefaultChanges.add(null);
+    }
   }
 
   _ChatRequestMetadataFormat? _inferChatRequestMetadataFormatFromVersion(
@@ -1686,6 +1765,7 @@ abstract class _ApiServiceBase {
     _ChatRequestMetadataFormat metadataFormat =
         _ChatRequestMetadataFormat.modernV09,
     bool includeClientModelFields = true,
+    bool memoryDefault = false,
   }) {
     bool isImageFile(Map<String, dynamic> file) {
       if (file['type'] == 'image') {
@@ -1886,8 +1966,7 @@ abstract class _ApiServiceBase {
     // Feature flags via 'features' object (not top-level params).
     // Mirror the web client by always sending the base feature flags, even
     // when disabled, so pipes receive a stable request shape.
-    final uiMemorySettings = userSettings?['ui'] as Map<String, dynamic>?;
-    final bool memoryEnabled = uiMemorySettings?['memory'] == true;
+    final memoryEnabled = memorySettingIn(userSettings) ?? memoryDefault;
 
     final features = <String, dynamic>{
       'voice': isVoiceMode,
@@ -1907,7 +1986,7 @@ abstract class _ApiServiceBase {
       _traceApi('Code interpreter enabled in streaming request');
     }
     if (memoryEnabled) {
-      _traceApi('Memory enabled in streaming request (from user settings)');
+      _traceApi('Memory enabled in streaming request');
     }
 
     // Template variables for prompt substitution ({{USER_NAME}}, etc.)

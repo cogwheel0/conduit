@@ -334,9 +334,16 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     ref.watch(openWebUiDatabaseAccessProvider);
     ref.watch(openWebUiCertifiedDatabaseServerProvider);
     ref.watch(activeServerProvider);
-    ref.watch(apiServiceProvider);
+    final api = ref.watch(apiServiceProvider);
     final cached = await _storage.getLocalBackendConfig();
     if (ref.mounted) {
+      // The saved answer tells a send the server's memory default before
+      // the refresh below answers, or when it fails.
+      if (cached != null &&
+          api != null &&
+          cached.serverId == api.serverConfig.id) {
+        api.seedMemoryDefault(cached);
+      }
       // The cached config answers now; the refresh behind it may fail (a
       // server switch whose stored configs cannot be read, a storage write)
       // with nobody waiting on it, so it is logged rather than left to

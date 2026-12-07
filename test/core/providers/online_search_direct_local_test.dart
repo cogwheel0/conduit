@@ -38,18 +38,6 @@ final class _SearchApi extends ApiService {
     String? sortBy,
     String? sortOrder,
   }) async => const [];
-
-  @override
-  Future<List<Map<String, dynamic>>> searchMessages({
-    required String query,
-    String? chatId,
-    String? userId,
-    String? role,
-    DateTime? fromDate,
-    DateTime? toDate,
-    int? limit,
-    int? offset,
-  }) async => const [];
 }
 
 ChatRows _rows(String id, String content, int updatedAt) {
