@@ -520,14 +520,20 @@ final class ChatListModelTests: XCTestCase {
     let model = await opened(list([chat("a")], folders: [FolderSummary(id: "f", name: "Kites")]))
     var asked: [DrawerHandOff] = []
     var answer: CheckedContinuation<DrawerHandOffOutcome, Never>?
+    // Tells the test once the stub holds the open's answer.
+    let (holding, held) = AsyncStream<Void>.makeStream()
     model.handOff = { request in
       asked.append(request)
       guard case .openChat = request else { return .committed }
-      return await withCheckedContinuation { answer = $0 }
+      return await withCheckedContinuation {
+        answer = $0
+        held.yield()
+      }
     }
 
     let opening = Task { await model.open(chat: "a") }
-    await settle()
+    var waiting = holding.makeAsyncIterator()
+    _ = await waiting.next()
     XCTAssertEqual(line(model, "a")?.opening, true)
     answer?.resume(returning: .cancelled)
     await opening.value
