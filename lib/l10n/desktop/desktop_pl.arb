@@ -2510,7 +2510,7 @@
   "desktopAdminSettingsAskAdmin": "Każde nowe konto dostaje rolę administratora.",
   "desktopAdminSettingsAskContact": "Każdy, kto się zaloguje, także konta oczekujące na zatwierdzenie, zobaczy imię i e-mail kontaktu do administratora.",
   "desktopAdminSettingsChangedElsewhere": "Na serwerze zmieniono, odkąd zacząłeś: {settings}. Nic nie zostało zapisane. Wartość z serwera jest pokazana pod każdym ustawieniem; twoje zmiany zostają, a Zapisz je zastosuje.",
-  "desktopAdminSettingsChangedElsewhereUnread": "{settings} zmieniło się na serwerze, odkąd zacząłeś, więc nic nie zostało zapisane. Nie udało się ponownie odczytać ustawień, więc wciąż widać je tak jak wcześniej, z twoimi zmianami.",
+  "desktopAdminSettingsChangedElsewhereUnread": "Na serwerze zmieniono, odkąd zacząłeś: {settings}. Nic nie zostało zapisane. Nie udało się ponownie odczytać ustawień, więc wciąż widać je tak jak wcześniej, z twoimi zmianami.",
   "desktopAdminSettingsNotSent": "Nie udało się odczytać ustawień przed zapisaniem, więc nic nie zostało wysłane. Twoje zmiany wciąż tu są.",
   "desktopAdminSettingsNotStored": "Serwer odpowiedział, ale nie zachował: {settings}. Twoje zmiany wciąż tu są.",
   "desktopAdminSettingsNotKnown": "Nie udało się sprawdzić zapisu, więc nie wiadomo, czy zmieniło się: {settings}. „Sprawdź ponownie” odczyta to z serwera.",

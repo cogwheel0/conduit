@@ -7,6 +7,7 @@
 //! | not read | `read` none, no read out | the page reads ([`SettingsState::wanted`]) |
 //! | read | `read` some | edits into the draft; Save when the draft has a change (asked first when [`SettingsState::asks`] names one), Revert |
 //! | saving | `saving` | nothing else changes in the window; a read out is dropped, the save's answer brings the settings |
+//! | checking | `checking` | Check Again's answer settles the draft it was asked about, and nothing once the draft changed or a save went out or ended since; a read asked meanwhile replaces the check |
 //!
 //! Each change keeps the value shown when it was made (`seen`): a save is
 //! refused, with nothing sent, when the server no longer holds it. The
@@ -113,10 +114,11 @@ pub struct SettingsState {
     /// setting whose change is based on that value (after a refusal or a
     /// save that read it back otherwise); gone once the change is.
     elsewhere: BTreeMap<String, AdminSettingValue>,
-    /// The settings a save left not known, settled by Check Again, and
-    /// whether the read out is that check.
+    /// The settings a save left not known, settled by Check Again.
     check_pending: Vec<String>,
-    checking: bool,
+    /// The check out: the draft (`edits`) and the changes ended (`ended`)
+    /// when it was asked, which is all its answer is good for.
+    checking: Option<(u64, u64)>,
     changes: BTreeMap<String, Change>,
     /// The read out, by the window's counter (0: none).
     generation: u64,
@@ -140,7 +142,7 @@ impl SettingsState {
             groups_current: false,
             elsewhere: BTreeMap::new(),
             check_pending: vec![],
-            checking: false,
+            checking: None,
             changes: BTreeMap::new(),
             generation: 0,
             edits: 0,
@@ -163,6 +165,9 @@ impl SettingsState {
         if self.not_admin || self.saving {
             return None;
         }
+        // The window keeps one of a read and a check: a check out is
+        // replaced, and Check Again is offered again.
+        self.checking = None;
         self.generation = generation;
         Some((
             generation,
@@ -197,7 +202,7 @@ impl SettingsState {
             && !self.check_pending.is_empty()
             && self.read.is_some()
             && !self.saving
-            && !self.checking
+            && self.checking.is_none()
             && !self.not_admin
     }
 
@@ -222,7 +227,9 @@ impl SettingsState {
         if changes.is_empty() {
             return None;
         }
-        self.checking = true;
+        self.checking = Some((self.edits, self.ended));
+        // A read out is replaced by the check, whose answer brings one.
+        self.generation = 0;
         Some(AdminSettingsEdit {
             account_id: self.account_id.clone(),
             changes,
@@ -232,14 +239,21 @@ impl SettingsState {
     /// The check's answer: each setting it doesn't name as held otherwise
     /// leaves the draft (by its lists, as after a save); each it names stays,
     /// with the server's value shown and the change based on it. A check
-    /// whose read failed settles nothing. False when no check is out.
+    /// whose read failed settles nothing, and neither does one asked about
+    /// another draft: an edit made, or a save sent or ended, since it was
+    /// asked. False when no check is out.
     pub fn adopt_check(&mut self, result: AdminSettingsResult) -> bool {
-        if !self.checking || result.account_id != self.account_id {
+        if result.account_id != self.account_id {
             return false;
         }
-        self.checking = false;
+        let Some(asked) = self.checking.take() else {
+            return false;
+        };
         if result.not_admin {
             self.not_admin = true;
+            return true;
+        }
+        if self.saving || asked != (self.edits, self.ended) {
             return true;
         }
         let read = result
@@ -265,7 +279,7 @@ impl SettingsState {
 
     /// The check's call failed with no answer: nothing is settled.
     pub fn check_failed(&mut self) {
-        self.checking = false;
+        self.checking = None;
     }
 
     /// The server's value of a changed setting, shown under it.
@@ -1277,6 +1291,38 @@ mod tests {
         assert!(s.adopt_check(failed));
         assert_eq!(s.changed(), vec!["ADMIN_EMAIL".to_string()]);
         assert!(s.check_offered(), "Check Again still offered");
+
+        // A save left the contact email not known.
+        let not_known = || {
+            let mut s = read(false, "pending");
+            s.set("ADMIN_EMAIL", text("office@example.test"));
+            s.start_save(None).unwrap();
+            let mut r = result(AdminSettingsOutcome::Unknown);
+            r.not_known = vec!["ADMIN_EMAIL".into()];
+            s.adopt_save(r);
+            s
+        };
+        // An edit made while a check is out isn't the check's to settle: its
+        // answer (the server holds the address checked) leaves the newer one.
+        let mut s = not_known();
+        s.check_again().unwrap();
+        assert!(s.set("ADMIN_EMAIL", text("desk@example.test")));
+        let mut after = settings(false, "pending", false);
+        after.settings[4].value = text("office@example.test");
+        let mut checked = result(AdminSettingsOutcome::Made);
+        checked.read = Some(after);
+        assert!(s.adopt_check(checked));
+        assert_eq!(s.value("ADMIN_EMAIL"), Some(text("desk@example.test")));
+        assert_eq!(s.changed(), vec!["ADMIN_EMAIL".to_string()]);
+        assert_eq!(s.notice, None);
+        // A read asked while a check is out replaces it (the window keeps one
+        // of the two): Check Again is offered again, and the check's answer,
+        // should it still come, is dropped.
+        let mut s = not_known();
+        s.check_again().unwrap();
+        assert!(s.request(8).is_some());
+        assert!(s.check_offered(), "Check Again offered after the read");
+        assert!(!s.adopt_check(result(AdminSettingsOutcome::Made)));
     }
 
     #[test]

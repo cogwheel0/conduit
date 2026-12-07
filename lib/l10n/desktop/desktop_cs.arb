@@ -2510,7 +2510,7 @@
   "desktopAdminSettingsAskAdmin": "Každý nový účet dostane roli správce.",
   "desktopAdminSettingsAskContact": "Každý, kdo se přihlásí, i účty čekající na schválení, uvidí jméno a e-mail kontaktu na správce.",
   "desktopAdminSettingsChangedElsewhere": "Na serveru se od začátku úprav změnilo: {settings}. Nic nebylo uloženo. Hodnota serveru je uvedena pod každým nastavením; vaše změny zůstávají a Uložit je použije.",
-  "desktopAdminSettingsChangedElsewhereUnread": "{settings} se od začátku úprav na serveru změnilo, takže nic nebylo uloženo. Nastavení se nepodařilo znovu načíst, takže je stále vidět, jak byla, s vašimi změnami.",
+  "desktopAdminSettingsChangedElsewhereUnread": "Na serveru se od začátku úprav změnilo: {settings}. Nic nebylo uloženo. Nastavení se nepodařilo znovu načíst, takže je stále vidět, jak byla, s vašimi změnami.",
   "desktopAdminSettingsNotSent": "Nastavení se před uložením nepodařilo načíst, takže nic nebylo odesláno. Vaše změny tu stále jsou.",
   "desktopAdminSettingsNotStored": "Server odpověděl, ale {settings} si neponechal. Vaše změny tu stále jsou.",
   "desktopAdminSettingsNotKnown": "Uložení se nepodařilo ověřit, takže není známo, zda se změnilo: {settings}. „Zkontrolovat znovu“ to načte ze serveru.",
