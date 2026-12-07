@@ -772,10 +772,16 @@ final class AdminService {
         for (final c in e.changes) {
           final value = _settingObject(c.value);
           final was = _settingObject(c.seen);
+          final problem = value == null
+              ? OpenWebUiAdminSettingProblem.wrongKind
+              : openWebUiAdminSettingProblem(c.key, value);
+          if (problem == OpenWebUiAdminSettingProblem.email) {
+            return refused(AdminRefusal.invalidEmail);
+          }
           if (value == null ||
               was == null ||
+              problem != null ||
               changes.containsKey(c.key) ||
-              openWebUiAdminSettingProblem(c.key, value) != null ||
               openWebUiAdminSettingProblem(c.key, was) ==
                   OpenWebUiAdminSettingProblem.wrongKind) {
             return refused(AdminRefusal.other);

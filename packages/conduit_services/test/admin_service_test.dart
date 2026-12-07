@@ -1180,6 +1180,10 @@ void main() {
       settingsEdit({'DEFAULT_USER_ROLE': ('owner', 'pending')}),
     );
     check(bad.refusal).equals(AdminRefusal.other);
+    final email = await admin.saveSettings(
+      settingsEdit({'ADMIN_EMAIL': ('harbour office', '')}),
+    );
+    check(email.refusal).equals(AdminRefusal.invalidEmail);
     final mfa = await admin.saveSettings(
       settingsEdit({'ENABLE_MFA': (false, true)}),
     );
