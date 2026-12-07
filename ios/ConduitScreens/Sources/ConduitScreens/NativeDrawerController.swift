@@ -34,6 +34,7 @@
     /// hide it.
     private weak var under: UIView?
     private var tookKeys = false
+    private var presentation = DrawerPresentation()
     /// Where the drawer stood when the drag driving it began: Flutter's
     /// drag, or this drawer's own pan.
     private var flutterDragStart: Double?
@@ -122,14 +123,25 @@
 
     // MARK: What the host asks
 
+    /// UIKit has presented the drawer, for the button (`opening`) or for a
+    /// drag. A close asked for before this stands.
+    public func didPresent(opening: Bool) {
+      switch presentation.didPresent(opening: opening) {
+      case .open: open()
+      case .dismiss: leaveScreen()
+      case .stay: break
+      }
+    }
+
     /// Slides the drawer in, as the bar button does.
     public func open() {
-      guard !gone, heading != true else { return }
+      guard !gone, heading != true, presentation.mayOpen else { return }
       settle(open: true, springVelocity: 0, interactive: false)
     }
 
     /// Slides the drawer away. Asked again on its way, it keeps going.
     public func close() {
+      presentation.askClose()
       guard !gone, heading != false else { return }
       flutterDragStart = nil
       panStart = nil
@@ -235,6 +247,10 @@
     private func didClose() {
       guard !gone else { return }
       gone = true
+      if presentation.didClose() { leaveScreen() }
+    }
+
+    private func leaveScreen() {
       let presenting = presentingViewController
       let tookKeys = tookKeys
       let finish = { [weak self] in

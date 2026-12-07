@@ -77,6 +77,47 @@ public struct DrawerSettle: Equatable, Sendable {
   }
 }
 
+/// The drawer's presentation as UIKit runs it, in the order things happen:
+/// Flutter may close the drawer before UIKit has finished presenting it, and
+/// a drawer is dismissed only once it has been presented.
+public struct DrawerPresentation: Equatable, Sendable {
+  /// What to do once UIKit has presented the drawer.
+  public enum Step: Equatable, Sendable {
+    /// Slide in, for the button.
+    case open
+    /// Nothing: a drag moves it, or a close asked for is under way.
+    case stay
+    /// It came to rest closed before it was presented: dismiss it now.
+    case dismiss
+  }
+
+  private var presented = false
+  private var closeAsked = false
+  private var closedEarly = false
+
+  public init() {}
+
+  /// A close was asked for: the drawer does not open after it.
+  public mutating func askClose() { closeAsked = true }
+
+  public var mayOpen: Bool { !closeAsked }
+
+  /// UIKit presented it; `opening` when the button asked for it.
+  public mutating func didPresent(opening: Bool) -> Step {
+    presented = true
+    if closedEarly { return .dismiss }
+    return opening && !closeAsked ? .open : .stay
+  }
+
+  /// It came to rest closed. Whether to dismiss it now; if not, `didPresent`
+  /// says so once it has been presented.
+  public mutating func didClose() -> Bool {
+    if presented { return true }
+    closedEarly = true
+    return false
+  }
+}
+
 /// What the drawer asks the app to do.
 public enum DrawerHandOff: Equatable, Sendable {
   /// The chat with this id, as the protocol's `chats.list` gives it.

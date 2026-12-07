@@ -57,3 +57,31 @@ final class DrawerMotionTests: XCTestCase {
     }
   }
 }
+
+final class DrawerPresentationTests: XCTestCase {
+  func testTheButtonSlidesItInOncePresented() {
+    var presentation = DrawerPresentation()
+    XCTAssertEqual(presentation.didPresent(opening: true), .open)
+    // Presented for a drag, it follows the drag instead.
+    var dragged = DrawerPresentation()
+    XCTAssertEqual(dragged.didPresent(opening: false), .stay)
+  }
+
+  func testACloseAskedBeforeItWasPresentedIsNotUndone() {
+    var presentation = DrawerPresentation()
+    presentation.askClose()
+    XCTAssertFalse(presentation.mayOpen)
+    XCTAssertEqual(presentation.didPresent(opening: true), .stay)
+  }
+
+  func testADrawerThatCameToRestClosedBeforeItWasPresentedGoesOnceItIs() {
+    var presentation = DrawerPresentation()
+    presentation.askClose()
+    XCTAssertFalse(presentation.didClose(), "not presented yet: nothing to dismiss")
+    XCTAssertEqual(presentation.didPresent(opening: true), .dismiss)
+    // Presented first, it goes at once.
+    var presented = DrawerPresentation()
+    _ = presented.didPresent(opening: false)
+    XCTAssertTrue(presented.didClose())
+  }
+}

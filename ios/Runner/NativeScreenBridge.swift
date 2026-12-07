@@ -255,7 +255,7 @@ extension NativeScreenBridge: NativeDrawerHostApi {
       drawer = controller
       if dragging { controller.beginFlutterDrag() }
       root.present(controller, animated: false) {
-        if !dragging { controller.open() }
+        controller.didPresent(opening: !dragging)
       }
       return true
     }
