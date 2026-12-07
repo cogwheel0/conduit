@@ -2408,7 +2408,7 @@
   "desktopAdminPermAccessGrantsAllowUsers": "Делиться с людьми",
   "desktopAdminPermAccessGrantsAllowGroups": "Делиться с группами",
   "desktopAdminPermChatControls": "Управление чатом",
-  "desktopAdminPermChatValves": "Параметры",
+  "desktopAdminPermChatValves": "Параметры инструментов и функций",
   "desktopAdminPermChatSystemPrompt": "Системный промпт",
   "desktopAdminPermChatParams": "Параметры",
   "desktopAdminPermChatFileUpload": "Загрузка файлов",

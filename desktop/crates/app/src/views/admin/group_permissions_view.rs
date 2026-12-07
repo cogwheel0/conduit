@@ -13,7 +13,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Window, div, px};
 
 use super::groups::{GroupRead, ReadFailed};
-use super::permissions::path;
+use super::permissions::{path, switch};
 use super::{AdminWindow, permission_labels};
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::SheetSpec;
@@ -74,7 +74,10 @@ impl AdminWindow {
         let switches = asked
             .switches
             .iter()
-            .map(|p| permission_labels::label(&l, p).unwrap_or_else(|| p.clone()))
+            .map(|s| {
+                let p = path(s);
+                permission_labels::label(&l, &p).unwrap_or(p)
+            })
             .collect::<Vec<_>>()
             .join(", ");
         let spec = SheetSpec::new(
@@ -157,23 +160,24 @@ impl AdminWindow {
                     .children(std::mem::take(rows)),
             )
         };
-        for e in draft.entries().to_vec() {
-            let p = path(&e);
+        for (i, e) in draft.entries().to_vec().into_iter().enumerate() {
+            let sw = switch(&e);
+            let p = path(&sw);
             let title = permission_labels::section(&l, &e.section).unwrap_or(e.section.clone());
             if section.as_ref() != Some(&title) {
                 body = flush(body, &section, &mut rows);
                 section = Some(title);
             }
-            let on = draft.value(&p);
+            let on = draft.value(&sw);
             let label = permission_labels::label(&l, &p).unwrap_or_else(|| p.clone());
             let toggle = {
                 let view = view.clone();
-                let p = p.clone();
+                let sw = sw.clone();
                 Rc::new(
                     move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut gpui_kit::App| {
                         let _ = view.update(cx, |v, cx| {
                             if let Some(d) = v.groups.permissions.as_mut() {
-                                d.toggle(&p);
+                                d.toggle(&sw);
                             }
                             cx.notify();
                         });
@@ -186,7 +190,8 @@ impl AdminWindow {
                     .flex_col()
                     .gap(px(2.))
                     .child(
-                        Switch::new(SharedString::from(format!("admin-perm-{p}")), label, on)
+                        // By row: two switches may join to the same path.
+                        Switch::new(SharedString::from(format!("admin-perm-{i}")), label, on)
                             .disabled(busy || draft.refresh_failed)
                             .on_click(toggle),
                     )

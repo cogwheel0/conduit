@@ -32,7 +32,7 @@ use conduit_protocol::{
     AdminGroupShare, AdminReadFailure, AdminRefusal, AdminUserPage, AdminUserQuery, AdminUserSort,
 };
 
-use super::permissions::PermissionsDraft;
+use super::permissions::{PermissionsDraft, Switch};
 
 /// A notice beside a group after a change, true only while the group shown
 /// is the read that followed it.
@@ -211,9 +211,9 @@ impl ReadFailed {
 #[derive(Clone, PartialEq)]
 pub struct AskedPermissions {
     pub group_id: String,
-    pub changes: std::collections::BTreeMap<String, bool>,
-    /// The sensitive switches turned on (`section.key`), for the sheet.
-    pub switches: Vec<String>,
+    pub changes: std::collections::BTreeMap<Switch, bool>,
+    /// The sensitive switches turned on, for the sheet.
+    pub switches: Vec<Switch>,
     ended: u64,
 }
 
@@ -1192,7 +1192,7 @@ impl GroupsState {
             GroupAction::Permissions => {
                 if let Some(draft) = self.permissions.as_mut() {
                     match result.outcome {
-                        AdminChangeOutcome::Made => draft.saved(),
+                        AdminChangeOutcome::Made => draft.saved(read_back.map(|g| g.updated_at)),
                         AdminChangeOutcome::Unknown => draft.revert(),
                         _ if result.refusal == Some(AdminRefusal::ChangedElsewhere) => {
                             draft.rebase_on_next_read()
@@ -1334,6 +1334,7 @@ impl GroupsState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::views::admin::permissions::tests::sw;
 
     const ME: &str = "account-avery";
 
@@ -1814,7 +1815,7 @@ mod tests {
                     use crate::views::admin::permissions::tests::{lamp_room, reply};
                     let (g, _) = s.permissions_for_shown().unwrap();
                     s.adopt_permissions(g, reply("a", 100, lamp_room()));
-                    s.permissions.as_mut().unwrap().set("chat.edit", true);
+                    s.permissions.as_mut().unwrap().set(&sw("chat.edit"), true);
                     s.permissions_save_request().unwrap();
                     s.adopt_change(result(
                         AdminChangeOutcome::Made,
@@ -2569,24 +2570,27 @@ mod tests {
     fn a_permissions_save_asks_first_only_when_it_turns_a_sensitive_switch_on() {
         // Not sensitive: sent at once, with only the change.
         let mut s = with_permissions();
-        s.permissions.as_mut().unwrap().set("chat.edit", true);
+        s.permissions.as_mut().unwrap().set(&sw("chat.edit"), true);
         assert!(s.ask_permissions().is_none());
         let edit = s.permissions_save_request().unwrap();
         assert_eq!(edit.permission_changes.len(), 1);
         assert!(!s.can(GroupAction::Edit), "one change at a time");
         // Sensitive on: not sent until asked and answered Yes.
         let mut s = with_permissions();
-        s.permissions.as_mut().unwrap().set("workspace.tools", true);
+        s.permissions
+            .as_mut()
+            .unwrap()
+            .set(&sw("workspace.tools"), true);
         assert!(s.permissions_save_request().is_none());
         let asked = s.ask_permissions().unwrap();
-        assert_eq!(asked.switches, vec!["workspace.tools".to_string()]);
+        assert_eq!(asked.switches, vec![sw("workspace.tools")]);
         assert!(s.permissions_asked_request(&asked).is_some());
         // Sensitive off: not asked.
         let mut s = with_permissions();
         s.permissions
             .as_mut()
             .unwrap()
-            .set("features.api_keys", false);
+            .set(&sw("features.api_keys"), false);
         assert!(s.ask_permissions().is_none());
         assert!(s.permissions_save_request().is_some());
     }
@@ -2599,7 +2603,7 @@ mod tests {
             (
                 "another switch changed",
                 |s| {
-                    s.permissions.as_mut().unwrap().set("chat.edit", true);
+                    s.permissions.as_mut().unwrap().set(&sw("chat.edit"), true);
                 },
                 false,
             ),
@@ -2627,7 +2631,10 @@ mod tests {
         ];
         for (label, meanwhile, good) in ways {
             let mut s = with_permissions();
-            s.permissions.as_mut().unwrap().set("workspace.tools", true);
+            s.permissions
+                .as_mut()
+                .unwrap()
+                .set(&sw("workspace.tools"), true);
             let asked = s.ask_permissions().unwrap();
             meanwhile(&mut s);
             assert_eq!(
@@ -2667,22 +2674,42 @@ mod tests {
         ];
         for (outcome, refusal, on, unsaved, notice) in rows {
             let mut s = with_permissions();
-            s.permissions.as_mut().unwrap().set("chat.edit", true);
+            s.permissions.as_mut().unwrap().set(&sw("chat.edit"), true);
             s.permissions_save_request().unwrap();
             let mut answer = result(outcome, "a", Some(detail(group("a", None))));
             answer.refusal = refusal;
             assert!(s.adopt_change(answer));
             let d = s.permissions.as_ref().unwrap();
             let label = format!("{outcome:?} {refusal:?}");
-            assert_eq!(d.value("chat.edit"), on, "{label}: drawn");
+            assert_eq!(d.value(&sw("chat.edit")), on, "{label}: drawn");
             assert_eq!(!d.changes.is_empty(), unsaved, "{label}: to save");
             assert_eq!(s.shown.as_ref().unwrap().notice, notice, "{label}");
+        }
+        // Made, read back at 105: another switch changed before the read
+        // after it answers is saved against 105. Made but not read back: no
+        // save is offered until that read, the saved switch still drawn.
+        // (read back at) → the updated_at a save of another switch sends
+        for (read_back, sends) in [(Some(105), Some(105)), (None, None)] {
+            let mut s = with_permissions();
+            s.permissions.as_mut().unwrap().set(&sw("chat.edit"), true);
+            s.permissions_save_request().unwrap();
+            let back = read_back.map(|at| {
+                let mut g = group("a", None);
+                g.updated_at = at;
+                detail(g)
+            });
+            s.adopt_change(result(AdminChangeOutcome::Made, "a", back));
+            let d = s.permissions.as_mut().unwrap();
+            assert!(d.value(&sw("chat.edit")), "{read_back:?}: drawn as saved");
+            d.set(&sw("features.notes"), true);
+            let sent = s.permissions_save_of().map(|e| e.seen_updated_at);
+            assert_eq!(sent, sends, "{read_back:?}");
         }
         // Made: before the read after it answers, what was saved is what
         // Reset acts on; that read's answer then stands.
         use crate::views::admin::permissions::tests::{entry, lamp_room, reply};
         let mut s = with_permissions();
-        s.permissions.as_mut().unwrap().set("chat.edit", true);
+        s.permissions.as_mut().unwrap().set(&sw("chat.edit"), true);
         s.permissions_save_request().unwrap();
         s.adopt_change(result(
             AdminChangeOutcome::Made,
@@ -2692,7 +2719,7 @@ mod tests {
         let d = s.permissions.as_mut().unwrap();
         d.reset_to_defaults();
         assert_eq!(
-            d.changes.get("chat.edit"),
+            d.changes.get(&sw("chat.edit")),
             Some(&false),
             "reset turns it off"
         );
@@ -2702,7 +2729,7 @@ mod tests {
         after[3] = entry("chat.edit", Some(false), false);
         s.adopt_permissions(g, reply("a", 105, after));
         assert!(
-            !s.permissions.as_ref().unwrap().value("chat.edit"),
+            !s.permissions.as_ref().unwrap().value(&sw("chat.edit")),
             "the read stands"
         );
     }
@@ -2710,26 +2737,67 @@ mod tests {
     #[test]
     fn an_open_permissions_draft_takes_our_own_changes_to_the_group() {
         use crate::views::admin::permissions::tests::{entry, lamp_room, reply};
-        // (what came, the next read's chat.edit) → the updated_at a save sends
+        // Lamp Room with chat.edit and features.notes as given.
+        let switches = |edit: Option<bool>, notes: Option<bool>| {
+            let mut read = lamp_room();
+            read[2] = entry("features.notes", notes, true);
+            read[3] = entry("chat.edit", edit, false);
+            read
+        };
+        // chat.edit turned on here, then (a refresh's chat.edit, what came,
+        // the next read's chat.edit and features.notes) → the updated_at a
+        // save sends. A save may skip the changed-elsewhere refusal only
+        // when nobody else has changed a switch it writes since that switch
+        // was changed here.
         enum Came {
             OurRename,
             OurAdd,
             ARead,
         }
-        let rows = [
-            ("our rename", Came::OurRename, None, 105),
-            ("our add", Came::OurAdd, None, 105),
+        type Row = (
+            &'static str,
+            Option<Option<bool>>,
+            Came,
+            Option<bool>,
+            Option<bool>,
+            i64,
+        );
+        let rows: [Row; 6] = [
+            ("our rename", None, Came::OurRename, None, None, 105),
+            ("our add", None, Came::OurAdd, None, None, 105),
             (
                 "our add, the switch changed elsewhere too",
+                None,
                 Came::OurAdd,
                 Some(false),
+                None,
                 100,
             ),
-            ("a read", Came::ARead, None, 100),
+            (
+                "our add, another switch changed elsewhere",
+                None,
+                Came::OurAdd,
+                None,
+                Some(true),
+                105,
+            ),
+            (
+                "a refresh saw the switch changed elsewhere, then our add",
+                Some(Some(false)),
+                Came::OurAdd,
+                Some(false),
+                None,
+                100,
+            ),
+            ("a read", None, Came::ARead, None, None, 100),
         ];
-        for (label, came, next, sends) in rows {
+        for (label, between, came, edit, notes, sends) in rows {
             let mut s = with_permissions();
-            s.permissions.as_mut().unwrap().set("chat.edit", true);
+            s.permissions.as_mut().unwrap().set(&sw("chat.edit"), true);
+            if let Some(edit) = between {
+                let (g, _) = s.permissions_for_shown().unwrap();
+                s.adopt_permissions(g, reply("a", 103, switches(edit, None)));
+            }
             match came {
                 Came::OurRename => {
                     s.follow_read(false);
@@ -2749,9 +2817,7 @@ mod tests {
                 s.adopt_change(result(AdminChangeOutcome::Made, "a", Some(detail(g))));
             }
             let (g, _) = s.permissions_for_shown().unwrap();
-            let mut read = lamp_room();
-            read[3] = entry("chat.edit", next, false);
-            s.adopt_permissions(g, reply("a", 105, read));
+            s.adopt_permissions(g, reply("a", 105, switches(edit, notes)));
             let sent = s.permissions_save_of().map(|e| e.seen_updated_at);
             assert_eq!(sent, Some(sends), "{label}");
         }
@@ -2777,7 +2843,7 @@ mod tests {
         // A save whose call failed: the group is read again, then so are
         // its switches.
         let mut s = with_permissions();
-        s.permissions.as_mut().unwrap().set("chat.edit", true);
+        s.permissions.as_mut().unwrap().set(&sw("chat.edit"), true);
         s.permissions_save_request().unwrap();
         let (g, _) = s.change_failed().unwrap();
         s.settle_drafts();
@@ -2803,7 +2869,7 @@ mod tests {
         ];
         for (label, way) in ways {
             let mut s = with_permissions();
-            s.permissions.as_mut().unwrap().set("chat.edit", true);
+            s.permissions.as_mut().unwrap().set(&sw("chat.edit"), true);
             s.settle_drafts();
             assert!(s.permissions.is_some(), "{label}: drawn");
             way(&mut s);

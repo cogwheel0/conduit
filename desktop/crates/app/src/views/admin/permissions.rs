@@ -8,7 +8,7 @@
 //! |---|---|---|
 //! | reading | `read` none, `failure` none | nothing to draw yet |
 //! | read, untouched | `changes` empty | every new read replaces it; Save not offered |
-//! | changed | `changes` some, `seen` = the `updated_at` of the read the first change was made on | Save sends only `changes`, with `seen` (refused with nothing sent if the group changed since); a new read keeps them and `seen` |
+//! | changed | `changes` some, each with the group's own value it was made over; `seen` = the `updated_at` of the read the first change was made on | Save sends only `changes`, with `seen` (refused with nothing sent if the group changed since); a new read keeps them and `seen`; after another change of ours, the next read is the new `seen` only if every changed switch is still what it was made over |
 //! | changed elsewhere | `rebase` | the next read takes its `updated_at` as `seen`: the changes stay, to be saved over what the server has now |
 //! | refresh failed | `refresh_failed`, `read` kept | the switches as last read; Save not offered until read again |
 
@@ -19,14 +19,31 @@ use conduit_protocol::{
     AdminReadFailure,
 };
 
+/// A switch: its section and key as the server names them, never joined
+/// (either may hold a dot).
+pub type Switch = (String, String);
+
+pub fn switch(e: &AdminPermission) -> Switch {
+    (e.section.clone(), e.key.clone())
+}
+
+/// The switch's `section.key` form, for a label lookup and for showing a
+/// switch with no label; never to identify one.
+pub fn path(s: &Switch) -> String {
+    format!("{}.{}", s.0, s.1)
+}
+
 #[derive(Clone, PartialEq)]
 pub struct PermissionsDraft {
     pub group_id: String,
     /// The last read that succeeded.
     pub read: Option<AdminGroupPermissions>,
-    /// `section.key` → the value picked here, only where it differs from
-    /// the group's own as read.
-    pub changes: BTreeMap<String, bool>,
+    /// The value picked here, only where it differs from the group's own
+    /// as read.
+    pub changes: BTreeMap<Switch, bool>,
+    /// For each change, the group's own value it was made over (or saved
+    /// over, after a refusal said the group changed elsewhere).
+    over: BTreeMap<Switch, Option<bool>>,
     pub seen: Option<i64>,
     /// The first read failed (nothing to draw).
     pub failure: Option<AdminReadFailure>,
@@ -35,6 +52,9 @@ pub struct PermissionsDraft {
     pub refresh_failed: bool,
     rebase: bool,
     ours: bool,
+    /// A save was made but its group not read back: no `updated_at` to
+    /// save against until the next read.
+    unbased: bool,
     generation: u64,
 }
 
@@ -44,11 +64,13 @@ impl PermissionsDraft {
             group_id,
             read: None,
             changes: BTreeMap::new(),
+            over: BTreeMap::new(),
             seen: None,
             failure: None,
             refresh_failed: false,
             rebase: false,
             ours: false,
+            unbased: false,
             generation: 0,
         }
     }
@@ -83,36 +105,47 @@ impl PermissionsDraft {
                 self.failure = Some(f);
                 if f != AdminReadFailure::Unreachable {
                     self.read = None;
-                    self.changes.clear();
-                    self.seen = None;
+                    self.revert();
                 }
             }
             None => {
-                let own = |entries: &[AdminPermission], p: &str| {
-                    entries.iter().find(|e| path(e) == p).map(|e| e.own)
+                let own_now = |s: &Switch| {
+                    reply
+                        .entries
+                        .iter()
+                        .find(|e| e.section == s.0 && e.key == s.1)
+                        .and_then(|e| e.own)
                 };
+                // A save may skip the changed-elsewhere refusal only when
+                // nobody else has changed any switch it writes since that
+                // switch was changed here.
                 if std::mem::take(&mut self.ours)
-                    && self
-                        .changes
-                        .keys()
-                        .all(|p| own(self.entries(), p) == own(&reply.entries, p))
+                    && self.over.iter().all(|(s, over)| own_now(s) == *over)
                 {
                     self.rebase = true;
+                }
+                if self.rebase {
+                    for (s, over) in &mut self.over {
+                        *over = own_now(s);
+                    }
                 }
                 if self.rebase || self.changes.is_empty() {
                     self.seen = (!self.changes.is_empty()).then_some(reply.updated_at);
                 }
                 self.rebase = false;
+                self.unbased = false;
                 self.failure = None;
                 self.refresh_failed = false;
                 self.read = Some(reply);
                 // A change that now matches what the group has is no change.
-                let own: BTreeMap<String, bool> = self
+                let own: BTreeMap<Switch, bool> = self
                     .entries()
                     .iter()
-                    .map(|e| (path(e), e.own.unwrap_or(false)))
+                    .map(|e| (switch(e), e.own.unwrap_or(false)))
                     .collect();
-                self.changes.retain(|p, v| own.get(p) != Some(v));
+                self.changes.retain(|s, v| own.get(s) != Some(v));
+                let changes = &self.changes;
+                self.over.retain(|s, _| changes.contains_key(s));
                 if self.changes.is_empty() {
                     self.seen = None;
                 }
@@ -128,39 +161,43 @@ impl PermissionsDraft {
             .unwrap_or(&[])
     }
 
-    fn entry(&self, path_of: &str) -> Option<&AdminPermission> {
-        self.entries().iter().find(|e| path(e) == path_of)
+    fn entry(&self, s: &Switch) -> Option<&AdminPermission> {
+        self.entries()
+            .iter()
+            .find(|e| e.section == s.0 && e.key == s.1)
     }
 
     /// The switch as drawn: the value picked here, else the group's own.
-    pub fn value(&self, path_of: &str) -> bool {
+    pub fn value(&self, s: &Switch) -> bool {
         self.changes
-            .get(path_of)
+            .get(s)
             .copied()
-            .unwrap_or_else(|| self.entry(path_of).and_then(|e| e.own).unwrap_or(false))
+            .unwrap_or_else(|| self.entry(s).and_then(|e| e.own).unwrap_or(false))
     }
 
     /// Sets a switch; back to the group's own value, it is no change.
-    pub fn set(&mut self, path_of: &str, value: bool) {
-        let Some(own) = self.entry(path_of).map(|e| e.own.unwrap_or(false)) else {
+    pub fn set(&mut self, s: &Switch, value: bool) {
+        let Some(own) = self.entry(s).map(|e| e.own) else {
             return;
         };
         if self.changes.is_empty() {
             self.seen = self.read.as_ref().map(|r| r.updated_at);
         }
-        if value == own {
-            self.changes.remove(path_of);
+        if value == own.unwrap_or(false) {
+            self.changes.remove(s);
+            self.over.remove(s);
         } else {
-            self.changes.insert(path_of.to_string(), value);
+            self.changes.insert(s.clone(), value);
+            self.over.entry(s.clone()).or_insert(own);
         }
         if self.changes.is_empty() {
             self.seen = None;
         }
     }
 
-    pub fn toggle(&mut self, path_of: &str) {
-        let now = self.value(path_of);
-        self.set(path_of, !now);
+    pub fn toggle(&mut self, s: &Switch) {
+        let now = self.value(s);
+        self.set(s, !now);
     }
 
     /// Reset to Defaults: the group grants nothing of its own. What it
@@ -168,14 +205,14 @@ impl PermissionsDraft {
     /// defaults in would pin them). Waits for Save; turns nothing on.
     pub fn reset_to_defaults(&mut self) {
         self.revert();
-        let on: Vec<String> = self
+        let on: Vec<Switch> = self
             .entries()
             .iter()
             .filter(|e| e.own == Some(true))
-            .map(path)
+            .map(switch)
             .collect();
-        for p in on {
-            self.set(&p, false);
+        for s in on {
+            self.set(&s, false);
         }
     }
 
@@ -183,35 +220,42 @@ impl PermissionsDraft {
     /// members get it anyway, and it is off because this draft turned it
     /// off or the group stores an explicit `false`.
     pub fn shows_still_granted(&self, e: &AdminPermission) -> bool {
-        let p = path(e);
+        let s = switch(e);
         e.granted
-            && !self.value(&p)
-            && (self.changes.get(&p) == Some(&false) || e.own == Some(false))
+            && !self.value(&s)
+            && (self.changes.get(&s) == Some(&false) || e.own == Some(false))
     }
 
     /// A save of these changes was made: they are the group's own now,
-    /// drawn and acted on as such until the read after it answers.
-    pub fn saved(&mut self) {
+    /// drawn and acted on as such until the read after it answers, at the
+    /// `updated_at` the save's read-back gave (none: nothing is saved
+    /// until that read).
+    pub fn saved(&mut self, updated_at: Option<i64>) {
         let changes = std::mem::take(&mut self.changes);
         if let Some(read) = self.read.as_mut() {
             for e in &mut read.entries {
-                if let Some(v) = changes.get(&path(e)) {
+                if let Some(v) = changes.get(&switch(e)) {
                     e.own = Some(*v);
                 }
             }
+            match updated_at {
+                Some(at) => read.updated_at = at,
+                None => self.unbased = true,
+            }
         }
-        self.seen = None;
+        self.revert();
     }
 
     /// Another change of ours to this group was made, moving its
     /// `updated_at`: the next read is the base the changes are saved over,
-    /// unless it shows a switch changed here was changed elsewhere too.
+    /// unless it shows a switch changed here was changed elsewhere since.
     pub fn rebase_if_unchanged_on_next_read(&mut self) {
         self.ours = true;
     }
 
     pub fn revert(&mut self) {
         self.changes.clear();
+        self.over.clear();
         self.seen = None;
     }
 
@@ -222,18 +266,18 @@ impl PermissionsDraft {
     }
 
     /// The sensitive switches the changes turn on, in the editor's order.
-    pub fn sensitive_on(&self) -> Vec<String> {
+    pub fn sensitive_on(&self) -> Vec<Switch> {
         self.entries()
             .iter()
-            .filter(|e| e.sensitive && self.changes.get(&path(e)) == Some(&true))
-            .map(path)
+            .filter(|e| e.sensitive && self.changes.get(&switch(e)) == Some(&true))
+            .map(switch)
             .collect()
     }
 
     /// The save as it would be sent: only the changes, with the
     /// `updated_at` they began from.
     pub fn edit(&self, account_id: &str) -> Option<AdminGroupEdit> {
-        if self.changes.is_empty() || self.refresh_failed || self.read.is_none() {
+        if self.changes.is_empty() || self.refresh_failed || self.unbased || self.read.is_none() {
             return None;
         }
         Some(AdminGroupEdit {
@@ -245,31 +289,29 @@ impl PermissionsDraft {
             r#move: false,
             parent_group_id: None,
             share: None,
-            // Named by the entry's own section and key, never by splitting
-            // the path: either may hold a dot.
             permission_changes: self
                 .changes
                 .iter()
-                .filter_map(|(p, v)| {
-                    let e = self.entry(p)?;
-                    Some(AdminPermissionChange {
-                        section: e.section.clone(),
-                        key: e.key.clone(),
-                        value: *v,
-                    })
+                .map(|((section, key), value)| AdminPermissionChange {
+                    section: section.clone(),
+                    key: key.clone(),
+                    value: *value,
                 })
                 .collect(),
         })
     }
 }
 
-pub fn path(e: &AdminPermission) -> String {
-    format!("{}.{}", e.section, e.key)
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// A switch from the familiar `section.key` form, split at the first
+    /// dot: test input only.
+    pub(crate) fn sw(path: &str) -> Switch {
+        let (section, key) = path.split_once('.').unwrap();
+        (section.into(), key.into())
+    }
 
     pub(crate) fn entry(path: &str, own: Option<bool>, granted: bool) -> AdminPermission {
         let (section, key) = path.split_once('.').unwrap();
@@ -316,8 +358,8 @@ pub(crate) mod tests {
     fn a_save_sends_only_the_switches_changed_with_the_updated_at_they_began_on() {
         let mut d = read(100);
         assert!(d.edit("a").is_none(), "nothing changed, nothing to save");
-        d.toggle("chat.edit");
-        d.set("features.api_keys", false);
+        d.toggle(&sw("chat.edit"));
+        d.set(&sw("features.api_keys"), false);
         let edit = d.edit("a").unwrap();
         assert_eq!(edit.seen_updated_at, 100);
         let sent: Vec<(String, bool)> = edit
@@ -337,16 +379,43 @@ pub(crate) mod tests {
             (None, None, false)
         );
         // Back to what the group has: no change left to send.
-        d.toggle("chat.edit");
-        d.set("features.api_keys", true);
+        d.toggle(&sw("chat.edit"));
+        d.set(&sw("features.api_keys"), true);
         assert!(d.edit("a").is_none());
         assert!(d.seen.is_none());
+        // Two switches whose section and key join alike are sent apart.
+        let mut entries = lamp_room();
+        entries.push(entry("custom.section.flag", None, false));
+        entries.push(AdminPermission {
+            section: "custom.section".into(),
+            key: "flag".into(),
+            ..entry("custom.x", None, false)
+        });
+        let mut d = PermissionsDraft::new("g-lamp".into());
+        let (g, _) = d.request("a");
+        d.adopt(g, reply("g-lamp", 100, entries));
+        d.set(&("custom".into(), "section.flag".into()), true);
+        d.set(&("custom.section".into(), "flag".into()), true);
+        let sent: Vec<(String, String, bool)> = d
+            .edit("a")
+            .unwrap()
+            .permission_changes
+            .into_iter()
+            .map(|c| (c.section, c.key, c.value))
+            .collect();
+        assert_eq!(
+            sent,
+            vec![
+                ("custom".into(), "section.flag".into(), true),
+                ("custom.section".into(), "flag".into(), true),
+            ]
+        );
     }
 
     #[test]
     fn reset_to_defaults_makes_the_group_grant_nothing_of_its_own() {
         let mut d = read(100);
-        d.set("chat.edit", true);
+        d.set(&sw("chat.edit"), true);
         d.reset_to_defaults();
         // (switch) → drawn, sent: what the group turned on goes off; what it
         // never set stays unset, so members get the defaults and parents'.
@@ -356,8 +425,8 @@ pub(crate) mod tests {
             ("features.notes", None),
             ("chat.edit", None),
         ] {
-            assert!(!d.value(p), "{p}: drawn");
-            assert_eq!(d.changes.get(p).copied(), sent, "{p}: sent");
+            assert!(!d.value(&sw(p)), "{p}: drawn");
+            assert_eq!(d.changes.get(&sw(p)).copied(), sent, "{p}: sent");
         }
         assert!(
             d.sensitive_on().is_empty(),
@@ -385,7 +454,7 @@ pub(crate) mod tests {
                 reply("g-lamp", 100, vec![entry("chat.edit", own, granted)]),
             );
             if off_here {
-                d.set("chat.edit", false);
+                d.set(&sw("chat.edit"), false);
             }
             let e = d.entries()[0].clone();
             assert_eq!(
@@ -397,26 +466,62 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn two_switches_whose_names_join_alike_stay_apart() {
+        let dotted_section = AdminPermission {
+            section: "custom.section".into(),
+            key: "flag".into(),
+            own: Some(true),
+            granted: false,
+            sensitive: false,
+        };
+        let dotted_key = AdminPermission {
+            section: "custom".into(),
+            key: "section.flag".into(),
+            own: None,
+            granted: false,
+            sensitive: false,
+        };
+        let mut d = PermissionsDraft::new("g-lamp".into());
+        let (g, _) = d.request("a");
+        d.adopt(g, reply("g-lamp", 100, vec![dotted_section, dotted_key]));
+        let (a, b) = (
+            ("custom.section".to_string(), "flag".to_string()),
+            ("custom".to_string(), "section.flag".to_string()),
+        );
+        d.toggle(&b);
+        assert!(d.value(&a), "the other one is left as it was");
+        assert!(d.value(&b));
+        let sent: Vec<(String, String, bool)> = d
+            .edit("a")
+            .unwrap()
+            .permission_changes
+            .into_iter()
+            .map(|c| (c.section, c.key, c.value))
+            .collect();
+        assert_eq!(sent, vec![("custom".into(), "section.flag".into(), true)]);
+    }
+
+    #[test]
     fn only_sensitive_switches_turned_on_ask() {
         // (changes) → the ones that ask
         type Way = fn(&mut PermissionsDraft);
         let rows: [(&str, Way, Vec<&str>); 4] = [
             (
                 "tools on",
-                |d| d.set("workspace.tools", true),
+                |d| d.set(&sw("workspace.tools"), true),
                 vec!["workspace.tools"],
             ),
             (
                 "api keys off",
-                |d| d.set("features.api_keys", false),
+                |d| d.set(&sw("features.api_keys"), false),
                 vec![],
             ),
-            ("chat edit on", |d| d.set("chat.edit", true), vec![]),
+            ("chat edit on", |d| d.set(&sw("chat.edit"), true), vec![]),
             (
                 "tools on, api keys off",
                 |d| {
-                    d.set("workspace.tools", true);
-                    d.set("features.api_keys", false);
+                    d.set(&sw("workspace.tools"), true);
+                    d.set(&sw("features.api_keys"), false);
                 },
                 vec!["workspace.tools"],
             ),
@@ -424,6 +529,7 @@ pub(crate) mod tests {
         for (label, way, asks) in rows {
             let mut d = read(100);
             way(&mut d);
+            let asks: Vec<Switch> = asks.into_iter().map(sw).collect();
             assert_eq!(d.sensitive_on(), asks, "{label}");
         }
     }
@@ -436,21 +542,21 @@ pub(crate) mod tests {
         let mut newer = lamp_room();
         newer[3].own = Some(true);
         d.adopt(g, reply("g-lamp", 110, newer.clone()));
-        assert!(d.value("chat.edit"));
+        assert!(d.value(&sw("chat.edit")));
         assert!(d.edit("a").is_none());
         // Changed: kept over the new read, still saved against the
         // updated_at it began on (so a change elsewhere refuses it).
         let mut d = read(100);
-        d.set("workspace.tools", true);
+        d.set(&sw("workspace.tools"), true);
         let (g, _) = d.request("a");
         d.adopt(g, reply("g-lamp", 110, lamp_room()));
-        assert!(d.value("workspace.tools"));
+        assert!(d.value(&sw("workspace.tools")));
         assert_eq!(d.edit("a").unwrap().seen_updated_at, 100);
         // Refused as changed elsewhere: the next read is its new base.
         d.rebase_on_next_read();
         let (g, _) = d.request("a");
         d.adopt(g, reply("g-lamp", 120, lamp_room()));
-        assert!(d.value("workspace.tools"));
+        assert!(d.value(&sw("workspace.tools")));
         assert_eq!(d.edit("a").unwrap().seen_updated_at, 120);
         // An older ask's answer, or another group's, is dropped.
         let (old, _) = d.request("a");
@@ -476,11 +582,11 @@ pub(crate) mod tests {
             (AdminReadFailure::NotAdmin, false),
         ] {
             let mut d = read(100);
-            d.set("chat.edit", true);
+            d.set(&sw("chat.edit"), true);
             let (g, _) = d.request("a");
             d.adopt(g, failed(f));
             assert_eq!(d.read.is_some(), kept, "{f:?}: read");
-            assert_eq!(d.value("chat.edit"), kept, "{f:?}: changes");
+            assert_eq!(d.value(&sw("chat.edit")), kept, "{f:?}: changes");
             assert!(d.edit("a").is_none(), "{f:?}: no save meanwhile");
         }
         // Nothing read yet: the failure is said.
