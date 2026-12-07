@@ -389,16 +389,32 @@ bool _opensFence(String value, int start) {
       );
 }
 
+final _blockRefLine = RegExp(
+  r'^(?:[ \t]*>| {0,3}(?:[*+-]|\d{1,9}[.)])[ \t]+)*[ \t]*\[',
+);
+
 /// Whether any non-fenced line can open a multi-line code span. When every
-/// backtick run outside fenced blocks pairs cleanly on its own line (and has
-/// no `<` that could hide a backtick inside raw HTML or an autolink), no
-/// multi-line code span can exist.
+/// backtick run outside fenced blocks pairs cleanly on its own line (and no
+/// `<`, inline link/image destination, or link reference definition in the
+/// paragraph can hide a backtick), no multi-line code span can exist.
 bool _mayHaveMultilineCodeSpan(List<String> lines, List<bool> fenced) {
+  var paragraphHasLink = false;
   for (var index = 0; index < lines.length; index++) {
-    if (fenced[index]) continue;
+    if (fenced[index]) {
+      paragraphHasLink = false;
+      continue;
+    }
     final line = lines[index];
+    if (line.trim().isEmpty) {
+      paragraphHasLink = false;
+      continue;
+    }
+    if (line.contains('](') ||
+        (line.contains(']:') && _blockRefLine.hasMatch(line))) {
+      paragraphHasLink = true;
+    }
     if (!line.contains('`')) continue;
-    if (line.contains('<')) return true;
+    if (paragraphHasLink || line.contains('<')) return true;
     var openRun = 0;
     var pos = 0;
     while (pos < line.length) {
