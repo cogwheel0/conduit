@@ -667,7 +667,7 @@ final class ProfileService {
   /// the codes may have been replaced; nothing is sent again by itself.
   /// An answer that lands after another account took charge shows nothing
   /// and ends nothing here: the change was that account's.
-  Future<OkResult> regenerateTwoStep(AccountTwoStepCode request) {
+  Future<OkResult> regenerateTwoStep(AccountTwoStepCode request) async {
     final session = _session();
     // New codes end the session: a replacement of this account under way
     // ends with it. One asked for an account no longer in use touches
@@ -778,7 +778,7 @@ final class ProfileService {
   /// the authenticator. Nothing is revoked on the server until it is
   /// confirmed, so an answer that is lost, or carries no step, is told as
   /// failed and ends nothing.
-  Future<OkResult> replaceTwoStep(AccountTwoStepCode request) {
+  Future<OkResult> replaceTwoStep(AccountTwoStepCode request) async {
     final session = _session();
     // Asked for an account no longer in use: refused before anything is
     // dropped.
