@@ -672,8 +672,8 @@ void main() {
         .equals(HermesDesktopAuthKind.dashboardCookie);
   });
 
-  test('a switch that cannot be saved lists no native profiles, and leaves '
-      'the page usable', () async {
+  test('a switch that cannot be saved is undone, and a second tap '
+      'switches', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     final blockedHttp = HttpOverrides.current;
     HttpOverrides.global = _RealHttpOverrides();
@@ -686,18 +686,32 @@ void main() {
       secrets: secrets,
       preferences: (seed) => preferences = _RefusesConnectionsWrite(seed),
     );
+    final offer = _DashboardEditor.offer;
     editor.browser
       ..signsIn = true
-      // The browser signs in; the save after it cannot be written.
-      ..whileOpen = () async => preferences.refusing = true;
+      // The browser signs in; only the first save after it cannot be written.
+      ..whileOpen = () async =>
+          preferences.refusing = editor.browser.opened == 1;
 
-    await editor.module.handleChange(_DashboardEditor.offer, true, _l10n);
+    await editor.module.handleChange(offer, true, _l10n);
 
+    final page = editor.container.read(
+      settingsPagesProvider,
+    )[_DashboardEditor.page]!;
+    check(editor.row(offer)?.disabled).equals(false);
     check(editor.row(_row('delete', _work))?.disabled).equals(false);
+    check(page.edited).isFalse();
+    check(page.announcement).equals(_l10n.directConnectionSaveFailed);
     check(preferences.refused).isTrue();
     check((await editor.saved()).desktopAuthKind)
         .equals(HermesDesktopAuthKind.dashboardCookie);
     check(gateway.profileListings).equals(0);
+
+    await editor.module.handleChange(offer, true, _l10n);
+
+    check(editor.browser.opened).equals(2);
+    check((await editor.saved()).desktopAuthKind)
+        .equals(HermesDesktopAuthKind.nativePkce);
   });
 
   group('a profile listing begun before the switch', () {

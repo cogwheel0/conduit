@@ -2108,9 +2108,9 @@ class HermesSettingsPages extends SettingsPageModule {
     } finally {
       editor.nativeSwitchUnderWay = false;
       // Drawn again however the switch ended, so the page takes taps again;
-      // a listing draws it too. Listed with the sign-in the connection is
-      // saved with: a draft that switched but could not be saved would renew
-      // tokens it cannot store.
+      // a listing draws it too. Listed only with the sign-in the connection
+      // is saved with as last read: after a save that could not be read back,
+      // a listing with the new sign-in would renew tokens it cannot store.
       if (identical(_editors[key], editor) &&
           editor.controller?.desktopAuthKind ==
               _saved(editor).desktopAuthKind) {
@@ -2175,6 +2175,11 @@ class HermesSettingsPages extends SettingsPageModule {
     if (!_offersNativeSignIn(editor)) {
       return _applyEditor(l10n, key, editor, withPages: false);
     }
+    final before = (
+      authChosen: editor.authChosen,
+      offeredFor: editor.nativeSignInOfferedFor,
+      edited: editor.edited,
+    );
     editor
       ..authChosen = true
       ..nativeSignInOfferedFor = null
@@ -2182,7 +2187,7 @@ class HermesSettingsPages extends SettingsPageModule {
     controller.setDesktopAuthKind(HermesDesktopAuthKind.nativePkce);
     // The switch is shown, edited, before it is saved: a renderer clears the
     // edits it holds only when the page turns from edited to saved, so Back
-    // after the save asks nothing. A save that fails leaves it edited.
+    // after the save asks nothing.
     await _applyEditor(l10n, key, editor, withPages: false);
     // Saved before anything lists profiles with the new sign-in: a listing
     // can replace the profile the connection keeps, and a token renewal it
@@ -2193,6 +2198,18 @@ class HermesSettingsPages extends SettingsPageModule {
         controller.buildDraft(_saved(editor)).config,
       );
       await _test(l10n, key, editor);
+    } else if (identical(_editors[key], editor)) {
+      // Undone when it cannot be saved: the draft signs in through the
+      // dashboard again, as the connection still does, and the offer is back
+      // to try again. The new tokens stay stored beside the dashboard
+      // session, which does not use them; a retry replaces them.
+      editor
+        ..authChosen = before.authChosen
+        ..nativeSignInOfferedFor = before.offeredFor
+        ..edited = before.edited;
+      controller
+        ..setDesktopAuthKind(HermesDesktopAuthKind.dashboardCookie)
+        ..reportFailure(l10n.directConnectionSaveFailed);
     }
     await _applyEditor(l10n, key, editor, withPages: false);
   }
