@@ -590,6 +590,17 @@ impl QuickAskView {
                             crate::views::chat::rows::queued_announcement(*state, cx.l10n());
                         conduit_components::announce::announce(text, priority, cx);
                     }
+                    // Said in the footer as in the main window: a page that
+                    // did not load would otherwise leave the button ready
+                    // with nothing to say why.
+                    ChatStoreEvent::Failed { action, reason, .. } => {
+                        this.notice = Some(crate::views::chat_pane::failure_text(
+                            *action,
+                            reason.as_deref(),
+                            cx.l10n(),
+                        ));
+                        cx.notify();
+                    }
                     _ => {}
                 },
             ),

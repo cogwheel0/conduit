@@ -5440,5 +5440,10 @@
   "chatListSectionExpanded": "Развёрнуто",
   "chatListSectionCollapsed": "Свёрнуто",
   "archivedChatsEmpty": "Нет архивных чатов",
+  "chatShowEarlier": "Показать ранние",
+  "chatShowEarlierFailed": "Не удалось загрузить предыдущие сообщения. Повторите попытку.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
   "memoryServerOff": "На этом сервере память отключена."
 }

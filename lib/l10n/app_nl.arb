@@ -5402,5 +5402,10 @@
   "chatListSectionExpanded": "Uitgevouwen",
   "chatListSectionCollapsed": "Ingevouwen",
   "archivedChatsEmpty": "Geen gearchiveerde chats",
+  "chatShowEarlier": "Eerdere tonen",
+  "chatShowEarlierFailed": "Eerdere berichten konden niet worden geladen. Probeer het opnieuw.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
   "memoryServerOff": "Herinneringen staan uit op deze server."
 }

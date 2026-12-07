@@ -10009,5 +10009,10 @@
   "chatListSectionExpanded": "Rozwinięte",
   "chatListSectionCollapsed": "Zwinięte",
   "archivedChatsEmpty": "Brak zarchiwizowanych czatów",
+  "chatShowEarlier": "Pokaż starsze",
+  "chatShowEarlierFailed": "Nie udało się wczytać wcześniejszych wiadomości. Spróbuj ponownie.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
   "memoryServerOff": "Wspomnienia są wyłączone na tym serwerze."
 }

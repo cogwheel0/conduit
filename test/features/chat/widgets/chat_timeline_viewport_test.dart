@@ -3560,6 +3560,78 @@ void main() {
     check(controller.visibleMessageIds)
         .deepEquals(['first', 'duplicate', 'last']);
   });
+
+  testWidgets('leadingContent renders above the oldest message and preserves anchor on prepend', (
+    tester,
+  ) async {
+    final controller = ChatTimelineViewportController();
+    var ids = List<String>.generate(20, (i) => 'm-${20 + i}');
+    var hasOlder = true;
+
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      _viewportHost(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return _viewport(
+              controller: controller,
+              ids: ids,
+              maintainVisibleAnchor: true,
+              leadingContent: hasOlder
+                  ? TextButton(
+                      key: const ValueKey<String>('chat-show-earlier-button'),
+                      onPressed: () {
+                        setState(() {
+                          ids = [
+                            ...List<String>.generate(10, (i) => 'm-${10 + i}'),
+                            ...ids,
+                          ];
+                          hasOlder = false;
+                        });
+                      },
+                      child: const Text('Show earlier'),
+                    )
+                  : null,
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Scroll all the way to the oldest edge to reveal Show earlier.
+    final toOldest = controller.animateToOldest(
+      duration: const Duration(milliseconds: 100),
+      curve: Curves.linear,
+    );
+    await tester.pumpAndSettle();
+    await toOldest;
+
+    final buttonFinder = find.byKey(
+      const ValueKey<String>('chat-show-earlier-button'),
+    );
+    check(buttonFinder.evaluate()).length.equals(1);
+    final firstOldestBefore = tester.getTopLeft(
+      find.byKey(const ValueKey<String>('label-m-20')),
+    );
+    check(tester.getTopLeft(buttonFinder).dy).isLessThan(firstOldestBefore.dy);
+
+    // Tapping Show earlier prepends 10 older rows and hides the button.
+    // The row that was at the oldest edge stays where it was: the page
+    // above it moved, not the chat.
+    await tester.tap(buttonFinder);
+    await tester.pumpAndSettle();
+    check(buttonFinder.evaluate()).isEmpty();
+    check(ids.first).equals('m-10');
+    check(ids.length).equals(30);
+    final firstOldestAfter = tester.getTopLeft(
+      find.byKey(const ValueKey<String>('label-m-20')),
+    );
+    check((firstOldestAfter.dy - firstOldestBefore.dy).abs()).isLessThan(1);
+    rebuild(() {});
+    await tester.pump();
+  });
 }
 
 Widget _viewportHost(
@@ -3587,6 +3659,7 @@ Widget _viewport({
   // Defaults to the inverse so free-scroll anchor maintenance and automatic
   // latest ownership remain mutually exclusive in tests, as in ChatPage.
   bool? followLatest,
+  Widget? leadingContent,
   Widget? liveFooter,
   Widget? trailingContent,
   bool hideUntilSettled = false,
@@ -3612,6 +3685,7 @@ Widget _viewport({
     onRowExtentMeasured: onRowExtentMeasured,
     initialAnchor: initialAnchor,
     pinnedUserMessageId: pinnedUserMessageId,
+    leadingContent: leadingContent,
     liveFooter: liveFooter,
     trailingContent: trailingContent,
     topContentInset: _topContentInset,

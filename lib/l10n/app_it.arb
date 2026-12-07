@@ -5403,5 +5403,10 @@
   "chatListSectionExpanded": "Espanso",
   "chatListSectionCollapsed": "Compresso",
   "archivedChatsEmpty": "Nessuna chat archiviata",
+  "chatShowEarlier": "Mostra precedenti",
+  "chatShowEarlierFailed": "Impossibile caricare i messaggi precedenti. Riprova.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
   "memoryServerOff": "Le memorie sono disattivate su questo server."
 }

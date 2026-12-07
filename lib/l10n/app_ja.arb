@@ -7225,5 +7225,10 @@
   "chatListSectionExpanded": "展開",
   "chatListSectionCollapsed": "折りたたみ",
   "archivedChatsEmpty": "アーカイブ済みのチャットはありません",
+  "chatShowEarlier": "以前のメッセージを表示",
+  "chatShowEarlierFailed": "以前のメッセージを読み込めませんでした。もう一度お試しください。",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
   "memoryServerOff": "このサーバーではメモリがオフになっています。"
 }

@@ -2646,15 +2646,196 @@ final hermesUnsettledRunsProvider =
       HermesUnsettledRuns.new,
     );
 
-/// Invalidates asynchronous Hermes-session opens whenever navigation changes.
+/// Invalidates asynchronous Hermes-session opens whenever navigation changes,
+/// cancelling any in-flight open request so switching sessions drops stale
+/// network reads immediately.
 class HermesSessionNavigationEpoch extends Notifier<int> {
+  CancelToken? _activeOpenCancelToken;
+
   @override
-  int build() => 0;
+  int build() {
+    ref.onDispose(() {
+      _cancelActiveOpen();
+    });
+    return 0;
+  }
+
+  void _cancelActiveOpen() {
+    final token = _activeOpenCancelToken;
+    _activeOpenCancelToken = null;
+    if (token != null && !token.isCancelled) {
+      token.cancel('Hermes session navigation superseded');
+    }
+  }
 
   int bump() {
+    _cancelActiveOpen();
     state++;
     return state;
   }
+
+  /// Starts a cancellable open attempt for the current epoch. Any earlier
+  /// in-flight open is cancelled first.
+  ({int epoch, CancelToken cancelToken}) beginOpen() {
+    _cancelActiveOpen();
+    state++;
+    final token = CancelToken();
+    _activeOpenCancelToken = token;
+    return (epoch: state, cancelToken: token);
+  }
+
+  void finishOpen(CancelToken token) {
+    if (identical(_activeOpenCancelToken, token)) {
+      _activeOpenCancelToken = null;
+    }
+  }
+
+  /// Whether an open is still in flight: its tile shows the loading state
+  /// until the last one ends, however many took over from it.
+  bool get openInFlight => _activeOpenCancelToken != null;
+}
+
+/// The Hermes session id currently loading for navigation, if any.
+class HermesOpeningSessionId extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void set(String? sessionId) {
+    if (state != sessionId) state = sessionId;
+  }
+}
+
+/// Tail-first paging state for the active Hermes session on screen.
+final class HermesTranscriptPagingState {
+  const HermesTranscriptPagingState({
+    required this.sessionId,
+    required this.loadedRaw,
+    required this.hasOlder,
+    this.nextOffset,
+    this.nextCursor,
+    this.honoredLatest = false,
+    this.byCursor = false,
+    this.isLoadingOlder = false,
+    this.olderRequest,
+  });
+
+  final String sessionId;
+  final List<Map<String, dynamic>> loadedRaw;
+  final bool hasOlder;
+  final int? nextOffset;
+  final String? nextCursor;
+  final bool honoredLatest;
+
+  /// Whether the window pages by cursor (a Bot Chat), even once no cursor
+  /// is left ([HermesTranscriptPage.byCursor]).
+  final bool byCursor;
+  final bool isLoadingOlder;
+
+  /// The older-page read the spinner belongs to: a read that started before
+  /// the window moved still finishes, and only its own spinner is its to end.
+  final int? olderRequest;
+
+  HermesTranscriptPagingState copyWith({
+    List<Map<String, dynamic>>? loadedRaw,
+    bool? hasOlder,
+    int? nextOffset,
+    bool clearNextOffset = false,
+    String? nextCursor,
+    bool clearNextCursor = false,
+    bool? honoredLatest,
+    bool? isLoadingOlder,
+    int? olderRequest,
+    bool clearOlderRequest = false,
+  }) => HermesTranscriptPagingState(
+    sessionId: sessionId,
+    loadedRaw: loadedRaw ?? this.loadedRaw,
+    hasOlder: hasOlder ?? this.hasOlder,
+    nextOffset: clearNextOffset ? null : (nextOffset ?? this.nextOffset),
+    nextCursor: clearNextCursor ? null : (nextCursor ?? this.nextCursor),
+    honoredLatest: honoredLatest ?? this.honoredLatest,
+    byCursor: byCursor,
+    isLoadingOlder: isLoadingOlder ?? this.isLoadingOlder,
+    olderRequest: clearOlderRequest ? null : (olderRequest ?? this.olderRequest),
+  );
+}
+
+/// [paging] with [removedRows] rows that an undo took off the chat's end
+/// shifted out of its window: the next older page then starts where the chat
+/// now ends, rather than past rows this chat never showed.
+HermesTranscriptPagingState? shiftHermesPagingAfterUndo(
+  HermesTranscriptPagingState? paging, {
+  required String sessionId,
+  required Set<int> removedRowIds,
+}) {
+  if (paging == null ||
+      paging.sessionId != sessionId ||
+      removedRowIds.isEmpty ||
+      !paging.honoredLatest) {
+    return paging;
+  }
+  // Only the rows this window holds leave it; an undone turn that grew past
+  // the window's end was never part of it, and dropping rows for it would
+  // empty a window that still starts where it did.
+  final loaded = <Map<String, dynamic>>[
+    for (final row in paging.loadedRaw)
+      if (!removedRowIds.contains(hermesTranscriptRowId(row))) row,
+  ];
+  // An undo takes the newest turn, so every removed row stood nearer the end
+  // than this window's oldest row and counts against its offset.
+  final nextOffset = paging.nextOffset;
+  return HermesTranscriptPagingState(
+    sessionId: sessionId,
+    loadedRaw: loaded,
+    hasOlder: paging.hasOlder,
+    nextOffset: nextOffset == null
+        ? null
+        : (nextOffset - removedRowIds.length).clamp(0, nextOffset),
+    nextCursor: paging.nextCursor,
+    honoredLatest: paging.honoredLatest,
+    byCursor: paging.byCursor,
+    isLoadingOlder: paging.isLoadingOlder,
+    olderRequest: paging.olderRequest,
+  );
+}
+
+class HermesTranscriptPaging extends Notifier<HermesTranscriptPagingState?> {
+  @override
+  HermesTranscriptPagingState? build() => null;
+
+  void set(HermesTranscriptPagingState? next) {
+    state = next;
+  }
+
+  void clear() {
+    if (state != null) state = null;
+  }
+
+  /// Starts an older-page read for [sessionId] and answers a token naming it:
+  /// the spinner a read ends is the one it set, even when the window moved in
+  /// the meantime.
+  int beginLoadingOlder(String sessionId) {
+    final current = state;
+    final token = ++_olderRequests;
+    if (current != null && current.sessionId == sessionId) {
+      state = current.copyWith(isLoadingOlder: true, olderRequest: token);
+    }
+    return token;
+  }
+
+  /// Ends an older-page read's spinner for [sessionId], leaving a newer read's
+  /// alone. Safe to call after the widget that started the read has gone.
+  void clearLoadingOlder(String sessionId, {int? request}) {
+    final current = state;
+    if (current == null ||
+        current.sessionId != sessionId ||
+        !current.isLoadingOlder ||
+        (request != null && current.olderRequest != request)) {
+      return;
+    }
+    state = current.copyWith(isLoadingOlder: false, clearOlderRequest: true);
+  }
+
+  int _olderRequests = 0;
 }
 
 /// Earlier messages of REST copies of other apps' chats, saved on this device.
@@ -2667,6 +2848,16 @@ final hermesSessionNavigationEpochProvider =
       HermesSessionNavigationEpoch.new,
     );
 
+final hermesOpeningSessionIdProvider =
+    NotifierProvider<HermesOpeningSessionId, String?>(
+      HermesOpeningSessionId.new,
+    );
+
+final hermesTranscriptPagingProvider =
+    NotifierProvider<HermesTranscriptPaging, HermesTranscriptPagingState?>(
+      HermesTranscriptPaging.new,
+    );
+
 /// This library's share of a chat session scope (`ChatSessionScope` in the
 /// chat library): the Hermes state that belongs to the chat on screen rather
 /// than to the connection. The connection, its service, sessions list and
@@ -2675,6 +2866,8 @@ List<Override> chatSessionScopedHermesOverrides() => <Override>[
   hermesSessionNavigationEpochProvider.overrideWith(
     HermesSessionNavigationEpoch.new,
   ),
+  hermesOpeningSessionIdProvider.overrideWith(HermesOpeningSessionId.new),
+  hermesTranscriptPagingProvider.overrideWith(HermesTranscriptPaging.new),
   hermesActiveSessionProvider.overrideWith(HermesActiveSession.new),
   hermesFastTierSelectionProvider.overrideWith(HermesFastTierSelection.new),
   hermesDesktopTurnStateProvider.overrideWith(_hermesDesktopTurnState),
