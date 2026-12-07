@@ -6176,6 +6176,10 @@ fn default_chat_search_query_limit() -> i64 {
 }
 
 /// One search hit: the chat, and where the match was.
+///
+/// The account in charge's server answers while it can, so a hit may be a
+/// chat this device has not pulled; chats kept on this device only are
+/// among the hits too.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatSearchHit {
@@ -6187,6 +6191,12 @@ pub struct ChatSearchHit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snippet: Option<String>,
     pub updated_at_ms: i64,
+    /// The chat as the list has it, for a row's menus and markers; null
+    /// for a chat the host's list does not hold (one past the loaded page,
+    /// or found only by the server), which a window can open but has no
+    /// menu rules for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<ChatSummary>,
 }
 
 /// Reply to `chats.search`.

@@ -9,42 +9,6 @@ class SearchQuery extends _$SearchQuery {
   void set(String query) => state = query;
 }
 
-/// Offline full-text search over the synced Drift history (CDT-RFC-001 Phase 4).
-///
-/// Runs ranked FTS5 search via [SearchDao.search] and maps the hits to the same
-/// list-summary [Conversation] shape the server search returns, so callers can
-/// treat online and offline results identically. Returns `[]` when there is no
-/// active database (no server / reviewer mode) or before the index is built
-/// (the DAO short-circuits on the `fts_built` gate). Results are already bm25
-/// ascending (most relevant first); order is preserved.
-Future<List<Conversation>> _offlineSearch(
-  Ref ref,
-  String query, {
-  ChatStorageKind? storage,
-}) async {
-  try {
-    final repository = ref.read(chatDatabaseRepositoryProvider);
-    final hits = storage == null
-        ? await repository.searchMergedChats(query, limit: 50)
-        : await repository.searchChatsInStorage(
-            query,
-            storage: storage,
-            limit: 50,
-          );
-    return hits
-        .map((located) {
-          return withChatStorageProvenance(
-            conversationFromSearchHit(located.hit),
-            located.storage,
-          );
-        })
-        .toList(growable: false);
-  } catch (e) {
-    DebugLogger.error('offline-search-failed', scope: 'search', error: e);
-    return const [];
-  }
-}
-
 /// How long the stores a search reads must stay quiet before it reruns.
 const Duration _searchRerunDelay = Duration(milliseconds: 250);
 
@@ -86,7 +50,37 @@ void _rerunWhenChatsChange(Ref ref, ChatDatabaseRepository repository) {
   });
 }
 
-// Server-side search provider for chats, with an offline FTS5 fallback.
+/// Where the sidebar's search looks, for the account in charge now.
+///
+/// LibreChat's server is asked only once its capabilities say it can
+/// search; until they load, its stored copy answers, and this changes
+/// when they do, which runs the search again.
+final chatSearchSourcesProvider = Provider<ChatSearchSources>((ref) {
+  final repository = ref.watch(chatDatabaseRepositoryProvider);
+  if (ref.watch(primaryAccountKindProvider) != PrimaryAccountKind.libreChat) {
+    final api = ref.watch(apiServiceProvider);
+    return ChatSearchSources(
+      repository: repository,
+      account: api == null ? null : ChatStorageKind.openWebUi,
+      openWebUi: api,
+      hermesOnly: ref.watch(hermesOnlyModeProvider),
+    );
+  }
+  // A LibreChat account owns the Chats tab, whatever Hermes-only says: it
+  // reads only that no Open WebUI server is active.
+  final api = ref.watch(libreChatApiServiceProvider);
+  final searches =
+      api != null &&
+      (ref.watch(libreChatCapabilitiesProvider).asData?.value.serverSearch ??
+          false);
+  return ChatSearchSources(
+    repository: repository,
+    account: api == null ? null : ChatStorageKind.libreChat,
+    libreChat: searches ? api : null,
+  );
+});
+
+/// The sidebar's chat search ([searchChats]).
 @riverpod
 Future<List<Conversation>> serverSearch(Ref ref, String query) async {
   final trimmedQuery = query.trim();
@@ -110,152 +104,19 @@ Future<List<Conversation>> serverSearch(Ref ref, String query) async {
         .toList(growable: false);
   }
 
-  final api = ref.watch(apiServiceProvider);
-  if (api == null) {
-    // Offline: serve ranked results straight from the local
-    // FTS index over synced history (CDT-RFC-001 Phase 4 acceptance).
-    // Watching the repository reruns the search when the account that owns
-    // the Chats tab changes (Open WebUI parked, one LibreChat account for
-    // another), and a search finishing after that change is dropped.
-    final repository = ref.watch(chatDatabaseRepositoryProvider);
-    _rerunWhenChatsChange(ref, repository);
-    DebugLogger.log('offline-search', scope: 'search');
-    final results = await _offlineSearch(ref, trimmedQuery);
-    if (!ref.mounted ||
-        !identical(ref.read(chatDatabaseRepositoryProvider), repository)) {
-      return const [];
-    }
-    return results;
+  // Watching the sources reruns the search when the account that owns the
+  // Chats tab changes (Open WebUI parked, one LibreChat account for
+  // another), and a search finishing after that change is dropped.
+  final sources = ref.watch(chatSearchSourcesProvider);
+  if (sources.openWebUi == null && sources.libreChat == null) {
+    _rerunWhenChatsChange(ref, sources.repository);
   }
-
-  try {
-    DebugLogger.log(
-      'server-search',
-      scope: 'search',
-      data: {'length': trimmedQuery.length},
-    );
-
-    // Use the new server-side search API
-    final localResultsFuture = _offlineSearch(
-      ref,
-      trimmedQuery,
-      storage: ChatStorageKind.directLocal,
-    );
-    final chatHits = await api.searchChats(
-      query: trimmedQuery,
-      archived: false, // Only search non-archived conversations
-      limit: 50,
-      sortBy: 'updated_at',
-      sortOrder: 'desc',
-    );
-    // Server search results are explicitly scoped before they are merged with
-    // the independent on-device index. Equal raw ids are valid across stores.
-    final List<Conversation> conversations = chatHits
-        .map(
-          (conversation) => withChatStorageProvenance(
-            conversation,
-            ChatStorageKind.openWebUi,
-          ),
-        )
-        .toList();
-
-    // Perform message-level search and merge chat hits
-    try {
-      final messageHits = await api.searchMessages(
-        query: trimmedQuery,
-        limit: 100,
-      );
-
-      // Build a set of conversation IDs already present from chat search
-      final existingIds = conversations.map(conversationScopedId).toSet();
-
-      // Extract chat ids from message hits (supporting multiple key casings)
-      final messageChatIds = <String>{};
-      for (final hit in messageHits) {
-        final chatId =
-            (hit['chat_id'] ?? hit['chatId'] ?? hit['chatID']) as String?;
-        if (chatId != null && chatId.isNotEmpty) {
-          messageChatIds.add(chatId);
-        }
-      }
-
-      // Determine which chat ids we still need to fetch
-      final idsToFetch = messageChatIds
-          .where(
-            (id) => !existingIds.contains(
-              ChatStorageIdentity(
-                rawId: id,
-                storage: ChatStorageKind.openWebUi,
-              ).scopedId,
-            ),
-          )
-          .toList();
-
-      // Fetch conversations for those ids in parallel (cap to avoid overload)
-      const maxFetch = 50;
-      final fetchList = idsToFetch.take(maxFetch).toList();
-      if (fetchList.isNotEmpty) {
-        DebugLogger.log(
-          'fetch-from-messages',
-          scope: 'search',
-          data: {'count': fetchList.length},
-        );
-        final fetched = await Future.wait(
-          fetchList.map((id) async {
-            try {
-              return await api.getConversation(id);
-            } catch (_) {
-              return null;
-            }
-          }),
-        );
-
-        // Merge fetched conversations
-        for (final conv in fetched) {
-          if (conv != null) {
-            final scoped = withChatStorageProvenance(
-              conv,
-              ChatStorageKind.openWebUi,
-            );
-            if (existingIds.add(conversationScopedId(scoped))) {
-              conversations.add(scoped);
-            }
-          }
-        }
-
-        // Optional: sort by updated date desc to keep results consistent
-        conversations.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      }
-    } catch (e) {
-      DebugLogger.error('message-search-failed', scope: 'search', error: e);
-    }
-
-    // Server search cannot see chats intentionally kept in the dedicated
-    // direct-local database. Merge ranked local results after the remote
-    // response, preserving remote ordering and avoiding duplicate server rows.
-    final existingIds = conversations.map(conversationScopedId).toSet();
-    final localResults = await localResultsFuture;
-    for (final local in localResults) {
-      if (existingIds.add(conversationScopedId(local))) {
-        conversations.add(local);
-      }
-    }
-
-    DebugLogger.log(
-      'server-results',
-      scope: 'search',
-      data: {'count': conversations.length},
-    );
-    return conversations;
-  } catch (e) {
-    DebugLogger.error('server-search-failed', scope: 'search', error: e);
-
-    // Fallback to the offline FTS index when the server search fails. This is a
-    // ranked search across ALL synced history (not just the in-memory page),
-    // matching the offline path (CDT-RFC-001 Phase 4).
-    DebugLogger.log('fallback-offline', scope: 'search');
-    return _offlineSearch(ref, trimmedQuery);
+  final answer = await searchChats(sources, trimmedQuery);
+  if (!ref.mounted ||
+      !identical(ref.read(chatSearchSourcesProvider), sources)) {
+    return const [];
   }
+  return [for (final found in answer.chats) found.conversation];
 }
 
 final filteredConversationsProvider = Provider<List<Conversation>>((ref) {

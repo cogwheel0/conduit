@@ -124,6 +124,7 @@ class BackendConfig {
     this.enableAutomations,
     this.enableCalendar,
     this.enableContextCompaction,
+    this.enableMemories,
     this.enableAudioInput,
     this.enableAudioOutput,
     this.sttProvider,
@@ -220,6 +221,10 @@ class BackendConfig {
   /// long chat (`POST /api/v1/chats/{id}/compact`). Only `true` enables it.
   final bool? enableContextCompaction;
 
+  /// Mirrors `features.enable_memories`, which only a signed-in read
+  /// carries: whether the server's memories are on.
+  final bool? enableMemories;
+
   final bool? enableAudioInput;
   final bool? enableAudioOutput;
   final String? sttProvider;
@@ -277,6 +282,7 @@ class BackendConfig {
     bool? enableAutomations,
     bool? enableCalendar,
     bool? enableContextCompaction,
+    bool? enableMemories,
     bool? enableAudioInput,
     bool? enableAudioOutput,
     String? sttProvider,
@@ -316,6 +322,7 @@ class BackendConfig {
       enableCalendar: enableCalendar ?? this.enableCalendar,
       enableContextCompaction:
           enableContextCompaction ?? this.enableContextCompaction,
+      enableMemories: enableMemories ?? this.enableMemories,
       enableAudioInput: enableAudioInput ?? this.enableAudioInput,
       enableAudioOutput: enableAudioOutput ?? this.enableAudioOutput,
       sttProvider: sttProvider ?? this.sttProvider,
@@ -372,6 +379,7 @@ class BackendConfig {
       'enable_automations': enableAutomations,
       'enable_calendar': enableCalendar,
       'enable_context_compaction': enableContextCompaction,
+      'enable_memories': enableMemories,
       'enable_audio_input': enableAudioInput,
       'enable_audio_output': enableAudioOutput,
       'stt_provider': sttProvider,
@@ -408,6 +416,7 @@ class BackendConfig {
     bool? enableAutomations;
     bool? enableCalendar;
     bool? enableContextCompaction;
+    bool? enableMemories;
     bool? enableAudioInput;
     bool? enableAudioOutput;
     String? sttProvider;
@@ -483,6 +492,8 @@ class BackendConfig {
     if (compactionValue is bool) {
       enableContextCompaction = compactionValue;
     }
+    final memoriesValue = json['enable_memories'];
+    if (memoriesValue is bool) enableMemories = memoriesValue;
 
     final audioIn = json['enable_audio_input'];
     if (audioIn is bool) enableAudioInput = audioIn;
@@ -612,6 +623,10 @@ class BackendConfig {
       if (nestedCompaction is bool && enableContextCompaction == null) {
         enableContextCompaction = nestedCompaction;
       }
+      final nestedMemories = features['enable_memories'];
+      if (nestedMemories is bool && enableMemories == null) {
+        enableMemories = nestedMemories;
+      }
       final nestedAudioIn = features['enable_audio_input'];
       if (nestedAudioIn is bool && enableAudioInput == null) {
         enableAudioInput = nestedAudioIn;
@@ -693,6 +708,7 @@ class BackendConfig {
       enableAutomations: enableAutomations,
       enableCalendar: enableCalendar,
       enableContextCompaction: enableContextCompaction,
+      enableMemories: enableMemories,
       enableAudioInput: enableAudioInput,
       enableAudioOutput: enableAudioOutput,
       sttProvider: sttProvider,
