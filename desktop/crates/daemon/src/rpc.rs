@@ -103,7 +103,7 @@ impl RpcConfig {
             reconnect_base: Duration::from_millis(250),
             reconnect_cap: Duration::from_secs(8),
             unavailable_budget: Duration::from_secs(30),
-            unavailable_step: Duration::from_millis(250),
+            unavailable_step: Duration::from_millis(50),
         }
     }
 }

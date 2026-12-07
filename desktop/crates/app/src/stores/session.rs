@@ -431,7 +431,6 @@ impl SessionStore {
         self.needs_onboarding = (handshake.needs_onboarding == Some(true)).then_some(true);
         self.accounts.update(cx, |a, cx| {
             a.reset(cx);
-            a.refresh(cx);
         });
         self.refresh(cx);
         cx.notify();
@@ -506,6 +505,9 @@ impl SessionStore {
     /// own fetch may have failed while the core started). Account-scoped
     /// reads start only once the store shows this list.
     fn accounts_listed(&mut self, list: AccountList, cx: &mut Context<Self>) {
+        let has_active_account = list.active_account_id.is_some()
+            || (list.primary == PrimaryAccount::LibreChat
+                && list.active_libre_chat_account_id.is_some());
         let seen = self.seen_accounts.replace(signature(&list));
         if !self.accounts.update(cx, |a, cx| a.adopt(list, cx)) {
             // A change of the accounts store is in flight: the list it shows
@@ -517,9 +519,12 @@ impl SessionStore {
         let in_charge = self.accounts.read(cx).scope_key();
         self.forget_other_account(in_charge);
         let auth = self.rpc.call::<methods::AuthStatus>(&NoParams);
-        // Asked again now that the core is up: its own answer.
+        // Only probe onboarding again when no Open WebUI or LibreChat account
+        // is active (`derive_route` never reads `needs_onboarding` when one is).
         let rpc = self.rpc.clone();
-        let request = self.request.clone();
+        let request = (!has_active_account)
+            .then(|| self.request.clone())
+            .flatten();
         let onboarding = async move {
             match &request {
                 Some(request) => rpc.call::<OnboardingProbe>(request).await,

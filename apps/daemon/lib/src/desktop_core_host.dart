@@ -47,19 +47,23 @@ Future<CoreHostBindings> openDesktopCoreHost({
   required BootstrapConfig config,
   required DaemonDirectories directories,
 }) async {
-  final secureStore = await DaemonSecureStore.open(
-    file: File(p.join(directories.paths.userData, 'secure_store.bin')),
-    masterKey: base64.decode(config.masterKey),
-  );
+  Hive.init(p.join(directories.paths.userData, 'hive'));
+  final results = await Future.wait<Object?>(<Future<Object?>>[
+    DaemonSecureStore.open(
+      file: File(p.join(directories.paths.userData, 'secure_store.bin')),
+      masterKey: base64.decode(config.masterKey),
+    ),
+    DaemonKeyValueStore.open(
+      File(p.join(directories.paths.userData, 'preferences.json')),
+    ),
+    _openHiveBoxes(),
+  ]);
+  final secureStore = results[0]! as DaemonSecureStore;
+  final preferences = results[1]! as DaemonKeyValueStore;
+  final boxes = results[2]! as ({HiveBoxes value, List<Box<dynamic>> all});
 
-  final preferences = await DaemonKeyValueStore.open(
-    File(p.join(directories.paths.userData, 'preferences.json')),
-  );
   PreferencesStore.installLoader(() async => preferences);
   await PreferencesStore.ensureInitialized();
-
-  Hive.init(p.join(directories.paths.userData, 'hive'));
-  final boxes = await _openHiveBoxes();
 
   final connectivity = DaemonConnectivity();
   connectivity.start();
@@ -80,19 +84,19 @@ Future<CoreHostBindings> openDesktopCoreHost({
 }
 
 Future<({HiveBoxes value, List<Box<dynamic>> all})> _openHiveBoxes() async {
-  final preferences = await Hive.openBox<dynamic>(HiveBoxNames.preferences);
-  final caches = await Hive.openBox<dynamic>(HiveBoxNames.caches);
-  final attachmentQueue = await Hive.openBox<dynamic>(
-    HiveBoxNames.attachmentQueue,
-  );
-  final metadata = await Hive.openBox<dynamic>(HiveBoxNames.metadata);
+  final opened = await Future.wait<Box<dynamic>>(<Future<Box<dynamic>>>[
+    Hive.openBox<dynamic>(HiveBoxNames.preferences),
+    Hive.openBox<dynamic>(HiveBoxNames.caches),
+    Hive.openBox<dynamic>(HiveBoxNames.attachmentQueue),
+    Hive.openBox<dynamic>(HiveBoxNames.metadata),
+  ]);
   return (
     value: HiveBoxes(
-      preferences: preferences,
-      caches: caches,
-      attachmentQueue: attachmentQueue,
-      metadata: metadata,
+      preferences: opened[0],
+      caches: opened[1],
+      attachmentQueue: opened[2],
+      metadata: opened[3],
     ),
-    all: <Box<dynamic>>[preferences, caches, attachmentQueue, metadata],
+    all: opened,
   );
 }

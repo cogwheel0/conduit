@@ -786,7 +786,6 @@ pub fn run() {
             conduit_components::announce::install_live_regions(cx);
             shell::system_look::resolve_fonts(cx);
         }
-        conduit_components::views::markdown::preload_grammars(&["python", "rust", "bash"]);
 
         let system_dark = matches!(
             cx.window_appearance(),
@@ -846,7 +845,7 @@ pub fn run() {
                 },
                 #[cfg(not(target_os = "linux"))]
                 key_file: None,
-                key_in_background: cfg!(target_os = "linux"),
+                key_in_background: true,
                 locale: locale::bcp47(settings.read(cx).locale()),
                 client_version: VERSION.into(),
             },
@@ -951,7 +950,6 @@ pub fn run() {
         // Shortcuts, Siri and Spotlight: requests that came with the launch
         // and those that follow.
         intents::install(cx);
-        updates::install(cx);
         // The setup window and the main window follow the session.
         windows::install(cx);
         // Settings › Keyboard records chords before bindings see them.
@@ -997,6 +995,28 @@ pub fn run() {
         } else {
             windows::show_front(cx);
         }
+
+        // Load the platform updater (Sparkle / WinSparkle) and warm the three
+        // commonest tree-sitter grammars after the first window is on screen,
+        // so cold launch reaches first paint and spawns `conduitd` without
+        // waiting on dynamic framework loads or ~105-180ms of grammar setup.
+        cx.defer(|cx| {
+            updates::install(cx);
+            if updates::available(cx) {
+                menus::set_menus(cx);
+            }
+        });
+        cx.spawn(async move |cx| {
+            for grammar in ["python", "rust", "bash"] {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(16))
+                    .await;
+                let _ = cx.update(|_| {
+                    conduit_components::views::markdown::preload_grammars(&[grammar]);
+                });
+            }
+        })
+        .detach();
 
         #[cfg(target_os = "macos")]
         if let Some(dir) = shots {

@@ -160,12 +160,17 @@ final class AccountsService {
   }
 
   Future<AccountList> list() async {
-    final entries = await readSettled(
-      _container,
-      openWebUiAccountsProvider.future,
-    );
     final storage = _container.read(optimizedStorageServiceProvider);
-    final configs = await storage.getServerConfigsStrict();
+    final results = await Future.wait<Object?>(<Future<Object?>>[
+      readSettled(_container, openWebUiAccountsProvider.future),
+      storage.getServerConfigsStrict(),
+      _libreChatAccounts(),
+    ]);
+    final entries = results[0]! as List<OpenWebUiAccountEntry>;
+    final configs = results[1]! as List<ServerConfig>;
+    final libreChat =
+        results[2]!
+            as ({List<LibreChatAccountSummary> accounts, String? activeId});
     final configsById = <String, ServerConfig>{
       for (final config in configs) config.id: config,
     };
@@ -221,7 +226,6 @@ final class AccountsService {
         ),
       );
     }
-    final libreChat = await _libreChatAccounts();
     final primary = _primary();
     return AccountList(
       accounts: accounts,
@@ -272,34 +276,39 @@ final class AccountsService {
           a.lastUsedAt ?? DateTime(0),
         ),
       );
-    final accounts = <LibreChatAccountSummary>[];
-    for (final account in sorted) {
-      var hasSession = false;
-      try {
-        hasSession = await store.sessionStore(account.id).read() != null;
-      } on Object {
-        // Unreadable reads as needing a sign-in, as the core treats it.
-      }
-      final name = account.displayName.trim();
-      accounts.add(
-        LibreChatAccountSummary(
-          id: account.id,
-          baseUrl: account.server.baseUrl,
-          title: (account.serverTitle?.trim().isNotEmpty ?? false)
-              ? account.serverTitle!.trim()
-              : account.host,
-          user: name.isEmpty && account.email == null
-              ? null
-              : AccountUser(
-                  name: name.isEmpty ? null : name,
-                  email: account.email,
-                ),
-          isActive: account.id == registry.activeId,
-          hasSession: hasSession,
-          lastUsedMs: account.lastUsedAt?.millisecondsSinceEpoch,
-        ),
-      );
-    }
+    final sessions = await Future.wait<bool>(
+      sorted.map((account) async {
+        try {
+          return await store.sessionStore(account.id).read() != null;
+        } on Object {
+          // Unreadable reads as needing a sign-in, as the core treats it.
+          return false;
+        }
+      }),
+    );
+    final accounts = <LibreChatAccountSummary>[
+      for (var index = 0; index < sorted.length; index++)
+        () {
+          final account = sorted[index];
+          final name = account.displayName.trim();
+          return LibreChatAccountSummary(
+            id: account.id,
+            baseUrl: account.server.baseUrl,
+            title: (account.serverTitle?.trim().isNotEmpty ?? false)
+                ? account.serverTitle!.trim()
+                : account.host,
+            user: name.isEmpty && account.email == null
+                ? null
+                : AccountUser(
+                    name: name.isEmpty ? null : name,
+                    email: account.email,
+                  ),
+            isActive: account.id == registry.activeId,
+            hasSession: sessions[index],
+            lastUsedMs: account.lastUsedAt?.millisecondsSinceEpoch,
+          );
+        }(),
+    ];
     return (accounts: accounts, activeId: registry.activeId);
   }
 

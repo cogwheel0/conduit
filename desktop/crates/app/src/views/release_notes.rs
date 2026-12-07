@@ -64,15 +64,19 @@ pub fn query(version: &str, locale: &str) -> ReleaseNotesQuery {
         Some(r) => (None, Some(r)),
         None => (None, None),
     };
+    let mut catalogs = BTreeMap::new();
+    let script_key = script.as_deref().map(|s| format!("{language}_{s}"));
+    for (k, v) in CATALOGS {
+        if k == "en" || k == language || script_key.as_deref() == Some(k) {
+            catalogs.insert(k.to_string(), v.to_string());
+        }
+    }
     ReleaseNotesQuery {
         current_version: version.to_string(),
         language_code: language,
         script_code: script,
         country_code: country,
-        catalogs: CATALOGS
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect::<BTreeMap<_, _>>(),
+        catalogs,
     }
 }
 
@@ -497,10 +501,15 @@ mod tests {
         assert_eq!(q.language_code, "zh");
         assert_eq!(q.script_code.as_deref(), Some("Hant"));
         assert_eq!(q.country_code, None);
+        assert!(q.catalogs.contains_key("zh_Hant"));
+        assert!(q.catalogs.contains_key("zh"));
+        assert!(q.catalogs.contains_key("en"));
         let de = query("1.0.0", "de");
         assert_eq!(de.language_code, "de");
         assert!(de.script_code.is_none() && de.country_code.is_none());
-        assert_eq!(de.catalogs.len(), 14);
+        assert_eq!(de.catalogs.len(), 2);
+        assert!(de.catalogs.contains_key("de"));
+        assert!(de.catalogs.contains_key("en"));
     }
 
     #[test]
