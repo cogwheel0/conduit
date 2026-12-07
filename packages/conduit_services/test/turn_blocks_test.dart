@@ -421,6 +421,7 @@ void main() {
 
     // Release the held intermediate parse now that the turn has completed.
     firstStream.complete();
+    await gated.firstStreamingFinished.future;
     await Future<void>.microtask(() {});
     expect(seen.length, countAtCompletion);
     expect(gated.maxConcurrentStreaming, 1);
@@ -468,6 +469,7 @@ void main() {
     await disposeTurns.dispose();
     final countAfterDispose = seen2.length;
     heldDuringDispose.complete();
+    await gated2.firstStreamingFinished.future;
     await Future<void>.microtask(() {});
     expect(seen2.length, countAfterDispose);
 
@@ -502,16 +504,15 @@ void main() {
       await gated3.dispose();
     });
 
+    // Leave w3 unscoped until the first background streaming parse is in
+    // flight, so w3-late is the very first progressBlocks() call and takes
+    // the synchronous _blocksSync() path while the worker parse is held.
+    subscribeWindow(catchUpEvents, catchUpTurns, 'w3', const <String>[]);
     final accepted3 = await catchUpTurns.send(
       SendTurn(model: model, text: 'Catch-up epoch', toolIds: [toolId]),
     );
-    subscribeWindow(catchUpEvents, catchUpTurns, 'w3', <String>[
-      accepted3.chatId,
-    ]);
     final supersededParse = await gated3.firstStreamingStarted.future;
 
-    // Subscribe late before the first worker result returns: progressBlocks()
-    // parses synchronously and bumps blocksEpoch.
     subscribeWindow(catchUpEvents, catchUpTurns, 'w3-late', <String>[
       accepted3.chatId,
     ]);
@@ -520,8 +521,10 @@ void main() {
         .length;
     expect(blocksAtCatchUp, 1);
 
-    // Releasing the older worker parse must not emit an older snapshot.
+    // Release the older worker parse and wait for its future to settle back
+    // into TurnsService: it must be discarded rather than emitting backward.
     supersededParse.complete();
+    await gated3.firstStreamingFinished.future;
     await Future<void>.microtask(() {});
     expect(
       seenCatchUp.where((e) => e.event == ConduitEvents.turnBlocks),
@@ -536,6 +539,7 @@ final class _GatedBlockParser implements BlockParser {
   final InlineBlockParser _inner = InlineBlockParser();
   final Completer<Completer<void>> firstStreamingStarted =
       Completer<Completer<void>>();
+  final Completer<void> firstStreamingFinished = Completer<void>();
   final List<Completer<void>> _gates = <Completer<void>>[];
   final List<int> releasedStreams = <int>[];
   int _inFlightStreaming = 0;
@@ -564,8 +568,10 @@ final class _GatedBlockParser implements BlockParser {
     if (_inFlightStreaming > maxConcurrentStreaming) {
       maxConcurrentStreaming = _inFlightStreaming;
     }
+    var heldFirst = false;
     try {
       if (!firstStreamingStarted.isCompleted) {
+        heldFirst = true;
         final gate = Completer<void>();
         _gates.add(gate);
         firstStreamingStarted.complete(gate);
@@ -574,6 +580,9 @@ final class _GatedBlockParser implements BlockParser {
       return await _inner.parseStream(request);
     } finally {
       _inFlightStreaming--;
+      if (heldFirst && !firstStreamingFinished.isCompleted) {
+        firstStreamingFinished.complete();
+      }
     }
   }
 
