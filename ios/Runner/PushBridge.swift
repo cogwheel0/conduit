@@ -336,7 +336,9 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
   }
 
   private func hasRegisteredSubscriptions() -> Bool {
-    ((try? keys.sids()) ?? []).contains { !Self.isDebugSubscription($0) }
+    ((try? keys.sids()) ?? []).contains { sid in
+      !Self.isDebugSubscription(sid) && ((try? keys.record(sid: sid)) != nil)
+    }
   }
 
   private func subscriptions() -> [PushKeyRecord] {

@@ -1651,6 +1651,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun pendingShareImportStatus(): Map<String, Any>? {
+        reconcileInterruptedShareImportIfNeeded()
         return pendingShareImports.locked statusLock@{
             val status = parsePendingShareImportStatusState(
                 pendingShareState()?.status
