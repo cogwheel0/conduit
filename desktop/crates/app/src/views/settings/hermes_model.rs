@@ -743,7 +743,7 @@ mod tests {
         vcx.update(|window, _| window.activate_window());
         vcx.run_until_parked();
         // Where focus is: a row's place, or None for Search.
-        let mut at = |keys: &str, vcx: &mut gpui_kit::VisualTestContext| {
+        let at = |keys: &str, vcx: &mut gpui_kit::VisualTestContext| {
             vcx.simulate_keystrokes(keys);
             vcx.run_until_parked();
             picker.update_in(vcx, |p, window, cx| {
