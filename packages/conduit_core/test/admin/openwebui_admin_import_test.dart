@@ -75,7 +75,9 @@ void main() {
       '"Nell, Brightwater",tide-lamp-0206,user\n'
       'Quill Ashdown,shift-nell@example.test,tide-lamp-0207,user\n'
       // The email and password swapped: the email column isn't an email.
-      'Wren Abernathy,tide-lamp-0208,wren@example.test,user\n',
+      'Wren Abernathy,tide-lamp-0208,wren@example.test,user\n'
+      // The same with no name: said as no name, and still not shown.
+      ',tide-lamp-0209,odile@example.test,user\n',
     );
     final shifted = parsed.rows
         .where((r) => r.problem == OpenWebUiImportProblem.format)
@@ -94,9 +96,12 @@ void main() {
     }
     // Not counted for repeats either: the later row is ready.
     check(parsed.rows[6].problem).isNull();
-    // A column that isn't an email is not shown as one.
-    check(parsed.rows.last.problem).equals(OpenWebUiImportProblem.email);
-    check(parsed.rows.last.email).isEmpty();
+    // A column that isn't an email is not shown as one, whatever else is
+    // wrong with its row.
+    check(parsed.rows[7].problem).equals(OpenWebUiImportProblem.email);
+    check(parsed.rows[7].email).isEmpty();
+    check(parsed.rows[8].problem).equals(OpenWebUiImportProblem.noName);
+    check(parsed.rows[8].email).isEmpty();
   });
 
   test('a members file takes a name and an email; the same rules for the '

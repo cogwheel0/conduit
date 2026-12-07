@@ -49,6 +49,7 @@ final class AdminService {
   /// | a row is checked (unsent, not known or retry) | looked up: made, retry, or as it was when not read |
   /// | its window cancels it | nothing |
   /// | the account, server or session changes | nothing |
+  /// | a send or a check finds the account no longer an admin | nothing |
   /// | its window's RPC session closes | nothing |
   ///
   /// Only the window that read it may send, check or cancel its rows
@@ -1194,7 +1195,7 @@ final class AdminService {
         if (known != null && known != _Outcome.retry) {
           return held.result(k.line);
         }
-        if (!_offered()) return held.notAdmin(k.line);
+        if (!_offered()) return _importNotAdmin(held, k.line);
         if (held.kind == AdminImportKind.members) _groupsHere();
         try {
           if (held.kind == AdminImportKind.users) {
@@ -1217,7 +1218,7 @@ final class AdminService {
                 case OpenWebUiAdminFailure.sessionExpired:
                   throw _sessionExpired;
                 case OpenWebUiAdminFailure.notAdmin:
-                  return held.notAdmin(k.line);
+                  return _importNotAdmin(held, k.line);
                 case _:
                   // Nothing sent: it may be sent again.
                   held.outcomes[k.line] = _Outcome.retry;
@@ -1250,7 +1251,7 @@ final class AdminService {
               throw _sessionExpired;
             case OpenWebUiAdminFailure.notAdmin:
               held.outcomes.remove(k.line);
-              return held.notAdmin(k.line);
+              return _importNotAdmin(held, k.line);
             case OpenWebUiAdminFailure.outcomeUnknown:
               held.outcomes[k.line] = _Outcome.unknown;
             case _:
@@ -1307,7 +1308,7 @@ final class AdminService {
         if (known == _Outcome.made || known == _Outcome.refused) {
           return held.result(k.line);
         }
-        if (!_offered()) return held.notAdmin(k.line);
+        if (!_offered()) return _importNotAdmin(held, k.line);
         if (held.kind == AdminImportKind.members) _groupsHere();
         // The window holds it as not known: so does the daemon now, and it
         // isn't sent again until a lookup found nobody.
@@ -1341,7 +1342,7 @@ final class AdminService {
             case OpenWebUiAdminFailure.sessionExpired:
               throw _sessionExpired;
             case OpenWebUiAdminFailure.notAdmin:
-              return held.notAdmin(k.line);
+              return _importNotAdmin(held, k.line);
             case _:
             // Not read: as it was.
           }
@@ -1349,6 +1350,13 @@ final class AdminService {
         return _settled(held, k.line);
       }),
     );
+  }
+
+  /// The account is no longer an admin: [line] isn't sent, nothing more
+  /// is, and the import ends here, not when its window next cancels it.
+  AdminImportRowResult _importNotAdmin(_HeldImport held, int line) {
+    if (identical(_held, held)) _dropHeld('not admin');
+    return held.notAdmin(line);
   }
 
   /// Drops what is held of the import, saying why (never what).

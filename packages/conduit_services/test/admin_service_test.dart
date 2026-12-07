@@ -1760,6 +1760,13 @@ void main() {
       check(because: 'check: $checking', r.notAdmin).isTrue();
       check(container.read(openWebUiAdminPanelOfferedProvider)).isFalse();
       check(posts()).equals(0);
+      // The import ended there: nothing of it is held any more.
+      await check(
+        because: 'check: $checking',
+        admin.importRow(window: _w1, lineOf(p)),
+      ).throws<RpcError>(
+        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+      );
       switchAccount();
     }
     for (final checking in [false, true]) {

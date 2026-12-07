@@ -163,8 +163,8 @@ OpenWebUiImportParse parseOpenWebUiImport(
         line: line,
         name: name,
         // A column that isn't an email may be anything (a password, when
-        // the columns are swapped): not kept.
-        email: problem == OpenWebUiImportProblem.email ? '' : email,
+        // the columns are swapped): not kept, whatever the row's problem.
+        email: openWebUiEmailFormatValid(email) ? email : '',
         role: role,
         password: password,
         problem: problem,
