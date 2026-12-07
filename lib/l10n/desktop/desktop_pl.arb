@@ -2477,7 +2477,7 @@
   "desktopAdminDefaultsMadeUnread": "Zmiana została wprowadzona, ale nie udało się ponownie odczytać uprawnień domyślnych. Widzisz to, co zostało zapisane.",
   "desktopHermesFallbackModels": "Modele zapasowe",
   "desktopHermesFallbackHelp": "Hermes próbuje ich po kolei, gdy model domyślny zawiedzie. Dotyczy nowych czatów.",
-  "desktopHermesFallbackEmpty": "Brak modeli zapasowych.",
+  "desktopHermesFallbackEmpty": "Ta lista jest pusta.",
   "desktopHermesAddFallback": "Dodaj model zapasowy…",
   "desktopHermesFallbackLimit": "Hermes przyjmuje maksymalnie {count} modeli zapasowych.",
   "desktopHermesFallbackLegacy": "Hermes próbuje też {model}, z wcześniejszego ustawienia."

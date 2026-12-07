@@ -402,6 +402,44 @@ void main() {
       check(made.current?.entries).isNotNull().deepEquals([_lumen, _lumen]);
     });
 
+    test('an added model is taken as Hermes reads it, without outer '
+        'spaces: one already listed is refused, another is written '
+        'trimmed', () async {
+      final (service, gateway) = _service();
+
+      final listed = await service.changeGatewayFallbacks(
+        const [
+          HermesFallbackKept(0),
+          HermesFallbackKept(1),
+          HermesFallbackKept(2),
+          HermesFallbackAdded(
+            HermesModelChoice(provider: ' lumen-ai ', model: 'lumen-7b '),
+          ),
+        ],
+        seen: const [_harbor, _lumen, _delta],
+      );
+      check(listed.reason).equals(HermesGatewaySettingReason.notAllowed);
+      check(gateway.puts).isEmpty();
+
+      final added = await service.changeGatewayFallbacks(
+        const [
+          HermesFallbackKept(0),
+          HermesFallbackAdded(
+            HermesModelChoice(provider: ' lumen-ai', model: 'lumen-reasoner\t'),
+          ),
+        ],
+        seen: const [_harbor, _lumen, _delta],
+      );
+      check(added.outcome).equals(HermesGatewaySettingOutcome.made);
+      check(
+        (((gateway.puts.single as Map)['config'] as Map)['fallback_providers']
+            as List)[1],
+      ).isA<Map<Object?, Object?>>().deepEquals({
+        'provider': 'lumen-ai',
+        'model': 'lumen-reasoner',
+      });
+    });
+
     test('is refused, unsent, when the list changed after it was shown: an '
         'entry added elsewhere is never merged', () async {
       final (service, gateway) = _service();

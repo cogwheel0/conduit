@@ -154,7 +154,8 @@ HermesGatewaySettingReason? hermesFallbackRowsProblem(
           return HermesGatewaySettingReason.notAllowed;
         }
       case HermesFallbackAdded(:final choice):
-        if (choice.provider.trim().isEmpty || choice.model.trim().isEmpty) {
+        final trimmed = _trimmed(choice);
+        if (trimmed.provider.isEmpty || trimmed.model.isEmpty) {
           return HermesGatewaySettingReason.notAllowed;
         }
         added = true;
@@ -167,7 +168,9 @@ HermesGatewaySettingReason? hermesFallbackRowsProblem(
   }
   for (final row in rows) {
     if (row case HermesFallbackAdded(:final choice)) {
-      if (!named.add(choice)) return HermesGatewaySettingReason.notAllowed;
+      if (!named.add(_trimmed(choice))) {
+        return HermesGatewaySettingReason.notAllowed;
+      }
     }
   }
   if (added && rows.length > kHermesFallbackLimit) {
@@ -206,8 +209,8 @@ List<Object?> hermesFallbacksToWrite(
       switch (row) {
         HermesFallbackKept(:final from) => entries.used[from],
         HermesFallbackAdded(:final choice) => <String, Object?>{
-          'provider': choice.provider,
-          'model': choice.model,
+          'provider': _trimmed(choice).provider,
+          'model': _trimmed(choice).model,
         },
       },
     ...entries.skipped,
@@ -294,6 +297,12 @@ bool _deepEqual(Object? a, Object? b) {
   }
   return a == b;
 }
+
+/// [choice] as Hermes reads it back: without outer spaces.
+HermesModelChoice _trimmed(HermesModelChoice choice) => HermesModelChoice(
+  provider: choice.provider.trim(),
+  model: choice.model.trim(),
+);
 
 HermesModelChoice? _choiceOf(Map<Object?, Object?> entry) {
   final provider = _text(entry['provider']);

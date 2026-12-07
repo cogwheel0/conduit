@@ -2477,7 +2477,7 @@
   "desktopAdminDefaultsMadeUnread": "La modification a été faite, mais les autorisations par défaut n’ont pas pu être relues. Ceci montre ce qui a été enregistré.",
   "desktopHermesFallbackModels": "Modèles de secours",
   "desktopHermesFallbackHelp": "Hermes les essaie dans l’ordre quand le modèle par défaut échoue. S’applique aux nouvelles discussions.",
-  "desktopHermesFallbackEmpty": "Aucun modèle de secours.",
+  "desktopHermesFallbackEmpty": "Cette liste est vide.",
   "desktopHermesAddFallback": "Ajouter un modèle de secours…",
   "desktopHermesFallbackLimit": "Hermes accepte jusqu’à {count} modèles de secours.",
   "desktopHermesFallbackLegacy": "Hermes essaie aussi {model}, issu d’un ancien réglage."

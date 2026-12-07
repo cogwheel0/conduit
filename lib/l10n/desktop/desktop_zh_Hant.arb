@@ -2477,7 +2477,7 @@
   "desktopAdminDefaultsMadeUnread": "變更已完成，但無法重新讀取預設權限。此處顯示的是已儲存的內容。",
   "desktopHermesFallbackModels": "備用模型",
   "desktopHermesFallbackHelp": "預設模型失敗時，Hermes 會依序嘗試這些模型。適用於新聊天。",
-  "desktopHermesFallbackEmpty": "沒有備用模型。",
+  "desktopHermesFallbackEmpty": "此清單是空的。",
   "desktopHermesAddFallback": "新增備用模型…",
   "desktopHermesFallbackLimit": "Hermes 最多接受 {count} 個備用模型。",
   "desktopHermesFallbackLegacy": "Hermes 還會嘗試 {model}（來自舊版設定）。"

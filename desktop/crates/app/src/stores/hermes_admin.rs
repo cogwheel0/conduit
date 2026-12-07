@@ -778,7 +778,12 @@ impl HermesAdminStore {
     /// ([`FallbackModels::rows_for`]).
     pub fn can_edit_fallbacks(&self, edit: &FallbackEdit) -> bool {
         self.fallbacks
-            .rows_for(edit, self.model.current(), self.model_section_read_only())
+            .rows_for(
+                edit,
+                self.model.current(),
+                self.model_section_read_only(),
+                self.model.busy(),
+            )
             .is_some()
     }
 
@@ -822,7 +827,10 @@ impl HermesAdminStore {
         let Some(rpc) = self.rpc() else { return false };
         let locked = self.model_section_read_only();
         let default = self.model.current().cloned();
-        let Some(ticket) = self.fallbacks.begin_change(edit, default.as_ref(), locked) else {
+        let Some(ticket) =
+            self.fallbacks
+                .begin_change(edit, default.as_ref(), locked, self.model.busy())
+        else {
             return false;
         };
         let asked = (self.generation, self.agent_epoch);

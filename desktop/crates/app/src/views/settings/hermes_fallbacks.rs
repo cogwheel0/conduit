@@ -71,7 +71,8 @@ pub fn fallback_section(
             cx,
         ));
     }
-    if list.entries().is_empty() {
+    let lines = fallback_lines(list.entries().len(), list.legacy());
+    if lines.contains(&FallbackLine::Empty) {
         rows.push(note(l.desktop_hermes_fallback_empty(), cx));
     }
     let epoch = drawn.agent_epoch();
@@ -125,14 +126,17 @@ pub fn fallback_section(
             setting_row(format!("{}. {label}", i + 1), None, menu_button, cx).into_any_element(),
         );
     }
-    for legacy in list.legacy() {
-        rows.push(note(l.desktop_hermes_fallback_legacy(&names(legacy)), cx));
-    }
-    if list.entries().len() >= FALLBACK_LIMIT {
-        rows.push(note(
-            l.desktop_hermes_fallback_limit(FALLBACK_LIMIT as i64),
-            cx,
-        ));
+    for line in lines {
+        match line {
+            FallbackLine::Legacy(legacy) => {
+                rows.push(note(l.desktop_hermes_fallback_legacy(&names(legacy)), cx))
+            }
+            FallbackLine::Limit => rows.push(note(
+                l.desktop_hermes_fallback_limit(FALLBACK_LIMIT as i64),
+                cx,
+            )),
+            FallbackLine::Empty => {}
+        }
     }
     let can_add = admin
         .model
@@ -164,6 +168,36 @@ pub fn fallback_section(
         )
         .into_any_element(),
     )
+}
+
+/// A line the section draws beside its rows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FallbackLine<'a> {
+    /// This list holds nothing (said only of this list: an administrator's
+    /// list isn't read here).
+    Empty,
+    /// A model Hermes also tries from its older setting.
+    Legacy(&'a HermesGatewayModelChoiceDto),
+    /// The list is full.
+    Limit,
+}
+
+/// The lines under a list of `entries` models with the older setting's
+/// `legacy` ones: the empty line only when nothing else is said, so it
+/// never sits above a model Hermes also tries.
+pub fn fallback_lines(
+    entries: usize,
+    legacy: &[HermesGatewayModelChoiceDto],
+) -> Vec<FallbackLine<'_>> {
+    let mut lines = vec![];
+    if entries == 0 && legacy.is_empty() {
+        lines.push(FallbackLine::Empty);
+    }
+    lines.extend(legacy.iter().map(FallbackLine::Legacy));
+    if entries >= FALLBACK_LIMIT {
+        lines.push(FallbackLine::Limit);
+    }
+    lines
 }
 
 /// A fallback model as its row (and the older entry's line) names it:
@@ -484,6 +518,20 @@ mod tests {
             model: "lumen-7b".into(),
         };
         assert_eq!(fallback_label(&other, &options), "lumen-7b · lumen-ai");
+    }
+
+    /// The empty line is drawn only when nothing else is said: never above
+    /// a model Hermes also tries from its older setting.
+    #[test]
+    fn the_empty_line_stands_alone() {
+        let old = [c("lumen-reasoner")];
+        assert_eq!(fallback_lines(0, &[]), vec![FallbackLine::Empty]);
+        assert_eq!(fallback_lines(0, &old), vec![FallbackLine::Legacy(&old[0])]);
+        assert_eq!(fallback_lines(2, &old), vec![FallbackLine::Legacy(&old[0])]);
+        assert_eq!(
+            fallback_lines(FALLBACK_LIMIT, &[]),
+            vec![FallbackLine::Limit]
+        );
     }
 
     trait SingleRows {

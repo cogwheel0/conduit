@@ -2477,7 +2477,7 @@
   "desktopAdminDefaultsMadeUnread": "Změna byla provedena, ale výchozí oprávnění se nepodařilo znovu načíst. Zobrazuje se to, co bylo uloženo.",
   "desktopHermesFallbackModels": "Záložní modely",
   "desktopHermesFallbackHelp": "Hermes je zkouší v tomto pořadí, když výchozí model selže. Platí pro nové chaty.",
-  "desktopHermesFallbackEmpty": "Žádné záložní modely.",
+  "desktopHermesFallbackEmpty": "Tento seznam je prázdný.",
   "desktopHermesAddFallback": "Přidat záložní model…",
   "desktopHermesFallbackLimit": "Hermes přijme nejvýše {count} záložních modelů.",
   "desktopHermesFallbackLegacy": "Hermes zkouší také {model}, z dřívějšího nastavení."

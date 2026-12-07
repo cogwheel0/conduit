@@ -2477,7 +2477,7 @@
   "desktopAdminDefaultsMadeUnread": "변경은 완료되었지만 기본 권한을 다시 읽을 수 없었습니다. 저장한 내용을 보여 줍니다.",
   "desktopHermesFallbackModels": "대체 모델",
   "desktopHermesFallbackHelp": "기본 모델이 실패하면 Hermes가 이 모델들을 순서대로 시도합니다. 새 채팅에 적용됩니다.",
-  "desktopHermesFallbackEmpty": "대체 모델이 없습니다.",
+  "desktopHermesFallbackEmpty": "이 목록은 비어 있습니다.",
   "desktopHermesAddFallback": "대체 모델 추가…",
   "desktopHermesFallbackLimit": "Hermes는 대체 모델을 최대 {count}개까지 받습니다.",
   "desktopHermesFallbackLegacy": "Hermes는 이전 설정에 있는 {model}도 시도합니다."

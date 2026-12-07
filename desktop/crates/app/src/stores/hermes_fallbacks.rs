@@ -99,13 +99,16 @@ impl FallbackModels {
     /// list unread, a change out, the Model section read-only (`locked`),
     /// a row no longer where it was drawn, a move past an end, or an Add
     /// at the limit, of a model listed already or of the default
-    /// (`default`). The one test for a control's enabled state and for
-    /// the send.
+    /// (`default`), or while a change of the default is out
+    /// (`default_changing`: the default shown is then the pick, and the
+    /// one it replaces may stay). The one test for a control's enabled
+    /// state and for the send.
     pub fn rows_for(
         &self,
         edit: &FallbackEdit,
         default: Option<&HermesGatewayModelChoiceDto>,
         locked: bool,
+        default_changing: bool,
     ) -> Option<Vec<HermesFallbackRowDto>> {
         if self.section != Some(Section::Ready)
             || self.change.is_some()
@@ -128,7 +131,8 @@ impl FallbackModels {
                 order.remove(*i);
             }
             FallbackEdit::Add(c)
-                if self.entries.len() < FALLBACK_LIMIT
+                if !default_changing
+                    && self.entries.len() < FALLBACK_LIMIT
                     && !self.entries.contains(c)
                     && default != Some(c) =>
             {
@@ -211,8 +215,9 @@ impl FallbackModels {
         edit: &FallbackEdit,
         default: Option<&HermesGatewayModelChoiceDto>,
         locked: bool,
+        default_changing: bool,
     ) -> Option<FallbacksTicket> {
-        let rows = self.rows_for(edit, default, locked)?;
+        let rows = self.rows_for(edit, default, locked, default_changing)?;
         self.changes_asked += 1;
         let seq = self.changes_asked;
         let seen = self.entries.clone();
@@ -324,7 +329,7 @@ mod tests {
 
     /// The places a request would send, kept (`k`) or added (`+`).
     fn sent(s: &FallbackModels, edit: FallbackEdit) -> Option<String> {
-        let rows = s.rows_for(&edit, Some(&c("main")), false)?;
+        let rows = s.rows_for(&edit, Some(&c("main")), false, false)?;
         Some(
             rows.iter()
                 .map(|r| match (r.from, &r.added) {
@@ -358,20 +363,34 @@ mod tests {
             assert_eq!(sent(&s, edit.clone()).as_deref(), want, "{edit:?}");
         }
         // Read-only, unread, or with a change out: nothing.
-        assert!(s.rows_for(&MoveUp(1, c("b")), None, true).is_none());
+        assert!(s.rows_for(&MoveUp(1, c("b")), None, true, false).is_none());
         assert!(
             FallbackModels::default()
-                .rows_for(&Add(c("d")), None, false)
+                .rows_for(&Add(c("d")), None, false, false)
                 .is_none()
         );
         let mut out = shown(&["a", "b"]);
-        assert!(out.begin_change(&Remove(0, c("a")), None, false).is_some());
-        assert!(out.rows_for(&Add(c("d")), None, false).is_none());
+        assert!(
+            out.begin_change(&Remove(0, c("a")), None, false, false)
+                .is_some()
+        );
+        assert!(out.rows_for(&Add(c("d")), None, false, false).is_none());
+        // While the default is changing, no Add; moves and removes still.
+        let s = shown(&["a", "b", "c"]);
+        assert!(
+            s.rows_for(&Add(c("d")), Some(&c("main")), false, true)
+                .is_none()
+        );
+        assert!(s.rows_for(&MoveUp(1, c("b")), None, false, true).is_some());
+        assert!(s.rows_for(&Remove(0, c("a")), None, false, true).is_some());
         // At the limit, no Add; moves still.
         let names: Vec<String> = (0..FALLBACK_LIMIT).map(|i| format!("m{i}")).collect();
         let full = shown(&names.iter().map(String::as_str).collect::<Vec<_>>());
-        assert!(full.rows_for(&Add(c("d")), None, false).is_none());
-        assert!(full.rows_for(&MoveUp(1, c("m1")), None, false).is_some());
+        assert!(full.rows_for(&Add(c("d")), None, false, false).is_none());
+        assert!(
+            full.rows_for(&MoveUp(1, c("m1")), None, false, false)
+                .is_some()
+        );
     }
 
     /// Two rows that read the same (one model under two endpoints) still
@@ -384,7 +403,7 @@ mod tests {
             Some("k1 k0")
         );
         let t = s
-            .begin_change(&FallbackEdit::MoveDown(0, c("a")), None, false)
+            .begin_change(&FallbackEdit::MoveDown(0, c("a")), None, false, false)
             .unwrap();
         assert!(s.busy());
         assert!(s.end_change(
@@ -407,11 +426,11 @@ mod tests {
         let t = s.ask_read();
         assert!(s.answer_read(t, Ok(list(&["b", "a"]))));
         assert!(
-            s.rows_for(&FallbackEdit::MoveUp(1, c("b")), None, false)
+            s.rows_for(&FallbackEdit::MoveUp(1, c("b")), None, false, false)
                 .is_none()
         );
         assert!(
-            s.rows_for(&FallbackEdit::Remove(2, c("c")), None, false)
+            s.rows_for(&FallbackEdit::Remove(2, c("c")), None, false, false)
                 .is_none()
         );
         assert_eq!(
@@ -435,7 +454,7 @@ mod tests {
         let mut s = shown(&["a", "b"]);
         let before = s.ask_read();
         let ticket = s
-            .begin_change(&FallbackEdit::MoveDown(0, c("a")), None, false)
+            .begin_change(&FallbackEdit::MoveDown(0, c("a")), None, false, false)
             .unwrap();
         assert_eq!(s.entries(), &[c("b"), c("a")]);
         // A read while it is out leaves what it shows alone.
@@ -513,7 +532,7 @@ mod tests {
         for (answer, shows, notice) in cases {
             let mut s = shown(&["a", "b"]);
             let t = s
-                .begin_change(&FallbackEdit::Remove(0, c("a")), None, false)
+                .begin_change(&FallbackEdit::Remove(0, c("a")), None, false, false)
                 .unwrap();
             assert!(s.end_change(&t, answer.clone()));
             let want: Vec<_> = shows.iter().map(|m| c(m)).collect();
@@ -524,7 +543,7 @@ mod tests {
 
         let mut s = shown(&["a", "b"]);
         let t = s
-            .begin_change(&FallbackEdit::Remove(0, c("a")), None, false)
+            .begin_change(&FallbackEdit::Remove(0, c("a")), None, false, false)
             .unwrap();
         assert!(s.end_change(
             &t,
@@ -532,7 +551,7 @@ mod tests {
         ));
         assert!(s.read_only());
         assert!(
-            s.rows_for(&FallbackEdit::Remove(0, c("a")), None, false)
+            s.rows_for(&FallbackEdit::Remove(0, c("a")), None, false, false)
                 .is_none()
         );
         let again = s.ask_read();
