@@ -236,6 +236,59 @@ final class FolderProjectWriteException implements Exception {
   String toString() => 'FolderProjectWriteException(${reason.name})';
 }
 
+/// Why a folder was not renamed, moved or deleted. Each is checked before
+/// anything is sent.
+enum FolderActionFailure {
+  /// No Open WebUI account is in charge, or its server has folders off.
+  unavailable,
+
+  /// The account has no folder with that id, or no such parent.
+  notFound,
+
+  /// Another user's folder, shared with this account: only its owner may
+  /// rename, move or delete it, and none of the account's own folders goes
+  /// into it.
+  notOwner,
+
+  /// The name is empty once trimmed.
+  emptyName,
+
+  /// Its new parent already holds a folder of that name, in any case.
+  nameTaken,
+
+  /// The new parent is the folder itself or one of its subfolders.
+  intoItself,
+}
+
+final class FolderActionException implements Exception {
+  const FolderActionException(this.reason);
+
+  final FolderActionFailure reason;
+
+  @override
+  String toString() => 'FolderActionException(${reason.name})';
+}
+
+/// [rootId] and every folder under it, at any depth: what deleting it
+/// deletes on the server. A parent cycle, which a half-applied sync can
+/// briefly produce, ends the walk rather than looping.
+Set<String> folderSubtree(Iterable<Folder> folders, String rootId) {
+  final subtree = <String>{rootId};
+  var grew = true;
+  while (grew) {
+    grew = false;
+    for (final folder in folders) {
+      final parent = folder.parentId;
+      if (parent != null &&
+          subtree.contains(parent) &&
+          subtree.add(folder.id)) {
+        grew = true;
+      }
+    }
+  }
+  return subtree;
+}
+
 extension FolderJsonExtension on Folder {
   Map<String, dynamic> toJson() {
     Map<String, dynamic>? normalizedItems;

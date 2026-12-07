@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.110.0";
+pub const PROTOCOL_VERSION: &str = "1.112.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -527,6 +527,20 @@ pub enum AdminRefusal {
     /// The password breaks the server's rule.
     #[serde(rename = "password")]
     Password,
+    /// The parent picked for a group is not on the server (any more).
+    #[serde(rename = "parentNotFound")]
+    ParentNotFound,
+    /// The parent picked for a group is the group or one of its subgroups.
+    #[serde(rename = "parentCycle")]
+    ParentCycle,
+    /// The group changed on the server since editing began: nothing was
+    /// sent (the server keeps no version to merge against).
+    #[serde(rename = "changedElsewhere")]
+    ChangedElsewhere,
+    /// Nothing was sent: the group couldn't be read before the change (an
+    /// edit reads it first), so the server never saw it.
+    #[serde(rename = "notSent")]
+    NotSent,
     /// Any other refusal.
     #[serde(rename = "other")]
     Other,
@@ -802,6 +816,323 @@ pub struct AdminChangeResult {
 impl std::fmt::Debug for AdminChangeResult {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("AdminChangeResult(<redacted>)")
+    }
+}
+
+/// Who may share things to a group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminGroupShare {
+    #[serde(rename = "noOne")]
+    NoOne,
+    #[serde(rename = "members")]
+    Members,
+    #[serde(rename = "anyone")]
+    Anyone,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// How the members a group's list shows belong to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminGroupMembership {
+    #[serde(rename = "direct")]
+    Direct,
+    #[serde(rename = "inherited")]
+    Inherited,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// One group, as the panel shows it. Its permissions are not carried.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroup {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub group_description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_group_id: Option<String>,
+    /// Null for a setting this app does not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share: Option<AdminGroupShare>,
+    /// Direct members only.
+    #[serde(default)]
+    pub member_count: i64,
+    /// Seconds since the epoch; moves on every update and membership change.
+    #[serde(default)]
+    pub updated_at: i64,
+    /// The group has permissions of its own (else it uses the defaults).
+    #[serde(default)]
+    pub custom_permissions: bool,
+}
+
+impl std::fmt::Debug for AdminGroup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroup(<redacted>)")
+    }
+}
+
+/// Params for `admin.groups.list`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupListQuery {
+    pub account_id: String,
+}
+
+impl std::fmt::Debug for AdminGroupListQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupListQuery(<redacted>)")
+    }
+}
+
+/// Reply to `admin.groups.list`: every group on the server.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupList {
+    pub account_id: String,
+    #[serde(default)]
+    pub groups: Vec<AdminGroup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AdminReadFailure>,
+}
+
+impl std::fmt::Debug for AdminGroupList {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupList(<redacted>)")
+    }
+}
+
+/// Params naming one group.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupKey {
+    pub account_id: String,
+    pub group_id: String,
+}
+
+impl std::fmt::Debug for AdminGroupKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupKey(<redacted>)")
+    }
+}
+
+/// One group read; null with a `failure`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupDetail {
+    pub account_id: String,
+    pub group_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<AdminGroup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AdminReadFailure>,
+}
+
+impl std::fmt::Debug for AdminGroupDetail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupDetail(<redacted>)")
+    }
+}
+
+/// Params for `admin.groups.create`. No permissions: it uses the defaults.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupNew {
+    pub account_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub group_description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_group_id: Option<String>,
+    #[serde(default = "default_admin_group_new_share")]
+    pub share: AdminGroupShare,
+}
+
+impl std::fmt::Debug for AdminGroupNew {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupNew(<redacted>)")
+    }
+}
+
+fn default_admin_group_new_share() -> AdminGroupShare {
+    AdminGroupShare::Members
+}
+
+/// Params for `admin.groups.update`: only what changed, with the `updatedAt` seen when editing began. Never permissions.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupEdit {
+    pub account_id: String,
+    pub group_id: String,
+    pub seen_updated_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_description: Option<String>,
+    /// Move the group: to `parentGroupId`, or to the top level when null.
+    #[serde(default)]
+    pub r#move: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_group_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share: Option<AdminGroupShare>,
+}
+
+impl std::fmt::Debug for AdminGroupEdit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupEdit(<redacted>)")
+    }
+}
+
+/// Reply to a group change: its outcome by the one rule, then the group read back (after a refusal too). `droppedUserIds` are people an add asked for whom the group still lacks after it.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupChangeResult {
+    pub account_id: String,
+    pub outcome: AdminChangeOutcome,
+    /// The group changed; empty when an add's answer named none.
+    #[serde(default)]
+    pub group_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<AdminRefusal>,
+    #[serde(default)]
+    pub not_admin: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<AdminGroupDetail>,
+    #[serde(default)]
+    pub dropped_user_ids: Vec<String>,
+    /// An add was made, but who is in the group couldn't be read after it:
+    /// `droppedUserIds` is then empty and says nothing.
+    #[serde(default)]
+    pub members_unchecked: bool,
+}
+
+impl std::fmt::Debug for AdminGroupChangeResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupChangeResult(<redacted>)")
+    }
+}
+
+/// Params for `admin.groups.members`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupMembersQuery {
+    pub account_id: String,
+    pub group_id: String,
+    #[serde(default = "default_admin_group_members_query_membership")]
+    pub membership: AdminGroupMembership,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default = "default_admin_group_members_query_page")]
+    pub page: i64,
+}
+
+impl std::fmt::Debug for AdminGroupMembersQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupMembersQuery(<redacted>)")
+    }
+}
+
+fn default_admin_group_members_query_membership() -> AdminGroupMembership {
+    AdminGroupMembership::Direct
+}
+
+fn default_admin_group_members_query_page() -> i64 {
+    1
+}
+
+/// One member of a group.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupMember {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default = "default_admin_group_member_direct")]
+    pub direct: bool,
+    /// The subgroups that make an inherited member one.
+    #[serde(default)]
+    pub via_group_ids: Vec<String>,
+}
+
+impl std::fmt::Debug for AdminGroupMember {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupMember(<redacted>)")
+    }
+}
+
+fn default_admin_group_member_direct() -> bool {
+    true
+}
+
+/// Reply to `admin.groups.members`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupMembersPage {
+    pub account_id: String,
+    pub group_id: String,
+    #[serde(default = "default_admin_group_members_page_membership")]
+    pub membership: AdminGroupMembership,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default = "default_admin_group_members_page_page")]
+    pub page: i64,
+    #[serde(default = "default_admin_group_members_page_page_size")]
+    pub page_size: i64,
+    #[serde(default)]
+    pub total: i64,
+    /// The group's direct and inherited member counts.
+    #[serde(default)]
+    pub direct: i64,
+    #[serde(default)]
+    pub inherited: i64,
+    #[serde(default)]
+    pub items: Vec<AdminGroupMember>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AdminReadFailure>,
+}
+
+impl std::fmt::Debug for AdminGroupMembersPage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupMembersPage(<redacted>)")
+    }
+}
+
+fn default_admin_group_members_page_membership() -> AdminGroupMembership {
+    AdminGroupMembership::Direct
+}
+
+fn default_admin_group_members_page_page() -> i64 {
+    1
+}
+
+fn default_admin_group_members_page_page_size() -> i64 {
+    30
+}
+
+/// Params for `admin.groups.addMembers` and `removeMembers`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupMemberChange {
+    pub account_id: String,
+    pub group_id: String,
+    #[serde(default)]
+    pub user_ids: Vec<String>,
+}
+
+impl std::fmt::Debug for AdminGroupMemberChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupMemberChange(<redacted>)")
     }
 }
 
@@ -3125,6 +3456,11 @@ pub struct Capabilities {
     /// Panel (`admin.*`) is offered.
     #[serde(default)]
     pub admin_panel: bool,
+    /// The Admin Panel offers groups (`admin.groups.*`): not on a server
+    /// known to be older than Open WebUI 0.12, which has no group hierarchy
+    /// and no members route.
+    #[serde(default)]
+    pub admin_groups: bool,
     /// Hermes is the only backend: its sessions take the chats' place, and
     /// Open WebUI's own sections are hidden.
     #[serde(default)]
@@ -4635,7 +4971,8 @@ pub struct FolderSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
     /// Whether the account last left it open, which is where a new window
-    /// should start.
+    /// should start. `folders.setExpanded` changes it; on a phone it is what
+    /// the phone's sidebar shows now.
     #[serde(default)]
     pub expanded: bool,
     /// Owned by another user and shared with this account (issue #710). Its
@@ -5512,6 +5849,24 @@ pub struct FolderCreated {
 pub struct RenameFolder {
     pub id: String,
     pub name: String,
+}
+
+/// Params for `folders.move`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveFolder {
+    pub id: String,
+    /// Another of the account's own folders, or null for the top level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+}
+
+/// Params for `folders.setExpanded`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetFolderExpanded {
+    pub id: String,
+    pub expanded: bool,
 }
 
 /// Params for `chats.setSystemPrompt`.
@@ -19079,6 +19434,33 @@ pub mod methods {
         type Result = super::ChatList;
     }
 
+    /// Moves a folder the account owns into another of its own folders, or to
+    /// the top level. Never into the folder itself or one of its subfolders.
+    ///
+    /// `folders.move`: MoveFolder -> ChatList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct FoldersMove;
+
+    impl RpcMethod for FoldersMove {
+        const NAME: &'static str = "folders.move";
+        type Params = super::MoveFolder;
+        type Result = super::ChatList;
+    }
+
+    /// Opens or closes a folder in the sidebar, and keeps that on the server
+    /// for the account's next launch and its other clients. A folder shared
+    /// with the account keeps it on this device only.
+    ///
+    /// `folders.setExpanded`: SetFolderExpanded -> ChatList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct FoldersSetExpanded;
+
+    impl RpcMethod for FoldersSetExpanded {
+        const NAME: &'static str = "folders.setExpanded";
+        type Params = super::SetFolderExpanded;
+        type Result = super::ChatList;
+    }
+
     /// A folder's settings: name, icon, system prompt, default models and
     /// project knowledge, read from the server as its page shows them.
     ///
@@ -20899,6 +21281,103 @@ pub mod methods {
         const NAME: &'static str = "admin.users.add";
         type Params = super::AdminUserNew;
         type Result = super::AdminAddResult;
+    }
+
+    /// Every group on the server.
+    ///
+    /// `admin.groups.list`: AdminGroupListQuery -> AdminGroupList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminGroupsList;
+
+    impl RpcMethod for AdminGroupsList {
+        const NAME: &'static str = "admin.groups.list";
+        type Params = super::AdminGroupListQuery;
+        type Result = super::AdminGroupList;
+    }
+
+    /// One group.
+    ///
+    /// `admin.groups.get`: AdminGroupKey -> AdminGroupDetail.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminGroupsGet;
+
+    impl RpcMethod for AdminGroupsGet {
+        const NAME: &'static str = "admin.groups.get";
+        type Params = super::AdminGroupKey;
+        type Result = super::AdminGroupDetail;
+    }
+
+    /// Makes a group (it uses the default permissions).
+    ///
+    /// `admin.groups.create`: AdminGroupNew -> AdminGroupChangeResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminGroupsCreate;
+
+    impl RpcMethod for AdminGroupsCreate {
+        const NAME: &'static str = "admin.groups.create";
+        type Params = super::AdminGroupNew;
+        type Result = super::AdminGroupChangeResult;
+    }
+
+    /// Changes a group's name, description, parent or sharing, never its
+    /// permissions; refused with nothing sent if it changed since editing began.
+    ///
+    /// `admin.groups.update`: AdminGroupEdit -> AdminGroupChangeResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminGroupsUpdate;
+
+    impl RpcMethod for AdminGroupsUpdate {
+        const NAME: &'static str = "admin.groups.update";
+        type Params = super::AdminGroupEdit;
+        type Result = super::AdminGroupChangeResult;
+    }
+
+    /// Deletes a group.
+    ///
+    /// `admin.groups.delete`: AdminGroupKey -> AdminGroupChangeResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminGroupsDelete;
+
+    impl RpcMethod for AdminGroupsDelete {
+        const NAME: &'static str = "admin.groups.delete";
+        type Params = super::AdminGroupKey;
+        type Result = super::AdminGroupChangeResult;
+    }
+
+    /// One page of a group's members.
+    ///
+    /// `admin.groups.members`: AdminGroupMembersQuery -> AdminGroupMembersPage.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminGroupsMembers;
+
+    impl RpcMethod for AdminGroupsMembers {
+        const NAME: &'static str = "admin.groups.members";
+        type Params = super::AdminGroupMembersQuery;
+        type Result = super::AdminGroupMembersPage;
+    }
+
+    /// Adds people to a group directly.
+    ///
+    /// `admin.groups.addMembers`: AdminGroupMemberChange -> AdminGroupChangeResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminGroupsAddMembers;
+
+    impl RpcMethod for AdminGroupsAddMembers {
+        const NAME: &'static str = "admin.groups.addMembers";
+        type Params = super::AdminGroupMemberChange;
+        type Result = super::AdminGroupChangeResult;
+    }
+
+    /// Removes direct members from a group.
+    ///
+    /// `admin.groups.removeMembers`: AdminGroupMemberChange -> AdminGroupChangeResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminGroupsRemoveMembers;
+
+    impl RpcMethod for AdminGroupsRemoveMembers {
+        const NAME: &'static str = "admin.groups.removeMembers";
+        type Params = super::AdminGroupMemberChange;
+        type Result = super::AdminGroupChangeResult;
     }
 
     /// The tasks, newest first, for a search and a status.
@@ -23899,6 +24378,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ChatList"),
     },
     MethodSpec {
+        name: "folders.move",
+        params: Some("MoveFolder"),
+        result: Some("ChatList"),
+    },
+    MethodSpec {
+        name: "folders.setExpanded",
+        params: Some("SetFolderExpanded"),
+        result: Some("ChatList"),
+    },
+    MethodSpec {
         name: "folders.get",
         params: Some("FolderRef"),
         result: Some("FolderSettings"),
@@ -24632,6 +25121,46 @@ pub const METHODS: &[MethodSpec] = &[
         name: "admin.users.add",
         params: Some("AdminUserNew"),
         result: Some("AdminAddResult"),
+    },
+    MethodSpec {
+        name: "admin.groups.list",
+        params: Some("AdminGroupListQuery"),
+        result: Some("AdminGroupList"),
+    },
+    MethodSpec {
+        name: "admin.groups.get",
+        params: Some("AdminGroupKey"),
+        result: Some("AdminGroupDetail"),
+    },
+    MethodSpec {
+        name: "admin.groups.create",
+        params: Some("AdminGroupNew"),
+        result: Some("AdminGroupChangeResult"),
+    },
+    MethodSpec {
+        name: "admin.groups.update",
+        params: Some("AdminGroupEdit"),
+        result: Some("AdminGroupChangeResult"),
+    },
+    MethodSpec {
+        name: "admin.groups.delete",
+        params: Some("AdminGroupKey"),
+        result: Some("AdminGroupChangeResult"),
+    },
+    MethodSpec {
+        name: "admin.groups.members",
+        params: Some("AdminGroupMembersQuery"),
+        result: Some("AdminGroupMembersPage"),
+    },
+    MethodSpec {
+        name: "admin.groups.addMembers",
+        params: Some("AdminGroupMemberChange"),
+        result: Some("AdminGroupChangeResult"),
+    },
+    MethodSpec {
+        name: "admin.groups.removeMembers",
+        params: Some("AdminGroupMemberChange"),
+        result: Some("AdminGroupChangeResult"),
     },
     MethodSpec {
         name: "automations.list",
@@ -26596,6 +27125,18 @@ pub mod conformance {
         "AddMessagePair",
         "AdminAddResult",
         "AdminChangeResult",
+        "AdminGroup",
+        "AdminGroupChangeResult",
+        "AdminGroupDetail",
+        "AdminGroupEdit",
+        "AdminGroupKey",
+        "AdminGroupList",
+        "AdminGroupListQuery",
+        "AdminGroupMember",
+        "AdminGroupMemberChange",
+        "AdminGroupMembersPage",
+        "AdminGroupMembersQuery",
+        "AdminGroupNew",
         "AdminGroupRef",
         "AdminPasswordChange",
         "AdminRoleChange",
@@ -27056,6 +27597,7 @@ pub mod conformance {
         "ModelSection",
         "ModelSummary",
         "MoveChat",
+        "MoveFolder",
         "NetworkReport",
         "NoteAi",
         "NoteAttach",
@@ -27165,6 +27707,7 @@ pub mod conformance {
         "ServersChanged",
         "SetChatFlag",
         "SetFastTier",
+        "SetFolderExpanded",
         "SetModelControl",
         "SetModelPinned",
         "SetReasoningEffort",
@@ -27352,6 +27895,18 @@ pub mod conformance {
             "AddMessagePair" => roundtrip::<super::AddMessagePair>(json),
             "AdminAddResult" => roundtrip::<super::AdminAddResult>(json),
             "AdminChangeResult" => roundtrip::<super::AdminChangeResult>(json),
+            "AdminGroup" => roundtrip::<super::AdminGroup>(json),
+            "AdminGroupChangeResult" => roundtrip::<super::AdminGroupChangeResult>(json),
+            "AdminGroupDetail" => roundtrip::<super::AdminGroupDetail>(json),
+            "AdminGroupEdit" => roundtrip::<super::AdminGroupEdit>(json),
+            "AdminGroupKey" => roundtrip::<super::AdminGroupKey>(json),
+            "AdminGroupList" => roundtrip::<super::AdminGroupList>(json),
+            "AdminGroupListQuery" => roundtrip::<super::AdminGroupListQuery>(json),
+            "AdminGroupMember" => roundtrip::<super::AdminGroupMember>(json),
+            "AdminGroupMemberChange" => roundtrip::<super::AdminGroupMemberChange>(json),
+            "AdminGroupMembersPage" => roundtrip::<super::AdminGroupMembersPage>(json),
+            "AdminGroupMembersQuery" => roundtrip::<super::AdminGroupMembersQuery>(json),
+            "AdminGroupNew" => roundtrip::<super::AdminGroupNew>(json),
             "AdminGroupRef" => roundtrip::<super::AdminGroupRef>(json),
             "AdminPasswordChange" => roundtrip::<super::AdminPasswordChange>(json),
             "AdminRoleChange" => roundtrip::<super::AdminRoleChange>(json),
@@ -27814,6 +28369,7 @@ pub mod conformance {
             "ModelSection" => roundtrip::<super::ModelSection>(json),
             "ModelSummary" => roundtrip::<super::ModelSummary>(json),
             "MoveChat" => roundtrip::<super::MoveChat>(json),
+            "MoveFolder" => roundtrip::<super::MoveFolder>(json),
             "NetworkReport" => roundtrip::<super::NetworkReport>(json),
             "NoteAi" => roundtrip::<super::NoteAi>(json),
             "NoteAttach" => roundtrip::<super::NoteAttach>(json),
@@ -27925,6 +28481,7 @@ pub mod conformance {
             "ServersChanged" => roundtrip::<super::ServersChanged>(json),
             "SetChatFlag" => roundtrip::<super::SetChatFlag>(json),
             "SetFastTier" => roundtrip::<super::SetFastTier>(json),
+            "SetFolderExpanded" => roundtrip::<super::SetFolderExpanded>(json),
             "SetModelControl" => roundtrip::<super::SetModelControl>(json),
             "SetModelPinned" => roundtrip::<super::SetModelPinned>(json),
             "SetReasoningEffort" => roundtrip::<super::SetReasoningEffort>(json),

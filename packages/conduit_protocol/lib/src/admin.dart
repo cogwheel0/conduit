@@ -55,6 +55,20 @@ enum AdminRefusal {
   /// The password breaks the server's rule.
   password,
 
+  /// The parent picked for a group is not on the server (any more).
+  parentNotFound,
+
+  /// The parent picked for a group is the group or one of its subgroups.
+  parentCycle,
+
+  /// The group changed on the server since editing began: nothing was
+  /// sent (the server keeps no version to merge against).
+  changedElsewhere,
+
+  /// Nothing was sent: the group couldn't be read before the change (an
+  /// edit reads it first), so the server never saw it.
+  notSent,
+
   /// Any other refusal.
   other,
 }
@@ -332,4 +346,284 @@ abstract class AdminChangeResult with _$AdminChangeResult {
 
   @override
   String toString() => 'AdminChangeResult(<redacted>)';
+}
+
+/// Who may share things to a group.
+enum AdminGroupShare { noOne, members, anyone }
+
+/// How the members a group's list shows belong to it.
+enum AdminGroupMembership { direct, inherited }
+
+/// One group, as the panel shows it. Its permissions are not carried.
+@freezed
+@redactedOutsideDart
+abstract class AdminGroup with _$AdminGroup {
+  const AdminGroup._();
+
+  const factory AdminGroup({
+    required String id,
+    @Default('') String name,
+    @Default('') String groupDescription,
+    String? parentGroupId,
+
+    /// Null for a setting this app does not know.
+    AdminGroupShare? share,
+
+    /// Direct members only.
+    @Default(0) int memberCount,
+
+    /// Seconds since the epoch; moves on every update and membership change.
+    @Default(0) int updatedAt,
+
+    /// The group has permissions of its own (else it uses the defaults).
+    @Default(false) bool customPermissions,
+  }) = _AdminGroup;
+
+  factory AdminGroup.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupFromJson(json);
+
+  @override
+  String toString() => 'AdminGroup(<redacted>)';
+}
+
+/// Params for `admin.groups.list`.
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupListQuery with _$AdminGroupListQuery {
+  const AdminGroupListQuery._();
+
+  const factory AdminGroupListQuery({required String accountId}) =
+      _AdminGroupListQuery;
+
+  factory AdminGroupListQuery.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupListQueryFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupListQuery(<redacted>)';
+}
+
+/// Reply to `admin.groups.list`: every group on the server.
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupList with _$AdminGroupList {
+  const AdminGroupList._();
+
+  const factory AdminGroupList({
+    required String accountId,
+    @Default(<AdminGroup>[]) List<AdminGroup> groups,
+    AdminReadFailure? failure,
+  }) = _AdminGroupList;
+
+  factory AdminGroupList.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupListFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupList(<redacted>)';
+}
+
+/// Params naming one group.
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupKey with _$AdminGroupKey {
+  const AdminGroupKey._();
+
+  const factory AdminGroupKey({
+    required String accountId,
+    required String groupId,
+  }) = _AdminGroupKey;
+
+  factory AdminGroupKey.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupKeyFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupKey(<redacted>)';
+}
+
+/// One group read; null with a [failure].
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupDetail with _$AdminGroupDetail {
+  const AdminGroupDetail._();
+
+  const factory AdminGroupDetail({
+    required String accountId,
+    required String groupId,
+    AdminGroup? group,
+    AdminReadFailure? failure,
+  }) = _AdminGroupDetail;
+
+  factory AdminGroupDetail.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupDetailFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupDetail(<redacted>)';
+}
+
+/// Params for `admin.groups.create`. No permissions: it uses the defaults.
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupNew with _$AdminGroupNew {
+  const AdminGroupNew._();
+
+  const factory AdminGroupNew({
+    required String accountId,
+    required String name,
+    @Default('') String groupDescription,
+    String? parentGroupId,
+    @Default(AdminGroupShare.members) AdminGroupShare share,
+  }) = _AdminGroupNew;
+
+  factory AdminGroupNew.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupNewFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupNew(<redacted>)';
+}
+
+/// Params for `admin.groups.update`: only what changed, with the `updatedAt` seen when editing began. Never permissions.
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupEdit with _$AdminGroupEdit {
+  const AdminGroupEdit._();
+
+  const factory AdminGroupEdit({
+    required String accountId,
+    required String groupId,
+    required int seenUpdatedAt,
+    String? name,
+    String? groupDescription,
+
+    /// Move the group: to [parentGroupId], or to the top level when null.
+    @Default(false) bool move,
+    String? parentGroupId,
+    AdminGroupShare? share,
+  }) = _AdminGroupEdit;
+
+  factory AdminGroupEdit.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupEditFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupEdit(<redacted>)';
+}
+
+/// Reply to a group change: its outcome by the one rule, then the group read back (after a refusal too). [droppedUserIds] are people an add asked for whom the group still lacks after it.
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupChangeResult with _$AdminGroupChangeResult {
+  const AdminGroupChangeResult._();
+
+  const factory AdminGroupChangeResult({
+    required String accountId,
+    required AdminChangeOutcome outcome,
+
+    /// The group changed; empty when an add's answer named none.
+    @Default('') String groupId,
+    AdminRefusal? refusal,
+    @Default(false) bool notAdmin,
+    AdminGroupDetail? detail,
+    @Default(<String>[]) List<String> droppedUserIds,
+
+    /// An add was made, but who is in the group couldn't be read after it:
+    /// [droppedUserIds] is then empty and says nothing.
+    @Default(false) bool membersUnchecked,
+  }) = _AdminGroupChangeResult;
+
+  factory AdminGroupChangeResult.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupChangeResultFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupChangeResult(<redacted>)';
+}
+
+/// Params for `admin.groups.members`.
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupMembersQuery with _$AdminGroupMembersQuery {
+  const AdminGroupMembersQuery._();
+
+  const factory AdminGroupMembersQuery({
+    required String accountId,
+    required String groupId,
+    @Default(AdminGroupMembership.direct) AdminGroupMembership membership,
+    @Default('') String query,
+    @Default(1) int page,
+  }) = _AdminGroupMembersQuery;
+
+  factory AdminGroupMembersQuery.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupMembersQueryFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupMembersQuery(<redacted>)';
+}
+
+/// One member of a group.
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupMember with _$AdminGroupMember {
+  const AdminGroupMember._();
+
+  const factory AdminGroupMember({
+    required String id,
+    @Default('') String name,
+    @Default('') String email,
+    @Default('') String role,
+    @Default(true) bool direct,
+
+    /// The subgroups that make an inherited member one.
+    @Default(<String>[]) List<String> viaGroupIds,
+  }) = _AdminGroupMember;
+
+  factory AdminGroupMember.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupMemberFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupMember(<redacted>)';
+}
+
+/// Reply to `admin.groups.members`.
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupMembersPage with _$AdminGroupMembersPage {
+  const AdminGroupMembersPage._();
+
+  const factory AdminGroupMembersPage({
+    required String accountId,
+    required String groupId,
+    @Default(AdminGroupMembership.direct) AdminGroupMembership membership,
+    @Default('') String query,
+    @Default(1) int page,
+    @Default(30) int pageSize,
+    @Default(0) int total,
+
+    /// The group's direct and inherited member counts.
+    @Default(0) int direct,
+    @Default(0) int inherited,
+    @Default(<AdminGroupMember>[]) List<AdminGroupMember> items,
+    AdminReadFailure? failure,
+  }) = _AdminGroupMembersPage;
+
+  factory AdminGroupMembersPage.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupMembersPageFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupMembersPage(<redacted>)';
+}
+
+/// Params for `admin.groups.addMembers` and `removeMembers`.
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupMemberChange with _$AdminGroupMemberChange {
+  const AdminGroupMemberChange._();
+
+  const factory AdminGroupMemberChange({
+    required String accountId,
+    required String groupId,
+    @Default(<String>[]) List<String> userIds,
+  }) = _AdminGroupMemberChange;
+
+  factory AdminGroupMemberChange.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupMemberChangeFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupMemberChange(<redacted>)';
 }

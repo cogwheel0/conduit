@@ -902,6 +902,51 @@ void main() {
       check(await db.messagesDao.getForChat(localId)).length.equals(1);
     });
 
+    // A chat started on a folder's page, sent after the folder was deleted:
+    // Open WebUI answers the create 404.
+    test('a new chat whose folder the server no longer has is created once, '
+        'outside any folder', () async {
+      const localId = 'local:in-gone-folder';
+      await seedLocalChat(
+        db,
+        id: localId,
+        folderId: 'gone-folder',
+        messageCount: 2,
+      );
+
+      final serverId = await push.pushCreateChat(localId);
+
+      check(server.getChatList()).length.equals(1);
+      final stored = server.getChatById(serverId!)!;
+      check(stored['folder_id']).isNull();
+      final history = (stored['chat'] as Map)['history'] as Map;
+      check([for (final m in (history['messages'] as Map).values) m['content']])
+          .deepEquals(['message 1 of $localId', 'message 2 of $localId']);
+      final chat = (await db.chatsDao.getChat(serverId))!;
+      check(chat.folderId).isNull();
+      check(chat.dirty).isFalse();
+      check(await db.chatsDao.getChat(localId)).isNull();
+    });
+
+    test('a create refused for another reason keeps its folder', () async {
+      server.seedFolder('srv-folder');
+      const localId = 'local:in-folder';
+      await seedLocalChat(
+        db,
+        id: localId,
+        folderId: 'srv-folder',
+        messageCount: 1,
+      );
+      client.failCreateChats = 1;
+
+      await check(push.pushCreateChat(localId)).throws<StateError>();
+
+      check(client.createChatCalls).equals(1);
+      check(server.getChatList()).isEmpty();
+      check((await db.chatsDao.getChat(localId))!.folderId)
+          .equals('srv-folder');
+    });
+
     test('remap and dirty clear share one server-id lock span', () async {
       final recordingLocks = _RecordingChatLocks();
       final recordingPush = PushSync(

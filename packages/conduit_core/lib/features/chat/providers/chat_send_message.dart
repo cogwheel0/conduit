@@ -1126,7 +1126,7 @@ Future<void> _sendMessageInternal(
           final updatedConversation = localConversation.copyWith(
             id: serverConversation.id,
             messages: currentMessages,
-            folderId: serverConversation.folderId ?? pendingFolderId,
+            folderId: serverConversation.folderId,
           );
           sendHandle._bindConversation(updatedConversation);
           ref

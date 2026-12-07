@@ -116,7 +116,8 @@ abstract class FolderSummary with _$FolderSummary {
     String? parentId,
 
     /// Whether the account last left it open, which is where a new window
-    /// should start.
+    /// should start. `folders.setExpanded` changes it; on a phone it is what
+    /// the phone's sidebar shows now.
     @Default(false) bool expanded,
 
     /// Owned by another user and shared with this account (issue #710). Its
@@ -1023,6 +1024,32 @@ abstract class RenameFolder with _$RenameFolder {
 
   factory RenameFolder.fromJson(Map<String, dynamic> json) =>
       _$RenameFolderFromJson(json);
+}
+
+/// Params for `folders.move`.
+@freezed
+abstract class MoveFolder with _$MoveFolder {
+  const factory MoveFolder({
+    required String id,
+
+    /// Another of the account's own folders, or null for the top level.
+    String? parentId,
+  }) = _MoveFolder;
+
+  factory MoveFolder.fromJson(Map<String, dynamic> json) =>
+      _$MoveFolderFromJson(json);
+}
+
+/// Params for `folders.setExpanded`.
+@freezed
+abstract class SetFolderExpanded with _$SetFolderExpanded {
+  const factory SetFolderExpanded({
+    required String id,
+    required bool expanded,
+  }) = _SetFolderExpanded;
+
+  factory SetFolderExpanded.fromJson(Map<String, dynamic> json) =>
+      _$SetFolderExpandedFromJson(json);
 }
 
 /// Params for `chats.setSystemPrompt`.
