@@ -3720,6 +3720,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return;
     }
     turn.finished = true;
+    _releaseTurnStreams(turn);
     if (!turn.ended.isCompleted) turn.ended.complete();
     turn.ticker?.cancel();
     session.ended = null;
@@ -3774,6 +3775,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       _events.emit(ConduitEventSpecs.turnFinished, finished);
     }
     turn.finished = true;
+    _releaseTurnStreams(turn);
     if (!turn.ended.isCompleted) turn.ended.complete();
     turn.ticker?.cancel();
     final pending = session.pending;
@@ -3994,7 +3996,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     final answer = _answerOf(session, turn);
     final text = turn.text;
-    final tasks = _tasksOf(session);
     if (answer == null) {
       turn.lastArtifacts = MessageBlocks.artifacts(text);
       _events.emit(
@@ -4004,7 +4005,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           messageId: turn.messageId,
           blocks: turn.lastBlocks,
           artifacts: turn.lastArtifacts,
-          tasks: tasks,
+          tasks: _tasksOf(session),
         ),
         scope: turn.chatId,
       );
@@ -4027,7 +4028,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
         text: text,
         blockInputs: blockInputs,
         carried: carried,
-        tasks: tasks,
       ),
     );
   }
@@ -4040,7 +4040,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required String text,
     required int blockInputs,
     required List<ChatSourceReference> carried,
-    required List<ChatTaskDto>? tasks,
   }) async {
     final ParsedBlocks parsed;
     try {
@@ -4100,7 +4099,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         messageId: turn.messageId,
         blocks: parsed.blocks,
         artifacts: parsed.artifacts,
-        tasks: tasks,
+        tasks: _tasksOf(session),
       ),
       scope: turn.chatId,
     );
@@ -5441,18 +5440,24 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _close(session, afterRead: true);
   }
 
+  void _releaseTurnStreams(_Turn turn) {
+    turn.blocksEpoch++;
+    _blockParser.releaseStream(turn.streamId);
+    for (final companion in turn.companions.values) {
+      companion.blocksEpoch++;
+      _blockParser.releaseStream(companion.streamId);
+    }
+  }
+
   /// Tells the windows [turn] ended because its account's session did, with
   /// the words it had.
   void _endExpired(_ChatSession session, _Turn turn) {
     if (turn.finished) return;
     turn.finished = true;
-    turn.blocksEpoch++;
-    _blockParser.releaseStream(turn.streamId);
     for (final companion in turn.companions.values) {
       companion.finished = true;
-      companion.blocksEpoch++;
-      _blockParser.releaseStream(companion.streamId);
     }
+    _releaseTurnStreams(turn);
     if (!turn.ended.isCompleted) turn.ended.complete();
     turn.ticker?.cancel();
     if (hermesSessionOf(turn.chatId) case final sessionId?) {
