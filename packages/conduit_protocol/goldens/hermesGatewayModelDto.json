@@ -1,0 +1,27 @@
+{
+  "available": true,
+  "current": {
+    "provider": "custom",
+    "model": "demo-model"
+  },
+  "options": [
+    {
+      "choice": {
+        "provider": "custom",
+        "model": "demo-model"
+      },
+      "name": "Demo Model",
+      "fast": false
+    },
+    {
+      "choice": {
+        "provider": "custom",
+        "model": "demo-fast"
+      },
+      "name": "demo-fast",
+      "reasoning": true,
+      "fast": true
+    }
+  ],
+  "detectedContextLength": 131072
+}

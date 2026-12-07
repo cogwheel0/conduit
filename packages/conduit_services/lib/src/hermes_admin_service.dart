@@ -4,6 +4,8 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/models/hermes_gateway_model.dart'
+    as core_model;
 import 'package:conduit_core/features/hermes/models/hermes_gateway_settings.dart'
     as core_settings;
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
@@ -1645,6 +1647,90 @@ final class HermesAdminService {
           },
         );
       });
+
+  // ---------------------------------------------------------------------------
+  // hermes.gatewayModel.*
+  // ---------------------------------------------------------------------------
+
+  /// The connection in use's default model, the models it offers and the
+  /// context length it detects. Unavailable on an API server. A read that
+  /// fails is refused with no word of what the gateway said.
+  Future<HermesGatewayModelDto> gatewayModel() => _bound(null, (scope) async {
+    final service = _container.read(hermesApiServiceProvider);
+    if (service is! HermesDesktopApiService) {
+      return const HermesGatewayModelDto();
+    }
+    final core_model.HermesGatewayModel model;
+    try {
+      model = await service.gatewayModel();
+    } catch (error) {
+      throw _settingsReadFailed(error);
+    }
+    _check(scope);
+    return HermesGatewayModelDto(
+      available: true,
+      current: _modelChoiceDto(model.current),
+      options: [
+        for (final option in model.options)
+          HermesGatewayModelOptionDto(
+            choice: _modelChoiceDto(option.choice)!,
+            name: option.name,
+            reasoning: option.reasoning,
+            fast: option.fast,
+          ),
+      ],
+      detectedContextLength: model.detectedContextLength,
+    );
+  });
+
+  /// Makes a model the default of the connection [request] names, if the
+  /// gateway's default is still the one shown. The gateway may hold it for
+  /// a confirmation (outcome `confirm`); the outcome comes from a read
+  /// made after it, and nothing is retried.
+  Future<HermesGatewayModelChange> setGatewayModel(
+    HermesGatewayModelSet request,
+  ) => _change(request.connection, (scope) async {
+    final service = _gatewayService();
+    _check(scope);
+    final change = await service.changeGatewayModel(
+      _modelChoice(request.choice)!,
+      seen: _modelChoice(request.seen),
+      confirmed: request.confirmed,
+      // Withdrawn, unsent, once another connection is in use.
+      stillCurrent: () => _current(scope),
+    );
+    _check(scope);
+    return HermesGatewayModelChange(
+      outcome: HermesModelChangeOutcome.values.byName(change.outcome.name),
+      reason: switch (change.reason) {
+        null => null,
+        final reason => HermesModelChangeReason.values.byName(reason.name),
+      },
+      current: _modelChoiceDto(change.current),
+      warning: change.warning,
+      staleTasks: change.staleTasks,
+      routedTools: change.routedTools,
+      notice: change.notice,
+    );
+  });
+
+  static HermesGatewayModelChoiceDto? _modelChoiceDto(
+    core_model.HermesModelChoice? choice,
+  ) => choice == null
+      ? null
+      : HermesGatewayModelChoiceDto(
+          provider: choice.provider,
+          model: choice.model,
+        );
+
+  static core_model.HermesModelChoice? _modelChoice(
+    HermesGatewayModelChoiceDto? choice,
+  ) => choice == null
+      ? null
+      : core_model.HermesModelChoice(
+          provider: choice.provider,
+          model: choice.model,
+        );
 
   static RpcError _settingsReadFailed(Object error) {
     if (error is RpcError) return error;

@@ -1172,27 +1172,28 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // another profile, so these must never fall back to the connection's.
     final scope = _sessionScope(binding.storedId);
     if (reasoning?.isEmpty != false) {
-      final global = _object(
+      final global = await _reasoningEffortOf(scope);
+      // Writing the default back makes the session follow it again (it
+      // clears a level the session holds). Where the session already
+      // reports the default, nothing is written: the write would race a
+      // change made to the default meanwhile (Settings › Hermes Agent) and
+      // could put the old one back.
+      final held = await _reasoningEffortOf({
+        ...scope,
+        'session_id': binding.runtimeId,
+      });
+      if (held != global) {
         await _rpc.request<Object?>(
-          'config.get',
-          params: {'key': 'reasoning', ...scope},
-        ),
-      )['value']?.toString().trim();
-      if (global == null || global.isEmpty) {
-        throw const FormatException(
-          'Hermes did not return its configured reasoning effort.',
+          'config.set',
+          params: {
+            'session_id': binding.runtimeId,
+            'key': 'reasoning',
+            'value': global,
+            'scope': 'global',
+            ...scope,
+          },
         );
       }
-      await _rpc.request<Object?>(
-        'config.set',
-        params: {
-          'session_id': binding.runtimeId,
-          'key': 'reasoning',
-          'value': global,
-          'scope': 'global',
-          ...scope,
-        },
-      );
     }
     if (_canonical && selection.model != null) {
       // A session authority switches a session's model as a fenced edit;
@@ -1267,6 +1268,23 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     _appliedSessionOptions[binding.storedId] = fingerprint;
   }
 
+  /// The reasoning effort Hermes reports for [params]: a session's own
+  /// with its `session_id`, else the gateway's default.
+  Future<String> _reasoningEffortOf(Map<String, Object?> params) async {
+    final value = _object(
+      await _rpc.request<Object?>(
+        'config.get',
+        params: {'key': 'reasoning', ...params},
+      ),
+    )['value']?.toString().trim();
+    if (value == null || value.isEmpty) {
+      throw const FormatException(
+        'Hermes did not return its configured reasoning effort.',
+      );
+    }
+    return value;
+  }
+
   /// Notes [selection]'s model as the one session [storedId] is now on: as
   /// it is created with it, or switched to it.
   void _recordAppliedModel(
@@ -1296,16 +1314,13 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     final model = selection.model ?? '';
     final prompt = _confirmModelSwitch;
     if (prompt == null) _refuseHeldModelSwitch(result, model);
-    final reason = validateHermesBoundedString(
-      result['confirm_message'],
-      maxCharacters: 400,
-    )?.trim();
+    final reason = cleanHermesGatewayText(result['confirm_message']);
     // The model asked about is the one that is sent again: the chat's own
     // choice, not a name the gateway put in its answer.
     final held = HermesHeldModelSwitch(
       model: model,
       provider: selection.provider,
-      reason: reason == null || reason.isEmpty ? null : reason,
+      reason: reason,
       sessionId: binding.storedId,
       stopped: cancelToken?.whenCancel.then<void>((_) {}),
     );

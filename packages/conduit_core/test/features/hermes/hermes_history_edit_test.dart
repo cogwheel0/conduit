@@ -2659,6 +2659,32 @@ void main() {
       ).deepEquals(['u1', 'a1']);
     });
 
+    test('a chat on Automatic effort writes the gateway\'s default back '
+        'only to clear a level its session holds', () async {
+      for (final (session, writes) in [('medium', 0), ('high', 1)]) {
+        final gateway = _Gateway();
+        gateway.handler = (method, params) => switch (method) {
+          'config.get' => {
+            'value': params.containsKey('session_id') ? session : 'medium',
+          },
+          'prompt.submit' => () {
+            scheduleMicrotask(gateway.finishTurn);
+            return null;
+          }(),
+          _ => null,
+        };
+        final service = _service(gateway, _Rest(_transcript));
+        final container = await _turnContainer(service, _chat);
+
+        await regenerateMessage(container, 'And drinks?', null);
+
+        check(
+          because: 'session at $session',
+          gateway.calls('config.set').where((p) => p['key'] == 'reasoning'),
+        ).length.equals(writes);
+      }
+    });
+
     // The older history a new chain replays has its own smaller budget;
     // the message being regenerated keeps what its send took.
     test('a regenerated message sends every image its send took', () async {
@@ -2698,12 +2724,15 @@ void main() {
           .equals('And drinks?');
     });
 
-    test('a held switch is asked with the session it holds, and is '
-        'withdrawn when the send stops', () async {
+    test('a held switch is asked with the session it holds and the '
+        'gateway\'s whole warning, and is withdrawn when the send '
+        'stops', () async {
+      // The gateway's data-training warning runs to about 760 characters.
+      final warning = 'Confirm only if training on your data is fine. ' * 16;
       final gateway = _Gateway()
         ..handler = (method, params) =>
             method == 'config.set' && params['key'] == 'model'
-            ? {'confirm_required': true}
+            ? {'confirm_required': true, 'confirm_message': warning}
             : null;
       final asked = Completer<HermesHeldModelSwitch>();
       final service = _service(
@@ -2720,6 +2749,7 @@ void main() {
       final regenerating = regenerateMessage(container, 'And drinks?', null);
       final held = await asked.future;
       check(held.sessionId).equals('stored-1');
+      check(held.reason).equals(warning.trim());
       check(held.stopped).isNotNull();
       await container.read(stopGenerationSettledProvider)();
       await regenerating;

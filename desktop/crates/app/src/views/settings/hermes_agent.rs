@@ -1,7 +1,9 @@
-//! Settings › Hermes Agent's gateway settings: **Chat** (personality, time
-//! zone, reasoning, attached pictures), **Safety** (approval mode and
-//! timeout, always-allowed commands, hidden secrets, checkpoints) and
-//! **Archiving**, as the connection in use's Desktop Gateway holds them.
+//! Settings › Hermes Agent's gateway settings: **Model** (the default
+//! model, its context length, reasoning effort and speed), **Chat**
+//! (personality, time zone, reasoning, attached pictures), **Safety**
+//! (approval mode and timeout, always-allowed commands, hidden secrets,
+//! checkpoints) and **Archiving**, as the connection in use's Desktop
+//! Gateway holds them.
 //!
 //! Each setting is saved when it is changed (a number on Return or when
 //! its field loses focus); its control waits while its change is out.
@@ -47,7 +49,7 @@ struct Sender {
     drawn: Opened,
 }
 
-/// The text fields: the two numbers and the command being added.
+/// The text fields: the three numbers and the command being added.
 ///
 /// A number's text is a view of the store's value plus at most one
 /// uncommitted edit, which keeps the value the field showed when typing
@@ -60,8 +62,9 @@ pub struct AgentFields {
     stores: Stores,
     pub timeout: Entity<InputState>,
     pub days: Entity<InputState>,
+    pub context: Entity<InputState>,
     pub command: Entity<InputState>,
-    numbers: [Number; 2],
+    numbers: [Number; 3],
     /// The always-allowed commands as last drawn: a command added is sent
     /// against this list.
     commands_drawn: Option<(HermesSettingValueDto, Opened)>,
@@ -86,15 +89,21 @@ struct Edit {
     opened: Opened,
 }
 
-const NUMBERS: [&str; 2] = [keys::APPROVAL_TIMEOUT, keys::AUTO_ARCHIVE_DAYS];
+const NUMBERS: [&str; 3] = [
+    keys::APPROVAL_TIMEOUT,
+    keys::AUTO_ARCHIVE_DAYS,
+    keys::CONTEXT_LENGTH,
+];
 
 impl AgentFields {
     pub fn new(stores: Stores, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let l = cx.l10n().clone();
         let timeout = crate::views::forms::input("", false, window, cx);
         let days = crate::views::forms::input("", false, window, cx);
+        // Empty is automatic: the row says what that is.
+        let context = crate::views::forms::input(l.desktop_effort_automatic(), false, window, cx);
         let command = crate::views::forms::input(l.desktop_hermes_add_command(), false, window, cx);
-        for (i, input) in [&timeout, &days].into_iter().enumerate() {
+        for (i, input) in [&timeout, &days, &context].into_iter().enumerate() {
             cx.subscribe_in(
                 input,
                 window,
@@ -130,6 +139,7 @@ impl AgentFields {
             stores,
             timeout,
             days,
+            context,
             command,
             numbers: Default::default(),
             commands_drawn: None,
@@ -222,9 +232,13 @@ impl AgentFields {
         self.commands_drawn = settings
             .field(keys::ALLOWED_COMMANDS)
             .map(|f| (f.value.clone(), opened));
-        for (i, input) in [self.timeout.clone(), self.days.clone()]
-            .into_iter()
-            .enumerate()
+        for (i, input) in [
+            self.timeout.clone(),
+            self.days.clone(),
+            self.context.clone(),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let Some(field) = settings.field(NUMBERS[i]) else {
                 continue;
@@ -239,6 +253,8 @@ impl AgentFields {
                 continue;
             }
             let text = match field.value.number {
+                // An automatic context length is the empty field.
+                Some(0) if NUMBERS[i] == keys::CONTEXT_LENGTH => String::new(),
                 Some(n) => n.to_string(),
                 None => String::new(),
             };
@@ -353,6 +369,7 @@ fn ready(
     let applies = Some(SharedString::from(
         l.desktop_hermes_settings_applies_to_new_chats(),
     ));
+    let model = model_rows(stores, fields, s, &drawn, l, window, cx);
     let mut chat = vec![];
     if let Some(f) = s.field(keys::PERSONALITY) {
         let choices = f
@@ -527,6 +544,13 @@ fn ready(
     }
 
     vec![
+        settings_section(
+            l.desktop_hermes_settings_model(),
+            applies.clone(),
+            model,
+            cx,
+        )
+        .into_any_element(),
         settings_section(l.desktop_hermes_settings_chat(), applies.clone(), chat, cx)
             .into_any_element(),
         settings_section(l.desktop_hermes_settings_safety(), applies, safety, cx)
@@ -534,6 +558,141 @@ fn ready(
         settings_section(l.desktop_hermes_settings_archiving(), None, archiving, cx)
             .into_any_element(),
     ]
+}
+
+/// The Model section's rows: the default model, then its context length,
+/// reasoning effort (unless the default model says it takes none) and
+/// speed (where it offers a faster tier).
+fn model_rows(
+    stores: &Stores,
+    fields: &Entity<AgentFields>,
+    s: &AgentSettings,
+    drawn: &Opened,
+    l: &L10n,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<AnyElement> {
+    let model = stores.hermes_admin.read(cx).model.clone();
+    let offered = model.current_option().cloned();
+    let mut rows = vec![];
+    rows.extend(super::hermes_model::default_model_row(
+        stores,
+        drawn,
+        s.read_only(),
+        l,
+        cx,
+    ));
+    if let Some(f) = s.field(keys::CONTEXT_LENGTH) {
+        let input = fields.read(cx).context.clone();
+        let title = l.desktop_hermes_context_length();
+        let help = match (f.value.number, model.detected()) {
+            (Some(0), Some(size)) => l.desktop_hermes_context_detected(&grouped(size)),
+            (Some(0), None) => l.desktop_effort_automatic(),
+            _ => l.desktop_hermes_context_length_help(),
+        };
+        rows.push(number_row(
+            s,
+            f,
+            title,
+            Some(help),
+            &input,
+            String::new(),
+            l,
+            cx,
+        ));
+    }
+    if let Some(f) = s.field(keys::REASONING_EFFORT)
+        && takes_reasoning(offered.as_ref())
+    {
+        let choices = f
+            .choices
+            .iter()
+            .filter(|c| !c.is_empty())
+            .map(|c| Choice::new(c.clone(), effort_label(c, l)))
+            .collect();
+        // Never set, Hermes uses medium: shown as such.
+        let mut shown = f.clone();
+        if shown.value.text.as_deref() == Some("") {
+            shown.value = agent::text("medium");
+        }
+        rows.push(choice_row(
+            drawn,
+            s,
+            &shown,
+            l.desktop_reasoning_effort(),
+            Some(l.desktop_hermes_reasoning_default_help()),
+            choices,
+            l,
+            window,
+            cx,
+        ));
+    }
+    if let Some(f) = s.field(keys::SERVICE_TIER)
+        && offers_fast(offered.as_ref())
+    {
+        let choices = vec![
+            Choice::new("", l.desktop_hermes_speed_standard()),
+            Choice::new("fast", l.desktop_hermes_speed_fast()),
+        ];
+        // `normal` is the standard tier by another name; any other tier
+        // is shown as it is stored.
+        let mut shown = f.clone();
+        if shown.value.text.as_deref() == Some("normal") {
+            shown.value = agent::text("");
+        }
+        rows.push(choice_row(
+            drawn,
+            s,
+            &shown,
+            l.desktop_hermes_speed(),
+            Some(l.desktop_hermes_speed_help()),
+            choices,
+            l,
+            window,
+            cx,
+        ));
+    }
+    rows
+}
+
+/// Whether the default model takes a reasoning effort: yes unless the
+/// gateway says it takes none (as the composer decides).
+pub fn takes_reasoning(model: Option<&conduit_protocol::HermesGatewayModelOptionDto>) -> bool {
+    model.and_then(|o| o.reasoning) != Some(false)
+}
+
+/// Whether the default model offers a faster tier: only when the gateway
+/// says so.
+pub fn offers_fast(model: Option<&conduit_protocol::HermesGatewayModelOptionDto>) -> bool {
+    model.is_some_and(|o| o.fast)
+}
+
+/// A reasoning effort's name.
+fn effort_label(effort: &str, l: &L10n) -> String {
+    match effort {
+        "none" => l.reasoning_effort_none(),
+        "minimal" => l.reasoning_effort_minimal(),
+        "low" => l.reasoning_effort_low(),
+        "medium" => l.reasoning_effort_medium(),
+        "high" => l.reasoning_effort_high(),
+        "xhigh" => l.reasoning_effort_extra_high(),
+        "max" => l.reasoning_effort_maximum(),
+        "ultra" => l.desktop_reasoning_effort_ultra(),
+        other => other.to_string(),
+    }
+}
+
+/// `n` with its thousands grouped (131,072).
+fn grouped(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
 }
 
 /// The subtitle under a setting: how its last change ended, else its help.
@@ -1476,6 +1635,33 @@ mod tests {
                 .calls::<methods::HermesGatewaySettingsSet>()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn the_model_rows_follow_what_the_default_model_offers() {
+        let model =
+            |reasoning: Option<bool>, fast: bool| conduit_protocol::HermesGatewayModelOptionDto {
+                choice: conduit_protocol::HermesGatewayModelChoiceDto {
+                    provider: "custom".into(),
+                    model: "demo-model".into(),
+                },
+                name: "Demo Model".into(),
+                reasoning,
+                fast,
+            };
+        // Reasoning effort shows unless the model says it takes none, also
+        // when the gateway says nothing of it or doesn't offer the model.
+        assert!(takes_reasoning(None));
+        assert!(takes_reasoning(Some(&model(None, false))));
+        assert!(takes_reasoning(Some(&model(Some(true), false))));
+        assert!(!takes_reasoning(Some(&model(Some(false), false))));
+        // Speed shows only for a model that offers a faster tier.
+        assert!(!offers_fast(None));
+        assert!(!offers_fast(Some(&model(Some(true), false))));
+        assert!(offers_fast(Some(&model(None, true))));
+        assert_eq!(grouped(131072), "131,072");
+        assert_eq!(grouped(1024), "1,024");
+        assert_eq!(grouped(512), "512");
     }
 
     /// A Yes given after another connection came into use changes nothing.

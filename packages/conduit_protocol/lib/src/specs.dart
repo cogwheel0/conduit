@@ -2230,6 +2230,17 @@ abstract final class ConduitMethodSpecs {
         params: HermesSettingSet.fromJson,
         result: HermesSettingChange.fromJson,
       );
+  static const hermesGatewayModelGet =
+      ConduitMethodSpec<void, HermesGatewayModelDto>(
+        ConduitMethods.hermesGatewayModelGet,
+        result: HermesGatewayModelDto.fromJson,
+      );
+  static const hermesGatewayModelSet =
+      ConduitMethodSpec<HermesGatewayModelSet, HermesGatewayModelChange>(
+        ConduitMethods.hermesGatewayModelSet,
+        params: HermesGatewayModelSet.fromJson,
+        result: HermesGatewayModelChange.fromJson,
+      );
   static const hermesJobsRuns = ConduitMethodSpec<HermesJobRef, HermesSessions>(
     ConduitMethods.hermesJobsRuns,
     params: HermesJobRef.fromJson,
@@ -3193,6 +3204,8 @@ abstract final class ConduitMethodSpecs {
         hermesApprovalModeSet,
         hermesGatewaySettingsGet,
         hermesGatewaySettingsSet,
+        hermesGatewayModelGet,
+        hermesGatewayModelSet,
         hermesJobsRuns,
         hermesJobsStop,
         hermesJobsDelivery,

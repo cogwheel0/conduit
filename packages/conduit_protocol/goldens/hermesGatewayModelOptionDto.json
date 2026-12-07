@@ -1,0 +1,9 @@
+{
+  "choice": {
+    "provider": "custom",
+    "model": "demo-model"
+  },
+  "name": "Demo Model",
+  "reasoning": false,
+  "fast": false
+}

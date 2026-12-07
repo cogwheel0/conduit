@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.114.0"
+public let protocolVersion = "1.118.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -22625,6 +22625,349 @@ public struct HermesSettingChange: Codable, Equatable, Sendable {
     try container.encode(self.outcome, forKey: .outcome)
     try container.encodeIfPresent(self.reason, forKey: .reason)
     try container.encodeIfPresent(self.setting, forKey: .setting)
+  }
+}
+
+/// A model as a Hermes gateway names it: its provider's slug and its id.
+public struct HermesGatewayModelChoiceDto: Codable, Equatable, Sendable {
+  public var provider: String
+  public var model: String
+
+  public init(
+    provider: String,
+    model: String
+  ) {
+    self.provider = provider
+    self.model = model
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case provider
+    case model
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.provider = try container.decode(String.self, forKey: .provider)
+    self.model = try container.decode(String.self, forKey: .model)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.provider, forKey: .provider)
+    try container.encode(self.model, forKey: .model)
+  }
+}
+
+/// A model a Hermes gateway offers (from providers it has set up), with
+/// what it says of it.
+public struct HermesGatewayModelOptionDto: Codable, Equatable, Sendable {
+  public var choice: HermesGatewayModelChoiceDto
+  public var name: String
+  /// Whether it takes a reasoning effort; null when the gateway doesn't
+  /// say.
+  public var reasoning: Bool?
+  /// Whether it offers a faster, dearer tier.
+  public var fast: Bool
+
+  public init(
+    choice: HermesGatewayModelChoiceDto,
+    name: String,
+    reasoning: Bool? = nil,
+    fast: Bool = false
+  ) {
+    self.choice = choice
+    self.name = name
+    self.reasoning = reasoning
+    self.fast = fast
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case choice
+    case name
+    case reasoning
+    case fast
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.choice = try container.decode(HermesGatewayModelChoiceDto.self, forKey: .choice)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.reasoning = try container.decodeIfPresent(Bool.self, forKey: .reasoning)
+    self.fast = try container.decodeIfPresent(Bool.self, forKey: .fast) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.choice, forKey: .choice)
+    try container.encode(self.name, forKey: .name)
+    try container.encodeIfPresent(self.reasoning, forKey: .reasoning)
+    try container.encode(self.fast, forKey: .fast)
+  }
+}
+
+/// Reply to `hermes.gatewayModel.get`: the connection in use's default
+/// model, the models it offers and the context length it detects for the
+/// default. Unavailable on an API server.
+public struct HermesGatewayModelDto: Codable, Equatable, Sendable {
+  public var available: Bool
+  /// Null when the gateway has none.
+  public var current: HermesGatewayModelChoiceDto?
+  public var options: [HermesGatewayModelOptionDto]
+  /// Null when the gateway couldn't tell.
+  public var detectedContextLength: Int?
+
+  public init(
+    available: Bool = false,
+    current: HermesGatewayModelChoiceDto? = nil,
+    options: [HermesGatewayModelOptionDto] = [],
+    detectedContextLength: Int? = nil
+  ) {
+    self.available = available
+    self.current = current
+    self.options = options
+    self.detectedContextLength = detectedContextLength
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case available
+    case current
+    case options
+    case detectedContextLength
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+    self.current = try container.decodeIfPresent(HermesGatewayModelChoiceDto.self, forKey: .current)
+    self.options = try container.decodeIfPresent([HermesGatewayModelOptionDto].self, forKey: .options) ?? []
+    self.detectedContextLength = try container.decodeIfPresent(Int.self, forKey: .detectedContextLength)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.available, forKey: .available)
+    try container.encodeIfPresent(self.current, forKey: .current)
+    try container.encode(self.options, forKey: .options)
+    try container.encodeIfPresent(self.detectedContextLength, forKey: .detectedContextLength)
+  }
+}
+
+/// How a change of a Hermes gateway's default model ended
+/// (`hermes.gatewayModel.set`).
+public enum HermesModelChangeOutcome: Codable, Hashable, Sendable {
+  /// The read after it shows the model asked for.
+  case made
+  /// Not made: [HermesGatewayModelChange.reason] says why.
+  case refused
+  /// Nothing was written: the gateway asks for a confirmation first
+  /// ([HermesGatewayModelChange.warning]). Answered yes, the same pick is
+  /// sent again with `confirmed`.
+  case confirm
+  /// It isn't known whether it was made.
+  ///
+  /// Also what a value this build does not know decodes as, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "made": self = .made
+    case "refused": self = .refused
+    case "confirm": self = .confirm
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .made: return "made"
+    case .refused: return "refused"
+    case .confirm: return "confirm"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Why a change of the default model was refused, or, for an unknown one,
+/// [unverified] when the gateway couldn't be read again.
+public enum HermesModelChangeReason: Codable, Hashable, Sendable {
+  /// The default wasn't the one shown: nothing was sent.
+  case changedElsewhere
+  /// The gateway answered but kept the old model.
+  case notStored
+  /// The gateway refused the pick, or held a confirmed pick again.
+  case rejected
+  /// The gateway runs older code than its checkout and must be restarted
+  /// before its model can be changed. Nothing was written.
+  case restartRequired
+  /// The setting is fixed where the gateway's configuration is managed.
+  case locked
+  /// The gateway refused the request, or couldn't be asked first.
+  case failed
+  case unverified
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "changedElsewhere": self = .changedElsewhere
+    case "notStored": self = .notStored
+    case "rejected": self = .rejected
+    case "restartRequired": self = .restartRequired
+    case "locked": self = .locked
+    case "failed": self = .failed
+    case "unverified": self = .unverified
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .changedElsewhere: return "changedElsewhere"
+    case .notStored: return "notStored"
+    case .rejected: return "rejected"
+    case .restartRequired: return "restartRequired"
+    case .locked: return "locked"
+    case .failed: return "failed"
+    case .unverified: return "unverified"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Params for `hermes.gatewayModel.set`: make [choice] the default model if
+/// the gateway's default is still [seen] (null: it had none).
+public struct HermesGatewayModelSet: Codable, Equatable, Sendable {
+  public var choice: HermesGatewayModelChoiceDto
+  public var seen: HermesGatewayModelChoiceDto?
+  /// The user said yes to the gateway's confirmation for [choice].
+  public var confirmed: Bool
+  /// The Hermes connection the request was made under: refused when none,
+  /// or once another is in use.
+  public var connection: String?
+
+  public init(
+    choice: HermesGatewayModelChoiceDto,
+    seen: HermesGatewayModelChoiceDto? = nil,
+    confirmed: Bool = false,
+    connection: String? = nil
+  ) {
+    self.choice = choice
+    self.seen = seen
+    self.confirmed = confirmed
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case choice
+    case seen
+    case confirmed
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.choice = try container.decode(HermesGatewayModelChoiceDto.self, forKey: .choice)
+    self.seen = try container.decodeIfPresent(HermesGatewayModelChoiceDto.self, forKey: .seen)
+    self.confirmed = try container.decodeIfPresent(Bool.self, forKey: .confirmed) ?? false
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.choice, forKey: .choice)
+    try container.encodeIfPresent(self.seen, forKey: .seen)
+    try container.encode(self.confirmed, forKey: .confirmed)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// Reply to `hermes.gatewayModel.set`: the outcome, decided from a read
+/// made after the change, and what the gateway reported with it.
+public struct HermesGatewayModelChange: Codable, Equatable, Sendable {
+  public var outcome: HermesModelChangeOutcome
+  public var reason: HermesModelChangeReason?
+  /// The default as read after the change (or before it, when refused
+  /// unsent); null when no read came or the gateway has none.
+  public var current: HermesGatewayModelChoiceDto?
+  /// With [HermesModelChangeOutcome.confirm]: the gateway's own words,
+  /// cleaned and bounded, shown as plain text.
+  public var warning: String?
+  /// Background tasks still pinned to another provider.
+  public var staleTasks: [String]
+  /// Tools the gateway now routes through Nous.
+  public var routedTools: [String]
+  /// A note the gateway gave with the change, cleaned and bounded.
+  public var notice: String?
+
+  public init(
+    outcome: HermesModelChangeOutcome,
+    reason: HermesModelChangeReason? = nil,
+    current: HermesGatewayModelChoiceDto? = nil,
+    warning: String? = nil,
+    staleTasks: [String] = [],
+    routedTools: [String] = [],
+    notice: String? = nil
+  ) {
+    self.outcome = outcome
+    self.reason = reason
+    self.current = current
+    self.warning = warning
+    self.staleTasks = staleTasks
+    self.routedTools = routedTools
+    self.notice = notice
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case reason
+    case current
+    case warning
+    case staleTasks
+    case routedTools
+    case notice
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(HermesModelChangeOutcome.self, forKey: .outcome)
+    self.reason = try container.decodeIfPresent(HermesModelChangeReason.self, forKey: .reason)
+    self.current = try container.decodeIfPresent(HermesGatewayModelChoiceDto.self, forKey: .current)
+    self.warning = try container.decodeIfPresent(String.self, forKey: .warning)
+    self.staleTasks = try container.decodeIfPresent([String].self, forKey: .staleTasks) ?? []
+    self.routedTools = try container.decodeIfPresent([String].self, forKey: .routedTools) ?? []
+    self.notice = try container.decodeIfPresent(String.self, forKey: .notice)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.reason, forKey: .reason)
+    try container.encodeIfPresent(self.current, forKey: .current)
+    try container.encodeIfPresent(self.warning, forKey: .warning)
+    try container.encode(self.staleTasks, forKey: .staleTasks)
+    try container.encode(self.routedTools, forKey: .routedTools)
+    try container.encodeIfPresent(self.notice, forKey: .notice)
   }
 }
 
@@ -46975,6 +47318,23 @@ public enum Methods {
     public typealias Result = ConduitProtocol.HermesSettingChange
   }
 
+  /// The gateway's default model and the models it offers, and a change of
+  /// it (which the gateway may hold for a confirmation first).
+  ///
+  /// `hermes.gatewayModel.get`: no params -> HermesGatewayModelDto.
+  public enum HermesGatewayModelGet: ConduitMethod {
+    public static let name = "hermes.gatewayModel.get"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.HermesGatewayModelDto
+  }
+
+  /// `hermes.gatewayModel.set`: HermesGatewayModelSet -> HermesGatewayModelChange.
+  public enum HermesGatewayModelSet: ConduitMethod {
+    public static let name = "hermes.gatewayModel.set"
+    public typealias Params = ConduitProtocol.HermesGatewayModelSet
+    public typealias Result = ConduitProtocol.HermesGatewayModelChange
+  }
+
   /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
   /// Gateway's).
   ///
@@ -48218,6 +48578,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.approvalMode.set", params: "HermesApprovalModeSet", result: "HermesApprovalModeDto"),
   MethodSpec(name: "hermes.gatewaySettings.get", params: nil, result: "HermesSettingsDto"),
   MethodSpec(name: "hermes.gatewaySettings.set", params: "HermesSettingSet", result: "HermesSettingChange"),
+  MethodSpec(name: "hermes.gatewayModel.get", params: nil, result: "HermesGatewayModelDto"),
+  MethodSpec(name: "hermes.gatewayModel.set", params: "HermesGatewayModelSet", result: "HermesGatewayModelChange"),
   MethodSpec(name: "hermes.jobs.runs", params: "HermesJobRef", result: "HermesSessions"),
   MethodSpec(name: "hermes.jobs.stop", params: "HermesJobRef", result: "HermesJobs"),
   MethodSpec(name: "hermes.jobs.delivery", params: nil, result: "HermesDeliveryOptions"),
@@ -49329,6 +49691,11 @@ public enum Conformance {
     "HermesDeliveryOptions",
     "HermesDeliveryTargetDto",
     "HermesErrorDto",
+    "HermesGatewayModelChange",
+    "HermesGatewayModelChoiceDto",
+    "HermesGatewayModelDto",
+    "HermesGatewayModelOptionDto",
+    "HermesGatewayModelSet",
     "HermesJobDto",
     "HermesJobEdit",
     "HermesJobNotice",
@@ -50092,6 +50459,11 @@ public enum Conformance {
     case "HermesDeliveryOptions": return try json.roundTrip(HermesDeliveryOptions.self)
     case "HermesDeliveryTargetDto": return try json.roundTrip(HermesDeliveryTargetDto.self)
     case "HermesErrorDto": return try json.roundTrip(HermesErrorDto.self)
+    case "HermesGatewayModelChange": return try json.roundTrip(HermesGatewayModelChange.self)
+    case "HermesGatewayModelChoiceDto": return try json.roundTrip(HermesGatewayModelChoiceDto.self)
+    case "HermesGatewayModelDto": return try json.roundTrip(HermesGatewayModelDto.self)
+    case "HermesGatewayModelOptionDto": return try json.roundTrip(HermesGatewayModelOptionDto.self)
+    case "HermesGatewayModelSet": return try json.roundTrip(HermesGatewayModelSet.self)
     case "HermesJobDto": return try json.roundTrip(HermesJobDto.self)
     case "HermesJobEdit": return try json.roundTrip(HermesJobEdit.self)
     case "HermesJobNotice": return try json.roundTrip(HermesJobNotice.self)

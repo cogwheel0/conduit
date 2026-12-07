@@ -764,3 +764,148 @@ abstract class HermesSettingChange with _$HermesSettingChange {
   factory HermesSettingChange.fromJson(Map<String, dynamic> json) =>
       _$HermesSettingChangeFromJson(json);
 }
+
+/// A model as a Hermes gateway names it: its provider's slug and its id.
+@freezed
+abstract class HermesGatewayModelChoiceDto with _$HermesGatewayModelChoiceDto {
+  const factory HermesGatewayModelChoiceDto({
+    required String provider,
+    required String model,
+  }) = _HermesGatewayModelChoiceDto;
+
+  factory HermesGatewayModelChoiceDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesGatewayModelChoiceDtoFromJson(json);
+}
+
+/// A model a Hermes gateway offers (from providers it has set up), with
+/// what it says of it.
+@freezed
+abstract class HermesGatewayModelOptionDto with _$HermesGatewayModelOptionDto {
+  const factory HermesGatewayModelOptionDto({
+    required HermesGatewayModelChoiceDto choice,
+    required String name,
+
+    /// Whether it takes a reasoning effort; null when the gateway doesn't
+    /// say.
+    bool? reasoning,
+
+    /// Whether it offers a faster, dearer tier.
+    @Default(false) bool fast,
+  }) = _HermesGatewayModelOptionDto;
+
+  factory HermesGatewayModelOptionDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesGatewayModelOptionDtoFromJson(json);
+}
+
+/// Reply to `hermes.gatewayModel.get`: the connection in use's default
+/// model, the models it offers and the context length it detects for the
+/// default. Unavailable on an API server.
+@freezed
+abstract class HermesGatewayModelDto with _$HermesGatewayModelDto {
+  const factory HermesGatewayModelDto({
+    @Default(false) bool available,
+
+    /// Null when the gateway has none.
+    HermesGatewayModelChoiceDto? current,
+    @Default(<HermesGatewayModelOptionDto>[])
+    List<HermesGatewayModelOptionDto> options,
+
+    /// Null when the gateway couldn't tell.
+    int? detectedContextLength,
+  }) = _HermesGatewayModelDto;
+
+  factory HermesGatewayModelDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesGatewayModelDtoFromJson(json);
+}
+
+/// How a change of a Hermes gateway's default model ended
+/// (`hermes.gatewayModel.set`).
+enum HermesModelChangeOutcome {
+  /// The read after it shows the model asked for.
+  made,
+
+  /// Not made: [HermesGatewayModelChange.reason] says why.
+  refused,
+
+  /// It isn't known whether it was made.
+  unknown,
+
+  /// Nothing was written: the gateway asks for a confirmation first
+  /// ([HermesGatewayModelChange.warning]). Answered yes, the same pick is
+  /// sent again with `confirmed`.
+  confirm,
+}
+
+/// Why a change of the default model was refused, or, for an unknown one,
+/// [unverified] when the gateway couldn't be read again.
+enum HermesModelChangeReason {
+  /// The default wasn't the one shown: nothing was sent.
+  changedElsewhere,
+
+  /// The gateway answered but kept the old model.
+  notStored,
+
+  /// The gateway refused the pick, or held a confirmed pick again.
+  rejected,
+
+  /// The gateway runs older code than its checkout and must be restarted
+  /// before its model can be changed. Nothing was written.
+  restartRequired,
+
+  /// The setting is fixed where the gateway's configuration is managed.
+  locked,
+
+  /// The gateway refused the request, or couldn't be asked first.
+  failed,
+  unverified,
+}
+
+/// Params for `hermes.gatewayModel.set`: make [choice] the default model if
+/// the gateway's default is still [seen] (null: it had none).
+@freezed
+abstract class HermesGatewayModelSet with _$HermesGatewayModelSet {
+  const factory HermesGatewayModelSet({
+    required HermesGatewayModelChoiceDto choice,
+    HermesGatewayModelChoiceDto? seen,
+
+    /// The user said yes to the gateway's confirmation for [choice].
+    @Default(false) bool confirmed,
+
+    /// The Hermes connection the request was made under: refused when none,
+    /// or once another is in use.
+    String? connection,
+  }) = _HermesGatewayModelSet;
+
+  factory HermesGatewayModelSet.fromJson(Map<String, dynamic> json) =>
+      _$HermesGatewayModelSetFromJson(json);
+}
+
+/// Reply to `hermes.gatewayModel.set`: the outcome, decided from a read
+/// made after the change, and what the gateway reported with it.
+@freezed
+abstract class HermesGatewayModelChange with _$HermesGatewayModelChange {
+  const factory HermesGatewayModelChange({
+    required HermesModelChangeOutcome outcome,
+    HermesModelChangeReason? reason,
+
+    /// The default as read after the change (or before it, when refused
+    /// unsent); null when no read came or the gateway has none.
+    HermesGatewayModelChoiceDto? current,
+
+    /// With [HermesModelChangeOutcome.confirm]: the gateway's own words,
+    /// cleaned and bounded, shown as plain text.
+    String? warning,
+
+    /// Background tasks still pinned to another provider.
+    @Default(<String>[]) List<String> staleTasks,
+
+    /// Tools the gateway now routes through Nous.
+    @Default(<String>[]) List<String> routedTools,
+
+    /// A note the gateway gave with the change, cleaned and bounded.
+    String? notice,
+  }) = _HermesGatewayModelChange;
+
+  factory HermesGatewayModelChange.fromJson(Map<String, dynamic> json) =>
+      _$HermesGatewayModelChangeFromJson(json);
+}

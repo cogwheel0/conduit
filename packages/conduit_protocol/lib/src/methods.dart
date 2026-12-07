@@ -1438,6 +1438,11 @@ abstract final class ConduitMethods {
   static const String hermesGatewaySettingsGet = 'hermes.gatewaySettings.get';
   static const String hermesGatewaySettingsSet = 'hermes.gatewaySettings.set';
 
+  /// The gateway's default model and the models it offers, and a change of
+  /// it (which the gateway may hold for a confirmation first).
+  static const String hermesGatewayModelGet = 'hermes.gatewayModel.get';
+  static const String hermesGatewayModelSet = 'hermes.gatewayModel.set';
+
   /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
   /// Gateway's).
   static const String hermesJobsRuns = 'hermes.jobs.runs';
