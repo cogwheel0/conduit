@@ -37,6 +37,7 @@ import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:conduit/platform/flutter_secure_key_value_store.dart';
@@ -4478,6 +4479,7 @@ void main() {
         'normalized-idle-timeout',
         hostileCancellation: true,
         streamLimits: const DirectNormalizedStreamLimits(
+          firstEventTimeout: Duration(milliseconds: 30),
           idleTimeout: Duration(milliseconds: 30),
           maxDuration: Duration(seconds: 2),
           maxCharacters: 100,
@@ -4509,6 +4511,146 @@ void main() {
       expect(run.run.isCancelled, isTrue);
     },
   );
+
+  // A provider may take 30 minutes to start answering, as a local server
+  // reading a long prompt does, and each tool round as long again; once it
+  // answers it may pause 5 minutes, and the answer may run 30 minutes from
+  // its first event.
+  group('a direct reply', () {
+    Duration min(int minutes) => Duration(minutes: minutes);
+    DirectStreamEvent text(String content) => DirectContentDelta(content);
+    DirectStreamEvent started() => DirectToolCallStarted(
+      id: 'call-1',
+      name: 'tide_table',
+      arguments: const {},
+    );
+    DirectStreamEvent completed() => DirectToolCallCompleted(
+      id: 'call-1',
+      name: 'tide_table',
+      arguments: const {},
+      result: 'High tide at 14:05.',
+    );
+    for (final (name, script, failsAt, message)
+        in <(String, List<(Duration, DirectStreamEvent)>, Duration?, String?)>[
+          (
+            'kept when its first answer comes 20 minutes in',
+            [(min(20), text('High tide')), (min(20), const DirectStreamDone())],
+            null,
+            null,
+          ),
+          (
+            'ended when nothing answers for 30 minutes',
+            [],
+            min(30),
+            'waiting for data',
+          ),
+          (
+            'kept when empty text and usage come long before its first answer',
+            [
+              (const Duration(seconds: 1), text('')),
+              (const Duration(seconds: 2), text('  ')),
+              (const Duration(seconds: 3), DirectUsageUpdate(const {})),
+              (min(20), text('High tide')),
+              (min(20), const DirectStreamDone()),
+            ],
+            null,
+            null,
+          ),
+          (
+            'ended when it pauses 5 minutes after its first answer',
+            [(min(1), text('High tide'))],
+            min(6),
+            'waiting for data',
+          ),
+          (
+            'kept when it starts 20 minutes in and runs 25 more',
+            [
+              for (var at = min(20); at <= min(44); at += min(4))
+                (at, text('tide ')),
+              (min(45), const DirectStreamDone()),
+            ],
+            null,
+            null,
+          ),
+          (
+            'ended when it runs 30 minutes after its first answer',
+            [
+              for (var at = min(20); at <= min(60); at += min(4))
+                (at, text('tide ')),
+            ],
+            min(50),
+            'time limit',
+          ),
+          (
+            'kept when a tool round starts answering 20 minutes in',
+            [
+              (min(10), started()),
+              (min(10), completed()),
+              (min(30), text('High tide')),
+              (min(30), const DirectStreamDone()),
+            ],
+            null,
+            null,
+          ),
+          (
+            'ended when a tool round waits past 30 minutes from the first '
+                'answer',
+            [(min(1), started()), (min(3), completed())],
+            min(31),
+            'time limit',
+          ),
+        ]) {
+      test(name, () {
+        fakeAsync((async) {
+          late final _GatedRun run;
+          late final ProviderContainer container;
+          Object? failure;
+          var settled = false;
+          _createGatedDirectHarness('reply-wait').then((harness) {
+            container = harness.container;
+            final started = harness.adapter.nextRun();
+            sendMessageWithContainer(
+              harness.container,
+              'When is high tide?',
+              null,
+            ).then<void>(
+              (_) => settled = true,
+              onError: (Object error) {
+                failure = error;
+                settled = true;
+              },
+            );
+            started.then((value) {
+              run = value;
+              addTearDown(run.close);
+              for (final (at, event) in script) {
+                Timer(at, () => run.add(event));
+              }
+            });
+          });
+          final end = failsAt ?? min(61);
+
+          async.elapse(end - const Duration(seconds: 1));
+          check(failure, because: name).isNull();
+          async.elapse(const Duration(seconds: 2));
+
+          check(settled, because: name).isTrue();
+          if (failsAt == null) {
+            check(failure).isNull();
+            final reply = container.read(chatMessagesProvider).last;
+            check(reply.content, because: name).contains('tide');
+            check(reply.error, because: name).isNull();
+            check(reply.isStreaming, because: name).isFalse();
+          } else {
+            check(failure)
+                .isA<DirectProviderException>()
+                .has((error) => error.message, 'message')
+                .contains(message!);
+          }
+        });
+      });
+    }
+  });
 
   test('normalized direct stream enforces an absolute deadline', () async {
     final harness = await _createGatedDirectHarness(

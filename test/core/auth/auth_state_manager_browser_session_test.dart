@@ -1492,22 +1492,16 @@ void main() {
       });
     });
 
-    // The session the clear took, even when it could not be read before.
-    for (final readable in [true, false]) {
-      test('revokes the refresh token on a plain logout'
-          '${readable ? '' : ' that could not read it first'}', () async {
-        final rig = await _Rig.start(clears: true);
-        if (!readable) {
-          when(() => rig.storage.browserSignInSessionFor('account-a'))
-              .thenThrow(StateError('Keychain locked'));
-        }
+    // The session the clear took. (One storage could not read first is
+    // still deleted: storage's own tests.)
+    test('revokes the refresh token on a plain logout', () async {
+      final rig = await _Rig.start(clears: true);
 
-        await rig.auth.logout();
-        await pumpEventQueue();
+      await rig.auth.logout();
+      await pumpEventQueue();
 
-        check(rig.service.revoked).deepEquals([_session]);
-      });
-    }
+      check(rig.service.revoked).deepEquals([_session]);
+    });
 
     test('revokes nothing when a newer sign-in owns the account', () async {
       final rig = await _Rig.start(clears: false);
@@ -1878,6 +1872,44 @@ final class _Rig {
 }
 
 final class _Storage extends Mock implements OptimizedStorageService {
+  /// The sign-out's clear, as storage's live path makes it: the marker set,
+  /// the account in use cleared unless a newer session owns it (through
+  /// [clearActiveAccountAuthDataIf], which each test stubs), and the marker
+  /// cleared unless that threw.
+  @override
+  Future<SignOutSessionResult> signOutSession({
+    required String? accountId,
+    required String? token,
+    required bool Function() newerSessionCommitted,
+    required Future<bool> Function() markIncomplete,
+    required Future<bool> Function() retireMarker,
+    bool Function()? markerFound,
+    String? serverId,
+    Future<bool>? webViewPurge,
+    bool byIdIfNotFound = true,
+  }) async {
+    await markIncomplete();
+    try {
+      final cleared = await clearActiveAccountAuthDataIf(
+        canClear: () => !newerSessionCommitted(),
+      );
+      await retireMarker();
+      return (inUse: cleared, token: token, error: null);
+    } catch (error) {
+      return (inUse: true, token: token, error: error);
+    }
+  }
+
+
+  /// The crash recovery's clear, as storage makes it: every saved sign-in
+  /// cleared ([clearAuthData], which each test stubs) while [canClear] says
+  /// the marker is still set.
+  @override
+  Future<bool> clearAuthDataIf({required bool Function() canClear}) {
+    if (!canClear()) return Future.value(false);
+    return clearAuthData().then((_) => true);
+  }
+
   late OpenWebUiRegistry registry;
 
   /// The browser sign-in sessions still stored, which revocation spares a
