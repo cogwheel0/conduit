@@ -768,17 +768,24 @@ void main() {
     Map<String, Object?> config({required bool webSearch}) => {
       'features': {'enable_web_search': webSearch},
     };
-    owui.answer('GET', '/api/config', 200, config(webSearch: false));
-    check(await drawn()).not((it) => it.contains('features.web_search'));
-    owui.answer('GET', '/api/config', 200, config(webSearch: true));
-    check(await drawn()).contains('features.web_search');
-    // `/api/config` not read: the last config the app read stands.
-    owui.lose('GET', '/api/config');
+    // Before any `/api/config` read answers, the app's config decides.
     _Config.served = const BackendConfig(
       serverId: _account,
       enableWebSearch: false,
     );
     container.invalidate(backendConfigProvider);
+    owui.lose('GET', '/api/config');
+    check(await drawn()).not((it) => it.contains('features.web_search'));
+    owui.answer('GET', '/api/config', 200, config(webSearch: false));
+    check(await drawn()).not((it) => it.contains('features.web_search'));
+    owui.answer('GET', '/api/config', 200, config(webSearch: true));
+    check(await drawn()).contains('features.web_search');
+    // `/api/config` not read again: the flags last read stand, not the
+    // app's older config (which still says off).
+    owui.lose('GET', '/api/config');
+    check(await drawn()).contains('features.web_search');
+    // Another account: nothing read for it yet, so the app's config decides.
+    switchAccount();
     check(await drawn()).not((it) => it.contains('features.web_search'));
   });
 

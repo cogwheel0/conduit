@@ -196,6 +196,8 @@ pub struct AdminWindow {
     /// The group list, the members list and Add Members' people: each
     /// scrolls to the row the keyboard moves to, as the Users table does.
     groups_scroll: gpui_kit::ScrollHandle,
+    /// The group or pane shown beside the list.
+    group_detail_scroll: gpui_kit::ScrollHandle,
     members_scroll: gpui_kit::ScrollHandle,
     picker_scroll: gpui_kit::ScrollHandle,
     /// The person in Add Members last scrolled to as Tab reached them.
@@ -410,6 +412,7 @@ impl AdminWindow {
             fresh: Freshness::default(),
             rows_scroll: gpui_kit::ScrollHandle::new(),
             groups_scroll: gpui_kit::ScrollHandle::new(),
+            group_detail_scroll: gpui_kit::ScrollHandle::new(),
             members_scroll: gpui_kit::ScrollHandle::new(),
             picker_scroll: gpui_kit::ScrollHandle::new(),
             picker_revealed: None,

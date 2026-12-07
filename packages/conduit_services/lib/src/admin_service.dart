@@ -27,6 +27,10 @@ final class AdminService {
   AdminService(this._container);
 
   final ProviderContainer _container;
+
+  /// The hidden switches from the last `/api/config` read that answered, for
+  /// the session and server it was read in ([_hidden]).
+  ({Object session, String server, Set<(String, String)> hidden})? _lastHidden;
   Future<void> _changes = Future<void>.value();
 
   /// Waits for a change still out, so a read asked meanwhile sees what it
@@ -370,7 +374,7 @@ final class AdminService {
             authSnapshot: snapshot,
           );
           _stillIn(key.accountId, session, api, snapshot);
-          final hidden = await _hidden(api, snapshot);
+          final hidden = await _hidden(api, snapshot, session);
           _stillIn(key.accountId, session, api, snapshot);
           return AdminGroupPermissions(
             accountId: key.accountId,
@@ -442,7 +446,7 @@ final class AdminService {
         _learn(e, session);
       }
       _stillIn(accountId, session, api, snapshot);
-      final hidden = await _hidden(api, snapshot);
+      final hidden = await _hidden(api, snapshot, session);
       _stillIn(accountId, session, api, snapshot);
       bool shown(OpenWebUiPermissionEntry e) =>
           !hidden.contains((e.section, e.key));
@@ -481,26 +485,35 @@ final class AdminService {
   /// The switches hidden with their server feature, by the server's
   /// `/api/config` as it answers now (one request, without the audio reads
   /// a full config refresh adds; nothing is published, so the app's config
-  /// is as it was). Not read: the last config the app read stands, so the
-  /// switches it hid stay hidden and the rest shown.
+  /// is as it was). Not read: the flags last read here for this account's
+  /// session stand; before any, the app's own config.
   Future<Set<(String, String)>> _hidden(
     ApiService api,
     ApiAuthSnapshot snapshot,
+    Object session,
   ) async {
+    final server = api.serverConfig.id;
     try {
       final config = await api.getBackendConfig(
         authSnapshot: snapshot,
         withAudio: false,
       );
       if (config != null) {
-        final server = api.serverConfig.id;
-        return openWebUiPermissionsHidden(
+        final hidden = openWebUiPermissionsHidden(
           config: config.copyWith(serverId: server),
           activeServerId: server,
         );
+        _lastHidden = (session: session, server: server, hidden: hidden);
+        return hidden;
       }
     } on Object {
-      // The last config read stands.
+      // The flags last read stand.
+    }
+    final last = _lastHidden;
+    if (last != null &&
+        identical(last.session, session) &&
+        last.server == server) {
+      return last.hidden;
     }
     try {
       await _container.read(backendConfigProvider.future);

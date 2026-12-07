@@ -21,6 +21,7 @@ impl AdminWindow {
     pub(super) fn show_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.leaving_switches(Leave::Defaults, window, cx, |this, window, cx| {
             if this.groups.show_defaults() {
+                this.detail_to_top();
                 this.tidy_group_forms(window, cx);
             }
             cx.notify();
@@ -117,6 +118,15 @@ impl AdminWindow {
                 match result {
                     Ok(result) => {
                         this.groups.adopt_defaults_change(result);
+                        // Its notice is drawn above the buttons: both in view.
+                        if this
+                            .groups
+                            .defaults
+                            .as_ref()
+                            .is_some_and(|p| p.notice.is_some())
+                        {
+                            this.group_detail_scroll.scroll_to_bottom();
+                        }
                     }
                     Err(e) => {
                         log::warn!("admin.permissions.saveDefaults: {}", e.code.as_str());

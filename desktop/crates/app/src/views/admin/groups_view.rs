@@ -290,12 +290,19 @@ impl AdminWindow {
         );
     }
 
+    /// A new group or pane starts at its top.
+    pub(super) fn detail_to_top(&self) {
+        self.group_detail_scroll
+            .set_offset(gpui_kit::point(px(0.), px(0.)));
+    }
+
     fn pick_group(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let request = self.groups.select(id);
         if request.is_some() {
             // The search ends with the query it asked.
             clear(&self.member_search, window, cx);
             self.group_tab = GroupTab::General;
+            self.detail_to_top();
             self.read_members(cx);
         }
         self.read_group(request, cx);
@@ -325,6 +332,17 @@ impl AdminWindow {
                 match result {
                     Ok(result) => {
                         this.groups.adopt_change(result);
+                        // A save's notice is drawn above its buttons: both
+                        // in view.
+                        if this.group_tab == GroupTab::Permissions
+                            && this
+                                .groups
+                                .shown
+                                .as_ref()
+                                .is_some_and(|s| s.notice.is_some())
+                        {
+                            this.group_detail_scroll.scroll_to_bottom();
+                        }
                     }
                     Err(e) => {
                         log::warn!("{method}: {}", e.code.as_str());
@@ -354,6 +372,7 @@ impl AdminWindow {
         if !self.groups.begin_create() {
             return;
         }
+        self.detail_to_top();
         clear(&self.new_group_name, window, cx);
         clear(&self.new_group_description, window, cx);
         let focus = gpui_kit::Focusable::focus_handle(self.new_group_name.read(cx), cx);
@@ -709,6 +728,7 @@ impl AdminWindow {
                     .h_full()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&self.group_detail_scroll)
                     .border_l_1()
                     .border_color(r.divider)
                     .px(px(16.))
