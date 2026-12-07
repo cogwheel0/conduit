@@ -8157,7 +8157,7 @@
   "@desktopHermesUseMainForAll": {"description": "Settings › Hermes Agent › Model › Background Tasks: button that makes every background task use Hermes's default model (asks first)."},
   "desktopHermesUseMainForAllTitle": "Use the Main Model for Every Background Task?",
   "@desktopHermesUseMainForAllTitle": {"description": "Settings › Hermes Agent › Model › Background Tasks: title of the question asked before every task is set back to Hermes's default model."},
-  "desktopHermesUseMainForAllMessage": "The model and effort set for each task in Hermes’s settings are cleared. Any an administrator set stay as they are.",
+  "desktopHermesUseMainForAllMessage": "The model and effort set for each task in Hermes’s settings are cleared. Those an administrator set stay as they are.",
   "@desktopHermesUseMainForAllMessage": {"description": "Settings › Hermes Agent › Model › Background Tasks: the body of that question. It clears only what the user's own Hermes settings hold for each task: a model or effort an administrator manages stays, so the sentence says so."},
   "desktopHermesTaskModelFor": "Model for {task}",
   "@desktopHermesTaskModelFor": {"description": "Settings › Hermes Agent › Model › Background Tasks: VoiceOver label of a task's model menu. {task} is the task's name.", "placeholders": {"task": {"type": "String"}}},

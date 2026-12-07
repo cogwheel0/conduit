@@ -910,23 +910,26 @@ impl HermesAdminStore {
                     if ended == TasksEnded::Dropped {
                         return None;
                     }
-                    // Made: the note that tasks still use another provider is
-                    // told again from the read after it. Otherwise nothing is
-                    // known to have changed, and it stays.
+                    // Made: of the tasks Hermes named as still on another
+                    // provider, those the read after it shows on the main
+                    // model, or on the default's provider, no longer are.
+                    // Otherwise nothing is known to have changed, and the
+                    // note stays.
                     if ended == TasksEnded::Taken && s.tasks.notice().is_none() {
-                        let default = s.model.current().map(|c| c.provider.clone());
-                        let stale = s
-                            .tasks
-                            .tasks()
-                            .iter()
-                            .filter(|t| {
-                                t.route
+                        let default = s.model.current().map(|c| c.provider.to_lowercase());
+                        let tasks = s.tasks.tasks().to_vec();
+                        s.model.keep_stale_tasks(|named| {
+                            match tasks.iter().find(|t| t.task == named) {
+                                // Not among the tasks read: nothing is known
+                                // of it, so it stays.
+                                None => true,
+                                Some(t) => t
+                                    .route
                                     .choice
                                     .as_ref()
-                                    .is_some_and(|c| Some(&c.provider) != default.as_ref())
-                            })
-                            .count();
-                        s.model.retell_stale_tasks(stale);
+                                    .is_some_and(|c| Some(c.provider.to_lowercase()) != default),
+                            }
+                        });
                     }
                     s.changed(cx);
                     matches!(ended, TasksEnded::Confirm { .. }).then_some(ended)

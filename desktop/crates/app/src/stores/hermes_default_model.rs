@@ -56,8 +56,8 @@ pub enum ModelNotice {
 /// What the gateway reported with a change it made.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelNotes {
-    /// Background tasks still on another provider.
-    pub stale_tasks: usize,
+    /// The background tasks Hermes named as still on another provider.
+    pub stale_tasks: Vec<String>,
     /// Tools now routed through Nous.
     pub routed_tools: Vec<String>,
     /// The gateway's own note, cleaned by the daemon.
@@ -165,11 +165,14 @@ impl DefaultModel {
         self.notes.as_ref()
     }
 
-    /// How many background tasks still use another provider, told again
-    /// after the tasks changed (the note stays only while it was said).
-    pub fn retell_stale_tasks(&mut self, count: usize) {
+    /// The tasks Hermes named as still on another provider, after the
+    /// tasks changed: those `still` so stay. It only ever narrows: which
+    /// tasks count is Hermes's to say (a model of a task's own on a local
+    /// endpoint doesn't), and a model picked for another task since is a
+    /// choice, not a leftover.
+    pub fn keep_stale_tasks(&mut self, still: impl Fn(&str) -> bool) {
         if let Some(notes) = &mut self.notes {
-            notes.stale_tasks = count;
+            notes.stale_tasks.retain(|task| still(task));
         }
     }
 
@@ -323,7 +326,7 @@ impl DefaultModel {
                     change.current,
                     None,
                     Some(ModelNotes {
-                        stale_tasks: change.stale_tasks.len(),
+                        stale_tasks: change.stale_tasks,
                         routed_tools: change.routed_tools,
                         notice: change.notice,
                     }),
@@ -643,7 +646,7 @@ mod tests {
         // notes alone.
         assert!(s.answer_read(asked_before, Ok(read("demo-model"))));
         assert_eq!(s.current(), Some(&choice("demo-fast")));
-        assert_eq!(s.notes().map(|n| n.stale_tasks), Some(2));
+        assert_eq!(s.notes().map(|n| n.stale_tasks.len()), Some(2));
         let after = s.ask_read();
         assert!(s.answer_read(after, Ok(read("demo-fast"))));
         assert_eq!(s.notes(), None);
@@ -684,7 +687,7 @@ mod tests {
         assert!(s.ask_detected().is_none());
         assert!(s.answer_detected(detected, sized("demo-fast", 32768)));
         assert_eq!(s.detected(), Some(32768));
-        assert_eq!(s.notes().map(|n| n.stale_tasks), Some(1));
+        assert_eq!(s.notes().map(|n| n.stale_tasks.len()), Some(1));
 
         // Another default made; a second pick goes out before its size
         // comes, and is rejected: the size of the default still confirmed

@@ -87,7 +87,7 @@ pub fn stale_tasks_row(
     cx: &mut App,
 ) -> Option<AnyElement> {
     let admin = stores.hermes_admin.read(cx);
-    let stale = admin.model.notes()?.stale_tasks;
+    let stale = admin.model.notes()?.stale_tasks.len();
     if stale == 0 {
         return None;
     }
@@ -1187,8 +1187,38 @@ mod tests {
         let stale = |stores: &Stores, cx: &mut TestAppContext| {
             stores
                 .hermes_admin
-                .read_with(cx, |a, _| a.model.notes().map(|n| n.stale_tasks))
+                .read_with(cx, |a, _| a.model.notes().map(|n| n.stale_tasks.len()))
         };
+        assert_eq!(stale(&stores, cx), Some(1));
+
+        // Made, another task now on a model of its own: the note is about
+        // the tasks Hermes named, and a pick made since isn't one of them.
+        let both: HermesGatewayTasksDto = serde_json::from_value(json!({
+            "available": true,
+            "tasks": [
+                {"task": "vision", "route": {"choice": {"provider": "harbor-labs", "model": "kestrel"}}},
+                {"task": "compression", "route": {"choice": {"provider": "harbor-labs", "model": "kestrel"}}},
+            ],
+        }))
+        .unwrap();
+        daemon.returns::<methods::HermesGatewayTasksSet>(HermesGatewayTasksChange {
+            outcome: HermesModelChangeOutcome::Made,
+            reason: None,
+            current: Some(both),
+            warning: None,
+        });
+        stores.hermes_admin.update(cx, |a, cx| {
+            let drawn = a.opened();
+            let edit = TaskEdit::Route {
+                task: "compression".into(),
+                seen: Default::default(),
+                target: pinned("kestrel"),
+            };
+            a.change_tasks(&drawn, &edit, false, cx)
+                .expect("sent")
+                .detach();
+        });
+        cx.run_until_parked();
         assert_eq!(stale(&stores, cx), Some(1));
 
         // Not known: what the note says stays.
