@@ -402,6 +402,45 @@ final class AdminService {
         }
       });
 
+  /// The models, knowledge and tools a group's members can reach, as the
+  /// server's preview of the group lists them (one request; the server reads
+  /// each of the three whole).
+  Future<AdminGroupAccess> groupAccess(AdminGroupKey key) => _guard(() async {
+    final (session, api, snapshot) = _begin(key.accountId);
+    _groupsHere();
+    await _afterChanges(key.accountId, session, api, snapshot);
+    _groupsHere();
+    AdminGroupAccess failed(AdminReadFailure f) => AdminGroupAccess(
+      accountId: key.accountId,
+      groupId: key.groupId,
+      failure: f,
+    );
+    if (!_offered()) return failed(AdminReadFailure.notAdmin);
+    try {
+      final access = await api.getAdminGroupAccess(
+        key.groupId,
+        authSnapshot: snapshot,
+      );
+      _stillIn(key.accountId, session, api, snapshot);
+      AdminAccessList list(OpenWebUiAccessList l) => AdminAccessList(
+        items: [
+          for (final i in l.items) AdminAccessItem(id: i.id, name: i.name),
+        ],
+        total: l.total,
+      );
+      return AdminGroupAccess(
+        accountId: key.accountId,
+        groupId: key.groupId,
+        models: list(access.models),
+        knowledge: list(access.knowledge),
+        tools: list(access.tools),
+      );
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(key.accountId, session, api, snapshot);
+      return failed(_readFailure(e, session));
+    }
+  });
+
   /// The default permissions every user starts from, as the editor draws
   /// them (each switch its stored value), at a version a save is checked
   /// against, with the server's stock values for Reset to Defaults.
@@ -482,10 +521,9 @@ final class AdminService {
     }
   }
 
-  /// The switches hidden with their server feature, by the server's
-  /// `/api/config` as it answers now (one request, without the audio reads
-  /// a full config refresh adds; nothing is published, so the app's config
-  /// is as it was). Not read: the flags last read here for this account's
+  /// The switches hidden with their server feature, by the features the
+  /// server's `/api/config` reports now (one request; nothing is published,
+  /// so the app's config is as it was). Not read: the flags last read here for this account's
   /// session stand; before any, the app's own config.
   Future<Set<(String, String)>> _hidden(
     String accountId,
@@ -495,18 +533,12 @@ final class AdminService {
   ) async {
     final server = api.serverConfig.id;
     try {
-      final config = await api.getBackendConfig(
-        authSnapshot: snapshot,
-        withAudio: false,
-      );
+      final features = await api.getServerFeatures(authSnapshot: snapshot);
       // An answer counts only for the account it was asked for: one that
       // comes back after another account took charge stores nothing.
       _stillIn(accountId, session, api, snapshot);
-      if (config != null) {
-        final hidden = openWebUiPermissionsHidden(
-          config: config.copyWith(serverId: server),
-          activeServerId: server,
-        );
+      if (features != null) {
+        final hidden = openWebUiPermissionsHiddenByFeatures(features);
         _lastHidden = (session: session, server: server, hidden: hidden);
         return hidden;
       }
@@ -1131,6 +1163,7 @@ final class AdminService {
     role: u.role,
     lastActiveAt: u.lastActiveAt * 1000,
     createdAt: u.createdAt * 1000,
+    groupIds: u.groupIds,
   );
 
   static const _sessionExpired = RpcError(

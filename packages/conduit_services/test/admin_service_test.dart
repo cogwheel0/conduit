@@ -115,7 +115,12 @@ void main() {
   test('a page is read for the account it names, with the shown fields only, '
       'its page and total from the answer', () async {
     owui.answer('GET', '/api/v1/users/', 200, {
-      'users': [_person('u-nell', 'Nell Brightwater', 'pending')],
+      'users': [
+        {
+          ..._person('u-nell', 'Nell Brightwater', 'pending'),
+          'group_ids': ['g-night'],
+        },
+      ],
       'total': 36,
     });
     final page = await admin.list(
@@ -137,6 +142,7 @@ void main() {
         role: 'pending',
         lastActiveAt: 1796452800000,
         createdAt: 1796452700000,
+        groupIds: ['g-night'],
       ),
     );
     check(owui.queries.single).deepEquals({
@@ -708,14 +714,34 @@ void main() {
 
   test('a group\'s permissions are read as the editor draws them: its own '
       'switches, what the defaults and its parents grant, at the updatedAt '
-      'read', () async {
+      'read; what it can reach is read from the same preview', () async {
     owui.answer('GET', '/api/v1/groups/id/g-night', 200, group('g-night'));
     owui.answer('GET', '/api/v1/groups/id/g-night/preview', 200, {
       'inherited_permissions': {
         'workspace': {'tools': true, 'models': false},
         'features': {'notes': true},
       },
+      'models': {
+        'items': [
+          {'id': 'm-lantern', 'name': 'Lantern 8B'},
+        ],
+        'total': 5,
+      },
+      'tools': {'items': <Object?>[], 'total': 2},
     });
+    const night = AdminGroupKey(accountId: _account, groupId: 'g-night');
+    final access = await admin.groupAccess(night);
+    check(access).equals(
+      const AdminGroupAccess(
+        accountId: _account,
+        groupId: 'g-night',
+        models: AdminAccessList(
+          items: [AdminAccessItem(id: 'm-lantern', name: 'Lantern 8B')],
+          total: 5,
+        ),
+        tools: AdminAccessList(total: 2),
+      ),
+    );
     owui.answer('GET', '/api/v1/users/default/permissions', 200, {
       'workspace': {'tools': false, 'models': false},
       'features': {'notes': true, 'api_keys': false},
@@ -745,6 +771,13 @@ void main() {
     );
     check(gone.failure).equals(AdminReadFailure.notFound);
     check(gone.entries).isEmpty();
+    check(
+      (await admin.groupAccess(night)).failure,
+    ).equals(AdminReadFailure.notFound);
+    owui.lose('GET', '/api/v1/groups/id/g-night/preview');
+    check(
+      (await admin.groupAccess(night)).failure,
+    ).equals(AdminReadFailure.unreachable);
     owui.lose('GET', '/api/v1/users/default/permissions');
     owui.answer('GET', '/api/v1/groups/id/g-night/preview', 200, {
       'inherited_permissions': <String, Object?>{},
@@ -759,6 +792,9 @@ void main() {
     // here, and the permissions don't wait for them.
     owui.answer('GET', '/api/v1/users/default/permissions', 200, {
       'features': {'notes': true, 'web_search': true},
+    });
+    owui.answer('GET', '/api/v1/groups/id/g-night/preview', 200, {
+      'inherited_permissions': <String, Object?>{},
     });
     owui.hold('GET', '/api/v1/audio/config', 200, <String, Object?>{});
     owui.hold('GET', '/api/v1/audio/voices', 200, <String, Object?>{});
@@ -780,6 +816,13 @@ void main() {
     check(await drawn()).not((it) => it.contains('features.web_search'));
     owui.answer('GET', '/api/config', 200, config(webSearch: true));
     check(await drawn()).contains('features.web_search');
+    // Each flag the web hides a switch by, as the config reports it.
+    owui.answer('GET', '/api/config', 200, {
+      'features': {'enable_web_search': true, 'enable_notes': false},
+    });
+    check(await drawn()).not((it) => it.contains('features.notes'));
+    owui.answer('GET', '/api/config', 200, config(webSearch: true));
+    check(await drawn()).contains('features.notes');
     // `/api/config` not read again: the flags last read stand, not the
     // app's older config (which still says off).
     owui.lose('GET', '/api/config');
@@ -1048,6 +1091,9 @@ void main() {
     for (final call in <Future<Object?> Function()>[
       () => admin.listGroups(const AdminGroupListQuery(accountId: _account)),
       () => admin.groupPermissions(
+        const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+      ),
+      () => admin.groupAccess(
         const AdminGroupKey(accountId: _account, groupId: 'g-night'),
       ),
       () => admin.defaultPermissions(
