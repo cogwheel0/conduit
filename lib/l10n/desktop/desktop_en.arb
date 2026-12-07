@@ -8043,6 +8043,8 @@
   "@desktopAdminDefaultsAskSave": {"description": "Admin Panel › Groups › Default Permissions: the question's button that saves the default permissions. Title case."},
   "desktopAdminDefaultsChangedElsewhereKept": "The default permissions changed elsewhere since you began, so your changes weren’t saved. They now show what the server has, with your changes still here to save.",
   "@desktopAdminDefaultsChangedElsewhereKept": {"description": "Admin Panel › Groups › Default Permissions: said when a save wasn't sent because the default permissions changed elsewhere since editing began; the switches changed are kept for another Save."},
+  "desktopAdminDefaultsChangedElsewhereUnread": "The default permissions changed elsewhere since you began, so your changes weren’t saved. They couldn’t be read again, so this still shows them as they were, with your changes.",
+  "@desktopAdminDefaultsChangedElsewhereUnread": {"description": "Admin Panel › Groups › Default Permissions: said when a save wasn't sent because the default permissions changed elsewhere since editing began, and they couldn't be read again: the switches still show what was last read, with the switches changed kept for another Save."},
   "desktopAdminDefaultsNotSent": "The default permissions couldn’t be read before saving, so nothing was sent. Your changes are still here.",
   "@desktopAdminDefaultsNotSent": {"description": "Admin Panel › Groups › Default Permissions: said when the default permissions couldn't be read just before a save, so nothing was sent."},
   "desktopAdminDefaultsMadeUnread": "The change was made, but the default permissions couldn’t be read again. This shows what was saved.",

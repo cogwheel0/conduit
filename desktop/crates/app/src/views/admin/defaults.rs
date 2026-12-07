@@ -29,6 +29,25 @@ pub struct DefaultsPane {
     pub notice: Option<GroupNotice>,
 }
 
+/// A way out of the group or pane shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Leave {
+    Group(String),
+    Defaults,
+    NewGroup,
+}
+
+/// What a way out does now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leaving {
+    /// Not now (a change whose form would go is out): nothing happens, no
+    /// question, the switches untouched.
+    Refused,
+    /// Switches changed and not saved would go: asked first.
+    Ask,
+    Go,
+}
+
 /// The question before a defaults save: its Yes is good only for the
 /// switches it asked about, while no change ended since.
 #[derive(Clone, Debug, PartialEq)]
@@ -68,6 +87,46 @@ impl GroupsState {
             notice: None,
         });
         true
+    }
+
+    /// What `to` does now: refused while the change it would leave is out
+    /// (as picking it is), else asked first when switches would be lost.
+    pub fn leaving(&self, to: &Leave) -> Leaving {
+        let allowed = match to {
+            Leave::Group(id) => {
+                self.selected.as_deref() != Some(id.as_str()) && !self.form_change_out()
+            }
+            Leave::Defaults => self.defaults.is_none() && !self.form_change_out(),
+            Leave::NewGroup => self.can(GroupAction::Create),
+        };
+        match () {
+            _ if !allowed => Leaving::Refused,
+            _ if self.unsaved_switches() => Leaving::Ask,
+            _ => Leaving::Go,
+        }
+    }
+
+    /// Where the group list's keys lead: Default Permissions is the row
+    /// above the first group, and arriving on a row opens it (as a group's
+    /// does). Return or Space with no row chosen opens the first.
+    pub fn list_step(&self, key: &str) -> Option<Leave> {
+        let ids: Vec<String> = self.tree().iter().map(|(g, _)| g.id.clone()).collect();
+        let at = if self.defaults.is_some() {
+            Some(0)
+        } else {
+            self.selected
+                .as_ref()
+                .and_then(|s| ids.iter().position(|i| i == s))
+                .map(|i| i + 1)
+        };
+        let row = match (key, at) {
+            ("enter" | "space", None) => Some(0),
+            _ => conduit_components::views::table::row_step(key, at, ids.len() + 1),
+        }?;
+        Some(match row {
+            0 => Leave::Defaults,
+            i => Leave::Group(ids[i - 1].clone()),
+        })
     }
 
     /// Switches changed and not saved, in the group's Permissions tab or the
@@ -194,28 +253,49 @@ impl GroupsState {
         let Some(pane) = self.defaults.as_mut() else {
             return true;
         };
-        let read_back = result.read.as_ref().filter(|r| r.failure.is_none());
+        let read_back = result.read.filter(|r| r.failure.is_none());
+        let read = read_back.is_some();
         pane.notice = match result.outcome {
+            // Read back: the switches show that read. Not read back: what
+            // was saved, with nothing saved until the next read.
+            AdminChangeOutcome::Made if read => {
+                pane.draft.revert();
+                None
+            }
             AdminChangeOutcome::Made => {
-                pane.draft.saved(read_back.map(|r| r.version));
-                read_back.is_none().then_some(GroupNotice::MadeUnread)
+                pane.draft.saved(None);
+                Some(GroupNotice::MadeUnread)
             }
             AdminChangeOutcome::Unknown => {
                 pane.draft.revert();
-                Some(if read_back.is_some() {
+                Some(if read {
                     GroupNotice::OutcomeUnknown
                 } else {
                     GroupNotice::Unverified
                 })
             }
+            // Kept, to be saved over what the server has now: its read
+            // back, or the next read.
             AdminChangeOutcome::Refused => match result.refusal {
                 Some(AdminRefusal::ChangedElsewhere) => {
                     pane.draft.rebase_on_next_read();
-                    Some(GroupNotice::ChangedElsewhereKept)
+                    Some(if read {
+                        GroupNotice::ChangedElsewhereKept
+                    } else {
+                        GroupNotice::ChangedElsewhereUnread
+                    })
                 }
                 refusal => Some(GroupNotice::refused(refusal)),
             },
         };
+        if let Some(back) = read_back {
+            let stock = back.stock.clone();
+            let account = self.account_id.clone();
+            let (generation, _) = pane.draft.request(&account);
+            if pane.draft.adopt(generation, as_read(back)) {
+                pane.stock = stock;
+            }
+        }
         true
     }
 
@@ -304,7 +384,7 @@ mod tests {
             g,
             AdminGroupList {
                 account_id: ME.into(),
-                groups: vec![group("a")],
+                groups: vec![group("a"), group("b")],
                 failure: None,
             },
         );
@@ -420,16 +500,32 @@ mod tests {
 
     #[test]
     fn a_defaults_save_answered_draws_what_was_saved_and_keeps_what_was_not() {
-        // (outcome, refusal, read back at) → chat.edit drawn on, still to
-        // save, notice, and what a save of another switch then sends
+        // The defaults as read back: chat.edit as given, and features.notes
+        // turned off by another admin meanwhile, with other stock values.
+        let back = |version: i64, edit: bool| {
+            let mut d = defaults(
+                version,
+                vec![
+                    entry("chat.edit", Some(edit), false),
+                    entry("features.api_keys", Some(true), false),
+                    entry("features.notes", Some(false), false),
+                ],
+            );
+            d.stock.truncate(1);
+            d
+        };
+        // (outcome, refusal, read back) → chat.edit drawn on, still to save,
+        // notice, features.notes drawn on, and what a save of another switch
+        // then sends
         let rows = [
             (
                 AdminChangeOutcome::Made,
                 None,
-                Some(9),
+                Some(back(9, true)),
                 true,
                 false,
                 None,
+                false,
                 Some(9),
             ),
             (
@@ -439,24 +535,37 @@ mod tests {
                 true,
                 false,
                 Some(GroupNotice::MadeUnread),
+                true,
                 None,
             ),
             (
                 AdminChangeOutcome::Unknown,
                 None,
-                Some(9),
+                Some(back(9, false)),
                 false,
                 false,
                 Some(GroupNotice::OutcomeUnknown),
-                Some(7),
+                false,
+                Some(9),
             ),
             (
                 AdminChangeOutcome::Refused,
                 Some(AdminRefusal::ChangedElsewhere),
-                Some(9),
+                Some(back(9, false)),
                 true,
                 true,
                 Some(GroupNotice::ChangedElsewhereKept),
+                false,
+                Some(9),
+            ),
+            (
+                AdminChangeOutcome::Refused,
+                Some(AdminRefusal::ChangedElsewhere),
+                None,
+                true,
+                true,
+                Some(GroupNotice::ChangedElsewhereUnread),
+                true,
                 Some(7),
             ),
             (
@@ -466,11 +575,13 @@ mod tests {
                 true,
                 true,
                 Some(GroupNotice::NotSent),
+                true,
                 Some(7),
             ),
         ];
-        for (outcome, refusal, back, on, unsaved, notice, then) in rows {
-            let label = format!("{outcome:?} {refusal:?} {back:?}");
+        for (outcome, refusal, read, on, unsaved, notice, notes, then) in rows {
+            let label = format!("{outcome:?} {refusal:?} read back {}", read.is_some());
+            let stock = read.as_ref().map(|r| r.stock.clone());
             let mut s = shown();
             draft(&mut s).set(&sw("chat.edit"), true);
             let asked = s.ask_defaults().unwrap();
@@ -480,15 +591,202 @@ mod tests {
                 outcome,
                 refusal,
                 not_admin: false,
-                read: back.map(|v| defaults(v, switches())),
+                read,
             }));
             let pane = s.defaults.as_ref().unwrap();
             assert_eq!(pane.draft.value(&sw("chat.edit")), on, "{label}: drawn");
             assert_eq!(!pane.draft.changes.is_empty(), unsaved, "{label}: to save");
             assert_eq!(pane.notice, notice, "{label}: notice");
-            draft(&mut s).set(&sw("features.notes"), false);
+            assert_eq!(
+                pane.draft.value(&sw("features.notes")),
+                notes,
+                "{label}: notes"
+            );
+            if let Some(stock) = stock {
+                assert_eq!(pane.stock, stock, "{label}: stock from the read-back");
+            }
+            draft(&mut s).set(&sw("features.api_keys"), false);
             let sends = s.defaults_save_of().map(|e| e.seen_version);
             assert_eq!(sends, then, "{label}: the next save");
+        }
+    }
+
+    #[test]
+    fn a_way_out_is_refused_while_its_change_is_out_and_asked_only_when_switches_would_go() {
+        // Group b shown (its switches read), or the defaults pane; then
+        // (where it goes, a change out, switches unsaved) → what it does
+        fn from_group() -> GroupsState {
+            let mut s = shown();
+            let (g, _) = s.select("b".into()).unwrap();
+            s.adopt_detail(
+                g,
+                AdminGroupDetail {
+                    account_id: ME.into(),
+                    group_id: "b".into(),
+                    group: Some(group("b")),
+                    failure: None,
+                },
+            );
+            let (g, _) = s.permissions_for_shown().unwrap();
+            s.adopt_permissions(
+                g,
+                AdminGroupPermissions {
+                    account_id: ME.into(),
+                    group_id: "b".into(),
+                    updated_at: 100,
+                    entries: switches(),
+                    failure: None,
+                },
+            );
+            s
+        }
+        type Start = fn() -> GroupsState;
+        let ways: [(&str, Start, Leave, bool, bool, Leaving); 12] = [
+            (
+                "group → group",
+                from_group,
+                Leave::Group("a".into()),
+                false,
+                false,
+                Leaving::Go,
+            ),
+            (
+                "group → group, unsaved",
+                from_group,
+                Leave::Group("a".into()),
+                false,
+                true,
+                Leaving::Ask,
+            ),
+            (
+                "group → group, change out",
+                from_group,
+                Leave::Group("a".into()),
+                true,
+                true,
+                Leaving::Refused,
+            ),
+            (
+                "group → defaults",
+                from_group,
+                Leave::Defaults,
+                false,
+                false,
+                Leaving::Go,
+            ),
+            (
+                "group → defaults, unsaved",
+                from_group,
+                Leave::Defaults,
+                false,
+                true,
+                Leaving::Ask,
+            ),
+            (
+                "group → defaults, change out",
+                from_group,
+                Leave::Defaults,
+                true,
+                true,
+                Leaving::Refused,
+            ),
+            (
+                "group → new",
+                from_group,
+                Leave::NewGroup,
+                false,
+                false,
+                Leaving::Go,
+            ),
+            (
+                "group → new, unsaved",
+                from_group,
+                Leave::NewGroup,
+                false,
+                true,
+                Leaving::Ask,
+            ),
+            (
+                "group → new, change out",
+                from_group,
+                Leave::NewGroup,
+                true,
+                false,
+                Leaving::Refused,
+            ),
+            (
+                "defaults → group, unsaved",
+                shown,
+                Leave::Group("a".into()),
+                false,
+                true,
+                Leaving::Ask,
+            ),
+            (
+                "defaults → group, its save out",
+                shown,
+                Leave::Group("a".into()),
+                true,
+                true,
+                Leaving::Refused,
+            ),
+            (
+                "defaults → new, its save out",
+                shown,
+                Leave::NewGroup,
+                true,
+                true,
+                Leaving::Refused,
+            ),
+        ];
+        for (label, start, to, out, unsaved, does) in ways {
+            let mut s = start();
+            if unsaved {
+                match s.defaults.as_mut() {
+                    Some(p) => p.draft.set(&sw("features.notes"), false),
+                    None => s
+                        .permissions
+                        .as_mut()
+                        .unwrap()
+                        .set(&sw("features.notes"), false),
+                }
+            }
+            if out {
+                let action = if s.defaults.is_some() {
+                    GroupAction::Defaults
+                } else {
+                    GroupAction::Edit
+                };
+                s.start(action, s.selected.clone());
+            }
+            assert_eq!(s.leaving(&to), does, "{label}");
+        }
+    }
+
+    #[test]
+    fn the_list_keys_reach_default_permissions_above_the_first_group() {
+        // (shown, key) → where it leads
+        let rows: [(Option<&str>, &str, Option<Leave>); 8] = [
+            (Some("a"), "up", Some(Leave::Defaults)),
+            (Some("b"), "home", Some(Leave::Defaults)),
+            (None, "down", Some(Leave::Group("a".into()))),
+            (None, "end", Some(Leave::Group("b".into()))),
+            (None, "up", None),
+            (Some("b"), "down", None),
+            // Nothing chosen: Return or Space opens the first row.
+            (Some("-"), "enter", Some(Leave::Defaults)),
+            (Some("-"), "space", Some(Leave::Defaults)),
+        ];
+        for (from, key, to) in rows {
+            let mut s = shown();
+            match from {
+                Some("-") => s.defaults = None,
+                Some(id) => {
+                    s.select(id.into());
+                }
+                None => {}
+            }
+            assert_eq!(s.list_step(key), to, "{from:?} {key}");
         }
     }
 }

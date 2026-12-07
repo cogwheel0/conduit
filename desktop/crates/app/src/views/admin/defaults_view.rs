@@ -9,19 +9,17 @@ use conduit_protocol::{
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Window, div, px};
 
+use super::defaults::Leave;
 use super::group_permissions_view::SwitchesPane;
 use super::groups::GroupNotice;
-use super::{AdminWindow, Section, note};
+use super::{AdminWindow, Section};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
 
 impl AdminWindow {
     /// Shows the Default Permissions pane in place of a group.
     pub(super) fn show_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.groups.defaults.is_some() {
-            return;
-        }
-        self.leaving_switches(window, cx, |this, window, cx| {
+        self.leaving_switches(Leave::Defaults, window, cx, |this, window, cx| {
             if this.groups.show_defaults() {
                 this.tidy_group_forms(window, cx);
             }
@@ -154,7 +152,7 @@ impl AdminWindow {
             .as_ref()
             .and_then(|p| p.notice)
             .map(|n| defaults_notice_text(n, &l));
-        let form = self.permissions_form(SwitchesPane::Defaults, server, busy, cx);
+        let form = self.permissions_form(SwitchesPane::Defaults, server, busy, notice, cx);
         div()
             .flex()
             .flex_col()
@@ -173,7 +171,6 @@ impl AdminWindow {
                     .text_color(t.roles.text_subtle)
                     .child(l.desktop_admin_defaults_intro()),
             )
-            .when_some(notice, |d, n| d.child(note("admin-defaults-notice", n, &t)))
             .child(form)
             .into_any_element()
     }
@@ -184,6 +181,7 @@ impl AdminWindow {
 fn defaults_notice_text(notice: GroupNotice, l: &L10n) -> String {
     match notice {
         GroupNotice::ChangedElsewhereKept => l.desktop_admin_defaults_changed_elsewhere_kept(),
+        GroupNotice::ChangedElsewhereUnread => l.desktop_admin_defaults_changed_elsewhere_unread(),
         GroupNotice::NotSent => l.desktop_admin_defaults_not_sent(),
         GroupNotice::MadeUnread => l.desktop_admin_defaults_made_unread(),
         n => super::groups_view::notice_text(n, l),
@@ -193,11 +191,12 @@ fn defaults_notice_text(notice: GroupNotice, l: &L10n) -> String {
 /// The Default Permissions row above the group list.
 pub(super) fn defaults_row(
     shown: bool,
+    key: bool,
     l: &L10n,
     t: &conduit_components::theme::ConduitTheme,
     on_click: impl Fn(&mut Window, &mut gpui_kit::App) + 'static,
 ) -> AnyElement {
-    let fill = conduit_components::views::focus::selection_fill(t, false);
+    let fill = conduit_components::views::focus::selection_fill(t, key);
     div()
         .id("admin-defaults-row")
         .role(gpui_kit::Role::Button)
@@ -210,7 +209,11 @@ pub(super) fn defaults_row(
         .when(!shown, |d| d.hover(|s| s.bg(t.roles.hover)))
         .cursor_pointer()
         .text_size(px(t.metrics.control))
-        .text_color(t.roles.text)
+        .text_color(conduit_components::views::focus::on_selection(
+            t.roles.text,
+            t,
+            shown && key,
+        ))
         .child(l.desktop_admin_default_permissions())
         .on_click(move |_, window, cx| on_click(window, cx))
         .into_any_element()

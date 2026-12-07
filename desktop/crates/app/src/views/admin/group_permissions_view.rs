@@ -7,11 +7,12 @@
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::views::kit::{Button, Switch};
+use conduit_components::views::kit::{Button, Switch, setting_row};
 use conduit_protocol::{AdminGroupPermissions, AdminReadFailure, methods};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Window, div, px};
 
+use super::defaults::{Leave, Leaving};
 use super::groups::{GroupRead, ReadFailed};
 use super::permissions::{PermissionsDraft, path, row_id, switch};
 use super::{AdminWindow, permission_labels};
@@ -109,18 +110,24 @@ impl AdminWindow {
         .detach();
     }
 
-    /// Picking another group or pane drops switches changed and not saved:
-    /// asked first, as Settings asks before closing unsaved edits. Discard
-    /// goes on; Cancel keeps the switches where they are.
+    /// A way out of the group or pane shown ([`GroupsState::leaving`]):
+    /// nothing while it isn't allowed now; asked first, as Settings asks
+    /// before closing unsaved edits, when switches would be lost (Discard
+    /// goes on if it still may; Cancel keeps the switches); else at once.
     pub(super) fn leaving_switches(
         &mut self,
+        to: Leave,
         window: &mut Window,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        if !self.groups.unsaved_switches() {
-            then(self, window, cx);
-            return;
+        match self.groups.leaving(&to) {
+            Leaving::Refused => return,
+            Leaving::Go => {
+                then(self, window, cx);
+                return;
+            }
+            Leaving::Ask => {}
         }
         let l = cx.l10n().clone();
         let spec = SheetSpec::new(
@@ -136,6 +143,9 @@ impl AdminWindow {
                 return;
             }
             let _ = this.update_in(cx, |this, window, cx| {
+                if this.groups.leaving(&to) == Leaving::Refused {
+                    return;
+                }
                 this.groups.discard_switches();
                 then(this, window, cx);
                 cx.notify();
@@ -158,6 +168,7 @@ impl AdminWindow {
         pane: SwitchesPane,
         server: &str,
         busy: bool,
+        notice: Option<String>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let l = cx.l10n().clone();
@@ -238,33 +249,27 @@ impl AdminWindow {
                     },
                 )
             };
+            // As Settings draws a switch: the label leading, what its
+            // members get anyway under it, the switch trailing.
+            let granted = e.granted.then(|| l.desktop_admin_perm_granted());
+            let still = draft
+                .shows_still_granted(&e)
+                .then(|| l.desktop_admin_perm_still_granted());
+            let note = match (granted, still) {
+                (Some(g), Some(s)) => Some(format!("{g}. {s}")),
+                (g, s) => g.or(s),
+            };
             rows.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(
-                        Switch::new(SharedString::from(row_id(&sw)), label, on)
-                            .disabled(busy || draft.refresh_failed)
-                            .on_click(toggle),
-                    )
-                    .when(e.granted, |d| {
-                        d.child(
-                            div()
-                                .text_size(px(m.small))
-                                .text_color(r.text_subtle)
-                                .child(l.desktop_admin_perm_granted()),
-                        )
-                    })
-                    .when(draft.shows_still_granted(&e), |d| {
-                        d.child(
-                            div()
-                                .text_size(px(m.small))
-                                .text_color(r.text_subtle)
-                                .child(l.desktop_admin_perm_still_granted()),
-                        )
-                    })
-                    .into_any_element(),
+                setting_row(
+                    label.clone(),
+                    note.map(SharedString::from),
+                    Switch::new(SharedString::from(row_id(&sw)), label, on)
+                        .disabled(busy || draft.refresh_failed)
+                        .on_click(toggle),
+                    cx,
+                )
+                .px(px(0.))
+                .into_any_element(),
             );
         }
         body = flush(body, &section, &mut rows);
@@ -288,6 +293,10 @@ impl AdminWindow {
                 &l,
                 &t,
             ))
+        })
+        // A save's outcome, where Save was pressed.
+        .when_some(notice, |d, n| {
+            d.child(super::note("admin-perm-notice", n, &t))
         })
         .child(forms::form_buttons(vec![
             Button::new("admin-perm-reset", l.desktop_admin_perm_reset_defaults())

@@ -370,7 +370,8 @@ final class AdminService {
             authSnapshot: snapshot,
           );
           _stillIn(key.accountId, session, api, snapshot);
-          final hidden = _container.read(openWebUiPermissionsHiddenProvider);
+          final hidden = await _hidden();
+          _stillIn(key.accountId, session, api, snapshot);
           return AdminGroupPermissions(
             accountId: key.accountId,
             groupId: key.groupId,
@@ -426,11 +427,23 @@ final class AdminService {
       final read = await api.getDefaultPermissions(authSnapshot: snapshot);
       _stillIn(accountId, session, api, snapshot);
       _groupsHere();
-      final stock = await api.getStockDefaultPermissions(
-        authSnapshot: snapshot,
-      );
+      // The stock values only offer Reset: not read for a reason Try Again
+      // may get past, the defaults are still drawn, without them.
+      var stock = const <String, Object?>{};
+      try {
+        stock = await api.getStockDefaultPermissions(authSnapshot: snapshot);
+      } on OpenWebUiAdminException catch (e) {
+        if (e.failure
+            case OpenWebUiAdminFailure.notAdmin ||
+                OpenWebUiAdminFailure.sessionExpired) {
+          rethrow;
+        }
+        _stillIn(accountId, session, api, snapshot);
+        _learn(e, session);
+      }
       _stillIn(accountId, session, api, snapshot);
-      final hidden = _container.read(openWebUiPermissionsHiddenProvider);
+      final hidden = await _hidden();
+      _stillIn(accountId, session, api, snapshot);
       bool shown(OpenWebUiPermissionEntry e) =>
           !hidden.contains((e.section, e.key));
       return AdminDefaultPermissions(
@@ -463,6 +476,23 @@ final class AdminService {
         failure: _readFailure(e, session),
       );
     }
+  }
+
+  /// The switches hidden with their server feature, by the server's config
+  /// as it is now: read again, by the path every config read takes, before
+  /// each permissions read (one `/api/config` request). A failed config
+  /// read leaves the last one read, so the switches it hid stay hidden and
+  /// the rest shown.
+  Future<Set<(String, String)>> _hidden() async {
+    try {
+      await _container
+          .read(backendConfigProvider.notifier)
+          .refresh()
+          .timeout(const Duration(seconds: 10));
+    } on Object {
+      // The last config read stands.
+    }
+    return _container.read(openWebUiPermissionsHiddenProvider);
   }
 
   /// Saves the switches changed in the default permissions. The server

@@ -2450,6 +2450,7 @@
   "desktopAdminDefaultsAskMessage": "これらの権限は、{server} でユーザーの役割を持つ全員に、すべてのグループで適用されます。",
   "desktopAdminDefaultsAskSave": "全員に対して変更",
   "desktopAdminDefaultsChangedElsewhereKept": "編集を始めてからデフォルトの権限がほかの場所で変更されたため、変更は保存されませんでした。サーバーの現在の状態を表示しています。変更は保存できるよう残っています。",
+  "desktopAdminDefaultsChangedElsewhereUnread": "編集を始めてからデフォルトの権限がほかの場所で変更されたため、変更は保存されませんでした。再読み込みできなかったため、変更を含めて以前のまま表示しています。",
   "desktopAdminDefaultsNotSent": "保存前にデフォルトの権限を読み込めなかったため、何も送信されませんでした。変更はそのまま残っています。",
   "desktopAdminDefaultsMadeUnread": "変更は行われましたが、デフォルトの権限を再読み込みできませんでした。保存した内容を表示しています。"
 }
