@@ -339,7 +339,13 @@
     private lazy var spinner = UIActivityIndicatorView(style: .medium)
     private lazy var hand = UIImageView(image: UIImage(systemName: "hand.raised.fill"))
     private lazy var pin = UIImageView(image: UIImage(systemName: "pin.fill"))
-    private lazy var chevron = UIImageView()
+    /// A header's chevron: the folder rows' disclosure button, drawn the
+    /// same way in both states, which the header's own tap toggles.
+    private lazy var chevron: UIButton = {
+      let button = DisclosureButton(type: .system)
+      button.isUserInteractionEnabled = false
+      return button
+    }()
     private lazy var badge = BadgeLabel()
     private lazy var disclosure: UIButton = {
       let button = DisclosureButton(type: .system)
@@ -494,7 +500,7 @@
         content.text = sectionTitle(kind)
         content.textProperties.color = colors.secondary
         content.textProperties.numberOfLines = 1
-        chevron.image = UIImage(systemName: open ? "chevron.down" : "chevron.forward")
+        chevron.setImage(UIImage(systemName: open ? "chevron.down" : "chevron.forward"), for: .normal)
         chevron.tintColor = colors.secondary
         trailing.append(chevron)
         accessibilityLabel = content.text
@@ -519,13 +525,13 @@
         let row = MarkRow()
         row.items = leading
         row.leadingInset = leadingInset
-        accessories.append(.customView(configuration: .init(customView: row, placement: .leading())))
+        accessories.append(Self.accessory(row, placement: .leading()))
       }
       marks.items = trailing
       if !trailing.isEmpty {
         // A folder's chevron is its own element for VoiceOver.
         marks.accessibilityElementsHidden = !trailing.contains(disclosure)
-        accessories.append(.customView(configuration: .init(customView: marks, placement: .trailing())))
+        accessories.append(Self.accessory(marks, placement: .trailing()))
       }
       self.accessories = accessories
 
@@ -535,6 +541,21 @@
       }
       background.cornerRadius = 10
       backgroundConfiguration = background
+    }
+
+    /// `row` as an accessory exactly its own size. By default a custom view
+    /// accessory reserves the standard width and is measured by Auto Layout,
+    /// which a view laid out by hand does not answer: a row wider than that
+    /// (a badge, or a badge and a chevron) then ran past the cell's trailing
+    /// margin while the title kept its room.
+    private static func accessory(
+      _ row: MarkRow, placement: UICellAccessory.Placement
+    ) -> UICellAccessory {
+      row.frame.size = row.intrinsicContentSize
+      return .customView(
+        configuration: .init(
+          customView: row, placement: placement, reservedLayoutWidth: .actual,
+          maintainsFixedSize: true))
     }
 
     private func spoken(_ line: ChatLine) -> String {
