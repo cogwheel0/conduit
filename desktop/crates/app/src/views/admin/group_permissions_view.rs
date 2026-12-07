@@ -198,8 +198,7 @@ impl AdminWindow {
                                 .child(l.desktop_admin_perm_granted()),
                         )
                     })
-                    // A group only grants: off here, its members still get it.
-                    .when(e.granted && !on, |d| {
+                    .when(draft.shows_still_granted(&e), |d| {
                         d.child(
                             div()
                                 .text_size(px(m.small))

@@ -145,17 +145,30 @@ impl PermissionsDraft {
         self.set(path_of, !now);
     }
 
-    /// Reset to Defaults: every switch as its members get it without this
-    /// group (the defaults and its parents). Waits for Save.
+    /// Reset to Defaults: the group grants nothing of its own. What it
+    /// turned on goes off; what it never set stays unset (writing today's
+    /// defaults in would pin them). Waits for Save; turns nothing on.
     pub fn reset_to_defaults(&mut self) {
-        let targets: Vec<(String, bool)> = self
+        self.revert();
+        let on: Vec<String> = self
             .entries()
             .iter()
-            .map(|e| (path(e), e.granted))
+            .filter(|e| e.own == Some(true))
+            .map(path)
             .collect();
-        for (p, granted) in targets {
-            self.set(&p, granted);
+        for p in on {
+            self.set(&p, false);
         }
+    }
+
+    /// Whether a row says turning it off here doesn't take it away: its
+    /// members get it anyway, and it is off because this draft turned it
+    /// off or the group stores an explicit `false`.
+    pub fn shows_still_granted(&self, e: &AdminPermission) -> bool {
+        let p = path(e);
+        e.granted
+            && !self.value(&p)
+            && (self.changes.get(&p) == Some(&false) || e.own == Some(false))
     }
 
     pub fn revert(&mut self) {
@@ -286,20 +299,56 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn reset_to_defaults_sets_every_switch_as_members_get_it_without_the_group() {
+    fn reset_to_defaults_makes_the_group_grant_nothing_of_its_own() {
         let mut d = read(100);
+        d.set("chat.edit", true);
         d.reset_to_defaults();
-        for (p, value) in [
-            ("workspace.tools", true),
-            ("features.api_keys", false),
-            ("features.notes", true),
-            ("chat.edit", false),
+        // (switch) → drawn, sent: what the group turned on goes off; what it
+        // never set stays unset, so members get the defaults and parents'.
+        for (p, sent) in [
+            ("workspace.tools", None),
+            ("features.api_keys", Some(false)),
+            ("features.notes", None),
+            ("chat.edit", None),
         ] {
-            assert_eq!(d.value(p), value, "{p}");
+            assert!(!d.value(p), "{p}: drawn");
+            assert_eq!(d.changes.get(p).copied(), sent, "{p}: sent");
         }
+        assert!(
+            d.sensitive_on().is_empty(),
+            "turns nothing on, so never asks"
+        );
         // It only fills the draft: a Save sends it.
-        assert_eq!(d.changes.len(), 3);
         assert_eq!(d.edit("a").unwrap().seen_updated_at, 100);
+    }
+
+    #[test]
+    fn the_still_granted_note_shows_only_where_the_group_turns_off_what_members_get_anyway() {
+        // (own, granted, turned off here) → note
+        for (own, granted, off_here, note) in [
+            (None, true, false, false),
+            (Some(true), true, true, true),
+            (Some(true), true, false, false),
+            (Some(false), true, false, true),
+            (Some(true), false, true, false),
+            (Some(false), false, false, false),
+        ] {
+            let mut d = PermissionsDraft::new("g-lamp".into());
+            let (g, _) = d.request("a");
+            d.adopt(
+                g,
+                reply("g-lamp", 100, vec![entry("chat.edit", own, granted)]),
+            );
+            if off_here {
+                d.set("chat.edit", false);
+            }
+            let e = d.entries()[0].clone();
+            assert_eq!(
+                d.shows_still_granted(&e),
+                note,
+                "own {own:?}, granted {granted}, off here {off_here}"
+            );
+        }
     }
 
     #[test]

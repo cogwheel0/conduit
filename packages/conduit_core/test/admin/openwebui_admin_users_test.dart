@@ -508,8 +508,9 @@ void main() {
     });
 
     test(
-      'groups are read with only what the panel shows: no permissions '
-      'carried, a share setting this app does not know left as unknown',
+      'groups are read with what the panel shows: custom permissions only '
+      'when a switch is on, a share setting this app does not know left as '
+      'unknown',
       () async {
         server.answer(
           'GET',
@@ -523,11 +524,18 @@ void main() {
         check(groups.length).equals(4);
         check(groups.first.name).equals('Harbour Crew');
         check(groups.first.share).equals(OpenWebUiGroupShare.members);
-        check(groups.first.customPermissions).isTrue();
+        // A group with only switches off grants nothing of its own.
+        check(
+          groups.map((g) => g.customPermissions),
+        ).deepEquals([true, true, true, false]);
         final child =
             Map<String, dynamic>.from(_groupFixture('group_child') as Map)
               ..['data'] = {
                 'config': {'share': 'friends-of-friends'},
+              }
+              ..['permissions'] = {
+                'chat': {'edit': false},
+                'features': {'web_search': false},
               };
         server.answer('GET', '/api/v1/groups/id/g-night', 200, child);
         final night = await api.getAdminGroup(
@@ -537,6 +545,7 @@ void main() {
         check(night.parentGroupId)
             .equals('00f21d88-c941-4376-ae8a-26eb4d43ea44');
         check(night.share).isNull();
+        check(night.customPermissions).isFalse();
         check(night.memberCount).equals(1);
         check(night.data).deepEquals({
           'config': {'share': 'friends-of-friends'},
@@ -691,7 +700,12 @@ void main() {
         'it inherits as the server answers them', () async {
       final snapshot = api.captureAuthSnapshot();
       Object a1c2(String name) => _groupFixture('a1c2/$name');
-      server.answer('GET', '/api/v1/groups/id/g-lamp', 200, a1c2('group_sparse'));
+      server.answer(
+        'GET',
+        '/api/v1/groups/id/g-lamp',
+        200,
+        a1c2('group_sparse'),
+      );
       final lamp = await api.getAdminGroup('g-lamp', authSnapshot: snapshot);
       check(lamp.permissions).deepEquals({
         'features': {'api_keys': true, 'some_future_switch': true},

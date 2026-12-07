@@ -53,7 +53,8 @@ final class OpenWebUiAdminGroup {
   /// Seconds since the epoch: moves on every update and membership change.
   final int updatedAt;
 
-  /// The group has permissions of its own (else it uses the defaults).
+  /// The group turns at least one switch on (a stored `false` grants
+  /// nothing: the server ORs the defaults and every group).
   final bool customPermissions;
 
   /// The group's `data` as read, sent back with only the sharing changed:
@@ -79,7 +80,9 @@ final class OpenWebUiAdminGroup {
       share: OpenWebUiGroupShare.parse(config is Map ? config['share'] : null),
       memberCount: _int(json['member_count']),
       updatedAt: _int(json['updated_at']),
-      customPermissions: permissions is Map && permissions.isNotEmpty,
+      customPermissions:
+          permissions is Map &&
+          permissions.values.any((s) => s is Map && s.values.contains(true)),
       data: data is Map ? Map<String, Object?>.from(data) : const {},
       permissions: permissions is Map
           ? Map<String, Object?>.from(permissions)
