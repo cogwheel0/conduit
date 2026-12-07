@@ -941,7 +941,11 @@ extension ChatListModelTests {
     host.answer(Methods.ChatsDelete.self, unchanged)
     host.answer(Methods.ChatsSetArchived.self, unchanged)
     host.answer(Methods.ChatsMove.self, unchanged)
-    host.answer(Methods.ChatsFolder.self, FolderContents(folder: kites))
+    // This device's row may file an archived chat in its folder until the
+    // next pull: the folder's later answers still hold it, archived.
+    host.answer(
+      Methods.ChatsFolder.self,
+      FolderContents(folder: kites, chats: [chat("older", archived: true, folderId: "f")]))
     host.hold(Methods.ChatsFolder.self)
 
     await model.delete("old")
@@ -1058,6 +1062,21 @@ extension ChatListModelTests {
     XCTAssertEqual(listed.snippet?.text, "a kite knot")
     XCTAssertEqual(listed.actions, chatRowActions(chat("a", unread: true), searching: true))
     XCTAssertEqual(far.actions, [], "the list has no rules for a chat it does not hold")
+
+    // The chats changed (a pull brought more in): the search showing is
+    // asked again once the changes pause, not on each one.
+    host.answer(
+      Methods.ChatsSearch.self,
+      ChatSearchResults(hits: [hit("a", summary: chat("a")), hit("far"), hit("new")]))
+    changed()
+    changed()
+    await model.settled()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsSearch.self), 1, "not on each change")
+    clock.advance()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsSearch.self), 2)
+    XCTAssertEqual(ids(model), ["hit:a", "hit:far", "hit:new"])
 
     var asked: [DrawerHandOff] = []
     model.handOff = { request in

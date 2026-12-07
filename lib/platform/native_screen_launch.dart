@@ -122,16 +122,12 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
     openSidebarDestinationPage(context, ref, destination, selectTab: false);
     return PlatformNativeDrawerHandOffOutcome.committed;
   },
-  shareChat: (chatId) async {
-    if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
-    final chat = await resolveHandedBackChat(ref, chatId, sharing: true);
-    if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
-    if (chat == null) {
-      _sayCannotOpen(context);
-      return PlatformNativeDrawerHandOffOutcome.failed;
-    }
+  resolveSharedChat: (chatId) => context.mounted
+      ? resolveHandedBackChat(ref, chatId, sharing: true)
+      : null,
+  shareChat: (chat) {
+    if (!context.mounted) return;
     unawaited(showChatShareSheet(context: context, conversation: chat));
-    return PlatformNativeDrawerHandOffOutcome.committed;
   },
   whereShown: () => _whereShown(context, ref),
 );

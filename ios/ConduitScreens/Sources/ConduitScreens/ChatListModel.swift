@@ -325,13 +325,17 @@ public final class ChatListModel: ObservableObject {
     case .connected:
       for (id, read) in reads where read.failed { makeStale(id) }
       load()
+      searchAgainSoon()
     case .event(_, .success(.chatsChanged)):
       signposter.emitEvent("chats.changed")
       relist()
+      searchAgainSoon()
     case .event(_, .success(.settingsChanged)):
       Task { await loadPreferences() }
     case .event(_, .success(.syncStatus(let state))):
       syncEvents += 1
+      // A sync that has just ended may have filled what a search reads.
+      if sync?.running == true, !state.running { searchAgainSoon() }
       if sync != state { sync = state }
     default:
       break
@@ -640,6 +644,23 @@ public final class ChatListModel: ObservableObject {
   private func searchNow() async {
     searches += 1
     await ask(searches)
+  }
+
+  /// Asks the search showing again once the changes that arrive now have
+  /// paused: a pull brings chats in, one is renamed or deleted elsewhere,
+  /// the index is built after the first pull. The core's own search reruns
+  /// on these too (`_rerunWhenChatsChange`).
+  private func searchAgainSoon() {
+    guard !query.isEmpty else { return }
+    searches += 1
+    searching?.cancel()
+    let asked = searches
+    let wait = wait
+    searching = Task { [weak self] in
+      await wait(Self.searchDelay)
+      guard let self, asked == self.searches else { return }
+      await self.ask(asked)
+    }
   }
 
   private func ask(_ asked: Int) async {
@@ -1023,6 +1044,10 @@ func folderChats(
   guard let answered, !answered.isEmpty else { return filed }
   var seen: Set<String> = []
   return answered.compactMap { chat in
-    seen.insert(chat.id).inserted ? listed[chat.id] ?? chat : nil
+    let shown = listed[chat.id] ?? chat
+    // An archived chat is the Archived list's, by the core's section rule,
+    // though this device's row may file it here until the next pull.
+    guard !chat.archived, !shown.archived, seen.insert(chat.id).inserted else { return nil }
+    return shown
   }
 }

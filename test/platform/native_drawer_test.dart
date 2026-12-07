@@ -54,6 +54,7 @@ void main() {
 
   NativeDrawerHandOffs handOffs({
     FutureOr<Conversation?> Function(String id)? resolveChat,
+    FutureOr<Conversation?> Function(String id)? resolveSharedChat,
     _Outcome opened = _Outcome.committed,
     Future<_Outcome> Function()? newChat,
     Object? Function()? whereShown,
@@ -80,10 +81,10 @@ void main() {
       did.add('destination ${destination.name}');
       return _Outcome.committed;
     },
-    shareChat: (id) async {
-      did.add('share $id');
-      return _Outcome.committed;
-    },
+    resolveSharedChat:
+        resolveSharedChat ??
+        (id) => id == 'chat-ebb' ? _chat('chat-ebb') : null,
+    shareChat: (chat) => did.add('share ${chat.id}'),
     whereShown: whereShown,
   );
 
@@ -180,6 +181,21 @@ void main() {
         clearInteractions(api);
       }
       check(await handOff(_Kind.shareChat)).equals(_Outcome.failed);
+      check(did).deepEquals(['share chat-ebb', 'cannot open']);
+
+      // Nor over a page gone to while the chat is looked up.
+      final lookup = Completer<Conversation?>();
+      shown = 'chat page';
+      drawer.handOffs = handOffs(
+        resolveSharedChat: (_) {
+          shown = 'notes page';
+          return lookup.future;
+        },
+        whereShown: () => shown,
+      );
+      final late = handOff(_Kind.shareChat, 'chat-far');
+      lookup.complete(_chat('chat-far'));
+      check(await late).equals(_Outcome.cancelled);
       check(did).deepEquals(['share chat-ebb', 'cannot open']);
     });
 

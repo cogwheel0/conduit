@@ -438,8 +438,10 @@
       slide(panel.view, in: false) { [weak self] in
         panel.view.removeFromSuperview()
         panel.removeFromParent()
-        self?.archivedGone?()
-        guard let self else { return }
+        // Opened again while this one slid out: the archived chats still
+        // show, and the new panel has said so.
+        guard let self, self.archived == nil else { return }
+        self.archivedGone?()
         // VoiceOver lands back on the row that opened them.
         let row = self.dataSource.indexPath(for: "archived").flatMap {
           self.collectionView.cellForItem(at: $0)

@@ -40,6 +40,7 @@ class NativeDrawerHandOffs {
     required this.openSettings,
     required this.openFolder,
     required this.openDestination,
+    required this.resolveSharedChat,
     required this.shareChat,
     this.whereShown,
   });
@@ -71,10 +72,12 @@ class NativeDrawerHandOffs {
   final PlatformNativeDrawerHandOffOutcome Function(SidebarTabId destination)
   openDestination;
 
-  /// Shows the share sheet for the chat with this id, as the sidebar's menu
-  /// does: failed (the person told) when it cannot be found here.
-  final Future<PlatformNativeDrawerHandOffOutcome> Function(String chatId)
-  shareChat;
+  /// The chat with this id as the sidebar's Share finds it, or null when it
+  /// cannot be found here. A lookup that has to wait is a future.
+  final FutureOr<Conversation?> Function(String chatId) resolveSharedChat;
+
+  /// Shows the share sheet for [chat], as the sidebar's menu does.
+  final void Function(Conversation chat) shareChat;
 
   /// What Flutter shows, compared by `==`: a lookup that has to wait is
   /// dropped when this changed meanwhile, as `NativeScreens.present` does.
@@ -356,7 +359,24 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
           if (!await _goneFirst(handOffs)) {
             return PlatformNativeDrawerHandOffOutcome.cancelled;
           }
-          return await handOffs.shareChat(chatId);
+          final shownAsked = handOffs.whereShown?.call();
+          final resolving = handOffs.resolveSharedChat(chatId);
+          final Conversation? chat;
+          if (resolving is Future<Conversation?>) {
+            chat = await resolving;
+            // The person went somewhere else meanwhile: no sheet over that.
+            if (handOffs.whereShown?.call() != shownAsked) {
+              return PlatformNativeDrawerHandOffOutcome.cancelled;
+            }
+          } else {
+            chat = resolving;
+          }
+          if (chat == null) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          handOffs.shareChat(chat);
+          return PlatformNativeDrawerHandOffOutcome.committed;
         case PlatformNativeDrawerHandOffKind.openFolder:
           final folderId = request.id;
           if (folderId == null || folderId.isEmpty) {
