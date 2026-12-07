@@ -733,6 +733,33 @@ void main() {
     await device.checkKept('b', _tokenB);
   });
 
+  test('a sign-in to B staged, not yet committed, when the sign-out takes the '
+      'lock: it is waited for, and B stays signed in', () async {
+    await device.twoAccounts();
+    final process = await device.start();
+    final renewal = device.holdNextRenewalHold();
+
+    final signingOut = process.auth.logout();
+    await renewal.reached.future;
+    final committing = process.auth
+        .commitPrevalidatedProxySession(
+          serverConfig: _serverB,
+          token: _tokenB,
+          user: _users[_tokenB]!,
+        )
+        .then<Object?>((value) => value, onError: (Object error) => error);
+    renewal.release.complete();
+    check(await committing).equals(true);
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+
+    final after = await process.settled();
+    check(after.status).equals(AuthStatus.authenticated);
+    check(after.token).equals(_tokenB);
+    check(device.server.endedTokens).deepEquals([_tokenA]);
+  });
+
   test('a host without a WebView has nothing to purge: A goes, and B stays',
       () async {
     await device.twoAccounts();

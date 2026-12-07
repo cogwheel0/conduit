@@ -426,7 +426,17 @@ class AuthStateManager extends _$AuthStateManager {
   int _authAttemptRevision = 0;
   int _authAttemptSafetyEpoch = 0;
   int _sessionSafetyEpoch = 0;
-  int? _lastTransactionalSessionRevision;
+  int? _transactionalSessionRevision;
+  int? get _lastTransactionalSessionRevision => _transactionalSessionRevision;
+  set _lastTransactionalSessionRevision(int? revision) {
+    _transactionalSessionRevision = revision;
+    _signalAuthChange();
+  }
+
+  /// Completed when anything a sign-out's wait for a newer sign-in reads
+  /// changes ([_waitForNewerAuthAttemptToSettle]): the attempt revision, the
+  /// committed session's revision, the state, or the provider's lifetime.
+  Completer<void>? _authChanged;
   final List<String> _recentlyRevokedTokens = <String>[];
   int _activeLogoutOperations = 0;
   AuthState _lastSettledState = const AuthState(status: AuthStatus.initial);
@@ -450,7 +460,15 @@ class AuthStateManager extends _$AuthStateManager {
     // Any newer attempt, a sign-out included, ends a pending second step.
     if (!keepTwoStep) _dropPendingTwoStep();
     _authAttemptSafetyEpoch = _sessionSafetyEpoch;
-    return ++_authAttemptRevision;
+    final revision = ++_authAttemptRevision;
+    _signalAuthChange();
+    return revision;
+  }
+
+  void _signalAuthChange() {
+    final waiting = _authChanged;
+    _authChanged = null;
+    waiting?.complete();
   }
 
   void _dropPendingTwoStep() {
@@ -799,6 +817,7 @@ class AuthStateManager extends _$AuthStateManager {
     // derived from the publication must therefore be fenced after listeners
     // have had a chance to replace it or start a newer auth operation.
     state = AsyncValue.data(next);
+    _signalAuthChange();
     // Publish token/user removal before starting durable cleanup. A rejected
     // bearer must stop authorizing live requests immediately even when the
     // Keychain/Drift cleanup is slow or fails.
@@ -942,6 +961,7 @@ class AuthStateManager extends _$AuthStateManager {
 
   @override
   Future<AuthState> build() async {
+    ref.onDispose(_signalAuthChange);
     _revokeDroppedBrowserSessions();
     final attemptRevision = _beginAuthAttempt();
     await _initialize(attemptRevision: attemptRevision);
@@ -5965,29 +5985,37 @@ class AuthStateManager extends _$AuthStateManager {
     int logoutRevision, {
     String? remotelyRevokedToken,
   }) async {
-    final settleTimer = Stopwatch()..start();
-    while (ref.mounted && _authAttemptRevision != logoutRevision) {
-      if (_newerCommittedSessionOwnsAuthData(
-        logoutRevision,
-        remotelyRevokedToken: remotelyRevokedToken,
-      )) {
-        return;
+    var graceOver = false;
+    final grace = Timer(_newerAuthAttemptSettleGrace, () {
+      graceOver = true;
+      _signalAuthChange();
+    });
+    try {
+      while (ref.mounted && _authAttemptRevision != logoutRevision) {
+        if (_newerCommittedSessionOwnsAuthData(
+          logoutRevision,
+          remotelyRevokedToken: remotelyRevokedToken,
+        )) {
+          return;
+        }
+        final current = _current;
+        if (!current.isLoading &&
+            current.status != AuthStatus.loading &&
+            current.status != AuthStatus.initial) {
+          return;
+        }
+        if (graceOver) {
+          DebugLogger.warning(
+            'newer-auth-attempt-settle-deadline-reached',
+            scope: 'auth/state',
+            data: {'graceMs': _newerAuthAttemptSettleGrace.inMilliseconds},
+          );
+          return;
+        }
+        await (_authChanged ??= Completer<void>()).future;
       }
-      final current = _current;
-      if (!current.isLoading &&
-          current.status != AuthStatus.loading &&
-          current.status != AuthStatus.initial) {
-        return;
-      }
-      if (settleTimer.elapsed >= _newerAuthAttemptSettleGrace) {
-        DebugLogger.warning(
-          'newer-auth-attempt-settle-deadline-reached',
-          scope: 'auth/state',
-          data: {'graceMs': _newerAuthAttemptSettleGrace.inMilliseconds},
-        );
-        return;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 10));
+    } finally {
+      grace.cancel();
     }
   }
 
