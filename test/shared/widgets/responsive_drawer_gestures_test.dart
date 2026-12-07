@@ -768,7 +768,8 @@ void main() {
       await tester.pump();
 
       final owner = tester.getCenter(find.byKey(const ValueKey('owner')));
-      await tester.dragFrom(owner, const Offset(120, 0));
+      // Inside the opening band (390 points here), on the owner.
+      await tester.dragFrom(Offset(190, owner.dy), const Offset(120, 0));
       // From the screen edge over a scroller that can still scroll back.
       final scroller = tester.getCenter(find.byKey(const ValueKey('scroller')));
       await tester.dragFrom(Offset(10, scroller.dy), const Offset(160, 0));
