@@ -13,9 +13,11 @@ On top of what seed.py made:
   pinned, plus 200 archived ones, each with a short exchange, their dates
   spread over two years by writing `updated_at` in the server's SQLite file.
 
-Reads the admin from the env file seed.py wrote. Ends by reading the
-server's SQLite file back and stops with an error when the counts are not
-what it made. Every title and text is invented. Prints only counts.
+Reads the admin from the env file seed.py wrote. owui.sh refuses a second
+run after one that stopped part way (`owui.sh reset` starts over). Ends by
+reading the server's SQLite file back and stops with an error when the
+counts are not what it made. Every title and text is invented. Prints only
+counts.
 """
 
 import argparse

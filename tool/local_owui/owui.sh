@@ -532,16 +532,23 @@ media() {
 
 many_chats() {
   need_venv
-  if ! alive server || [ ! -f "$ENV_FILE" ]; then
-    echo "not running or not seeded: run '$0 up' first" >&2
-    exit 1
-  fi
   if [ -f "$STATE/many_chats" ]; then
     echo "already added; '$0 reset' starts over"
     return
   fi
+  # A run that stopped part way left some of its folders and chats, which a
+  # second run would add to or trip over: only a reset starts clean.
+  if [ -f "$STATE/many_chats.unfinished" ]; then
+    echo "an earlier run stopped part way; '$0 reset' starts over" >&2
+    exit 1
+  fi
+  if ! alive server || [ ! -f "$ENV_FILE" ]; then
+    echo "not running or not seeded: run '$0 up' first" >&2
+    exit 1
+  fi
+  date -u +%FT%TZ > "$STATE/many_chats.unfinished"
   "$VENV/bin/python" -I "$TOOL_DIR/many_chats.py" --env-file "$ENV_FILE" --data "$DATA"
-  date -u +%FT%TZ > "$STATE/many_chats"
+  mv "$STATE/many_chats.unfinished" "$STATE/many_chats"
 }
 
 tool_permissions() {
