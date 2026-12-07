@@ -135,30 +135,51 @@ impl AdminWindow {
                     .gap(px(4.))
                     .child(conduit_components::views::kit::heading(
                         SharedString::from(format!("admin-access-{id}-heading")),
-                        title,
+                        title.clone(),
                         3,
                         t.metrics.control,
                         FontWeight::SEMIBOLD,
                         t.roles.text,
                     ))
+                    // Read in the order drawn: the count, then each name.
                     .child(
                         div()
+                            .id(SharedString::from(format!("admin-access-{id}-count")))
+                            .role(Role::Label)
+                            .aria_label(SharedString::from(count.clone()))
                             .text_size(px(t.metrics.small))
                             .text_color(t.roles.text_subtle)
                             .child(count),
                     )
-                    .children(list.items.into_iter().map(|item| {
-                        let name = if item.name.is_empty() {
-                            item.id
-                        } else {
-                            item.name
-                        };
-                        div()
-                            .text_size(px(t.metrics.control))
-                            .text_color(t.roles.text)
-                            .truncate()
-                            .child(name)
-                    }))
+                    .when(!list.items.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .id(SharedString::from(format!("admin-access-{id}-items")))
+                                .role(Role::List)
+                                .aria_label(SharedString::from(title.clone()))
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .children(list.items.into_iter().map(|item| {
+                                    let name = if item.name.is_empty() {
+                                        item.id.clone()
+                                    } else {
+                                        item.name
+                                    };
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "admin-access-{id}-item-{}",
+                                            item.id
+                                        )))
+                                        .role(Role::ListItem)
+                                        .aria_label(SharedString::from(name.clone()))
+                                        .text_size(px(t.metrics.control))
+                                        .text_color(t.roles.text)
+                                        .truncate()
+                                        .child(name)
+                                })),
+                        )
+                    })
             }))
             .into_any_element()
     }
