@@ -2450,8 +2450,8 @@ mod tests {
             "GPT_LIVE_URL",
             "SOME_NEW_SERVER_URL",
         ] {
-            let file = std::env::temp_dir()
-                .join(format!("conduit-e2e-env-{key}-{}.env", std::process::id()));
+            let temp = crate::temp_dir_for_test();
+            let file = temp.path().join("e2e.env");
             std::fs::write(&file, format!("{key}=https://chat.example.org\nX=1\n")).unwrap();
             let args: Vec<String> = ["app", "--e2e", "smoke", "--e2e-env"]
                 .into_iter()

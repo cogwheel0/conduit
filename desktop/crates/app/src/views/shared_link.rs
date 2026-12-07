@@ -332,8 +332,8 @@ mod tests {
         daemon.returns::<methods::ChatsCloneShared>(conduit_protocol::ChatForked {
             chat_id: "c9".into(),
         });
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-shared-link-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -389,8 +389,8 @@ mod tests {
             account_id: None,
             server: Some("chat.example.com".into()),
         });
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-shared-open-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

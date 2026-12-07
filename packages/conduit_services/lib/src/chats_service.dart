@@ -509,11 +509,14 @@ final class ChatsService {
 
   /// The list as this device has it now, asking for no pull.
   Future<ChatList> _listed() async {
-    final conversations = await readSettled(
-      _container,
-      conversationsProvider.future,
+    final results = await Future.wait<Object?>(<Future<Object?>>[
+      readSettled(_container, conversationsProvider.future),
+      _folders(),
+    ]);
+    return _project(
+      results[0]! as List<Conversation>,
+      results[1]! as List<FolderSummary>,
     );
-    return _project(conversations, await _folders());
   }
 
   /// How long a list-prompted pull suppresses the next.

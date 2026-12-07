@@ -12,11 +12,16 @@ final class RecordingActivityBridge: NSObject, ConduitBridge {
     private var activity: Activity<ConduitRecordingAttributes>?
     private var generation = 0
     private var currentId: String?
+    private var startedRecordingIds: Set<String> = []
 
     static func endInterruptedActivities() {
-        let interrupted = Activity<ConduitRecordingAttributes>.activities
-        Task {
-            for activity in interrupted {
+        Task.detached(priority: .utility) {
+            let interrupted = Activity<ConduitRecordingAttributes>.activities
+            guard !interrupted.isEmpty else { return }
+            let startedInProcess = await MainActor.run {
+                RecordingActivityBridge.shared.startedRecordingIds
+            }
+            for activity in interrupted where !startedInProcess.contains(activity.attributes.recordingId) {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
         }
@@ -47,6 +52,7 @@ final class RecordingActivityBridge: NSObject, ConduitBridge {
                           ActivityAuthorizationInfo().areActivitiesEnabled else { result(false); return }
                     do {
                         let now = Date()
+                        self.startedRecordingIds.insert(id)
                         self.activity = try Activity.request(
                             attributes: ConduitRecordingAttributes(recordingId: id, startedAt: now),
                             content: ActivityContent(state: .init(savedSeconds: 0), staleDate: now.addingTimeInterval(20)),

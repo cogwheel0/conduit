@@ -1081,10 +1081,8 @@ mod tests {
         daemon.returns::<methods::HermesBotsList>(bots_on("c1"));
         daemon.returns::<methods::HermesRoomsList>(rooms_on("c1", "Greenhouse crew"));
         daemon.returns::<methods::HermesRoomsWatch>(view_on("r1", "Greenhouse crew", 3, "c1"));
-        let scratch = std::env::temp_dir().join(format!(
-            "conduit-hrooms-lost-{connected}-{}",
-            std::process::id()
-        ));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             let stores = Stores::for_test(daemon.rpc(), &scratch, cx);

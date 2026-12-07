@@ -402,8 +402,8 @@ mod event_tests {
         use conduit_protocol::{AuthPhase, DirectConnectionList};
 
         let daemon = FakeDaemon::new();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-stores-apple-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| Stores::for_test(daemon.rpc(), &scratch, cx));
         // A cold launch with Apple On-Device as the only Direct model,
         // before the window's engine has said it answers: the core says
@@ -447,8 +447,8 @@ mod event_tests {
     #[gpui_kit::test]
     fn an_older_session_read_never_brings_back_the_last_account(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-stores-events-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| Stores::for_test(daemon.rpc(), &scratch, cx));
         let on_a = list(vec![
             account("a", "Avery", true, true),

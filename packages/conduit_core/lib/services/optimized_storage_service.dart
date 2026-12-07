@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:collection/collection.dart' show ListEquality, MapEquality;
-import 'package:hive_ce/hive.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:conduit_core/conduit_core.dart';
 
@@ -196,8 +195,10 @@ final class OptimizedStorageDatabaseHandle {
 
 /// The registry and the active account as storage holds them under a
 /// write's locks ([OptimizedStorageService.editServerEndpoints]).
-typedef StoredAtWrite =
-    void Function(OpenWebUiRegistry registry, String? activeAccountId);
+typedef StoredAtWrite = void Function(
+  OpenWebUiRegistry registry,
+  String? activeAccountId,
+);
 
 /// Thrown by a save of a server's routes that would give one of them the
 /// connection of a route of [serverId], another saved server: the same URL,
@@ -220,7 +221,8 @@ final class ServerConnectionTaken implements Exception {
 class OptimizedStorageService {
   OptimizedStorageService({
     required SecureKeyValueStore secureStorage,
-    required HiveBoxes boxes,
+    HiveBoxes? boxes,
+    Future<HiveBoxes> Function()? openBoxes,
     required WorkerManager workerManager,
     AppDatabase? Function()? database,
     OptimizedStorageDatabaseResolver? databaseAccess,
@@ -229,9 +231,9 @@ class OptimizedStorageService {
     Duration serverIdCacheTtl = const Duration(days: 7),
     Duration serverConfigsCacheTtl = const Duration(days: 7),
     Duration credentialsFlagCacheTtl = const Duration(hours: 12),
-  }) : _cachesBox = boxes.caches,
-       _attachmentQueueBox = boxes.attachmentQueue,
-       _metadataBox = boxes.metadata,
+  }) : assert(boxes != null || openBoxes != null),
+       _boxes = boxes,
+       _openBoxes = openBoxes,
        assert(database == null || databaseAccess == null),
        _databaseAccess =
            databaseAccess ??
@@ -295,9 +297,11 @@ class OptimizedStorageService {
     );
   }
 
-  final Box<dynamic> _cachesBox;
-  final Box<dynamic> _attachmentQueueBox;
-  final Box<dynamic> _metadataBox;
+  HiveBoxes? _boxes;
+  final Future<HiveBoxes> Function()? _openBoxes;
+
+  Future<HiveBoxes> _resolveBoxes() async =>
+      _boxes ??= await _openBoxes!.call();
   final SecureCredentialStorage _secureCredentialStorage;
   final WorkerManager _workerManager;
   final CacheManager _cacheManager;
@@ -1540,9 +1544,8 @@ class OptimizedStorageService {
     final currentConfigs = await _getServerConfigsStrictUnlocked();
     final sanitizedConfigs = configs
         .map(
-          (config) => config.apiKey == null
-              ? config
-              : config.copyWith(apiKey: null),
+          (config) =>
+              config.apiKey == null ? config : config.copyWith(apiKey: null),
         )
         .toList(growable: false);
     // Judge ownership by what the save will store, not by what was passed:
@@ -1581,16 +1584,11 @@ class OptimizedStorageService {
         currentActiveId != nextActiveId ||
         (currentActive != null &&
             nextActive != null &&
-            !_hasSameServerSessionOwnershipIdentity(
-              currentActive,
-              nextActive,
-            ));
+            !_hasSameServerSessionOwnershipIdentity(currentActive, nextActive));
 
     final credentialsPayload = await _secureCredentialStorage
         .getSavedCredentialsPayloadStrict();
-    final credentialServerId = _savedCredentialsServerId(
-      credentialsPayload,
-    );
+    final credentialServerId = _savedCredentialsServerId(credentialsPayload);
     var credentialOwnershipChanged = false;
     if (credentialsPayload != null) {
       final currentCredentialConfig = currentConfigs
@@ -1652,9 +1650,7 @@ class OptimizedStorageService {
   }) async {
     for (final account in current) {
       if (account.id == skip) continue;
-      final moved = next
-          .where((config) => config.id == account.id)
-          .firstOrNull;
+      final moved = next.where((config) => config.id == account.id).firstOrNull;
       if (moved != null &&
           _hasSameServerSessionOwnershipIdentity(account, moved)) {
         continue;
@@ -1853,10 +1849,7 @@ class OptimizedStorageService {
           );
           if (!ownsAttempt()) throw const _StagedAuthAttemptSuperseded();
           if (vaulted.contains(selected.id)) {
-            await _deleteVaultedSessionUndoablyUnlocked(
-              selected.id,
-              vaultUndo,
-            );
+            await _deleteVaultedSessionUndoablyUnlocked(selected.id, vaultUndo);
             if (!ownsAttempt()) throw const _StagedAuthAttemptSuperseded();
           }
           // Selecting an account with its server edited moves every account
@@ -2277,8 +2270,7 @@ class OptimizedStorageService {
                   browserSessionCommit is BrowserSessionReplace &&
                       browserSessionReplacement == null
                   ? AuthTypes.sso
-                  : rememberedCredentials['authType'] ??
-                        AuthTypes.credentials,
+                  : rememberedCredentials['authType'] ?? AuthTypes.credentials,
             );
             if (!canCommit()) throw const _StagedAuthAttemptSuperseded();
           } else if (expectedSavedCredentials == null) {
@@ -2319,9 +2311,8 @@ class OptimizedStorageService {
             ),
             // Refused as issued under other settings: kept nowhere, so
             // nothing else would revoke its refresh token.
-            if (browserSessionCommit case BrowserSessionReplace(
-              :final session,
-            ) when browserSessionReplacement == null)
+            if (browserSessionCommit case BrowserSessionReplace(:final session)
+                when browserSessionReplacement == null)
               (accountId: targetConfig.id, session: session),
           ];
           return true;
@@ -3029,7 +3020,9 @@ class OptimizedStorageService {
     final cached = _selectedEndpoints;
     if (cached != null) return cached;
     final selection = <String, String>{};
-    final raw = PreferencesStore.getString(PreferenceKeys.openWebUiEndpointHint);
+    final raw = PreferencesStore.getString(
+      PreferenceKeys.openWebUiEndpointHint,
+    );
     if (raw != null && raw.isNotEmpty) {
       try {
         final decoded = jsonDecode(raw);
@@ -3225,9 +3218,7 @@ class OptimizedStorageService {
           );
           return false;
         }
-        final account = (await _registryForWriteUnlocked()).account(
-          accountId,
-        );
+        final account = (await _registryForWriteUnlocked()).account(accountId);
         if (account == null || account.serverId != serverId) return false;
         await _editServerEndpointsUnlocked(
           serverId,
@@ -3434,10 +3425,7 @@ class OptimizedStorageService {
         await _saveRegistryUnlocked(
           registry.withAccount(
             account.copyWith(
-              capturedHeaders: {
-                ...account.capturedHeaders,
-                route.id: captured,
-              },
+              capturedHeaders: {...account.capturedHeaders, route.id: captured},
             ),
           ),
         );
@@ -4207,9 +4195,7 @@ class OptimizedStorageService {
           bypassReadSuppression: true,
         );
         final activeId = _effectiveActiveServerId(
-          configs: registry.projectAll(
-            selectedEndpoints: _endpointSelection(),
-          ),
+          configs: registry.projectAll(selectedEndpoints: _endpointSelection()),
           rawActiveServerId: rawActiveId,
         );
         if (activeId != expectedSourceAccountId) return false;
@@ -4846,9 +4832,10 @@ class OptimizedStorageService {
     return _writeSafely(
       errorMessage: 'Failed to delete legacy conversation caches',
       write: () async {
+        final boxes = await _resolveBoxes();
         await Future.wait([
-          _cachesBox.delete(_localConversationsKey),
-          _cachesBox.delete(_localFoldersKey),
+          boxes.caches.delete(_localConversationsKey),
+          boxes.caches.delete(_localFoldersKey),
         ]);
       },
     );
@@ -5219,16 +5206,17 @@ class OptimizedStorageService {
       await PreferencesStore.remove(_transportOptionsKey(initiatingServerId));
     }
     // Legacy Hive caches-box cleanup for installs that predate the Drift cache.
+    final boxes = await _resolveBoxes();
     await Future.wait([
-      _cachesBox.delete(_localUserKey),
-      _cachesBox.delete(_localUserAvatarKey),
-      _cachesBox.delete(_localBackendConfigKey),
-      _cachesBox.delete(_localTransportOptionsKey),
-      _cachesBox.delete(_localToolsKey),
-      _cachesBox.delete(_localDefaultModelKey),
-      _cachesBox.delete(_localModelsKey),
-      _cachesBox.delete(_localConversationsKey),
-      _cachesBox.delete(_localFoldersKey),
+      boxes.caches.delete(_localUserKey),
+      boxes.caches.delete(_localUserAvatarKey),
+      boxes.caches.delete(_localBackendConfigKey),
+      boxes.caches.delete(_localTransportOptionsKey),
+      boxes.caches.delete(_localToolsKey),
+      boxes.caches.delete(_localDefaultModelKey),
+      boxes.caches.delete(_localModelsKey),
+      boxes.caches.delete(_localConversationsKey),
+      boxes.caches.delete(_localFoldersKey),
     ]);
   }
 
@@ -5737,7 +5725,9 @@ class OptimizedStorageService {
           await _secureCredentialStorage.getBrowserSignInSession(accountId),
         );
       } catch (_) {}
-      await attempt(() => _secureCredentialStorage.deleteServerToken(accountId));
+      await attempt(
+        () => _secureCredentialStorage.deleteServerToken(accountId),
+      );
       await attempt(
         () => _secureCredentialStorage.deleteServerCredentials(accountId),
       );
@@ -6097,24 +6087,33 @@ class OptimizedStorageService {
         () => PreferencesStore.clear(
           preserve: {
             PreferenceKeys.hiveToPrefsMigrationV1,
+            PreferenceKeys.persistenceMigrationV1,
             if (preserveLogoutFence) PreferenceKeys.incompleteLogoutFence,
           },
         ),
       );
       await attempt(_secureCredentialStorage.clearAll);
-      await attempt(_cachesBox.clear);
-      await attempt(_attachmentQueueBox.clear);
+      HiveBoxes? boxes;
       await attempt(() async {
-        final migrationVersion =
-            _metadataBox.get(HiveStoreKeys.migrationVersion) as int?;
-        await _metadataBox.clear();
-        if (migrationVersion != null) {
-          await _metadataBox.put(
-            HiveStoreKeys.migrationVersion,
-            migrationVersion,
-          );
-        }
+        boxes = await _resolveBoxes();
       });
+      final resolvedBoxes = boxes;
+      if (resolvedBoxes != null) {
+        await attempt(resolvedBoxes.caches.clear);
+        await attempt(resolvedBoxes.attachmentQueue.clear);
+        await attempt(() async {
+          final migrationVersion = resolvedBoxes.metadata.get(
+            HiveStoreKeys.migrationVersion,
+          ) as int?;
+          await resolvedBoxes.metadata.clear();
+          if (migrationVersion != null) {
+            await resolvedBoxes.metadata.put(
+              HiveStoreKeys.migrationVersion,
+              migrationVersion,
+            );
+          }
+        });
+      }
     } finally {
       // A partially successful platform wipe must never expose stale secure
       // data again during this process.

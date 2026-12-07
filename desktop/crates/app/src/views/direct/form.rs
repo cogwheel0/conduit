@@ -1556,7 +1556,7 @@ mod tests {
         make: impl FnOnce(Stores, &mut Window, &mut Context<DirectView>) -> DirectView + 'static,
     ) -> (FakeDaemon, Entity<DirectView>, &mut VisualTestContext) {
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-direct-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

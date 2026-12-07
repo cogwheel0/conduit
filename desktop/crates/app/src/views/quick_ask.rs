@@ -1063,6 +1063,7 @@ mod tests {
         Stores,
         Entity<QuickAskView>,
         &mut VisualTestContext,
+        tempfile::TempDir,
     ) {
         let daemon = FakeDaemon::new();
         // Each chat's list answers with a model to name.
@@ -1072,8 +1073,12 @@ mod tests {
                 "selectedId": "k",
             }))
         });
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-quick-ask-{}", std::process::id()));
+        // The test's own folder: its settings never meet another test's.
+        let temp = tempfile::Builder::new()
+            .prefix("conduit-quick-ask-")
+            .tempdir()
+            .unwrap();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1086,7 +1091,7 @@ mod tests {
         let s = stores.clone();
         let (view, vcx) =
             cx.add_window_view(move |window, cx| QuickAskView::new(s, settings, window, cx));
-        (daemon, stores, view, vcx)
+        (daemon, stores, view, vcx, temp)
     }
 
     fn uploaded(name: &str) -> Attachment {
@@ -1105,7 +1110,7 @@ mod tests {
         use crate::actions::{ActualSize, StopSpeaking, ZoomIn, ZoomOut};
         use crate::menus::appkit_enables;
         use crate::prefs::TEXT_SIZE_MAX;
-        let (daemon, stores, view, vcx) = bench(cx);
+        let (daemon, stores, view, vcx, _temp) = bench(cx);
         vcx.cx.update(crate::register_actions);
         // Shown: the caret in the composer.
         view.update_in(vcx, |v, window, cx| v.focus_composer(window, cx));
@@ -1170,7 +1175,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_file_still_uploading_is_never_left_behind(cx: &mut TestAppContext) {
-        let (daemon, _stores, view, vcx) = bench(cx);
+        let (daemon, _stores, view, vcx, _temp) = bench(cx);
         let mut uploading = uploaded("big.pdf");
         uploading.state = UploadState::Uploading { sent: 1, total: 3 };
         let opened = Rc::new(std::cell::Cell::new(false));
@@ -1204,7 +1209,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn another_account_or_a_sign_out_leaves_nothing_of_the_last_one(cx: &mut TestAppContext) {
-        let (_daemon, stores, view, vcx) = bench(cx);
+        let (_daemon, stores, view, vcx, _temp) = bench(cx);
         let fill = |view: &Entity<QuickAskView>, vcx: &mut VisualTestContext| {
             view.update_in(vcx, |v, window, cx| {
                 v.open_chat("chat-a".into(), window, cx);
@@ -1254,7 +1259,7 @@ mod tests {
     /// the pick that went.
     #[gpui_kit::test]
     fn a_new_chat_pick_taken_elsewhere_leaves_quick_ask(cx: &mut TestAppContext) {
-        let (daemon, _stores, view, vcx) = bench(cx);
+        let (daemon, _stores, view, vcx, _temp) = bench(cx);
         let agent = "agent:north:codex:gpt-test";
         let list = move |selected: &str, revision: i64| {
             serde_json::json!({
@@ -1302,7 +1307,7 @@ mod tests {
     /// composer's switches and tools, as the main window's go with its.
     #[gpui_kit::test]
     fn its_chat_regenerates_with_the_panels_switches(cx: &mut TestAppContext) {
-        let (daemon, _stores, view, vcx) = bench(cx);
+        let (daemon, _stores, view, vcx, _temp) = bench(cx);
         daemon.on::<methods::ComposerOptions>(|_| Ok(serde_json::json!({})));
         daemon.returns::<methods::ChatsGet>(
             serde_json::from_value(serde_json::json!({"chat": {
@@ -1347,7 +1352,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_follow_up_names_the_agent_its_chat_started_with(cx: &mut TestAppContext) {
-        let (daemon, _stores, view, vcx) = bench(cx);
+        let (daemon, _stores, view, vcx, _temp) = bench(cx);
         let agent = "agent:north:codex:gpt-test";
         let list = move |selected: &str| {
             serde_json::json!({
@@ -1419,7 +1424,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_failed_send_in_its_chat_gives_nothing_back_after_new_chat(cx: &mut TestAppContext) {
-        let (daemon, _stores, view, vcx) = bench(cx);
+        let (daemon, _stores, view, vcx, _temp) = bench(cx);
         daemon.returns::<methods::ChatsGet>(
             serde_json::from_value(serde_json::json!({"chat": {
                 "summary": {"id": "chat-q", "title": "Quick", "updatedAtMs": 1,
@@ -1453,7 +1458,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_failed_first_send_gives_nothing_back_after_another_account(cx: &mut TestAppContext) {
-        let (daemon, stores, view, vcx) = bench(cx);
+        let (daemon, stores, view, vcx, _temp) = bench(cx);
         daemon.on::<methods::TurnsSend>(|_| {
             Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
         });
@@ -1484,7 +1489,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn new_chat_drops_a_first_send_still_on_its_way(cx: &mut TestAppContext) {
-        let (daemon, _stores, view, vcx) = bench(cx);
+        let (daemon, _stores, view, vcx, _temp) = bench(cx);
         daemon.returns::<methods::TurnsSend>(
             serde_json::from_value(serde_json::json!({
                 "chatId": "chat-late",
@@ -1516,7 +1521,7 @@ mod tests {
     /// the account it belongs to, and nothing of it is read in the new one.
     #[gpui_kit::test]
     fn another_account_reads_nothing_of_the_last_ones_chat(cx: &mut TestAppContext) {
-        let (daemon, stores, view, vcx) = bench(cx);
+        let (daemon, stores, view, vcx, _temp) = bench(cx);
         let listed: conduit_protocol::ChatList = serde_json::from_value(serde_json::json!({
             "chats": [{"id": "chat-q", "title": "Tide times", "updatedAtMs": 1, "unread": true}],
         }))
@@ -1551,7 +1556,7 @@ mod tests {
     /// new chat, and as the app quits. Hidden, it reads nothing.
     #[gpui_kit::test]
     fn the_panel_reads_its_chat_as_it_stops_showing_it(cx: &mut TestAppContext) {
-        let (daemon, stores, view, vcx) = bench(cx);
+        let (daemon, stores, view, vcx, _temp) = bench(cx);
         // Their answers finished in the panel: the sidebar has their dots.
         let listed: conduit_protocol::ChatList = serde_json::from_value(serde_json::json!({
             "chats": [
@@ -1618,7 +1623,7 @@ mod tests {
     /// while it is hidden, or once a new chat starts there.
     #[gpui_kit::test]
     fn the_daemon_hears_which_chat_the_panel_shows(cx: &mut TestAppContext) {
-        let (daemon, stores, view, vcx) = bench(cx);
+        let (daemon, stores, view, vcx, _temp) = bench(cx);
         daemon.returns::<methods::ChatsSetShown>(conduit_protocol::OkResult { ok: true });
         stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
         let shows_q = serde_json::json!({"view": "quickAsk", "chatId": "chat-q"});
@@ -1651,7 +1656,7 @@ mod tests {
     /// visible again. #1220's reads on hiding and showing it are its own.
     #[gpui_kit::test]
     fn a_panel_the_platform_hides_shows_no_chat(cx: &mut TestAppContext) {
-        let (daemon, stores, view, vcx) = bench(cx);
+        let (daemon, stores, view, vcx, _temp) = bench(cx);
         daemon.returns::<methods::ChatsSetShown>(conduit_protocol::OkResult { ok: true });
         stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
         view.update_in(vcx, |v, window, cx| {
@@ -1683,7 +1688,7 @@ mod tests {
     /// their way) all stay as they were, with no selection among them.
     #[gpui_kit::test]
     fn a_services_selection_leaves_an_unsent_draft_as_it_is(cx: &mut TestAppContext) {
-        let (_daemon, _stores, view, vcx) = bench(cx);
+        let (_daemon, _stores, view, vcx, _temp) = bench(cx);
         view.update_in(vcx, |v, window, cx| {
             v.composer
                 .update(cx, |c, cx| c.set_text("Draft for later", window, cx));
@@ -1719,7 +1724,7 @@ mod tests {
     /// selection doesn't wait in its composer for that send's chat.
     #[gpui_kit::test]
     fn a_services_selection_during_a_first_send_stays_out_of_its_chat(cx: &mut TestAppContext) {
-        let (daemon, _stores, view, vcx) = bench(cx);
+        let (daemon, _stores, view, vcx, _temp) = bench(cx);
         daemon.returns::<methods::TurnsSend>(
             serde_json::from_value(serde_json::json!({
                 "chatId": "chat-first",
@@ -1745,7 +1750,7 @@ mod tests {
     /// selection in a fresh exchange, with nothing else in it.
     #[gpui_kit::test]
     fn a_services_selection_in_an_idle_panel_starts_a_fresh_exchange(cx: &mut TestAppContext) {
-        let (_daemon, _stores, view, vcx) = bench(cx);
+        let (_daemon, _stores, view, vcx, _temp) = bench(cx);
         view.update_in(vcx, |v, window, cx| {
             v.open_chat("chat-q".into(), window, cx);
             let _ = v.ask_about("> Prune in late winter.", window, cx);
@@ -1762,7 +1767,7 @@ mod tests {
     /// words typed.
     #[gpui_kit::test]
     fn a_failed_model_list_says_so_and_send_asks_again(cx: &mut TestAppContext) {
-        let (daemon, _stores, view, vcx) = bench(cx);
+        let (daemon, _stores, view, vcx, _temp) = bench(cx);
         vcx.run_until_parked();
         let fail = |daemon: &FakeDaemon| {
             daemon.once::<methods::ModelsList>(Err(conduit_daemon::protocol::error(
@@ -1807,7 +1812,7 @@ mod tests {
     /// in its field; another chat's do not.
     #[gpui_kit::test]
     fn a_prefill_for_its_chat_lands_in_the_panel(cx: &mut TestAppContext) {
-        let (_daemon, _stores, view, vcx) = bench(cx);
+        let (_daemon, _stores, view, vcx, _temp) = bench(cx);
         let given = |chat: &str, text: &str| {
             ConnectionEvent::Daemon(Box::new(Event::ComposerInsertText(
                 conduit_protocol::ComposerInsertText {

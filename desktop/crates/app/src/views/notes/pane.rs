@@ -3462,10 +3462,9 @@ mod tests {
                 })
                 .unwrap())
             });
-            let scratch =
-                std::env::temp_dir().join(format!("conduit-notes-{}", std::process::id()));
             let stores = cx.update(|cx| {
                 crate::views::test_globals(cx);
+                let scratch = crate::temp_dir_kept_for_test();
                 Stores::for_test(daemon.rpc(), &scratch, cx)
             });
             // Account `a` signed in.

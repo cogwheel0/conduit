@@ -13,6 +13,8 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/utils/model_logos.dart'
+    show ModelLogos, modelLogoCatalogRevisionProvider;
 
 import 'dart:io' show Platform;
 import 'dart:collection';
@@ -4832,6 +4834,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
+    ref.watch(modelLogoCatalogRevisionProvider);
     final selectedModel = ref.watch(
       selectedModelProvider.select((model) => model),
     );
@@ -6333,6 +6336,7 @@ class _ChatListStableLayoutCacheKey {
     required this.models,
     required this.apiService,
     required this.directModelRegistryRevision,
+    required this.modelLogoCatalogRevision,
     required this.hermesBot,
   });
 
@@ -6340,6 +6344,7 @@ class _ChatListStableLayoutCacheKey {
   final List<Model>? models;
   final ApiService? apiService;
   final int directModelRegistryRevision;
+  final int modelLogoCatalogRevision;
   final HermesBotChatPresentation? hermesBot;
 
   @override
@@ -6350,6 +6355,7 @@ class _ChatListStableLayoutCacheKey {
           identical(models, other.models) &&
           identical(apiService, other.apiService) &&
           directModelRegistryRevision == other.directModelRegistryRevision &&
+          modelLogoCatalogRevision == other.modelLogoCatalogRevision &&
           hermesBot == other.hermesBot;
 
   @override
@@ -6358,6 +6364,7 @@ class _ChatListStableLayoutCacheKey {
     identityHashCode(models),
     identityHashCode(apiService),
     directModelRegistryRevision,
+    modelLogoCatalogRevision,
     hermesBot,
   );
 }
@@ -6369,6 +6376,7 @@ final class _ChatListStableLayoutCache {
   List<Model>? _models;
   ApiService? _apiService;
   int? _directModelRegistryRevision;
+  int? _modelLogoCatalogRevision;
   HermesBotChatPresentation? _hermesBot;
   bool? _followsUnloadedRows;
   int _signatureBuildCount = 0;
@@ -6380,6 +6388,7 @@ final class _ChatListStableLayoutCache {
     _models = null;
     _apiService = null;
     _directModelRegistryRevision = null;
+    _modelLogoCatalogRevision = null;
     _hermesBot = null;
     _followsUnloadedRows = null;
   }
@@ -6394,6 +6403,7 @@ final class _ChatListStableLayoutCache {
   }) {
     final cached = _metadata;
     final registryRevision = directModelRegistry.revision;
+    final logoCatalogRevision = ModelLogos.revision.value;
     // Scroll callbacks and other chrome-only rebuilds reuse the immutable
     // Riverpod message list. Return before constructing the O(messages ×
     // versions) structural signature in that overwhelmingly common path.
@@ -6402,6 +6412,7 @@ final class _ChatListStableLayoutCache {
         identical(_models, models) &&
         identical(_apiService, apiService) &&
         _directModelRegistryRevision == registryRevision &&
+        _modelLogoCatalogRevision == logoCatalogRevision &&
         _hermesBot == hermesBot &&
         _followsUnloadedRows == followsUnloadedRows) {
       return cached;
@@ -6416,12 +6427,14 @@ final class _ChatListStableLayoutCache {
       models: models,
       apiService: apiService,
       directModelRegistryRevision: registryRevision,
+      modelLogoCatalogRevision: logoCatalogRevision,
       hermesBot: hermesBot,
     );
     _messages = messages;
     _models = models;
     _apiService = apiService;
     _directModelRegistryRevision = registryRevision;
+    _modelLogoCatalogRevision = logoCatalogRevision;
     _hermesBot = hermesBot;
     _followsUnloadedRows = followsUnloadedRows;
     if (cached != null && _key == nextKey) return cached;

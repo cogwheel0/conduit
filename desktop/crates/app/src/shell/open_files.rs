@@ -121,7 +121,8 @@ mod tests {
 
     #[test]
     fn real_files_on_disk() {
-        let dir = std::env::temp_dir().join(format!("conduit-open-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("notes.md");
         std::fs::write(&file, b"# hi").unwrap();

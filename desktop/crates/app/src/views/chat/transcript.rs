@@ -4616,9 +4616,8 @@ mod tests {
         cx: &mut VisualTestContext,
     ) {
         daemon.returns::<methods::SettingsInterface>(settings);
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-transcript-iface-{}", std::process::id()));
         cx.update(|_, cx| {
+            let scratch = crate::temp_dir_kept_for_test();
             let stores = crate::stores::Stores::for_test(daemon.rpc(), &scratch, cx);
             stores.interface.update(cx, |s, cx| s.refresh(cx));
             crate::install_state_for_test(stores, cx);

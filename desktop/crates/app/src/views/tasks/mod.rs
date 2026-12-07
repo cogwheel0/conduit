@@ -1879,8 +1879,8 @@ mod tests {
             "hasMore": false
         });
         daemon.on::<methods::AutomationsList>(move |_| Ok(listed.clone()));
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-tasks-keys-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
