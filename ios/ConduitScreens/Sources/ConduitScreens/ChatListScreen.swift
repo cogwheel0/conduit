@@ -672,6 +672,7 @@
       badge.colors = colors
       isAccessibilityElement = true
       accessibilityElements = nil
+      accessibilityLabel = nil
       accessibilityTraits = .button
       accessibilityValue = nil
       Self.setExpanded(nil, on: self)
