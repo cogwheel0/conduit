@@ -754,23 +754,32 @@ void main() {
     );
     check(lost.failure).equals(AdminReadFailure.unreachable);
     // A switch whose server feature is off isn't drawn, by the server's
-    // config as each read finds it: turned back on, the next read shows it.
+    // `/api/config` as each read finds it: turned back on, the next read
+    // shows it. The audio reads a full config refresh adds never answer
+    // here, and the permissions don't wait for them.
     owui.answer('GET', '/api/v1/users/default/permissions', 200, {
       'features': {'notes': true, 'web_search': true},
     });
+    owui.hold('GET', '/api/v1/audio/config', 200, <String, Object?>{});
+    owui.hold('GET', '/api/v1/audio/voices', 200, <String, Object?>{});
     Future<Iterable<String>> drawn() async => (await admin.groupPermissions(
       const AdminGroupKey(accountId: _account, groupId: 'g-night'),
     )).entries.map((e) => '${e.section}.${e.key}');
+    Map<String, Object?> config({required bool webSearch}) => {
+      'features': {'enable_web_search': webSearch},
+    };
+    owui.answer('GET', '/api/config', 200, config(webSearch: false));
+    check(await drawn()).not((it) => it.contains('features.web_search'));
+    owui.answer('GET', '/api/config', 200, config(webSearch: true));
+    check(await drawn()).contains('features.web_search');
+    // `/api/config` not read: the last config the app read stands.
+    owui.lose('GET', '/api/config');
     _Config.served = const BackendConfig(
       serverId: _account,
       enableWebSearch: false,
     );
+    container.invalidate(backendConfigProvider);
     check(await drawn()).not((it) => it.contains('features.web_search'));
-    _Config.served = const BackendConfig(
-      serverId: _account,
-      enableWebSearch: true,
-    );
-    check(await drawn()).contains('features.web_search');
   });
 
   test('the defaults are read with a version and the stock values; a save '
@@ -788,10 +797,9 @@ void main() {
     const path = '/api/v1/users/default/permissions';
     owui.answer('GET', path, 200, defaults());
     owui.answer('GET', '$path/defaults', 200, defaults());
-    _Config.served = const BackendConfig(
-      serverId: _account,
-      enableWebSearch: false,
-    );
+    owui.answer('GET', '/api/config', 200, {
+      'features': {'enable_web_search': false},
+    });
     const query = AdminDefaultPermissionsQuery(accountId: _account);
     final read = await admin.defaultPermissions(query);
     check(read.failure).isNull();

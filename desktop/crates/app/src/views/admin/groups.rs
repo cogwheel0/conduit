@@ -76,6 +76,19 @@ pub enum GroupNotice {
 }
 
 impl GroupNotice {
+    /// A notice once what it is about has been read again: one that said it
+    /// couldn't be read becomes what it says with a read (the outcome and
+    /// what was kept still told), or goes; `None` for any other notice,
+    /// which a read doesn't change.
+    pub(super) fn read_again(self) -> Option<Option<Self>> {
+        match self {
+            Self::ChangedElsewhereUnread => Some(Some(Self::ChangedElsewhereKept)),
+            Self::Unverified | Self::UnverifiedBefore => Some(Some(Self::OutcomeUnknown)),
+            Self::MadeUnread | Self::CreatedUnread => Some(None),
+            _ => None,
+        }
+    }
+
     pub(super) fn refused(refusal: Option<AdminRefusal>) -> Self {
         match refusal {
             Some(AdminRefusal::NotFound) => Self::Gone,
@@ -539,6 +552,17 @@ impl GroupsState {
                 GroupNotice::Unverified
             }
         });
+        // Read: a notice that said the group couldn't be read says what it
+        // does now.
+        let carried = detail
+            .group
+            .as_ref()
+            .and(self.shown.as_ref())
+            .filter(|s| s.group_id == detail.group_id)
+            .and_then(|s| s.notice)
+            .and_then(GroupNotice::read_again)
+            .flatten();
+        let notice = notice.or(carried);
         // A refresh of a group already read that failed for a reason Try
         // Again may get past keeps the group, its form and what was typed.
         if detail.failure == Some(AdminReadFailure::Unreachable)
@@ -746,7 +770,8 @@ impl GroupsState {
     /// A read of the shown group's permissions, starting its draft if it
     /// has none (or another group's).
     pub fn permissions_for_shown(&mut self) -> Option<(u64, AdminGroupKey)> {
-        if self.not_admin {
+        // None while a save of the switches is out: its answer comes first.
+        if self.not_admin || self.saving(GroupAction::Permissions) {
             return None;
         }
         let id = self.group()?.id.clone();
@@ -793,8 +818,20 @@ impl GroupsState {
         if !self.permissions.as_ref()?.sensitive_on().is_empty() {
             return None;
         }
-        self.start(GroupAction::Permissions, Some(edit.group_id.clone()));
+        self.start_permissions_save(edit.group_id.clone());
         Some(edit)
+    }
+
+    /// A save of the switches starts: a read still out is older than it.
+    fn start_permissions_save(&mut self, group_id: String) {
+        self.start(GroupAction::Permissions, Some(group_id));
+        if let Some(draft) = self.permissions.as_mut() {
+            draft.forget_reads();
+        }
+    }
+
+    pub(super) fn saving(&self, action: GroupAction) -> bool {
+        self.changing.as_ref().is_some_and(|c| c.action == action)
     }
 
     /// The question before a save that turns sensitive switches on.
@@ -824,7 +861,7 @@ impl GroupsState {
             return None;
         }
         let edit = self.permissions_save_of()?;
-        self.start(GroupAction::Permissions, Some(edit.group_id.clone()));
+        self.start_permissions_save(edit.group_id.clone());
         Some(edit)
     }
 
@@ -1943,10 +1980,16 @@ mod tests {
                 },
             );
         };
-        // (the read after it found the group?) → the notice
-        for (found, notice) in [
-            (true, GroupNotice::OutcomeUnknown),
-            (false, GroupNotice::Unverified),
+        // (the read after it found the group?) → the notice, then after the
+        // next read that finds it
+        for (found, notice, next) in [
+            (true, GroupNotice::OutcomeUnknown, None),
+            // "Couldn't be asked again" becomes "not known" once read.
+            (
+                false,
+                GroupNotice::Unverified,
+                Some(GroupNotice::OutcomeUnknown),
+            ),
         ] {
             let mut s = showing(vec![group("a", None)], "a");
             s.member = Some("u-wren".into());
@@ -1954,10 +1997,17 @@ mod tests {
             let (g, _) = s.change_failed().unwrap();
             gone(&mut s, g, found.then(|| group("a", None)));
             assert_eq!(s.shown.as_ref().unwrap().notice, Some(notice), "{found}");
+            let (g, _) = s.detail_request().unwrap();
+            gone(&mut s, g, Some(group("a", None)));
+            assert_eq!(s.shown.as_ref().unwrap().notice, next, "{found}: read");
             // A read after that one is an ordinary read.
             let (g, _) = s.detail_request().unwrap();
             gone(&mut s, g, Some(group("a", None)));
-            assert_eq!(s.shown.as_ref().unwrap().notice, None);
+            assert_eq!(
+                s.shown.as_ref().unwrap().notice,
+                None,
+                "{found}: read again"
+            );
         }
     }
 
@@ -2662,6 +2712,83 @@ mod tests {
                 s.permissions_asked_request(&asked).is_some(),
                 good,
                 "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_read_out_when_a_permissions_save_starts_never_changes_the_draft_before_its_answer() {
+        use crate::views::admin::permissions::tests::{entry, lamp_room, reply};
+        let mut s = with_permissions();
+        s.permissions.as_mut().unwrap().set(&sw("chat.edit"), true);
+        let (old, _) = s.permissions_for_shown().unwrap();
+        s.permissions_save_request().unwrap();
+        let mut on = lamp_room();
+        on[3] = entry("chat.edit", Some(true), false);
+        assert!(!s.adopt_permissions(old, reply("a", 103, on)), "dropped");
+        assert!(
+            s.permissions_for_shown().is_none(),
+            "no read while the save is out"
+        );
+        assert_eq!(
+            s.permissions
+                .as_ref()
+                .unwrap()
+                .changes
+                .get(&sw("chat.edit")),
+            Some(&true)
+        );
+    }
+
+    #[test]
+    fn a_notice_that_said_the_group_could_not_be_read_says_what_it_does_once_it_is() {
+        // An edit answered so, its read-back failing → its notice, then the
+        // notice once the group is read again
+        let rows = [
+            (
+                AdminChangeOutcome::Refused,
+                Some(AdminRefusal::ChangedElsewhere),
+                GroupNotice::ChangedElsewhereUnread,
+                Some(GroupNotice::ChangedElsewhereKept),
+            ),
+            (
+                AdminChangeOutcome::Unknown,
+                None,
+                GroupNotice::UnverifiedBefore,
+                Some(GroupNotice::OutcomeUnknown),
+            ),
+            (
+                AdminChangeOutcome::Made,
+                None,
+                GroupNotice::MadeUnread,
+                None,
+            ),
+        ];
+        for (outcome, refusal, before, after) in rows {
+            let label = format!("{outcome:?} {refusal:?}");
+            let mut s = showing(vec![group("a", None)], "a");
+            s.follow_read(false);
+            s.edit_request("Night Crew", "", None, Some(AdminGroupShare::Members))
+                .unwrap();
+            let mut answer = result(
+                outcome,
+                "a",
+                Some(AdminGroupDetail {
+                    account_id: ME.into(),
+                    group_id: "a".into(),
+                    group: None,
+                    failure: Some(AdminReadFailure::Unreachable),
+                }),
+            );
+            answer.refusal = refusal;
+            s.adopt_change(answer);
+            assert_eq!(s.shown.as_ref().unwrap().notice, Some(before), "{label}");
+            let (g, _) = s.detail_request().unwrap();
+            assert!(s.adopt_detail(g, detail(group("a", None))));
+            assert_eq!(
+                s.shown.as_ref().unwrap().notice,
+                after,
+                "{label}: read again"
             );
         }
     }

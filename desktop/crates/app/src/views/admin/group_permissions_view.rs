@@ -7,7 +7,7 @@
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::views::kit::{Button, Switch, setting_row};
+use conduit_components::views::kit::{Button, Switch, setting_row_notes};
 use conduit_protocol::{AdminGroupPermissions, AdminReadFailure, methods};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Window, div, px};
@@ -251,18 +251,22 @@ impl AdminWindow {
             };
             // As Settings draws a switch: the label leading, what its
             // members get anyway under it, the switch trailing.
-            let granted = e.granted.then(|| l.desktop_admin_perm_granted());
-            let still = draft
-                .shows_still_granted(&e)
-                .then(|| l.desktop_admin_perm_still_granted());
-            let note = match (granted, still) {
-                (Some(g), Some(s)) => Some(format!("{g}. {s}")),
-                (g, s) => g.or(s),
-            };
+            // Each note on its own line: how two sentences join differs
+            // between languages.
+            let notes: Vec<SharedString> = [
+                e.granted.then(|| l.desktop_admin_perm_granted()),
+                draft
+                    .shows_still_granted(&e)
+                    .then(|| l.desktop_admin_perm_still_granted()),
+            ]
+            .into_iter()
+            .flatten()
+            .map(SharedString::from)
+            .collect();
             rows.push(
-                setting_row(
+                setting_row_notes(
                     label.clone(),
-                    note.map(SharedString::from),
+                    notes,
                     Switch::new(SharedString::from(row_id(&sw)), label, on)
                         .disabled(busy || draft.refresh_failed)
                         .on_click(toggle),

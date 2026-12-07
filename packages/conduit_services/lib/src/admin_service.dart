@@ -370,7 +370,7 @@ final class AdminService {
             authSnapshot: snapshot,
           );
           _stillIn(key.accountId, session, api, snapshot);
-          final hidden = await _hidden();
+          final hidden = await _hidden(api, snapshot);
           _stillIn(key.accountId, session, api, snapshot);
           return AdminGroupPermissions(
             accountId: key.accountId,
@@ -442,7 +442,7 @@ final class AdminService {
         _learn(e, session);
       }
       _stillIn(accountId, session, api, snapshot);
-      final hidden = await _hidden();
+      final hidden = await _hidden(api, snapshot);
       _stillIn(accountId, session, api, snapshot);
       bool shown(OpenWebUiPermissionEntry e) =>
           !hidden.contains((e.section, e.key));
@@ -478,19 +478,34 @@ final class AdminService {
     }
   }
 
-  /// The switches hidden with their server feature, by the server's config
-  /// as it is now: read again, by the path every config read takes, before
-  /// each permissions read (one `/api/config` request). A failed config
-  /// read leaves the last one read, so the switches it hid stay hidden and
-  /// the rest shown.
-  Future<Set<(String, String)>> _hidden() async {
+  /// The switches hidden with their server feature, by the server's
+  /// `/api/config` as it answers now (one request, without the audio reads
+  /// a full config refresh adds; nothing is published, so the app's config
+  /// is as it was). Not read: the last config the app read stands, so the
+  /// switches it hid stay hidden and the rest shown.
+  Future<Set<(String, String)>> _hidden(
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) async {
     try {
-      await _container
-          .read(backendConfigProvider.notifier)
-          .refresh()
-          .timeout(const Duration(seconds: 10));
+      final config = await api.getBackendConfig(
+        authSnapshot: snapshot,
+        withAudio: false,
+      );
+      if (config != null) {
+        final server = api.serverConfig.id;
+        return openWebUiPermissionsHidden(
+          config: config.copyWith(serverId: server),
+          activeServerId: server,
+        );
+      }
     } on Object {
       // The last config read stands.
+    }
+    try {
+      await _container.read(backendConfigProvider.future);
+    } on Object {
+      // Nothing read: nothing is hidden.
     }
     return _container.read(openWebUiPermissionsHiddenProvider);
   }

@@ -156,7 +156,8 @@ impl GroupsState {
     }
 
     pub fn defaults_request(&mut self) -> Option<(u64, AdminDefaultPermissionsQuery)> {
-        if self.not_admin {
+        // None while a save is out: its answer comes first.
+        if self.not_admin || self.saving(GroupAction::Defaults) {
             return None;
         }
         let account_id = self.account_id.clone();
@@ -178,6 +179,11 @@ impl GroupsState {
         let adopted = pane.draft.adopt(generation, as_read(reply));
         if adopted && let Some(stock) = stock {
             pane.stock = stock;
+            // Read: a notice that said the defaults couldn't be read says
+            // what it does now.
+            if let Some(again) = pane.notice.and_then(GroupNotice::read_again) {
+                pane.notice = again;
+            }
         }
         if adopted && not_admin {
             self.not_admin = true;
@@ -228,6 +234,10 @@ impl GroupsState {
         }
         let edit = self.defaults_save_of()?;
         self.start(GroupAction::Defaults, None);
+        // A read still out is older than the save.
+        if let Some(pane) = self.defaults.as_mut() {
+            pane.draft.forget_reads();
+        }
         Some(edit)
     }
 
@@ -788,5 +798,104 @@ mod tests {
             }
             assert_eq!(s.list_step(key), to, "{from:?} {key}");
         }
+    }
+    #[test]
+    fn a_notice_that_said_the_defaults_could_not_be_read_says_what_it_does_once_they_are() {
+        // (outcome, refusal) without a read-back → its notice, then the
+        // notice once the next read answers (the switches kept when kept)
+        let rows = [
+            (
+                AdminChangeOutcome::Refused,
+                Some(AdminRefusal::ChangedElsewhere),
+                GroupNotice::ChangedElsewhereUnread,
+                Some(GroupNotice::ChangedElsewhereKept),
+                true,
+            ),
+            (
+                AdminChangeOutcome::Unknown,
+                None,
+                GroupNotice::Unverified,
+                Some(GroupNotice::OutcomeUnknown),
+                false,
+            ),
+            (
+                AdminChangeOutcome::Made,
+                None,
+                GroupNotice::MadeUnread,
+                None,
+                true,
+            ),
+        ];
+        for (outcome, refusal, before, after, edit_on) in rows {
+            let label = format!("{outcome:?} {refusal:?}");
+            let mut s = shown();
+            draft(&mut s).set(&sw("chat.edit"), true);
+            let asked = s.ask_defaults().unwrap();
+            s.defaults_asked_request(&asked).unwrap();
+            s.adopt_defaults_change(AdminDefaultPermissionsResult {
+                account_id: ME.into(),
+                outcome,
+                refusal,
+                not_admin: false,
+                read: None,
+            });
+            assert_eq!(s.defaults.as_ref().unwrap().notice, Some(before), "{label}");
+            // The server has the switch as before, or as saved when made.
+            let mut read = switches();
+            read[0] = entry(
+                "chat.edit",
+                Some(outcome == AdminChangeOutcome::Made),
+                false,
+            );
+            let (g, _) = s.defaults_request().unwrap();
+            assert!(s.adopt_defaults(g, defaults(9, read)));
+            let pane = s.defaults.as_ref().unwrap();
+            assert_eq!(pane.notice, after, "{label}: read again");
+            assert_eq!(
+                pane.draft.value(&sw("chat.edit")),
+                edit_on,
+                "{label}: switch"
+            );
+        }
+    }
+
+    #[test]
+    fn a_read_out_when_a_save_starts_never_changes_the_draft_before_its_answer() {
+        let mut s = shown();
+        draft(&mut s).set(&sw("chat.edit"), true);
+        // A refresh out when Save starts, finding chat.edit already on (set
+        // elsewhere, before it was set back off).
+        let (old, _) = s.defaults_request().unwrap();
+        let asked = s.ask_defaults().unwrap();
+        s.defaults_asked_request(&asked).unwrap();
+        let mut on = switches();
+        on[0] = entry("chat.edit", Some(true), false);
+        assert!(!s.adopt_defaults(old, defaults(8, on)), "dropped");
+        assert!(
+            s.defaults_request().is_none(),
+            "no read while the save is out"
+        );
+        assert_eq!(
+            s.defaults
+                .as_ref()
+                .unwrap()
+                .draft
+                .changes
+                .get(&sw("chat.edit")),
+            Some(&true)
+        );
+        // Refused as changed elsewhere, read back with chat.edit off: the
+        // change is still there to save, as the notice says.
+        s.adopt_defaults_change(AdminDefaultPermissionsResult {
+            account_id: ME.into(),
+            outcome: AdminChangeOutcome::Refused,
+            refusal: Some(AdminRefusal::ChangedElsewhere),
+            not_admin: false,
+            read: Some(defaults(9, switches())),
+        });
+        let pane = s.defaults.as_ref().unwrap();
+        assert_eq!(pane.notice, Some(GroupNotice::ChangedElsewhereKept));
+        assert!(pane.draft.value(&sw("chat.edit")));
+        assert_eq!(s.defaults_save_of().map(|e| e.seen_version), Some(9));
     }
 }
