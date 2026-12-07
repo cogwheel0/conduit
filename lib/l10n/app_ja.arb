@@ -7220,5 +7220,6 @@
   "labsTitle": "ラボ",
   "labsArchivedChats": "ネイティブのアーカイブ済みチャット",
   "labsFooter": "一部の画面のネイティブ版を試せます。変更または削除される場合があります。Hermes セッションには独自の「アーカイブ済み」リストがあります。",
-  "archivedChatsEmpty": "アーカイブ済みのチャットはありません"
+  "archivedChatsEmpty": "アーカイブ済みのチャットはありません",
+  "memoryServerOff": "このサーバーではメモリがオフになっています。"
 }

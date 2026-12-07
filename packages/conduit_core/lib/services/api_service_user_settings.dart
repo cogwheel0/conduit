@@ -432,10 +432,18 @@ mixin _UserSettingsApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     _traceApi('Fetching memories');
-    final response = await _dio.get(
-      '/api/v1/memories/',
-      options: _withAuthSnapshot(Options(), authSnapshot),
-    );
+    final Response<dynamic> response;
+    try {
+      response = await _dio.get(
+        '/api/v1/memories/',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) {
+        throw const ServerMemoriesOffException();
+      }
+      rethrow;
+    }
     final data = response.data;
     if (data is List) {
       return data
