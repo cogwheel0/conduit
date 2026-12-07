@@ -1816,8 +1816,7 @@ mod answer_tests {
     fn bench(cx: &mut TestAppContext) -> (Bench, &mut VisualTestContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::UiRespond>(AcceptedResult { accepted: true });
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-approvals-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             gpui_kit::init(cx);
             conduit_components::theme::install(
@@ -2032,8 +2031,8 @@ mod replay_tests {
     /// answers it, only while that chat is open.
     #[gpui_kit::test]
     fn a_held_model_switch_shows_and_answers_with_its_chat_only(cx: &mut TestAppContext) {
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-approvals-switch-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let _ = std::fs::create_dir_all(&scratch);
         let daemon = FakeDaemon::new();
         daemon.returns::<conduit_protocol::methods::UiRespond>(conduit_protocol::AcceptedResult {
@@ -2094,8 +2093,8 @@ mod replay_tests {
     /// card for a while: it is there again when the prompt shows again.
     #[gpui_kit::test]
     fn typing_survives_another_chats_question_taking_the_card(cx: &mut TestAppContext) {
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-approvals-park-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let _ = std::fs::create_dir_all(&scratch);
         let rpc = FakeDaemon::new().rpc();
         cx.update(|cx| {
@@ -2170,8 +2169,8 @@ mod replay_tests {
 
     #[gpui_kit::test]
     fn a_request_raised_again_keeps_what_its_field_holds(cx: &mut TestAppContext) {
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-approvals-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let _ = std::fs::create_dir_all(&scratch);
         let rpc = FakeDaemon::new().rpc();
         cx.update(|cx| {
@@ -2288,8 +2287,8 @@ mod replay_tests {
     /// card shows, never an empty answer.
     #[gpui_kit::test]
     fn a_select_raised_again_answers_what_it_shows(cx: &mut TestAppContext) {
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-approvals-select-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let _ = std::fs::create_dir_all(&scratch);
         let rpc = FakeDaemon::new().rpc();
         cx.update(|cx| {
@@ -2354,8 +2353,7 @@ mod librechat_tests {
     }
 
     fn bench(cx: &mut TestAppContext) -> (Bench, &mut VisualTestContext) {
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-approvals-lc-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let _ = std::fs::create_dir_all(&scratch);
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::UiRespond>(AcceptedResult { accepted: true });

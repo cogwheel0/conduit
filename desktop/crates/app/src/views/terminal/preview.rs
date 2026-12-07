@@ -447,7 +447,8 @@ mod tests {
             url: "http://127.0.0.1:50123/?key=k".into(),
             scripts: vec![],
         });
-        let scratch = std::env::temp_dir().join(format!("conduit-preview-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

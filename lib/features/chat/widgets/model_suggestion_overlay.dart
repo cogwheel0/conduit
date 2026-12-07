@@ -4,6 +4,8 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/utils/model_logos.dart'
+    show modelLogoCatalogRevisionProvider;
 
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -36,6 +38,7 @@ class ModelSuggestionOverlay extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(modelLogoCatalogRevisionProvider);
     final Brightness brightness = Theme.of(context).brightness;
     final overlayColor = context.conduitTheme.cardBackground;
     final borderColor = context.conduitTheme.cardBorder.withValues(

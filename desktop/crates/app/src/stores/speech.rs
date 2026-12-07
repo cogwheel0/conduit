@@ -759,8 +759,8 @@ mod tests {
 
         use crate::stores::rpc::fake::FakeDaemon;
         let daemon = FakeDaemon::new();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-speech-yield-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             AnnouncementLog::install(cx);
@@ -800,7 +800,8 @@ mod tests {
             progress: SpeechProgress::default(),
             sentences: vec![],
         });
-        let scratch = std::env::temp_dir().join(format!("conduit-speech-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             let stores = super::super::Stores::for_test(daemon.rpc(), &scratch, cx);

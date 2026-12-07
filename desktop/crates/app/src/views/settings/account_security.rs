@@ -1666,7 +1666,7 @@ mod tests {
     fn two_step_shows_only_while_required_or_unread(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(security(true));
-        let (_stores, view, vcx) = pane(&daemon, "two-step-shown", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         for (answer, shown) in [
             (required(true), true),
             (required(false), true),
@@ -1696,7 +1696,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(with_two_step(false, unread()));
         daemon.returns::<methods::ProfileApiKeyCreate>(conduit_protocol::OkResult { ok: true });
-        let (_stores, view, vcx) = pane(&daemon, "two-step-unread", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         let state = |view: &Entity<AccountSecurityPane>, vcx: &mut VisualTestContext| {
             view.read_with(vcx, |v, _| {
                 let s = v.security.clone().expect("a state shown");
@@ -1824,7 +1824,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
         daemon.returns::<methods::ProfileSignInAgain>(conduit_protocol::OkResult { ok: true });
-        let (_stores, view, vcx) = pane(&daemon, "two-step-generate", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         view.update_in(vcx, |v, window, cx| {
             v.toggle_manage(window, cx);
             v.regenerate(window, cx);
@@ -1966,7 +1966,7 @@ mod tests {
     fn generate_owns_its_busy_state_and_a_late_answer_shows_nothing(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(with_two_step(true, required(true)));
-        let (stores, view, vcx) = pane(&daemon, "two-step-generate-busy", cx);
+        let (stores, view, vcx) = pane(&daemon, cx);
         daemon.once::<methods::ProfileTwoStepRegenerate>(Err(conduit_daemon::protocol::error(
             "auth.twoStepInvalidCode",
             "refused",
@@ -2018,7 +2018,7 @@ mod tests {
         daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
         daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
         daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
-        let (_stores, view, vcx) = pane(&daemon, "two-step-replace", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         view.update_in(vcx, |v, window, cx| {
             v.toggle_manage(window, cx);
             v.replace(window, cx);
@@ -2120,7 +2120,7 @@ mod tests {
             daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
             let label = format!("{:?}", start.as_ref().map_err(|e| e.code.clone()));
             daemon.once::<methods::ProfileTwoStepReplace>(start);
-            let (_stores, view, vcx) = pane(&daemon, "two-step-replace-leave-table", cx);
+            let (_stores, view, vcx) = pane(&daemon, cx);
             view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
             type_code(&view, vcx, "424242");
             view.update_in(vcx, |v, window, cx| v.replace(window, cx));
@@ -2163,7 +2163,7 @@ mod tests {
                 ok: true,
             }));
             let starts = daemon.hold::<methods::ProfileTwoStepReplace>();
-            let (_stores, view, vcx) = pane(&daemon, "two-step-replace-late-start", cx);
+            let (_stores, view, vcx) = pane(&daemon, cx);
             view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
             type_code(&view, vcx, "424242");
             view.update_in(vcx, |v, window, cx| v.replace(window, cx));
@@ -2206,7 +2206,7 @@ mod tests {
             "refused",
         )));
         let confirm = daemon.hold::<methods::ProfileTwoStepConfirm>();
-        let (_stores, view, vcx) = pane(&daemon, "two-step-replace-late-confirm", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
         type_code(&view, vcx, "424242");
         view.update_in(vcx, |v, window, cx| v.replace(window, cx));
@@ -2249,7 +2249,7 @@ mod tests {
             daemon.once::<methods::ProfileTwoStepConfirm>(Err(conduit_daemon::protocol::error(
                 code, "refused",
             )));
-            let (_stores, view, vcx) = pane(&daemon, "two-step-replace-confirm-drop", cx);
+            let (_stores, view, vcx) = pane(&daemon, cx);
             view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
             type_code(&view, vcx, "424242");
             view.update_in(vcx, |v, window, cx| v.replace(window, cx));
@@ -2288,7 +2288,7 @@ mod tests {
         daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
         daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
         daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
-        let (_stores, view, vcx) = pane(&daemon, "two-step-replace-code-apart", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
         type_code(&view, vcx, "424242");
         view.update_in(vcx, |v, window, cx| v.replace(window, cx));
@@ -2323,7 +2323,7 @@ mod tests {
         daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
         daemon.returns::<methods::ProfileTwoStepConfirm>(conduit_protocol::OkResult { ok: true });
         let loading = daemon.hold::<methods::ProfileTwoStepSetup>();
-        let (_stores, view, vcx) = pane(&daemon, "two-step-replace-enter", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
         type_code(&view, vcx, "424242");
         view.update_in(vcx, |v, window, cx| v.replace(window, cx));
@@ -2362,7 +2362,7 @@ mod tests {
             "auth.twoStepInvalidCode",
             "refused",
         )));
-        let (_stores, view, vcx) = pane(&daemon, "two-step-replace-cancel", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
         type_code(&view, vcx, "424242");
         view.update_in(vcx, |v, window, cx| v.replace(window, cx));
@@ -2392,7 +2392,7 @@ mod tests {
         daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
         daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
         let _held = daemon.hold::<methods::ProfileTwoStepReplace>();
-        let (_stores, view, vcx) = pane(&daemon, "two-step-replace-leave", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
         type_code(&view, vcx, "424242");
         view.update_in(vcx, |v, window, cx| v.replace(window, cx));
@@ -2417,7 +2417,7 @@ mod tests {
         daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
         daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
         daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
-        let (stores, view, vcx) = pane(&daemon, "two-step-replace-switch", cx);
+        let (stores, view, vcx) = pane(&daemon, cx);
         view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
         type_code(&view, vcx, "424242");
         view.update_in(vcx, |v, window, cx| v.replace(window, cx));
@@ -2440,7 +2440,7 @@ mod tests {
         daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
         daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
         daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
-        let (_stores, view, vcx) = pane(&daemon, "two-step-replace-link", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         let start = |view: &Entity<AccountSecurityPane>, vcx: &mut VisualTestContext| {
             type_code(view, vcx, "424242");
             view.update_in(vcx, |v, window, cx| v.replace(window, cx));
@@ -2476,14 +2476,13 @@ mod tests {
 
     fn pane<'a>(
         daemon: &FakeDaemon,
-        name: &str,
         cx: &'a mut TestAppContext,
     ) -> (
         Stores,
         Entity<AccountSecurityPane>,
         &'a mut VisualTestContext,
     ) {
-        let scratch = std::env::temp_dir().join(format!("conduit-{name}-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -2512,7 +2511,7 @@ mod tests {
     fn lost_codes_are_told_only_on_their_accounts_pane(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
-        let (stores, view, vcx) = pane(&daemon, "two-step-codes-lost", cx);
+        let (stores, view, vcx) = pane(&daemon, cx);
         let lost = || {
             let mut e = conduit_daemon::protocol::error("auth.sessionExpired", "taken over");
             e.args.insert("reason".into(), "codesNotShown".into());
@@ -2600,7 +2599,7 @@ mod tests {
             key: "demo-key-avery".into(),
         });
         let held = daemon.hold::<methods::ProfileApiKeyGet>();
-        let (stores, view, vcx) = pane(&daemon, "key-account", cx);
+        let (stores, view, vcx) = pane(&daemon, cx);
         view.update(vcx, |v, cx| v.toggle_key(cx));
         vcx.run_until_parked();
         blake_takes_charge(&stores, vcx);
@@ -2616,7 +2615,7 @@ mod tests {
         daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
             key: "demo-key-avery".into(),
         });
-        let (_stores, view, vcx) = pane(&daemon, "key-window", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         vcx.update(|window, _| window.activate_window());
         vcx.run_until_parked();
         view.update(vcx, |v, cx| v.toggle_key(cx));
@@ -2636,7 +2635,7 @@ mod tests {
         daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
             key: "demo-key-avery".into(),
         });
-        let (_stores, view, vcx) = pane(&daemon, "key-hidden-window", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         vcx.update(|window, _| window.activate_window());
         vcx.run_until_parked();
         view.update(vcx, |v, cx| v.toggle_key(cx));
@@ -2701,7 +2700,7 @@ mod tests {
         daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
             key: "demo-key-avery".into(),
         });
-        let (_stores, view, vcx) = pane(&daemon, "key-pending-reveal", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         vcx.update(|window, _| window.activate_window());
         vcx.run_until_parked();
         let held = daemon.hold::<methods::ProfileApiKeyGet>();
@@ -2728,7 +2727,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(security(false));
         daemon.returns::<methods::ProfileApiKeyCreate>(conduit_protocol::OkResult { ok: true });
-        let (_stores, view, vcx) = pane(&daemon, "create-read-back", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         let held = daemon.hold::<methods::ProfileSecurity>();
         view.update(vcx, |v, cx| v.create_key(cx));
         vcx.run_until_parked();
@@ -2755,7 +2754,7 @@ mod tests {
             "transport.disconnected",
             "dropped",
         )));
-        let (_stores, view, vcx) = pane(&daemon, "lost-with-daemon", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         daemon.once::<methods::ProfileSecurity>(Err(conduit_daemon::protocol::error(
             "transport.disconnected",
             "dropped",
@@ -2779,7 +2778,7 @@ mod tests {
             "down",
         )));
         daemon.returns::<methods::ProfileSecurity>(security(true));
-        let (_stores, view, vcx) = pane(&daemon, "read-failed", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         assert!(
             view.read_with(vcx, |v, _| v.load_failed),
             "the failure was not shown"
@@ -2798,7 +2797,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(security(false));
         daemon.returns::<methods::ProfileApiKeyCreate>(conduit_protocol::OkResult { ok: true });
-        let (_stores, view, vcx) = pane(&daemon, "names-account", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         view.update(vcx, |v, cx| v.create_key(cx));
         vcx.run_until_parked();
         assert_eq!(
@@ -2815,7 +2814,7 @@ mod tests {
         let mut lost = RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed);
         lost.args.insert("reason".into(), "outcomeUnknown".into());
         daemon.once::<methods::ProfileApiKeyCreate>(Err(lost));
-        let (_stores, view, vcx) = pane(&daemon, "key-unknown", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         let reads = daemon.calls::<methods::ProfileSecurity>().len();
         view.update(vcx, |v, cx| v.create_key(cx));
         vcx.run_until_parked();
@@ -2837,7 +2836,7 @@ mod tests {
     fn signing_back_in_reads_the_sections_again(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(security(true));
-        let (stores, view, vcx) = pane(&daemon, "sign-back-in", cx);
+        let (stores, view, vcx) = pane(&daemon, cx);
         stores
             .session
             .update(vcx, |s, cx| s.adopt_auth(signed_in(true), cx));
@@ -2864,7 +2863,7 @@ mod tests {
     fn another_account_shows_nothing_until_its_own_read(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(with_two_step(true, required(true)));
-        let (stores, view, vcx) = pane(&daemon, "account-boundary", cx);
+        let (stores, view, vcx) = pane(&daemon, cx);
         assert!(view.read_with(vcx, |v, _| v.security.is_some()));
         assert!(two_step_shown(vcx));
         let held = daemon.hold::<methods::ProfileSecurity>();
@@ -2886,7 +2885,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(security(false));
         daemon.returns::<methods::ProfileApiKeyCreate>(conduit_protocol::OkResult { ok: true });
-        let (_stores, view, vcx) = pane(&daemon, "status-under-change", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         let held = daemon.hold::<methods::ProfileApiKeyCreate>();
         view.update(vcx, |v, cx| {
             v.create_key(cx);
@@ -2908,7 +2907,7 @@ mod tests {
     fn an_unknown_change_shows_no_state_until_a_read_succeeds(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(security(true));
-        let (_stores, view, vcx) = pane(&daemon, "unknown-hidden", cx);
+        let (_stores, view, vcx) = pane(&daemon, cx);
         let mut lost = RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed);
         lost.args.insert("reason".into(), "outcomeUnknown".into());
         daemon.once::<methods::ProfileApiKeyCreate>(Err(lost));

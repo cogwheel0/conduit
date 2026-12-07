@@ -2253,8 +2253,8 @@ mod tests {
         let held = daemon.hold::<methods::HermesMcpSetEnabled>();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
-            let scratch =
-                std::env::temp_dir().join(format!("conduit-hadmin-{}", std::process::id()));
+            let temp = crate::temp_dir_for_test();
+            let scratch = temp.path().to_path_buf();
             Stores::for_test(daemon.rpc(), &scratch, cx)
         });
         stores

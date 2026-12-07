@@ -339,6 +339,33 @@ fn prefer_xwayland(
     set(display) && set(wayland) && keep_wayland != Some(std::ffi::OsStr::new("1"))
 }
 
+/// A folder of a test's own, removed when the returned guard drops. Bind
+/// the guard to a name (never `_`, which drops it at once) and keep it for
+/// as long as anything in the test uses the folder.
+#[cfg(test)]
+pub(crate) fn temp_dir_for_test() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix("conduit-test-")
+        .tempdir()
+        .unwrap()
+}
+
+/// A folder of a test's own, for a helper that hands back views and stores
+/// rather than the folder. The test's thread keeps the guard: libtest runs
+/// each test on a thread of its own, so the folder is removed when the test
+/// ends (the test's app is not dropped then, as windows keep it).
+#[cfg(test)]
+pub(crate) fn temp_dir_kept_for_test() -> PathBuf {
+    thread_local! {
+        static KEPT: std::cell::RefCell<Vec<tempfile::TempDir>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let temp = temp_dir_for_test();
+    let path = temp.path().to_path_buf();
+    KEPT.with_borrow_mut(|kept| kept.push(temp));
+    path
+}
+
 /// The app's state around a main window a test made, with the links' queue,
 /// so requests run through `desktop::handle_urls` as they do in the app.
 #[cfg(test)]
@@ -350,8 +377,8 @@ pub(crate) fn install_main_for_test(
 ) {
     use gpui_kit::VisualContext as _;
     let handle = vcx.window_handle();
-    let scratch = std::env::temp_dir().join(format!("conduit-main-{}", std::process::id()));
     vcx.update(|_, cx| {
+        let scratch = temp_dir_kept_for_test();
         let layout = cx.new(|_| LayoutStore::load(scratch.join("window-state.json")));
         cx.set_global(AppState {
             paths: AppPaths {
@@ -378,7 +405,7 @@ pub(crate) fn install_main_for_test(
 /// that reads it (the Open WebUI account's Interface settings, say).
 #[cfg(test)]
 pub(crate) fn install_state_for_test(stores: Stores, cx: &mut App) {
-    let scratch = std::env::temp_dir().join(format!("conduit-state-{}", std::process::id()));
+    let scratch = temp_dir_kept_for_test();
     let settings = cx.new(|_| {
         SettingsStore::load(
             scratch.join("prefs.json"),
@@ -786,7 +813,6 @@ pub fn run() {
             conduit_components::announce::install_live_regions(cx);
             shell::system_look::resolve_fonts(cx);
         }
-        conduit_components::views::markdown::preload_grammars(&["python", "rust", "bash"]);
 
         let system_dark = matches!(
             cx.window_appearance(),
@@ -846,7 +872,7 @@ pub fn run() {
                 },
                 #[cfg(not(target_os = "linux"))]
                 key_file: None,
-                key_in_background: cfg!(target_os = "linux"),
+                key_in_background: true,
                 locale: locale::bcp47(settings.read(cx).locale()),
                 client_version: VERSION.into(),
             },
@@ -951,7 +977,6 @@ pub fn run() {
         // Shortcuts, Siri and Spotlight: requests that came with the launch
         // and those that follow.
         intents::install(cx);
-        updates::install(cx);
         // The setup window and the main window follow the session.
         windows::install(cx);
         // Settings › Keyboard records chords before bindings see them.
@@ -997,6 +1022,41 @@ pub fn run() {
         } else {
             windows::show_front(cx);
         }
+
+        // Load the platform updater (Sparkle / WinSparkle) after the first
+        // frame has painted rather than inside `cx.defer` (which runs before
+        // the initial frame draws), and build the three commonest tree-sitter
+        // highlighters on a background worker before installing them into the
+        // UI thread's cache.
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(100))
+                .await;
+            cx.update(|cx| {
+                updates::install(cx);
+                if updates::available(cx) {
+                    menus::set_menus(cx);
+                }
+            });
+        })
+        .detach();
+        cx.spawn(async move |cx| {
+            let preloaded = cx
+                .background_executor()
+                .spawn(async {
+                    ["python", "rust", "bash"]
+                        .into_iter()
+                        .filter_map(conduit_components::views::markdown::prepare_grammar)
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            cx.update(|_| {
+                for grammar in preloaded {
+                    conduit_components::views::markdown::install_preloaded_grammar(grammar);
+                }
+            });
+        })
+        .detach();
 
         #[cfg(target_os = "macos")]
         if let Some(dir) = shots {

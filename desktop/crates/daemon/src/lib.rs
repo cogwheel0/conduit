@@ -33,6 +33,17 @@ pub mod secrets;
 pub mod supervisor;
 pub mod terminal;
 
+/// A folder of a test's own, removed when the returned guard drops. Bind
+/// the guard to a name (never `_`, which drops it at once) and keep it for
+/// as long as anything in the test, a child process included, uses it.
+#[cfg(test)]
+pub(crate) fn temp_dir_for_test() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix("conduit-test-")
+        .tempdir()
+        .unwrap()
+}
+
 pub use protocol::{Event, EventEnvelope, RpcError, RpcMethod};
 pub use rpc::{ClientEvent, ConnectionState, Handshake, RpcClient, RpcConfig};
 pub use supervisor::{

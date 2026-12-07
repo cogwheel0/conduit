@@ -993,7 +993,8 @@ mod probe_tests {
 
     #[test]
     fn a_whole_write_replaces_the_file() {
-        let dir = std::env::temp_dir().join(format!("conduit-probe-test-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("state.panels.json");
         write_whole(&path, b"[1]");

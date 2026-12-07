@@ -430,7 +430,8 @@ mod tests {
 
     #[test]
     fn a_staged_file_is_in_place_only_once_whole() {
-        let dir = std::env::temp_dir().join(format!("conduit-stage-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         let target = dir.join("open").join("clip.mp4");
         write_whole(&target, b"synthetic movie bytes").unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"synthetic movie bytes");

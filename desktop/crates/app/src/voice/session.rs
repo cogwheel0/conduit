@@ -722,7 +722,8 @@ mod tests {
 
     #[test]
     fn a_wav_file_stands_in_for_the_microphone() {
-        let dir = std::env::temp_dir().join(format!("conduit-dictation-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("speech.wav");
         // 0.3 s of quiet, then 0.6 s of tone, at 44.1 kHz.

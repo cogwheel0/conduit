@@ -1106,7 +1106,8 @@ mod tests {
             "rpc.invalidParams",
             "no such connection",
         )));
-        let scratch = std::env::temp_dir().join(format!("conduit-audio-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1126,7 +1127,8 @@ mod tests {
     fn a_provider_chosen_before_settings_load_is_kept(cx: &mut gpui_kit::TestAppContext) {
         use crate::stores::rpc::fake::FakeDaemon;
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-provider-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1167,8 +1169,8 @@ mod tests {
     fn none_chosen_before_settings_load_stays_none(cx: &mut gpui_kit::TestAppContext) {
         use crate::stores::rpc::fake::FakeDaemon;
         let daemon = FakeDaemon::new();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-provider-none-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

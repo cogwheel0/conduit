@@ -649,7 +649,13 @@ fn write_export(
 /// run being `<pid>x<start>`) by another run than this one go; nothing else
 /// is touched.
 pub fn clear_old_exports(cx: &App) {
-    clear_exports_in(&exports_dir(cx), run_id());
+    let dir = exports_dir(cx);
+    let own = run_id().to_string();
+    cx.background_executor()
+        .spawn(async move {
+            clear_exports_in(&dir, &own);
+        })
+        .detach();
 }
 
 fn clear_exports_in(dir: &std::path::Path, own_run: &str) {

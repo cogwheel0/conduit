@@ -1929,10 +1929,8 @@ mod tests {
         fn open<'a>(
             cx: &'a mut TestAppContext,
             daemon: &FakeDaemon,
-            tag: &str,
         ) -> (Stores, Entity<HermesRoomPane>, &'a mut VisualTestContext) {
-            let scratch =
-                std::env::temp_dir().join(format!("conduit-hroom-{tag}-{}", std::process::id()));
+            let scratch = crate::temp_dir_kept_for_test();
             let stores = cx.update(|cx| {
                 crate::views::test_globals(cx);
                 Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1979,7 +1977,7 @@ mod tests {
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::HermesRoomsWatch>(room(None));
             daemon.returns::<methods::HermesRoomsSend>(HermesRoomSendResult::default());
-            let (_stores, pane, vcx) = open(cx, &daemon, "composing");
+            let (_stores, pane, vcx) = open(cx, &daemon);
             use gpui_kit::EntityInputHandler as _;
             let input = pane.read_with(vcx, |p, _| p.input.clone());
             vcx.update(|window, cx| {
@@ -2008,7 +2006,7 @@ mod tests {
             // The send's answer is unclear and late.
             daemon.returns::<methods::HermesRoomsSend>(HermesRoomSendResult::default());
             let held = daemon.hold::<methods::HermesRoomsSend>();
-            let (stores, pane, vcx) = open(cx, &daemon, "settle");
+            let (stores, pane, vcx) = open(cx, &daemon);
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("hello", window, cx);
                 p.send(window, cx);
@@ -2036,7 +2034,7 @@ mod tests {
                 ..Default::default()
             });
             let held = daemon.hold::<methods::HermesRoomsSend>();
-            let (stores, pane, vcx) = open(cx, &daemon, "refused");
+            let (stores, pane, vcx) = open(cx, &daemon);
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("hello", window, cx);
                 p.send(window, cx);
@@ -2057,7 +2055,7 @@ mod tests {
             daemon.returns::<methods::HermesRoomsWatch>(room(None));
             daemon.returns::<methods::HermesRoomsSend>(HermesRoomSendResult::default());
             let held = daemon.hold::<methods::HermesRoomsSend>();
-            let (stores, pane, vcx) = open(cx, &daemon, "unclear");
+            let (stores, pane, vcx) = open(cx, &daemon);
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("hello", window, cx);
                 p.send(window, cx);
@@ -2082,7 +2080,7 @@ mod tests {
             daemon.returns::<methods::HermesRoomsWatch>(room(None));
             daemon.returns::<methods::HermesRoomsSend>(HermesRoomSendResult::default());
             let held = daemon.hold::<methods::HermesRoomsSend>();
-            let (stores, pane, vcx) = open(cx, &daemon, "one-at-a-time");
+            let (stores, pane, vcx) = open(cx, &daemon);
             let sends = || daemon.calls::<methods::HermesRoomsSend>().len();
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("plant the beans", window, cx);
@@ -2142,7 +2140,7 @@ mod tests {
                 sent: true,
                 ..Default::default()
             });
-            let (_stores, pane, vcx) = open(cx, &daemon, "predispatch");
+            let (_stores, pane, vcx) = open(cx, &daemon);
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("hello", window, cx);
                 p.send(window, cx);
@@ -2168,7 +2166,7 @@ mod tests {
             daemon.returns::<methods::HermesRoomsWatch>(room(None));
             daemon.returns::<methods::HermesRoomsSend>(HermesRoomSendResult::default());
             let held = daemon.hold::<methods::HermesRoomsSend>();
-            let (stores, pane, vcx) = open(cx, &daemon, "idle");
+            let (stores, pane, vcx) = open(cx, &daemon);
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("hello", window, cx);
                 p.send(window, cx);
@@ -2201,7 +2199,7 @@ mod tests {
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::HermesRoomsWatch>(room(None));
             daemon.returns::<methods::HermesRoomsSend>(HermesRoomSendResult::default());
-            let (_stores, pane, vcx) = open(cx, &daemon, "cached");
+            let (_stores, pane, vcx) = open(cx, &daemon);
             // The answer is unclear before any room event; the room shown is
             // the one read before the send.
             pane.update_in(vcx, |p, window, cx| {
@@ -2223,7 +2221,7 @@ mod tests {
             daemon.returns::<methods::HermesRoomsWatch>(room(None));
             daemon.returns::<methods::HermesRoomsSend>(HermesRoomSendResult::default());
             let held = daemon.hold::<methods::HermesRoomsSend>();
-            let (stores, pane, vcx) = open(cx, &daemon, "edited");
+            let (stores, pane, vcx) = open(cx, &daemon);
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("hello", window, cx);
                 p.send(window, cx);
@@ -2245,7 +2243,7 @@ mod tests {
             daemon.returns::<methods::HermesRoomsWatch>(room(None));
             daemon.returns::<methods::HermesRoomsSend>(HermesRoomSendResult::default());
             let held = daemon.hold::<methods::HermesRoomsSend>();
-            let (stores, pane, vcx) = open(cx, &daemon, "other-retry");
+            let (stores, pane, vcx) = open(cx, &daemon);
             let sends = || daemon.calls::<methods::HermesRoomsSend>().len();
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("hello", window, cx);
@@ -2293,7 +2291,7 @@ mod tests {
                 sent: true,
                 ..Default::default()
             });
-            let (_stores, pane, vcx) = open(cx, &daemon, "no-answer");
+            let (_stores, pane, vcx) = open(cx, &daemon);
             let sends = || daemon.calls::<methods::HermesRoomsSend>().len();
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("hello", window, cx);
@@ -2320,7 +2318,7 @@ mod tests {
         fn words_typed_in_a_room_wait_for_it_while_another_shows(cx: &mut TestAppContext) {
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::HermesRoomsWatch>(room(None));
-            let (stores, pane, vcx) = open(cx, &daemon, "draft");
+            let (stores, pane, vcx) = open(cx, &daemon);
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("half a thought", window, cx)
             });
@@ -2340,7 +2338,7 @@ mod tests {
         fn a_room_pane_keeps_its_words_for_the_account_it_opened_under(cx: &mut TestAppContext) {
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::HermesRoomsWatch>(room(None));
-            let (stores, pane, vcx) = open(cx, &daemon, "owner");
+            let (stores, pane, vcx) = open(cx, &daemon);
             pane.update_in(vcx, |p, window, cx| p.type_text("for avery", window, cx));
             // Another account takes charge while Avery's pane is still there
             // (the same room id in both).
@@ -2370,7 +2368,7 @@ mod tests {
             daemon.returns::<methods::HermesRoomsWatch>(room(None));
             daemon.returns::<methods::HermesRoomsSend>(HermesRoomSendResult::default());
             let held = daemon.hold::<methods::HermesRoomsSend>();
-            let (stores, pane, vcx) = open(cx, &daemon, "unclear-again");
+            let (stores, pane, vcx) = open(cx, &daemon);
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("hello", window, cx);
                 p.send(window, cx);
@@ -2407,7 +2405,7 @@ mod tests {
                 ..Default::default()
             });
             let held = daemon.hold::<methods::HermesRoomsSend>();
-            let (stores, pane, vcx) = open(cx, &daemon, "confirm-again");
+            let (stores, pane, vcx) = open(cx, &daemon);
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("hello", window, cx);
                 p.send(window, cx);
@@ -2430,7 +2428,7 @@ mod tests {
         fn words_typed_for_a_room_stay_with_its_gateway(cx: &mut TestAppContext) {
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::HermesRoomsWatch>(room(None));
-            let (stores, pane, vcx) = open(cx, &daemon, "gateway");
+            let (stores, pane, vcx) = open(cx, &daemon);
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("for the first", window, cx)
             });
@@ -2453,7 +2451,7 @@ mod tests {
         fn words_typed_for_a_room_survive_a_reconnect_to_its_gateway(cx: &mut TestAppContext) {
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::HermesRoomsWatch>(room(None));
-            let (stores, pane, vcx) = open(cx, &daemon, "reconnect");
+            let (stores, pane, vcx) = open(cx, &daemon);
             pane.update_in(vcx, |p, window, cx| p.type_text("still here", window, cx));
             drop(pane);
             stores
@@ -2468,7 +2466,7 @@ mod tests {
         fn a_room_opened_again_gives_back_words_hermes_may_have(cx: &mut TestAppContext) {
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::HermesRoomsWatch>(room(Some("plant the beans")));
-            let (_stores, pane, vcx) = open(cx, &daemon, "reopen");
+            let (_stores, pane, vcx) = open(cx, &daemon);
             pane.read_with(vcx, |p, cx| assert_eq!(p.text(cx), "plant the beans"));
         }
 
@@ -2476,7 +2474,7 @@ mod tests {
         fn mention_keys_go_to_the_room_only_while_its_field_has_focus(cx: &mut TestAppContext) {
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::HermesRoomsWatch>(room(None));
-            let (_stores, pane, vcx) = open(cx, &daemon, "keys");
+            let (_stores, pane, vcx) = open(cx, &daemon);
             pane.update_in(vcx, |p, window, cx| {
                 p.type_text("@fe", window, cx);
                 // Focus is elsewhere (another sheet, another window): its

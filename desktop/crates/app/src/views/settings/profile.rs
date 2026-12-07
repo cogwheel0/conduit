@@ -1067,7 +1067,8 @@ mod tests {
         let saved = profile("Avery Q");
         daemon.on::<methods::ProfileUpdate>(move |_| Ok(saved.clone()));
         let held = daemon.hold::<methods::ProfileUpdate>();
-        let scratch = std::env::temp_dir().join(format!("conduit-profile-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1113,8 +1114,8 @@ mod tests {
         daemon.on::<methods::ProfileUpdate>(move |_| Ok(saved.clone()));
         let set = profile(Some("Watering"));
         daemon.on::<methods::ProfileSetStatus>(move |_| Ok(set.clone()));
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-status-draft-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1161,7 +1162,8 @@ mod tests {
         daemon.once::<methods::ProfileSetStatus>(Ok(serde_json::from_value(set).unwrap()));
         let cleared = profile(true, None, None);
         daemon.once::<methods::ProfileSetStatus>(Ok(serde_json::from_value(cleared).unwrap()));
-        let scratch = std::env::temp_dir().join(format!("conduit-status-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1206,7 +1208,8 @@ mod tests {
     #[gpui_kit::test]
     fn change_password_checks_its_fields_and_says_why_the_server_refused(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-password-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

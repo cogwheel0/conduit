@@ -343,14 +343,41 @@ fn highlights(lang: &str, code: &str, cx: &App) -> Highlights {
     styles
 }
 
+/// A warmed tree-sitter highlighter constructed off the UI thread and ready to
+/// install into the main thread's [`HIGHLIGHTERS`] cache.
+pub struct PreloadedGrammar {
+    name: SharedString,
+    highlighter: SyntaxHighlighter,
+}
+
+/// Compiles and warms `lang`'s tree-sitter highlighter on the calling thread so
+/// callers can move the 35–60 ms setup onto a background worker and then pass
+/// the result to [`install_preloaded_grammar`] on the UI thread.
+pub fn prepare_grammar(lang: &str) -> Option<PreloadedGrammar> {
+    let name = grammar(lang)?;
+    let mut highlighter = SyntaxHighlighter::new(&name);
+    highlighter.update(None, &gpui_kit::component::Rope::from_str("x"), None);
+    Some(PreloadedGrammar { name, highlighter })
+}
+
+/// Installs a [`PreloadedGrammar`] into this thread's [`HIGHLIGHTERS`] cache
+/// unless an entry for that grammar is already present.
+pub fn install_preloaded_grammar(preloaded: PreloadedGrammar) {
+    HIGHLIGHTERS.with(|h| {
+        h.borrow_mut()
+            .entry(preloaded.name)
+            .or_insert(preloaded.highlighter);
+    });
+}
+
 /// Warms tree-sitter for `langs`, so the first code block of each doesn't
 /// hitch the main thread (35–60 ms each). The highlighters are kept for the
 /// blocks to come.
 pub fn preload_grammars(langs: &[&str]) {
     for lang in langs {
-        let _ = with_highlighter(lang, |h| {
-            h.update(None, &gpui_kit::component::Rope::from_str("x"), None);
-        });
+        if let Some(preloaded) = prepare_grammar(lang) {
+            install_preloaded_grammar(preloaded);
+        }
     }
 }
 

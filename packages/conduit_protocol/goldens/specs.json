@@ -552,6 +552,11 @@
       "result": "ChatResult"
     },
     {
+      "name": "chats.loadOlder",
+      "params": "ChatRef",
+      "result": "ChatOlderResult"
+    },
+    {
       "name": "chats.search",
       "params": "ChatSearchQuery",
       "result": "ChatSearchResults"

@@ -829,14 +829,13 @@ mod tests {
 
     fn view<'a>(
         daemon: &FakeDaemon,
-        name: &str,
         cx: &'a mut TestAppContext,
     ) -> (
         Stores,
         Entity<TwoStepView>,
         &'a mut gpui_kit::VisualTestContext,
     ) {
-        let scratch = std::env::temp_dir().join(format!("conduit-{name}-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -871,7 +870,7 @@ mod tests {
             .once::<methods::AuthTwoStepSetup>(Ok(key("OLDKEY")))
             .once::<methods::AuthTwoStepSetup>(Ok(key("NEWKEY")));
         let held = daemon.hold_one::<methods::AuthTwoStepSetup>(0);
-        let (stores, view, vcx) = view(&daemon, "two-step-abandoned", cx);
+        let (stores, view, vcx) = view(&daemon, cx);
         stores
             .session
             .update(vcx, |s, cx| s.adopt_auth(at(Some("enroll")), cx));
@@ -902,7 +901,7 @@ mod tests {
     fn an_authenticator_link_found_after_the_step_moved_on_never_opens(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::AuthTwoStepSetup>(key("SETUPKEY"));
-        let (stores, view, vcx) = view(&daemon, "two-step-late-link", cx);
+        let (stores, view, vcx) = view(&daemon, cx);
         let enroll = |stores: &Stores, vcx: &mut gpui_kit::VisualTestContext| {
             stores
                 .session

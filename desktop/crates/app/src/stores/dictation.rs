@@ -1192,8 +1192,8 @@ mod tests {
     /// draft changed).
     #[test]
     fn a_recognized_recordings_copy_goes_even_unawaited() {
-        let path =
-            std::env::temp_dir().join(format!("conduit-recording-test-{}.wav", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let path = temp.path().join("recording.wav");
         std::fs::write(&path, b"RIFF").unwrap();
         let (rx, thread) = recognize_file(path.clone(), |file| file.exists());
         drop(rx);

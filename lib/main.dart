@@ -15,8 +15,9 @@ import 'package:flutter_driver/driver_extension.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'shared/services/app_package_info.dart';
 
 import 'shared/widgets/error_boundary.dart';
 import 'platform/android_ime_inset_resync.dart';
@@ -64,7 +65,9 @@ import 'package:conduit_core/services/user_trusted_certificates.dart';
 import 'core/persistence/hive_bootstrap.dart';
 import 'core/utils/model_logos.dart';
 
+import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/hive_prefs_migrator.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 
 import 'package:conduit_core/persistence/persistence_migrator.dart';
 
@@ -122,9 +125,11 @@ import 'features/notifications/services/calendar_reminder_scheduler.dart';
 import 'features/notifications/services/local_notification_service.dart';
 import 'features/notifications/providers/notification_socket_listener.dart'
     show notificationRouterProvider;
+
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show kNativeScreensBuilt, nativeScreensOfferedProvider;
+
 import 'shared/theme/theme_extensions.dart';
 import 'shared/theme/theme_providers.dart';
 import 'platform/frame_profiler.dart';
@@ -161,7 +166,7 @@ developer.TimelineTask? _startupTimeline;
 
 Future<void> _configureUserAgent() async {
   try {
-    final packageInfo = await PackageInfo.fromPlatform();
+    final packageInfo = await loadAppPackageInfo();
     ConduitUserAgent.configure(appVersion: packageInfo.version);
     _startupTimeline?.instant('user_agent_ready');
   } catch (error, stackTrace) {
@@ -176,10 +181,10 @@ Future<void> _configureUserAgent() async {
 
 void _registerBundledLicenses() {
   LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks(
-      const ['noVNC', 'pako'],
-      await rootBundle.loadString('assets/computer/novnc-LICENSE.txt'),
-    );
+    yield LicenseEntryWithLineBreaks(const [
+      'noVNC',
+      'pako',
+    ], await rootBundle.loadString('assets/computer/novnc-LICENSE.txt'));
   });
   LicenseRegistry.addLicense(() async* {
     final notice = await rootBundle.loadString('THIRD_PARTY_NOTICES.md');
@@ -252,8 +257,9 @@ void main() {
       unawaited(_configureUserAgent());
 
       _registerBundledLicenses();
-      // Read by the synchronous avatar resolver; awaited before runApp.
-      final modelLogosLoaded = ModelLogos.load();
+      // Start loading model logos in the background; models load post-auth so
+      // this does not need to block first paint.
+      unawaited(ModelLogos.load());
       FrameProfiler.instance.attachFrameTimings();
       AndroidImeInsetResync.instance.install();
 
@@ -291,23 +297,18 @@ void main() {
       // Start independent platform/file work together. Quick Actions still
       // completes before runApp so a cold-launch action cannot be lost, while
       // storage initialization progresses in parallel with that plugin call.
-      // Keep the underlying Keychain operation separate from the bounded
-      // startup wait. `Future.timeout` does not cancel its source; awaiting
-      // only the wrapper would let auth bootstrap start a second Keychain
-      // read while the first one was still executing on iOS.
+      // ReadinessGatedSecureStorage serializes all post-runApp secure-storage
+      // calls behind keychainWarmupBarrier, so we do not need to stall first
+      // paint waiting on cold Keychain/Keystore initialization.
       final keychainWarmupRead = secureStorage
           .read(key: '_warmup')
           .catchError((Object _) => null);
       final keychainWarmupBarrier = keychainWarmupRead.then<void>((_) {});
-      final keychainWarmupDeadline = waitForSecureStorageStartupDeadline(
-        keychainWarmupBarrier,
-      );
       unawaited(
         keychainWarmupRead.then<void>((_) {
           _startupTimeline?.instant('secure_storage_ready');
         }),
       );
-      final hiveBoxesFuture = HiveBootstrap.instance.ensureInitialized();
       final preferencesFuture = PreferencesStore.ensureInitialized();
       final platformUiFuture = PlatformUiCapabilities.initialize();
       final userCertificatesFuture = readAndroidUserCertificates();
@@ -323,31 +324,33 @@ void main() {
         );
       }
 
-      // Initialize Hive and preferences concurrently. Preferences must still be
-      // ready before ProviderContainer construction because theme/locale reads
-      // are synchronous.
-      final hiveBoxes = await hiveBoxesFuture;
-      _startupTimeline?.instant('hive_ready');
+      // Preferences must be ready before ProviderContainer construction because
+      // theme/locale reads are synchronous.
       await preferencesFuture;
       _startupTimeline?.instant('prefs_ready');
+
+      // Only open legacy Hive boxes before runApp when one-time migrations have
+      // not yet completed; returning launches resolve Hive lazily on demand.
+      HiveBoxes? eagerHiveBoxes;
+      final hiveMigrationsDone =
+          PreferencesStore.getBool(PreferenceKeys.persistenceMigrationV1) ==
+              true &&
+          PreferencesStore.getBool(PreferenceKeys.hiveToPrefsMigrationV1) ==
+              true;
+      if (!hiveMigrationsDone) {
+        eagerHiveBoxes = await HiveBootstrap.instance.ensureInitialized();
+        _startupTimeline?.instant('hive_ready');
+        final migrator = PersistenceMigrator(hiveBoxes: eagerHiveBoxes);
+        await migrator.migrateIfNeeded();
+        await HivePrefsMigrator(hiveBoxes: eagerHiveBoxes).migrateIfNeeded();
+      }
+      await captureReleaseNotesInstallProvenance();
+      _startupTimeline?.instant('migration_complete');
+
       await platformUiFuture;
       _startupTimeline?.instant('platform_ui_ready');
       // Before the provider container, which opens the first connections.
       UserTrustedCertificates.install(await userCertificatesFuture);
-
-      // Run migration checks (fast-pathed after first run).
-      final migrator = PersistenceMigrator(hiveBoxes: hiveBoxes);
-      await migrator.migrateIfNeeded();
-      // Copy Hive-resident preferences into shared_preferences (PR-1 of the
-      // Hive removal). Runs once; gated + crash-safe.
-      await HivePrefsMigrator(hiveBoxes: hiveBoxes).migrateIfNeeded();
-      await captureReleaseNotesInstallProvenance();
-      _startupTimeline?.instant('migration_complete');
-
-      // Bound time-to-first-paint even if the platform call stalls. Provider
-      // reads use the original in-flight operation as their barrier below, so
-      // timing out here never starts a concurrent second Keychain access.
-      await keychainWarmupDeadline;
 
       // Finish timeline after first frame paints
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -581,7 +584,13 @@ void main() {
               readiness: keychainWarmupBarrier,
             ),
           ),
-          hiveBoxesProvider.overrideWithValue(hiveBoxes),
+          if (eagerHiveBoxes != null)
+            hiveBoxesProvider.overrideWithValue(eagerHiveBoxes),
+          hiveBoxesOpenerProvider.overrideWithValue(
+            eagerHiveBoxes != null
+                ? () => Future<HiveBoxes>.value(eagerHiveBoxes!)
+                : HiveBootstrap.instance.ensureInitialized,
+          ),
           // Inversion seam (E3): the core/sync drainer reads the no-op
           // RequestCompletionRunner stub; bind it to the chat implementation so
           // queued completions re-enter the streaming pipeline.
@@ -633,7 +642,6 @@ void main() {
 
       installConduitErrorWidgetBuilder();
 
-      await modelLogosLoaded;
       runApp(
         UncontrolledProviderScope(
           container: providerContainer,
@@ -663,6 +671,8 @@ class ConduitApp extends ConsumerStatefulWidget {
 
 class _ConduitAppState extends ConsumerState<ConduitApp> {
   Brightness? _lastAppliedOverlayBrightness;
+  NativeSheetThemeConfig? _pendingSheetTheme;
+  bool _sheetThemeSyncScheduled = false;
   StreamSubscription<NativeSheetEvent>? _nativeSheetSubscription;
   VoidCallback? _unregisterSettingsOpener;
 
@@ -709,8 +719,13 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
     final locale = ref.watch(appLocaleProvider);
     final lightTheme = ref.watch(appLightThemeProvider);
     final darkTheme = ref.watch(appDarkThemeProvider);
-    final cupertinoLight = ref.watch(appCupertinoLightThemeProvider);
-    final cupertinoDark = ref.watch(appCupertinoDarkThemeProvider);
+    final isIOS = PlatformUiCapabilities.isIOS;
+    final cupertinoLight = isIOS
+        ? ref.watch(appCupertinoLightThemeProvider)
+        : null;
+    final cupertinoDark = isIOS
+        ? ref.watch(appCupertinoDarkThemeProvider)
+        : null;
 
     return AdaptiveApp.router(
       routerConfig: router,
@@ -771,27 +786,31 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
           // Sheets share the grouped settings colors with the Flutter
           // settings screens so both read as one surface system.
           final isDarkSheet = brightness == Brightness.dark;
-          final sheetBackground = nativeTheme.groupedBackground;
-          final sheetSurface = nativeTheme.groupedSurface;
-          unawaited(
-            NativeSheetBridge.instance.syncTheme(
-              NativeSheetThemeConfig(
-                isDark: isDarkSheet,
-                backgroundArgb: sheetBackground.toARGB32(),
-                surfaceArgb: sheetSurface.toARGB32(),
-                elevatedSurfaceArgb: nativeTheme.surfaceContainerHighest
-                    .toARGB32(),
-                inputArgb: nativeTheme.inputBackground.toARGB32(),
-                foregroundArgb: nativeTheme.textPrimary.toARGB32(),
-                secondaryForegroundArgb: nativeTheme.textSecondary.toARGB32(),
-                iconArgb: nativeTheme.iconSecondary.toARGB32(),
-                borderArgb: nativeTheme.cardBorder.toARGB32(),
-                accentArgb: nativeTheme.buttonPrimary.toARGB32(),
-                onAccentArgb: nativeTheme.buttonPrimaryText.toARGB32(),
-                destructiveArgb: nativeTheme.error.toARGB32(),
-              ),
-            ),
+          final sheetConfig = NativeSheetThemeConfig(
+            isDark: isDarkSheet,
+            backgroundArgb: nativeTheme.groupedBackground.toARGB32(),
+            surfaceArgb: nativeTheme.groupedSurface.toARGB32(),
+            elevatedSurfaceArgb: nativeTheme.surfaceContainerHighest.toARGB32(),
+            inputArgb: nativeTheme.inputBackground.toARGB32(),
+            foregroundArgb: nativeTheme.textPrimary.toARGB32(),
+            secondaryForegroundArgb: nativeTheme.textSecondary.toARGB32(),
+            iconArgb: nativeTheme.iconSecondary.toARGB32(),
+            borderArgb: nativeTheme.cardBorder.toARGB32(),
+            accentArgb: nativeTheme.buttonPrimary.toARGB32(),
+            onAccentArgb: nativeTheme.buttonPrimaryText.toARGB32(),
+            destructiveArgb: nativeTheme.error.toARGB32(),
           );
+          _pendingSheetTheme = sheetConfig;
+          if (!_sheetThemeSyncScheduled) {
+            _sheetThemeSyncScheduled = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _sheetThemeSyncScheduled = false;
+              final pending = _pendingSheetTheme;
+              _pendingSheetTheme = null;
+              if (!mounted || pending == null) return;
+              unawaited(NativeSheetBridge.instance.syncTheme(pending));
+            });
+          }
         }
 
         return Theme(
