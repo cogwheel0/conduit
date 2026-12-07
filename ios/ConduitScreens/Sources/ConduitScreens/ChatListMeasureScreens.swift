@@ -374,7 +374,9 @@
       showContent()
     }
 
+    /// Timed as a view change too, as the SwiftUI screen's are.
     private func showContent() {
+      applied.begin()
       let content = model.content
       collectionView.isHidden = content != .rows
       if content == .loading { status.startAnimating() } else { status.stopAnimating() }
