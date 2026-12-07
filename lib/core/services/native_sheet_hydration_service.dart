@@ -2466,18 +2466,27 @@ class NativeSheetHydrationService {
     BuildContext context,
     AppLocalizations l10n,
   ) async {
+    // Held while the page waits: Riverpod retries a failed read only while
+    // something listens, and the page would otherwise wait for it forever.
+    final listening = [
+      _ref.listen(personalizationSettingsProvider, (_, _) {}),
+      _ref.listen(userMemoriesProvider, (_, _) {}),
+    ];
     try {
-      // A list that could not be read is read again each time the page opens.
+      // What could not be read is read again each time the page opens.
+      if (_ref.read(personalizationSettingsProvider).hasError) {
+        _ref.invalidate(personalizationSettingsProvider);
+      }
       if (_ref.read(userMemoriesProvider).hasError) {
         _ref.invalidate(userMemoriesProvider);
       }
-      final settingsFuture = _ref.read(personalizationSettingsProvider.future);
-      final memoriesFuture = _ref
-          .read(userMemoriesProvider.future)
-          .then<List<ServerMemory>?>((memories) => memories)
-          .onError<ServerMemoriesOffException>((_, _) => null);
-      final settings = await settingsFuture;
-      final memories = await memoriesFuture;
+      final (settings, memories) = await (
+        _ref.read(personalizationSettingsProvider.future),
+        _ref
+            .read(userMemoriesProvider.future)
+            .then<List<ServerMemory>?>((memories) => memories)
+            .onError<ServerMemoriesOffException>((_, _) => null),
+      ).wait;
       if (!context.mounted) return;
       if (!await _ref.read(memoriesPermittedProvider.future)) {
         await _patchNativeDetailError(
@@ -2551,6 +2560,10 @@ class NativeSheetHydrationService {
           ),
         ],
       );
+    } finally {
+      for (final subscription in listening) {
+        subscription.close();
+      }
     }
   }
 

@@ -52,9 +52,21 @@ class _NoModels extends Models {
 }
 
 class _MemoryOn extends PersonalizationSettings {
+  /// Holds each read until completed, when set.
+  static Completer<void>? gate;
+
+  /// What the next read throws, once, when set.
+  static Object? failure;
+
   @override
-  Future<ServerUserSettings> build() async =>
-      const ServerUserSettings(memoryEnabled: true);
+  Future<ServerUserSettings> build() async {
+    await gate?.future;
+    if (failure case final error?) {
+      failure = null;
+      throw error;
+    }
+    return const ServerUserSettings(memoryEnabled: true);
+  }
 }
 
 class _IdleStartup extends AppStartupFlow {
@@ -304,6 +316,8 @@ void main() {
   });
 
   tearDown(() {
+    _MemoryOn.gate = null;
+    _MemoryOn.failure = null;
     PreferencesStore.debugReset();
     NativeSheetBridge.instance.debugIsIOSOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -648,6 +662,41 @@ void main() {
 
       native.api.listFailure = null;
       await native.control(nativeMemoryRetryId, true);
+      expect(memoryRows(native), ['memory-enabled', 'memory-manage']);
+    });
+
+    testWidgets('a list that fails while the settings are still read ends '
+        'in the error, not an unhandled one', (tester) async {
+      _MemoryOn.gate = Completer<void>();
+      final native = await _pumpApp(tester);
+      native.api.listFailure = DioException.connectionError(
+        requestOptions: RequestOptions(path: '/api/v1/memories/'),
+        reason: 'offline',
+      );
+
+      await native.detailAppeared('personalization-memory');
+      _MemoryOn.gate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(memoryRows(native), [
+        'personalization-memory-error',
+        nativeMemoryRetryId,
+      ]);
+    });
+
+    testWidgets('settings that could not be read are read again, and the '
+        'page loads', (tester) async {
+      _MemoryOn.failure = DioException.connectionError(
+        requestOptions: RequestOptions(path: '/api/v1/users/user/settings'),
+        reason: 'offline',
+      );
+      final native = await _pumpApp(tester);
+
+      await native.detailAppeared('personalization-memory');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
       expect(memoryRows(native), ['memory-enabled', 'memory-manage']);
     });
   });

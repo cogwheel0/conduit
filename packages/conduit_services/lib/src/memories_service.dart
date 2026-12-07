@@ -36,6 +36,10 @@ final class MemoriesService {
       _container,
       personalizationSettingsProvider.future,
     );
+    // Core does not retry a failed read of the list; it is read again here.
+    if (_container.read(userMemoriesProvider).hasError) {
+      _container.invalidate(userMemoriesProvider);
+    }
     final items = await readSettled(_container, userMemoriesProvider.future);
     return MemoryList(
       available: true,
