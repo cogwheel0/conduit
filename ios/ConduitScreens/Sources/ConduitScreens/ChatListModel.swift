@@ -832,6 +832,8 @@ public final class ChatListModel: ObservableObject {
     if !show(answer, answering: request) { republish() }
     if !query.isEmpty { await searchNow() }
     if leaves {
+      // Off the hits too: a change may have overtaken the search just asked.
+      hits.removeAll { $0.chatId == id }
       departing.remove(id)
       republish()
     }
@@ -1046,8 +1048,9 @@ func folderChats(
   return answered.compactMap { chat in
     let shown = listed[chat.id] ?? chat
     // An archived chat is the Archived list's, by the core's section rule,
-    // though this device's row may file it here until the next pull.
-    guard !chat.archived, !shown.archived, seen.insert(chat.id).inserted else { return nil }
+    // though this device's row may file it here until the next pull. The
+    // list's word, where it holds the chat, is newer than this answer's.
+    guard !shown.archived, seen.insert(chat.id).inserted else { return nil }
     return shown
   }
 }

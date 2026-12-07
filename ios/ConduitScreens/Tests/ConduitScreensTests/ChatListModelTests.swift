@@ -967,6 +967,16 @@ extension ChatListModelTests {
       await settle()
     }
     XCTAssertEqual(ids(model), ["header:folders", "folder:f", "folder:g", "header:recent", "chat:a"])
+
+    // Unarchived again (from the Archived list): the list now holds it,
+    // unarchived, and its word counts over the folder's older answer.
+    host.answer(
+      Methods.ChatsList.self, list([chat("a"), chat("older", folderId: "f")], folders: [kites, tides]))
+    changed()
+    await model.settled()
+    await settle()
+    XCTAssertEqual(
+      ids(model), ["header:folders", "folder:f", "chat:f/older", "folder:g", "header:recent", "chat:a"])
   }
 
   func testEachActionSendsItsCallAndShowsItsAnswer() async {
@@ -1085,6 +1095,20 @@ extension ChatListModelTests {
     }
     await model.open(chat: "far")
     XCTAssertEqual(asked, [.openChat("far")])
+
+    // A hit deleted here stays off the hits when a change overtakes the
+    // search asked after it.
+    host.answer(Methods.ChatsDelete.self, list([chat("a", unread: true), chat("b")], archived: 3))
+    host.hold(Methods.ChatsSearch.self)
+    let deleting = Task { await model.delete("new") }
+    await settle()
+    changed()
+    await settle()
+    host.release(Methods.ChatsSearch.self)
+    await deleting.value
+    XCTAssertEqual(ids(model), ["hit:a", "hit:far"])
+    clock.advance()
+    await settle()
 
     model.search("  ")
     await settle()

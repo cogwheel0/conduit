@@ -195,8 +195,24 @@
       model.stopPaging()
     }
 
+    /// How much of this view's end the keyboard covers.
+    private var keyboardOverlap: CGFloat = 0
+
+    @objc private func keyboardChanged(_ note: Notification) {
+      guard
+        let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+      else { return }
+      let overlap = max(0, view.bounds.maxY - view.convert(end, from: nil).minY)
+      guard overlap != keyboardOverlap else { return }
+      keyboardOverlap = overlap
+      view.setNeedsLayout()
+    }
+
     override func viewDidLoad() {
       super.viewDidLoad()
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(keyboardChanged(_:)),
+        name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
       // A list layout; its cells would keep a least height of their own
       // (52 pt on iOS 26), which the row cell overrides to be as tall as its
       // content and no taller. No swipes: the drawer's sideways drag closes
@@ -505,7 +521,8 @@
       syncBar.frame = CGRect(
         x: SidebarMetrics.chromeInset, y: top, width: bounds.width - 2 * SidebarMetrics.chromeInset,
         height: 3)
-      let insets = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
+      // Room for the keyboard while it covers the list's end (search).
+      let insets = UIEdgeInsets(top: top, left: 0, bottom: max(bottom, keyboardOverlap), right: 0)
       if collectionView.contentInset != insets {
         collectionView.contentInset = insets
         collectionView.verticalScrollIndicatorInsets = insets
