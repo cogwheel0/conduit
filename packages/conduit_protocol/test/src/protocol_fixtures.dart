@@ -2154,6 +2154,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
           ),
           effort: 'high',
         ),
+        onMainRoute: false,
       ),
       HermesGatewayTaskDto(
         task: 'demo_digest',

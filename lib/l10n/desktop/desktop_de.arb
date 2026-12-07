@@ -2536,7 +2536,7 @@
   "desktopHermesUseTaskModelTitle": "{model} für {task} verwenden?",
   "desktopHermesUseMainForAll": "Hauptmodell für alle verwenden",
   "desktopHermesUseMainForAllTitle": "Hauptmodell für alle Hintergrundaufgaben verwenden?",
-  "desktopHermesUseMainForAllMessage": "Das in den Hermes-Einstellungen für jede Aufgabe festgelegte Modell und der Denkaufwand werden entfernt. Von einem Administrator festgelegte bleiben unverändert.",
+  "desktopHermesUseMainForAllMessage": "Das eigene Modell, der Denkaufwand und der Endpunkt jeder Aufgabe werden aus den Hermes-Einstellungen entfernt, mit dem dafür eingetragenen Schlüssel oder dem Namen der Variable, die ihn enthält, und der Verbindungsart. Von einem Administrator festgelegte bleiben unverändert.",
   "desktopHermesTaskModelFor": "Modell für {task}",
   "desktopHermesTaskEffortFor": "Denkaufwand für {task}"
 }

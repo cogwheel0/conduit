@@ -2536,7 +2536,7 @@
   "desktopHermesUseTaskModelTitle": "{model} gebruiken voor {task}?",
   "desktopHermesUseMainForAll": "Hoofdmodel voor alles gebruiken",
   "desktopHermesUseMainForAllTitle": "Hoofdmodel gebruiken voor alle achtergrondtaken?",
-  "desktopHermesUseMainForAllMessage": "Het model en de inspanning die per taak in de instellingen van Hermes zijn ingesteld, worden gewist. Wat een beheerder heeft ingesteld, blijft ongewijzigd.",
+  "desktopHermesUseMainForAllMessage": "Het eigen model, de inspanning en het eindpunt van elke taak worden uit de instellingen van Hermes verwijderd, met de sleutel die voor dat eindpunt is ingevuld of de naam van de variabele die hem bevat, en het verbindingstype. Wat een beheerder heeft ingesteld, blijft ongewijzigd.",
   "desktopHermesTaskModelFor": "Model voor {task}",
   "desktopHermesTaskEffortFor": "Redeneerinspanning voor {task}"
 }

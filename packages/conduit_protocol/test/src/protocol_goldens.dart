@@ -4239,7 +4239,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "task": "vision",
       "plugin": false,
-      "route": {}
+      "route": {},
+      "onMainRoute": true
     },
     {
       "task": "compression",
@@ -4250,14 +4251,16 @@ const Map<String, String> protocolGoldens = <String, String>{
           "model": "lumen-7b"
         },
         "effort": "high"
-      }
+      },
+      "onMainRoute": false
     },
     {
       "task": "demo_digest",
       "label": "Daily Digest",
       "plugin": true,
       "inheritsFrom": "compression",
-      "route": {}
+      "route": {},
+      "onMainRoute": true
     }
   ]
 }''',
@@ -4284,7 +4287,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "plugin": true,
   "route": {
     "effort": "low"
-  }
+  },
+  "onMainRoute": true
 }''',
 
   'hermesGatewayTaskSet': r'''
@@ -4314,14 +4318,16 @@ const Map<String, String> protocolGoldens = <String, String>{
           "provider": "harbor-labs",
           "model": "kestrel-pro"
         }
-      }
+      },
+      "onMainRoute": true
     },
     {
       "task": "voice_chat",
       "plugin": false,
       "route": {
         "effort": "none"
-      }
+      },
+      "onMainRoute": true
     }
   ],
   "connection": "0a1b2c3d:2"
@@ -4336,7 +4342,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       {
         "task": "vision",
         "plugin": false,
-        "route": {}
+        "route": {},
+        "onMainRoute": true
       }
     ]
   }

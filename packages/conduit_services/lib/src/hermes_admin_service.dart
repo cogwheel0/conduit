@@ -1884,6 +1884,7 @@ final class HermesAdminService {
                 choice: _modelChoiceDto(task.route.choice),
                 effort: task.route.effort,
               ),
+              onMainRoute: task.onMainRoute,
             ),
         ],
       );

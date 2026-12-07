@@ -268,7 +268,10 @@ impl TasksSheet {
             window,
             cx,
         );
-        let effort = if seen.choice.is_some() {
+        // Its effort is shown with a model of its own, and also without one
+        // when it has an effort of its own (then it can't be changed here:
+        // Use Main Model for All clears it).
+        let effort = if seen.choice.is_some() || !task.on_main_route {
             let mut choices: Vec<Choice> = efforts
                 .into_iter()
                 .map(|effort| {
@@ -675,7 +678,7 @@ mod tests {
         serde_json::from_value(json!({
             "available": true,
             "tasks": [
-                {"task": "vision", "route": {"choice": {"provider": "harbor-labs", "model": "kestrel"}}},
+                {"task": "vision", "onMainRoute": false, "route": {"choice": {"provider": "harbor-labs", "model": "kestrel"}}},
                 {"task": "compression"},
             ],
         }))
@@ -1196,8 +1199,8 @@ mod tests {
         let both: HermesGatewayTasksDto = serde_json::from_value(json!({
             "available": true,
             "tasks": [
-                {"task": "vision", "route": {"choice": {"provider": "harbor-labs", "model": "kestrel"}}},
-                {"task": "compression", "route": {"choice": {"provider": "harbor-labs", "model": "kestrel"}}},
+                {"task": "vision", "onMainRoute": false, "route": {"choice": {"provider": "harbor-labs", "model": "kestrel"}}},
+                {"task": "compression", "onMainRoute": false, "route": {"choice": {"provider": "harbor-labs", "model": "kestrel"}}},
             ],
         }))
         .unwrap();

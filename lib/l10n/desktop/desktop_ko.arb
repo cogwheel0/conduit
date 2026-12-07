@@ -2536,7 +2536,7 @@
   "desktopHermesUseTaskModelTitle": "{task}에 {model}을(를) 사용할까요?",
   "desktopHermesUseMainForAll": "모두 기본 모델 사용",
   "desktopHermesUseMainForAllTitle": "모든 백그라운드 작업에 기본 모델을 사용할까요?",
-  "desktopHermesUseMainForAllMessage": "Hermes 설정에서 각 작업에 지정한 모델과 추론 수준이 지워집니다. 관리자가 설정한 항목은 그대로 유지됩니다.",
+  "desktopHermesUseMainForAllMessage": "각 작업의 개별 모델, 추론 수준, 엔드포인트가 Hermes 설정에서 제거되며, 해당 엔드포인트에 적힌 키(또는 키를 담은 변수의 이름)와 연결 방식도 함께 제거됩니다. 관리자가 설정한 항목은 그대로 유지됩니다.",
   "desktopHermesTaskModelFor": "{task} 모델",
   "desktopHermesTaskEffortFor": "{task} 추론 수준"
 }

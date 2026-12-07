@@ -309,6 +309,8 @@ void main() {
           'reasoning_effort': 'HIGH',
         },
         'curator': {'provider': 'AUTO', 'model': ''},
+        // An effort of its own and no model.
+        'kanban_decomposer': {'reasoning_effort': 'high'},
       },
     });
 
@@ -336,6 +338,19 @@ void main() {
         const {},
       ).tasks.firstWhere((t) => t.key == 'voice_chat').route,
     ).equals(const HermesTaskRoute(effort: 'none'));
+    // On its main route: a model of its own, or an effort other than the
+    // one Hermes ships, is not.
+    bool onMain(HermesGatewayTasks t, String key) =>
+        t.tasks.firstWhere((t) => t.key == key).onMainRoute;
+    check(onMain(tasks, 'vision')).isFalse();
+    check(onMain(tasks, 'kanban_decomposer')).isFalse();
+    check(onMain(tasks, 'curator')).isTrue();
+    // Voice chat written blank is the main model's effort, not the none
+    // Hermes ships for it.
+    check(onMain(tasks, 'voice_chat')).isFalse();
+    check(
+      onMain(readHermesGatewayTasks(gateway._listed(), const {}), 'voice_chat'),
+    ).isTrue();
     final plugin = tasks.tasks.last;
     check(plugin)
       ..has((t) => t.plugin, 'plugin').isTrue()
@@ -693,6 +708,28 @@ void main() {
   });
 
   group('Use Main Model for All', () {
+    test(
+      'clears a task with only an effort of its own, and ends made',
+      () async {
+        final (service, gateway) = _service({
+          'auxiliary': {
+            'review': {'reasoning_effort': 'high'},
+          },
+        });
+        final tasks = await service.gatewayTasks();
+        check(tasks.tasks.where((t) => !t.onMainRoute).map((t) => t.key))
+            .deepEquals(['review']);
+
+        final change = await service.useMainModelForAllTasks(
+          seen: _seen(tasks),
+        );
+
+        check(change.outcome).equals(HermesGatewayModelOutcome.made);
+        check(change.current!.tasks.every((t) => t.onMainRoute)).isTrue();
+        check(gateway.sets.single).deepEquals(kHermesResetTasksBody);
+      },
+    );
+
     test('sends the reset once, with an empty model, even where the main '
         'model is held for a confirmation; made when every task reads back '
         'on the main model', () async {

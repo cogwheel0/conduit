@@ -1012,6 +1012,11 @@ abstract class HermesGatewayTaskDto with _$HermesGatewayTaskDto {
     @Default(false) bool plugin,
     String? inheritsFrom,
     @Default(HermesTaskRouteDto()) HermesTaskRouteDto route,
+
+    /// Whether it uses what it uses on the main model: no model of its own
+    /// and the effort Hermes ships for it. Use Main Model for All changes a
+    /// task only when not.
+    @Default(true) bool onMainRoute,
   }) = _HermesGatewayTaskDto;
 
   factory HermesGatewayTaskDto.fromJson(Map<String, dynamic> json) =>

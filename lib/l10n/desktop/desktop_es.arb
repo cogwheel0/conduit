@@ -2536,7 +2536,7 @@
   "desktopHermesUseTaskModelTitle": "¿Usar {model} para {task}?",
   "desktopHermesUseMainForAll": "Usar el modelo principal para todas",
   "desktopHermesUseMainForAllTitle": "¿Usar el modelo principal para todas las tareas en segundo plano?",
-  "desktopHermesUseMainForAllMessage": "Se borran el modelo y el esfuerzo definidos para cada tarea en los ajustes de Hermes. Los que fijó un administrador se mantienen.",
+  "desktopHermesUseMainForAllMessage": "Se quitan de los ajustes de Hermes el modelo, el esfuerzo y el endpoint propios de cada tarea, con la clave escrita para ese endpoint o el nombre de la variable que la contiene, y el tipo de conexión. Los que fijó un administrador se mantienen.",
   "desktopHermesTaskModelFor": "Modelo para {task}",
   "desktopHermesTaskEffortFor": "Esfuerzo de razonamiento para {task}"
 }

@@ -23921,19 +23921,25 @@ public struct HermesGatewayTaskDto: Codable, Equatable, Sendable {
   public var plugin: Bool
   public var inheritsFrom: String?
   public var route: HermesTaskRouteDto
+  /// Whether it uses what it uses on the main model: no model of its own
+  /// and the effort Hermes ships for it. Use Main Model for All changes a
+  /// task only when not.
+  public var onMainRoute: Bool
 
   public init(
     task: String,
     label: String? = nil,
     plugin: Bool = false,
     inheritsFrom: String? = nil,
-    route: HermesTaskRouteDto = HermesTaskRouteDto()
+    route: HermesTaskRouteDto = HermesTaskRouteDto(),
+    onMainRoute: Bool = true
   ) {
     self.task = task
     self.label = label
     self.plugin = plugin
     self.inheritsFrom = inheritsFrom
     self.route = route
+    self.onMainRoute = onMainRoute
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -23942,6 +23948,7 @@ public struct HermesGatewayTaskDto: Codable, Equatable, Sendable {
     case plugin
     case inheritsFrom
     case route
+    case onMainRoute
   }
 
   public init(from decoder: Decoder) throws {
@@ -23951,6 +23958,7 @@ public struct HermesGatewayTaskDto: Codable, Equatable, Sendable {
     self.plugin = try container.decodeIfPresent(Bool.self, forKey: .plugin) ?? false
     self.inheritsFrom = try container.decodeIfPresent(String.self, forKey: .inheritsFrom)
     self.route = try container.decodeIfPresent(HermesTaskRouteDto.self, forKey: .route) ?? HermesTaskRouteDto()
+    self.onMainRoute = try container.decodeIfPresent(Bool.self, forKey: .onMainRoute) ?? true
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -23960,6 +23968,7 @@ public struct HermesGatewayTaskDto: Codable, Equatable, Sendable {
     try container.encode(self.plugin, forKey: .plugin)
     try container.encodeIfPresent(self.inheritsFrom, forKey: .inheritsFrom)
     try container.encode(self.route, forKey: .route)
+    try container.encode(self.onMainRoute, forKey: .onMainRoute)
   }
 }
 

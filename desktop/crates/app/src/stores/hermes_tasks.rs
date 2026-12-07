@@ -131,9 +131,9 @@ impl BackgroundTasks {
     /// (`locked`) or has another change out (`section_busy`: the default
     /// model, the fallback list, or one of its settings); not for a task
     /// no longer drawn as it was, nor for a route that changes nothing or
-    /// that Hermes doesn't take; and Use Main Model for All only while a
-    /// task has a model of its own. The one test for a control's enabled
-    /// state and for the send.
+    /// that Hermes doesn't take; and Use Main Model for All only for the
+    /// tasks its question showed, while one of them is off its main route.
+    /// The one test for a control's enabled state and for the send.
     pub fn can(&self, edit: &TaskEdit, locked: bool, section_busy: bool) -> bool {
         if self.section != Some(Section::Ready)
             || self.change.is_some()
@@ -145,7 +145,10 @@ impl BackgroundTasks {
         }
         match edit {
             TaskEdit::UseMainForAll { seen } => {
-                seen == &self.tasks && self.tasks.iter().any(|t| t.route.choice.is_some())
+                // While some task is off its main route, as core says (an
+                // effort of its own counts; voice chat at the effort Hermes
+                // ships doesn't).
+                seen == &self.tasks && self.tasks.iter().any(|t| !t.on_main_route)
             }
             TaskEdit::Route { task, seen, target } => {
                 self.task(task).is_some_and(|t| &t.route == seen) && route_allowed(seen, target)
@@ -258,6 +261,7 @@ impl BackgroundTasks {
             TaskEdit::UseMainForAll { .. } => {
                 for t in &mut self.tasks {
                     t.route.choice = None;
+                    t.on_main_route = true;
                 }
             }
         }
@@ -394,12 +398,15 @@ mod tests {
         }
     }
 
+    /// `key` with `route`; on its main route when it has neither a model
+    /// nor an effort of its own (core says so for the daemon).
     fn task(key: &str, route: HermesTaskRouteDto) -> HermesGatewayTaskDto {
         HermesGatewayTaskDto {
             task: key.into(),
             label: None,
             plugin: false,
             inherits_from: None,
+            on_main_route: route == HermesTaskRouteDto::default(),
             route,
         }
     }
@@ -582,6 +589,38 @@ mod tests {
             })
         );
 
+        // Use Main Model for All is offered while some task is off its main
+        // route, as core says: a task with only an effort of its own counts;
+        // voice chat at the effort Hermes ships for it doesn't.
+        let effort_only = HermesTaskRouteDto {
+            choice: None,
+            effort: Some("high".into()),
+        };
+        let voice_shipped = HermesGatewayTaskDto {
+            on_main_route: true,
+            ..task(
+                "voice_chat",
+                HermesTaskRouteDto {
+                    choice: None,
+                    effort: Some("none".into()),
+                },
+            )
+        };
+        let mut only_effort = BackgroundTasks::default();
+        let t = only_effort.ask_read();
+        only_effort.answer_read(
+            t,
+            Ok(list(vec![
+                task("review", effort_only),
+                voice_shipped.clone(),
+            ])),
+        );
+        assert!(only_effort.can(&only_effort.use_main_for_all(), false, false));
+        let mut only_shipped = BackgroundTasks::default();
+        let t = only_shipped.ask_read();
+        only_shipped.answer_read(t, Ok(list(vec![voice_shipped])));
+        assert!(!only_shipped.can(&only_shipped.use_main_for_all(), false, false));
+
         // Every task on the main model: Use Main Model for All is off, and
         // Main Model isn't offered again, also to voice chat, whose effort
         // there is the one Hermes ships (none).
@@ -595,7 +634,10 @@ mod tests {
             t,
             Ok(list(vec![
                 task("vision", main.clone()),
-                task("voice_chat", shipped.clone()),
+                HermesGatewayTaskDto {
+                    on_main_route: true,
+                    ..task("voice_chat", shipped.clone())
+                },
             ])),
         );
         assert!(!all_main.can(&all_main.use_main_for_all(), false, false));

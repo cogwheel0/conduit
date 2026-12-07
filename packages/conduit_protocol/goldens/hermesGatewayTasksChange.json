@@ -6,7 +6,8 @@
       {
         "task": "vision",
         "plugin": false,
-        "route": {}
+        "route": {},
+        "onMainRoute": true
       }
     ]
   }

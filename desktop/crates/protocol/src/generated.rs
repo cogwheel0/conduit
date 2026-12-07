@@ -10037,6 +10037,15 @@ pub struct HermesGatewayTaskDto {
     pub inherits_from: Option<String>,
     #[serde(default)]
     pub route: HermesTaskRouteDto,
+    /// Whether it uses what it uses on the main model: no model of its own
+    /// and the effort Hermes ships for it. Use Main Model for All changes a
+    /// task only when not.
+    #[serde(default = "default_hermes_gateway_task_dto_on_main_route")]
+    pub on_main_route: bool,
+}
+
+fn default_hermes_gateway_task_dto_on_main_route() -> bool {
+    true
 }
 
 /// Reply to `hermes.gatewayTasks.get`: the gateway's background tasks, in

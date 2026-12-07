@@ -4,7 +4,8 @@
     {
       "task": "vision",
       "plugin": false,
-      "route": {}
+      "route": {},
+      "onMainRoute": true
     },
     {
       "task": "compression",
@@ -15,14 +16,16 @@
           "model": "lumen-7b"
         },
         "effort": "high"
-      }
+      },
+      "onMainRoute": false
     },
     {
       "task": "demo_digest",
       "label": "Daily Digest",
       "plugin": true,
       "inheritsFrom": "compression",
-      "route": {}
+      "route": {},
+      "onMainRoute": true
     }
   ]
 }

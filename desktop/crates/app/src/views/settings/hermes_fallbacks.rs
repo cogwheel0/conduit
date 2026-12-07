@@ -486,7 +486,7 @@ mod tests {
             .unwrap();
         let tasks: conduit_protocol::HermesGatewayTasksDto = serde_json::from_value(json!({
             "available": true,
-            "tasks": [{"task": "vision", "route": {"choice": {"provider": "harbor-labs", "model": "a"}}}],
+            "tasks": [{"task": "vision", "onMainRoute": false, "route": {"choice": {"provider": "harbor-labs", "model": "a"}}}],
         }))
         .unwrap();
         let task_not_stored: conduit_protocol::HermesGatewayTasksChange =
@@ -642,7 +642,7 @@ mod tests {
         };
         let tasks: conduit_protocol::HermesGatewayTasksDto = serde_json::from_value(json!({
             "available": true,
-            "tasks": [{"task": "vision", "route": {"choice": {"provider": "harbor-labs", "model": "a"}}}],
+            "tasks": [{"task": "vision", "onMainRoute": false, "route": {"choice": {"provider": "harbor-labs", "model": "a"}}}],
         }))
         .unwrap();
         let to_main = TaskEdit::Route {

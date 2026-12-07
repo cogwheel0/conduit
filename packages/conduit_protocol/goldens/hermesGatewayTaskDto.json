@@ -4,5 +4,6 @@
   "plugin": true,
   "route": {
     "effort": "low"
-  }
+  },
+  "onMainRoute": true
 }

@@ -108,6 +108,11 @@ final class HermesGatewayTask {
   final String? inheritsFrom;
 
   final HermesTaskRoute route;
+
+  /// Whether it uses what it uses on the main model
+  /// ([hermesMainTaskRoute]): no model of its own, and the effort Hermes
+  /// ships for it. Use Main Model for All changes a task only when not.
+  bool get onMainRoute => route == hermesMainTaskRoute(key);
 }
 
 /// The background tasks, in Hermes's order.
