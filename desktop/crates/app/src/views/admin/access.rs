@@ -6,20 +6,29 @@ use conduit_protocol::{AdminGroupAccess, AdminGroupKey, AdminReadFailure};
 
 use super::groups::GroupsState;
 
+/// What the latest read that ended without the lists says, over what was
+/// last read: one at a time, the newest replacing the one before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Said {
+    /// It failed: Try Again.
+    Failed(AdminReadFailure),
+    /// It ended with no answer (the session ended under it): nothing reads
+    /// by itself until the tab is entered again, Refresh or Try Again.
+    Unanswered,
+}
+
 /// The tab for one group: the last read that answered, kept through a
 /// failed read after it.
 #[derive(Clone, PartialEq)]
 pub struct AccessPane {
     pub group_id: String,
     pub read: Option<AdminGroupAccess>,
-    /// The latest read failed: Try Again, over what was last read.
-    pub failed: Option<AdminReadFailure>,
-    /// The latest read ended with no answer (the session ended under it):
-    /// nothing reads by itself until the tab is entered again, Refresh or
-    /// Try Again.
-    pub unanswered: bool,
+    pub said: Option<Said>,
     /// The read out, by its number; 0 with none.
     asked: u64,
+    /// A change to the group ended since the last read: it may reach other
+    /// things now, so it is read again.
+    behind: bool,
 }
 
 impl AccessPane {
@@ -36,14 +45,15 @@ impl AccessPane {
 impl GroupsState {
     /// Whether the Access tab, when it is the one shown, is to read: a group
     /// is shown and what it reaches isn't read, being read, or said to have
-    /// failed or gone unanswered (only an entry or Try Again reads then).
+    /// failed or gone unanswered (only an entry or Try Again reads then), or
+    /// a change to the group ended since it was read.
     pub fn access_wanted(&self) -> bool {
         !self.not_admin
             && self.creating.is_none()
             && self.group().is_some_and(|g| {
                 self.access.as_ref().is_none_or(|a| {
                     a.group_id != g.id
-                        || (a.read.is_none() && a.failed.is_none() && !a.unanswered && !a.reading())
+                        || (!a.reading() && (a.behind || (a.read.is_none() && a.said.is_none())))
                 })
             })
     }
@@ -56,7 +66,18 @@ impl GroupsState {
             && pane.asked == generation
         {
             pane.asked = 0;
-            pane.unanswered = true;
+            pane.said = Some(Said::Unanswered);
+        }
+    }
+
+    /// A change to the group ended (made, or not known): a read out is
+    /// dropped and the tab reads again, once, when it is on screen.
+    pub(super) fn access_behind(&mut self, group_id: &str) {
+        if let Some(pane) = self.access.as_mut()
+            && pane.group_id == group_id
+        {
+            pane.asked = 0;
+            pane.behind = true;
         }
     }
 
@@ -71,15 +92,15 @@ impl GroupsState {
             self.access = Some(AccessPane {
                 group_id: id.clone(),
                 read: None,
-                failed: None,
-                unanswered: false,
+                said: None,
                 asked: 0,
+                behind: false,
             });
         }
         let generation = self.next_read();
         let pane = self.access.as_mut()?;
         pane.asked = generation;
-        pane.unanswered = false;
+        pane.behind = false;
         Some((
             generation,
             AdminGroupKey {
@@ -103,13 +124,13 @@ impl GroupsState {
         pane.asked = 0;
         match reply.failure {
             Some(failure) => {
-                pane.failed = Some(failure);
+                pane.said = Some(Said::Failed(failure));
                 if failure == AdminReadFailure::NotAdmin {
                     self.not_admin = true;
                 }
             }
             None => {
-                pane.failed = None;
+                pane.said = None;
                 pane.read = Some(reply);
             }
         }
@@ -122,7 +143,9 @@ mod tests {
     use conduit_protocol::{AdminAccessItem, AdminAccessList, AdminGroupDetail};
 
     use super::*;
-    use crate::views::admin::groups::tests::{group, showing};
+    use crate::views::admin::groups::GroupAction;
+    use crate::views::admin::groups::tests::{detail, group, result, showing};
+    use conduit_protocol::AdminChangeOutcome;
 
     const ME: &str = "account-avery";
 
@@ -169,14 +192,14 @@ mod tests {
         let (g2, _) = s.access_request().unwrap();
         assert!(s.adopt_access(g2, failed("a", AdminReadFailure::Unreachable)));
         let pane = s.access.clone().unwrap();
-        assert_eq!(pane.failed, Some(AdminReadFailure::Unreachable));
+        assert_eq!(pane.said, Some(Said::Failed(AdminReadFailure::Unreachable)));
         assert_eq!(total(&s), Some(5));
         // An older request, or another group's answer, changes nothing.
         let (g3, _) = s.access_request().unwrap();
         assert!(!s.adopt_access(g2, reach("a", 9)));
         assert!(!s.adopt_access(g3, reach("b", 9)));
         assert!(s.adopt_access(g3, reach("a", 6)));
-        assert_eq!(s.access.as_ref().unwrap().failed, None);
+        assert_eq!(s.access.as_ref().unwrap().said, None);
         assert_eq!(total(&s), Some(6));
         // Entering the tab again reads again, keeping what it shows.
         let (g5, _) = s.access_request().unwrap();
@@ -213,18 +236,78 @@ mod tests {
         // read again by itself.
         s.access_dropped(g);
         let pane = s.access.clone().unwrap();
-        assert!(pane.unanswered && !pane.reading());
+        assert!(pane.said == Some(Said::Unanswered) && !pane.reading());
         assert!(!s.access_wanted());
         assert!(!s.adopt_access(g, reach("a", 5)));
         // Entered again (or Try Again): read, and no longer said.
         let (g, _) = s.access_request().unwrap();
-        assert!(!s.access.as_ref().unwrap().unanswered);
         assert!(s.adopt_access(g, reach("a", 5)));
+        assert_eq!(s.access.as_ref().unwrap().said, None);
         // With a read held, one dropped keeps it, and isn't asked again.
         let (g, _) = s.access_request().unwrap();
         s.access_dropped(g);
         assert!(!s.access_wanted());
         assert_eq!(total(&s), Some(5));
+    }
+
+    #[test]
+    fn only_the_newest_outcome_is_said() {
+        let said = |s: &GroupsState| s.access.as_ref().unwrap().said;
+        let mut s = showing(vec![group("a", None)], "a");
+        let (g, _) = s.access_request().unwrap();
+        assert!(s.adopt_access(g, reach("a", 5)));
+        // Couldn't reach, then Try Again whose session ended: only that it
+        // went unanswered is said, over the lists.
+        let (g, _) = s.access_request().unwrap();
+        s.adopt_access(g, failed("a", AdminReadFailure::Unreachable));
+        let (g, _) = s.access_request().unwrap();
+        s.access_dropped(g);
+        assert_eq!(said(&s), Some(Said::Unanswered));
+        // Unanswered, then Try Again that can't reach: only that.
+        let (g, _) = s.access_request().unwrap();
+        s.adopt_access(g, failed("a", AdminReadFailure::Unreachable));
+        assert_eq!(said(&s), Some(Said::Failed(AdminReadFailure::Unreachable)));
+        assert_eq!(total(&s), Some(5));
+    }
+
+    #[test]
+    fn a_change_to_the_group_drops_the_read_out_and_reads_once_more() {
+        let mut s = showing(vec![group("a", None)], "a");
+        let (g, _) = s.access_request().unwrap();
+        assert!(s.adopt_access(g, reach("a", 5)));
+        // A read out (from before a parent change) when the change lands:
+        // its answer is dropped, and the tab reads once more.
+        let (old, _) = s.access_request().unwrap();
+        s.start(GroupAction::Edit, Some("a".into()));
+        assert!(s.adopt_change(result(
+            AdminChangeOutcome::Made,
+            "a",
+            Some(detail(group("a", None)))
+        )));
+        assert!(!s.adopt_access(old, reach("a", 9)));
+        assert!(s.access_wanted());
+        let (g, _) = s.access_request().unwrap();
+        assert!(!s.access_wanted());
+        assert!(s.adopt_access(g, reach("a", 6)));
+        assert_eq!(total(&s), Some(6));
+        assert!(!s.access_wanted());
+        // Not known: read again too. Refused (nothing changed): not.
+        s.start(GroupAction::Edit, Some("a".into()));
+        s.adopt_change(result(
+            AdminChangeOutcome::Unknown,
+            "a",
+            Some(detail(group("a", None))),
+        ));
+        assert!(s.access_wanted());
+        let (g, _) = s.access_request().unwrap();
+        s.adopt_access(g, reach("a", 6));
+        s.start(GroupAction::Edit, Some("a".into()));
+        s.adopt_change(result(
+            AdminChangeOutcome::Refused,
+            "a",
+            Some(detail(group("a", None))),
+        ));
+        assert!(!s.access_wanted());
     }
 
     #[test]

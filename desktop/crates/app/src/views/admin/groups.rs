@@ -1179,6 +1179,10 @@ impl GroupsState {
             return true;
         }
         let made = result.outcome == AdminChangeOutcome::Made;
+        // What it reaches may have changed (a new parent): read again.
+        if result.outcome != AdminChangeOutcome::Refused {
+            self.access_behind(&result.group_id);
+        }
         if change.action == GroupAction::Create {
             if made {
                 self.creating = None;
@@ -1366,6 +1370,7 @@ impl GroupsState {
             return None;
         }
         let id = change.target?;
+        self.access_behind(&id);
         if self.selected.as_deref() != Some(id.as_str()) {
             return None;
         }
@@ -1460,7 +1465,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn detail(g: AdminGroup) -> AdminGroupDetail {
+    pub(crate) fn detail(g: AdminGroup) -> AdminGroupDetail {
         AdminGroupDetail {
             account_id: ME.into(),
             group_id: g.id.clone(),
@@ -1469,7 +1474,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn result(
+    pub(crate) fn result(
         outcome: AdminChangeOutcome,
         id: &str,
         detail: Option<AdminGroupDetail>,

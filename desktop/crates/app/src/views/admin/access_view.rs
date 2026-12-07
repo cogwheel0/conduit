@@ -9,6 +9,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, FontWeight, Role, SharedString, Window, div, px};
 
 use super::AdminWindow;
+use super::access::Said;
 use super::groups::{GroupRead, ReadFailed};
 use super::groups_view::failed_pane;
 use crate::l10n::ActiveL10n as _;
@@ -71,7 +72,11 @@ impl AdminWindow {
                 let _ = view.update(cx, |v, cx| v.read_access(cx));
             },
         );
-        let failed = pane.failed.map(|f| ReadFailed::of(GroupRead::Group, f));
+        let failed = match pane.said {
+            Some(Said::Failed(f)) => Some(ReadFailed::of(GroupRead::Group, f)),
+            _ => None,
+        };
+        let unanswered_said = pane.said == Some(Said::Unanswered);
         // The session ended under the last read: said, with Try Again.
         let unanswered = |retry: conduit_components::views::kit::ClickHandler| {
             super::message_pane(
@@ -84,7 +89,7 @@ impl AdminWindow {
         let Some(read) = pane.read else {
             return match failed {
                 Some(failed) => failed_pane(failed, server, retry, &l, &t),
-                None if pane.unanswered => unanswered(retry),
+                None if unanswered_said => unanswered(retry),
                 None => {
                     super::note("admin-access-loading", l.desktop_loading(), &t).into_any_element()
                 }
@@ -117,9 +122,7 @@ impl AdminWindow {
             .when_some(failed, |d, failed| {
                 d.child(failed_pane(failed, server, retry.clone(), &l, &t))
             })
-            .when(pane.unanswered && failed.is_none(), |d| {
-                d.child(unanswered(retry.clone()))
-            })
+            .when(unanswered_said, |d| d.child(unanswered(retry.clone())))
             .children(kinds.into_iter().map(|(id, title, list, none)| {
                 let count = if list.items.is_empty() {
                     none
