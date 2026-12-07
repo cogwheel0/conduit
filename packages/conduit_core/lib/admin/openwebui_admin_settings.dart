@@ -17,6 +17,19 @@ enum OpenWebUiAdminSettingKind {
 
   /// A group's id, or empty for none (sent as `''`, as the server stores it).
   group,
+
+  /// A whole number above 0, or empty for none: sent as a number, or null
+  /// (the server takes no string for its character limits, and stores the
+  /// folder file count's null as `''`).
+  limit,
+
+  /// Where a model answers a mention at a channel's top level: `thread` or
+  /// `channel`.
+  responseMode,
+
+  /// The server's public address: free text, sent as typed, empty as `''`
+  /// (the server takes no null for it).
+  url,
 }
 
 /// The admin settings Conduit edits in Open WebUI's admin config
@@ -30,6 +43,31 @@ const Map<String, OpenWebUiAdminSettingKind> openWebUiAdminSettingKinds = {
   'PENDING_USER_OVERLAY_CONTENT': OpenWebUiAdminSettingKind.text,
   'SHOW_ADMIN_DETAILS': OpenWebUiAdminSettingKind.flag,
   'ADMIN_EMAIL': OpenWebUiAdminSettingKind.email,
+  'ENABLE_COMMUNITY_SHARING': OpenWebUiAdminSettingKind.flag,
+  'ENABLE_MESSAGE_RATING': OpenWebUiAdminSettingKind.flag,
+  'ENABLE_FOLDERS': OpenWebUiAdminSettingKind.flag,
+  'FOLDER_MAX_FILE_COUNT': OpenWebUiAdminSettingKind.limit,
+  'ENABLE_MEMORIES': OpenWebUiAdminSettingKind.flag,
+  'ENABLE_MEMORY_SYSTEM_CONTEXT': OpenWebUiAdminSettingKind.flag,
+  'ENABLE_SKILL_LAZY_LOADING': OpenWebUiAdminSettingKind.flag,
+  'SKILL_CONTENT_MAX_CHARS': OpenWebUiAdminSettingKind.limit,
+  'SKILL_PREVIEW_MAX_CHARS': OpenWebUiAdminSettingKind.limit,
+  'VIEW_CHAT_MAX_CHARS': OpenWebUiAdminSettingKind.limit,
+  'TOOL_OUTPUT_MAX_CHARS': OpenWebUiAdminSettingKind.limit,
+  'ENABLE_NOTES': OpenWebUiAdminSettingKind.flag,
+  'ENABLE_COMMENTS': OpenWebUiAdminSettingKind.flag,
+  'ENABLE_NOTIFICATIONS': OpenWebUiAdminSettingKind.flag,
+  'ENABLE_CHANNELS': OpenWebUiAdminSettingKind.flag,
+  'ENABLE_ENCRYPTED_CHANNELS': OpenWebUiAdminSettingKind.flag,
+  'CHANNEL_MODEL_RESPONSE_MODE': OpenWebUiAdminSettingKind.responseMode,
+  'ENABLE_APPS': OpenWebUiAdminSettingKind.flag,
+  'ENABLE_CALENDAR': OpenWebUiAdminSettingKind.flag,
+  'ENABLE_AUTOMATIONS': OpenWebUiAdminSettingKind.flag,
+  'ENABLE_AUTOMATION_WEBHOOKS': OpenWebUiAdminSettingKind.flag,
+  'ENABLE_USER_WEBHOOKS': OpenWebUiAdminSettingKind.flag,
+  'ENABLE_USER_STATUS': OpenWebUiAdminSettingKind.flag,
+  'RESPONSE_WATERMARK': OpenWebUiAdminSettingKind.text,
+  'WEBUI_URL': OpenWebUiAdminSettingKind.url,
 };
 
 /// The value of a setting that, when a save turns it to that value, asks
@@ -64,6 +102,10 @@ const Set<String> openWebUiAdminConfigLeftOut = {
 /// silently not written (`routers/auths.py` `update_admin_config`).
 const Set<String> openWebUiAdminRoles = {'pending', 'user', 'admin'};
 
+/// The channel response modes the server takes. Any other value is
+/// silently not written (`routers/auths.py` `update_admin_config`).
+const Set<String> openWebUiChannelResponseModes = {'thread', 'channel'};
+
 /// Why a value can't be sent for an admin setting.
 enum OpenWebUiAdminSettingProblem {
   /// Not a setting Conduit edits.
@@ -77,6 +119,12 @@ enum OpenWebUiAdminSettingProblem {
 
   /// Not an address the server reads as one.
   email,
+
+  /// Not a whole number above 0 (nor empty, for none).
+  number,
+
+  /// A channel response mode the server doesn't take.
+  responseMode,
 }
 
 /// The settings Conduit edits, from an admin config read: each one the
@@ -108,6 +156,16 @@ OpenWebUiAdminSettingProblem? openWebUiAdminSettingProblem(
   if (kind == OpenWebUiAdminSettingKind.role &&
       !openWebUiAdminRoles.contains(value)) {
     return OpenWebUiAdminSettingProblem.role;
+  }
+  if (kind == OpenWebUiAdminSettingKind.responseMode &&
+      !openWebUiChannelResponseModes.contains(value)) {
+    return OpenWebUiAdminSettingProblem.responseMode;
+  }
+  if (kind == OpenWebUiAdminSettingKind.limit) {
+    final typed = (value as String).trim();
+    if (typed.isNotEmpty && _limit(typed) == null) {
+      return OpenWebUiAdminSettingProblem.number;
+    }
   }
   if (kind == OpenWebUiAdminSettingKind.email) {
     final email = (value as String).trim();
@@ -164,8 +222,19 @@ Map<String, Object?> openWebUiAdminConfigBody(
   };
 }
 
+/// [typed] as a limit: a whole number above 0, else null.
+int? _limit(String typed) {
+  if (!RegExp(r'^[0-9]+$').hasMatch(typed)) return null;
+  final n = int.tryParse(typed);
+  return n != null && n > 0 ? n : null;
+}
+
 Object? _sent(OpenWebUiAdminSettingKind kind, Object value) => switch (kind) {
-  OpenWebUiAdminSettingKind.flag || OpenWebUiAdminSettingKind.role => value,
+  OpenWebUiAdminSettingKind.flag ||
+  OpenWebUiAdminSettingKind.role ||
+  OpenWebUiAdminSettingKind.responseMode ||
+  OpenWebUiAdminSettingKind.url => value,
+  OpenWebUiAdminSettingKind.limit => _limit((value as String).trim()),
   OpenWebUiAdminSettingKind.group => (value as String).trim(),
   OpenWebUiAdminSettingKind.text => (value as String).isEmpty ? null : value,
   OpenWebUiAdminSettingKind.email =>

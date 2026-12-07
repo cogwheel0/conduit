@@ -1048,6 +1048,7 @@ void main() {
       'PENDING_USER_OVERLAY_CONTENT',
       'SHOW_ADMIN_DETAILS',
       'ADMIN_EMAIL',
+      'WEBUI_URL',
     ]);
     check(read.settings.first).equals(
       const AdminSetting(
