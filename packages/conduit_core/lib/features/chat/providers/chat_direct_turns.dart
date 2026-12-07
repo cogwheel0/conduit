@@ -985,6 +985,12 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
   _requireDirectOwnerAuthSession(ref, owner);
   final sensitiveProviderValues = directProfileSensitiveValues(route.profile);
   final streamLimits = ref.read(directNormalizedStreamLimitsProvider);
+  if (streamLimits.firstEventTimeout <= Duration.zero) {
+    throw ArgumentError.value(
+      streamLimits.firstEventTimeout,
+      'direct normalized stream first event timeout',
+    );
+  }
   if (streamLimits.idleTimeout <= Duration.zero) {
     throw ArgumentError.value(
       streamLimits.idleTimeout,
@@ -1336,7 +1342,11 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
 
   try {
     final iterator = StreamIterator<DirectStreamEvent>(run.events);
-    final streamElapsed = Stopwatch()..start();
+    final pace = DirectStreamPace(
+      firstEventTimeout: streamLimits.firstEventTimeout,
+      idleTimeout: streamLimits.idleTimeout,
+      maxDuration: streamLimits.maxDuration,
+    );
     var cancellationWasSignalled = false;
     var ownerAuthWasRevoked = false;
     var sawTerminalEvent = false;
@@ -1387,34 +1397,23 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             stackTrace: null,
           ));
         } else {
-          final remaining = streamLimits.maxDuration - streamElapsed.elapsed;
-          if (remaining <= Duration.zero) {
+          final next = pace.next();
+          if (next.wait <= Duration.zero) {
             move.complete((
               cancelled: false,
               done: false,
               event: null,
-              error: const DirectProviderException(
-                'The provider stream exceeded Conduit\'s time limit.',
-              ),
+              error: directStreamTimeout(exceedsMax: next.exceedsMax),
               stackTrace: StackTrace.current,
             ));
           } else {
-            final reachesAbsoluteDeadline =
-                remaining.compareTo(streamLimits.idleTimeout) <= 0;
-            final wait = reachesAbsoluteDeadline
-                ? remaining
-                : streamLimits.idleTimeout;
-            moveDeadline = Timer(wait, () {
+            moveDeadline = Timer(next.wait, () {
               if (move.isCompleted) return;
               move.complete((
                 cancelled: false,
                 done: false,
                 event: null,
-                error: DirectProviderException(
-                  reachesAbsoluteDeadline
-                      ? 'The provider stream exceeded Conduit\'s time limit.'
-                      : 'The provider stream timed out while waiting for data.',
-                ),
+                error: directStreamTimeout(exceedsMax: next.exceedsMax),
                 stackTrace: StackTrace.current,
               ));
             });
@@ -1476,6 +1475,12 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
         // emit buffered events before its stream closes; those events belong
         // neither to a stopped snapshot nor to a same-id replacement.
         if (!registry.owns(reservation, run)) continue;
+        if (event is DirectToolCallCompleted) {
+          // The next tool round is another request to the provider.
+          pace.nextRequest();
+        } else if (directEventStartsAnswer(event)) {
+          pace.answered();
+        }
         normalizedBudget.addEvent();
         DirectStreamEvent normalizedEvent = event;
         switch (event) {
@@ -1715,7 +1720,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             },
             isStreaming: true,
           );
-          streamElapsed.stop();
+          pace.pause();
           try {
             await _persistCompletedDirectAssistant(
               ref,
@@ -1724,7 +1729,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
               isCurrentGeneration: () => registry.isLatest(reservation),
             );
           } finally {
-            streamElapsed.start();
+            pace.resume();
           }
         }
         if (projectedEvent is DirectGeneratedImage) {
@@ -1745,7 +1750,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
           // Local durability is independent of provider processing time. A
           // slow database write must not consume the stream's duration budget
           // and discard already-buffered acknowledgement events.
-          streamElapsed.stop();
+          pace.pause();
           try {
             await _persistCompletedDirectAssistant(
               ref,
@@ -1754,7 +1759,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
               isCurrentGeneration: () => registry.isLatest(reservation),
             );
           } finally {
-            streamElapsed.start();
+            pace.resume();
           }
         }
         // The normalized terminal event is the protocol boundary. Provider
@@ -1777,7 +1782,6 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
         terminalFailureStack = StackTrace.current;
       }
     } finally {
-      streamElapsed.stop();
       ownerAuthEpochSubscription?.close();
       // A hostile adapter may never close its stream and may return a cancel
       // future that never settles. Detach without awaiting it; the registry's
