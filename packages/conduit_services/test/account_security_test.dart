@@ -833,6 +833,23 @@ void main() {
       check((await profile.twoStepSetup(_mine)).manualKey).equals(key);
     });
 
+    test('a confirm asked once a newer start was asked expires instead of '
+        'running against that newer step', () async {
+      serve();
+      check((await profile.replaceTwoStep(asked())).ok).isTrue();
+      final held = owui.hold('POST', start, 200, {
+        'challenge_token': 'demo-step-replace-2',
+        'next_step': 'enroll',
+      });
+      final second = profile.replaceTwoStep(asked());
+      await held.arrived;
+      final confirming = profile.confirmTwoStep(asked(fresh));
+      held.release();
+      check((await second).ok).isTrue();
+      await refused(confirming, ConduitErrorCodes.twoStepExpired);
+      check(owui.asked).not((it) => it.contains('POST $confirm'));
+    });
+
     test('a request named for an account no longer in use drops nothing of '
         'the replacement under way', () async {
       serve();

@@ -885,6 +885,9 @@ final class ProfileService {
   /// for another try; an expired one is gone.
   Future<OkResult> confirmTwoStep(AccountTwoStepCode request) {
     final session = _session();
+    // The step the user saw when they confirmed: one a newer start replaced
+    // before this confirm's turn is not this code's.
+    final askedFor = _replacement;
     return _oneAtATime(() async {
       final auth =
           _auth ??
@@ -895,6 +898,9 @@ final class ProfileService {
       final api = _apiFor(request.accountId);
       _stillIn(session, api);
       final replacement = _currentReplacement(request.accountId);
+      if (!identical(replacement, askedFor)) {
+        throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
+      }
       final code = request.code.trim();
       if (code.isEmpty) {
         throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);

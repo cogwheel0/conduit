@@ -88,6 +88,10 @@ pub struct AccountSecurityPane {
     /// The code for a two-step change (see the module's note on when it
     /// goes).
     pub code: Entity<InputState>,
+    /// The code from the new authenticator app, while replacing: its own
+    /// field, used only for Continue, so a new app's code can never reach
+    /// Generate as a current one.
+    pub new_code: Entity<InputState>,
     /// The code is one of the account's recovery codes.
     pub recovery: bool,
     /// Generate Recovery Codes is out.
@@ -114,6 +118,9 @@ pub struct AccountSecurityPane {
     /// lost), or one is under way. Leaving cancels it; cleared once the
     /// daemon holds none (refused, spent, expired) or the Cancel has gone.
     daemon_may_hold: bool,
+    /// Moves on with each start and each end of a step: a start's answer
+    /// for one cancelled since changes nothing.
+    start_round: u64,
     /// The new authenticator's key, once the daemon answered.
     pub setup: Option<TwoStepSetup>,
     pub setup_state: SetupState,
@@ -165,12 +172,24 @@ impl AccountSecurityPane {
     pub fn new(stores: Stores, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let l10n = cx.l10n().clone();
         let code = forms::input(l10n.desktop_required_placeholder(), false, window, cx);
+        let new_code = forms::input(l10n.desktop_required_placeholder(), false, window, cx);
         let subscriptions = vec![
+            cx.subscribe_in(
+                &new_code,
+                window,
+                |this: &mut Self, _, e: &InputEvent, window, cx| match e {
+                    InputEvent::PressEnter { .. } => this.confirm(window, cx),
+                    InputEvent::Change if !this.regen_busy => {
+                        this.regen_note = None;
+                        cx.notify();
+                    }
+                    _ => {}
+                },
+            ),
             cx.subscribe_in(
                 &code,
                 window,
                 |this: &mut Self, _, e: &InputEvent, window, cx| match e {
-                    InputEvent::PressEnter { .. } if this.replacing => this.confirm(window, cx),
                     InputEvent::PressEnter { .. } => this.regenerate(window, cx),
                     // An edit clears the refusal, not the need to sign in
                     // again first.
@@ -237,10 +256,12 @@ impl AccountSecurityPane {
             // so does a replacement's new key, its QR code and any reply or
             // app lookup still out for it (focus loss alone keeps them: the
             // user is in the authenticator app).
-            cx.observe_window_visibility(window, |this: &mut Self, visibility, _, cx| {
+            cx.observe_window_visibility(window, |this: &mut Self, visibility, window, cx| {
                 if !visibility.is_visible() {
                     this.hide_key(cx);
                     this.cancel_replace(cx);
+                    this.new_code
+                        .update(cx, |i, cx| i.set_value("", window, cx));
                 }
             }),
         ];
@@ -266,6 +287,7 @@ impl AccountSecurityPane {
             two_step_busy: false,
             manage_open: false,
             code,
+            new_code,
             recovery: false,
             regen_busy: false,
             sign_in_busy: false,
@@ -275,6 +297,7 @@ impl AccountSecurityPane {
             replacing: false,
             replace_out: false,
             daemon_may_hold: false,
+            start_round: 0,
             setup: None,
             setup_state: SetupState::Idle,
             qr: None,
@@ -378,7 +401,7 @@ impl AccountSecurityPane {
     /// and the sign-in shows the codes; not known, it is signed out all the
     /// same and the sign-in says so. Never sent again by itself.
     pub fn regenerate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.regen_busy || self.sign_in_busy {
+        if self.regen_busy || self.sign_in_busy || self.replacing {
             return;
         }
         let code = forms::text(&self.code, cx);
@@ -484,17 +507,22 @@ impl AccountSecurityPane {
                 recovery: self.recovery,
             });
         let asked = self.key_asked(cx);
+        self.start_round += 1;
+        let round = self.start_round;
         self.regen_busy = true;
         self.replace_out = true;
         self.daemon_may_hold = true;
         self.regen_note = None;
         self.clear_code(window, cx);
         cx.notify();
-        cx.spawn(
-            async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncWindowContext| {
                 let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    if !s.key_current(&asked, cx) || !s.replace_out {
+                let _ = this.update_in(cx, |s, window, cx| {
+                    // Only this start's own answer: one cancelled since, and
+                    // perhaps begun again, is left alone.
+                    if !s.key_current(&asked, cx) || round != s.start_round {
                         return;
                     }
                     s.regen_busy = false;
@@ -504,11 +532,11 @@ impl AccountSecurityPane {
                             s.replacing = true;
                             s.recovery = false;
                             s.setup_round += 1;
+                            s.new_code.update(cx, |i, cx| i.set_value("", window, cx));
                             s.load_setup(cx);
                         }
                         Err(e) => {
-                            // Kept at the daemon only if its answer was lost.
-                            s.daemon_may_hold = Self::outcome_unknown(&e);
+                            s.daemon_may_hold = Self::daemon_may_still_hold(&e, false);
                             s.change_refused(&e, "profile.twoStep.replace", cx);
                         }
                     }
@@ -620,11 +648,12 @@ impl AccountSecurityPane {
         if !self.can_confirm(cx) {
             return;
         }
-        let code = forms::text(&self.code, cx);
+        let code = forms::text(&self.new_code, cx);
         let Some(account_id) = self.account_id(cx) else {
             return;
         };
         let account = account_id.clone();
+        let round = self.setup_round;
         let call = self
             .rpc(cx)
             .call::<methods::ProfileTwoStepConfirm>(&AccountTwoStepCode {
@@ -635,7 +664,8 @@ impl AccountSecurityPane {
         let asked = self.key_asked(cx);
         self.regen_busy = true;
         self.regen_note = None;
-        self.clear_code(window, cx);
+        self.new_code
+            .update(cx, |i, cx| i.set_value("", window, cx));
         cx.notify();
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
@@ -652,6 +682,13 @@ impl AccountSecurityPane {
                         return;
                     }
                     s.regen_busy = false;
+                    // The step it was sent for ended meanwhile (cancelled, the
+                    // window hidden): only lost codes are told.
+                    if round != s.setup_round {
+                        s.codes_lost |= codes_lost;
+                        cx.notify();
+                        return;
+                    }
                     match result {
                         // Spent at the daemon: nothing to cancel.
                         Ok(_) => {
@@ -664,13 +701,21 @@ impl AccountSecurityPane {
                             s.codes_lost = true;
                         }
                         Err(e) => {
-                            // A wrong code, or too many: the daemon keeps the
-                            // step for another try; anything else ends it.
-                            s.daemon_may_hold = matches!(
+                            s.daemon_may_hold = Self::daemon_may_still_hold(&e, true);
+                            // A wrong code, or too many, keeps the step for
+                            // another try; the daemon dropped it on any other
+                            // answer, and the key goes with it.
+                            let retry = matches!(
                                 e.code.as_str(),
                                 "auth.twoStepInvalidCode" | "auth.twoStepTooManyAttempts"
                             );
+                            if !retry {
+                                s.end_replace();
+                            }
                             s.change_refused(&e, "profile.twoStep.confirm", cx);
+                            if !retry && e.code.as_str() == "auth.sessionExpired" {
+                                s.regen_note = Some(RegenNote::Failed);
+                            }
                         }
                     }
                     cx.notify();
@@ -687,7 +732,21 @@ impl AccountSecurityPane {
             && self.setup.is_some()
             && !self.regen_busy
             && !self.sign_in_busy
-            && !forms::text(&self.code, cx).is_empty()
+            && !forms::text(&self.new_code, cx).is_empty()
+    }
+
+    /// Whether the daemon may still hold the replacement after a start's
+    /// (`confirming` false) or a confirm's refusal: when the answer was lost
+    /// on the way (it isn't known whether the request reached it), and, for
+    /// a confirm, after a wrong code or too many, which keep the step. Any
+    /// other refusal means it holds none.
+    fn daemon_may_still_hold(e: &RpcError, confirming: bool) -> bool {
+        Self::outcome_unknown(e)
+            || (confirming
+                && matches!(
+                    e.code.as_str(),
+                    "auth.twoStepInvalidCode" | "auth.twoStepTooManyAttempts"
+                ))
     }
 
     /// The Cancel button, while replacing: as [`Self::cancel_replace`], and
@@ -697,6 +756,8 @@ impl AccountSecurityPane {
         self.cancel_replace(cx);
         self.regen_note = None;
         self.clear_code(window, cx);
+        self.new_code
+            .update(cx, |i, cx| i.set_value("", window, cx));
         cx.notify();
     }
 
@@ -740,6 +801,7 @@ impl AccountSecurityPane {
     /// The replacement's step is over: its key, QR code and any answer
     /// still out for it go.
     fn end_replace(&mut self) {
+        self.start_round += 1;
         self.replacing = false;
         self.replace_out = false;
         self.setup = None;
@@ -1246,7 +1308,9 @@ impl AccountSecurityPane {
                 RegenNote::Failed => l10n.desktop_action_failed(),
                 RegenNote::NotKnown => l10n.desktop_account_change_outcome_unknown(),
                 RegenNote::NotKnownUnread => l10n.desktop_account_change_unverified(),
-                RegenNote::Expired => l10n.two_step_expired(),
+                // The sign-in's "expired" text sends the user back to sign
+                // in; here the step starts again from a current code.
+                RegenNote::Expired => l10n.desktop_action_failed(),
             })
         });
         let typed = !forms::text(&self.code, cx).is_empty();
@@ -1375,7 +1439,7 @@ impl AccountSecurityPane {
                 cx,
             ))
             .child(setup)
-            .child(forms::field(label, &self.code, None, error, window, cx))
+            .child(forms::field(label, &self.new_code, None, error, window, cx))
             .child(
                 div()
                     .flex()
@@ -1740,9 +1804,14 @@ mod tests {
         assert!(!view.read_with(vcx, |v, _| v.two_step_busy));
     }
 
+    /// Types into the field shown: the new app's while replacing, the
+    /// current code's otherwise.
     fn type_code(view: &Entity<AccountSecurityPane>, vcx: &mut VisualTestContext, code: &str) {
         view.update_in(vcx, |v, window, cx| {
-            v.code.update(cx, |i, cx| i.set_value(code, window, cx));
+            let field = if v.replacing { &v.new_code } else { &v.code };
+            field
+                .clone()
+                .update(cx, |i, cx| i.set_value(code, window, cx));
         });
     }
 
@@ -2072,6 +2141,179 @@ mod tests {
         }
     }
 
+    /// A late answer changes nothing it was not asked about: a start, or a
+    /// confirm, whose step was cancelled (here by hiding the window) and
+    /// begun again leaves the new one alone.
+    #[gpui_kit::test]
+    fn an_answer_for_a_cancelled_step_leaves_the_next_one_alone(cx: &mut TestAppContext) {
+        // A start cancelled while out, then a second start: the first one's
+        // answer, refused as superseded or made, lands first.
+        for first in [
+            Err(conduit_daemon::protocol::error(
+                "auth.twoStepExpired",
+                "superseded",
+            )),
+            Ok(conduit_protocol::OkResult { ok: true }),
+        ] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
+            daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
+            daemon.once::<methods::ProfileTwoStepReplace>(first);
+            daemon.once::<methods::ProfileTwoStepReplace>(Ok(conduit_protocol::OkResult {
+                ok: true,
+            }));
+            let starts = daemon.hold::<methods::ProfileTwoStepReplace>();
+            let (_stores, view, vcx) = pane(&daemon, "two-step-replace-late-start", cx);
+            view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
+            type_code(&view, vcx, "424242");
+            view.update_in(vcx, |v, window, cx| v.replace(window, cx));
+            vcx.run_until_parked();
+            vcx.simulate_visibility_change(gpui_kit::WindowVisibility::Hidden);
+            vcx.simulate_visibility_change(gpui_kit::WindowVisibility::Visible);
+            vcx.run_until_parked();
+            type_code(&view, vcx, "535353");
+            view.update_in(vcx, |v, window, cx| v.replace(window, cx));
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::ProfileTwoStepReplace>().len(), 2);
+            starts.release();
+            vcx.run_until_parked();
+            view.read_with(vcx, |v, _| {
+                assert!(v.replacing, "the first start's answer ended the second");
+                assert_eq!(
+                    v.setup.as_ref().map(|s| s.manual_key.as_str()),
+                    Some("DEMOKEYAAAA")
+                );
+                assert_eq!(v.regen_note, None, "the first start's refusal was shown");
+            });
+            let cancels = daemon.calls::<methods::ProfileTwoStepCancel>().len();
+            view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
+            vcx.run_until_parked();
+            assert_eq!(
+                daemon.calls::<methods::ProfileTwoStepCancel>().len(),
+                cancels + 1,
+                "the second start's replacement was not cancelled on leaving"
+            );
+        }
+
+        // A confirm out when the step is cancelled: its late refusal says
+        // nothing, and marks nothing as held at the daemon.
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
+        daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
+        daemon.once::<methods::ProfileTwoStepConfirm>(Err(conduit_daemon::protocol::error(
+            "auth.twoStepInvalidCode",
+            "refused",
+        )));
+        let confirm = daemon.hold::<methods::ProfileTwoStepConfirm>();
+        let (_stores, view, vcx) = pane(&daemon, "two-step-replace-late-confirm", cx);
+        view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
+        type_code(&view, vcx, "424242");
+        view.update_in(vcx, |v, window, cx| v.replace(window, cx));
+        vcx.run_until_parked();
+        type_code(&view, vcx, "535353");
+        view.update_in(vcx, |v, window, cx| v.confirm(window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_visibility_change(gpui_kit::WindowVisibility::Hidden);
+        vcx.run_until_parked();
+        confirm.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.regen_note, None, "a cancelled step's refusal was shown");
+            assert!(!v.regen_busy);
+            assert!(!v.daemon_may_hold, "a cancelled step marked as held");
+        });
+    }
+
+    /// A confirm whose answer was lost may have left the step at the daemon:
+    /// leaving still cancels it. One the daemon dropped (the session refused,
+    /// a sign-in too old) takes the new key off the screen.
+    #[gpui_kit::test]
+    fn a_confirm_drops_the_key_exactly_when_the_daemon_dropped_the_step(cx: &mut TestAppContext) {
+        for (code, dropped, note, cancels_on_leaving) in [
+            ("rpc.timeout", true, None, 1),
+            ("auth.sessionExpired", true, Some(RegenNote::Failed), 0),
+            ("auth.twoStepSignInFirst", true, None, 0),
+            (
+                "auth.twoStepInvalidCode",
+                false,
+                Some(RegenNote::InvalidCode),
+                1,
+            ),
+        ] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
+            daemon
+                .returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
+            daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
+            daemon.once::<methods::ProfileTwoStepConfirm>(Err(conduit_daemon::protocol::error(
+                code, "refused",
+            )));
+            let (_stores, view, vcx) = pane(&daemon, "two-step-replace-confirm-drop", cx);
+            view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
+            type_code(&view, vcx, "424242");
+            view.update_in(vcx, |v, window, cx| v.replace(window, cx));
+            vcx.run_until_parked();
+            type_code(&view, vcx, "535353");
+            view.update_in(vcx, |v, window, cx| v.confirm(window, cx));
+            vcx.run_until_parked();
+            view.read_with(vcx, |v, _| {
+                assert_eq!(v.setup.is_none(), dropped, "{code}: key on screen");
+                if code != "rpc.timeout" {
+                    assert_eq!(v.regen_note, note, "{code}");
+                }
+                if code == "auth.twoStepSignInFirst" {
+                    assert!(v.sign_in_first);
+                }
+            });
+            view.update_in(vcx, |v, window, cx| {
+                if v.manage_open {
+                    v.toggle_manage(window, cx);
+                }
+            });
+            vcx.run_until_parked();
+            assert_eq!(
+                daemon.calls::<methods::ProfileTwoStepCancel>().len(),
+                cancels_on_leaving,
+                "{code}"
+            );
+        }
+    }
+
+    /// A code typed for the new app never reaches Generate: it has its own
+    /// field, emptied when the window is hidden and when a step begins.
+    #[gpui_kit::test]
+    fn a_new_apps_code_never_reaches_generate(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
+        daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
+        let (_stores, view, vcx) = pane(&daemon, "two-step-replace-code-apart", cx);
+        view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
+        type_code(&view, vcx, "424242");
+        view.update_in(vcx, |v, window, cx| v.replace(window, cx));
+        vcx.run_until_parked();
+        type_code(&view, vcx, "535353");
+        vcx.simulate_visibility_change(gpui_kit::WindowVisibility::Hidden);
+        vcx.simulate_visibility_change(gpui_kit::WindowVisibility::Visible);
+        vcx.run_until_parked();
+        view.update_in(vcx, |v, window, cx| {
+            assert!(!v.replacing);
+            assert!(
+                forms::text(&v.new_code, cx).is_empty(),
+                "the new app's code stayed"
+            );
+            v.regenerate(window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(
+            daemon
+                .calls::<methods::ProfileTwoStepRegenerate>()
+                .is_empty(),
+            "a new app's code went to Generate"
+        );
+    }
+
     /// Enter, like Continue, sends nothing until the new key is shown.
     #[gpui_kit::test]
     fn enter_confirms_only_once_the_new_key_is_shown(cx: &mut TestAppContext) {
@@ -2090,7 +2332,7 @@ mod tests {
         view.update_in(vcx, |v, window, cx| {
             assert!(v.replacing && v.setup.is_none());
             assert!(!v.can_confirm(cx), "Continue enabled with no key shown");
-            v.code.update(cx, |i, cx| {
+            v.new_code.update(cx, |i, cx| {
                 i.focus(window, cx);
             });
         });
@@ -2407,13 +2649,22 @@ mod tests {
         // A replacement's new key too: cancelled for its account, and an app
         // lookup still out for it opens nothing.
         daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
-        daemon.returns::<methods::ProfileTwoStepSetup>(new_key("DEMOKEYAAAA"));
+        daemon.returns::<methods::ProfileTwoStepSetup>(TwoStepSetup {
+            // An invented drawing, not a code.
+            qr_svg: Some(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">\
+                 <rect width=\"8\" height=\"8\"/></svg>"
+                    .into(),
+            ),
+            ..new_key("DEMOKEYAAAA")
+        });
         vcx.simulate_visibility_change(gpui_kit::WindowVisibility::Visible);
         view.update_in(vcx, |v, window, cx| v.toggle_manage(window, cx));
         type_code(&view, vcx, "424242");
         view.update_in(vcx, |v, window, cx| v.replace(window, cx));
         vcx.run_until_parked();
         let (asked, uri) = view.read_with(vcx, |v, cx| {
+            assert!(v.qr.is_some(), "no QR code drawn to clear");
             (
                 (v.key_asked(cx), v.setup_round),
                 v.setup.as_ref().unwrap().authenticator_uri.clone(),
