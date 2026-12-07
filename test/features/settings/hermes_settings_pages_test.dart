@@ -72,9 +72,11 @@ void _store({
   bool enabled = true,
   HermesConnectionsDocument? connections,
   PreferredBackend? preferred,
+  InMemoryKeyValueStore Function(Map<String, Object?> seed) using =
+      InMemoryKeyValueStore.new,
 }) {
   PreferencesStore.debugOverride(
-    InMemoryKeyValueStore(<String, Object?>{
+    using(<String, Object?>{
       PreferenceKeys.hermesEnabled: enabled,
       PreferenceKeys.hermesConnections: (connections ?? _connections())
           .encode(),
@@ -175,8 +177,11 @@ final class _DashboardEditor {
     required _OpenGateway gateway,
     required SecureKeyValueStore secrets,
     HermesDashboardBridge? dashboard,
+    InMemoryKeyValueStore Function(Map<String, Object?> seed) preferences =
+        InMemoryKeyValueStore.new,
   }) async {
     _store(
+      using: preferences,
       connections: _connections(
         workBaseUrl: gateway.baseUrl,
         workDesktop: true,
@@ -639,6 +644,32 @@ void main() {
     check(editor.browser.opened).equals(1);
     check((await editor.saved()).desktopAuthKind)
         .equals(HermesDesktopAuthKind.nativePkce);
+  });
+
+  test('a switch that cannot be saved lists no native profiles', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final blockedHttp = HttpOverrides.current;
+    HttpOverrides.global = _RealHttpOverrides();
+    addTearDown(() => HttpOverrides.global = blockedHttp);
+    final gateway = await _OpenGateway.start();
+    addTearDown(gateway.close);
+    late final _RefusesConnectionsWrite preferences;
+    final editor = await _DashboardEditor.open(
+      gateway: gateway,
+      secrets: secrets,
+      preferences: (seed) => preferences = _RefusesConnectionsWrite(seed),
+    );
+    editor.browser
+      ..signsIn = true
+      // The browser signs in; the save after it cannot be written.
+      ..whileOpen = () async => preferences.refusing = true;
+
+    await editor.module.handleChange(_DashboardEditor.offer, true, _l10n);
+
+    check(preferences.refused).isTrue();
+    check((await editor.saved()).desktopAuthKind)
+        .equals(HermesDesktopAuthKind.dashboardCookie);
+    check(gateway.profileListings).equals(0);
   });
 
   group('a profile listing begun before the switch', () {
@@ -1428,6 +1459,23 @@ final class _RotatesWhileSwitching extends InMemorySecureKeyValueStore {
 
 /// Secure storage that locks as native tokens are first written to
 /// [failingKey]: reads of it throw until [unlock].
+/// Preferences that refuse to write the connections once [refusing].
+final class _RefusesConnectionsWrite extends InMemoryKeyValueStore {
+  _RefusesConnectionsWrite(super.seed);
+
+  bool refusing = false;
+  bool refused = false;
+
+  @override
+  Future<bool> setString(String key, String value) {
+    if (refusing && key == PreferenceKeys.hermesConnections) {
+      refused = true;
+      throw StateError('preferences unavailable');
+    }
+    return super.setString(key, value);
+  }
+}
+
 final class _LocksAfterNativeTokens extends _FailingSecrets {
   _LocksAfterNativeTokens(super.seed, {required super.failingKey})
     : super(failures: 0);
