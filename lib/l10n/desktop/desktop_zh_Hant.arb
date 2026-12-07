@@ -2479,6 +2479,7 @@
   "desktopAdminAccessNoModels": "沒有可存取的模型",
   "desktopAdminAccessNoKnowledge": "沒有可存取的知識庫",
   "desktopAdminAccessNoTools": "沒有可存取的工具",
+  "desktopAdminAccessUnanswered": "無法讀取此群組可存取的內容。",
   "desktopAdminDefaultsNotSent": "儲存前無法讀取預設權限，因此未傳送任何內容。你的變更仍在。",
   "desktopAdminDefaultsMadeUnread": "變更已完成，但無法重新讀取預設權限。此處顯示的是已儲存的內容。"
 }

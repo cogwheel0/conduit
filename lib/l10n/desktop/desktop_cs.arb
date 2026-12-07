@@ -2479,6 +2479,7 @@
   "desktopAdminAccessNoModels": "Žádné dostupné modely",
   "desktopAdminAccessNoKnowledge": "Žádné dostupné znalostní báze",
   "desktopAdminAccessNoTools": "Žádné dostupné nástroje",
+  "desktopAdminAccessUnanswered": "Nepodařilo se načíst, k čemu má tato skupina přístup.",
   "desktopAdminDefaultsNotSent": "Výchozí oprávnění se před uložením nepodařilo načíst, takže nic nebylo odesláno. Vaše změny tu stále jsou.",
   "desktopAdminDefaultsMadeUnread": "Změna byla provedena, ale výchozí oprávnění se nepodařilo znovu načíst. Zobrazuje se to, co bylo uloženo."
 }

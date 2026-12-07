@@ -2479,6 +2479,7 @@
   "desktopAdminAccessNoModels": "没有可访问的模型",
   "desktopAdminAccessNoKnowledge": "没有可访问的知识库",
   "desktopAdminAccessNoTools": "没有可访问的工具",
+  "desktopAdminAccessUnanswered": "无法读取此群组可访问的内容。",
   "desktopAdminDefaultsNotSent": "保存前无法读取默认权限，因此未发送任何内容。你的更改仍在。",
   "desktopAdminDefaultsMadeUnread": "更改已完成，但无法重新读取默认权限。此处显示的是已保存的内容。"
 }

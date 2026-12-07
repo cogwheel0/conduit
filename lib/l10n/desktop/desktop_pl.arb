@@ -2479,6 +2479,7 @@
   "desktopAdminAccessNoModels": "Brak dostępnych modeli",
   "desktopAdminAccessNoKnowledge": "Brak dostępnych baz wiedzy",
   "desktopAdminAccessNoTools": "Brak dostępnych narzędzi",
+  "desktopAdminAccessUnanswered": "Nie udało się odczytać, do czego ma dostęp ta grupa.",
   "desktopAdminDefaultsNotSent": "Nie udało się odczytać uprawnień domyślnych przed zapisem, więc nic nie zostało wysłane. Twoje zmiany wciąż tu są.",
   "desktopAdminDefaultsMadeUnread": "Zmiana została wprowadzona, ale nie udało się ponownie odczytać uprawnień domyślnych. Widzisz to, co zostało zapisane."
 }

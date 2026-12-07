@@ -2479,6 +2479,7 @@
   "desktopAdminAccessNoModels": "アクセスできるモデルはありません",
   "desktopAdminAccessNoKnowledge": "アクセスできるナレッジベースはありません",
   "desktopAdminAccessNoTools": "アクセスできるツールはありません",
+  "desktopAdminAccessUnanswered": "このグループがアクセスできるものを読み込めませんでした。",
   "desktopAdminDefaultsNotSent": "保存前にデフォルトの権限を読み込めなかったため、何も送信されませんでした。変更はそのまま残っています。",
   "desktopAdminDefaultsMadeUnread": "変更は行われましたが、デフォルトの権限を再読み込みできませんでした。保存した内容を表示しています。"
 }

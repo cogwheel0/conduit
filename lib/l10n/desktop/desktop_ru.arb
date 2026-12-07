@@ -2479,6 +2479,7 @@
   "desktopAdminAccessNoModels": "Нет доступных моделей",
   "desktopAdminAccessNoKnowledge": "Нет доступных баз знаний",
   "desktopAdminAccessNoTools": "Нет доступных инструментов",
+  "desktopAdminAccessUnanswered": "Не удалось прочитать, к чему у этой группы есть доступ.",
   "desktopAdminDefaultsNotSent": "Разрешения по умолчанию не удалось прочитать перед сохранением, поэтому ничего не отправлено. Ваши изменения на месте.",
   "desktopAdminDefaultsMadeUnread": "Изменение внесено, но разрешения по умолчанию не удалось прочитать снова. Показано то, что было сохранено."
 }

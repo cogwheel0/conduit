@@ -1169,10 +1169,20 @@ impl AdminWindow {
         self.section = section;
         if self.fresh.take_behind(section) {
             self.refresh_section(section, cx);
-        } else if section == Section::Groups && self.groups.groups().is_empty() {
-            self.read_groups(cx);
+        } else {
+            if section == Section::Groups && self.groups.groups().is_empty() {
+                self.read_groups(cx);
+            }
+            // Back on Access: an entry to it.
+            self.read_access(cx);
         }
         cx.notify();
+    }
+
+    /// The Access tab is what the window shows: Groups, on that tab. No
+    /// Access read starts otherwise.
+    fn access_on_screen(&self) -> bool {
+        self.section == Section::Groups && self.group_tab == GroupTab::Access
     }
 
     /// Everything `section` shows, read again.
@@ -1186,9 +1196,9 @@ impl AdminWindow {
                 if self.groups.permissions.is_some() {
                     self.read_permissions(cx);
                 }
-                // The preview reads every model, knowledge base and tool:
-                // only while Access is shown (entering it reads).
-                if self.group_tab == GroupTab::Access && self.groups.access.is_some() {
+                // Only while Access is on screen (`read_access`); a hidden
+                // pane is read when it is entered.
+                if self.groups.access.is_some() {
                     self.read_access(cx);
                 }
                 if self.groups.defaults.is_some() {
@@ -2269,6 +2279,7 @@ mod tests {
         let reads = || daemon.calls::<AdminGroupsAccess>().len();
         view.update(vcx, |v, cx| {
             v.groups = showing(vec![group("g", None)], "g");
+            v.section = Section::Groups;
             v.enter_tab(GroupTab::Access, cx);
         });
         vcx.run_until_parked();
@@ -2291,6 +2302,67 @@ mod tests {
         });
         vcx.run_until_parked();
         assert_eq!(reads(), 3);
+    }
+
+    /// A read refused because the session ended starts no other by itself:
+    /// the next goes out when the tab is entered again (or Try Again).
+    #[gpui_kit::test]
+    fn a_refused_access_read_waits_for_the_tab_to_be_entered_again(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::views::admin::groups::tests::{group, showing};
+        use conduit_protocol::{ErrorCode, methods::AdminGroupsAccess};
+
+        let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        // Refused 20 times, then answered: a loop shows as a count, not a
+        // test that never settles.
+        let refused = std::sync::atomic::AtomicUsize::new(0);
+        daemon.on::<AdminGroupsAccess>(move |p| {
+            if refused.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 20 {
+                return Err(conduit_daemon::RpcError::new(ErrorCode::SessionExpired));
+            }
+            Ok(serde_json::json!({"accountId": p["accountId"], "groupId": p["groupId"]}))
+        });
+        let reads = || daemon.calls::<AdminGroupsAccess>().len();
+        view.update(vcx, |v, cx| {
+            v.groups = showing(vec![group("g", None)], "g");
+            v.section = Section::Groups;
+            v.enter_tab(GroupTab::Access, cx);
+        });
+        for _ in 0..3 {
+            vcx.run_until_parked();
+        }
+        assert_eq!(reads(), 1, "a refused read started another");
+        view.update(vcx, |v, cx| {
+            v.enter_tab(GroupTab::General, cx);
+            v.enter_tab(GroupTab::Access, cx);
+        });
+        for _ in 0..3 {
+            vcx.run_until_parked();
+        }
+        assert_eq!(reads(), 2);
+        // A read out when Users is shown, refused there: nothing more while
+        // Users is shown; back on Groups › Access, one read.
+        let held = daemon.hold::<AdminGroupsAccess>();
+        view.update(vcx, |v, cx| {
+            // The server offers Groups (the fake session says nothing).
+            v.groups_offered = true;
+            v.enter_tab(GroupTab::General, cx);
+            v.enter_tab(GroupTab::Access, cx);
+            v.show_section(Section::Users, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(reads(), 3);
+        drop(held);
+        for _ in 0..3 {
+            vcx.run_until_parked();
+        }
+        assert_eq!(reads(), 3, "a read started while Users was shown");
+        view.update(vcx, |v, cx| v.show_section(Section::Groups, cx));
+        for _ in 0..3 {
+            vcx.run_until_parked();
+        }
+        assert_eq!(reads(), 4, "back on Access, one read");
     }
 
     /// While the panel asks, Quit and ⌘W beep and ask nothing more; its

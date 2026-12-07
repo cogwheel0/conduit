@@ -2479,6 +2479,7 @@
   "desktopAdminAccessNoModels": "Nessun modello accessibile",
   "desktopAdminAccessNoKnowledge": "Nessuna base di conoscenza accessibile",
   "desktopAdminAccessNoTools": "Nessuno strumento accessibile",
+  "desktopAdminAccessUnanswered": "Impossibile leggere a cosa può accedere questo gruppo.",
   "desktopAdminDefaultsNotSent": "Non è stato possibile leggere le autorizzazioni predefinite prima del salvataggio, quindi non è stato inviato nulla. Le tue modifiche sono ancora qui.",
   "desktopAdminDefaultsMadeUnread": "La modifica è stata fatta, ma non è stato possibile rileggere le autorizzazioni predefinite. Qui vedi ciò che è stato salvato."
 }

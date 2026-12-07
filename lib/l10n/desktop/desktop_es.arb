@@ -2479,6 +2479,7 @@
   "desktopAdminAccessNoModels": "No hay modelos accesibles",
   "desktopAdminAccessNoKnowledge": "No hay bases de conocimiento accesibles",
   "desktopAdminAccessNoTools": "No hay herramientas accesibles",
+  "desktopAdminAccessUnanswered": "No se pudo leer a qué puede acceder este grupo.",
   "desktopAdminDefaultsNotSent": "No se pudieron leer los permisos predeterminados antes de guardar, así que no se envió nada. Tus cambios siguen aquí.",
   "desktopAdminDefaultsMadeUnread": "El cambio se hizo, pero no se pudieron volver a leer los permisos predeterminados. Esto muestra lo que se guardó."
 }

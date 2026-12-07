@@ -2479,6 +2479,7 @@
   "desktopAdminAccessNoModels": "Keine zugänglichen Modelle",
   "desktopAdminAccessNoKnowledge": "Keine zugänglichen Wissensdatenbanken",
   "desktopAdminAccessNoTools": "Keine zugänglichen Werkzeuge",
+  "desktopAdminAccessUnanswered": "Es konnte nicht gelesen werden, worauf diese Gruppe zugreifen kann.",
   "desktopAdminDefaultsNotSent": "Die Standardberechtigungen ließen sich vor dem Sichern nicht laden, deshalb wurde nichts gesendet. Deine Änderungen sind noch da.",
   "desktopAdminDefaultsMadeUnread": "Die Änderung wurde ausgeführt, aber die Standardberechtigungen ließen sich nicht erneut laden. Hier siehst du, was gesichert wurde."
 }

@@ -14,9 +14,14 @@ use super::groups_view::failed_pane;
 use crate::l10n::ActiveL10n as _;
 
 impl AdminWindow {
-    /// Reads what the shown group reaches. One completion path; an answer
-    /// to an older read, or for another group, is dropped.
+    /// Reads what the shown group reaches, only while the tab is on screen
+    /// ([`Self::access_on_screen`]): the server reads every model,
+    /// knowledge base and tool for it. One completion path; an answer to an
+    /// older read, or for another group, is dropped.
     pub(super) fn read_access(&mut self, cx: &mut Context<Self>) {
+        if !self.access_on_screen() {
+            return;
+        }
         let Some((generation, key)) = self.groups.access_request() else {
             return;
         };
@@ -67,9 +72,19 @@ impl AdminWindow {
             },
         );
         let failed = pane.failed.map(|f| ReadFailed::of(GroupRead::Group, f));
+        // The session ended under the last read: said, with Try Again.
+        let unanswered = |retry: conduit_components::views::kit::ClickHandler| {
+            super::message_pane(
+                l.desktop_admin_access_unanswered(),
+                Some((l.desktop_try_again(), retry)),
+                &t,
+            )
+            .into_any_element()
+        };
         let Some(read) = pane.read else {
             return match failed {
                 Some(failed) => failed_pane(failed, server, retry, &l, &t),
+                None if pane.unanswered => unanswered(retry),
                 None => {
                     super::note("admin-access-loading", l.desktop_loading(), &t).into_any_element()
                 }
@@ -100,7 +115,10 @@ impl AdminWindow {
             .flex_col()
             .gap(px(14.))
             .when_some(failed, |d, failed| {
-                d.child(failed_pane(failed, server, retry, &l, &t))
+                d.child(failed_pane(failed, server, retry.clone(), &l, &t))
+            })
+            .when(pane.unanswered && failed.is_none(), |d| {
+                d.child(unanswered(retry.clone()))
             })
             .children(kinds.into_iter().map(|(id, title, list, none)| {
                 let count = if list.items.is_empty() {
