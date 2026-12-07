@@ -676,7 +676,8 @@ mod scope_tests {
     #[gpui_kit::test]
     fn another_account_never_gets_the_last_ones_password(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-sign-in-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -728,8 +729,8 @@ mod scope_tests {
         signed_in.is_loading = false;
         daemon.returns::<methods::AuthLoginWithPassword>(signed_in);
         let held = daemon.hold::<methods::AuthLoginWithPassword>();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-sign-in-late-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

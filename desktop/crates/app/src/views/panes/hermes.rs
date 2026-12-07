@@ -229,7 +229,8 @@ mod tests {
     #[gpui_kit::test]
     fn tab_and_return_open_a_hidden_chat(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-hidden-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             cx.set_global(KeyboardAccess { all_controls: true });

@@ -5419,7 +5419,8 @@ mod tests {
         );
         let rpc = daemon.rpc();
         let (view, cx, seen) = composer_on(daemon.clone(), cx);
-        let scratch = std::env::temp_dir().join(format!("conduit-autosend-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         cx.update(|_, cx| {
             let stores = crate::stores::Stores::for_test(rpc.clone(), &scratch, cx);
             stores.interface.update(cx, |s, cx| s.refresh(cx));
@@ -6158,7 +6159,8 @@ mod tests {
     #[gpui_kit::test]
     fn files_picked_for_the_last_composition_are_not_attached(cx: &mut TestAppContext) {
         let (view, cx, _) = composer(cx);
-        let dir = std::env::temp_dir().join(format!("conduit-pick-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         let _ = std::fs::create_dir_all(&dir);
         let notes = dir.join("notes.txt");
         let _ = std::fs::write(&notes, "Synthetic notes");
@@ -6391,7 +6393,8 @@ mod tests {
         cx.simulate_input("with a file");
         // A file still being read: Send waits.
         let store = view.read_with(cx, |c, _| c.composer.clone());
-        let dir = std::env::temp_dir().join(format!("p7-composer-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("notes.txt");
         std::fs::write(&file, b"synthetic").unwrap();

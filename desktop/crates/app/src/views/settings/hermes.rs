@@ -1389,8 +1389,8 @@ mod tests {
                 "preference changes are unavailable",
             ))
         };
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-scheduled-refresh-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1434,8 +1434,8 @@ mod tests {
             "rpc.unavailable",
             "preference changes are unavailable",
         )));
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-scheduled-runs-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

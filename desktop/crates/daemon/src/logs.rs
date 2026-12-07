@@ -109,7 +109,8 @@ mod tests {
 
     #[test]
     fn rolls_over_and_keeps_n_files() {
-        let dir = std::env::temp_dir().join(format!("conduit-logs-test-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         let mut log = RotatingLog::open(&dir, "t", 1024, 2).unwrap();
         let line = vec![b'x'; 300];
         for _ in 0..20 {
@@ -125,7 +126,8 @@ mod tests {
 
     #[test]
     fn a_rotation_that_could_not_reopen_starts_a_new_file() {
-        let dir = std::env::temp_dir().join(format!("conduit-logs-reopen-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         let mut log = RotatingLog::open(&dir, "t", 1024, 2).unwrap();
         for _ in 0..4 {
             log.write_line(&[b'x'; 300]).unwrap();

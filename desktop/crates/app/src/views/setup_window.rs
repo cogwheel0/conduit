@@ -693,8 +693,7 @@ mod fit_tests {
     ) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::SystemCapabilities>(Capabilities::default());
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-setup-fit-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

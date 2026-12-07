@@ -428,8 +428,8 @@ mod tests {
     fn an_untitled_chat_is_said_by_the_name_its_row_shows(cx: &mut gpui_kit::TestAppContext) {
         use conduit_components::announce::AnnouncementLog;
         let daemon = crate::stores::rpc::fake::FakeDaemon::new();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-palette-say-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             AnnouncementLog::install(cx);
@@ -501,7 +501,8 @@ mod tests {
     #[gpui_kit::test]
     fn enter_opens_the_row_drawn_when_the_rows_shrink(cx: &mut gpui_kit::TestAppContext) {
         let daemon = crate::stores::rpc::fake::FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-palette-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

@@ -866,7 +866,8 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-image-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -899,7 +900,8 @@ mod tests {
         let list = serde_json::json!({"available": true, "enabled": true, "memories": []});
         for_methods(&daemon, list);
         let held = daemon.hold::<methods::MemoriesAdd>();
-        let scratch = std::env::temp_dir().join(format!("conduit-memory-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -933,8 +935,8 @@ mod tests {
         let list = serde_json::json!({"available": true, "enabled": true, "memories": []});
         for_methods(&daemon, list);
         let held = daemon.hold::<methods::MemoriesAdd>();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-memory-typed-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -965,8 +967,8 @@ mod tests {
         let list = serde_json::json!({"available": true, "enabled": true, "memories": []});
         for_methods(&daemon, list);
         let held = daemon.hold::<methods::MemoriesAdd>();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-memory-kind-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1029,8 +1031,8 @@ mod tests {
             )
         });
         let held = daemon.hold::<methods::MemoriesAdd>();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-memory-id-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1085,8 +1087,8 @@ mod tests {
             )
         });
         let held = daemon.hold::<methods::MemoriesAdd>();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-memory-switch-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1146,8 +1148,8 @@ mod tests {
             )
         });
         let held = daemon.hold::<methods::MemoriesAdd>();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-memory-same-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

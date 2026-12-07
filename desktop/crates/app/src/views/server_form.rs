@@ -863,8 +863,8 @@ mod undo_tests {
             }))
         });
         daemon.returns::<methods::AccountsList>(list(vec![account("a", "Avery", true, false)]));
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-server-form-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -923,10 +923,7 @@ mod undo_tests {
             })
         });
         daemon.returns::<methods::AccountsList>(adding);
-        let scratch = std::env::temp_dir().join(format!(
-            "conduit-server-form-second-{reachability}-{}",
-            std::process::id()
-        ));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
@@ -997,8 +994,8 @@ mod undo_tests {
             }))
         });
         daemon.returns::<methods::AccountsList>(list(vec![]));
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-server-form-first-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             let stores = Stores::for_test(daemon.rpc(), &scratch, cx);

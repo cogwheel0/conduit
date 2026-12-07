@@ -920,7 +920,8 @@ mod tests {
             url: None,
             audience: None,
         });
-        let scratch = std::env::temp_dir().join(format!("conduit-shared-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -985,8 +986,8 @@ mod tests {
             .unwrap()
         };
         daemon.returns::<methods::ChatsList>(chats(false));
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-shared-since-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1045,8 +1046,8 @@ mod tests {
             url: None,
             audience: None,
         });
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-shared-late-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1116,7 +1117,8 @@ mod tests {
             "slow",
         )));
         daemon.returns::<methods::DataSummary>(summary());
-        let scratch = std::env::temp_dir().join(format!("conduit-data-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             cx.set_global(AutoAnswer(Some(true)));
