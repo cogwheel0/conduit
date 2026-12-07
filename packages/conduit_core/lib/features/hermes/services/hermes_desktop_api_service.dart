@@ -186,6 +186,7 @@ final class HermesTranscriptPage {
     this.nextCursor,
     this.honoredLatest = false,
     this.reset = false,
+    this.byCursor = false,
   });
 
   final List<Map<String, dynamic>> messages;
@@ -194,6 +195,10 @@ final class HermesTranscriptPage {
   final String? nextCursor;
   final bool honoredLatest;
   final bool reset;
+
+  /// Whether older pages are asked for by [nextCursor] (a Bot Chat), which
+  /// ignores an offset, even once no cursor is left.
+  final bool byCursor;
 }
 
 /// True only when a Desktop Gateway REST transcript response proves the

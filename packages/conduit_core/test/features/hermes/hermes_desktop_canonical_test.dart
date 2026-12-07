@@ -3177,62 +3177,108 @@ void main() {
       check(third.messages.last['id']).equals(20);
     });
 
-    test('reads its newest rows from a question on, never a turn cut off '
-        'mid tool call', () async {
-      final queries = <Map<String, String>>[];
-      final gateway = _Authority();
-      // Five short turns, then one long one: a question and 59 rows of tool
-      // calls, results and answers, more than a page holds.
-      final totalRows = <Map<String, Object?>>[
-        for (var i = 1; i <= 10; i++)
-          {'id': i, 'role': i.isOdd ? 'user' : 'assistant', 'content': 'row-$i'},
-        {'id': 11, 'role': 'user', 'content': 'row-11'},
-        for (var i = 12; i <= 70; i++)
-          {'id': i, 'role': i.isEven ? 'assistant' : 'tool', 'content': 'row-$i'},
-      ];
-      final service = _service(
-        gateway,
-        rest: _Rest({
-          'GET /api/sessions/local-1/messages': (request) {
-            queries.add(Map<String, String>.from(request.uri.queryParameters));
-            final limit = int.parse(request.uri.queryParameters['limit']!);
-            final offset = int.parse(request.uri.queryParameters['offset']!);
-            final end = (totalRows.length - offset).clamp(0, totalRows.length);
-            final start = (end - limit).clamp(0, end);
-            final slice = totalRows.sublist(start, end);
-            return (
-              200,
-              {
-                'session_id': 'local-1',
-                'messages': slice,
-                'pagination': {
-                  'limit': limit,
-                  'offset': offset,
-                  'order': 'latest',
-                  'returned': slice.length,
+    // The session can change between the page's read and the read behind
+    // it: a reply goes on (two rows more) or an undo takes rows off. The
+    // page holds each row once and still starts at the question.
+    for (final (change, alter, newestLast, nextOffset, offsets)
+        in <
+          (
+            String,
+            void Function(List<Map<String, Object?>>),
+            int,
+            int,
+            List<String>,
+          )
+        >[
+          ('nothing', (_) {}, 70, 60, ['0', '49']),
+          (
+            'a reply going on',
+            (rows) => rows.addAll([
+              {'id': 71, 'role': 'tool', 'content': 'row-71'},
+              {'id': 72, 'role': 'assistant', 'content': 'row-72'},
+            ]),
+            70,
+            62,
+            ['0', '49'],
+          ),
+          (
+            'an undo',
+            (rows) => rows.removeRange(68, 70),
+            68,
+            58,
+            ['0', '49', '0', '49'],
+          ),
+        ]) {
+      test('reads its newest rows from a question on, never a turn cut off '
+          'mid tool call, when $change comes between the reads', () async {
+        final queries = <Map<String, String>>[];
+        final gateway = _Authority();
+        // Five short turns, then one long one: a question and 59 rows of
+        // tool calls, results and answers, more than a page holds.
+        final totalRows = <Map<String, Object?>>[
+          for (var i = 1; i <= 10; i++)
+            {
+              'id': i,
+              'role': i.isOdd ? 'user' : 'assistant',
+              'content': 'row-$i',
+            },
+          {'id': 11, 'role': 'user', 'content': 'row-11'},
+          for (var i = 12; i <= 70; i++)
+            {
+              'id': i,
+              'role': i.isEven ? 'assistant' : 'tool',
+              'content': 'row-$i',
+            },
+        ];
+        final service = _service(
+          gateway,
+          rest: _Rest({
+            'GET /api/sessions/local-1/messages': (request) {
+              queries.add(
+                Map<String, String>.from(request.uri.queryParameters),
+              );
+              final limit = int.parse(request.uri.queryParameters['limit']!);
+              final offset = int.parse(request.uri.queryParameters['offset']!);
+              final end = (totalRows.length - offset).clamp(
+                0,
+                totalRows.length,
+              );
+              final start = (end - limit).clamp(0, end);
+              final slice = totalRows.sublist(start, end);
+              if (queries.length == 1) alter(totalRows);
+              return (
+                200,
+                {
+                  'session_id': 'local-1',
+                  'messages': slice,
+                  'pagination': {
+                    'limit': limit,
+                    'offset': offset,
+                    'order': 'latest',
+                    'returned': slice.length,
+                  },
                 },
-              },
-            );
-          },
-        }),
-      );
+              );
+            },
+          }),
+        );
 
-      final newest = await service.getSessionMessagesPage('local-1');
-      check(newest.messages.first['id']).equals(11);
-      check(newest.messages.last['id']).equals(70);
-      check(newest.hasOlder).isTrue();
-      check(newest.nextOffset).equals(60);
-      check(queries.map((query) => query['offset'])).deepEquals(['0', '50']);
+        final newest = await service.getSessionMessagesPage('local-1');
+        check(newest.messages.map((row) => row['id']))
+            .deepEquals([for (var i = 11; i <= newestLast; i++) i]);
+        check(newest.hasOlder).isTrue();
+        check(newest.nextOffset).equals(nextOffset);
+        check(queries.map((query) => query['offset'])).deepEquals(offsets);
 
-      final rest = await service.getSessionMessagesPage(
-        'local-1',
-        offset: newest.nextOffset!,
-      );
-      check(rest.messages.map((row) => row['id'])).deepEquals([
-        for (var i = 1; i <= 10; i++) i,
-      ]);
-      check(rest.hasOlder).isFalse();
-    });
+        final rest = await service.getSessionMessagesPage(
+          'local-1',
+          offset: newest.nextOffset!,
+        );
+        check(rest.messages.map((row) => row['id']))
+            .deepEquals([for (var i = 1; i <= 10; i++) i]);
+        check(rest.hasOlder).isFalse();
+      });
+    }
 
     test('falls back to full chronological read when legacy server omits pagination.order', () async {
       final queries = <Map<String, String>>[];
@@ -3388,6 +3434,7 @@ void main() {
       check(tail.honoredLatest).isTrue();
       check(tail.hasOlder).isTrue();
       check(tail.nextCursor).equals('cur-1');
+      check(tail.byCursor).isTrue();
       check(tail.messages.map((r) => r['row_id'])).deepEquals([11, 12]);
       check(gateway.calls('session.history')).isEmpty();
 
