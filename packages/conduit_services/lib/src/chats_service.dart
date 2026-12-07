@@ -29,8 +29,12 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         shareConversationLink;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatCapabilitiesProvider;
+import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
+    show libreChatSyncEngineProvider;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
+import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart'
+    show LibreChatSyncEngine;
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
@@ -79,6 +83,12 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
     show contextSummariesOfBlob;
 import 'package:conduit_core/models/openwebui_compaction.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/chat_search.dart'
+    show
+        ChatSearchAnswer,
+        RecentServerSearch,
+        TagSearchUnavailable,
+        searchChats;
 import 'package:conduit_core/services/conversation_parsing.dart'
     show kMessageRatingMetadataKey;
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
@@ -337,6 +347,9 @@ final class ChatsService {
         .remapEvents
         .where((event) => event.entityKind == 'chat')
         .listen((event) {
+          // Stored there now, it no longer counts as made here: the server's
+          // last search answer, from before, does not have it.
+          _recentSearch.forget();
           _events?.emit(
             ConduitEventSpecs.routeRemap,
             RouteRemap(fromId: event.fromId, toId: event.toId),
@@ -404,10 +417,13 @@ final class ChatsService {
       });
     }
 
-    void follow<T>(ProviderListenable<T> provider) {
+    void follow<T>(ProviderListenable<T> provider, {bool foundBy = false}) {
       try {
         _container.listen<T>(provider, (previous, next) {
-          if (previous != next) relist();
+          if (previous == next) return;
+          // The server's last search answer predates it.
+          if (foundBy) _recentSearch.forget();
+          relist();
         });
       } on Object catch (error) {
         DebugLogger.error(
@@ -423,9 +439,11 @@ final class ChatsService {
     follow(chatMarkUnreadSupportedProvider);
     follow(foldersAvailableProvider);
     follow(isOnlineProvider);
-    // A chat that starts or stops answering, or waiting for an approval.
-    follow(answeringChatIdsProvider);
-    follow(awaitingApprovalChatIdsProvider);
+    // A chat that starts or stops answering, or waiting for an approval: an
+    // answer that lands, whichever host or backend wrote it, changes what a
+    // search finds.
+    follow(answeringChatIdsProvider, foundBy: true);
+    follow(awaitingApprovalChatIdsProvider, foundBy: true);
   }
 
   final ProviderContainer _container;
@@ -448,6 +466,9 @@ final class ChatsService {
 
   /// Shared chats opened from their links, read-only.
   final SharedLinkChats _sharedLinks = SharedLinkChats();
+
+  /// The server's last search answer, reused for a few seconds.
+  late final RecentServerSearch _recentSearch = RecentServerSearch(now: _now);
 
   Conversations get _conversations =>
       _container.read(conversationsProvider.notifier);
@@ -970,12 +991,18 @@ final class ChatsService {
     };
   }
 
-  /// Full-text search over titles and message bodies.
+  /// The core's chat search ([searchChats]), as the phone's sidebar runs
+  /// it: the account in charge's server while it answers, merged with the
+  /// chats kept on this device; this device's copy without it.
   ///
-  /// Uses the database's FTS index rather than filtering the loaded page in
-  /// memory: the sidebar holds one page, and a search that only looked at
-  /// what is already on screen would silently miss everything older -- which
-  /// is worse than no search, because it looks like it worked.
+  /// Each hit carries the chat's summary when the list holds it, for a
+  /// row's menus and markers, and the list's title and time. A newer query
+  /// does not cancel an older one here: several windows and the palette
+  /// search at once, and each drops the answers it no longer wants.
+  ///
+  /// A window searches again on every `chats.changed` and sync step, which
+  /// come a chat at a time during a pull: the server's answer to the same
+  /// words is reused for a few seconds ([_recentSearch]).
   Future<ChatSearchResults> search(ChatSearchQuery query) async {
     final trimmed = query.query.trim();
     // An empty query is not a search for everything. Returning the whole
@@ -983,79 +1010,114 @@ final class ChatsService {
     // slowest things the app can do.
     if (trimmed.isEmpty) return const ChatSearchResults();
 
-    // `tag:name` is a filter, not a phrase: Open WebUI's own search box
-    // reads it the same way. The server answers it, because the local list
-    // deliberately does not carry each chat's tags.
-    if (trimmed.toLowerCase().startsWith('tag:')) {
-      return _searchByTag(trimmed.substring(4).trim(), limit: query.limit);
+    final account = AccountScope.capture(_container);
+    // Read, whole, before the search reads the stores: a pull that ends
+    // after this did not fill what the search reads, and only makes this
+    // say "not complete". A read that fails says so too.
+    final copyComplete = await _storedCopyCompleteOrNot();
+    // That read waits on the database: another account in charge since is
+    // not asked these words.
+    account.require('the search began');
+    final ChatSearchAnswer answer;
+    try {
+      answer = await searchChats(
+        _container.read(chatSearchSourcesProvider),
+        trimmed,
+        limit: query.limit,
+        recent: _recentSearch,
+      );
+    } on TagSearchUnavailable {
+      throw const RpcError(
+        code: ConduitErrorCodes.unauthenticated,
+        debugMessage: 'sign in to Open WebUI to search by tag',
+      );
     }
-
-    // The account in charge's: LibreChat's own database while it owns the
-    // chats.
-    final libreChat =
-        _container.read(primaryAccountKindProvider) ==
-        PrimaryAccountKind.libreChat;
-    final database = libreChat
-        ? _container
-              .read(chatDatabaseRepositoryProvider)
-              .libreChatLocation
-              ?.database
-        : _container.read(appDatabaseProvider);
-    if (database == null) {
-      // No local database yet -- the account has not been certified. Falling
-      // back to a title scan of the loaded page would be worse than saying
-      // nothing, because a few results look like all of them.
-      return const ChatSearchResults(complete: false);
-    }
-
-    final hits = await database.searchDao.search(trimmed, limit: query.limit);
-    final sync = _container.read(syncEngineProvider);
+    // Asked again for a local-only answer: a pull that started after the
+    // first check may still be bringing chats in. Before the account check
+    // below, as it waits on the database.
+    final complete =
+        !answer.unreadStore &&
+        (!answer.localOnly ||
+            (copyComplete && await _storedCopyCompleteOrNot()));
+    // Found for the account that was in charge, not this one.
+    account.require('the search answered');
+    final listed = <String, Conversation>{
+      for (final conversation
+          in _container.read(conversationsProvider).value ??
+              const <Conversation>[])
+        conversationScopedId(conversation): conversation,
+    };
     return ChatSearchResults(
-      // Incomplete until a full sync has succeeded at least once, and while
-      // one is running. The watermark is only set by a successful cycle, so
-      // its absence means the index has never been known complete.
-      // LibreChat's list is whole once its sync has pulled it, which the
-      // list answering already waited for.
-      complete:
-          libreChat ||
-          (sync.phase == SyncPhase.idle &&
-              sync.lastSuccessUpdatedAtWatermark != null),
-      hits: hits
-          .map(
-            (hit) => ChatSearchHit(
-              chatId: hit.chatId,
-              title: hit.title,
+      complete: complete,
+      hits: <ChatSearchHit>[
+        for (final found in answer.chats)
+          if (listed[conversationScopedId(found.conversation)]
+              case final conversation?)
+            // The list's own copy: a server answer reused for a few seconds
+            // may predate a rename.
+            ChatSearchHit(
+              chatId: found.conversation.id,
+              title: conversation.title,
               // As the index produced it. Re-deriving a snippet in the UI
               // would mean reimplementing the tokenizer to agree with it.
-              snippet: hit.snippet,
-              // `SearchHit.updatedAt` is epoch *seconds* -- the chat rows
-              // store Open WebUI's own units -- while the wire carries
-              // milliseconds. Passing it through unscaled dates every result
-              // to 1970.
-              updatedAtMs: hit.updatedAt * 1000,
+              snippet: found.snippet,
+              updatedAtMs: conversation.updatedAt.millisecondsSinceEpoch,
+              summary: _summarize(conversation),
+            )
+          else
+            ChatSearchHit(
+              chatId: found.conversation.id,
+              title: found.conversation.title,
+              snippet: found.snippet,
+              updatedAtMs: found.conversation.updatedAt.millisecondsSinceEpoch,
             ),
-          )
-          .toList(growable: false),
+      ],
     );
   }
 
-  Future<ChatSearchResults> _searchByTag(
-    String name, {
-    required int limit,
-  }) async {
-    if (name.isEmpty) return const ChatSearchResults();
-    final rows = await _api.getChatsByTag(name, limit: limit);
-    return ChatSearchResults(
-      hits: <ChatSearchHit>[
-        for (final row in rows)
-          ChatSearchHit(
-            chatId: '${row['id']}',
-            title: '${row['title'] ?? ''}',
-            // Epoch seconds from the server, like the local rows.
-            updatedAtMs: ((row['updated_at'] as num?) ?? 0).toInt() * 1000,
-          ),
-      ],
-    );
+  /// Tells the windows of a change made here to the account's chats, and
+  /// forgets the server's last search answer, which predates it.
+  void _announceChange(ChatsChanged changed) {
+    _recentSearch.forget();
+    _events?.emit(ConduitEventSpecs.chatsChanged, changed);
+  }
+
+  /// [_storedCopyComplete], a read that fails counting as "not complete".
+  Future<bool> _storedCopyCompleteOrNot() =>
+      _storedCopyComplete().catchError((Object error) {
+        DebugLogger.error(
+          'copy-complete-failed',
+          scope: 'daemon/chats',
+          error: error,
+        );
+        return false;
+      });
+
+  /// Whether this device's copy of the account's chats has had its first
+  /// full pull: its store is open, a pull of every list it syncs (for
+  /// LibreChat, the live list and the archive) has succeeded, and none runs
+  /// now. Each list's watermark is only set by a successful pass. A chat a
+  /// later pull could not fetch is not looked for here.
+  Future<bool> _storedCopyComplete() async {
+    final repository = _container.read(chatDatabaseRepositoryProvider);
+    if (_container.read(primaryAccountKindProvider) ==
+        PrimaryAccountKind.libreChat) {
+      final database = repository.libreChatLocation?.database;
+      if (database == null) return false;
+      // The archive is listed and pulled apart, with a marker of its own.
+      for (final key in const [
+        LibreChatSyncEngine.watermarkKey,
+        LibreChatSyncEngine.archivedWatermarkKey,
+      ]) {
+        if (await database.syncMetaDao.getValue(key) == null) return false;
+      }
+      // After the reads: a pull that started during them is seen.
+      return !(_container.read(libreChatSyncEngineProvider)?.pulling ?? false);
+    }
+    if (repository.openWebUiLocation == null) return false;
+    final sync = _container.read(syncEngineProvider);
+    return sync.phase == SyncPhase.idle &&
+        sync.lastSuccessUpdatedAtWatermark != null;
   }
 
   // -----------------------------------------------------------------------
@@ -1148,7 +1210,7 @@ final class ChatsService {
     }
     if (changedAccount()) return;
     _container.invalidate(loadConversationProvider(chatId));
-    _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: chatId));
+    _announceChange(ChatsChanged(chatId: chatId));
   }
 
   static List<TagDto> _tagsFrom(List<Map<String, dynamic>> rows) => <TagDto>[
@@ -1733,7 +1795,7 @@ final class ChatsService {
         request.chatId,
         upToMessageId: request.messageId,
       );
-      _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+      _announceChange(const ChatsChanged());
       return ChatForked(chatId: copy.id);
     }
     final conversation = await _load(request.chatId);
@@ -1747,7 +1809,7 @@ final class ChatsService {
     } on ChatBranchException catch (error) {
       throw branchError(error);
     }
-    _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+    _announceChange(const ChatsChanged());
     return ChatForked(chatId: outcome.chatId);
   }
 
@@ -1765,7 +1827,7 @@ final class ChatsService {
         // The copy is the asking account's: another in charge since hears
         // nothing of it.
         if (account.isCurrent) {
-          _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+          _announceChange(const ChatsChanged());
         }
         return ChatForked(chatId: copy.id);
       } on LibreChatApiException catch (error) {
@@ -1790,7 +1852,7 @@ final class ChatsService {
     // The copy is the asking account's: another in charge since hears
     // nothing of it.
     if (account.isCurrent) {
-      _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+      _announceChange(const ChatsChanged());
     }
     return ChatForked(chatId: copyId);
   }
@@ -1912,7 +1974,7 @@ final class ChatsService {
     // The copy is the asking account's: another in charge since hears
     // nothing of it.
     if (account.isCurrent) {
-      _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+      _announceChange(const ChatsChanged());
     }
     return ChatForked(chatId: copyId);
   }
@@ -2032,7 +2094,7 @@ final class ChatsService {
     if (!account.isCurrent) return null;
     turns?.forgetIdle(chatId);
     _container.invalidate(loadConversationProvider(chatId));
-    _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: chatId));
+    _announceChange(ChatsChanged(chatId: chatId));
     final chat = await get(chatId);
     // Read after a wait: another account in charge by then is not answered
     // with its chat of that id. The change landed; no chat says so.
@@ -2316,10 +2378,7 @@ final class ChatsService {
         if (account.isCurrent) {
           turns?.forgetIdle(current);
           _container.invalidate(loadConversationProvider(current));
-          _events?.emit(
-            ConduitEventSpecs.chatsChanged,
-            ChatsChanged(chatId: current),
-          );
+          _announceChange(ChatsChanged(chatId: current));
         }
       }
       final chat = account.isCurrent ? await get(current) : null;
@@ -2834,6 +2893,8 @@ final class ChatsService {
   /// of the local database, so invalidating alone would re-read the same
   /// stale rows and report the rename as having done nothing.
   Future<ChatList> _refresh() async {
+    // The server's answer to a search predates this change.
+    _recentSearch.forget();
     await _pull('chats.mutation');
     _container.invalidate(conversationsProvider);
     return list();

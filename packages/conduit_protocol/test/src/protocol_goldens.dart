@@ -6640,7 +6640,30 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-7c1f0b2a",
   "title": "Rewriting the sync engine",
   "snippet": "the <b>outbox</b> drains oldest-first",
-  "updatedAtMs": 1758412800000
+  "updatedAtMs": 1758412800000,
+  "summary": {
+    "id": "chat-7c1f0b2a",
+    "title": "Rewriting the sync engine",
+    "updatedAtMs": 1758412800000,
+    "pinned": true,
+    "archived": false,
+    "tags": [],
+    "shared": false,
+    "readOnly": false,
+    "unread": false,
+    "onDevice": false,
+    "answering": false,
+    "awaitingApproval": false,
+    "menu": {
+      "share": false,
+      "duplicate": false,
+      "move": true,
+      "markUnread": true,
+      "generateTitle": false,
+      "export": false,
+      "tags": true
+    }
+  }
 }''',
 
   'chatSearchResults': r'''

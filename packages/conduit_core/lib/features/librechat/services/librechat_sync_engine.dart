@@ -170,6 +170,9 @@ final class LibreChatSyncEngine {
     watermarkAdvanced: false,
   );
 
+  /// Whether a pull is running now.
+  bool get pulling => _pull != null;
+
   /// Pulls what changed. Overlapping calls share one pull, plus at most one
   /// more after it. Reports how the last pass went; offline, nothing is
   /// pulled and the result says so.
