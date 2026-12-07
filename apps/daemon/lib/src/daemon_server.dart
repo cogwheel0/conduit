@@ -166,8 +166,6 @@ class DaemonServer {
       return;
     }
     _core = core;
-    final coming = _coreComing;
-    if (coming != null && !coming.isCompleted) coming.complete(core);
     final services = _services = ProtocolServices(
       events: events,
       system: _system,
@@ -180,6 +178,8 @@ class DaemonServer {
       ),
     );
     services.attach(core.container);
+    final coming = _coreComing;
+    if (coming != null && !coming.isCompleted) coming.complete(core);
     _log.info('core attached');
   }
 

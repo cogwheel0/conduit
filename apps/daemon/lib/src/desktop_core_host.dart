@@ -47,19 +47,50 @@ Future<CoreHostBindings> openDesktopCoreHost({
   required BootstrapConfig config,
   required DaemonDirectories directories,
 }) async {
-  final secureStore = await DaemonSecureStore.open(
-    file: File(p.join(directories.paths.userData, 'secure_store.bin')),
-    masterKey: base64.decode(config.masterKey),
+  Hive.init(p.join(directories.paths.userData, 'hive'));
+  final secureStoreFuture = _captureStartupOutcome(
+    DaemonSecureStore.open(
+      file: File(p.join(directories.paths.userData, 'secure_store.bin')),
+      masterKey: base64.decode(config.masterKey),
+    ),
   );
+  final preferencesFuture = _captureStartupOutcome(
+    DaemonKeyValueStore.open(
+      File(p.join(directories.paths.userData, 'preferences.json')),
+    ),
+  );
+  final boxesFuture = _captureStartupOutcome(_openHiveBoxes());
 
-  final preferences = await DaemonKeyValueStore.open(
-    File(p.join(directories.paths.userData, 'preferences.json')),
-  );
+  final secureResult = await secureStoreFuture;
+  final preferencesResult = await preferencesFuture;
+  final boxesResult = await boxesFuture;
+
+  // Preserve original error precedence so SecureStoreCorruptException always
+  // surfaces (exit 77) even if another concurrent store open fails first.
+  final firstError =
+      secureResult.error ?? preferencesResult.error ?? boxesResult.error;
+  if (firstError != null) {
+    final openedBoxes = boxesResult.value;
+    if (openedBoxes != null) {
+      for (final box in openedBoxes.all) {
+        try {
+          if (box.isOpen) await box.close();
+        } catch (_) {}
+      }
+    }
+    final stackTrace = secureResult.error != null
+        ? secureResult.stackTrace!
+        : preferencesResult.error != null
+        ? preferencesResult.stackTrace!
+        : boxesResult.stackTrace!;
+    Error.throwWithStackTrace(firstError, stackTrace);
+  }
+  final secureStore = secureResult.value!;
+  final preferences = preferencesResult.value!;
+  final boxes = boxesResult.value!;
+
   PreferencesStore.installLoader(() async => preferences);
   await PreferencesStore.ensureInitialized();
-
-  Hive.init(p.join(directories.paths.userData, 'hive'));
-  final boxes = await _openHiveBoxes();
 
   final connectivity = DaemonConnectivity();
   connectivity.start();
@@ -79,20 +110,29 @@ Future<CoreHostBindings> openDesktopCoreHost({
   );
 }
 
+Future<({T? value, Object? error, StackTrace? stackTrace})>
+_captureStartupOutcome<T>(Future<T> future) async {
+  try {
+    return (value: await future, error: null, stackTrace: null);
+  } catch (error, stackTrace) {
+    return (value: null, error: error, stackTrace: stackTrace);
+  }
+}
+
 Future<({HiveBoxes value, List<Box<dynamic>> all})> _openHiveBoxes() async {
-  final preferences = await Hive.openBox<dynamic>(HiveBoxNames.preferences);
-  final caches = await Hive.openBox<dynamic>(HiveBoxNames.caches);
-  final attachmentQueue = await Hive.openBox<dynamic>(
-    HiveBoxNames.attachmentQueue,
-  );
-  final metadata = await Hive.openBox<dynamic>(HiveBoxNames.metadata);
+  final opened = await Future.wait<Box<dynamic>>(<Future<Box<dynamic>>>[
+    Hive.openBox<dynamic>(HiveBoxNames.preferences),
+    Hive.openBox<dynamic>(HiveBoxNames.caches),
+    Hive.openBox<dynamic>(HiveBoxNames.attachmentQueue),
+    Hive.openBox<dynamic>(HiveBoxNames.metadata),
+  ]);
   return (
     value: HiveBoxes(
-      preferences: preferences,
-      caches: caches,
-      attachmentQueue: attachmentQueue,
-      metadata: metadata,
+      preferences: opened[0],
+      caches: opened[1],
+      attachmentQueue: opened[2],
+      metadata: opened[3],
     ),
-    all: <Box<dynamic>>[preferences, caches, attachmentQueue, metadata],
+    all: opened,
   );
 }
