@@ -1014,14 +1014,7 @@ final class ChatsService {
     // Read, whole, before the search reads the stores: a pull that ends
     // after this did not fill what the search reads, and only makes this
     // say "not complete". A read that fails says so too.
-    final copyComplete = await _storedCopyComplete().catchError((Object error) {
-      DebugLogger.error(
-        'copy-complete-failed',
-        scope: 'daemon/chats',
-        error: error,
-      );
-      return false;
-    });
+    final copyComplete = await _storedCopyCompleteOrNot();
     // That read waits on the database: another account in charge since is
     // not asked these words.
     account.require('the search began');
@@ -1048,7 +1041,12 @@ final class ChatsService {
         conversationScopedId(conversation): conversation,
     };
     return ChatSearchResults(
-      complete: !answer.unreadStore && (!answer.localOnly || copyComplete),
+      complete:
+          !answer.unreadStore &&
+          (!answer.localOnly ||
+              // Asked again: a pull that started after the first check may
+              // still be bringing chats in.
+              (copyComplete && await _storedCopyCompleteOrNot())),
       hits: <ChatSearchHit>[
         for (final found in answer.chats)
           if (listed[conversationScopedId(found.conversation)]
@@ -1081,6 +1079,17 @@ final class ChatsService {
     _recentSearch.forget();
     _events?.emit(ConduitEventSpecs.chatsChanged, changed);
   }
+
+  /// [_storedCopyComplete], a read that fails counting as "not complete".
+  Future<bool> _storedCopyCompleteOrNot() =>
+      _storedCopyComplete().catchError((Object error) {
+        DebugLogger.error(
+          'copy-complete-failed',
+          scope: 'daemon/chats',
+          error: error,
+        );
+        return false;
+      });
 
   /// Whether this device's copy of the account's chats has had its first
   /// full pull: its store is open, a pull of every list it syncs (for

@@ -23,7 +23,13 @@ import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
+import 'package:drift/drift.dart'
+    show
+        ApplyInterceptor,
+        QueryExecutor,
+        QueryInterceptor,
+        Value,
+        driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -95,6 +101,19 @@ final class _SearchApi extends ApiService {
     final signal = answered[query ?? ''] ??= Completer<void>();
     if (!signal.isCompleted) signal.complete();
     return found;
+  }
+}
+
+/// A store whose search index cannot be read.
+final class _SearchUnreadable extends QueryInterceptor {
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (statement.contains('chat_fts')) throw StateError('unreadable');
+    return executor.runSelect(statement, args);
   }
 }
 
@@ -245,39 +264,16 @@ void main() {
     check(_ids(await searching)).not((it) => it.contains('chat-pulled'));
   });
 
-  test('a chat made here is found even when stored chats the server finds '
-      'rank above it and only one may be listed', () async {
+  test('a chat made here is found when only one may be listed, though a '
+      'stored chat the server lacks and a chat changed here that the server '
+      'finds both rank above it', () async {
     final repository = ChatDatabaseRepository(
       openWebUiDatabase: accountDb,
       directLocalDatabase: deviceDb,
     );
+    // Stored, clean, and not on the server.
     await accountDb.chatsDao.upsertServerChat(
       rows: _rows('harbour-notes', 'harbour harbour harbour harbour'),
-    );
-    await repository.persistNewDirectChat(
-      repository.openWebUiLocation!,
-      _rows('local:queued', 'a sketch of the harbour'),
-      openWebUiContentHash: 'hash',
-    );
-
-    final answer = await searchChats(
-      ChatSearchSources(
-        repository: repository,
-        account: ChatStorageKind.openWebUi,
-        openWebUi: api,
-      ),
-      'harbour',
-      limit: 1,
-    );
-
-    check(_ids(answer)).contains('local:queued');
-  });
-
-  test('a chat made here is found when a chat changed here, which the '
-      'server also finds, ranks above it and only one may be listed', () async {
-    final repository = ChatDatabaseRepository(
-      openWebUiDatabase: accountDb,
-      directLocalDatabase: deviceDb,
     );
     // Changed here and not sent, and still found by the server.
     await accountDb.chatsDao.updateEnvelopeWithOutbox(
@@ -303,6 +299,31 @@ void main() {
 
     check(_ids(answer)).contains('local:queued');
     check(_ids(answer).where((id) => id == 'chat-pulled')).length.equals(1);
+  });
+
+  test('offline, one store that cannot be read does not hide the other\'s '
+      'chats', () async {
+    api.offline = true;
+    final unreadable = AppDatabase(
+      NativeDatabase.memory().interceptWith(_SearchUnreadable()),
+    );
+    addTearDown(unreadable.close);
+
+    final answer = await searchChats(
+      ChatSearchSources(
+        repository: ChatDatabaseRepository(
+          openWebUiDatabase: accountDb,
+          directLocalDatabase: unreadable,
+        ),
+        account: ChatStorageKind.openWebUi,
+        openWebUi: api,
+      ),
+      'harbour',
+    );
+
+    check(_ids(answer)).deepEquals(['chat-pulled']);
+    check(answer.localOnly).isTrue();
+    check(answer.unreadStore).isTrue();
   });
 
   test('online, a chat this device holds with no change made here, that '

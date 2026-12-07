@@ -612,7 +612,7 @@ class ChatDatabaseRepository {
             LocatedSearchHit(storage: ChatStorageKind.directLocal, hit: hit),
       ),
     );
-    merged.sort(_compareSearchHits);
+    merged.sort(compareSearchHits);
     return merged.skip(normalizedOffset).take(limit).toList(growable: false);
   }
 
@@ -966,7 +966,9 @@ int _compareListEntries(LocatedChatListEntry a, LocatedChatListEntry b) {
   return a.storage.index.compareTo(b.storage.index);
 }
 
-int _compareSearchHits(LocatedSearchHit a, LocatedSearchHit b) {
+/// The order [ChatDatabaseRepository.searchMergedChats] gives hits from
+/// several stores: most relevant first.
+int compareSearchHits(LocatedSearchHit a, LocatedSearchHit b) {
   final rank = a.hit.rank.compareTo(b.hit.rank);
   if (rank != 0) return rank;
   final updated = b.hit.updatedAt.compareTo(a.hit.updatedAt);

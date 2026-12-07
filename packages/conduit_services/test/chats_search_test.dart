@@ -375,6 +375,32 @@ void main() {
       },
     );
 
+    test('is not complete when a pull starts while it searches', () async {
+      final accountDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(accountDb.close);
+      final container = host(accountDb: accountDb);
+      final engine = container.read(syncEngineProvider.notifier) as _Engine;
+      // Whole as the search begins.
+      engine.report(const SyncStatus(lastSuccessUpdatedAtWatermark: 1));
+      api
+        ..offline = true
+        ..hold = Completer<void>();
+
+      final searching = ChatsService(container)
+          .search(const ChatSearchQuery(query: 'harbour'));
+      // A pull starts while the server is asked, and has not finished when
+      // this device's copy answers.
+      engine.report(
+        const SyncStatus(
+          phase: SyncPhase.running,
+          lastSuccessUpdatedAtWatermark: 1,
+        ),
+      );
+      api.hold!.complete();
+
+      expect((await searching).complete, isFalse);
+    });
+
     test('asks the server again after a change made here', () async {
       final container = host(accountDb: AppDatabase(NativeDatabase.memory()));
       addTearDown(container.read(appDatabaseProvider)!.close);

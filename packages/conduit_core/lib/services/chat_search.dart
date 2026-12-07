@@ -118,7 +118,8 @@ final class ChatSearchAnswer {
 /// search box: this device's chats are matched by the other words and kept
 /// only when they are archived, or not, as the word says. Open WebUI reads
 /// the word itself; LibreChat is asked for that list only, by the other
-/// words.
+/// words. With no other words there is nothing to match on this device, so
+/// only the server's own answer for the bare word shows.
 ///
 /// [limit] bounds each part searched on this device and is passed to the
 /// server, which may answer a page of its own (Open WebUI's is 60). With
@@ -168,10 +169,7 @@ Future<ChatSearchAnswer> searchChats(
       null => null,
     },
     ChatStorageKind.libreChat => switch (sources.libreChat) {
-      final api? => (
-        api,
-        () => _askLibreChat(api, localText, limit, archived),
-      ),
+      final api? => (api, () => _askLibreChat(api, localText, limit, archived)),
       null => null,
     },
     _ => null,
@@ -396,13 +394,25 @@ Future<List<FoundChat>> _onThisDevice(
   String text,
   int limit,
   bool? archived,
-) async => [
-  for (final located in await _safely(
-    reads,
-    () => repository.searchMergedChats(text, limit: limit, archived: archived),
-  ))
-    _found(located),
-];
+) async {
+  // Each store read on its own, as `searchMergedChats` would merge them:
+  // one that cannot be read does not hide the other's chats.
+  final account = repository.openWebUiLocation ?? repository.libreChatLocation;
+  final found = await Future.wait([
+    for (final storage in [?account?.storage, ChatStorageKind.directLocal])
+      _safely(
+        reads,
+        () => repository.searchChatsInStorage(
+          text,
+          storage: storage,
+          limit: limit,
+          archived: archived,
+        ),
+      ),
+  ]);
+  final merged = [for (final hits in found) ...hits]..sort(compareSearchHits);
+  return [for (final located in merged.take(limit)) _found(located)];
+}
 
 FoundChat _found(LocatedSearchHit located) => FoundChat(
   conversation: withChatStorageProvenance(
