@@ -129,27 +129,31 @@ final hermesSessionSearchProvider = Provider.autoDispose
             ? AsyncError(answer.error!, answer.stackTrace!)
             : const AsyncLoading();
       }
+      final scope = service == null
+          ? null
+          : hermesSetAsideScope(service.config);
+      // No Hermes list shows a hidden chat; this device remembers the ones it
+      // hid, and neither the gateway's search nor a list read while hiding
+      // one failed leaves them out.
+      bool hidden(String id) =>
+          scope != null &&
+          HermesSetAsideSessionStore.find(scope: scope, sessionId: id)?.kind ==
+              HermesSetAsideKind.hidden;
       if (value.kind != HermesSessionSearchKind.fullText) {
         return AsyncData(
           HermesSessionSearchResult(
             kind: value.kind,
             sessions: hermesSessionsMatchingTitle(
-              hermesListedSessions(listed, showScheduled: showScheduled),
+              hermesListedSessions([
+                for (final session in listed)
+                  if (!hidden(session.id)) session,
+              ], showScheduled: showScheduled),
               query,
             ),
           ),
         );
       }
       final byId = {for (final session in listed) session.id: session};
-      final scope = service == null
-          ? null
-          : hermesSetAsideScope(service.config);
-      // No Hermes list shows a hidden chat; this device remembers the ones it
-      // hid, and the gateway's search does not leave them out.
-      bool hidden(String id) =>
-          scope != null &&
-          HermesSetAsideSessionStore.find(scope: scope, sessionId: id)?.kind ==
-              HermesSetAsideKind.hidden;
       return AsyncData(
         HermesSessionSearchResult(
           kind: HermesSessionSearchKind.fullText,
@@ -161,6 +165,7 @@ final hermesSessionSearchProvider = Provider.autoDispose
                       id: hit.sessionId,
                       title: hit.title,
                       updatedAt: hit.updatedAt,
+                      archived: hit.archived,
                     ),
           ],
         ),

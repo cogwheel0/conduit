@@ -1332,7 +1332,14 @@ void main() {
         {'id': 'old-1', 'title': 'Garden plan'},
         {'id': 'blank-3'},
       ];
-      Future<({HermesSessionSearchKind kind, List<String> ids, bool asked})>
+      Future<
+        ({
+          HermesSessionSearchKind kind,
+          List<String> ids,
+          List<String> archived,
+          bool asked,
+        })
+      >
       search({
         (int, Object?)? gateway,
         bool desktop = true,
@@ -1382,6 +1389,10 @@ void main() {
         return (
           kind: result.kind,
           ids: [for (final session in result.sessions) session.id],
+          archived: [
+            for (final session in result.sessions)
+              if (session.archived) session.id,
+          ],
           asked: routes.called('GET', '/api/sessions/search').isNotEmpty,
         );
       }
@@ -1408,6 +1419,22 @@ void main() {
       final none = await search(gateway: (200, {'results': <Object>[]}));
       check(none.kind).equals(HermesSessionSearchKind.fullText);
       check(none.ids).isEmpty();
+
+      // An archived chat the lists do not hold yet is found archived; a row
+      // they hold is that row.
+      final archivedHits = await search(
+        gateway: (
+          200,
+          {
+            'results': [
+              {'session_id': 'tip-2', 'title': 'Ferry times', 'archived': 1},
+              {'session_id': 'arch-7', 'title': 'Ferry fares', 'archived': 1},
+            ],
+          },
+        ),
+      );
+      check(archivedHits.ids).deepEquals(['tip-2', 'arch-7']);
+      check(archivedHits.archived).deepEquals(['arch-7']);
 
       final missing = await search(gateway: (404, {'detail': 'Not Found'}));
       check(missing.kind).equals(HermesSessionSearchKind.titlesNoServerSearch);
@@ -1437,6 +1464,14 @@ void main() {
       // A chat Hermes gave no title is listed as untitled, and found so.
       final untitled = await search(desktop: false, query: 'untitled');
       check(untitled.ids).deepEquals(['blank-3']);
+
+      // A chat this device hid that Hermes still lists, as when hiding it
+      // failed after its record was saved, is left out of a title search too.
+      final hiddenTitle = await search(
+        gateway: (404, {'detail': 'Not Found'}),
+        hiddenHere: 'tip-2',
+      );
+      check(hiddenTitle.ids).isEmpty();
     });
 
     test('an answer from a connection replaced while it was asked is never '
