@@ -1014,6 +1014,85 @@ void main() {
     expect(updatedSignature, initialSignature);
   });
 
+  test('timeline row rebuild key changes when settled content grows', () {
+    final original = ChatMessage(
+      id: 'assistant-1',
+      role: 'assistant',
+      content: 'Short response',
+      timestamp: DateTime(2026),
+    );
+    final grown = original.copyWith(
+      content: 'A longer response that wraps across additional lines',
+    );
+
+    final originalKey = debugBuildChatTimelineRowRebuildKeysForTesting([
+      original,
+    ]).single;
+    final grownKey = debugBuildChatTimelineRowRebuildKeysForTesting([grown])
+        .single;
+
+    expect(grownKey, isNot(equals(originalKey)));
+  });
+
+  test('timeline row rebuild key changes when attachments resolve', () {
+    final sent = ChatMessage(
+      id: 'user-1',
+      role: 'user',
+      content: 'Please review this file',
+      timestamp: DateTime(2026),
+      attachmentIds: const ['file-1'],
+    );
+    final resolved = sent.copyWith(
+      files: const <Map<String, dynamic>>[
+        <String, dynamic>{'id': 'file-1', 'filename': 'resolved-file.pdf'},
+      ],
+    );
+
+    final sentKey = debugBuildChatTimelineRowRebuildKeysForTesting([sent])
+        .single;
+    final resolvedKey = debugBuildChatTimelineRowRebuildKeysForTesting([
+      resolved,
+    ]).single;
+
+    expect(resolvedKey, isNot(equals(sentKey)));
+  });
+
+  test('timeline row rebuild key preserves equal message snapshots', () {
+    ChatMessage message() => ChatMessage(
+      id: 'assistant-1',
+      role: 'assistant',
+      content: 'Stable response',
+      timestamp: DateTime(2026),
+    );
+
+    final firstKey = debugBuildChatTimelineRowRebuildKeysForTesting([message()])
+        .single;
+    final reloadedKey = debugBuildChatTimelineRowRebuildKeysForTesting([
+      message(),
+    ]).single;
+
+    expect(reloadedKey, equals(firstKey));
+  });
+
+  test('streaming timeline row rebuild key changes as content grows', () {
+    final streaming = ChatMessage(
+      id: 'assistant-streaming',
+      role: 'assistant',
+      content: 'Partial response',
+      timestamp: DateTime(2026),
+      isStreaming: true,
+    );
+    final grown = streaming.copyWith(content: 'Partial response, continued');
+
+    final streamingKey = debugBuildChatTimelineRowRebuildKeysForTesting([
+      streaming,
+    ]).single;
+    final grownKey = debugBuildChatTimelineRowRebuildKeysForTesting([grown])
+        .single;
+
+    expect(grownKey, isNot(equals(streamingKey)));
+  });
+
   test('layout signature ignores streaming completion-only changes', () {
     final streamingMessage = ChatMessage(
       id: 'assistant-streaming',

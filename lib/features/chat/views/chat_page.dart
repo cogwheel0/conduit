@@ -8,6 +8,7 @@ import '../../../shared/utils/platform_scroll_physics.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
+import 'package:flutter/widgets.dart' show ObjectKey;
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -3528,19 +3529,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _rowBuilderTimeline = timeline;
     _rowBuilderLayout = layoutMetadata;
     _rowBuilderSuppressHaptics = suppressStreamingHaptics;
-    _rowRebuildKeysMemo = List<Object?>.unmodifiable([
-      for (var renderIndex = 0; renderIndex < messageIds.length; renderIndex++)
-        if (timeline.sourceIndexAtRenderIndex(renderIndex) case final index?)
-          (
-            layout: index < layoutMetadata.rows.length
-                ? layoutMetadata.rows[index]
-                : null,
-            isTail: timeline.tailAssistantRenderIndex == renderIndex,
-            suppressStreamingHaptics: suppressStreamingHaptics,
-          )
-        else
-          null,
-    ]);
+    _rowRebuildKeysMemo = _buildChatTimelineRowRebuildKeys(
+      timeline: timeline,
+      layoutMetadata: layoutMetadata,
+      suppressStreamingHaptics: suppressStreamingHaptics,
+    );
     return _rowBuilderMemo = rowBuilder;
   }
 
@@ -6299,6 +6292,53 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
   return _ChatListStableLayoutMetadata(
     rows: List<_ChatRowLayoutMetadata>.unmodifiable(rows),
     indexByMessageId: Map<String, int>.unmodifiable(indexByMessageId),
+  );
+}
+
+List<Object?> _buildChatTimelineRowRebuildKeys({
+  required ChatTimelineRenderModel timeline,
+  required _ChatListStableLayoutMetadata layoutMetadata,
+  required bool suppressStreamingHaptics,
+}) => List<Object?>.unmodifiable([
+  for (
+    var renderIndex = 0;
+    renderIndex < timeline.messageIds.length;
+    renderIndex++
+  )
+    if (timeline.sourceIndexAtRenderIndex(renderIndex) case final index?)
+      (
+        layout: index < layoutMetadata.rows.length
+            ? layoutMetadata.rows[index]
+            : null,
+        message: _chatTimelineRowMessageKey(
+          timeline.messageAtListIndex(renderIndex),
+        ),
+        isTail: timeline.tailAssistantRenderIndex == renderIndex,
+        suppressStreamingHaptics: suppressStreamingHaptics,
+      )
+    else
+      null,
+]);
+
+Object? _chatTimelineRowMessageKey(ChatMessage? message) {
+  if (message == null) return null;
+  return message.isStreaming ? ObjectKey(message) : message;
+}
+
+@visibleForTesting
+List<Object?> debugBuildChatTimelineRowRebuildKeysForTesting(
+  List<ChatMessage> messages,
+) {
+  final timeline = ChatTimelineRenderModel.fromMessages(messages);
+  final layoutMetadata = _buildChatListStableLayoutMetadata(
+    messages: messages,
+    models: null,
+    apiService: null,
+  );
+  return _buildChatTimelineRowRebuildKeys(
+    timeline: timeline,
+    layoutMetadata: layoutMetadata,
+    suppressStreamingHaptics: false,
   );
 }
 
