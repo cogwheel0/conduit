@@ -3733,11 +3733,11 @@ void main() {
           .deepEquals([kHermesDesktopTranscriptTailPageSize, 10]);
     });
 
-    // A Bot Chat page with no question reads back for one; a gateway that
-    // then hands out new cursors for empty pages is read a few times, and
-    // the page is shown as first read, its own cursor kept.
-    test('a Bot Chat page reading back for its question stops when empty '
-        'pages never end', () async {
+    // A Bot Chat page with no question reads back for one as any chat does:
+    // a slice, then one page. A question further back is left to Show
+    // earlier, which goes on from where those reads got to.
+    test('a Bot Chat page reading back for its question stops after a slice '
+        'and one page, and keeps what it read', () async {
       final gateway = _Authority();
       var reads = 0;
       gateway.handler = (method, params) {
@@ -3745,16 +3745,14 @@ void main() {
           if (++reads > 100) throw const _Refusal(-32000, 'read too long');
           return {
             'session_id': params['session_id'],
-            'rows': params['cursor'] == null
-                ? [
-                    {
-                      'row_kind': 'message',
-                      'row_id': 21,
-                      'role': 'assistant',
-                      'text': 'Bot row 21',
-                    },
-                  ]
-                : const <Object?>[],
+            'rows': [
+              {
+                'row_kind': 'message',
+                'row_id': 22 - reads,
+                'role': 'assistant',
+                'text': 'Bot row ${22 - reads}',
+              },
+            ],
             'next_cursor': 'cur-$reads',
             'reset': false,
           };
@@ -3768,34 +3766,40 @@ void main() {
 
       final tail = await service.getSessionMessagesPage(stored);
 
-      check(tail.messages.map((r) => r['row_id'])).deepEquals([21]);
-      check(tail.nextCursor).equals('cur-1');
-      check(reads).isLessOrEqual(21);
+      check(tail.messages.map((r) => r['row_id'])).deepEquals([19, 20, 21]);
+      check(tail.hasOlder).isTrue();
+      check(tail.nextCursor).equals('cur-3');
+      check(gateway.calls('session.transcript').map((p) => p['limit']))
+          .deepEquals([kHermesDesktopTranscriptTailPageSize, 10, 50]);
     });
 
-    // A Bot Chat page with no question reads back for one; when that read is
-    // too large for the socket, the open shows the page it already read,
-    // with its own cursor.
-    test('a Bot Chat open keeps its page when the read back for a question '
+    // A Bot Chat page with no question reads back for one; when a read is
+    // too large for the socket, the open shows the rows already read, with
+    // the cursor they reached.
+    test('a Bot Chat open keeps what it read when a read back for a question '
         'is too large', () async {
       final gateway = _Authority();
       gateway.handler = (method, params) {
         if (method == 'session.transcript' && params['order'] == 'latest') {
-          final newest = params['cursor'] == null;
+          final (id, next) = switch (params['cursor']) {
+            null => (21, 'cur-1'),
+            'cur-1' => (20, 'cur-2'),
+            _ => (19, 'cur-3'),
+          };
           return {
             'session_id': params['session_id'],
             'rows': [
               {
                 'row_kind': 'message',
-                'row_id': newest ? 21 : 20,
+                'row_id': id,
                 'role': 'assistant',
                 // Past the socket's frame limit.
-                'text': newest
-                    ? 'Bot row 21'
-                    : 'x' * (kMaxHermesDesktopFrameCharacters + 1),
+                'text': id == 19
+                    ? 'x' * (kMaxHermesDesktopFrameCharacters + 1)
+                    : 'Bot row $id',
               },
             ],
-            'next_cursor': newest ? 'cur-1' : 'cur-2',
+            'next_cursor': next,
             'reset': false,
           };
         }
@@ -3808,8 +3812,8 @@ void main() {
 
       final tail = await service.getSessionMessagesPage(stored);
 
-      check(tail.messages.map((r) => r['row_id'])).deepEquals([21]);
-      check(tail.nextCursor).equals('cur-1');
+      check(tail.messages.map((r) => r['row_id'])).deepEquals([20, 21]);
+      check(tail.nextCursor).equals('cur-2');
     });
 
     // A gateway that keeps handing out new cursors for empty pages: a read
