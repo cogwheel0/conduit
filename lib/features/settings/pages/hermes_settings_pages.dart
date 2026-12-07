@@ -2102,6 +2102,8 @@ class HermesSettingsPages extends SettingsPageModule {
       ..profilesLoading = false;
     try {
       await _applyEditor(l10n, key, editor, withPages: false);
+      // Left meanwhile: no sign-in opens for a page that is gone.
+      if (!identical(_editors[key], editor)) return;
       await _signInAndSwitch(l10n, key, editor);
     } finally {
       editor.nativeSwitchUnderWay = false;

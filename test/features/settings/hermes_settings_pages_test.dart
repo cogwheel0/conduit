@@ -646,6 +646,32 @@ void main() {
         .equals(HermesDesktopAuthKind.nativePkce);
   });
 
+  test('leaving the editor as the switch starts opens no sign-in', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final blockedHttp = HttpOverrides.current;
+    HttpOverrides.global = _RealHttpOverrides();
+    addTearDown(() => HttpOverrides.global = blockedHttp);
+    final gateway = await _OpenGateway.start();
+    addTearDown(gateway.close);
+    final editor = await _DashboardEditor.open(
+      gateway: gateway,
+      secrets: secrets,
+    );
+    editor.browser.signsIn = true;
+
+    final switching = editor.module.handleChange(
+      _DashboardEditor.offer,
+      true,
+      _l10n,
+    );
+    editor.module.pageLeft(_DashboardEditor.page);
+    await switching;
+
+    check(editor.browser.opened).equals(0);
+    check((await editor.saved()).desktopAuthKind)
+        .equals(HermesDesktopAuthKind.dashboardCookie);
+  });
+
   test('a switch that cannot be saved lists no native profiles', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     final blockedHttp = HttpOverrides.current;
