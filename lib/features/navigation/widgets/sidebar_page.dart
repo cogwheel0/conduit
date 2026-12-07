@@ -958,10 +958,7 @@ Widget _withHistoryHeader(Widget child, [Widget? header]) {
       ),
     // Profile builds too, where the drawer's lag is measured.
     if (!kReleaseMode && kNativeScreensBuilt && Platform.isIOS)
-      const _NativeDebugEntry(
-        key: ValueKey<String>('sidebar-native-drawer'),
-        label: 'Native drawer (debug)',
-      ),
+      const _NativeDrawerEntry(),
     if (!kReleaseMode && kNativeScreensBuilt && Platform.isIOS)
       const _ChatListMeasureEntries(),
     ?header,
@@ -976,6 +973,25 @@ Widget _withHistoryHeader(Widget child, [Widget? header]) {
           ),
     child: child,
   );
+}
+
+/// Debug and profile builds with native screens only, on an iPhone, and not
+/// while Hermes is the only backend (it keeps Flutter's sidebar): the row
+/// that makes the native drawer the phone's sidebar.
+class _NativeDrawerEntry extends ConsumerWidget {
+  const _NativeDrawerEntry();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final offered = ref.watch(nativeScreensOfferedProvider).value ?? false;
+    if (!offered || ref.watch(hermesOnlyModeProvider)) {
+      return const SizedBox.shrink();
+    }
+    return const _NativeDebugEntry(
+      key: ValueKey<String>('sidebar-native-drawer'),
+      label: 'Native drawer (debug)',
+    );
+  }
 }
 
 /// Debug and profile builds with native screens only, on an iPhone, and not
@@ -1081,8 +1097,6 @@ class _NativeDebugEntry extends ConsumerWidget {
       await presentNativeScreen(context, ref, screen);
       return;
     }
-    // Not on an iPad or the iPhone app on a Mac.
-    if (!await NativeScreens.instance.offered() || !context.mounted) return;
     closeSidebarDrawerIfOverlay(context);
     NativeDrawer.instance.debugChosen.value = true;
   }
