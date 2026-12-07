@@ -5399,7 +5399,7 @@
   "labsArchivedChats": "Native archivierte Chats",
   "labsFooter": "Probiere native Versionen einiger Bildschirme aus. Sie können sich ändern oder wegfallen. Hermes-Sitzungen behalten ihre eigene Liste „Archiviert“.",
   "labsChatList": "Native Chatliste",
-  "labsChatListFooter": "Noch nicht fertig: Die native Chatliste hat keine Suche, keine Menüs bei Chats und keine Zeile „Archiviert“. Schalte sie aus, um diese zu nutzen. Solange Hermes dein einziges Backend ist, bleibt die Seitenleiste, wie sie ist.",
+  "labsChatListFooter": "Noch nicht fertig: In der nativen Chatliste lassen sich Ordner nicht umbenennen, verschieben oder löschen. Schalte sie aus, um Ordner zu bearbeiten. Solange Hermes dein einziges Backend ist, bleibt die Seitenleiste, wie sie ist.",
   "chatListSectionExpanded": "Erweitert",
   "chatListSectionCollapsed": "Reduziert",
   "archivedChatsEmpty": "Keine archivierten Chats",

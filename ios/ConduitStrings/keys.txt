@@ -76,3 +76,11 @@ noConversationsYet
 account
 chatListSectionExpanded
 chatListSectionCollapsed
+
+# The chat list's search, row actions and Archived panel
+# (lib/features/navigation/widgets/sidebar_page.dart's search field and
+# button, conversation_context_menu.dart's Archive, the panel's back button).
+searchConversations
+close
+archive
+back

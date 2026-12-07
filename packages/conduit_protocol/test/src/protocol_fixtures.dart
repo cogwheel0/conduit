@@ -5801,6 +5801,49 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     refusal: AdminRefusal.changedElsewhere,
     read: AdminDefaultPermissions(accountId: 'account-1', version: 7),
   ),
+  'adminSettingValue': const AdminSettingValue(text: 'user'),
+  'adminSetting': const AdminSetting(
+    key: 'ENABLE_SIGNUP',
+    value: AdminSettingValue(flag: false),
+    asksWhen: AdminSettingValue(flag: true),
+  ),
+  'adminSettingsQuery': const AdminSettingsQuery(accountId: 'account-1'),
+  'adminSettings': const AdminSettings(
+    accountId: 'account-1',
+    settings: [
+      AdminSetting(
+        key: 'DEFAULT_USER_ROLE',
+        value: AdminSettingValue(text: 'pending'),
+        asksWhen: AdminSettingValue(text: 'admin'),
+      ),
+      AdminSetting(
+        key: 'DEFAULT_GROUP_ID',
+        value: AdminSettingValue(text: 'group-1'),
+      ),
+    ],
+    groups: [AdminGroupRef(id: 'group-1', name: 'Harbour Crew')],
+  ),
+  'adminSettingChange': const AdminSettingChange(
+    key: 'ENABLE_SIGNUP',
+    value: AdminSettingValue(flag: true),
+    seen: AdminSettingValue(flag: false),
+  ),
+  'adminSettingsEdit': const AdminSettingsEdit(
+    accountId: 'account-1',
+    changes: [
+      AdminSettingChange(
+        key: 'ADMIN_EMAIL',
+        value: AdminSettingValue(text: 'office@example.test'),
+        seen: AdminSettingValue(text: ''),
+      ),
+    ],
+  ),
+  'adminSettingsResult': const AdminSettingsResult(
+    accountId: 'account-1',
+    outcome: AdminSettingsOutcome.notStored,
+    notStored: ['DEFAULT_USER_ROLE'],
+    read: AdminSettings(accountId: 'account-1', groupsUnread: true),
+  ),
   'adminGroupChangeResult': const AdminGroupChangeResult(
     accountId: 'account-1',
     outcome: AdminChangeOutcome.made,
@@ -7024,6 +7067,13 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'adminDefaultPermissions': AdminDefaultPermissions.fromJson,
       'adminDefaultPermissionsEdit': AdminDefaultPermissionsEdit.fromJson,
       'adminDefaultPermissionsResult': AdminDefaultPermissionsResult.fromJson,
+      'adminSettingValue': AdminSettingValue.fromJson,
+      'adminSetting': AdminSetting.fromJson,
+      'adminSettingsQuery': AdminSettingsQuery.fromJson,
+      'adminSettings': AdminSettings.fromJson,
+      'adminSettingChange': AdminSettingChange.fromJson,
+      'adminSettingsEdit': AdminSettingsEdit.fromJson,
+      'adminSettingsResult': AdminSettingsResult.fromJson,
       'adminGroupChangeResult': AdminGroupChangeResult.fromJson,
       'adminGroupMembersQuery': AdminGroupMembersQuery.fromJson,
       'adminGroupMembersPage': AdminGroupMembersPage.fromJson,

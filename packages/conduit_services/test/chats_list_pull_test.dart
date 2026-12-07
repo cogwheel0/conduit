@@ -796,6 +796,43 @@ void main() {
     expect(engine.pulled, ['srv-chat']);
   });
 
+  test('archiving the Open WebUI chat the app shows leaves it once the '
+      'server has taken it, as the sidebar\'s archive does; another chat '
+      'shown, or an unarchive, stays', () async {
+    final owui = _OwuiApi();
+    addTearDown(owui.dispose);
+    final scoped = ProviderContainer(
+      overrides: [
+        syncEngineProvider.overrideWith(() => engine),
+        conversationsProvider.overrideWith(_Conversations.new),
+        foldersProvider.overrideWith(_Folders.new),
+        currentUserProvider2.overrideWithValue(null),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        apiServiceProvider.overrideWithValue(owui),
+      ],
+    );
+    addTearDown(scoped.dispose);
+    final service = ChatsService(scoped, now: () => now);
+    final shown = scoped.read(activeConversationProvider.notifier);
+    Conversation? shownWhileWriting;
+    owui.whileWriting = (_) =>
+        shownWhileWriting = scoped.read(activeConversationProvider);
+
+    shown.set(_listed('other-chat', ChatStorageKind.openWebUi));
+    await service.setArchived('srv-chat', value: true);
+    expect(scoped.read(activeConversationProvider)?.id, 'other-chat');
+
+    shown.set(_listed('srv-chat', ChatStorageKind.openWebUi));
+    await service.setArchived('srv-chat', value: false);
+    expect(scoped.read(activeConversationProvider)?.id, 'srv-chat');
+
+    await service.setArchived('srv-chat', value: true);
+    expect(shownWhileWriting?.id, 'srv-chat', reason: 'until the server took it');
+    expect(scoped.read(activeConversationProvider), isNull);
+  });
+
   // Macroscope 4652079206: a pin that waited for the chat while another
   // account took over went to that account, and was noted in its database.
   test('an Open WebUI pin or archive stays with the account that asked for '

@@ -63,6 +63,9 @@ final class FakeHost: ScreenHostClient {
     first.resume()
   }
 
+  /// Whether a call of `method` is held.
+  func holding<M: ConduitMethod>(_ method: M.Type) -> Bool { !(waiting[M.name] ?? []).isEmpty }
+
   func emit(_ event: HostConnectionEvent) {
     handlers.forEach { $0(event) }
   }

@@ -1462,6 +1462,10 @@ enum PlatformNativeDrawerHandOffKind {
   /// Open the page of the sidebar destination named by `id`: `hermes`,
   /// `notes`, `terminal` or `channels`.
   openDestination,
+
+  /// Share the chat named by `id` with the app's share sheet, which shows
+  /// once the drawer has gone.
+  shareChat,
 }
 
 class PlatformNativeDrawerHandOff {
@@ -1532,6 +1536,11 @@ abstract class NativeDrawerFlutterApi {
 
   /// The drawer has gone, or did not show after all.
   void closed();
+
+  /// The drawer shows the archived chats, or no longer does. They page into
+  /// the chat list the app's sidebar shares: while they show, the sidebar
+  /// leaves that list's archived chats as they are, and sets them back after.
+  void archivedShown(bool shown);
 }
 
 /// Android only. Writes images to the shared Pictures collection.

@@ -253,6 +253,10 @@ extension NativeScreenBridge: NativeDrawerHostApi {
       controller.handOff = { [weak self] request in
         await self?.handOff(request) ?? .failed
       }
+      controller.onArchivedShown = { [weak self] shown in
+        guard let messenger = self?.host?.messenger else { return }
+        NativeDrawerFlutterApi(binaryMessenger: messenger).archivedShown(shown: shown) { _ in }
+      }
       controller.onGone = { [weak self, weak controller] in
         // Gone, though a hand-off may still hold it: a new one may open.
         if self?.drawer === controller { self?.drawer = nil }
@@ -295,6 +299,7 @@ extension NativeScreenBridge: NativeDrawerHostApi {
         case .openSettings: PlatformNativeDrawerHandOff(kind: .openSettings)
         case .openFolder(let id): PlatformNativeDrawerHandOff(kind: .openFolder, id: id)
         case .openDestination(let id): PlatformNativeDrawerHandOff(kind: .openDestination, id: id)
+        case .shareChat(let id): PlatformNativeDrawerHandOff(kind: .shareChat, id: id)
         }
       return await withCheckedContinuation { continuation in
         NativeDrawerFlutterApi(binaryMessenger: messenger).handOff(request: platform) { result in

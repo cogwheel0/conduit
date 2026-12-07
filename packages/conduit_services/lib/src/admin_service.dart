@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
 import 'package:conduit_core/admin/openwebui_admin_groups.dart';
 import 'package:conduit_core/admin/openwebui_admin_permissions.dart';
+import 'package:conduit_core/admin/openwebui_admin_settings.dart';
 import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
@@ -654,6 +655,351 @@ final class AdminService {
       }),
     );
   }
+
+  /// The admin settings Conduit edits, as the server's admin config holds
+  /// them, with the groups a default group can be picked from. Offered
+  /// from Open WebUI 0.12, as groups are.
+  Future<AdminSettings> settings(AdminSettingsQuery q) => _guard(() async {
+    final (session, api, snapshot) = _begin(q.accountId);
+    _groupsHere();
+    await _afterChanges(q.accountId, session, api, snapshot);
+    _groupsHere();
+    if (!_offered()) {
+      return AdminSettings(
+        accountId: q.accountId,
+        failure: AdminReadFailure.notAdmin,
+      );
+    }
+    try {
+      final config = await api.getAdminConfig(authSnapshot: snapshot);
+      _stillIn(q.accountId, session, api, snapshot);
+      return await _settingsFrom(q.accountId, config, session, api, snapshot);
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(q.accountId, session, api, snapshot);
+      return AdminSettings(
+        accountId: q.accountId,
+        failure: _readFailure(e, session),
+      );
+    }
+  });
+
+  /// [config], an admin config just read, as the settings page draws it,
+  /// with the server's groups read now. The two reads have their own
+  /// fates: a groups read that fails leaves the config as read, with the
+  /// groups said unread; only the admin role or the session being gone
+  /// ends the whole answer.
+  Future<AdminSettings> _settingsFrom(
+    String accountId,
+    Map<String, Object?> config,
+    Object session,
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) async {
+    final settings = [
+      for (final MapEntry(:key, :value) in openWebUiAdminSettingsShown(
+        config,
+      ).entries)
+        AdminSetting(
+          key: key,
+          value: _settingValue(value),
+          asksWhen: switch (openWebUiAdminSettingAsksWhen[key]) {
+            final asks? => _settingValue(asks),
+            null => null,
+          },
+        ),
+    ];
+    // No groups request to a server known to be older than 0.12, also when
+    // that became known during the config read (an unknown version is
+    // asked): the config read stands, the groups said unread.
+    if (_offered() && !_container.read(openWebUiAdminGroupsOfferedProvider)) {
+      return AdminSettings(
+        accountId: accountId,
+        settings: settings,
+        groupsUnread: true,
+      );
+    }
+    try {
+      final groups = await api.getAdminGroups(authSnapshot: snapshot);
+      _stillIn(accountId, session, api, snapshot);
+      return AdminSettings(
+        accountId: accountId,
+        settings: settings,
+        groups: [
+          for (final g
+              in groups.toList()..sort(
+                (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+              ))
+            AdminGroupRef(id: g.id, name: g.name),
+        ],
+      );
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(accountId, session, api, snapshot);
+      final failure = _readFailure(e, session);
+      if (failure == AdminReadFailure.notAdmin) {
+        return AdminSettings(accountId: accountId, failure: failure);
+      }
+      return AdminSettings(
+        accountId: accountId,
+        settings: settings,
+        groupsUnread: true,
+      );
+    }
+  }
+
+  /// Saves the admin settings changed. The server keeps no version and
+  /// replaces every field of its admin config, so the config is read just
+  /// before the write: refused with nothing sent if a changed setting no
+  /// longer holds the value seen in that read, otherwise every field the
+  /// admin did not change is sent back as that read holds it, the two-step
+  /// policy left out (`openWebUiAdminConfigBody`). That check holds up to
+  /// the read only: a change made elsewhere between the read and the write
+  /// (one round trip), to any field, is overwritten, and a changed setting
+  /// so overwritten reads back as made. The config is read again after,
+  /// and each change is told from that read: stored as sent, not stored, or
+  /// not known.
+  Future<AdminSettingsResult> saveSettings(AdminSettingsEdit e) {
+    final (Object, ApiService, ApiAuthSnapshot) begun;
+    try {
+      begun = _begin(e.accountId);
+      _groupsHere();
+    } on RpcError catch (error) {
+      return Future<AdminSettingsResult>.error(error);
+    }
+    return _oneAtATime(
+      () => _guard(() async {
+        final (session, api, snapshot) = begun;
+        final id = e.accountId;
+        _stillIn(id, session, api, snapshot);
+        AdminSettingsResult refused(
+          AdminRefusal? refusal, {
+          bool notAdmin = false,
+          List<String> changedElsewhere = const <String>[],
+          AdminSettings? read,
+        }) => AdminSettingsResult(
+          accountId: id,
+          outcome: AdminSettingsOutcome.refused,
+          refusal: refusal,
+          notAdmin: notAdmin,
+          changedElsewhere: changedElsewhere,
+          read: read,
+        );
+        if (!_offered()) return refused(null, notAdmin: true);
+        _groupsHere();
+        final changes = <String, Object>{};
+        final seen = <String, Object>{};
+        for (final c in e.changes) {
+          final value = _settingObject(c.value);
+          final was = _settingObject(c.seen);
+          final problem = value == null
+              ? OpenWebUiAdminSettingProblem.wrongKind
+              : openWebUiAdminSettingProblem(c.key, value);
+          if (problem == OpenWebUiAdminSettingProblem.email) {
+            return refused(AdminRefusal.invalidEmail);
+          }
+          if (value == null ||
+              was == null ||
+              problem != null ||
+              changes.containsKey(c.key) ||
+              openWebUiAdminSettingProblem(c.key, was) ==
+                  OpenWebUiAdminSettingProblem.wrongKind) {
+            return refused(AdminRefusal.other);
+          }
+          changes[c.key] = value;
+          seen[c.key] = was;
+        }
+        if (changes.isEmpty) return refused(AdminRefusal.other);
+        Future<AdminSettings?> readNow() async {
+          try {
+            final config = await api.getAdminConfig(authSnapshot: snapshot);
+            _stillIn(id, session, api, snapshot);
+            return await _settingsFrom(id, config, session, api, snapshot);
+          } on OpenWebUiAdminException catch (error) {
+            _stillIn(id, session, api, snapshot);
+            if (error.failure == OpenWebUiAdminFailure.sessionExpired) {
+              throw _sessionExpired;
+            }
+            _learn(error, session);
+            return null;
+          }
+        }
+
+        final Map<String, Object?> fresh;
+        try {
+          fresh = await api.getAdminConfig(authSnapshot: snapshot);
+        } on OpenWebUiAdminException catch (error) {
+          _stillIn(id, session, api, snapshot);
+          _learn(error, session);
+          return switch (error.failure) {
+            OpenWebUiAdminFailure.notAdmin => refused(null, notAdmin: true),
+            OpenWebUiAdminFailure.sessionExpired => throw _sessionExpired,
+            _ => refused(AdminRefusal.notSent),
+          };
+        }
+        _stillIn(id, session, api, snapshot);
+        _groupsHere();
+        final elsewhere = openWebUiAdminSettingsChangedElsewhere(seen, fresh);
+        if (elsewhere.isNotEmpty) {
+          _logSettings('changedElsewhere', changes.keys);
+          return refused(
+            AdminRefusal.changedElsewhere,
+            changedElsewhere: [
+              for (final key in openWebUiAdminSettingKinds.keys)
+                if (elsewhere.contains(key)) key,
+            ],
+            read: await _settingsFrom(id, fresh, session, api, snapshot),
+          );
+        }
+        bool answered;
+        try {
+          await api.saveAdminConfig(
+            openWebUiAdminConfigBody(fresh, changes),
+            authSnapshot: snapshot,
+          );
+          answered = true;
+        } on OpenWebUiAdminException catch (error) {
+          _stillIn(id, session, api, snapshot);
+          _learn(error, session);
+          switch (error.failure) {
+            case OpenWebUiAdminFailure.notAdmin:
+              return refused(null, notAdmin: true);
+            case OpenWebUiAdminFailure.sessionExpired:
+              throw _sessionExpired;
+            case OpenWebUiAdminFailure.outcomeUnknown:
+              answered = false;
+            case _:
+              _logSettings('refused', changes.keys);
+              return refused(
+                _refusals[error.refusal ?? OpenWebUiAdminRefusal.other],
+                read: await readNow(),
+              );
+          }
+        }
+        _stillIn(id, session, api, snapshot);
+        // Told from a read after the write, field by field.
+        Map<String, Object?>? after;
+        try {
+          after = await api.getAdminConfig(authSnapshot: snapshot);
+        } on OpenWebUiAdminException catch (error) {
+          _stillIn(id, session, api, snapshot);
+          if (error.failure == OpenWebUiAdminFailure.sessionExpired) {
+            throw _sessionExpired;
+          }
+          _learn(error, session);
+        }
+        _stillIn(id, session, api, snapshot);
+        final ordered = [
+          for (final key in openWebUiAdminSettingKinds.keys)
+            if (changes.containsKey(key)) key,
+        ];
+        if (after == null) {
+          _logSettings('unknown', changes.keys);
+          return AdminSettingsResult(
+            accountId: id,
+            outcome: AdminSettingsOutcome.unknown,
+            notKnown: ordered,
+          );
+        }
+        final notAsSent = openWebUiAdminSettingsNotAsSent(changes, after);
+        final missing = [
+          for (final key in ordered)
+            if (notAsSent.contains(key)) key,
+        ];
+        final outcome = missing.isEmpty
+            ? AdminSettingsOutcome.made
+            : answered
+            ? AdminSettingsOutcome.notStored
+            : AdminSettingsOutcome.unknown;
+        _logSettings(outcome.name, changes.keys);
+        return AdminSettingsResult(
+          accountId: id,
+          outcome: outcome,
+          notStored: answered ? missing : const <String>[],
+          notKnown: answered ? const <String>[] : missing,
+          read: await _settingsFrom(id, after, session, api, snapshot),
+        );
+      }),
+    );
+  }
+
+  /// Check Again: reads the admin config and answers, setting by setting,
+  /// whether it holds each change as a save sends it (core's
+  /// `openWebUiAdminSettingsNotAsSent`): made when it holds them all, else
+  /// not stored for the ones it doesn't. Writes nothing; a config that
+  /// can't be read answers refused, not sent.
+  Future<AdminSettingsResult> checkSettings(AdminSettingsEdit e) =>
+      _guard(() async {
+        final (session, api, snapshot) = _begin(e.accountId);
+        _groupsHere();
+        await _afterChanges(e.accountId, session, api, snapshot);
+        _groupsHere();
+        final id = e.accountId;
+        AdminSettingsResult refused(
+          AdminRefusal? refusal, {
+          bool notAdmin = false,
+        }) => AdminSettingsResult(
+          accountId: id,
+          outcome: AdminSettingsOutcome.refused,
+          refusal: refusal,
+          notAdmin: notAdmin,
+        );
+        if (!_offered()) return refused(null, notAdmin: true);
+        final changes = <String, Object>{};
+        for (final c in e.changes) {
+          final value = _settingObject(c.value);
+          if (value == null ||
+              changes.containsKey(c.key) ||
+              openWebUiAdminSettingProblem(c.key, value) != null) {
+            return refused(AdminRefusal.other);
+          }
+          changes[c.key] = value;
+        }
+        final Map<String, Object?> now;
+        try {
+          now = await api.getAdminConfig(authSnapshot: snapshot);
+        } on OpenWebUiAdminException catch (error) {
+          _stillIn(id, session, api, snapshot);
+          _learn(error, session);
+          return switch (error.failure) {
+            OpenWebUiAdminFailure.notAdmin => refused(null, notAdmin: true),
+            OpenWebUiAdminFailure.sessionExpired => throw _sessionExpired,
+            _ => refused(AdminRefusal.notSent),
+          };
+        }
+        _stillIn(id, session, api, snapshot);
+        final notAsSent = openWebUiAdminSettingsNotAsSent(changes, now);
+        final missing = [
+          for (final key in openWebUiAdminSettingKinds.keys)
+            if (notAsSent.contains(key)) key,
+        ];
+        return AdminSettingsResult(
+          accountId: id,
+          outcome: missing.isEmpty
+              ? AdminSettingsOutcome.made
+              : AdminSettingsOutcome.notStored,
+          notStored: missing,
+          read: await _settingsFrom(id, now, session, api, snapshot),
+        );
+      });
+
+  /// Logs a settings save's outcome and the names of the settings it
+  /// changed: never a value.
+  static void _logSettings(String outcome, Iterable<String> keys) =>
+      DebugLogger.info(
+        'admin-settings-save',
+        scope: 'admin/settings',
+        data: {'outcome': outcome, 'keys': (keys.toList()..sort()).join(',')},
+      );
+
+  static AdminSettingValue _settingValue(Object value) => value is bool
+      ? AdminSettingValue(flag: value)
+      : AdminSettingValue(text: value as String);
+
+  /// A wire value as core takes it: exactly one of a switch or text.
+  static Object? _settingObject(AdminSettingValue v) => switch (v) {
+    AdminSettingValue(flag: final flag?, text: null) => flag,
+    AdminSettingValue(flag: null, text: final text?) => text,
+    _ => null,
+  };
 
   /// One page of a group's members.
   Future<AdminGroupMembersPage> groupMembers(AdminGroupMembersQuery q) =>

@@ -791,6 +791,16 @@ impl SheetBody for McpServerSheet {
         .detach();
     }
 
+    /// Edits not saved: Quit asks first, as Esc does.
+    fn unsaved(&self, cx: &App) -> bool {
+        self.is_dirty(cx)
+    }
+
+    /// A save out: Quit waits (as Esc does), with a beep.
+    fn busy(&self, _: &App) -> bool {
+        self.busy
+    }
+
     fn label(&self, cx: &App) -> SharedString {
         if self.saved.is_some() {
             cx.l10n().direct_mcp_editor_title().into()
