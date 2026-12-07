@@ -1866,8 +1866,9 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
 
 /// Opens [conversation] as tapping it in the sidebar's Chats list does: the
 /// selection flow, then the chat, closing an overlaid sidebar; a failure is
-/// offered again. Nothing happens if the page moved on meanwhile.
-Future<void> openSidebarConversation(
+/// offered again. Nothing happens if the page moved on meanwhile. Completes
+/// with how the selection went.
+Future<ConversationSelectionDisposition> openSidebarConversation(
   BuildContext context,
   WidgetRef ref,
   Conversation conversation,
@@ -1882,19 +1883,18 @@ Future<void> openSidebarConversation(
       if (!context.mounted ||
           (NavigationService.currentRoute != originRoute ||
               NavigationService.currentRouteRevision != originRouteRevision)) {
-        return;
+        return result.disposition;
       }
       NavigationService.router.go(Routes.chat);
       closeSidebarDrawerIfOverlay(context);
-      return;
     case ConversationSelectionDisposition.canceled:
-      return;
+      break;
     case ConversationSelectionDisposition.failed:
       if (!context.mounted ||
           result.error == null ||
           (NavigationService.currentRoute != originRoute ||
               NavigationService.currentRouteRevision != originRouteRevision)) {
-        return;
+        return result.disposition;
       }
       UserFriendlyErrorHandler().showErrorSnackbar(
         context,
@@ -1906,6 +1906,7 @@ Future<void> openSidebarConversation(
         },
       );
   }
+  return result.disposition;
 }
 
 class _FolderMoveTarget {

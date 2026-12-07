@@ -18,6 +18,7 @@ import 'package:flutter/foundation.dart' show kDebugMode, kReleaseMode;
 import 'package:conduit_core/sync/sync_engine.dart';
 
 import '../../../core/services/haptic_service.dart';
+import '../../../platform/native_drawer.dart';
 import '../../../platform/native_screen_launch.dart';
 import '../../../platform/native_screens.dart';
 import '../../../shared/services/navigation_service.dart';
@@ -955,6 +956,9 @@ Widget _withHistoryHeader(Widget child, [Widget? header]) {
         label: 'Native placeholder (debug)',
         screen: NativeScreen.placeholder,
       ),
+    // Profile builds too, where the drawer's lag is measured.
+    if (!kReleaseMode && kNativeScreensBuilt && Platform.isIOS)
+      const _NativeDrawerEntry(),
     if (!kReleaseMode && kNativeScreensBuilt && Platform.isIOS)
       const _ChatListMeasureEntries(),
     ?header,
@@ -969,6 +973,25 @@ Widget _withHistoryHeader(Widget child, [Widget? header]) {
           ),
     child: child,
   );
+}
+
+/// Debug and profile builds with native screens only, on an iPhone, and not
+/// while Hermes is the only backend (it keeps Flutter's sidebar): the row
+/// that makes the native drawer the phone's sidebar.
+class _NativeDrawerEntry extends ConsumerWidget {
+  const _NativeDrawerEntry();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final offered = ref.watch(nativeScreensOfferedProvider).value ?? false;
+    if (!offered || ref.watch(hermesOnlyModeProvider)) {
+      return const SizedBox.shrink();
+    }
+    return const _NativeDebugEntry(
+      key: ValueKey<String>('sidebar-native-drawer'),
+      label: 'Native drawer (debug)',
+    );
+  }
 }
 
 /// Debug and profile builds with native screens only, on an iPhone, and not
@@ -1006,15 +1029,19 @@ class _ChatListMeasureEntries extends ConsumerWidget {
 /// placeholder, which proves the way into a native screen and back
 /// (docs/internals/phone-protocol-host.md), or a measuring screen. Its
 /// label is debug text, not an app string.
+///
+/// With no [screen], it makes the native drawer the phone's sidebar
+/// instead, until its placeholder hands Flutter's back or the app restarts:
+/// the drag and the bar button then open the native drawer.
 class _NativeDebugEntry extends ConsumerWidget {
   const _NativeDebugEntry({
     required super.key,
     required this.label,
-    required this.screen,
+    this.screen,
   });
 
   final String label;
-  final NativeScreen screen;
+  final NativeScreen? screen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1064,8 +1091,15 @@ class _NativeDebugEntry extends ConsumerWidget {
     );
   }
 
-  Future<void> _open(BuildContext context, WidgetRef ref) =>
-      presentNativeScreen(context, ref, screen);
+  Future<void> _open(BuildContext context, WidgetRef ref) async {
+    final screen = this.screen;
+    if (screen != null) {
+      await presentNativeScreen(context, ref, screen);
+      return;
+    }
+    closeSidebarDrawerIfOverlay(context);
+    NativeDrawer.instance.debugChosen.value = true;
+  }
 }
 
 /// Notes, Terminal and Channels, scrolling at the top of the history the

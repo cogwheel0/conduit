@@ -117,6 +117,7 @@ Widget drawerTestBuildHarness({
   ValueChanged<double>? onTabletDrawerWidthChanged,
   TextDirection textDirection = TextDirection.ltr,
   double? layoutWidth,
+  ExternalDrawer? externalDrawer,
 }) {
   final content = Directionality(
     textDirection: textDirection,
@@ -127,6 +128,7 @@ Widget drawerTestBuildHarness({
         edgeFraction: edgeFraction,
         onOpenStart: onOpenStart,
         settleHaptics: settleHaptics,
+        externalDrawer: externalDrawer,
         tabletDismissible: tabletDismissible,
         tabletInitiallyDocked: tabletInitiallyDocked,
         tabletDrawerWidth: tabletDrawerWidth,
@@ -158,6 +160,44 @@ Widget drawerTestBuildHarness({
       child: SizedBox(width: layoutWidth, child: content),
     ),
   );
+}
+
+/// A drawer drawn outside Flutter, recording what the layout asks of it.
+class DrawerTestExternalDrawer implements ExternalDrawer {
+  final List<String> calls = [];
+  final List<double> offsets = [];
+  double? endVelocity;
+  bool shown = false;
+
+  @override
+  bool get isOpen => shown;
+
+  @override
+  void open(TextDirection direction) {
+    calls.add('open');
+    shown = true;
+  }
+
+  @override
+  void close() {
+    calls.add('close');
+    shown = false;
+  }
+
+  @override
+  void dragStarted(TextDirection direction) {
+    calls.add('start');
+    shown = true;
+  }
+
+  @override
+  void dragMoved(double offset, Duration timeStamp) => offsets.add(offset);
+
+  @override
+  void dragEnded(double velocity) {
+    calls.add('end');
+    endVelocity = velocity;
+  }
 }
 
 class DrawerTestDrawerCompositionProbe extends StatelessWidget {
