@@ -937,6 +937,10 @@ abstract class AdminSettings with _$AdminSettings {
     required String accountId,
     @Default(<AdminSetting>[]) List<AdminSetting> settings,
     @Default(<AdminGroupRef>[]) List<AdminGroupRef> groups,
+
+    /// The settings were read but the groups weren't: [groups] is empty and
+    /// says nothing about which groups the server has.
+    @Default(false) bool groupsUnread,
     AdminReadFailure? failure,
   }) = _AdminSettings;
 
@@ -948,7 +952,10 @@ abstract class AdminSettings with _$AdminSettings {
 }
 
 /// A setting changed in a save: its [value], and the value [seen] when it
-/// was changed, which the server must still hold for the save to be sent.
+/// was changed. [seen] is checked against a read of the server made just
+/// before the write: if that read holds another value, nothing is sent. The
+/// server keeps no version, so a change made elsewhere between that read
+/// and the write is overwritten, and reads back as made.
 @freezed
 @redactedOutsideDart
 abstract class AdminSettingChange with _$AdminSettingChange {

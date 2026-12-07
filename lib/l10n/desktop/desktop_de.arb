@@ -2509,9 +2509,12 @@
   "desktopAdminSettingsAskSignUps": "Jeder, der {server} erreicht, kann ein Konto anlegen.",
   "desktopAdminSettingsAskAdmin": "Jedes neue Konto erhält die Rolle Admin.",
   "desktopAdminSettingsAskContact": "Alle, die sich anmelden, auch Konten, die auf Freigabe warten, sehen Name und E-Mail des Admin-Kontakts.",
-  "desktopAdminSettingsChangedElsewhere": "{settings} wurde auf dem Server geändert, seit du begonnen hast, deshalb wurde nichts gesichert. Du siehst jetzt den Stand des Servers, deine Änderungen sind noch da und können gesichert werden.",
+  "desktopAdminSettingsChangedElsewhere": "{settings} wurde auf dem Server geändert, seit du begonnen hast, deshalb wurde nichts gesichert. Die Werte des Servers stehen darunter; deine Änderungen bleiben, und Sichern übernimmt sie.",
   "desktopAdminSettingsChangedElsewhereUnread": "{settings} wurde auf dem Server geändert, seit du begonnen hast, deshalb wurde nichts gesichert. Die Einstellungen ließen sich nicht erneut laden, deshalb siehst du sie noch wie zuvor, mit deinen Änderungen.",
   "desktopAdminSettingsNotSent": "Die Einstellungen ließen sich vor dem Sichern nicht laden, deshalb wurde nichts gesendet. Deine Änderungen sind noch da.",
   "desktopAdminSettingsNotStored": "Der Server hat geantwortet, aber {settings} nicht übernommen. Deine Änderungen sind noch da.",
-  "desktopAdminSettingsNotKnown": "Der Server hat das Sichern nicht bestätigt, daher ist nicht bekannt, ob sich {settings} geändert hat. Prüfe es, bevor du erneut sicherst."
+  "desktopAdminSettingsNotKnown": "Der Server hat das Sichern nicht bestätigt, daher ist nicht bekannt, ob sich {settings} geändert hat. Prüfe es, bevor du erneut sicherst.",
+  "desktopAdminSettingsReadAgainFailed": "Die Einstellungen ließen sich nicht erneut laden. Du siehst sie wie zuletzt geladen, mit deinen Änderungen.",
+  "desktopAdminSettingsGroupsUnread": "Die Gruppen ließen sich nicht laden, deshalb lässt sich die Standardgruppe gerade nicht ändern.",
+  "desktopAdminSettingsNowOnServer": "Auf dem Server jetzt: {value}."
 }

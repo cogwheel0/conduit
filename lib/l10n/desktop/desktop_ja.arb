@@ -2509,9 +2509,12 @@
   "desktopAdminSettingsAskSignUps": "{server} にアクセスできる人は誰でもアカウントを作成できます。",
   "desktopAdminSettingsAskAdmin": "新しいアカウントはすべて管理者のロールになります。",
   "desktopAdminSettingsAskContact": "サインインする全員（承認待ちのアカウントを含む）に、管理者の連絡先の名前とメールが表示されます。",
-  "desktopAdminSettingsChangedElsewhere": "編集を始めてから {settings} がサーバーで変更されたため、何も保存されませんでした。現在はサーバーの内容を表示しており、変更はまだ残っているので保存できます。",
+  "desktopAdminSettingsChangedElsewhere": "編集を始めてから {settings} がサーバーで変更されたため、何も保存されませんでした。サーバーの値はその下に表示されています。変更は残っており、保存すると適用されます。",
   "desktopAdminSettingsChangedElsewhereUnread": "編集を始めてから {settings} がサーバーで変更されたため、何も保存されませんでした。設定を再読み込みできなかったため、変更を含めて以前のまま表示しています。",
   "desktopAdminSettingsNotSent": "保存する前に設定を読み込めなかったため、何も送信されませんでした。変更はまだ残っています。",
   "desktopAdminSettingsNotStored": "サーバーは応答しましたが、{settings} を保持しませんでした。変更はまだ残っています。",
-  "desktopAdminSettingsNotKnown": "サーバーが保存を確認しなかったため、{settings} が変更されたかどうかは不明です。もう一度保存する前に確認してください。"
+  "desktopAdminSettingsNotKnown": "サーバーが保存を確認しなかったため、{settings} が変更されたかどうかは不明です。もう一度保存する前に確認してください。",
+  "desktopAdminSettingsReadAgainFailed": "設定を再読み込みできませんでした。変更を含めて、最後に読み込んだ内容を表示しています。",
+  "desktopAdminSettingsGroupsUnread": "グループを読み込めなかったため、現在デフォルトのグループは変更できません。",
+  "desktopAdminSettingsNowOnServer": "サーバーでは現在 {value} です。"
 }

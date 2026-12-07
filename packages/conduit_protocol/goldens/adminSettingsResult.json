@@ -10,6 +10,7 @@
   "read": {
     "accountId": "account-1",
     "settings": [],
-    "groups": []
+    "groups": [],
+    "groupsUnread": true
   }
 }

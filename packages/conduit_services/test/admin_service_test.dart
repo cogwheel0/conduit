@@ -1200,6 +1200,102 @@ void main() {
     },
   );
 
+  test(
+    'a groups read that fails never throws away a config that was read: '
+    'the page and a made save carry the config, the groups said unread',
+    () async {
+      owui.answer('GET', '/api/v1/groups/', 500, {'detail': 'busy'});
+      owui.answer('GET', settingsPath, 200, adminConfig());
+      final read = await admin.settings(
+        const AdminSettingsQuery(accountId: _account),
+      );
+      check(read.failure).isNull();
+      check(
+        read.settings.first.value,
+      ).equals(const AdminSettingValue(flag: false));
+      check(read.groups).isEmpty();
+      check(read.groupsUnread).isTrue();
+      // The write and the config read after it succeed; the groups read
+      // after that fails: made, with the values the server now holds.
+      owui.answer('POST', settingsPath, 200, adminConfig(signup: true));
+      owui.answerAfter(
+        'POST $settingsPath',
+        'GET',
+        settingsPath,
+        200,
+        adminConfig(signup: true),
+      );
+      final saved = await admin.saveSettings(
+        settingsEdit({'ENABLE_SIGNUP': (true, false)}),
+      );
+      check(saved.outcome).equals(AdminSettingsOutcome.made);
+      check(saved.read?.failure).isNull();
+      check(
+        saved.read?.settings.first.value,
+      ).equals(const AdminSettingValue(flag: true));
+      check(saved.read?.groupsUnread).equals(true);
+      // The admin role gone under the groups read: the whole answer says so.
+      owui.answer('GET', '/api/v1/groups/', 401, {'detail': 'not permitted'});
+      owui.answer('GET', '/api/v1/auths/', 200, {
+        'id': 'u-avery',
+        'role': 'user',
+      });
+      final demoted = await admin.settings(
+        const AdminSettingsQuery(accountId: _account),
+      );
+      check(demoted.failure).equals(AdminReadFailure.notAdmin);
+      check(demoted.settings).isEmpty();
+    },
+  );
+
+  test(
+    'no groups request goes to a server that became known to be older than '
+    '0.12 during the config read; a save made there stays made',
+    () async {
+      answerSettingsGroups();
+      var held = owui.hold('GET', settingsPath, 200, adminConfig());
+      final reading = admin.settings(
+        const AdminSettingsQuery(accountId: _account),
+      );
+      await held.arrived;
+      groupsOffered = false;
+      container.invalidate(openWebUiAdminGroupsOfferedProvider);
+      owui.asked.clear();
+      held.release();
+      final read = await reading;
+      check(owui.asked).not((it) => it.contains('GET /api/v1/groups/'));
+      check(read.groupsUnread).isTrue();
+      check(read.settings).isNotEmpty();
+      // A save: the version becomes known while the write is out; the
+      // groups aren't asked after it, and the outcome stays made.
+      groupsOffered = true;
+      container.invalidate(openWebUiAdminGroupsOfferedProvider);
+      owui.answer('GET', settingsPath, 200, adminConfig());
+      held = owui.hold('POST', settingsPath, 200, adminConfig(signup: true));
+      owui.answerAfter(
+        'POST $settingsPath',
+        'GET',
+        settingsPath,
+        200,
+        adminConfig(signup: true),
+      );
+      final saving = admin.saveSettings(
+        settingsEdit({'ENABLE_SIGNUP': (true, false)}),
+      );
+      await held.arrived;
+      groupsOffered = false;
+      container.invalidate(openWebUiAdminGroupsOfferedProvider);
+      owui.asked.clear();
+      held.release();
+      final saved = await saving;
+      check(saved.outcome).equals(AdminSettingsOutcome.made);
+      check(owui.asked).not((it) => it.contains('GET /api/v1/groups/'));
+      check(
+        saved.read?.settings.first.value,
+      ).equals(const AdminSettingValue(flag: true));
+    },
+  );
+
   test('nothing is sent when the read before fails, when a value is not '
       'one the server takes, or when another account comes in during the '
       'read before', () async {

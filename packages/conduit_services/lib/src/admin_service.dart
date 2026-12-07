@@ -684,8 +684,10 @@ final class AdminService {
   });
 
   /// [config], an admin config just read, as the settings page draws it,
-  /// with the server's groups read now; a group read that fails says so
-  /// for the whole page.
+  /// with the server's groups read now. The two reads have their own
+  /// fates: a groups read that fails leaves the config as read, with the
+  /// groups said unread; only the admin role or the session being gone
+  /// ends the whole answer.
   Future<AdminSettings> _settingsFrom(
     String accountId,
     Map<String, Object?> config,
@@ -693,24 +695,35 @@ final class AdminService {
     ApiService api,
     ApiAuthSnapshot snapshot,
   ) async {
+    final settings = [
+      for (final MapEntry(:key, :value) in openWebUiAdminSettingsShown(
+        config,
+      ).entries)
+        AdminSetting(
+          key: key,
+          value: _settingValue(value),
+          asksWhen: switch (openWebUiAdminSettingAsksWhen[key]) {
+            final asks? => _settingValue(asks),
+            null => null,
+          },
+        ),
+    ];
+    // No groups request to a server known to be older than 0.12, also when
+    // that became known during the config read (an unknown version is
+    // asked): the config read stands, the groups said unread.
+    if (_offered() && !_container.read(openWebUiAdminGroupsOfferedProvider)) {
+      return AdminSettings(
+        accountId: accountId,
+        settings: settings,
+        groupsUnread: true,
+      );
+    }
     try {
       final groups = await api.getAdminGroups(authSnapshot: snapshot);
       _stillIn(accountId, session, api, snapshot);
       return AdminSettings(
         accountId: accountId,
-        settings: [
-          for (final MapEntry(:key, :value) in openWebUiAdminSettingsShown(
-            config,
-          ).entries)
-            AdminSetting(
-              key: key,
-              value: _settingValue(value),
-              asksWhen: switch (openWebUiAdminSettingAsksWhen[key]) {
-                final asks? => _settingValue(asks),
-                null => null,
-              },
-            ),
-        ],
+        settings: settings,
         groups: [
           for (final g
               in groups.toList()..sort(
@@ -721,9 +734,14 @@ final class AdminService {
       );
     } on OpenWebUiAdminException catch (e) {
       _stillIn(accountId, session, api, snapshot);
+      final failure = _readFailure(e, session);
+      if (failure == AdminReadFailure.notAdmin) {
+        return AdminSettings(accountId: accountId, failure: failure);
+      }
       return AdminSettings(
         accountId: accountId,
-        failure: _readFailure(e, session),
+        settings: settings,
+        groupsUnread: true,
       );
     }
   }
@@ -731,12 +749,14 @@ final class AdminService {
   /// Saves the admin settings changed. The server keeps no version and
   /// replaces every field of its admin config, so the config is read just
   /// before the write: refused with nothing sent if a changed setting no
-  /// longer holds the value seen, otherwise every field the admin did not
-  /// change is sent back as that read holds it, the two-step policy left
-  /// out (`openWebUiAdminConfigBody`). Between that read and the write (one
-  /// round trip) a change made elsewhere is put back. The config is read
-  /// again after, and each change is told from that read: stored as sent,
-  /// not stored, or not known.
+  /// longer holds the value seen in that read, otherwise every field the
+  /// admin did not change is sent back as that read holds it, the two-step
+  /// policy left out (`openWebUiAdminConfigBody`). That check holds up to
+  /// the read only: a change made elsewhere between the read and the write
+  /// (one round trip), to any field, is overwritten, and a changed setting
+  /// so overwritten reads back as made. The config is read again after,
+  /// and each change is told from that read: stored as sent, not stored, or
+  /// not known.
   Future<AdminSettingsResult> saveSettings(AdminSettingsEdit e) {
     final (Object, ApiService, ApiAuthSnapshot) begun;
     try {

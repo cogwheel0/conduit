@@ -121,6 +121,9 @@ OpenWebUiAdminSettingProblem? openWebUiAdminSettingProblem(
 /// The settings among [seen] (each changed one, with the value shown when
 /// it was changed) that [fresh], a read made just before the save, now
 /// holds another value for. A save with any is refused with nothing sent.
+/// The check is against [fresh] only: the server keeps no version, so a
+/// change landing between that read and the write is overwritten, and
+/// reads back as made.
 Set<String> openWebUiAdminSettingsChangedElsewhere(
   Map<String, Object> seen,
   Map<String, Object?> fresh,

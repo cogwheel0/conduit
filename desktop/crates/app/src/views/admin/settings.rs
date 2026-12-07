@@ -17,8 +17,9 @@
 use std::collections::BTreeMap;
 
 use conduit_protocol::{
-    AdminReadFailure, AdminRefusal, AdminSettingChange, AdminSettingValue, AdminSettings,
-    AdminSettingsEdit, AdminSettingsOutcome, AdminSettingsQuery, AdminSettingsResult,
+    AdminGroupRef, AdminReadFailure, AdminRefusal, AdminSettingChange, AdminSettingValue,
+    AdminSettings, AdminSettingsEdit, AdminSettingsOutcome, AdminSettingsQuery,
+    AdminSettingsResult,
 };
 
 /// One setting changed in the draft.
@@ -51,6 +52,18 @@ pub enum SettingsNotice {
     NotStored(Vec<String>),
     /// It isn't known whether these were saved.
     NotKnown(Vec<String>),
+}
+
+/// What the page says about its latest read, one thing at a time (the
+/// newest read decides).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadSaid {
+    /// The read failed: with settings read before, they stay, the draft
+    /// over them; with none, there is nothing to draw.
+    Failed(AdminReadFailure),
+    /// The settings were read, the groups weren't: the Default Group can't
+    /// be picked until they are.
+    GroupsUnread,
 }
 
 /// A change in the draft that asks first.
@@ -91,10 +104,19 @@ pub struct SettingsState {
     pub busy_elsewhere: bool,
     /// The settings as last read.
     pub read: Option<AdminSettings>,
-    /// The first read failed: nothing to draw.
-    pub failure: Option<AdminReadFailure>,
-    /// A read after the last good one failed: the settings stay as read.
-    pub refresh_failed: bool,
+    pub said: Option<ReadSaid>,
+    /// The groups' names as last read, and whether the latest read of the
+    /// settings read them too (a pick needs names that are current).
+    names: Vec<AdminGroupRef>,
+    groups_current: bool,
+    /// The server's value of a changed setting, shown under it, for each
+    /// setting whose change is based on that value (after a refusal or a
+    /// save that read it back otherwise); gone once the change is.
+    elsewhere: BTreeMap<String, AdminSettingValue>,
+    /// The settings a save left not known, settled by Check Again, and
+    /// whether the read out is that check.
+    check_pending: Vec<String>,
+    checking: bool,
     changes: BTreeMap<String, Change>,
     /// The read out, by the window's counter (0: none).
     generation: u64,
@@ -113,8 +135,12 @@ impl SettingsState {
             not_admin: false,
             busy_elsewhere: false,
             read: None,
-            failure: None,
-            refresh_failed: false,
+            said: None,
+            names: vec![],
+            groups_current: false,
+            elsewhere: BTreeMap::new(),
+            check_pending: vec![],
+            checking: false,
             changes: BTreeMap::new(),
             generation: 0,
             edits: 0,
@@ -124,9 +150,11 @@ impl SettingsState {
         }
     }
 
-    /// Whether the page is to read now: never read, and no read out.
-    pub fn wanted(&self) -> bool {
-        !self.not_admin && self.read.is_none() && self.generation == 0 && !self.saving
+    /// Whether entering the page reads it: each entry, unless a draft is
+    /// open (then only Try Again or a save brings a read), a save is out,
+    /// or the admin role is gone.
+    pub fn reads_on_entry(&self) -> bool {
+        !self.not_admin && !self.saving && !self.unsaved()
     }
 
     /// A read numbered by the window's counter; none while a save is out
@@ -158,26 +186,92 @@ impl SettingsState {
             return false;
         }
         self.generation = 0;
-        self.take_read(reply, false);
+        let checking = std::mem::take(&mut self.checking);
+        let failed = reply.failure.is_some();
+        self.take_read(reply, &[]);
+        if checking && !failed {
+            // Check Again: a setting the read shows as sent leaves the draft;
+            // one it shows otherwise stays, its server value shown.
+            for key in std::mem::take(&mut self.check_pending) {
+                let (Some(now), Some(change)) = (self.held(&key), self.changes.get(&key)) else {
+                    continue;
+                };
+                if as_sent(&now, &change.value) {
+                    self.changes.remove(&key);
+                } else {
+                    self.show_server(&key, now);
+                }
+            }
+            self.notice = None;
+            self.tidy();
+        }
         true
     }
 
-    /// `reply` becomes what the page shows. With `rebase`, each change's
-    /// `seen` becomes what the server now holds (after a refusal that says
-    /// so, or a save of this draft); otherwise it stays, so a value changed
-    /// on the server since is refused at the next save, never written over
-    /// unseen.
-    fn take_read(&mut self, reply: AdminSettings, rebase: bool) {
+    /// Check Again is offered: a save left settings not known, the page
+    /// read, nothing out.
+    pub fn check_offered(&self) -> bool {
+        matches!(self.notice, Some(SettingsNotice::NotKnown(_)))
+            && !self.check_pending.is_empty()
+            && self.read.is_some()
+            && !self.saving
+            && !self.not_admin
+    }
+
+    /// Check Again: a read that keeps the draft and settles each setting
+    /// the save left not known.
+    pub fn check_again(&mut self, generation: u64) -> Option<(u64, AdminSettingsQuery)> {
+        if !self.check_offered() {
+            return None;
+        }
+        let request = self.request(generation)?;
+        self.checking = true;
+        Some(request)
+    }
+
+    /// The server's value of a changed setting, shown under it.
+    pub fn on_server(&self, key: &str) -> Option<AdminSettingValue> {
+        self.elsewhere.get(key).cloned()
+    }
+
+    /// Shows `now`, the server's value, under a changed setting, and bases
+    /// the change on it: a Save then writes over a value the admin was
+    /// shown. A value that can't be drawn is neither shown nor based on.
+    fn show_server(&mut self, key: &str, now: AdminSettingValue) {
+        let drawable = now.flag.is_some() != now.text.is_some();
+        if let (true, Some(change)) = (drawable, self.changes.get_mut(key)) {
+            change.seen = now.clone();
+            self.elsewhere.insert(key.to_string(), now);
+        }
+    }
+
+    /// No server value is shown for a setting no longer changed.
+    fn tidy(&mut self) {
+        let changes = &self.changes;
+        self.elsewhere.retain(|key, _| changes.contains_key(key));
+        self.check_pending.retain(|key| changes.contains_key(key));
+    }
+
+    /// `reply` becomes what the page shows. For the settings in `show`, the
+    /// server's value is shown under the change and the change based on it
+    /// ([`Self::show_server`]); every other change keeps its `seen`, so a
+    /// value changed on the server since is refused at the next save, never
+    /// written over unseen.
+    fn take_read(&mut self, reply: AdminSettings, show: &[String]) {
         match reply.failure {
-            Some(AdminReadFailure::NotAdmin) => {
-                self.not_admin = true;
-                self.failure = Some(AdminReadFailure::NotAdmin);
+            Some(f) => {
+                if f == AdminReadFailure::NotAdmin {
+                    self.not_admin = true;
+                }
+                // What was read before stays, the draft over it.
+                self.said = Some(ReadSaid::Failed(f));
             }
-            Some(_) if self.read.is_some() => self.refresh_failed = true,
-            Some(f) => self.failure = Some(f),
             None => {
-                self.failure = None;
-                self.refresh_failed = false;
+                self.said = reply.groups_unread.then_some(ReadSaid::GroupsUnread);
+                self.groups_current = !reply.groups_unread;
+                if self.groups_current {
+                    self.names = reply.groups.clone();
+                }
                 let held = |key: &str| {
                     reply
                         .settings
@@ -188,15 +282,18 @@ impl SettingsState {
                 // A change to a setting no longer drawn goes with it, and one
                 // the server now holds is no change.
                 self.changes.retain(|key, change| match held(key) {
-                    Some(now) => {
-                        if rebase {
-                            change.seen = now.clone();
-                        }
-                        now != change.value
-                    }
+                    Some(now) => now != change.value,
                     None => false,
                 });
+                let shown: Vec<(String, AdminSettingValue)> = show
+                    .iter()
+                    .filter_map(|key| held(key).map(|now| (key.clone(), now)))
+                    .collect();
                 self.read = Some(reply);
+                for (key, now) in shown {
+                    self.show_server(&key, now);
+                }
+                self.tidy();
             }
         }
     }
@@ -221,6 +318,30 @@ impl SettingsState {
     /// Whether the page draws `key` (the server holds it).
     pub fn shows(&self, key: &str) -> bool {
         self.held(key).is_some()
+    }
+
+    /// Whether the Default Group can be picked now: editable, with the
+    /// groups' names from the latest read.
+    pub fn group_pickable(&self) -> bool {
+        self.editable() && self.groups_current
+    }
+
+    /// Whether the groups' names are from the latest read.
+    pub fn groups_current(&self) -> bool {
+        self.groups_current
+    }
+
+    /// The groups' names as last read.
+    pub fn group_names(&self) -> &[AdminGroupRef] {
+        &self.names
+    }
+
+    /// A group's name, as last read.
+    pub fn group_name(&self, id: &str) -> Option<String> {
+        self.names
+            .iter()
+            .find(|g| g.id == id)
+            .map(|g| g.name.clone())
     }
 
     /// Whether the draft can be edited now.
@@ -252,6 +373,7 @@ impl SettingsState {
         }
         self.edits += 1;
         self.notice = None;
+        self.tidy();
         true
     }
 
@@ -276,6 +398,7 @@ impl SettingsState {
         self.changes.clear();
         self.edits += 1;
         self.notice = None;
+        self.tidy();
         true
     }
 
@@ -402,18 +525,43 @@ impl SettingsState {
                 _ => SettingsNotice::Refused,
             }),
         };
-        // A read the save brought: after this draft's own write, or after a
-        // refusal that says the server changed, each change is now based on
-        // it; after any other refusal it only shows what the server holds.
-        let rebase = !matches!(result.outcome, AdminSettingsOutcome::Refused)
-            || result.refusal == Some(AdminRefusal::ChangedElsewhere);
+        // The changes the answer says were made leave the draft, by its own
+        // lists (never by comparing text: a value is sent trimmed, or as
+        // null when empty), and only against a read it carries, so the page
+        // then shows them as the server holds them.
+        let left: Option<&[String]> = match result.outcome {
+            AdminSettingsOutcome::Made => Some(&[]),
+            AdminSettingsOutcome::NotStored => Some(&result.not_stored),
+            AdminSettingsOutcome::Unknown => Some(&result.not_known),
+            AdminSettingsOutcome::Refused => None,
+        };
+        if let Some(left) = left
+            && read_ok
+        {
+            self.changes.retain(|key, _| left.contains(key));
+        }
+        // The settings the answer names stay changed, each with the server's
+        // value the read brought shown under it and the change based on it.
+        // After any other refusal the read only shows what the server holds.
+        let show: Vec<String> = match result.outcome {
+            AdminSettingsOutcome::Made => vec![],
+            AdminSettingsOutcome::NotStored => result.not_stored.clone(),
+            AdminSettingsOutcome::Unknown => result.not_known.clone(),
+            AdminSettingsOutcome::Refused
+                if result.refusal == Some(AdminRefusal::ChangedElsewhere) =>
+            {
+                result.changed_elsewhere.clone()
+            }
+            AdminSettingsOutcome::Refused => vec![],
+        };
+        self.check_pending = match result.outcome {
+            AdminSettingsOutcome::Unknown => result.not_known.clone(),
+            _ => vec![],
+        };
         if let Some(read) = read {
-            self.take_read(read, rebase);
+            self.take_read(read, &show);
         }
-        if result.outcome == AdminSettingsOutcome::Made {
-            // Made: every change was read back as sent, so none is left.
-            self.changes.clear();
-        }
+        self.tidy();
         true
     }
 
@@ -425,6 +573,7 @@ impl SettingsState {
         }
         self.saving = false;
         self.ended += 1;
+        self.check_pending = self.changed();
         self.notice = Some(SettingsNotice::NotKnown(self.changed()));
     }
 
@@ -439,8 +588,8 @@ impl SettingsState {
     pub fn admin_back(&mut self) {
         self.not_admin = false;
         self.generation = 0;
-        if self.failure == Some(AdminReadFailure::NotAdmin) {
-            self.failure = None;
+        if self.said == Some(ReadSaid::Failed(AdminReadFailure::NotAdmin)) {
+            self.said = None;
         }
     }
 
@@ -460,8 +609,15 @@ impl SettingsState {
         if !self.saving {
             self.changes.clear();
             self.edits += 1;
+            self.tidy();
         }
     }
+}
+
+/// Whether `now`, a value read from the server, is `sent` as the daemon
+/// sends it (a group or an email trimmed, empty text as none).
+fn as_sent(now: &AdminSettingValue, sent: &AdminSettingValue) -> bool {
+    now == sent || matches!((&now.text, &sent.text), (Some(now), Some(sent)) if now == sent.trim())
 }
 
 #[cfg(test)]
@@ -519,8 +675,16 @@ mod tests {
                 id: "g-crew".into(),
                 name: "Harbour Crew".into(),
             }],
+            groups_unread: false,
             failure: None,
         }
+    }
+
+    /// The settings as read, the groups not read.
+    fn groups_unread(mut s: AdminSettings) -> AdminSettings {
+        s.groups = vec![];
+        s.groups_unread = true;
+        s
     }
 
     fn read(signup: bool, role: &str) -> SettingsState {
@@ -719,6 +883,7 @@ mod tests {
         s.start_save(None);
         let mut r = result(AdminSettingsOutcome::Refused);
         r.refusal = Some(AdminRefusal::ChangedElsewhere);
+        r.changed_elsewhere = vec!["DEFAULT_USER_ROLE".into()];
         r.read = Some(settings(false, "admin", false));
         s.adopt_save(r);
         assert_eq!(s.value("DEFAULT_USER_ROLE"), Some(text("user")));
@@ -767,7 +932,10 @@ mod tests {
         let mut failed = settings(false, "pending", false);
         failed.failure = Some(AdminReadFailure::Unreachable);
         assert!(s.adopt(g, failed));
-        assert!(s.refresh_failed);
+        assert_eq!(
+            s.said,
+            Some(ReadSaid::Failed(AdminReadFailure::Unreachable))
+        );
         assert_eq!(s.value("DEFAULT_GROUP_ID"), Some(text("g-crew")));
         // The server now holds the very value: no change any more.
         let (g, _) = s.request(3).unwrap();
@@ -806,5 +974,210 @@ mod tests {
             Some(SettingsNotice::NotKnown(vec!["ADMIN_EMAIL".into()]))
         );
         assert!(!lost.saving);
+    }
+
+    #[test]
+    fn a_made_save_whose_groups_went_unread_shows_the_saved_values() {
+        let mut s = read(false, "pending");
+        s.set("ENABLE_SIGNUP", flag(true));
+        let asked = s.ask().unwrap();
+        s.start_save(Some(&asked)).unwrap();
+        let mut made = result(AdminSettingsOutcome::Made);
+        made.read = Some(groups_unread(settings(true, "pending", false)));
+        assert!(s.adopt_save(made));
+        // "Saved" is true: the page shows what the server holds now.
+        assert_eq!(s.notice, Some(SettingsNotice::Saved));
+        assert_eq!(s.value("ENABLE_SIGNUP"), Some(flag(true)));
+        assert!(!s.unsaved());
+        assert_eq!(s.said, Some(ReadSaid::GroupsUnread));
+        // And the switch can be drafted back.
+        assert!(s.set("ENABLE_SIGNUP", flag(false)));
+        assert!(s.save_offered());
+        // The default group can't be picked without the groups' names: its
+        // stored value is still drawn, by the last names read.
+        assert!(!s.group_pickable());
+        assert_eq!(s.group_name("g-crew"), Some("Harbour Crew".to_string()));
+    }
+
+    #[test]
+    fn a_mixed_outcome_keeps_exactly_the_keys_the_answer_names() {
+        // (outcome, the key named not stored or not known) → that key alone
+        // stays in the draft, and the notice names it alone. The email was
+        // typed with spaces round it and stored trimmed: made, so it goes.
+        let rows = [
+            (AdminSettingsOutcome::NotStored, "DEFAULT_USER_ROLE"),
+            (AdminSettingsOutcome::Unknown, "DEFAULT_USER_ROLE"),
+        ];
+        for (outcome, key) in rows {
+            let mut s = read(false, "pending");
+            s.set("ADMIN_EMAIL", text(" office@example.test "));
+            s.set("DEFAULT_USER_ROLE", text("user"));
+            s.start_save(None).unwrap();
+            let mut r = result(outcome);
+            let mut after = settings(false, "pending", false);
+            after.settings[4].value = text("office@example.test");
+            r.read = Some(after);
+            match outcome {
+                AdminSettingsOutcome::NotStored => r.not_stored = vec![key.into()],
+                _ => r.not_known = vec![key.into()],
+            }
+            assert!(s.adopt_save(r), "{outcome:?}");
+            assert_eq!(s.changed(), vec![key.to_string()], "{outcome:?}");
+            assert!(s.save_offered(), "{outcome:?}: Save offered for it again");
+            let named = match s.notice.clone() {
+                Some(SettingsNotice::NotStored(k) | SettingsNotice::NotKnown(k)) => k,
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(named, vec![key.to_string()], "{outcome:?}");
+            assert_eq!(s.leaving(), Leaving::Ask, "{outcome:?}");
+        }
+        // Not known with no read after: nothing is known to be made, so
+        // every change stays.
+        let mut s = read(false, "pending");
+        s.set("ADMIN_EMAIL", text(" office@example.test "));
+        s.start_save(None).unwrap();
+        let mut r = result(AdminSettingsOutcome::Unknown);
+        r.not_known = vec!["ADMIN_EMAIL".into()];
+        assert!(s.adopt_save(r));
+        assert_eq!(s.changed(), vec!["ADMIN_EMAIL".to_string()]);
+    }
+
+    #[test]
+    fn a_read_that_fails_after_the_first_is_said_over_what_was_read() {
+        // (what the read after the first brings) → said
+        let mut failed = settings(true, "admin", true);
+        failed.failure = Some(AdminReadFailure::Unreachable);
+        let rows = [
+            (
+                failed,
+                Some(ReadSaid::Failed(AdminReadFailure::Unreachable)),
+            ),
+            (
+                groups_unread(settings(false, "pending", false)),
+                Some(ReadSaid::GroupsUnread),
+            ),
+            (settings(false, "pending", false), None),
+        ];
+        for (reply, said) in rows {
+            let mut s = read(false, "pending");
+            s.set("DEFAULT_GROUP_ID", text("g-crew"));
+            let (g, _) = s.request(2).unwrap();
+            assert!(s.adopt(g, reply));
+            assert_eq!(s.said, said, "{said:?}");
+            // The draft is kept, and the values shown are the last read.
+            assert_eq!(s.value("DEFAULT_GROUP_ID"), Some(text("g-crew")));
+            assert_eq!(s.value("ENABLE_SIGNUP"), Some(flag(false)));
+            // Only the newest outcome is said: a good read clears it.
+            let (g, _) = s.request(3).unwrap();
+            assert!(s.adopt(g, settings(false, "pending", false)));
+            assert_eq!(s.said, None);
+            assert!(s.group_pickable());
+        }
+        // The first read failing: nothing to draw, said.
+        let mut s = SettingsState::new(ACCOUNT.into());
+        let (g, _) = s.request(1).unwrap();
+        let mut f = settings(false, "pending", false);
+        f.failure = Some(AdminReadFailure::Unreachable);
+        assert!(s.adopt(g, f));
+        assert!(s.read.is_none());
+        assert_eq!(
+            s.said,
+            Some(ReadSaid::Failed(AdminReadFailure::Unreachable))
+        );
+    }
+
+    #[test]
+    fn the_page_reads_on_each_entry_unless_a_draft_is_open() {
+        let mut s = SettingsState::new(ACCOUNT.into());
+        assert!(s.reads_on_entry(), "never read");
+        let (g, _) = s.request(1).unwrap();
+        s.adopt(g, settings(false, "pending", false));
+        assert!(s.reads_on_entry(), "read, nothing changed");
+        s.set("ENABLE_SIGNUP", flag(true));
+        assert!(
+            !s.reads_on_entry(),
+            "a draft open: only Try Again or a save"
+        );
+        s.start_save(None);
+        assert!(!s.reads_on_entry(), "a save out");
+        s.adopt_save(result(AdminSettingsOutcome::Made));
+        s.not_admin = true;
+        assert!(!s.reads_on_entry(), "not an admin");
+    }
+
+    #[test]
+    fn a_setting_changed_elsewhere_shows_the_servers_value_until_saved_or_reverted() {
+        let mut s = read(false, "pending");
+        s.set("DEFAULT_USER_ROLE", text("user"));
+        s.set("ADMIN_EMAIL", text("office@example.test"));
+        s.start_save(None).unwrap();
+        let mut r = result(AdminSettingsOutcome::Refused);
+        r.refusal = Some(AdminRefusal::ChangedElsewhere);
+        r.changed_elsewhere = vec!["DEFAULT_USER_ROLE".into()];
+        r.read = Some(settings(false, "admin", false));
+        s.adopt_save(r);
+        // The server's value is shown under the setting; the draft keeps the
+        // admin's; the retry is based on the value shown, and only on it.
+        assert_eq!(s.on_server("DEFAULT_USER_ROLE"), Some(text("admin")));
+        assert_eq!(s.on_server("ADMIN_EMAIL"), None);
+        assert_eq!(s.value("DEFAULT_USER_ROLE"), Some(text("user")));
+        let edit = s.clone().start_save(None).unwrap();
+        let seen = |key: &str| {
+            edit.changes
+                .iter()
+                .find(|c| c.key == key)
+                .unwrap()
+                .seen
+                .clone()
+        };
+        assert_eq!(seen("DEFAULT_USER_ROLE"), text("admin"));
+        assert_eq!(seen("ADMIN_EMAIL"), text(""));
+        // Shown until reverted.
+        assert!(s.set("DEFAULT_USER_ROLE", text("admin")));
+        assert_eq!(s.on_server("DEFAULT_USER_ROLE"), None);
+        // Not read again with the refusal: nothing shown, nothing re-based,
+        // so the retry is refused again.
+        let mut s = read(false, "pending");
+        s.set("DEFAULT_USER_ROLE", text("user"));
+        s.start_save(None).unwrap();
+        let mut r = result(AdminSettingsOutcome::Refused);
+        r.refusal = Some(AdminRefusal::ChangedElsewhere);
+        r.changed_elsewhere = vec!["DEFAULT_USER_ROLE".into()];
+        s.adopt_save(r);
+        assert_eq!(s.on_server("DEFAULT_USER_ROLE"), None);
+        assert_eq!(s.start_save(None).unwrap().changes[0].seen, text("pending"));
+    }
+
+    #[test]
+    fn check_again_after_a_save_not_known_settles_each_setting_by_key() {
+        let mut s = read(false, "pending");
+        s.set("ADMIN_EMAIL", text(" office@example.test "));
+        s.set("DEFAULT_USER_ROLE", text("user"));
+        s.start_save(None).unwrap();
+        let mut r = result(AdminSettingsOutcome::Unknown);
+        r.not_known = vec!["DEFAULT_USER_ROLE".into(), "ADMIN_EMAIL".into()];
+        s.adopt_save(r);
+        assert!(s.check_offered());
+        let (g, _) = s.check_again(7).unwrap();
+        // The read shows the email as sent (trimmed) and the role as the
+        // server's own: the email leaves the draft, the role stays with the
+        // server's value shown and the retry based on it.
+        let mut after = settings(false, "admin", false);
+        after.settings[4].value = text("office@example.test");
+        assert!(s.adopt(g, after));
+        assert_eq!(s.changed(), vec!["DEFAULT_USER_ROLE".to_string()]);
+        assert_eq!(s.on_server("DEFAULT_USER_ROLE"), Some(text("admin")));
+        assert_eq!(s.start_save(None).unwrap().changes[0].seen, text("admin"));
+        assert!(!s.check_offered(), "checked");
+        // A not-known save whose read after came: the setting it shows
+        // otherwise stays, its server value shown.
+        let mut s = read(false, "pending");
+        s.set("DEFAULT_USER_ROLE", text("user"));
+        s.start_save(None).unwrap();
+        let mut r = result(AdminSettingsOutcome::Unknown);
+        r.not_known = vec!["DEFAULT_USER_ROLE".into()];
+        r.read = Some(settings(false, "pending", false));
+        s.adopt_save(r);
+        assert_eq!(s.on_server("DEFAULT_USER_ROLE"), Some(text("pending")));
     }
 }

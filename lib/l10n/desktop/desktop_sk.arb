@@ -2509,9 +2509,12 @@
   "desktopAdminSettingsAskSignUps": "Ktokoľvek, kto sa dostane na {server}, si môže vytvoriť účet.",
   "desktopAdminSettingsAskAdmin": "Každý nový účet dostane rolu správcu.",
   "desktopAdminSettingsAskContact": "Každý, kto sa prihlási, aj účty čakajúce na schválenie, uvidí meno a e-mail kontaktu na správcu.",
-  "desktopAdminSettingsChangedElsewhere": "{settings} sa od začiatku úprav na serveri zmenilo, takže nič nebolo uložené. Teraz vidno, čo má server, a vaše zmeny sú tu stále na uloženie.",
+  "desktopAdminSettingsChangedElsewhere": "{settings} sa od začiatku úprav na serveri zmenilo, takže nič nebolo uložené. Hodnoty servera sú uvedené pod nimi; vaše zmeny zostávajú a Uložiť ich použije.",
   "desktopAdminSettingsChangedElsewhereUnread": "{settings} sa od začiatku úprav na serveri zmenilo, takže nič nebolo uložené. Nastavenia sa nepodarilo znova načítať, takže stále vidno, aké boli, s vašimi zmenami.",
   "desktopAdminSettingsNotSent": "Nastavenia sa pred uložením nepodarilo načítať, takže nič nebolo odoslané. Vaše zmeny sú tu stále.",
   "desktopAdminSettingsNotStored": "Server odpovedal, ale {settings} si neponechal. Vaše zmeny sú tu stále.",
-  "desktopAdminSettingsNotKnown": "Server uloženie nepotvrdil, takže nie je známe, či sa {settings} zmenilo. Pred ďalším uložením to skontrolujte."
+  "desktopAdminSettingsNotKnown": "Server uloženie nepotvrdil, takže nie je známe, či sa {settings} zmenilo. Pred ďalším uložením to skontrolujte.",
+  "desktopAdminSettingsReadAgainFailed": "Nastavenia sa nepodarilo znova načítať. Zobrazujú sa tak, ako boli naposledy načítané, s vašimi zmenami.",
+  "desktopAdminSettingsGroupsUnread": "Skupiny sa nepodarilo načítať, takže predvolenú skupinu teraz nemožno zmeniť.",
+  "desktopAdminSettingsNowOnServer": "Na serveri je teraz: {value}."
 }

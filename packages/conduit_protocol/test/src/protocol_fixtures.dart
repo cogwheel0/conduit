@@ -5765,7 +5765,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     accountId: 'account-1',
     outcome: AdminSettingsOutcome.notStored,
     notStored: ['DEFAULT_USER_ROLE'],
-    read: AdminSettings(accountId: 'account-1'),
+    read: AdminSettings(accountId: 'account-1', groupsUnread: true),
   ),
   'adminGroupChangeResult': const AdminGroupChangeResult(
     accountId: 'account-1',

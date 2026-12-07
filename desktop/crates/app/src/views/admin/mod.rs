@@ -1226,7 +1226,7 @@ impl AdminWindow {
             if section == Section::Groups && self.groups.groups().is_empty() {
                 self.read_groups(cx);
             }
-            if section == Section::Authentication && self.settings.wanted() {
+            if section == Section::Authentication && self.settings.reads_on_entry() {
                 self.read_settings(cx);
             }
             // Back on Access: an entry to it.
@@ -2327,6 +2327,7 @@ mod tests {
                     asks_when: None,
                 }],
                 groups: vec![],
+                groups_unread: false,
                 failure: None,
             };
             assert!(v.settings.adopt(g, read));

@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::views::kit::{
-    Button, Switch, bare_input, field_frame, grouped_section, setting_row,
+    Button, Switch, bare_input, field_frame, grouped_section, setting_row_notes,
 };
 use conduit_protocol::{
     AdminReadFailure, AdminSettingValue, AdminSettings, AdminSettingsResult, methods,
@@ -19,7 +19,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, Entity, Role, SharedString, Window, div, px};
 
-use super::settings::{Ask, SettingsNotice};
+use super::settings::{Ask, ReadSaid, SettingsNotice};
 use super::{AdminWindow, Section, message_pane, session_ended};
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -77,7 +77,24 @@ impl AdminWindow {
     /// elsewhere, Try Again). An answer to an older read is dropped.
     pub(super) fn read_settings(&mut self, cx: &mut Context<Self>) {
         let generation = self.groups.next_read();
-        let Some((generation, query)) = self.settings.request(generation) else {
+        let request = self.settings.request(generation);
+        self.send_settings_read(request, cx);
+    }
+
+    /// Check Again after a save left settings not known: a read that keeps
+    /// the draft and settles each of them.
+    fn check_settings(&mut self, cx: &mut Context<Self>) {
+        let generation = self.groups.next_read();
+        let request = self.settings.check_again(generation);
+        self.send_settings_read(request, cx);
+    }
+
+    fn send_settings_read(
+        &mut self,
+        request: Option<(u64, conduit_protocol::AdminSettingsQuery)>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((generation, query)) = request else {
             return;
         };
         let call = cx.background_spawn(self.rpc(cx).call::<methods::AdminSettingsGet>(&query));
@@ -96,6 +113,7 @@ impl AdminWindow {
                             account_id: query.account_id.clone(),
                             settings: vec![],
                             groups: vec![],
+                            groups_unread: false,
                             failure: Some(AdminReadFailure::Unreachable),
                         }
                     }
@@ -257,7 +275,7 @@ impl AdminWindow {
         let t = cx.conduit().clone();
         let view = cx.entity().downgrade();
         if self.settings.read.is_none() {
-            return match self.settings.failure {
+            return match self.settings.said {
                 Some(_) => {
                     let again = view.clone();
                     message_pane(
@@ -281,15 +299,25 @@ impl AdminWindow {
         let value = |key: &str| s.value(key).unwrap_or_default();
         let on = |key: &str| value(key).flag.unwrap_or(false);
         let shown_text = |key: &str| value(key).text.unwrap_or_default();
+        // A row's help, then the server's value when it is shown under the
+        // change (it changed elsewhere, or the save read it back otherwise).
+        let notes = |key: &str, help: Option<String>| -> Vec<SharedString> {
+            help.into_iter()
+                .chain(s.on_server(key).map(|now| {
+                    l.desktop_admin_settings_now_on_server(&server_value(key, &now, s, &l))
+                }))
+                .map(SharedString::from)
+                .collect()
+        };
 
         // Sign-Ups.
         let mut sign_ups = vec![];
         if s.shows(SIGN_UPS) {
             let toggle = view.clone();
             sign_ups.push(
-                setting_row(
+                setting_row_notes(
                     l.desktop_admin_allow_sign_ups(),
-                    None,
+                    notes(SIGN_UPS, None),
                     Switch::new(
                         "admin-settings-sign-ups",
                         l.desktop_admin_allow_sign_ups(),
@@ -312,9 +340,9 @@ impl AdminWindow {
                 Choice::new("admin", l.desktop_admin_role_admin()),
             ];
             sign_ups.push(
-                setting_row(
+                setting_row_notes(
                     l.desktop_admin_default_role(),
-                    Some(l.desktop_admin_default_role_help().into()),
+                    notes(DEFAULT_ROLE, Some(l.desktop_admin_default_role_help())),
                     popup(
                         ROLE_MENU,
                         &l.desktop_admin_default_role(),
@@ -331,31 +359,33 @@ impl AdminWindow {
         }
         if s.shows(DEFAULT_GROUP) {
             let group = shown_text(DEFAULT_GROUP);
-            let groups = s
-                .read
-                .as_ref()
-                .map(|r| r.groups.clone())
-                .unwrap_or_default();
+            let groups = s.group_names().to_vec();
             let mut choices = vec![Choice::new("", l.desktop_admin_default_group_none())];
-            // A stored group the server no longer has stays as stored until
-            // another is picked.
+            // A stored group not among the names: with the groups read now,
+            // one the server no longer has (it stays as stored until another
+            // is picked); with them unread, shown by its id, and not picked.
             if !group.is_empty() && !groups.iter().any(|g| g.id == group) {
-                choices.push(Choice::new(group.clone(), l.desktop_admin_group_unknown()));
+                let shown = if s.groups_current() {
+                    l.desktop_admin_group_unknown()
+                } else {
+                    group.clone()
+                };
+                choices.push(Choice::new(group.clone(), shown));
             }
             for (i, g) in groups.iter().enumerate() {
                 let choice = Choice::new(g.id.clone(), g.name.clone());
                 choices.push(if i == 0 { choice.separated() } else { choice });
             }
             sign_ups.push(
-                setting_row(
+                setting_row_notes(
                     l.desktop_admin_default_group(),
-                    Some(l.desktop_admin_default_group_help().into()),
+                    notes(DEFAULT_GROUP, Some(l.desktop_admin_default_group_help())),
                     popup(
                         GROUP_MENU,
                         &l.desktop_admin_default_group(),
                         choices,
                         &group,
-                        locked,
+                        !s.group_pickable(),
                         window,
                         cx,
                     ),
@@ -373,9 +403,9 @@ impl AdminWindow {
         ] {
             if s.shows(key) {
                 waiting.push(
-                    setting_row(
+                    setting_row_notes(
                         label(key, &l),
-                        None,
+                        notes(key, None),
                         text_field(input, &label(key, &l), locked, window, cx),
                         cx,
                     )
@@ -386,9 +416,9 @@ impl AdminWindow {
         if s.shows(SHOW_CONTACT) {
             let toggle = view.clone();
             waiting.push(
-                setting_row(
+                setting_row_notes(
                     l.desktop_admin_show_contact(),
-                    None,
+                    notes(SHOW_CONTACT, None),
                     Switch::new(
                         "admin-settings-show-contact",
                         l.desktop_admin_show_contact(),
@@ -405,9 +435,9 @@ impl AdminWindow {
         }
         if s.shows(CONTACT_EMAIL) {
             waiting.push(
-                setting_row(
+                setting_row_notes(
                     l.desktop_admin_contact_email(),
-                    None,
+                    notes(CONTACT_EMAIL, None),
                     text_field(
                         &self.contact_email,
                         &l.desktop_admin_contact_email(),
@@ -421,6 +451,37 @@ impl AdminWindow {
             );
         }
 
+        // What the page says about its latest read, with Try Again.
+        let said = match s.said {
+            Some(ReadSaid::Failed(_)) => Some(l.desktop_admin_settings_read_again_failed()),
+            Some(ReadSaid::GroupsUnread) => Some(l.desktop_admin_settings_groups_unread()),
+            None => None,
+        };
+        let again = view.clone();
+        let saving = s.saving;
+        let said = said.map(|said| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .id("admin-settings-said")
+                        .role(Role::Status)
+                        .aria_label(SharedString::from(said.clone()))
+                        .flex_1()
+                        .text_size(px(t.metrics.small))
+                        .text_color(t.roles.text_subtle)
+                        .child(said),
+                )
+                .child(
+                    Button::new("admin-settings-try-again", l.desktop_try_again())
+                        .disabled(saving)
+                        .on_click(Rc::new(move |_, _, cx| {
+                            let _ = again.update(cx, |v, cx| v.read_settings(cx));
+                        })),
+                )
+        });
         let notice = s.notice.as_ref().map(|n| match n {
             SettingsNotice::Saved => l.desktop_saved(),
             SettingsNotice::ChangedElsewhere(keys) => {
@@ -437,6 +498,8 @@ impl AdminWindow {
             }
             SettingsNotice::NotKnown(keys) => l.desktop_admin_settings_not_known(&labels(keys, &l)),
         });
+        let check = view.clone();
+        let check_offered = s.check_offered();
         let (revert, save) = (view.clone(), view);
         let buttons = div()
             .flex()
@@ -473,6 +536,7 @@ impl AdminWindow {
             .flex()
             .flex_col()
             .gap(px(20.))
+            .when_some(said, |d, said| d.child(said))
             .when(!sign_ups.is_empty(), |d| {
                 d.child(grouped_section(
                     Some(l.desktop_admin_sign_ups().into()),
@@ -492,12 +556,32 @@ impl AdminWindow {
             .when_some(notice, |d, notice| {
                 d.child(
                     div()
-                        .id("admin-settings-notice")
-                        .role(Role::Status)
-                        .aria_label(SharedString::from(notice.clone()))
-                        .text_size(px(t.metrics.small))
-                        .text_color(t.roles.text_subtle)
-                        .child(notice),
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(
+                            div()
+                                .id("admin-settings-notice")
+                                .role(Role::Status)
+                                .aria_label(SharedString::from(notice.clone()))
+                                .flex_1()
+                                .text_size(px(t.metrics.small))
+                                .text_color(t.roles.text_subtle)
+                                .child(notice),
+                        )
+                        .when(check_offered, |d| {
+                            d.child(
+                                Button::new(
+                                    "admin-settings-check-again",
+                                    l.desktop_apple_check_again(),
+                                )
+                                .on_click(Rc::new(
+                                    move |_, _, cx| {
+                                        let _ = check.update(cx, |v, cx| v.check_settings(cx));
+                                    },
+                                )),
+                            )
+                        }),
                 )
             })
             .child(buttons)
@@ -519,4 +603,30 @@ fn text_field(
         field_frame(focused, t.metrics.control_height, cx)
             .child(bare_input(state, label.to_string(), t.metrics.control).disabled(locked)),
     )
+}
+
+/// A setting's value as its row draws it, for the line that shows the
+/// server's value under a change.
+fn server_value(
+    key: &str,
+    v: &AdminSettingValue,
+    s: &super::settings::SettingsState,
+    l: &L10n,
+) -> String {
+    if let Some(on) = v.flag {
+        return if on {
+            l.switch_on_label()
+        } else {
+            l.switch_off_label()
+        };
+    }
+    let text = v.text.clone().unwrap_or_default();
+    match key {
+        DEFAULT_ROLE => super::role_label(&text, l),
+        _ if text.is_empty() => l.desktop_admin_default_group_none(),
+        DEFAULT_GROUP => s
+            .group_name(&text)
+            .unwrap_or_else(|| l.desktop_admin_group_unknown()),
+        _ => text,
+    }
 }

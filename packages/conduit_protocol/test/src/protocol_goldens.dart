@@ -11519,7 +11519,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "group-1",
       "name": "Harbour Crew"
     }
-  ]
+  ],
+  "groupsUnread": false
 }''',
 
   'adminSettingChange': r'''
@@ -11562,7 +11563,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "read": {
     "accountId": "account-1",
     "settings": [],
-    "groups": []
+    "groups": [],
+    "groupsUnread": true
   }
 }''',
 

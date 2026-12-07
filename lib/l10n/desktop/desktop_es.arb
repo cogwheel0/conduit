@@ -2509,9 +2509,12 @@
   "desktopAdminSettingsAskSignUps": "Cualquiera que pueda acceder a {server} podrá crear una cuenta.",
   "desktopAdminSettingsAskAdmin": "Cada cuenta nueva recibe el rol de administrador.",
   "desktopAdminSettingsAskContact": "Todos los que inicien sesión, también las cuentas pendientes de aprobación, verán el nombre y el correo del contacto del administrador.",
-  "desktopAdminSettingsChangedElsewhere": "{settings} cambió en el servidor desde que empezaste, así que no se guardó nada. Ahora muestra lo que tiene el servidor, con tus cambios aún aquí para guardar.",
+  "desktopAdminSettingsChangedElsewhere": "{settings} cambió en el servidor desde que empezaste, así que no se guardó nada. Los valores del servidor se muestran debajo; tus cambios se mantienen y Guardar los aplica.",
   "desktopAdminSettingsChangedElsewhereUnread": "{settings} cambió en el servidor desde que empezaste, así que no se guardó nada. No se pudieron volver a leer los ajustes, así que siguen como estaban, con tus cambios.",
   "desktopAdminSettingsNotSent": "No se pudieron leer los ajustes antes de guardar, así que no se envió nada. Tus cambios siguen aquí.",
   "desktopAdminSettingsNotStored": "El servidor respondió pero no conservó {settings}. Tus cambios siguen aquí.",
-  "desktopAdminSettingsNotKnown": "El servidor no confirmó el guardado, así que no se sabe si {settings} cambió. Revísalo antes de volver a guardar."
+  "desktopAdminSettingsNotKnown": "El servidor no confirmó el guardado, así que no se sabe si {settings} cambió. Revísalo antes de volver a guardar.",
+  "desktopAdminSettingsReadAgainFailed": "No se pudieron volver a leer los ajustes. Se muestran como se leyeron la última vez, con tus cambios.",
+  "desktopAdminSettingsGroupsUnread": "No se pudieron leer los grupos, así que ahora no se puede cambiar el grupo predeterminado.",
+  "desktopAdminSettingsNowOnServer": "Ahora es {value} en el servidor."
 }

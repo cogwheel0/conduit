@@ -3192,17 +3192,22 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
   public var accountId: String
   public var settings: [AdminSetting]
   public var groups: [AdminGroupRef]
+  /// The settings were read but the groups weren't: [groups] is empty and
+  /// says nothing about which groups the server has.
+  public var groupsUnread: Bool
   public var failure: AdminReadFailure?
 
   public init(
     accountId: String,
     settings: [AdminSetting] = [],
     groups: [AdminGroupRef] = [],
+    groupsUnread: Bool = false,
     failure: AdminReadFailure? = nil
   ) {
     self.accountId = accountId
     self.settings = settings
     self.groups = groups
+    self.groupsUnread = groupsUnread
     self.failure = failure
   }
 
@@ -3210,6 +3215,7 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
     case accountId
     case settings
     case groups
+    case groupsUnread
     case failure
   }
 
@@ -3218,6 +3224,7 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
     self.accountId = try container.decode(String.self, forKey: .accountId)
     self.settings = try container.decodeIfPresent([AdminSetting].self, forKey: .settings) ?? []
     self.groups = try container.decodeIfPresent([AdminGroupRef].self, forKey: .groups) ?? []
+    self.groupsUnread = try container.decodeIfPresent(Bool.self, forKey: .groupsUnread) ?? false
     self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
   }
 
@@ -3226,12 +3233,16 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
     try container.encode(self.accountId, forKey: .accountId)
     try container.encode(self.settings, forKey: .settings)
     try container.encode(self.groups, forKey: .groups)
+    try container.encode(self.groupsUnread, forKey: .groupsUnread)
     try container.encodeIfPresent(self.failure, forKey: .failure)
   }
 }
 
 /// A setting changed in a save: its [value], and the value [seen] when it
-/// was changed, which the server must still hold for the save to be sent.
+/// was changed. [seen] is checked against a read of the server made just
+/// before the write: if that read holds another value, nothing is sent. The
+/// server keeps no version, so a change made elsewhere between that read
+/// and the write is overwritten, and reads back as made.
 public struct AdminSettingChange: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public var description: String { "AdminSettingChange(<redacted>)" }
   public var debugDescription: String { description }
