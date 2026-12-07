@@ -676,10 +676,11 @@ class _ComposerAttachmentKeyboardState
     return Material(
       key: const ValueKey('composer-attachment-keyboard'),
       color: theme.surfaceBackground,
-      // As tall as its rows, up to the keyboard height it stands in for; a
-      // host that reserves the keyboard's space still gets it filled.
+      // As tall as the keyboard it stands in for, whatever its rows, so a
+      // swap between them leaves the composer where it was; rows past that
+      // height scroll.
       child: Container(
-        constraints: BoxConstraints(maxHeight: widget.height),
+        height: widget.height,
         decoration: BoxDecoration(
           border: Border(
             top: BorderSide(color: theme.dividerColor, width: BorderWidth.thin),
