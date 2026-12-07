@@ -35,6 +35,7 @@ import 'platform/flutter_post_frame_scheduler.dart';
 import 'platform/ios_display_boost.dart';
 import 'platform/mobile_background_execution.dart';
 import 'platform/mobile_push_platform.dart';
+import 'platform/native_drawer.dart';
 import 'platform/native_screens.dart';
 
 import 'package:conduit_core/services/share_staging_cleanup.dart'
@@ -364,6 +365,7 @@ void main() {
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
         final coverable = CoverableAppLifecycle(viewLifecycle);
         NativeScreens.instance.attach(coverable);
+        if (kNativeScreensBuilt) NativeDrawer.instance.attach();
         appLifecycle = coverable;
       } else {
         appLifecycle = viewLifecycle;

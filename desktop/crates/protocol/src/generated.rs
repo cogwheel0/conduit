@@ -18938,6 +18938,63 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
+    /// Starts replacing the account's authenticator, checked with a current
+    /// code (`AccountTwoStepCode`), as the web's Replace. Nothing changes on
+    /// the server until it is confirmed; a refusal or a lost answer leaves
+    /// the authenticator as it was.
+    ///
+    /// `profile.twoStep.replace`: AccountTwoStepCode -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepReplace;
+
+    impl RpcMethod for ProfileTwoStepReplace {
+        const NAME: &'static str = "profile.twoStep.replace";
+        type Params = super::AccountTwoStepCode;
+        type Result = super::OkResult;
+    }
+
+    /// What to add to the new authenticator app (`TwoStepSetup`), for the
+    /// replacement `AccountChangeRef`'s account started. Refused
+    /// (`auth.twoStepExpired`) when none is under way for it.
+    ///
+    /// `profile.twoStep.setup`: AccountChangeRef -> TwoStepSetup.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepSetup;
+
+    impl RpcMethod for ProfileTwoStepSetup {
+        const NAME: &'static str = "profile.twoStep.setup";
+        type Params = super::AccountChangeRef;
+        type Result = super::TwoStepSetup;
+    }
+
+    /// Confirms the new authenticator with a code from it
+    /// (`AccountTwoStepCode`). Made, the server signs out every session of
+    /// the account, so this one ends too, and the sign-in shows the new
+    /// recovery codes once, as after Generate Recovery Codes.
+    ///
+    /// `profile.twoStep.confirm`: AccountTwoStepCode -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepConfirm;
+
+    impl RpcMethod for ProfileTwoStepConfirm {
+        const NAME: &'static str = "profile.twoStep.confirm";
+        type Params = super::AccountTwoStepCode;
+        type Result = super::OkResult;
+    }
+
+    /// Abandons the replacement `AccountChangeRef`'s account has under way,
+    /// started or still starting. Nothing is sent to the server.
+    ///
+    /// `profile.twoStep.cancel`: AccountChangeRef -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepCancel;
+
+    impl RpcMethod for ProfileTwoStepCancel {
+        const NAME: &'static str = "profile.twoStep.cancel";
+        type Params = super::AccountChangeRef;
+        type Result = super::OkResult;
+    }
+
     /// Ends the account's session so it can sign in again, as two-step
     /// changes need a recent sign-in (`AccountChangeRef`). Nothing stored on
     /// this computer for it is removed.
@@ -24327,6 +24384,26 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "profile.twoStep.regenerate",
         params: Some("AccountTwoStepCode"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "profile.twoStep.replace",
+        params: Some("AccountTwoStepCode"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "profile.twoStep.setup",
+        params: Some("AccountChangeRef"),
+        result: Some("TwoStepSetup"),
+    },
+    MethodSpec {
+        name: "profile.twoStep.confirm",
+        params: Some("AccountTwoStepCode"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "profile.twoStep.cancel",
+        params: Some("AccountChangeRef"),
         result: Some("OkResult"),
     },
     MethodSpec {

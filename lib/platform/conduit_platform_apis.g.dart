@@ -209,6 +209,46 @@ enum PlatformSceneActivation {
   background,
 }
 
+/// What a native drawer shows: one value per drawer content.
+enum PlatformNativeDrawerContent {
+  /// Debug and profile builds only: proves the drawer's movement and its
+  /// hand-offs, and measures its lag.
+  placeholder,
+}
+
+/// What the drawer asks Flutter to do.
+enum PlatformNativeDrawerHandOffKind {
+  /// Open the chat named by `id`, as the protocol's `chats.list` gives it.
+  openChat,
+  newChat,
+  openSettings,
+
+  /// Open the folder page of the folder named by `id`.
+  openFolder,
+
+  /// Open the page of the sidebar destination named by `id`: `hermes`,
+  /// `notes`, `terminal` or `channels`.
+  openDestination,
+}
+
+/// How Flutter took a hand-off.
+enum PlatformNativeDrawerHandOffOutcome {
+  /// Done: the drawer closes.
+  committed,
+
+  /// Dropped, as when something newer took over: the drawer stays. Settings
+  /// is the exception: it waits for the drawer to go before it opens, so
+  /// when it is dropped the drawer has already gone.
+  cancelled,
+
+  /// It did not work, and Flutter shows its usual message, which it draws
+  /// under the drawer: the drawer closes so it can be read.
+  failed,
+
+  /// This build does not do it yet: the drawer stays.
+  unsupported,
+}
+
 /// How a system-browser sign-in ended.
 enum PlatformBrowserAuthOutcome { success, cancelled, unavailable, failed }
 
@@ -4795,6 +4835,104 @@ class PlatformNativeScreenResult {
   }
 }
 
+class PlatformNativeDrawerRequest {
+  PlatformNativeDrawerRequest({
+    required this.content,
+    required this.rightToLeft,
+  });
+
+  PlatformNativeDrawerContent content;
+
+  /// Flutter's layout direction: the drawer comes from the trailing edge in
+  /// a right-to-left language.
+  bool rightToLeft;
+
+  List<Object?> _toList() {
+    return <Object?>[content, rightToLeft];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeDrawerRequest decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeDrawerRequest(
+      content: result[0]! as PlatformNativeDrawerContent,
+      rightToLeft: result[1]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeDrawerRequest ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(content, other.content) &&
+        _deepEquals(rightToLeft, other.rightToLeft);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeDrawerRequest(content: $content, rightToLeft: $rightToLeft)';
+  }
+}
+
+class PlatformNativeDrawerHandOff {
+  PlatformNativeDrawerHandOff({required this.kind, this.id});
+
+  PlatformNativeDrawerHandOffKind kind;
+
+  String? id;
+
+  List<Object?> _toList() {
+    return <Object?>[kind, id];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeDrawerHandOff decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeDrawerHandOff(
+      kind: result[0]! as PlatformNativeDrawerHandOffKind,
+      id: result[1] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeDrawerHandOff ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(kind, other.kind) && _deepEquals(id, other.id);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeDrawerHandOff(kind: $kind, id: $id)';
+  }
+}
+
 /// One end-to-end-encrypted push subscription: a P-256 key pair and auth
 /// secret kept by the platform (Keychain on iOS, Keystore-wrapped on Android),
 /// for one Open WebUI account or Hermes connection. See docs/push/PROTOCOL.md.
@@ -5326,218 +5464,233 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PlatformSceneActivation) {
       buffer.putUint8(140);
       writeValue(buffer, value.index);
-    } else if (value is PlatformBrowserAuthOutcome) {
+    } else if (value is PlatformNativeDrawerContent) {
       buffer.putUint8(141);
       writeValue(buffer, value.index);
-    } else if (value is PlatformBackgroundStreamLease) {
+    } else if (value is PlatformNativeDrawerHandOffKind) {
       buffer.putUint8(142);
-      writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundStartRequest) {
+      writeValue(buffer, value.index);
+    } else if (value is PlatformNativeDrawerHandOffOutcome) {
       buffer.putUint8(143);
-      writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundStopRequest) {
+      writeValue(buffer, value.index);
+    } else if (value is PlatformBrowserAuthOutcome) {
       buffer.putUint8(144);
-      writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundKeepAliveRequest) {
+      writeValue(buffer, value.index);
+    } else if (value is PlatformBackgroundStreamLease) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundAudioSessionOwnerRequest) {
+    } else if (value is PlatformBackgroundStartRequest) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformServiceFailureEvent) {
+    } else if (value is PlatformBackgroundStopRequest) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformTimeLimitWarningEvent) {
+    } else if (value is PlatformBackgroundKeepAliveRequest) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformStreamsSuspendingEvent) {
+    } else if (value is PlatformBackgroundAudioSessionOwnerRequest) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundTaskExtendedEvent) {
+    } else if (value is PlatformServiceFailureEvent) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformAppIntentImagePayload) {
+    } else if (value is PlatformTimeLimitWarningEvent) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformAppIntentResponse) {
+    } else if (value is PlatformStreamsSuspendingEvent) {
       buffer.putUint8(152);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativePasteImageItem) {
+    } else if (value is PlatformBackgroundTaskExtendedEvent) {
       buffer.putUint8(153);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativePastePayload) {
+    } else if (value is PlatformAppIntentImagePayload) {
       buffer.putUint8(154);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformKeyboardAttachmentActionConfig) {
+    } else if (value is PlatformAppIntentResponse) {
       buffer.putUint8(155);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformKeyboardAttachmentConfig) {
+    } else if (value is PlatformNativePasteImageItem) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformKeyboardAttachmentActionEvent) {
+    } else if (value is PlatformNativePastePayload) {
       buffer.putUint8(157);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformKeyboardAttachmentVisibilityEvent) {
+    } else if (value is PlatformKeyboardAttachmentActionConfig) {
       buffer.putUint8(158);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformRect) {
+    } else if (value is PlatformKeyboardAttachmentConfig) {
       buffer.putUint8(159);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformDropdownOption) {
+    } else if (value is PlatformKeyboardAttachmentActionEvent) {
       buffer.putUint8(160);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformImageViewerItem) {
+    } else if (value is PlatformKeyboardAttachmentVisibilityEvent) {
       buffer.putUint8(161);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformImageViewerRequest) {
+    } else if (value is PlatformRect) {
       buffer.putUint8(162);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformDropdownRequest) {
+    } else if (value is PlatformDropdownOption) {
       buffer.putUint8(163);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetOption) {
+    } else if (value is PlatformImageViewerItem) {
       buffer.putUint8(164);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetTheme) {
+    } else if (value is PlatformImageViewerRequest) {
       buffer.putUint8(165);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetItem) {
+    } else if (value is PlatformDropdownRequest) {
       buffer.putUint8(166);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetRowAction) {
+    } else if (value is PlatformNativeSheetOption) {
       buffer.putUint8(167);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetLink) {
+    } else if (value is PlatformNativeSheetTheme) {
       buffer.putUint8(168);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetSection) {
+    } else if (value is PlatformNativeSheetItem) {
       buffer.putUint8(169);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeEditProfileSheetConfig) {
+    } else if (value is PlatformNativeSheetRowAction) {
       buffer.putUint8(170);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeProfileSheetUser) {
+    } else if (value is PlatformNativeSheetLink) {
       buffer.putUint8(171);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetDetail) {
+    } else if (value is PlatformNativeSheetSection) {
       buffer.putUint8(172);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetMonthCalendar) {
+    } else if (value is PlatformNativeEditProfileSheetConfig) {
       buffer.putUint8(173);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetCalendarMark) {
+    } else if (value is PlatformNativeProfileSheetUser) {
       buffer.putUint8(174);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetSearch) {
+    } else if (value is PlatformNativeSheetDetail) {
       buffer.putUint8(175);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeProfileSheetConfig) {
+    } else if (value is PlatformNativeSheetMonthCalendar) {
       buffer.putUint8(176);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelOption) {
+    } else if (value is PlatformNativeSheetCalendarMark) {
       buffer.putUint8(177);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelSelectorRequest) {
+    } else if (value is PlatformNativeSheetSearch) {
       buffer.putUint8(178);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelControl) {
+    } else if (value is PlatformNativeProfileSheetConfig) {
       buffer.putUint8(179);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetOptionsSelectorRequest) {
+    } else if (value is PlatformNativeSheetModelOption) {
       buffer.putUint8(180);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetAlertAction) {
+    } else if (value is PlatformNativeSheetModelSelectorRequest) {
       buffer.putUint8(181);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetAlertRequest) {
+    } else if (value is PlatformNativeSheetModelControl) {
       buffer.putUint8(182);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformWebSignInRequest) {
+    } else if (value is PlatformNativeSheetOptionsSelectorRequest) {
       buffer.putUint8(183);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetDatePickerRequest) {
+    } else if (value is PlatformNativeSheetAlertAction) {
       buffer.putUint8(184);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetTextEditorRequest) {
+    } else if (value is PlatformNativeSheetAlertRequest) {
       buffer.putUint8(185);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetResultRequest) {
+    } else if (value is PlatformWebSignInRequest) {
       buffer.putUint8(186);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetApplyDetailPatchRequest) {
+    } else if (value is PlatformNativeSheetDatePickerRequest) {
       buffer.putUint8(187);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetControlChangedEvent) {
+    } else if (value is PlatformNativeSheetTextEditorRequest) {
       buffer.putUint8(188);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetDetailAppearedEvent) {
+    } else if (value is PlatformNativeSheetResultRequest) {
       buffer.putUint8(189);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelPinToggledEvent) {
+    } else if (value is PlatformNativeSheetApplyDetailPatchRequest) {
       buffer.putUint8(190);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetReasoningEffortChangedEvent) {
+    } else if (value is PlatformNativeSheetControlChangedEvent) {
       buffer.putUint8(191);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelControlChangedEvent) {
+    } else if (value is PlatformNativeSheetDetailAppearedEvent) {
       buffer.putUint8(192);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeEditProfileCommittedEvent) {
+    } else if (value is PlatformNativeSheetModelPinToggledEvent) {
       buffer.putUint8(193);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetActionResult) {
+    } else if (value is PlatformNativeSheetReasoningEffortChangedEvent) {
       buffer.putUint8(194);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccStatus) {
+    } else if (value is PlatformNativeSheetModelControlChangedEvent) {
       buffer.putUint8(195);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccImage) {
+    } else if (value is PlatformNativeEditProfileCommittedEvent) {
       buffer.putUint8(196);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccMessage) {
+    } else if (value is PlatformNativeSheetActionResult) {
       buffer.putUint8(197);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccToolDefinition) {
+    } else if (value is PlatformPccStatus) {
       buffer.putUint8(198);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccToolCall) {
+    } else if (value is PlatformPccImage) {
       buffer.putUint8(199);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccToolResult) {
+    } else if (value is PlatformPccMessage) {
       buffer.putUint8(200);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccCompletionRequest) {
+    } else if (value is PlatformPccToolDefinition) {
       buffer.putUint8(201);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccStreamEvent) {
+    } else if (value is PlatformPccToolCall) {
       buffer.putUint8(202);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeScreenRequest) {
+    } else if (value is PlatformPccToolResult) {
       buffer.putUint8(203);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeScreenResult) {
+    } else if (value is PlatformPccCompletionRequest) {
       buffer.putUint8(204);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushSubscription) {
+    } else if (value is PlatformPccStreamEvent) {
       buffer.putUint8(205);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushToken) {
+    } else if (value is PlatformNativeScreenRequest) {
       buffer.putUint8(206);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushConfig) {
+    } else if (value is PlatformNativeScreenResult) {
       buffer.putUint8(207);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushMessage) {
+    } else if (value is PlatformNativeDrawerRequest) {
       buffer.putUint8(208);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushTap) {
+    } else if (value is PlatformNativeDrawerHandOff) {
       buffer.putUint8(209);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBrowserAuthRequest) {
+    } else if (value is PlatformPushSubscription) {
       buffer.putUint8(210);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBrowserAuthResult) {
+    } else if (value is PlatformPushToken) {
       buffer.putUint8(211);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPushConfig) {
+      buffer.putUint8(212);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPushMessage) {
+      buffer.putUint8(213);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPushTap) {
+      buffer.putUint8(214);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformBrowserAuthRequest) {
+      buffer.putUint8(215);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformBrowserAuthResult) {
+      buffer.putUint8(216);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -5589,170 +5742,187 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : PlatformSceneActivation.values[value];
       case 141:
         final value = readValue(buffer) as int?;
-        return value == null ? null : PlatformBrowserAuthOutcome.values[value];
+        return value == null ? null : PlatformNativeDrawerContent.values[value];
       case 142:
-        return PlatformBackgroundStreamLease.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null
+            ? null
+            : PlatformNativeDrawerHandOffKind.values[value];
       case 143:
-        return PlatformBackgroundStartRequest.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null
+            ? null
+            : PlatformNativeDrawerHandOffOutcome.values[value];
       case 144:
-        return PlatformBackgroundStopRequest.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PlatformBrowserAuthOutcome.values[value];
       case 145:
-        return PlatformBackgroundKeepAliveRequest.decode(readValue(buffer)!);
+        return PlatformBackgroundStreamLease.decode(readValue(buffer)!);
       case 146:
+        return PlatformBackgroundStartRequest.decode(readValue(buffer)!);
+      case 147:
+        return PlatformBackgroundStopRequest.decode(readValue(buffer)!);
+      case 148:
+        return PlatformBackgroundKeepAliveRequest.decode(readValue(buffer)!);
+      case 149:
         return PlatformBackgroundAudioSessionOwnerRequest.decode(
           readValue(buffer)!,
         );
-      case 147:
-        return PlatformServiceFailureEvent.decode(readValue(buffer)!);
-      case 148:
-        return PlatformTimeLimitWarningEvent.decode(readValue(buffer)!);
-      case 149:
-        return PlatformStreamsSuspendingEvent.decode(readValue(buffer)!);
       case 150:
-        return PlatformBackgroundTaskExtendedEvent.decode(readValue(buffer)!);
+        return PlatformServiceFailureEvent.decode(readValue(buffer)!);
       case 151:
-        return PlatformAppIntentImagePayload.decode(readValue(buffer)!);
+        return PlatformTimeLimitWarningEvent.decode(readValue(buffer)!);
       case 152:
-        return PlatformAppIntentResponse.decode(readValue(buffer)!);
+        return PlatformStreamsSuspendingEvent.decode(readValue(buffer)!);
       case 153:
-        return PlatformNativePasteImageItem.decode(readValue(buffer)!);
+        return PlatformBackgroundTaskExtendedEvent.decode(readValue(buffer)!);
       case 154:
-        return PlatformNativePastePayload.decode(readValue(buffer)!);
+        return PlatformAppIntentImagePayload.decode(readValue(buffer)!);
       case 155:
+        return PlatformAppIntentResponse.decode(readValue(buffer)!);
+      case 156:
+        return PlatformNativePasteImageItem.decode(readValue(buffer)!);
+      case 157:
+        return PlatformNativePastePayload.decode(readValue(buffer)!);
+      case 158:
         return PlatformKeyboardAttachmentActionConfig.decode(
           readValue(buffer)!,
         );
-      case 156:
+      case 159:
         return PlatformKeyboardAttachmentConfig.decode(readValue(buffer)!);
-      case 157:
+      case 160:
         return PlatformKeyboardAttachmentActionEvent.decode(readValue(buffer)!);
-      case 158:
+      case 161:
         return PlatformKeyboardAttachmentVisibilityEvent.decode(
           readValue(buffer)!,
         );
-      case 159:
-        return PlatformRect.decode(readValue(buffer)!);
-      case 160:
-        return PlatformDropdownOption.decode(readValue(buffer)!);
-      case 161:
-        return PlatformImageViewerItem.decode(readValue(buffer)!);
       case 162:
-        return PlatformImageViewerRequest.decode(readValue(buffer)!);
+        return PlatformRect.decode(readValue(buffer)!);
       case 163:
-        return PlatformDropdownRequest.decode(readValue(buffer)!);
+        return PlatformDropdownOption.decode(readValue(buffer)!);
       case 164:
-        return PlatformNativeSheetOption.decode(readValue(buffer)!);
+        return PlatformImageViewerItem.decode(readValue(buffer)!);
       case 165:
-        return PlatformNativeSheetTheme.decode(readValue(buffer)!);
+        return PlatformImageViewerRequest.decode(readValue(buffer)!);
       case 166:
-        return PlatformNativeSheetItem.decode(readValue(buffer)!);
+        return PlatformDropdownRequest.decode(readValue(buffer)!);
       case 167:
-        return PlatformNativeSheetRowAction.decode(readValue(buffer)!);
+        return PlatformNativeSheetOption.decode(readValue(buffer)!);
       case 168:
-        return PlatformNativeSheetLink.decode(readValue(buffer)!);
+        return PlatformNativeSheetTheme.decode(readValue(buffer)!);
       case 169:
-        return PlatformNativeSheetSection.decode(readValue(buffer)!);
+        return PlatformNativeSheetItem.decode(readValue(buffer)!);
       case 170:
-        return PlatformNativeEditProfileSheetConfig.decode(readValue(buffer)!);
+        return PlatformNativeSheetRowAction.decode(readValue(buffer)!);
       case 171:
-        return PlatformNativeProfileSheetUser.decode(readValue(buffer)!);
+        return PlatformNativeSheetLink.decode(readValue(buffer)!);
       case 172:
-        return PlatformNativeSheetDetail.decode(readValue(buffer)!);
+        return PlatformNativeSheetSection.decode(readValue(buffer)!);
       case 173:
-        return PlatformNativeSheetMonthCalendar.decode(readValue(buffer)!);
+        return PlatformNativeEditProfileSheetConfig.decode(readValue(buffer)!);
       case 174:
-        return PlatformNativeSheetCalendarMark.decode(readValue(buffer)!);
+        return PlatformNativeProfileSheetUser.decode(readValue(buffer)!);
       case 175:
-        return PlatformNativeSheetSearch.decode(readValue(buffer)!);
+        return PlatformNativeSheetDetail.decode(readValue(buffer)!);
       case 176:
-        return PlatformNativeProfileSheetConfig.decode(readValue(buffer)!);
+        return PlatformNativeSheetMonthCalendar.decode(readValue(buffer)!);
       case 177:
-        return PlatformNativeSheetModelOption.decode(readValue(buffer)!);
+        return PlatformNativeSheetCalendarMark.decode(readValue(buffer)!);
       case 178:
+        return PlatformNativeSheetSearch.decode(readValue(buffer)!);
+      case 179:
+        return PlatformNativeProfileSheetConfig.decode(readValue(buffer)!);
+      case 180:
+        return PlatformNativeSheetModelOption.decode(readValue(buffer)!);
+      case 181:
         return PlatformNativeSheetModelSelectorRequest.decode(
           readValue(buffer)!,
         );
-      case 179:
+      case 182:
         return PlatformNativeSheetModelControl.decode(readValue(buffer)!);
-      case 180:
+      case 183:
         return PlatformNativeSheetOptionsSelectorRequest.decode(
           readValue(buffer)!,
         );
-      case 181:
-        return PlatformNativeSheetAlertAction.decode(readValue(buffer)!);
-      case 182:
-        return PlatformNativeSheetAlertRequest.decode(readValue(buffer)!);
-      case 183:
-        return PlatformWebSignInRequest.decode(readValue(buffer)!);
       case 184:
-        return PlatformNativeSheetDatePickerRequest.decode(readValue(buffer)!);
+        return PlatformNativeSheetAlertAction.decode(readValue(buffer)!);
       case 185:
-        return PlatformNativeSheetTextEditorRequest.decode(readValue(buffer)!);
+        return PlatformNativeSheetAlertRequest.decode(readValue(buffer)!);
       case 186:
-        return PlatformNativeSheetResultRequest.decode(readValue(buffer)!);
+        return PlatformWebSignInRequest.decode(readValue(buffer)!);
       case 187:
+        return PlatformNativeSheetDatePickerRequest.decode(readValue(buffer)!);
+      case 188:
+        return PlatformNativeSheetTextEditorRequest.decode(readValue(buffer)!);
+      case 189:
+        return PlatformNativeSheetResultRequest.decode(readValue(buffer)!);
+      case 190:
         return PlatformNativeSheetApplyDetailPatchRequest.decode(
           readValue(buffer)!,
         );
-      case 188:
+      case 191:
         return PlatformNativeSheetControlChangedEvent.decode(
           readValue(buffer)!,
         );
-      case 189:
+      case 192:
         return PlatformNativeSheetDetailAppearedEvent.decode(
           readValue(buffer)!,
         );
-      case 190:
+      case 193:
         return PlatformNativeSheetModelPinToggledEvent.decode(
           readValue(buffer)!,
         );
-      case 191:
+      case 194:
         return PlatformNativeSheetReasoningEffortChangedEvent.decode(
           readValue(buffer)!,
         );
-      case 192:
+      case 195:
         return PlatformNativeSheetModelControlChangedEvent.decode(
           readValue(buffer)!,
         );
-      case 193:
+      case 196:
         return PlatformNativeEditProfileCommittedEvent.decode(
           readValue(buffer)!,
         );
-      case 194:
-        return PlatformNativeSheetActionResult.decode(readValue(buffer)!);
-      case 195:
-        return PlatformPccStatus.decode(readValue(buffer)!);
-      case 196:
-        return PlatformPccImage.decode(readValue(buffer)!);
       case 197:
-        return PlatformPccMessage.decode(readValue(buffer)!);
+        return PlatformNativeSheetActionResult.decode(readValue(buffer)!);
       case 198:
-        return PlatformPccToolDefinition.decode(readValue(buffer)!);
+        return PlatformPccStatus.decode(readValue(buffer)!);
       case 199:
-        return PlatformPccToolCall.decode(readValue(buffer)!);
+        return PlatformPccImage.decode(readValue(buffer)!);
       case 200:
-        return PlatformPccToolResult.decode(readValue(buffer)!);
+        return PlatformPccMessage.decode(readValue(buffer)!);
       case 201:
-        return PlatformPccCompletionRequest.decode(readValue(buffer)!);
+        return PlatformPccToolDefinition.decode(readValue(buffer)!);
       case 202:
-        return PlatformPccStreamEvent.decode(readValue(buffer)!);
+        return PlatformPccToolCall.decode(readValue(buffer)!);
       case 203:
-        return PlatformNativeScreenRequest.decode(readValue(buffer)!);
+        return PlatformPccToolResult.decode(readValue(buffer)!);
       case 204:
-        return PlatformNativeScreenResult.decode(readValue(buffer)!);
+        return PlatformPccCompletionRequest.decode(readValue(buffer)!);
       case 205:
-        return PlatformPushSubscription.decode(readValue(buffer)!);
+        return PlatformPccStreamEvent.decode(readValue(buffer)!);
       case 206:
-        return PlatformPushToken.decode(readValue(buffer)!);
+        return PlatformNativeScreenRequest.decode(readValue(buffer)!);
       case 207:
-        return PlatformPushConfig.decode(readValue(buffer)!);
+        return PlatformNativeScreenResult.decode(readValue(buffer)!);
       case 208:
-        return PlatformPushMessage.decode(readValue(buffer)!);
+        return PlatformNativeDrawerRequest.decode(readValue(buffer)!);
       case 209:
-        return PlatformPushTap.decode(readValue(buffer)!);
+        return PlatformNativeDrawerHandOff.decode(readValue(buffer)!);
       case 210:
-        return PlatformBrowserAuthRequest.decode(readValue(buffer)!);
+        return PlatformPushSubscription.decode(readValue(buffer)!);
       case 211:
+        return PlatformPushToken.decode(readValue(buffer)!);
+      case 212:
+        return PlatformPushConfig.decode(readValue(buffer)!);
+      case 213:
+        return PlatformPushMessage.decode(readValue(buffer)!);
+      case 214:
+        return PlatformPushTap.decode(readValue(buffer)!);
+      case 215:
+        return PlatformBrowserAuthRequest.decode(readValue(buffer)!);
+      case 216:
         return PlatformBrowserAuthResult.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -6864,6 +7034,241 @@ abstract class NativeScreenFlutterApi {
               args[0]! as PlatformSceneActivation;
           try {
             api.sceneActivationChanged(arg_activation);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+  }
+}
+
+/// A native drawer over the live Flutter view, iOS only. Flutter keeps its
+/// view in the window and keeps drawing; it recognises the opening drag
+/// (it alone knows which of its own views own a sideways drag) and streams
+/// it here, and the drawer finishes or cancels the movement on release.
+/// Builds without native screens and Android answer `false` to `open` and
+/// `dragStarted` and ignore the rest.
+class NativeDrawerHostApi {
+  /// Constructor for [NativeDrawerHostApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  NativeDrawerHostApi({
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  }) : pigeonVar_binaryMessenger = binaryMessenger,
+       pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty
+           ? '.$messageChannelSuffix'
+           : '';
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+  /// Slides the drawer in. False when it cannot show now: this build has
+  /// none, or something is presented over Flutter.
+  Future<bool> open(PlatformNativeDrawerRequest request) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeDrawerHostApi.open$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[request],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
+
+  /// Flutter's opening drag began: the drawer appears, closed, to follow it.
+  /// False as for [open].
+  Future<bool> dragStarted(PlatformNativeDrawerRequest request) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragStarted$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[request],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
+
+  /// The drag is [offset] points toward open from where it began. The touch
+  /// happened at [touchMicros] on the clock of iOS's touch timestamps, or 0
+  /// in a release build, which measures nothing.
+  Future<void> dragMoved(double offset, int touchMicros) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragMoved$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[offset, touchMicros],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// The drag ended, moving at [velocity] points a second toward open: the
+  /// drawer settles open or closed.
+  Future<void> dragEnded(double velocity) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragEnded$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[velocity],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// Slides the drawer away, if it is up: Flutter went somewhere else.
+  Future<void> close() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeDrawerHostApi.close$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+}
+
+abstract class NativeDrawerFlutterApi {
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  /// Asks Flutter to act, then acts on the answer
+  /// ([PlatformNativeDrawerHandOffOutcome]).
+  Future<PlatformNativeDrawerHandOffOutcome> handOff(
+    PlatformNativeDrawerHandOff request,
+  );
+
+  /// The drawer has gone, or did not show after all.
+  void closed();
+
+  /// Debug and profile builds only: the placeholder's way back to Flutter's
+  /// drawer.
+  void useFlutterDrawer();
+
+  static void setUp(
+    NativeDrawerFlutterApi? api, {
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  }) {
+    messageChannelSuffix = messageChannelSuffix.isNotEmpty
+        ? '.$messageChannelSuffix'
+        : '';
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.handOff$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final PlatformNativeDrawerHandOff arg_request =
+              args[0]! as PlatformNativeDrawerHandOff;
+          try {
+            final PlatformNativeDrawerHandOffOutcome output = await api.handOff(
+              arg_request,
+            );
+            return wrapResponse(result: output);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.closed$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          try {
+            api.closed();
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.useFlutterDrawer$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          try {
+            api.useFlutterDrawer();
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

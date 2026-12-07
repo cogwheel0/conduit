@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../platform/native_drawer.dart' show NativeDrawer;
 import '../../platform/native_screens.dart' show NativeScreens;
 import '../../shared/services/navigation_service.dart';
 
@@ -728,6 +729,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
   NavigationService.attachRouter(router);
   if (kNativeScreensBuilt) {
     NativeScreens.instance.followRoutes(router.routeInformationProvider);
+    NativeDrawer.instance.followRoutes(router.routeInformationProvider);
   }
   return router;
 });

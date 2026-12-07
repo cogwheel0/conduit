@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:conduit_core/auth/openwebui_account_security.dart';
+import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/auth/openwebui_user_variables.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/account_metadata.dart';
@@ -666,8 +667,13 @@ final class ProfileService {
   /// the codes may have been replaced; nothing is sent again by itself.
   /// An answer that lands after another account took charge shows nothing
   /// and ends nothing here: the change was that account's.
-  Future<OkResult> regenerateTwoStep(AccountTwoStepCode request) {
+  Future<OkResult> regenerateTwoStep(AccountTwoStepCode request) async {
     final session = _session();
+    // New codes end the session: a replacement of this account under way
+    // ends with it. One asked for an account no longer in use touches
+    // nothing.
+    _apiFor(request.accountId);
+    _dropReplacement();
     return _oneAtATime(() async {
       final auth =
           _auth ??
@@ -703,30 +709,258 @@ final class ProfileService {
               code: ConduitErrorCodes.connectionFailed,
               args: <String, String>{'reason': 'outcomeUnknown'},
             );
-          case OpenWebUiTwoStepChangeFailure.invalidCode:
-            throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
-          case OpenWebUiTwoStepChangeFailure.tooManyAttempts:
-            throw const RpcError(
-              code: ConduitErrorCodes.twoStepTooManyAttempts,
-            );
-          case OpenWebUiTwoStepChangeFailure.signInFirst:
-            throw const RpcError(code: ConduitErrorCodes.twoStepSignInFirst);
-          case OpenWebUiTwoStepChangeFailure.refused:
-            throw const RpcError(
-              code: ConduitErrorCodes.unsupported,
-              debugMessage: 'the server refused the request',
-            );
-          case OpenWebUiTwoStepChangeFailure.sessionExpired:
-            throw await _accountError(
-              OpenWebUiAccountSecurityFailure.sessionExpired,
-              api,
-            );
+          default:
+            throw await _twoStepChangeError(error.failure, api);
         }
       }
       await _stillAccount(request.accountId);
       await _endSession(auth, codes, owner, request.accountId);
       return const OkResult(ok: true);
     });
+  }
+
+  /// A two-step change refused by the server (never `outcomeUnknown`, which
+  /// each change settles itself).
+  Future<RpcError> _twoStepChangeError(
+    OpenWebUiTwoStepChangeFailure failure,
+    ApiService api,
+  ) async => switch (failure) {
+    OpenWebUiTwoStepChangeFailure.invalidCode => const RpcError(
+      code: ConduitErrorCodes.twoStepInvalidCode,
+    ),
+    OpenWebUiTwoStepChangeFailure.tooManyAttempts => const RpcError(
+      code: ConduitErrorCodes.twoStepTooManyAttempts,
+    ),
+    OpenWebUiTwoStepChangeFailure.signInFirst => const RpcError(
+      code: ConduitErrorCodes.twoStepSignInFirst,
+    ),
+    OpenWebUiTwoStepChangeFailure.expired => const RpcError(
+      code: ConduitErrorCodes.twoStepExpired,
+    ),
+    OpenWebUiTwoStepChangeFailure.refused => const RpcError(
+      code: ConduitErrorCodes.unsupported,
+      debugMessage: 'the server refused the request',
+    ),
+    OpenWebUiTwoStepChangeFailure.sessionExpired => await _accountError(
+      OpenWebUiAccountSecurityFailure.sessionExpired,
+      api,
+    ),
+    OpenWebUiTwoStepChangeFailure.outcomeUnknown => const RpcError(
+      code: ConduitErrorCodes.connectionFailed,
+      args: <String, String>{'reason': 'outcomeUnknown'},
+    ),
+  };
+
+  // Replacing the authenticator, as the web's Replace: a current code starts
+  // it (nothing is revoked yet), the new authenticator's key is read, and a
+  // code from it confirms it. The server's step stays in the daemon; the
+  // key, the codes typed and the codes made are never logged or kept here.
+
+  /// The replacement under way, if any.
+  _Replacement? _replacement;
+
+  /// Moves on with every start, cancel, confirm and end of a replacement:
+  /// a start answered after its replacement was cancelled or superseded
+  /// keeps nothing.
+  int _replacements = 0;
+
+  /// The account the latest start was asked for: a Cancel for it stops that
+  /// start, a Cancel for another account does not.
+  String? _startingFor;
+
+  void _dropReplacement() {
+    _replacement = null;
+    _startingFor = null;
+    _replacements++;
+  }
+
+  /// `profile.twoStep.replace`: checks a current code and starts replacing
+  /// the authenticator. Nothing is revoked on the server until it is
+  /// confirmed, so an answer that is lost, or carries no step, is told as
+  /// failed and ends nothing.
+  Future<OkResult> replaceTwoStep(AccountTwoStepCode request) async {
+    final session = _session();
+    // Asked for an account no longer in use: refused before anything is
+    // dropped.
+    _apiFor(request.accountId);
+    _replacement = null;
+    final ticket = ++_replacements;
+    _startingFor = request.accountId;
+    return _oneAtATime(() async {
+      final api = _apiFor(request.accountId);
+      _stillIn(session, api);
+      final code = request.code.trim();
+      if (code.isEmpty) {
+        throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
+      }
+      if (ticket != _replacements) {
+        throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
+      }
+      final OpenWebUiTwoStepChallenge challenge;
+      try {
+        challenge = await api.startTwoStepReplacement(
+          code,
+          recovery: request.recovery,
+        );
+      } on OpenWebUiTwoStepChangeException catch (error) {
+        _stillIn(session, api);
+        if (error.failure == OpenWebUiTwoStepChangeFailure.outcomeUnknown) {
+          throw const RpcError(code: ConduitErrorCodes.twoStepFailed);
+        }
+        throw await _twoStepChangeError(error.failure, api);
+      }
+      _stillIn(session, api);
+      // Cancelled or superseded while it was out: nothing is kept.
+      if (ticket != _replacements) {
+        throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
+      }
+      _startingFor = null;
+      _replacement = _Replacement(
+        accountId: request.accountId,
+        session: session,
+        api: api,
+        challenge: challenge,
+        label: _accountLabel(),
+      );
+      return const OkResult(ok: true);
+    });
+  }
+
+  /// The replacement under way for [accountId], if it is still that
+  /// account's session; refused as expired otherwise.
+  _Replacement _currentReplacement(String accountId) {
+    final replacement = _replacement;
+    if (replacement == null ||
+        replacement.accountId != accountId ||
+        !identical(replacement.session, _session()) ||
+        !identical(replacement.api, _container.read(apiServiceProvider))) {
+      if (replacement?.accountId == accountId) _dropReplacement();
+      throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
+    }
+    return replacement;
+  }
+
+  /// `profile.twoStep.setup`: what to add to the new authenticator app.
+  Future<TwoStepSetup> twoStepSetup(AccountChangeRef ref) async {
+    final replacement = _currentReplacement(ref.accountId);
+    final OpenWebUiTwoStepSetup setup;
+    try {
+      setup = await replacement.api.startTwoStepEnrollment(
+        replacement.challenge.challengeToken,
+      );
+    } on OpenWebUiTwoStepException catch (error) {
+      if (error.failure == OpenWebUiTwoStepFailure.expired &&
+          identical(_replacement, replacement)) {
+        _dropReplacement();
+      }
+      throw RpcError(
+        code: switch (error.failure) {
+          OpenWebUiTwoStepFailure.expired => ConduitErrorCodes.twoStepExpired,
+          OpenWebUiTwoStepFailure.tooManyAttempts =>
+            ConduitErrorCodes.twoStepTooManyAttempts,
+          OpenWebUiTwoStepFailure.invalidCode ||
+          OpenWebUiTwoStepFailure.failed => ConduitErrorCodes.twoStepFailed,
+        },
+      );
+    }
+    // Cancelled, superseded or another account meanwhile: not its key.
+    if (!identical(_replacement, replacement)) {
+      throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
+    }
+    _stillIn(replacement.session, replacement.api);
+    return TwoStepSetup(
+      manualKey: setup.manualKey,
+      qrSvg: setup.qrSvg,
+      authenticatorUri: setup
+          .authenticatorUri(account: replacement.label)
+          .toString(),
+    );
+  }
+
+  /// `profile.twoStep.confirm`: a code from the new authenticator replaces
+  /// the old one. Made, every session of the account is signed out, this
+  /// one ends too, and the sign-in shows the new codes once; not known, it
+  /// ends all the same and the sign-in says the codes may have been
+  /// replaced, as after Generate Recovery Codes. A wrong code keeps the step
+  /// for another try; an expired one is gone.
+  Future<OkResult> confirmTwoStep(AccountTwoStepCode request) {
+    final session = _session();
+    // The step the user saw when they confirmed: one a newer start replaced
+    // before this confirm's turn is not this code's.
+    final askedFor = _replacement;
+    return _oneAtATime(() async {
+      final auth =
+          _auth ??
+          (throw const RpcError(
+            code: ConduitErrorCodes.daemonUnavailable,
+            debugMessage: 'the core is not up yet',
+          ));
+      final api = _apiFor(request.accountId);
+      _stillIn(session, api);
+      final replacement = _currentReplacement(request.accountId);
+      if (!identical(replacement, askedFor)) {
+        throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
+      }
+      final code = request.code.trim();
+      if (code.isEmpty) {
+        throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
+      }
+      final owner = auth.owner;
+      List<String> codes;
+      try {
+        codes = await replacement.api.confirmTwoStepReplacement(
+          replacement.challenge.challengeToken,
+          code,
+        );
+      } on OpenWebUiTwoStepChangeException catch (error) {
+        final retry =
+            error.failure == OpenWebUiTwoStepChangeFailure.invalidCode ||
+            error.failure == OpenWebUiTwoStepChangeFailure.tooManyAttempts;
+        if (!retry && identical(_replacement, replacement)) {
+          _dropReplacement();
+        }
+        if (error.failure == OpenWebUiTwoStepChangeFailure.outcomeUnknown) {
+          await _stillAccount(request.accountId);
+          await _endSession(auth, const <String>[], owner, request.accountId);
+          throw const RpcError(
+            code: ConduitErrorCodes.connectionFailed,
+            args: <String, String>{'reason': 'outcomeUnknown'},
+          );
+        }
+        _stillIn(session, api);
+        // Any other refusal (Open WebUI's 409 "Authentication changed in
+        // another request" or "is busy") ended the step here: told as
+        // expired, so the window drops the key and starts from a current
+        // code again.
+        if (error.failure == OpenWebUiTwoStepChangeFailure.refused) {
+          throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
+        }
+        throw await _twoStepChangeError(error.failure, api);
+      }
+      if (identical(_replacement, replacement)) _dropReplacement();
+      await _stillAccount(request.accountId);
+      await _endSession(auth, codes, owner, request.accountId);
+      return const OkResult(ok: true);
+    });
+  }
+
+  /// `profile.twoStep.cancel`: abandons the replacement [ref]'s account has
+  /// under way, kept or still starting, even once another account is in
+  /// use; one another account started is left alone. Nothing is sent.
+  OkResult cancelTwoStep(AccountChangeRef ref) {
+    if (_replacement?.accountId == ref.accountId) _replacement = null;
+    if (_startingFor == ref.accountId) {
+      _startingFor = null;
+      _replacements++;
+    }
+    return const OkResult(ok: true);
+  }
+
+  /// The account's email or username, which labels the new authenticator.
+  String _accountLabel() {
+    final user = _container.read(currentUserProvider2);
+    if (user == null) return '';
+    return user.email.isNotEmpty ? user.email : user.username;
   }
 
   /// The session ends and the sign-in shows [codes] (or the notice), unless
@@ -773,6 +1007,8 @@ final class ProfileService {
   /// again, as a two-step change needs a sign-in less than five minutes old.
   /// Signs out as the account menu does, keeping what is stored for it.
   Future<OkResult> signInAgain(AccountChangeRef ref) async {
+    _apiFor(ref.accountId);
+    _dropReplacement();
     final auth =
         _auth ??
         (throw const RpcError(
@@ -917,4 +1153,23 @@ final class ProfileService {
         return const RpcError(code: ConduitErrorCodes.serverError);
     }
   }
+}
+
+/// A replacement of an account's authenticator under way: the account, the
+/// account session and client it began in, the server's step (whose token
+/// never leaves the daemon) and the label for the new authenticator.
+final class _Replacement {
+  const _Replacement({
+    required this.accountId,
+    required this.session,
+    required this.api,
+    required this.challenge,
+    required this.label,
+  });
+
+  final String accountId;
+  final Object session;
+  final ApiService api;
+  final OpenWebUiTwoStepChallenge challenge;
+  final String label;
 }

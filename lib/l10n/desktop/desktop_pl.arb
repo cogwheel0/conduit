@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes może uruchomić polecenie na swoim komputerze. Conduit nie potrafi ustalić, jakie.",
   "desktopTwoStepManageNote": "Potwierdź nowym kodem. Zmiany wylogują wszystkie urządzenia.",
   "desktopTwoStepRegenerate": "Wygeneruj kody odzyskiwania",
+  "desktopTwoStepReplace": "Zastąp uwierzytelniacz",
   "desktopTwoStepSignInFirst": "Zaloguj się ponownie, zanim zmienisz ustawienia uwierzytelniacza.",
   "desktopTwoStepSignInAgain": "Zaloguj się ponownie",
   "desktopTwoStepCodesNotShown": "Twoje kody odzyskiwania mogły zostać zastąpione, ale nie udało się wyświetlić nowych. Zaloguj się, a następnie wygeneruj nowe w Ustawieniach.",
