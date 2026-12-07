@@ -1104,6 +1104,9 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
           hasOlder: hasOlder,
           nextOffset: hasOlder ? nextOffset : null,
           honoredLatest: true,
+          leading: firstQuestion > 0
+              ? rows.sublist(0, firstQuestion)
+              : const <Map<String, dynamic>>[],
         );
       }
 

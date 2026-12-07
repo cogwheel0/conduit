@@ -3331,6 +3331,54 @@ void main() {
       check(older.hasOlder).isFalse();
     });
 
+    // A chat whose loaded window ends at the last row of a long turn T gets
+    // a new turn: the refresh's page holds T's last rows, then the new
+    // question. The page shown alone would start at that question, but
+    // merged onto the window it still overlaps it, and T stays.
+    test('a refreshed page that starts at a new question still overlaps the '
+        'loaded window, which keeps its rows', () async {
+      final queries = <Map<String, String>>[];
+      final totalRows = <Map<String, Object?>>[
+        for (var i = 1; i <= 70; i++)
+          {
+            'id': i,
+            'role': i.isOdd ? 'user' : 'assistant',
+            'content': 'row-$i',
+          },
+        // Turn T: a question and 29 rows.
+        {'id': 71, 'role': 'user', 'content': 'row-71'},
+        for (var i = 72; i <= 100; i++)
+          {'id': i, 'role': 'assistant', 'content': 'row-$i'},
+      ];
+      final service = _service(
+        _Authority(),
+        rest: _newestFirst(totalRows, queries),
+      );
+      // Two pages loaded, from row 21 to T's last row.
+      final window = totalRows.sublist(20);
+      // The next turn: a question and 25 rows.
+      totalRows.addAll([
+        {'id': 101, 'role': 'user', 'content': 'row-101'},
+        for (var i = 102; i <= 126; i++)
+          {'id': i, 'role': 'assistant', 'content': 'row-$i'},
+      ]);
+
+      final fresh = await service.getSessionMessagesPage('local-1');
+      final merged = mergeHermesTranscriptTailPage(
+        existingRaw: window,
+        freshPage: fresh,
+        existingHasOlder: true,
+        existingNextOffset: window.length,
+        existingNextCursor: null,
+      );
+
+      check(merged.gap).isFalse();
+      check(merged.raw.map((row) => row['id']))
+          .deepEquals([for (var i = 21; i <= 126; i++) i]);
+      check(merged.nextOffset).equals(106);
+      check(queries).length.equals(1);
+    });
+
     test('falls back to full chronological read when legacy server omits pagination.order', () async {
       final queries = <Map<String, String>>[];
       final gateway = _Authority();

@@ -191,6 +191,7 @@ final class HermesTranscriptPage {
     this.honoredLatest = false,
     this.reset = false,
     this.byCursor = false,
+    this.leading = const [],
   });
 
   final List<Map<String, dynamic>> messages;
@@ -203,6 +204,12 @@ final class HermesTranscriptPage {
   /// Whether older pages are asked for by [nextCursor] (a Bot Chat), which
   /// ignores an offset, even once no cursor is left.
   final bool byCursor;
+
+  /// The rows the read returned before [messages]' first question: the end
+  /// of an earlier turn, which [messages] leaves to the older page. Merged
+  /// onto rows already loaded, the page takes them back, so they still
+  /// meet the loaded window.
+  final List<Map<String, dynamic>> leading;
 }
 
 /// True only when a Desktop Gateway REST transcript response proves the
@@ -356,8 +363,11 @@ mergeHermesTranscriptTailPage({
       gap: false,
     );
   }
+  // The whole read, the rows a page shown alone leaves out included: they
+  // are what may meet the loaded window.
+  final freshRows = [...freshPage.leading, ...freshPage.messages];
   int? tailMinRowId;
-  for (final row in freshPage.messages) {
+  for (final row in freshRows) {
     final rowId = hermesTranscriptRowId(row);
     if (rowId != null && (tailMinRowId == null || rowId < tailMinRowId)) {
       tailMinRowId = rowId;
@@ -398,7 +408,7 @@ mergeHermesTranscriptTailPage({
       gap: false,
     );
   }
-  final combined = <Map<String, dynamic>>[...keptEarlier, ...freshPage.messages];
+  final combined = <Map<String, dynamic>>[...keptEarlier, ...freshRows];
   final isCursorPaged =
       freshPage.nextCursor != null || existingNextCursor != null;
   return (
