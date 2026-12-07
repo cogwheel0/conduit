@@ -813,7 +813,6 @@ pub fn run() {
             conduit_components::announce::install_live_regions(cx);
             shell::system_look::resolve_fonts(cx);
         }
-        conduit_components::views::markdown::preload_grammars(&["python", "rust", "bash"]);
 
         let system_dark = matches!(
             cx.window_appearance(),
@@ -873,7 +872,7 @@ pub fn run() {
                 },
                 #[cfg(not(target_os = "linux"))]
                 key_file: None,
-                key_in_background: cfg!(target_os = "linux"),
+                key_in_background: true,
                 locale: locale::bcp47(settings.read(cx).locale()),
                 client_version: VERSION.into(),
             },
@@ -978,7 +977,6 @@ pub fn run() {
         // Shortcuts, Siri and Spotlight: requests that came with the launch
         // and those that follow.
         intents::install(cx);
-        updates::install(cx);
         // The setup window and the main window follow the session.
         windows::install(cx);
         // Settings › Keyboard records chords before bindings see them.
@@ -1024,6 +1022,41 @@ pub fn run() {
         } else {
             windows::show_front(cx);
         }
+
+        // Load the platform updater (Sparkle / WinSparkle) after the first
+        // frame has painted rather than inside `cx.defer` (which runs before
+        // the initial frame draws), and build the three commonest tree-sitter
+        // highlighters on a background worker before installing them into the
+        // UI thread's cache.
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(100))
+                .await;
+            cx.update(|cx| {
+                updates::install(cx);
+                if updates::available(cx) {
+                    menus::set_menus(cx);
+                }
+            });
+        })
+        .detach();
+        cx.spawn(async move |cx| {
+            let preloaded = cx
+                .background_executor()
+                .spawn(async {
+                    ["python", "rust", "bash"]
+                        .into_iter()
+                        .filter_map(conduit_components::views::markdown::prepare_grammar)
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            cx.update(|_| {
+                for grammar in preloaded {
+                    conduit_components::views::markdown::install_preloaded_grammar(grammar);
+                }
+            });
+        })
+        .detach();
 
         #[cfg(target_os = "macos")]
         if let Some(dir) = shots {

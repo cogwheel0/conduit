@@ -36,9 +36,19 @@ class PersistenceMigrator {
       return;
     }
 
+    if (_preferences == null &&
+        PreferencesStore.getBool(PreferenceKeys.persistenceMigrationV1) ==
+            true) {
+      _migrationComplete = true;
+      return;
+    }
+
     final currentVersion =
         _boxes.metadata.get(HiveStoreKeys.migrationVersion) as int?;
     if (currentVersion != null && currentVersion >= _targetVersion) {
+      if (_preferences == null) {
+        await PreferencesStore.put(PreferenceKeys.persistenceMigrationV1, true);
+      }
       _migrationComplete = true;
       return;
     }
@@ -61,6 +71,9 @@ class PersistenceMigrator {
       await _migrateTaskQueue(prefs);
 
       await _boxes.metadata.put(HiveStoreKeys.migrationVersion, _targetVersion);
+      if (_preferences == null) {
+        await PreferencesStore.put(PreferenceKeys.persistenceMigrationV1, true);
+      }
       _migrationComplete = true;
 
       await _cleanupLegacyKeys(prefs);

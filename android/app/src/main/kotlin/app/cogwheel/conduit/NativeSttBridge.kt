@@ -556,7 +556,11 @@ class NativeSttBridge internal constructor(
     }
 
     private fun createRecognizer(localeId: String?, mode: OnDeviceMode): OnDeviceRecognizer {
-        return OnDeviceSpeechEngine.create(parseLocale(localeId), mode)
+        return OnDeviceSpeechEngine.create(
+            activity.applicationContext,
+            parseLocale(localeId),
+            mode,
+        )
     }
 
     private suspend fun ensureReady(

@@ -666,7 +666,9 @@ impl ChatPane {
                 vec![],
             )
         });
-        this.composer_store.update(cx, |c, cx| c.refresh_models(cx));
+        if this.stores.connection.read(cx).is_connected() {
+            this.composer_store.update(cx, |c, cx| c.refresh_models(cx));
+        }
         this.sync_selection(cx);
         this.sync_offline(cx);
         this

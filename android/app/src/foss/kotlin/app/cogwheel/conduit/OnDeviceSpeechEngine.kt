@@ -1,5 +1,6 @@
 package app.cogwheel.conduit
 
+import android.content.Context
 import java.util.Locale
 
 /**
@@ -11,6 +12,6 @@ internal object OnDeviceSpeechEngine {
     val isIncluded: Boolean = false
 
     @Suppress("UNUSED_PARAMETER")
-    fun create(locale: Locale, mode: OnDeviceMode): OnDeviceRecognizer =
+    fun create(context: Context, locale: Locale, mode: OnDeviceMode): OnDeviceRecognizer =
         throw UnsupportedOperationException("On-device speech recognition is not in this build")
 }
