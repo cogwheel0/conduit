@@ -672,7 +672,8 @@ void main() {
         .equals(HermesDesktopAuthKind.dashboardCookie);
   });
 
-  test('a switch that cannot be saved lists no native profiles', () async {
+  test('a switch that cannot be saved lists no native profiles, and leaves '
+      'the page usable', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     final blockedHttp = HttpOverrides.current;
     HttpOverrides.global = _RealHttpOverrides();
@@ -692,6 +693,7 @@ void main() {
 
     await editor.module.handleChange(_DashboardEditor.offer, true, _l10n);
 
+    check(editor.row(_row('delete', _work))?.disabled).equals(false);
     check(preferences.refused).isTrue();
     check((await editor.saved()).desktopAuthKind)
         .equals(HermesDesktopAuthKind.dashboardCookie);

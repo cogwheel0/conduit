@@ -2107,12 +2107,16 @@ class HermesSettingsPages extends SettingsPageModule {
       await _signInAndSwitch(l10n, key, editor);
     } finally {
       editor.nativeSwitchUnderWay = false;
-      // Listed with the sign-in the connection is saved with: a draft that
-      // switched but could not be saved would renew tokens it cannot store.
+      // Drawn again however the switch ended, so the page takes taps again;
+      // a listing draws it too. Listed with the sign-in the connection is
+      // saved with: a draft that switched but could not be saved would renew
+      // tokens it cannot store.
       if (identical(_editors[key], editor) &&
           editor.controller?.desktopAuthKind ==
               _saved(editor).desktopAuthKind) {
         await _loadProfiles(key, editor, force: true, keepProfile: true);
+      } else {
+        await _applyEditor(l10n, key, editor, withPages: false);
       }
     }
   }
