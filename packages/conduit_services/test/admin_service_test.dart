@@ -115,7 +115,12 @@ void main() {
   test('a page is read for the account it names, with the shown fields only, '
       'its page and total from the answer', () async {
     owui.answer('GET', '/api/v1/users/', 200, {
-      'users': [_person('u-nell', 'Nell Brightwater', 'pending')],
+      'users': [
+        {
+          ..._person('u-nell', 'Nell Brightwater', 'pending'),
+          'group_ids': ['g-night'],
+        },
+      ],
       'total': 36,
     });
     final page = await admin.list(
@@ -137,6 +142,7 @@ void main() {
         role: 'pending',
         lastActiveAt: 1796452800000,
         createdAt: 1796452700000,
+        groupIds: ['g-night'],
       ),
     );
     check(owui.queries.single).deepEquals({
@@ -708,14 +714,34 @@ void main() {
 
   test('a group\'s permissions are read as the editor draws them: its own '
       'switches, what the defaults and its parents grant, at the updatedAt '
-      'read', () async {
+      'read; what it can reach is read from the same preview', () async {
     owui.answer('GET', '/api/v1/groups/id/g-night', 200, group('g-night'));
     owui.answer('GET', '/api/v1/groups/id/g-night/preview', 200, {
       'inherited_permissions': {
         'workspace': {'tools': true, 'models': false},
         'features': {'notes': true},
       },
+      'models': {
+        'items': [
+          {'id': 'm-lantern', 'name': 'Lantern 8B'},
+        ],
+        'total': 5,
+      },
+      'tools': {'items': <Object?>[], 'total': 2},
     });
+    const night = AdminGroupKey(accountId: _account, groupId: 'g-night');
+    final access = await admin.groupAccess(night);
+    check(access).equals(
+      const AdminGroupAccess(
+        accountId: _account,
+        groupId: 'g-night',
+        models: AdminAccessList(
+          items: [AdminAccessItem(id: 'm-lantern', name: 'Lantern 8B')],
+          total: 5,
+        ),
+        tools: AdminAccessList(total: 2),
+      ),
+    );
     owui.answer('GET', '/api/v1/users/default/permissions', 200, {
       'workspace': {'tools': false, 'models': false},
       'features': {'notes': true, 'api_keys': false},
@@ -745,6 +771,13 @@ void main() {
     );
     check(gone.failure).equals(AdminReadFailure.notFound);
     check(gone.entries).isEmpty();
+    check(
+      (await admin.groupAccess(night)).failure,
+    ).equals(AdminReadFailure.notFound);
+    owui.lose('GET', '/api/v1/groups/id/g-night/preview');
+    check(
+      (await admin.groupAccess(night)).failure,
+    ).equals(AdminReadFailure.unreachable);
     owui.lose('GET', '/api/v1/users/default/permissions');
     owui.answer('GET', '/api/v1/groups/id/g-night/preview', 200, {
       'inherited_permissions': <String, Object?>{},
@@ -760,12 +793,16 @@ void main() {
     owui.answer('GET', '/api/v1/users/default/permissions', 200, {
       'features': {'notes': true, 'web_search': true},
     });
+    owui.answer('GET', '/api/v1/groups/id/g-night/preview', 200, {
+      'inherited_permissions': <String, Object?>{},
+    });
     owui.hold('GET', '/api/v1/audio/config', 200, <String, Object?>{});
     owui.hold('GET', '/api/v1/audio/voices', 200, <String, Object?>{});
     Future<Iterable<String>> drawn() async => (await admin.groupPermissions(
       const AdminGroupKey(accountId: _account, groupId: 'g-night'),
     )).entries.map((e) => '${e.section}.${e.key}');
     Map<String, Object?> config({required bool webSearch}) => {
+      'version': '0.13.5',
       'features': {'enable_web_search': webSearch},
     };
     // Before any `/api/config` read answers, the app's config decides.
@@ -780,13 +817,53 @@ void main() {
     check(await drawn()).not((it) => it.contains('features.web_search'));
     owui.answer('GET', '/api/config', 200, config(webSearch: true));
     check(await drawn()).contains('features.web_search');
+    // Each flag the web hides a switch by, as the config reports it.
+    owui.answer('GET', '/api/config', 200, {
+      'version': '0.13.5',
+      'features': {'enable_web_search': true, 'enable_notes': false},
+    });
+    check(await drawn()).not((it) => it.contains('features.notes'));
+    owui.answer('GET', '/api/config', 200, config(webSearch: true));
+    check(await drawn()).contains('features.notes');
     // `/api/config` not read again: the flags last read stand, not the
     // app's older config (which still says off).
     owui.lose('GET', '/api/config');
     check(await drawn()).contains('features.web_search');
-    // Another account: nothing read for it yet, so the app's config decides.
+    // The same account signed in again: its flags last read stand.
     switchAccount();
-    check(await drawn()).not((it) => it.contains('features.web_search'));
+    check(await drawn()).contains('features.web_search');
+    // Another account on the same server reads its own; back with a read
+    // that fails, the first still has the flags last read for it, not the
+    // app's config.
+    final avery = api;
+    void signInAs(ApiService next) {
+      api = next;
+      epoch = Object();
+      container
+        ..invalidate(apiServiceProvider)
+        ..invalidate(openWebUiAuthSessionEpochProvider);
+    }
+
+    final blake = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'account-blake',
+        name: 'Harbour',
+        url: 'https://owui.example.test',
+      ),
+      workerManager: WorkerManager(),
+    );
+    blake.dio.httpClientAdapter = owui;
+    blake.updateAuthToken('blake-token');
+    signInAs(blake);
+    owui.answer('GET', '/api/config', 200, config(webSearch: false));
+    check(
+      (await admin.groupPermissions(
+        const AdminGroupKey(accountId: 'account-blake', groupId: 'g-night'),
+      )).entries.map((e) => '${e.section}.${e.key}'),
+    ).not((it) => it.contains('features.web_search'));
+    signInAs(avery);
+    owui.lose('GET', '/api/config');
+    check(await drawn()).contains('features.web_search');
     // A config read asked for one account that answers after another has
     // signed in and read its own leaves the newer account's flags alone.
     final slow = owui.hold('GET', '/api/config', 200, config(webSearch: true));
@@ -822,6 +899,7 @@ void main() {
     owui.answer('GET', path, 200, defaults());
     owui.answer('GET', '$path/defaults', 200, defaults());
     owui.answer('GET', '/api/config', 200, {
+      'version': '0.13.5',
       'features': {'enable_web_search': false},
     });
     const query = AdminDefaultPermissionsQuery(accountId: _account);
@@ -1048,6 +1126,9 @@ void main() {
     for (final call in <Future<Object?> Function()>[
       () => admin.listGroups(const AdminGroupListQuery(accountId: _account)),
       () => admin.groupPermissions(
+        const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+      ),
+      () => admin.groupAccess(
         const AdminGroupKey(accountId: _account, groupId: 'g-night'),
       ),
       () => admin.defaultPermissions(

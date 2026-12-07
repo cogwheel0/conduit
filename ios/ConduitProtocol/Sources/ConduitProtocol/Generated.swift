@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.120.0"
+public let protocolVersion = "1.121.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -1286,6 +1286,8 @@ public struct AdminUserRow: Codable, Equatable, Sendable, CustomStringConvertibl
   /// Milliseconds since the epoch.
   public var lastActiveAt: Int
   public var createdAt: Int
+  /// The groups the person is directly in, as the server lists them.
+  public var groupIds: [String]
 
   public init(
     id: String,
@@ -1293,7 +1295,8 @@ public struct AdminUserRow: Codable, Equatable, Sendable, CustomStringConvertibl
     email: String = "",
     role: String = "",
     lastActiveAt: Int = 0,
-    createdAt: Int = 0
+    createdAt: Int = 0,
+    groupIds: [String] = []
   ) {
     self.id = id
     self.name = name
@@ -1301,6 +1304,7 @@ public struct AdminUserRow: Codable, Equatable, Sendable, CustomStringConvertibl
     self.role = role
     self.lastActiveAt = lastActiveAt
     self.createdAt = createdAt
+    self.groupIds = groupIds
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -1310,6 +1314,7 @@ public struct AdminUserRow: Codable, Equatable, Sendable, CustomStringConvertibl
     case role
     case lastActiveAt
     case createdAt
+    case groupIds
   }
 
   public init(from decoder: Decoder) throws {
@@ -1320,6 +1325,7 @@ public struct AdminUserRow: Codable, Equatable, Sendable, CustomStringConvertibl
     self.role = try container.decodeIfPresent(String.self, forKey: .role) ?? ""
     self.lastActiveAt = try container.decodeIfPresent(Int.self, forKey: .lastActiveAt) ?? 0
     self.createdAt = try container.decodeIfPresent(Int.self, forKey: .createdAt) ?? 0
+    self.groupIds = try container.decodeIfPresent([String].self, forKey: .groupIds) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -1330,6 +1336,7 @@ public struct AdminUserRow: Codable, Equatable, Sendable, CustomStringConvertibl
     try container.encode(self.role, forKey: .role)
     try container.encode(self.lastActiveAt, forKey: .lastActiveAt)
     try container.encode(self.createdAt, forKey: .createdAt)
+    try container.encode(self.groupIds, forKey: .groupIds)
   }
 }
 
@@ -2405,6 +2412,133 @@ public struct AdminGroupPermissions: Codable, Equatable, Sendable, CustomStringC
     try container.encode(self.groupId, forKey: .groupId)
     try container.encode(self.updatedAt, forKey: .updatedAt)
     try container.encode(self.entries, forKey: .entries)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
+  }
+}
+
+/// One model, knowledge base or tool a group's members can reach.
+public struct AdminAccessItem: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminAccessItem(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var id: String
+  public var name: String
+
+  public init(
+    id: String,
+    name: String = ""
+  ) {
+    self.id = id
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+  }
+}
+
+/// What a group reaches of one kind, with how many the server has.
+public struct AdminAccessList: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminAccessList(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var items: [AdminAccessItem]
+  public var total: Int
+
+  public init(
+    items: [AdminAccessItem] = [],
+    total: Int = 0
+  ) {
+    self.items = items
+    self.total = total
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case items
+    case total
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.items = try container.decodeIfPresent([AdminAccessItem].self, forKey: .items) ?? []
+    self.total = try container.decodeIfPresent(Int.self, forKey: .total) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.items, forKey: .items)
+    try container.encode(self.total, forKey: .total)
+  }
+}
+
+/// Reply to `admin.groups.access`: the models, knowledge and tools a
+/// group's members can reach; none with a [failure].
+public struct AdminGroupAccess: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupAccess(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var groupId: String
+  public var models: AdminAccessList
+  public var knowledge: AdminAccessList
+  public var tools: AdminAccessList
+  public var failure: AdminReadFailure?
+
+  public init(
+    accountId: String,
+    groupId: String,
+    models: AdminAccessList = AdminAccessList(),
+    knowledge: AdminAccessList = AdminAccessList(),
+    tools: AdminAccessList = AdminAccessList(),
+    failure: AdminReadFailure? = nil
+  ) {
+    self.accountId = accountId
+    self.groupId = groupId
+    self.models = models
+    self.knowledge = knowledge
+    self.tools = tools
+    self.failure = failure
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case groupId
+    case models
+    case knowledge
+    case tools
+    case failure
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.groupId = try container.decode(String.self, forKey: .groupId)
+    self.models = try container.decodeIfPresent(AdminAccessList.self, forKey: .models) ?? AdminAccessList()
+    self.knowledge = try container.decodeIfPresent(AdminAccessList.self, forKey: .knowledge) ?? AdminAccessList()
+    self.tools = try container.decodeIfPresent(AdminAccessList.self, forKey: .tools) ?? AdminAccessList()
+    self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.groupId, forKey: .groupId)
+    try container.encode(self.models, forKey: .models)
+    try container.encode(self.knowledge, forKey: .knowledge)
+    try container.encode(self.tools, forKey: .tools)
     try container.encodeIfPresent(self.failure, forKey: .failure)
   }
 }
@@ -46786,6 +46920,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AdminGroupPermissions
   }
 
+  /// The models, knowledge and tools a group's members can reach, each
+  /// with how many the server has. Read-only.
+  ///
+  /// `admin.groups.access`: AdminGroupKey -> AdminGroupAccess.
+  public enum AdminGroupsAccess: ConduitMethod {
+    public static let name = "admin.groups.access"
+    public typealias Params = ConduitProtocol.AdminGroupKey
+    public typealias Result = ConduitProtocol.AdminGroupAccess
+  }
+
   /// The default permissions every user starts from, with a version to
   /// save against and the server's stock values.
   ///
@@ -48972,6 +49116,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "admin.groups.list", params: "AdminGroupListQuery", result: "AdminGroupList"),
   MethodSpec(name: "admin.groups.get", params: "AdminGroupKey", result: "AdminGroupDetail"),
   MethodSpec(name: "admin.groups.permissions", params: "AdminGroupKey", result: "AdminGroupPermissions"),
+  MethodSpec(name: "admin.groups.access", params: "AdminGroupKey", result: "AdminGroupAccess"),
   MethodSpec(name: "admin.permissions.defaults", params: "AdminDefaultPermissionsQuery", result: "AdminDefaultPermissions"),
   MethodSpec(name: "admin.permissions.saveDefaults", params: "AdminDefaultPermissionsEdit", result: "AdminDefaultPermissionsResult"),
   MethodSpec(name: "admin.groups.create", params: "AdminGroupNew", result: "AdminGroupChangeResult"),
@@ -49895,6 +50040,8 @@ public enum Conformance {
     "AccountsChanged",
     "AddAccount",
     "AddMessagePair",
+    "AdminAccessItem",
+    "AdminAccessList",
     "AdminAddResult",
     "AdminChangeResult",
     "AdminDefaultPermissions",
@@ -49902,6 +50049,7 @@ public enum Conformance {
     "AdminDefaultPermissionsQuery",
     "AdminDefaultPermissionsResult",
     "AdminGroup",
+    "AdminGroupAccess",
     "AdminGroupChangeResult",
     "AdminGroupDetail",
     "AdminGroupEdit",
@@ -50672,6 +50820,8 @@ public enum Conformance {
     case "AccountsChanged": return try json.roundTrip(AccountsChanged.self)
     case "AddAccount": return try json.roundTrip(AddAccount.self)
     case "AddMessagePair": return try json.roundTrip(AddMessagePair.self)
+    case "AdminAccessItem": return try json.roundTrip(AdminAccessItem.self)
+    case "AdminAccessList": return try json.roundTrip(AdminAccessList.self)
     case "AdminAddResult": return try json.roundTrip(AdminAddResult.self)
     case "AdminChangeResult": return try json.roundTrip(AdminChangeResult.self)
     case "AdminDefaultPermissions": return try json.roundTrip(AdminDefaultPermissions.self)
@@ -50679,6 +50829,7 @@ public enum Conformance {
     case "AdminDefaultPermissionsQuery": return try json.roundTrip(AdminDefaultPermissionsQuery.self)
     case "AdminDefaultPermissionsResult": return try json.roundTrip(AdminDefaultPermissionsResult.self)
     case "AdminGroup": return try json.roundTrip(AdminGroup.self)
+    case "AdminGroupAccess": return try json.roundTrip(AdminGroupAccess.self)
     case "AdminGroupChangeResult": return try json.roundTrip(AdminGroupChangeResult.self)
     case "AdminGroupDetail": return try json.roundTrip(AdminGroupDetail.self)
     case "AdminGroupEdit": return try json.roundTrip(AdminGroupEdit.self)
