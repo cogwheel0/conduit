@@ -160,10 +160,9 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     // Settings that could not be read say nothing of the account's choice,
     // so the server's default counts only when they were read. It is learned
     // before the continuation check, which a config read can inform.
-    final memoryDefault =
-        userSettings != null &&
-        memorySettingIn(userSettings) == null &&
-        await _knownMemoryDefault();
+    final followsServerMemory =
+        userSettings != null && memorySettingIn(userSettings) == null;
+    var memoryDefault = followsServerMemory && await _knownMemoryDefault();
     if (continueAnswer &&
         (responseMessageId == null ||
             responseMessageId.isEmpty ||
@@ -269,6 +268,8 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     // same for every account, so the read is not bound to [sender].
     if (regenerationMessageId != null || queueIfRunning) {
       await _readServerVersionIfUnknown();
+      // That read may have told the server's memory default anew.
+      memoryDefault = followsServerMemory && _memoryDefault == true;
     }
     var includeClientModelFields = _sendsClientModelFields ?? true;
     // Another send can learn the version while this one waits on its refusal.

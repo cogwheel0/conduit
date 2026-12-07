@@ -271,6 +271,44 @@ class _FakeServerCreateAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Holds the first `/api/config` read until [releaseFirst], then answers it
+/// for a server with memories on; refuses the second with a 500.
+class _TwoConfigReads implements HttpClientAdapter {
+  final releaseFirst = Completer<void>();
+  final completionBodies = <Map<String, dynamic>>[];
+  var _configReads = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelOnError,
+  ) async {
+    switch (options.path) {
+      case '/api/config':
+        if (_configReads++ == 0) {
+          await releaseFirst.future;
+          return _FakeAdapter.json({
+            'status': true,
+            'version': '0.13.5',
+            'features': {'enable_memories': true},
+          }).fetch(options, requestStream, cancelOnError);
+        }
+        return _FakeAdapter.json({
+          'detail': 'boom',
+        }, statusCode: 500).fetch(options, requestStream, cancelOnError);
+      case '/api/chat/completions':
+        completionBodies.add(Map<String, dynamic>.from(options.data as Map));
+        return _FakeAdapter.json({'task_id': 'task-1', 'status': true})
+            .fetch(options, requestStream, cancelOnError);
+    }
+    return _FakeAdapter.json({}).fetch(options, requestStream, cancelOnError);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 /// Builds an [ApiService] for testing whose Dio adapter is [adapter].
 ApiService _buildApiServiceForTest(HttpClientAdapter adapter) {
   final service = ApiService(
@@ -2177,6 +2215,89 @@ void main() {
     check(
       (server.completionBodies.single['features'] as Map).containsKey('memory'),
     ).isFalse();
+  });
+
+  test('a regeneration that learns an older server version leaves memory '
+      'off', () async {
+    final server = _VersionedServer(
+      version: '0.9.6',
+      features: {'enable_memories': true},
+      completions: [
+        _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+      ],
+    );
+    final api = _buildApiServiceForTest(server)
+      ..seedMemoryDefault(
+        const BackendConfig(version: '0.13.5', enableMemories: true),
+      );
+
+    await api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+      regenerationMessageId: 'assistant-2',
+      userSettings: const <String, dynamic>{},
+    );
+
+    check(server.paths).contains('/api/config');
+    check(
+      (server.completionBodies.single['features'] as Map).containsKey('memory'),
+    ).isFalse();
+  });
+
+  test('a settings answer that is not settings is refused, and a new '
+      "account's null reads as none", () async {
+    for (final (body, contentType) in const [
+      ('[]', 'application/json'),
+      ('<html>Sign in</html>', 'text/html'),
+    ]) {
+      final api = _buildApiServiceForTest(
+        _FakeAdapter.raw(
+          bytes: utf8.encode(body),
+          headers: {
+            'content-type': [contentType],
+          },
+        ),
+      );
+      await expectLater(
+        api.getUserSettings(),
+        throwsA(isA<DioException>()),
+        reason: body,
+      );
+    }
+    final api = _buildApiServiceForTest(
+      _FakeAdapter.raw(
+        bytes: utf8.encode('null'),
+        headers: {
+          'content-type': ['application/json'],
+        },
+      ),
+    );
+    check(await api.getUserSettings()).isEmpty();
+  });
+
+  test('a send waits for every config read under way, not only the newest '
+      'one', () async {
+    final server = _TwoConfigReads();
+    final api = _buildApiServiceForTest(server);
+
+    final first = api.getBackendConfig();
+    await expectLater(api.getBackendConfig(), throwsA(isA<DioException>()));
+    final send = api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+      userSettings: const <String, dynamic>{},
+    );
+    server.releaseFirst.complete();
+    await first;
+    await send;
+
+    check(
+      (server.completionBodies.single['features'] as Map)['memory'],
+    ).equals(true);
   });
 
   test('settings that could not be read leave memory off', () async {

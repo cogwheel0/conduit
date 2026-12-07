@@ -146,8 +146,9 @@ abstract class _ApiServiceBase {
   // until a signed-in read of `/api/config`, or the app's saved copy of one
   // ([seedMemoryDefault]), says.
   bool? _memoryDefault;
-  // The [getBackendConfig] read under way, which can tell it.
-  Future<void>? _backendConfigRead;
+  // The [getBackendConfig] reads under way, each settling once the config
+  // answers or the read fails: any of them can tell it.
+  final Set<Future<void>> _backendConfigReads = <Future<void>>{};
   // Whether `/api/config` has answered with a version that can be told, and
   // the read of it a request is waiting on.
   bool _serverVersionRead = false;
@@ -1331,9 +1332,13 @@ abstract class _ApiServiceBase {
   }
 
   Future<void> _awaitBackendConfigReadIfUnknown() async {
-    final read = _backendConfigRead;
-    if (_memoryDefault != null || read == null) return;
-    await read.timeout(const Duration(seconds: 5), onTimeout: () {});
+    final waited = clock.stopwatch()..start();
+    while (_memoryDefault == null && _backendConfigReads.isNotEmpty) {
+      final left = const Duration(seconds: 5) - waited.elapsed;
+      if (left <= Duration.zero) return;
+      await Future.any(_backendConfigReads.toList())
+          .timeout(left, onTimeout: () {});
+    }
   }
 
   /// Takes the server's memory default from [config], the app's saved copy

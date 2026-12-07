@@ -28,11 +28,20 @@ mixin _UserSettingsApi on _ApiServiceBase {
       options: _withAuthSnapshot(Options(), authSnapshot),
     );
     final data = response.data;
-    // Handle null response from server (happens for new users with no settings)
     if (data is Map<String, dynamic>) {
       return data;
     }
-    return <String, dynamic>{};
+    // Open WebUI answers null for an account that has saved nothing yet.
+    if (data == null || (data is String && data.trim().isEmpty)) {
+      return <String, dynamic>{};
+    }
+    // Anything else, such as a proxy's page, is not the account's settings,
+    // and read as none it would pass for the account's choices.
+    throw DioException.badResponse(
+      statusCode: response.statusCode ?? 200,
+      requestOptions: response.requestOptions,
+      response: response,
+    );
   }
 
   /// The account's own settings, without the server's Interface defaults

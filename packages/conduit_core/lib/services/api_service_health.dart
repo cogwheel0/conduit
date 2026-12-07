@@ -339,10 +339,10 @@ mixin _HealthApi on _ApiServiceBase {
   /// than reading the config again.
   Future<BackendConfig?> getBackendConfig({ApiAuthSnapshot? authSnapshot}) {
     final answered = Completer<void>();
-    final waiting = _backendConfigRead = answered.future;
+    _backendConfigReads.add(answered.future);
     void settle() {
       if (!answered.isCompleted) answered.complete();
-      if (identical(_backendConfigRead, waiting)) _backendConfigRead = null;
+      _backendConfigReads.remove(answered.future);
     }
 
     final read = _getBackendConfig(
