@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.121.0",
+  "protocolVersion": "1.122.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1400,6 +1400,16 @@
       "name": "admin.permissions.saveDefaults",
       "params": "AdminDefaultPermissionsEdit",
       "result": "AdminDefaultPermissionsResult"
+    },
+    {
+      "name": "admin.settings.get",
+      "params": "AdminSettingsQuery",
+      "result": "AdminSettings"
+    },
+    {
+      "name": "admin.settings.save",
+      "params": "AdminSettingsEdit",
+      "result": "AdminSettingsResult"
     },
     {
       "name": "admin.groups.create",
