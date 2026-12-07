@@ -1,0 +1,1175 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:conduit_core/admin/openwebui_admin_access.dart';
+import 'package:conduit_core/admin/openwebui_admin_groups.dart';
+import 'package:conduit_core/admin/openwebui_admin_permissions.dart';
+import 'package:conduit_core/admin/openwebui_admin_users.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:riverpod/riverpod.dart';
+
+/// `admin.*`: the Admin Panel of the Open WebUI account in use, through
+/// core's admin user calls.
+///
+/// Each call names its account. It is refused (`auth.sessionExpired`), with
+/// nothing sent, unless that account is the one in use, and its answer is
+/// dropped the same way if another account took over while it was out. No
+/// list is kept here: every page is asked for and answered. Only the action
+/// and its outcome are logged, never a person, a search or a server's text.
+final class AdminService {
+  AdminService(this._container);
+
+  final ProviderContainer _container;
+
+  /// The hidden switches from the last `/api/config` read that answered, for
+  /// the session and server it was read in ([_hidden]).
+  ({Object session, String server, Set<(String, String)> hidden})? _lastHidden;
+  Future<void> _changes = Future<void>.value();
+
+  /// Waits for a change still out, so a read asked meanwhile sees what it
+  /// left (as `profile.variables` waits behind its update), then checks it
+  /// is still the account the read was asked for.
+  Future<void> _afterChanges(
+    String accountId,
+    Object session,
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) async {
+    await _changes;
+    _stillIn(accountId, session, api, snapshot);
+  }
+
+  Future<AdminUserPage> list(AdminUserQuery q) => _guard(() async {
+    final (session, api, snapshot) = _begin(q.accountId);
+    await _afterChanges(q.accountId, session, api, snapshot);
+    AdminUserPage failed(AdminReadFailure f) => AdminUserPage(
+      accountId: q.accountId,
+      query: q.query,
+      sort: q.sort,
+      descending: q.descending,
+      page: q.page,
+      failure: f,
+    );
+    if (!_offered()) return failed(AdminReadFailure.notAdmin);
+    Future<OpenWebUiAdminUserPage> read(int page) => api.getAdminUsers(
+      query: q.query,
+      sort: _sorts[q.sort],
+      descending: q.descending,
+      page: page,
+      authSnapshot: snapshot,
+    );
+    OpenWebUiAdminUserPage page;
+    try {
+      page = await read(q.page);
+      _stillIn(q.accountId, session, api, snapshot);
+      // People deleted elsewhere since the last page was read: the last
+      // page there is now, never an empty table; with nobody left, page 1.
+      // Each retry asks a smaller page, at most four of them, so a total
+      // that keeps moving cannot keep this asking.
+      for (
+        var retries = 0;
+        page.users.isEmpty && page.page > 1 && page.total > 0 && retries < 4;
+        retries++
+      ) {
+        page = await read(math.min(page.lastPage, page.page - 1));
+        _stillIn(q.accountId, session, api, snapshot);
+      }
+      if (page.users.isEmpty && page.total <= 0) {
+        page = OpenWebUiAdminUserPage(
+          users: const <OpenWebUiAdminUser>[],
+          total: 0,
+          page: 1,
+        );
+      }
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(q.accountId, session, api, snapshot);
+      return failed(_readFailure(e, session));
+    }
+    return AdminUserPage(
+      accountId: q.accountId,
+      query: q.query,
+      sort: q.sort,
+      descending: q.descending,
+      page: page.page,
+      pageSize: openWebUiUserPageSize,
+      total: page.total,
+      items: [for (final u in page.users) _row(u)],
+    );
+  });
+
+  Future<AdminUserDetail> get(AdminUserRef ref) => _guard(() async {
+    final (session, api, snapshot) = _begin(ref.accountId);
+    await _afterChanges(ref.accountId, session, api, snapshot);
+    if (!_offered()) {
+      return AdminUserDetail(
+        accountId: ref.accountId,
+        userId: ref.userId,
+        failure: AdminReadFailure.notAdmin,
+      );
+    }
+    return _read(ref.accountId, ref.userId, session, api, snapshot);
+  });
+
+  /// Sets a role, one change at a time, then reads the person back (after a
+  /// refusal too, so one deleted meanwhile shows as gone). Never retried.
+  Future<AdminChangeResult> setRole(AdminRoleChange change) => _change(
+    change.accountId,
+    change.userId,
+    'admin-set-role',
+    (api, snapshot) => api.setAdminUserRole(
+      change.userId,
+      _roles[change.role]!,
+      authSnapshot: snapshot,
+    ),
+  );
+
+  /// Changes only the name or email given.
+  Future<AdminChangeResult> update(AdminUserEdit edit) => _change(
+    edit.accountId,
+    edit.userId,
+    'admin-edit-user',
+    (api, snapshot) => api.updateAdminUser(
+      edit.userId,
+      name: edit.name,
+      email: edit.email,
+      authSnapshot: snapshot,
+    ),
+  );
+
+  /// Sets a password; the person is signed out everywhere.
+  Future<AdminChangeResult> setPassword(AdminPasswordChange change) => _change(
+    change.accountId,
+    change.userId,
+    'admin-set-password',
+    (api, snapshot) => api.updateAdminUser(
+      change.userId,
+      password: change.password,
+      authSnapshot: snapshot,
+    ),
+  );
+
+  Future<AdminChangeResult> revokeSessions(AdminUserRef ref) => _change(
+    ref.accountId,
+    ref.userId,
+    'admin-revoke-sessions',
+    (api, snapshot) =>
+        api.revokeAdminUserSessions(ref.userId, authSnapshot: snapshot),
+  );
+
+  /// Deletes the person; the read after a made delete finds them gone.
+  Future<AdminChangeResult> delete(AdminUserRef ref) => _change(
+    ref.accountId,
+    ref.userId,
+    'admin-delete-user',
+    (api, snapshot) => api.deleteAdminUser(ref.userId, authSnapshot: snapshot),
+  );
+
+  /// Adds a person, one change at a time. Only the new id comes back.
+  Future<AdminAddResult> add(AdminUserNew person) {
+    final (Object, ApiService, ApiAuthSnapshot) begun;
+    try {
+      begun = _begin(person.accountId);
+    } on RpcError catch (e) {
+      return Future<AdminAddResult>.error(e);
+    }
+    return _oneAtATime(
+      () => _guard(() async {
+        final (session, api, snapshot) = begun;
+        _stillIn(person.accountId, session, api, snapshot);
+        AdminAddResult result(
+          AdminChangeOutcome outcome, {
+          String? userId,
+          AdminRefusal? refusal,
+          bool notAdmin = false,
+        }) => AdminAddResult(
+          accountId: person.accountId,
+          outcome: outcome,
+          userId: userId,
+          refusal: refusal,
+          notAdmin: notAdmin,
+        );
+        if (!_offered()) {
+          return result(AdminChangeOutcome.refused, notAdmin: true);
+        }
+        final AdminAddResult answer;
+        try {
+          final id = await api.addAdminUser(
+            name: person.name,
+            email: person.email,
+            password: person.password,
+            role: _roles[person.role]!,
+            authSnapshot: snapshot,
+          );
+          answer = result(AdminChangeOutcome.made, userId: id);
+        } on OpenWebUiAdminException catch (e) {
+          _stillIn(person.accountId, session, api, snapshot);
+          _learn(e, session);
+          return switch (e.failure) {
+            OpenWebUiAdminFailure.notAdmin => result(
+              AdminChangeOutcome.refused,
+              notAdmin: true,
+            ),
+            OpenWebUiAdminFailure.sessionExpired => throw _sessionExpired,
+            OpenWebUiAdminFailure.outcomeUnknown => result(
+              AdminChangeOutcome.unknown,
+            ),
+            _ => result(
+              AdminChangeOutcome.refused,
+              refusal: _refusals[e.refusal ?? OpenWebUiAdminRefusal.other],
+            ),
+          };
+        }
+        _stillIn(person.accountId, session, api, snapshot);
+        DebugLogger.info(
+          'admin-add-user',
+          scope: 'admin/users',
+          data: {'outcome': answer.outcome.name},
+        );
+        return answer;
+      }),
+    );
+  }
+
+  /// One change for [userId]: run after the change before it, its outcome
+  /// by the one rule, then the person read back (after a refusal too).
+  Future<AdminChangeResult> _change(
+    String accountId,
+    String userId,
+    String event,
+    Future<void> Function(ApiService api, ApiAuthSnapshot snapshot) send,
+  ) {
+    // The account is checked when asked: a call refused here is answered at
+    // once and never joins the chain, so it cannot let the next change
+    // start before the one still out.
+    final (Object, ApiService, ApiAuthSnapshot) begun;
+    try {
+      begun = _begin(accountId);
+    } on RpcError catch (e) {
+      return Future<AdminChangeResult>.error(e);
+    }
+    return _oneAtATime(
+      () => _guard(() async {
+        final (session, api, snapshot) = begun;
+        _stillIn(accountId, session, api, snapshot);
+        if (!_offered()) return _notAdmin(accountId, userId);
+        AdminChangeOutcome outcome;
+        AdminRefusal? refusal;
+        try {
+          await send(api, snapshot);
+          outcome = AdminChangeOutcome.made;
+        } on OpenWebUiAdminException catch (e) {
+          _stillIn(accountId, session, api, snapshot);
+          _learn(e, session);
+          switch (e.failure) {
+            case OpenWebUiAdminFailure.notAdmin:
+              return _notAdmin(accountId, userId);
+            case OpenWebUiAdminFailure.sessionExpired:
+              throw _sessionExpired;
+            case OpenWebUiAdminFailure.outcomeUnknown:
+              outcome = AdminChangeOutcome.unknown;
+            case _:
+              outcome = AdminChangeOutcome.refused;
+              refusal = _refusals[e.refusal ?? OpenWebUiAdminRefusal.other];
+          }
+        }
+        _stillIn(accountId, session, api, snapshot);
+        DebugLogger.info(
+          event,
+          scope: 'admin/users',
+          data: {'outcome': outcome.name},
+        );
+        final detail = await _read(accountId, userId, session, api, snapshot);
+        return AdminChangeResult(
+          outcome: outcome,
+          refusal: refusal,
+          detail: detail,
+        );
+      }),
+    );
+  }
+
+  /// Every group on the server.
+  Future<AdminGroupList> listGroups(AdminGroupListQuery q) => _guard(() async {
+    final (session, api, snapshot) = _begin(q.accountId);
+    _groupsHere();
+    await _afterChanges(q.accountId, session, api, snapshot);
+    _groupsHere();
+    if (!_offered()) {
+      return AdminGroupList(
+        accountId: q.accountId,
+        failure: AdminReadFailure.notAdmin,
+      );
+    }
+    try {
+      final groups = await api.getAdminGroups(authSnapshot: snapshot);
+      _stillIn(q.accountId, session, api, snapshot);
+      return AdminGroupList(
+        accountId: q.accountId,
+        groups: [for (final g in groups) _group(g)],
+      );
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(q.accountId, session, api, snapshot);
+      return AdminGroupList(
+        accountId: q.accountId,
+        failure: _readFailure(e, session),
+      );
+    }
+  });
+
+  /// One group.
+  Future<AdminGroupDetail> getGroup(AdminGroupKey key) => _guard(() async {
+    final (session, api, snapshot) = _begin(key.accountId);
+    _groupsHere();
+    await _afterChanges(key.accountId, session, api, snapshot);
+    _groupsHere();
+    if (!_offered()) {
+      return AdminGroupDetail(
+        accountId: key.accountId,
+        groupId: key.groupId,
+        failure: AdminReadFailure.notAdmin,
+      );
+    }
+    return _readGroup(key.accountId, key.groupId, session, api, snapshot);
+  });
+
+  /// A group's permissions as the editor draws them: its own switches as
+  /// stored, what its members get anyway (the server's preview of what it
+  /// inherits, filled from the defaults read where the server doesn't fill
+  /// it), and which switches ask first, at the `updatedAt` read.
+  Future<AdminGroupPermissions> groupPermissions(AdminGroupKey key) =>
+      _guard(() async {
+        final (session, api, snapshot) = _begin(key.accountId);
+        _groupsHere();
+        await _afterChanges(key.accountId, session, api, snapshot);
+        _groupsHere();
+        AdminGroupPermissions failed(AdminReadFailure f) =>
+            AdminGroupPermissions(
+              accountId: key.accountId,
+              groupId: key.groupId,
+              failure: f,
+            );
+        if (!_offered()) return failed(AdminReadFailure.notAdmin);
+        try {
+          final group = await api.getAdminGroup(
+            key.groupId,
+            authSnapshot: snapshot,
+          );
+          _stillIn(key.accountId, session, api, snapshot);
+          // The server's version may have become known while this waited.
+          _groupsHere();
+          final inherited = await api.getAdminGroupInheritedPermissions(
+            key.groupId,
+            authSnapshot: snapshot,
+          );
+          _stillIn(key.accountId, session, api, snapshot);
+          _groupsHere();
+          final defaults = await api.getDefaultPermissions(
+            authSnapshot: snapshot,
+          );
+          _stillIn(key.accountId, session, api, snapshot);
+          final hidden = await _hidden(key.accountId, api, snapshot, session);
+          _stillIn(key.accountId, session, api, snapshot);
+          return AdminGroupPermissions(
+            accountId: key.accountId,
+            groupId: key.groupId,
+            updatedAt: group.updatedAt,
+            entries: [
+              for (final e in openWebUiPermissionEntries(
+                own: group.permissions,
+                inherited: inherited,
+                defaults: defaults,
+              ))
+                if (!hidden.contains((e.section, e.key)))
+                  AdminPermission(
+                    section: e.section,
+                    key: e.key,
+                    own: e.own,
+                    granted: e.granted,
+                    sensitive: e.sensitive,
+                  ),
+            ],
+          );
+        } on OpenWebUiAdminException catch (e) {
+          _stillIn(key.accountId, session, api, snapshot);
+          return failed(_readFailure(e, session));
+        }
+      });
+
+  /// The default permissions every user starts from, as the editor draws
+  /// them (each switch its stored value), at a version a save is checked
+  /// against, with the server's stock values for Reset to Defaults.
+  Future<AdminDefaultPermissions> defaultPermissions(
+    AdminDefaultPermissionsQuery q,
+  ) => _guard(() async {
+    final (session, api, snapshot) = _begin(q.accountId);
+    _groupsHere();
+    await _afterChanges(q.accountId, session, api, snapshot);
+    _groupsHere();
+    if (!_offered()) {
+      return AdminDefaultPermissions(
+        accountId: q.accountId,
+        failure: AdminReadFailure.notAdmin,
+      );
+    }
+    return _readDefaults(q.accountId, session, api, snapshot);
+  });
+
+  Future<AdminDefaultPermissions> _readDefaults(
+    String accountId,
+    Object session,
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) async {
+    try {
+      final read = await api.getDefaultPermissions(authSnapshot: snapshot);
+      _stillIn(accountId, session, api, snapshot);
+      _groupsHere();
+      // The stock values only offer Reset: not read for a reason Try Again
+      // may get past, the defaults are still drawn, without them.
+      var stock = const <String, Object?>{};
+      try {
+        stock = await api.getStockDefaultPermissions(authSnapshot: snapshot);
+      } on OpenWebUiAdminException catch (e) {
+        if (e.failure
+            case OpenWebUiAdminFailure.notAdmin ||
+                OpenWebUiAdminFailure.sessionExpired) {
+          rethrow;
+        }
+        _stillIn(accountId, session, api, snapshot);
+        _learn(e, session);
+      }
+      _stillIn(accountId, session, api, snapshot);
+      final hidden = await _hidden(accountId, api, snapshot, session);
+      _stillIn(accountId, session, api, snapshot);
+      bool shown(OpenWebUiPermissionEntry e) =>
+          !hidden.contains((e.section, e.key));
+      return AdminDefaultPermissions(
+        accountId: accountId,
+        version: openWebUiPermissionsVersion(read),
+        entries: [
+          for (final e in openWebUiDefaultPermissionEntries(read))
+            if (shown(e))
+              AdminPermission(
+                section: e.section,
+                key: e.key,
+                own: e.own,
+                sensitive: e.sensitive,
+              ),
+        ],
+        stock: [
+          for (final e in openWebUiDefaultPermissionEntries(stock))
+            if (shown(e) && e.own != null)
+              AdminPermissionChange(
+                section: e.section,
+                key: e.key,
+                value: e.own!,
+              ),
+        ],
+      );
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(accountId, session, api, snapshot);
+      return AdminDefaultPermissions(
+        accountId: accountId,
+        failure: _readFailure(e, session),
+      );
+    }
+  }
+
+  /// The switches hidden with their server feature, by the server's
+  /// `/api/config` as it answers now (one request, without the audio reads
+  /// a full config refresh adds; nothing is published, so the app's config
+  /// is as it was). Not read: the flags last read here for this account's
+  /// session stand; before any, the app's own config.
+  Future<Set<(String, String)>> _hidden(
+    String accountId,
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+    Object session,
+  ) async {
+    final server = api.serverConfig.id;
+    try {
+      final config = await api.getBackendConfig(
+        authSnapshot: snapshot,
+        withAudio: false,
+      );
+      // An answer counts only for the account it was asked for: one that
+      // comes back after another account took charge stores nothing.
+      _stillIn(accountId, session, api, snapshot);
+      if (config != null) {
+        final hidden = openWebUiPermissionsHidden(
+          config: config.copyWith(serverId: server),
+          activeServerId: server,
+        );
+        _lastHidden = (session: session, server: server, hidden: hidden);
+        return hidden;
+      }
+    } on RpcError {
+      rethrow;
+    } on Object {
+      // The flags last read stand.
+    }
+    final last = _lastHidden;
+    if (last != null &&
+        identical(last.session, session) &&
+        last.server == server) {
+      return last.hidden;
+    }
+    try {
+      await _container.read(backendConfigProvider.future);
+    } on Object {
+      // Nothing read: nothing is hidden.
+    }
+    return _container.read(openWebUiPermissionsHiddenProvider);
+  }
+
+  /// Saves the switches changed in the default permissions. The server
+  /// keeps no version and replaces the whole object, so the defaults are
+  /// read just before the write: refused with nothing sent if they no
+  /// longer read as when editing began, otherwise the switches changed
+  /// are written into that read and every section sent. Between that read
+  /// and the write (one round trip) a change made elsewhere, to any
+  /// switch, is put back. Read back after, refused too.
+  Future<AdminDefaultPermissionsResult> saveDefaultPermissions(
+    AdminDefaultPermissionsEdit e,
+  ) {
+    final (Object, ApiService, ApiAuthSnapshot) begun;
+    try {
+      begun = _begin(e.accountId);
+      _groupsHere();
+    } on RpcError catch (error) {
+      return Future<AdminDefaultPermissionsResult>.error(error);
+    }
+    return _oneAtATime(
+      () => _guard(() async {
+        final (session, api, snapshot) = begun;
+        _stillIn(e.accountId, session, api, snapshot);
+        if (!_offered()) {
+          return AdminDefaultPermissionsResult(
+            accountId: e.accountId,
+            outcome: AdminChangeOutcome.refused,
+            notAdmin: true,
+          );
+        }
+        _groupsHere();
+        AdminChangeOutcome outcome;
+        AdminRefusal? refusal;
+        try {
+          final Map<String, Object?> now;
+          try {
+            now = await api.getDefaultPermissions(authSnapshot: snapshot);
+          } on OpenWebUiAdminException catch (error) {
+            if (error.failure
+                case OpenWebUiAdminFailure.notAdmin ||
+                    OpenWebUiAdminFailure.sessionExpired) {
+              rethrow;
+            }
+            throw const _NotSent();
+          }
+          _stillIn(e.accountId, session, api, snapshot);
+          _groupsHere();
+          if (openWebUiPermissionsVersion(now) != e.seenVersion) {
+            throw const _ChangedElsewhere();
+          }
+          await api.saveDefaultPermissions(
+            openWebUiDefaultPermissionsBody(now, {
+              for (final c in e.permissionChanges) (c.section, c.key): c.value,
+            }),
+            authSnapshot: snapshot,
+          );
+          outcome = AdminChangeOutcome.made;
+        } on _ChangedElsewhere {
+          outcome = AdminChangeOutcome.refused;
+          refusal = AdminRefusal.changedElsewhere;
+        } on _NotSent {
+          outcome = AdminChangeOutcome.refused;
+          refusal = AdminRefusal.notSent;
+        } on OpenWebUiAdminException catch (error) {
+          _stillIn(e.accountId, session, api, snapshot);
+          _learn(error, session);
+          switch (error.failure) {
+            case OpenWebUiAdminFailure.notAdmin:
+              return AdminDefaultPermissionsResult(
+                accountId: e.accountId,
+                outcome: AdminChangeOutcome.refused,
+                notAdmin: true,
+              );
+            case OpenWebUiAdminFailure.sessionExpired:
+              throw _sessionExpired;
+            case OpenWebUiAdminFailure.outcomeUnknown:
+              outcome = AdminChangeOutcome.unknown;
+            case _:
+              outcome = AdminChangeOutcome.refused;
+              refusal = _refusals[error.refusal ?? OpenWebUiAdminRefusal.other];
+          }
+        }
+        _stillIn(e.accountId, session, api, snapshot);
+        DebugLogger.info(
+          'admin-default-permissions',
+          scope: 'admin/groups',
+          data: {'outcome': outcome.name},
+        );
+        return AdminDefaultPermissionsResult(
+          accountId: e.accountId,
+          outcome: outcome,
+          refusal: refusal,
+          read: await _readDefaults(e.accountId, session, api, snapshot),
+        );
+      }),
+    );
+  }
+
+  /// One page of a group's members.
+  Future<AdminGroupMembersPage> groupMembers(AdminGroupMembersQuery q) =>
+      _guard(() async {
+        final (session, api, snapshot) = _begin(q.accountId);
+        _groupsHere();
+        await _afterChanges(q.accountId, session, api, snapshot);
+        _groupsHere();
+        AdminGroupMembersPage failed(AdminReadFailure f) =>
+            AdminGroupMembersPage(
+              accountId: q.accountId,
+              groupId: q.groupId,
+              membership: q.membership,
+              query: q.query,
+              page: q.page,
+              failure: f,
+            );
+        if (!_offered()) return failed(AdminReadFailure.notAdmin);
+        try {
+          Future<OpenWebUiAdminGroupMembersPage> read(int page) =>
+              api.getAdminGroupMembers(
+                q.groupId,
+                membership: q.membership == AdminGroupMembership.inherited
+                    ? OpenWebUiGroupMembership.inherited
+                    : OpenWebUiGroupMembership.direct,
+                query: q.query,
+                page: page,
+                authSnapshot: snapshot,
+              );
+          var page = await read(q.page);
+          _stillIn(q.accountId, session, api, snapshot);
+          // Members gone since the page was asked for: the last page there
+          // is now, as the people list does, at most four asks.
+          for (
+            var retries = 0;
+            page.members.isEmpty &&
+                page.page > 1 &&
+                page.total > 0 &&
+                retries < 4;
+            retries++
+          ) {
+            final last =
+                (page.total + openWebUiGroupMembersPageSize - 1) ~/
+                openWebUiGroupMembersPageSize;
+            page = await read(math.min(last, page.page - 1));
+            _stillIn(q.accountId, session, api, snapshot);
+          }
+          // Nobody left at all: page 1, as the people list answers.
+          if (page.members.isEmpty && page.total <= 0 && page.page > 1) {
+            page = OpenWebUiAdminGroupMembersPage(
+              members: const <OpenWebUiAdminGroupMember>[],
+              total: 0,
+              page: 1,
+              direct: page.direct,
+              inherited: page.inherited,
+            );
+          }
+          return AdminGroupMembersPage(
+            accountId: q.accountId,
+            groupId: q.groupId,
+            membership: q.membership,
+            query: q.query,
+            page: page.page,
+            pageSize: openWebUiGroupMembersPageSize,
+            total: page.total,
+            direct: page.direct,
+            inherited: page.inherited,
+            items: [
+              for (final m in page.members)
+                AdminGroupMember(
+                  id: m.id,
+                  name: m.name,
+                  email: m.email,
+                  role: m.role,
+                  direct: m.direct,
+                  viaGroupIds: m.viaGroupIds,
+                ),
+            ],
+          );
+        } on OpenWebUiAdminException catch (e) {
+          _stillIn(q.accountId, session, api, snapshot);
+          return failed(_readFailure(e, session));
+        }
+      });
+
+  /// Makes a group; it is read back by the id the answer named.
+  Future<AdminGroupChangeResult> createGroup(AdminGroupNew g) => _groupChange(
+    g.accountId,
+    null,
+    'admin-group-create',
+    (api, snapshot) => api.createAdminGroup(
+      name: g.name,
+      description: g.groupDescription,
+      parentGroupId: g.parentGroupId,
+      share: _shares[g.share]!,
+      authSnapshot: snapshot,
+    ),
+  );
+
+  /// Changes a group: read first, and refused with nothing sent if it
+  /// changed since editing began (its `updatedAt`; the server keeps no
+  /// version). The server needs the name and description every time: those
+  /// not edited are sent as just read. Permissions are sent only when
+  /// switches changed: written into the group's permissions as that read
+  /// found them, and the whole object sent, since the server replaces it.
+  /// Between that read and the write (one round trip) a change made
+  /// elsewhere, to any switch, is put back; before that read, it refuses.
+  Future<AdminGroupChangeResult> updateGroup(AdminGroupEdit e) => _groupChange(
+    e.accountId,
+    e.groupId,
+    'admin-group-update',
+    (api, snapshot) async {
+      final OpenWebUiAdminGroup now;
+      try {
+        now = await api.getAdminGroup(e.groupId, authSnapshot: snapshot);
+      } on OpenWebUiAdminException catch (error) {
+        // Not read for a reason other than these: nothing is sent, and the
+        // answer says so rather than that the server refused it.
+        if (error.failure
+            case OpenWebUiAdminFailure.notFound ||
+                OpenWebUiAdminFailure.notAdmin ||
+                OpenWebUiAdminFailure.sessionExpired) {
+          rethrow;
+        }
+        throw const _NotSent();
+      }
+      if (now.updatedAt != e.seenUpdatedAt) {
+        throw const _ChangedElsewhere();
+      }
+      await api.updateAdminGroup(
+        e.groupId,
+        name: e.name ?? now.name,
+        description: e.groupDescription ?? now.description,
+        move: e.move,
+        moveTo: e.parentGroupId,
+        share: e.share == null ? null : _shares[e.share],
+        data: now.data,
+        // The server replaces the object: the rest (unknown keys too) goes
+        // back as this read found it.
+        permissions: e.permissionChanges.isEmpty
+            ? null
+            : mergeOpenWebUiPermissions(now.permissions, {
+                for (final c in e.permissionChanges)
+                  (c.section, c.key): c.value,
+              }),
+        authSnapshot: snapshot,
+      );
+      return e.groupId;
+    },
+  );
+
+  Future<AdminGroupChangeResult> deleteGroup(AdminGroupKey key) => _groupChange(
+    key.accountId,
+    key.groupId,
+    'admin-group-delete',
+    (api, snapshot) async {
+      await api.deleteAdminGroup(key.groupId, authSnapshot: snapshot);
+      return key.groupId;
+    },
+  );
+
+  /// Adds people directly; those the group still lacks after it (the
+  /// server drops ids it has no person for) come back as dropped.
+  Future<AdminGroupChangeResult> addGroupMembers(AdminGroupMemberChange c) =>
+      _groupChange(c.accountId, c.groupId, 'admin-group-members-add', (
+        api,
+        snapshot,
+      ) async {
+        await api.addAdminGroupMembers(
+          c.groupId,
+          c.userIds,
+          authSnapshot: snapshot,
+        );
+        return c.groupId;
+      }, asked: c.userIds);
+
+  Future<AdminGroupChangeResult> removeGroupMembers(AdminGroupMemberChange c) =>
+      _groupChange(c.accountId, c.groupId, 'admin-group-members-remove', (
+        api,
+        snapshot,
+      ) async {
+        await api.removeAdminGroupMembers(
+          c.groupId,
+          c.userIds,
+          authSnapshot: snapshot,
+        );
+        return c.groupId;
+      });
+
+  /// One group change, behind the change before it: its outcome by the one
+  /// rule, then the group read back (after a refusal too). [send] answers
+  /// the group's id (null when a create named none). With [asked], an add's
+  /// people still missing after it are named.
+  Future<AdminGroupChangeResult> _groupChange(
+    String accountId,
+    String? groupId,
+    String event,
+    Future<String?> Function(ApiService api, ApiAuthSnapshot snapshot) send, {
+    List<String> asked = const <String>[],
+  }) {
+    final (Object, ApiService, ApiAuthSnapshot) begun;
+    try {
+      begun = _begin(accountId);
+      _groupsHere();
+    } on RpcError catch (e) {
+      return Future<AdminGroupChangeResult>.error(e);
+    }
+    return _oneAtATime(
+      () => _guard(() async {
+        final (session, api, snapshot) = begun;
+        _stillIn(accountId, session, api, snapshot);
+        AdminGroupChangeResult result(
+          AdminChangeOutcome outcome, {
+          String? id,
+          AdminRefusal? refusal,
+          bool notAdmin = false,
+          AdminGroupDetail? detail,
+          List<String> dropped = const <String>[],
+          bool unchecked = false,
+        }) => AdminGroupChangeResult(
+          accountId: accountId,
+          outcome: outcome,
+          groupId: id ?? groupId ?? '',
+          refusal: refusal,
+          notAdmin: notAdmin,
+          detail: detail,
+          droppedUserIds: dropped,
+          membersUnchecked: unchecked,
+        );
+        if (!_offered()) {
+          return result(AdminChangeOutcome.refused, notAdmin: true);
+        }
+        // The server's version may have become known while this waited.
+        _groupsHere();
+        AdminChangeOutcome outcome;
+        AdminRefusal? refusal;
+        String? id = groupId;
+        try {
+          id = await send(api, snapshot) ?? groupId;
+          outcome = AdminChangeOutcome.made;
+        } on _ChangedElsewhere {
+          outcome = AdminChangeOutcome.refused;
+          refusal = AdminRefusal.changedElsewhere;
+        } on _NotSent {
+          outcome = AdminChangeOutcome.refused;
+          refusal = AdminRefusal.notSent;
+        } on OpenWebUiAdminException catch (e) {
+          _stillIn(accountId, session, api, snapshot);
+          _learn(e, session);
+          switch (e.failure) {
+            case OpenWebUiAdminFailure.notAdmin:
+              return result(AdminChangeOutcome.refused, notAdmin: true);
+            case OpenWebUiAdminFailure.sessionExpired:
+              throw _sessionExpired;
+            case OpenWebUiAdminFailure.outcomeUnknown:
+              outcome = AdminChangeOutcome.unknown;
+            case OpenWebUiAdminFailure.notFound:
+              outcome = AdminChangeOutcome.refused;
+              refusal = AdminRefusal.notFound;
+            case _:
+              outcome = AdminChangeOutcome.refused;
+              refusal = _refusals[e.refusal ?? OpenWebUiAdminRefusal.other];
+          }
+        }
+        _stillIn(accountId, session, api, snapshot);
+        DebugLogger.info(
+          event,
+          scope: 'admin/groups',
+          data: {'outcome': outcome.name},
+        );
+        if (id == null || id.isEmpty) return result(outcome, refusal: refusal);
+        final detail = await _readGroup(accountId, id, session, api, snapshot);
+        var dropped = const <String>[];
+        var unchecked = false;
+        var notAdmin = false;
+        if (asked.isNotEmpty && outcome == AdminChangeOutcome.made) {
+          try {
+            final present = await api.getAdminGroupMemberIds(
+              id,
+              authSnapshot: snapshot,
+            );
+            _stillIn(accountId, session, api, snapshot);
+            dropped = [
+              for (final u in asked)
+                if (!present.contains(u)) u,
+            ];
+          } on OpenWebUiAdminException catch (e) {
+            _stillIn(accountId, session, api, snapshot);
+            _learn(e, session);
+            if (e.failure == OpenWebUiAdminFailure.sessionExpired) {
+              throw _sessionExpired;
+            }
+            // A demotion met here is said; the add stays made.
+            if (e.failure == OpenWebUiAdminFailure.notAdmin) {
+              notAdmin = true;
+            } else {
+              unchecked = true;
+            }
+          }
+        }
+        return result(
+          outcome,
+          id: id,
+          refusal: refusal,
+          detail: detail,
+          dropped: dropped,
+          unchecked: unchecked,
+          notAdmin: notAdmin,
+        );
+      }),
+    );
+  }
+
+  Future<AdminGroupDetail> _readGroup(
+    String accountId,
+    String groupId,
+    Object session,
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) async {
+    try {
+      final g = await api.getAdminGroup(groupId, authSnapshot: snapshot);
+      _stillIn(accountId, session, api, snapshot);
+      return AdminGroupDetail(
+        accountId: accountId,
+        groupId: groupId,
+        group: _group(g),
+      );
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(accountId, session, api, snapshot);
+      return AdminGroupDetail(
+        accountId: accountId,
+        groupId: groupId,
+        failure: _readFailure(e, session),
+      );
+    }
+  }
+
+  static AdminGroup _group(OpenWebUiAdminGroup g) => AdminGroup(
+    id: g.id,
+    name: g.name,
+    groupDescription: g.description,
+    parentGroupId: g.parentGroupId,
+    share: g.share == null ? null : _sharesBack[g.share],
+    memberCount: g.memberCount,
+    updatedAt: g.updatedAt,
+    customPermissions: g.customPermissions,
+  );
+
+  static const _shares = <AdminGroupShare, OpenWebUiGroupShare>{
+    AdminGroupShare.noOne: OpenWebUiGroupShare.noOne,
+    AdminGroupShare.members: OpenWebUiGroupShare.members,
+    AdminGroupShare.anyone: OpenWebUiGroupShare.anyone,
+  };
+
+  static const _sharesBack = <OpenWebUiGroupShare, AdminGroupShare>{
+    OpenWebUiGroupShare.noOne: AdminGroupShare.noOne,
+    OpenWebUiGroupShare.members: AdminGroupShare.members,
+    OpenWebUiGroupShare.anyone: AdminGroupShare.anyone,
+  };
+
+  /// One change at a time, as `ProfileService._oneAtATime` chains them: the
+  /// next starts once the previous is over, whatever it ended in.
+  Future<T> _oneAtATime<T>(Future<T> Function() change) {
+    final done = Completer<void>();
+    final previous = _changes;
+    _changes = done.future;
+    return previous.then((_) => change()).whenComplete(done.complete);
+  }
+
+  AdminChangeResult _notAdmin(String accountId, String userId) =>
+      AdminChangeResult(
+        outcome: AdminChangeOutcome.refused,
+        notAdmin: true,
+        detail: AdminUserDetail(
+          accountId: accountId,
+          userId: userId,
+          failure: AdminReadFailure.notAdmin,
+        ),
+      );
+
+  Future<AdminUserDetail> _read(
+    String accountId,
+    String userId,
+    Object session,
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) async {
+    try {
+      final d = await api.getAdminUser(userId, authSnapshot: snapshot);
+      _stillIn(accountId, session, api, snapshot);
+      return AdminUserDetail(
+        accountId: accountId,
+        userId: userId,
+        user: _row(d.user),
+        groups: [
+          for (final (id, name) in d.groups) AdminGroupRef(id: id, name: name),
+        ],
+        isActive: d.isActive,
+        isSelf: d.user.id == _container.read(currentUserProvider2)?.id,
+      );
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(accountId, session, api, snapshot);
+      return AdminUserDetail(
+        accountId: accountId,
+        userId: userId,
+        failure: _readFailure(e, session),
+      );
+    }
+  }
+
+  /// The account in use, its session and a credential snapshot for
+  /// [accountId]; refused unless it is that account.
+  (Object, ApiService, ApiAuthSnapshot) _begin(String accountId) {
+    final api = _container.read(apiServiceProvider);
+    if (api == null ||
+        api.serverConfig.id != accountId ||
+        !_container.read(openWebUiAccountAvailableProvider)) {
+      throw _sessionExpired;
+    }
+    return (
+      _container.read(openWebUiAuthSessionEpochProvider),
+      api,
+      api.captureAuthSnapshot(),
+    );
+  }
+
+  /// Still the account, session and credential a call began with.
+  void _stillIn(
+    String accountId,
+    Object session,
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) {
+    if (!identical(
+          session,
+          _container.read(openWebUiAuthSessionEpochProvider),
+        ) ||
+        !identical(api, _container.read(apiServiceProvider)) ||
+        api.serverConfig.id != accountId ||
+        !api.authSnapshotIsCurrent(snapshot)) {
+      throw _sessionExpired;
+    }
+  }
+
+  bool _offered() => _container.read(openWebUiAdminPanelOfferedProvider);
+
+  /// Groups on a server known to be older than 0.12 (no group hierarchy,
+  /// no members route) are refused with nothing sent; a non-admin is told
+  /// that first, by the call itself.
+  void _groupsHere() {
+    if (_offered() &&
+        !_container.read(openWebUiAdminGroupsOfferedProvider)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'groups need Open WebUI 0.12',
+      );
+    }
+  }
+
+  AdminReadFailure _readFailure(OpenWebUiAdminException e, Object session) {
+    _learn(e, session);
+    return switch (e.failure) {
+      OpenWebUiAdminFailure.notAdmin => AdminReadFailure.notAdmin,
+      OpenWebUiAdminFailure.notFound => AdminReadFailure.notFound,
+      OpenWebUiAdminFailure.sessionExpired => throw _sessionExpired,
+      _ => AdminReadFailure.unreachable,
+    };
+  }
+
+  /// A role `/api/v1/auths/` named after a 401: the panel follows it at once.
+  void _learn(OpenWebUiAdminException e, Object session) {
+    final role = e.observedRole;
+    if (role == null) return;
+    _container
+        .read(openWebUiObservedRoleProvider.notifier)
+        .observe(session, role);
+  }
+
+  /// Runs [call]; anything but an [RpcError] leaves as a fixed message, so
+  /// no exception's text (a URL with a search in it, a server's words) is
+  /// shown or logged.
+  static Future<T> _guard<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on RpcError {
+      rethrow;
+    } catch (e) {
+      DebugLogger.warning(
+        'admin-call-failed',
+        scope: 'admin/users',
+        data: {'type': e.runtimeType.toString()},
+      );
+      throw const RpcError(
+        code: ConduitErrorCodes.serverError,
+        debugMessage: 'the admin call failed',
+      );
+    }
+  }
+
+  static AdminUserRow _row(OpenWebUiAdminUser u) => AdminUserRow(
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    lastActiveAt: u.lastActiveAt * 1000,
+    createdAt: u.createdAt * 1000,
+  );
+
+  static const _sessionExpired = RpcError(
+    code: ConduitErrorCodes.sessionExpired,
+    debugMessage: 'another account is in use',
+  );
+
+  static const _sorts = <AdminUserSort, OpenWebUiUserSort>{
+    AdminUserSort.name: OpenWebUiUserSort.name,
+    AdminUserSort.role: OpenWebUiUserSort.role,
+    AdminUserSort.email: OpenWebUiUserSort.email,
+    AdminUserSort.lastActive: OpenWebUiUserSort.lastActive,
+    AdminUserSort.created: OpenWebUiUserSort.created,
+  };
+
+  static const _refusals = <OpenWebUiAdminRefusal, AdminRefusal>{
+    OpenWebUiAdminRefusal.prohibited: AdminRefusal.prohibited,
+    OpenWebUiAdminRefusal.notFound: AdminRefusal.notFound,
+    OpenWebUiAdminRefusal.emailTaken: AdminRefusal.emailTaken,
+    OpenWebUiAdminRefusal.invalidEmail: AdminRefusal.invalidEmail,
+    OpenWebUiAdminRefusal.password: AdminRefusal.password,
+    OpenWebUiAdminRefusal.parentNotFound: AdminRefusal.parentNotFound,
+    OpenWebUiAdminRefusal.parentCycle: AdminRefusal.parentCycle,
+    OpenWebUiAdminRefusal.other: AdminRefusal.other,
+  };
+
+  static const _roles = <AdminRole, OpenWebUiUserRole>{
+    AdminRole.admin: OpenWebUiUserRole.admin,
+    AdminRole.user: OpenWebUiUserRole.user,
+    AdminRole.pending: OpenWebUiUserRole.pending,
+  };
+}
+
+/// A group update found the group changed since editing began.
+final class _ChangedElsewhere implements Exception {
+  const _ChangedElsewhere();
+}
+
+/// An edit's group couldn't be read before it: nothing was sent.
+final class _NotSent implements Exception {
+  const _NotSent();
+}

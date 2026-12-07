@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../../support/native_database.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -30,14 +31,24 @@ import 'package:conduit_core/models/toggle_filter.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
-import 'package:conduit_core/services/connectivity_service.dart' show isOnlineProvider;
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
+import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_menu.dart';
@@ -59,7 +70,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show DatabaseConnection, Value;
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -763,6 +774,7 @@ void main() {
 
     final container = _createContainer(
       folders: const [Folder(id: 'work', name: 'Work')],
+      api: _ProjectApi(null, const {}),
       isAuthenticated: true,
       database: db,
       selectedModel: const Model(
@@ -827,7 +839,317 @@ void main() {
     FlutterError.onError = originalFlutterErrorOnError;
   });
 
-  testWidgets('folder conversation rows reuse the shared chat context menu', (
+  // A file taken for Hermes, sent with another model, is refused before the
+  // folder's draft gives way to a new chat: the user stays here with it.
+  testWidgets(
+    'a send refused for a file taken for Hermes stays in the folder',
+    (tester) async {
+      final originalErrorWidgetBuilder = ErrorWidget.builder;
+      final originalFlutterErrorOnError = FlutterError.onError;
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        ErrorWidget.builder = originalErrorWidgetBuilder;
+        FlutterError.onError = originalFlutterErrorOnError;
+      });
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      const image = 'data:image/png;base64,AQID';
+      final prepared = markHermesFile(
+        FileUploadState(
+          file: File('/folder-test/chart.png'),
+          fileName: 'chart.png',
+          fileSize: 3,
+          progress: 1,
+          status: FileUploadStatus.completed,
+          fileId: image,
+          isImage: true,
+          base64DataUrl: image,
+        ),
+      );
+      final container = _createContainer(
+        folders: const [Folder(id: 'work', name: 'Work')],
+        api: _ProjectApi(null, const {}),
+        isAuthenticated: true,
+        database: db,
+        extraOverrides: [attachedFilesProvider.overrideWith(_Tray.new)],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(_buildHarnessFromContainer(container));
+      await tester.pumpAndSettle();
+      // Attached once the folder's fresh draft is open, as a pick would be.
+      (container.read(attachedFilesProvider.notifier) as _Tray).put(prepared);
+      await tester.pump();
+
+      final composer = tester.widget<ModernChatInput>(
+        find.byType(ModernChatInput),
+      );
+      await tester.runAsync(() async {
+        final result = composer.onSendMessage('What does the chart show?');
+        if (result is Future) await result;
+      });
+      await tester.pumpAndSettle();
+
+      expect(
+        NavigationService.router.routerDelegate.currentConfiguration.uri.path,
+        '/folder/work',
+      );
+      expect(find.byType(ModernChatInput), findsOneWidget);
+      expect(find.text(kHermesFilesOnlyForHermesModelsMessage), findsOneWidget);
+      final chats = await tester.runAsync(
+        () => db.chatsDao.watchChatList().first,
+      );
+      expect(chats!.where((chat) => chat.id.startsWith('local:')), isEmpty);
+    },
+  );
+
+  // With no model picked, the send waits for the default model. Another
+  // account signing in meanwhile must not get the new chat.
+  testWidgets('a composer send waiting for a model starts nothing once '
+      'another account signs in', (tester) async {
+    final originalErrorWidgetBuilder = ErrorWidget.builder;
+    final originalFlutterErrorOnError = FlutterError.onError;
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      ErrorWidget.builder = originalErrorWidgetBuilder;
+      FlutterError.onError = originalFlutterErrorOnError;
+    });
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final defaultModel = Completer<Model?>();
+    final container = _createContainer(
+      folders: const [Folder(id: 'work', name: 'Work')],
+      isAuthenticated: true,
+      database: db,
+      modelPicked: false,
+      extraOverrides: [
+        defaultModelProvider.overrideWith((ref) => defaultModel.future),
+        openWebUiAuthSessionEpochProvider.overrideWith(
+          (ref) => ref.watch(_epochProvider),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(_buildHarnessFromContainer(container));
+    await tester.pump();
+
+    final composer = tester.widget<ModernChatInput>(
+      find.byType(ModernChatInput),
+    );
+    final sending = composer.onSendMessage('Folder draft') as Future<Object?>;
+    container.read(_epochProvider.notifier).rotate();
+    defaultModel.complete(null);
+    await tester.runAsync(() => sending);
+    await tester.pumpAndSettle();
+
+    final chats = await tester.runAsync(
+      () => db.chatsDao.watchChatList().first,
+    );
+    expect(chats!.where((chat) => chat.id.startsWith('local:')), isEmpty);
+  });
+
+  testWidgets(
+    'folder Direct send commits draft and retires attachments when turn starts',
+    (tester) async {
+      final originalErrorWidgetBuilder = ErrorWidget.builder;
+      final originalFlutterErrorOnError = FlutterError.onError;
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        ErrorWidget.builder = originalErrorWidgetBuilder;
+        FlutterError.onError = originalFlutterErrorOnError;
+      });
+
+      // Its watches close without a timer: one cancelled in the last frame
+      // would still be pending when the test ends.
+      final directDb = AppDatabase(
+        DatabaseConnection(
+          NativeDatabase.memory(),
+          closeStreamsSynchronously: true,
+        ),
+      );
+      addTearDown(() => pumpDatabaseOperation(tester, directDb.close));
+      final profile = DirectConnectionProfile(
+        id: 'folder-direct',
+        name: 'Local provider',
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'http://localhost:11434',
+      );
+      final registry = DirectModelRegistry();
+      final model = registry.replaceProfileModels(profile, [
+        DirectRemoteModel(id: 'local-model', isMultimodal: true),
+      ]).single;
+      final adapter = _WaitingFolderDirectAdapter();
+      final dataUrl = 'data:image/png;base64,${base64Encode([1, 2, 3])}';
+      final image = FileUploadState(
+        file: File('${Directory.systemTemp.path}/folder-direct-turn.png'),
+        fileName: 'folder-direct-turn.png',
+        fileSize: 3,
+        progress: 1,
+        status: FileUploadStatus.completed,
+        fileId: dataUrl,
+        isImage: true,
+        base64DataUrl: dataUrl,
+      );
+
+      final container = _createContainer(
+        folders: const [Folder(id: 'work', name: 'Work')],
+        selectedModel: model,
+        extraOverrides: [
+          openWebUiDatabaseAccessProvider.overrideWith(
+            _OpenFolderDatabaseAccess.new,
+          ),
+          directLocalDatabaseProvider.overrideWithValue(directDb),
+          directConnectionProfilesProvider.overrideWith(
+            () => _FixedFolderDirectProfiles(profile),
+          ),
+          directModelRegistryProvider.overrideWithValue(registry),
+          directModelDiscoveryProvider.overrideWith(
+            _IdleFolderDirectDiscovery.new,
+          ),
+          directRunRegistryProvider.overrideWithValue(DirectRunRegistry()),
+          directProviderAdapterRegistryProvider.overrideWithValue(
+            DirectProviderAdapterRegistry([adapter]),
+          ),
+          attachedFilesProvider.overrideWith(_Tray.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(_buildHarnessFromContainer(container));
+      await tester.pumpAndSettle();
+      (container.read(attachedFilesProvider.notifier) as _Tray).put(image);
+      await tester.pump();
+
+      final composer = tester.widget<ModernChatInput>(
+        find.byType(ModernChatInput),
+      );
+      final sentFiles = container
+          .read(mediaUploadControllerProvider)
+          .captureSentAttachments();
+      ChatSendPlaceholderHandle? committed;
+      final draftCommit = composer
+          .onSendDraft!('Folder direct draft', sentFiles, (_) {})
+          .then((handle) => committed = handle);
+
+      await tester.runAsync(() => adapter.asked.future);
+      await tester.runAsync(() => draftCommit);
+      await tester.pump();
+
+      // While the Direct stream is still open, draft commit has resolved and
+      // the sent attachment has left the tray.
+      expect(committed, isNotNull);
+      expect(committed!.ownsActiveChat(container), isTrue);
+      expect(container.read(attachedFilesProvider), isEmpty);
+
+      // Even if the stream fails mid-turn, the sent attachment stays retired.
+      adapter.events.addError(StateError('stream dropped'));
+      await tester.runAsync(adapter.finish);
+      await tester.pumpAndSettle();
+      expect(container.read(attachedFilesProvider), isEmpty);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      ErrorWidget.builder = originalErrorWidgetBuilder;
+      FlutterError.onError = originalFlutterErrorOnError;
+    },
+  );
+
+  testWidgets(
+    'folder Direct send rejected for an unsupported image keeps draft and '
+    'attachment',
+    (tester) async {
+      final originalErrorWidgetBuilder = ErrorWidget.builder;
+      final originalFlutterErrorOnError = FlutterError.onError;
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        ErrorWidget.builder = originalErrorWidgetBuilder;
+        FlutterError.onError = originalFlutterErrorOnError;
+      });
+
+      // Its watches close without a timer: one cancelled in the last frame
+      // would still be pending when the test ends.
+      final directDb = AppDatabase(
+        DatabaseConnection(
+          NativeDatabase.memory(),
+          closeStreamsSynchronously: true,
+        ),
+      );
+      addTearDown(() => pumpDatabaseOperation(tester, directDb.close));
+      final profile = DirectConnectionProfile(
+        id: 'folder-text-only',
+        name: 'Text-only provider',
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'http://localhost:11434',
+      );
+      final registry = DirectModelRegistry();
+      final textOnlyModel = registry.replaceProfileModels(profile, [
+        DirectRemoteModel(id: 'text-only-model', isMultimodal: false),
+      ]).single;
+      final adapter = _WaitingFolderDirectAdapter();
+      final dataUrl = 'data:image/png;base64,${base64Encode([1, 2, 3])}';
+      final photo = FileUploadState(
+        file: File('${Directory.systemTemp.path}/folder-rejected-photo.png'),
+        fileName: 'folder-rejected-photo.png',
+        fileSize: 3,
+        progress: 1,
+        status: FileUploadStatus.completed,
+        fileId: dataUrl,
+        isImage: true,
+        base64DataUrl: dataUrl,
+      );
+
+      final container = _createContainer(
+        folders: const [Folder(id: 'work', name: 'Work')],
+        selectedModel: textOnlyModel,
+        extraOverrides: [
+          openWebUiDatabaseAccessProvider.overrideWith(
+            _OpenFolderDatabaseAccess.new,
+          ),
+          directLocalDatabaseProvider.overrideWithValue(directDb),
+          directConnectionProfilesProvider.overrideWith(
+            () => _FixedFolderDirectProfiles(profile),
+          ),
+          directModelRegistryProvider.overrideWithValue(registry),
+          directModelDiscoveryProvider.overrideWith(
+            _IdleFolderDirectDiscovery.new,
+          ),
+          directRunRegistryProvider.overrideWithValue(DirectRunRegistry()),
+          directProviderAdapterRegistryProvider.overrideWithValue(
+            DirectProviderAdapterRegistry([adapter]),
+          ),
+          attachedFilesProvider.overrideWith(_Tray.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(_buildHarnessFromContainer(container));
+      await tester.pumpAndSettle();
+      (container.read(attachedFilesProvider.notifier) as _Tray).put(photo);
+      await tester.pump();
+
+      final composer = tester.widget<ModernChatInput>(
+        find.byType(ModernChatInput),
+      );
+      final sentFiles = container
+          .read(mediaUploadControllerProvider)
+          .captureSentAttachments();
+      final committed = await tester.runAsync(
+        () => composer.onSendDraft!('Folder rejected draft', sentFiles, (_) {}),
+      );
+      await tester.pumpAndSettle();
+
+      expect(adapter.asked.isCompleted, isFalse);
+      expect(committed, isNull);
+      expect(container.read(attachedFilesProvider), [same(photo)]);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      ErrorWidget.builder = originalErrorWidgetBuilder;
+      FlutterError.onError = originalFlutterErrorOnError;
+    },
+  );
+
+  for (final foldersOn in [true, false]) {
+  testWidgets('folder conversation rows reuse the shared chat context menu, '
+      '${foldersOn ? 'with' : 'without'} Move as the server '
+      '${foldersOn ? 'keeps' : 'turned off'} folders', (
     tester,
   ) async {
     final originalErrorWidgetBuilder = ErrorWidget.builder;
@@ -867,6 +1189,9 @@ void main() {
         // The composer's interpreter offer asks the server, which this fake
         // does not stand in for; only the context menu is under test.
         codeInterpreterOfferProvider.overrideWithValue(null),
+        // So does the menu's Duplicate, which needs a connection.
+        isOnlineProvider.overrideWithValue(true),
+        foldersAvailableProvider.overrideWithValue(foldersOn),
       ],
     );
     addTearDown(container.dispose);
@@ -887,11 +1212,16 @@ void main() {
         });
     expect(menu.actions.map((action) => action.label), contains('Pin'));
     expect(menu.actions.map((action) => action.label), contains('Rename'));
+    expect(
+      menu.actions.map((action) => action.label),
+      foldersOn ? contains('Move') : isNot(contains('Move')),
+    );
 
     await tester.pumpWidget(const SizedBox.shrink());
     ErrorWidget.builder = originalErrorWidgetBuilder;
     FlutterError.onError = originalFlutterErrorOnError;
   });
+  }
 
   testWidgets('folder conversation open uses the shared full loader', (
     tester,
@@ -962,10 +1292,10 @@ void main() {
     expect(container.read(selectedFilterIdsProvider), isEmpty);
 
     await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-      await tester.pump();
+    await tester.pumpAndSettle();
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 1));
-      ErrorWidget.builder = originalErrorWidgetBuilder;
+    ErrorWidget.builder = originalErrorWidgetBuilder;
     FlutterError.onError = originalFlutterErrorOnError;
   });
 
@@ -1330,8 +1660,10 @@ void main() {
             container: container,
             child: MaterialApp(
               theme: AppTheme.light(TweakcnThemes.t3Chat),
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              localizationsDelegates: conduitLocalizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
+              builder: (context, child) =>
+                  LegacyDesignCompatibility(child: child!),
               home: Scaffold(
                 body: Consumer(
                   builder: (context, ref, _) => Center(
@@ -1944,7 +2276,8 @@ void main() {
 
       Future<List<String>> chatIds(WidgetTester tester) async {
         final chats = await pumpDatabaseOperation(
-          tester, () => db.chatsDao.watchChatList().first,
+          tester,
+          () => db.chatsDao.watchChatList().first,
         );
         return [
           for (final chat in chats)
@@ -2032,7 +2365,9 @@ void main() {
           'm-a',
           'm-b',
         ]);
-        final chat = await tester.runAsync(() => db.chatsDao.getChat(ids.single));
+        final chat = await tester.runAsync(
+          () => db.chatsDao.getChat(ids.single),
+        );
         expect(chat?.folderId, 'work');
         expect(
           NavigationService.router.routerDelegate.currentConfiguration.uri.path,
@@ -2051,9 +2386,9 @@ void main() {
           await tester.tap(sendButton());
           await tester.pump();
           await pumpDatabaseOperation(
-            tester, () => api.settingsEntered.future.timeout(
-              const Duration(seconds: 10),
-            ),
+            tester,
+            () =>
+                api.settingsEntered.future.timeout(const Duration(seconds: 10)),
           );
           // Nothing is written and the page has not moved while it waits.
           expect(await chatIds(tester), isEmpty);
@@ -2203,7 +2538,9 @@ void main() {
           pathProvider,
           (call) async => Directory.systemTemp.path,
         );
-        addTearDown(() => messenger.setMockMethodCallHandler(pathProvider, null));
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(pathProvider, null),
+        );
         await openComparing(tester);
 
         await tester.tap(
@@ -2619,6 +2956,8 @@ ProviderContainer _createContainer({
   bool isAuthenticated = false,
   bool reviewerMode = false,
   Model? selectedModel,
+  // False for a draft with no model picked yet.
+  bool modelPicked = true,
   List<Model>? availableModels,
   Conversation? activeConversation,
   List<ChatMessage> initialMessages = const <ChatMessage>[],
@@ -2640,7 +2979,9 @@ ProviderContainer _createContainer({
       if (isAuthenticated) authTokenProvider3.overrideWithValue('test-token'),
       reviewerModeProvider.overrideWithValue(reviewerMode),
       selectedModelProvider.overrideWith(
-        () => _SeededSelectedModelNotifier(resolvedSelectedModel),
+        () => _SeededSelectedModelNotifier(
+          modelPicked ? resolvedSelectedModel : null,
+        ),
       ),
       activeConversationProvider.overrideWith(
         () => _SeededActiveConversationNotifier(activeConversation),
@@ -2837,6 +3178,65 @@ class _NoDrainEngine extends SyncEngine {
 
   @override
   Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {}
+}
+
+class _OpenFolderDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
+  @override
+  OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
+}
+
+class _FixedFolderDirectProfiles extends DirectConnectionProfilesController {
+  _FixedFolderDirectProfiles(this.profile);
+
+  final DirectConnectionProfile profile;
+
+  @override
+  Future<List<DirectConnectionProfile>> build() async => [profile];
+}
+
+class _IdleFolderDirectDiscovery extends DirectModelDiscoveryController {
+  @override
+  Future<DirectModelDiscoveryState> build() async =>
+      DirectModelDiscoveryState();
+}
+
+class _WaitingFolderDirectAdapter implements DirectProviderAdapter {
+  final events = StreamController<DirectStreamEvent>();
+  final done = Completer<void>();
+  final asked = Completer<void>();
+
+  @override
+  String get key => kOllamaAdapterKey;
+
+  @override
+  Future<List<DirectRemoteModel>> listModels(
+    DirectConnectionProfile profile,
+  ) async => const [];
+
+  @override
+  Future<DirectConnectionProbe> probe(DirectConnectionProfile profile) async =>
+      const DirectConnectionProbe(reachable: true);
+
+  @override
+  DirectCompletionRun startCompletion(
+    DirectConnectionProfile profile,
+    DirectCompletionRequest request,
+  ) {
+    if (!asked.isCompleted) asked.complete();
+    return DirectCompletionRun(
+      id: 'folder-run-1',
+      profileId: profile.id,
+      remoteModelId: request.remoteModelId,
+      events: events.stream,
+      cancelToken: CancelToken(),
+      done: done.future,
+    );
+  }
+
+  Future<void> finish() async {
+    await events.close();
+    if (!done.isCompleted) done.complete();
+  }
 }
 
 class _TestKnowledge extends WorkspaceKnowledge {

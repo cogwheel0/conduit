@@ -271,14 +271,30 @@ void main() {
       );
     });
 
-    test('with a source count, a number past it stays text, as on mobile', () {
-      String counted(String text) =>
-          normalizeTextForPlainMarkdown(text, hasSources: true, sourceCount: 2);
+    test('a number no source has stays text, as on mobile', () {
+      String counted(String text) => normalizeTextForPlainMarkdown(
+        text,
+        hasSources: true,
+        sourceNumbers: [1, 2],
+      );
       expect(counted('In range [2].'), 'In range [2](conduit-cite:2).');
       expect(counted('Past it [3].'), 'Past it [3].');
       // The chip needs every number it names.
       expect(counted('Mixed [1,3].'), 'Mixed [1,3].');
       expect(counted('Both[1][2].'), 'Both[1,2](conduit-cite:1,2).');
+    });
+
+    test('a citation links the place of the source numbered so', () {
+      // Open WebUI numbers sources across a chat, so a later answer's first
+      // source can be 4.
+      String numbered(String text) => normalizeTextForPlainMarkdown(
+        text,
+        hasSources: true,
+        sourceNumbers: [4, 5, 2],
+      );
+      expect(numbered('Tides [5].'), 'Tides [5](conduit-cite:2).');
+      expect(numbered('Both [4][2].'), 'Both [4,2](conduit-cite:1,3).');
+      expect(numbered('Earlier [1].'), 'Earlier [1].');
     });
   });
 
@@ -344,6 +360,69 @@ void main() {
         ),
         const TextMessageBlock(r'It costs \$5 [1](conduit-cite:1).'),
       ]);
+    });
+
+    test('code-region fast paths match full parsing across tricky constructs', () {
+      // Fenced code with 4-space indented lines + paired single-line spans
+      // across lines + a real indented code block outside the fence.
+      const fencedAndIndented =
+          'First `a` costs \$1.\n'
+          'Second `b` costs \$2.\n\n'
+          '```dart\n'
+          '    final x = "\$3 <tag>";\n'
+          '```\n\n'
+          '    indented \$4 <raw>\n\n'
+          'After \$5 <end>.';
+      expect(
+        normalizeTextForPlainMarkdown(fencedAndIndented, hasSources: false),
+        'First `a` costs \\\$1.\n'
+        'Second `b` costs \\\$2.\n\n'
+        '```dart\n'
+        '    final x = "\$3 <tag>";\n'
+        '```\n\n'
+        '    indented \$4 <raw>\n\n'
+        'After \\\$5 &lt;end>.',
+      );
+
+      // Escaped backtick on the same line as an opening backtick that spans a
+      // newline.
+      const escapedBeforeMultiline =
+          'Show \\` literal and `a \$1\nb <x>` end \$2';
+      expect(
+        normalizeTextForPlainMarkdown(
+          escapedBeforeMultiline,
+          hasSources: false,
+        ),
+        'Show \\` literal and `a \$1\nb <x>` end \\\$2',
+      );
+
+      // Backticks inside inline link destinations must not fool the line-local
+      // scan into skipping multi-line code-span confirmation.
+      const linkUrlBacktick = '[a](url`) `one\n\$5` [b](url`)';
+      expect(
+        normalizeTextForPlainMarkdown(linkUrlBacktick, hasSources: false),
+        linkUrlBacktick,
+      );
+
+      // Mid-sentence `[1]:` cites `[1]`, while a multi-line reference
+      // definition in a blockquote (even beside an alert) keeps `[1]` as a
+      // reference link.
+      const midSentenceColon = 'Details [1]: see \$5.';
+      expect(
+        normalizeTextForPlainMarkdown(midSentenceColon, hasSources: true),
+        r'Details [1](conduit-cite:1): see \$5.',
+      );
+
+      const quotedMultiLineRef =
+          '> [!NOTE]\n> Heads up.\n\n'
+          '> [1\n> ]:\n> https://example.com\n\n'
+          'See [1] and [2]: done.';
+      expect(
+        normalizeTextForPlainMarkdown(quotedMultiLineRef, hasSources: true),
+        '> [!NOTE]\n> Heads up.\n\n'
+        '> [1\n> ]:\n> https://example.com\n\n'
+        'See [1] and [2](conduit-cite:2): done.',
+      );
     });
   });
 }

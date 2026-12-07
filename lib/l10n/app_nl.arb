@@ -244,7 +244,7 @@
   "slovak": "Slovenčina",
   "polish": "Pools",
   "deleteMessagesTitle": "Berichten verwijderen",
-  "deleteMessagesMessage": "{count} berichten verwijderen?",
+  "deleteMessagesMessage": "{count, plural, =1{1 bericht verwijderen?} other{{count} berichten verwijderen?}}",
   "@deleteMessagesMessage": {
     "placeholders": {
       "count": {
@@ -983,6 +983,83 @@
   "ssoAuthenticating": "Inloggen…",
   "ssoAuthFailed": "SSO-authenticatie mislukt",
   "ssoLoadingLogin": "Aanmeldpagina laden…",
+  "browserSignInContinueSubtitle": "Werkt met toegangssleutels en beveiligingssleutels",
+  "browserSignInWaiting": "Wachten op de browser…",
+  "browserSignInUseInApp": "In de app inloggen",
+  "browserSignInSettings": "Instellingen voor inloggen via browser…",
+  "browserSignInSetUp": "Inloggen via browser instellen (toegangssleutels)",
+  "browserSignInHttpWarning": "Het adres van deze server gebruikt http, dus je aanmelding gaat onversleuteld over het netwerk. Gebruik waar mogelijk een https-adres.",
+  "browserSignInSessionExpired": "Je aanmelding via de browser is verlopen. Log opnieuw in.",
+  "browserSignInSettingsTitle": "Inloggen via browser",
+  "browserSignInSettingsDescription": "Log in via de browser van dit apparaat, waar toegangssleutels en beveiligingssleutels werken. Je identiteitsprovider heeft een client nodig die voor Conduit is geregistreerd.",
+  "browserSignInSharedNote": "Deze instellingen gelden voor elk account op deze server.",
+  "browserSignInUnavailable": "Deze server kan inloggen via browser nu niet gebruiken. Daarvoor is Open WebUI 0.8 of nieuwer nodig met inloggen via OpenID Connect, Microsoft of Google.",
+  "browserSignInProvider": "Provider",
+  "browserSignInClientId": "Client-ID",
+  "browserSignInClientIdHint": "De ID van de client die voor Conduit is geregistreerd",
+  "browserSignInAdvanced": "Geavanceerd",
+  "browserSignInIssuer": "Issuer",
+  "browserSignInIssuerDescription": "Alleen nodig als Conduit je identiteitsprovider niet kan vinden. Voer de issuer in, of de URL van het discovery-document.",
+  "browserSignInRedirectUri": "Redirect-URI",
+  "browserSignInRedirectUriDescription": "Registreer deze redirect-URI bij de client. Tik om hem te kopiëren.",
+  "browserSignInGoogleClientIdHint": "Voer de client-ID van een Google-client van het type iOS in om de redirect-URI te zien.",
+  "browserSignInTest": "Testen",
+  "browserSignInTestIdentityProvider": "Identiteitsprovider",
+  "browserSignInTestFound": "{issuer} gevonden",
+  "@browserSignInTestFound": {
+    "placeholders": {
+      "issuer": {
+        "type": "String"
+      }
+    }
+  },
+  "browserSignInTestExchange": "Tokenuitwisseling",
+  "browserSignInTestExchangeOn": "Ingeschakeld",
+  "browserSignInRemove": "Verwijderen",
+  "browserSignInRemoveTitle": "Inloggen via browser verwijderen?",
+  "browserSignInRemoveMessage": "Accounts op deze server die via de browser zijn ingelogd, moeten opnieuw inloggen.",
+  "browserSignInChecklistTitle": "Op de server en bij de identiteitsprovider",
+  "browserSignInChecklistExchange": "Open WebUI 0.8 of later, met ENABLE_OAUTH_TOKEN_EXCHANGE=true.",
+  "browserSignInChecklistClient": "Een openbare client met PKCE en zonder secret, met de redirect-URI hierboven en de scopes openid, email, profile en offline_access.",
+  "browserSignInChecklistUsers": "Elke gebruiker logt eerst één keer in via de webinterface: tokenuitwisseling maakt geen accounts aan.",
+  "browserSignInChecklistMicrosoft": "Microsoft: stel OAUTH_MERGE_ACCOUNTS_BY_EMAIL=true in. Dit koppelt gebruikers bij elke provider op e-mailadres, dus gebruik het alleen als elke provider e-mailadressen verifieert.",
+  "browserSignInChecklistGoogle": "Google: gebruik een client van het type iOS. De redirect-URI volgt uit de client-ID.",
+  "browserSignInChecklistTrustedClients": "Als de identiteitsprovider tokenintrospectie ondersteunt, stel OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS dan zo in dat het de ID van deze client bevat (Open WebUI 0.11 of later). Zonder deze instelling kan elke app met een token van een gebruiker van deze provider het inwisselen voor de Open WebUI-sessie van die gebruiker.",
+  "browserSignInChecklistNoClientCheck": "Deze identiteitsprovider werkt alleen als OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS leeg is, omdat hij geen tokenintrospectie ondersteunt. De lijst geldt voor elke provider op de server, dus zonder die lijst kan elke app met een token van een gebruiker van een van die providers het inwisselen voor de Open WebUI-sessie van die gebruiker. Schakel tokenuitwisseling alleen in als je dit risico accepteert.",
+  "browserSignInChecklistClaims": "Als Open WebUI rollen of groepen uit claims haalt, geef deze client dan dezelfde claims.",
+  "browserSignInErrorBrowserUnavailable": "Geen enkele browser op dit apparaat kan het inloggen uitvoeren. Log in plaats daarvan in de app in.",
+  "browserSignInErrorAuthTabRequired": "Inloggen met Google vereist een browser die Auth Tab ondersteunt, zoals Chrome. Stel er een in als standaardbrowser, of log in de app in.",
+  "browserSignInErrorPresentationFailed": "De browser kon niet boven de app worden geopend. Probeer het opnieuw.",
+  "browserSignInErrorInvalidClientId": "Dat is geen Google-client-ID. Een Google-client-ID eindigt op .apps.googleusercontent.com.",
+  "browserSignInErrorProxySignInRequired": "Iets vóór deze server vroeg om een eigen aanmelding. Log in plaats daarvan in de app in.",
+  "browserSignInErrorProbeNotFound": "Deze server biedt geen aanmelding met deze provider.",
+  "browserSignInErrorProviderNotConfigured": "In Open WebUI is deze provider niet ingesteld voor tokenuitwisseling.",
+  "browserSignInErrorDiscoveryNotFound": "Je identiteitsprovider is niet gevonden. Voer de issuer in bij de instellingen voor inloggen via browser.",
+  "browserSignInErrorInvalidIssuer": "De issuer is geen geldige https-URL.",
+  "browserSignInErrorEndpointMismatch": "Die issuer is niet de identiteitsprovider waarmee op deze server wordt ingelogd.",
+  "browserSignInErrorInsecureIdp": "De identiteitsprovider moet https gebruiken.",
+  "browserSignInErrorCallbackMismatch": "De browser kwam terug met een onverwacht antwoord. Probeer het opnieuw.",
+  "browserSignInErrorStateMismatch": "De aanmelding die terugkwam, is niet degene die Conduit startte. Probeer het opnieuw.",
+  "browserSignInErrorIssuerMismatch": "De aanmelding kwam terug van een andere identiteitsprovider. Probeer het opnieuw.",
+  "browserSignInErrorNonceMismatch": "Het antwoord van de identiteitsprovider hoort niet bij deze aanmelding. Probeer het opnieuw.",
+  "browserSignInErrorAccessDenied": "De aanmelding is geweigerd.",
+  "browserSignInErrorClientRejected": "De identiteitsprovider accepteert deze client niet. Controleer de client-ID, of de client openbaar is, en de redirect-URI ervan.",
+  "browserSignInErrorIdpError": "De identiteitsprovider kon de aanmelding niet voltooien. Probeer het opnieuw.",
+  "browserSignInErrorRefreshExpired": "Je aanmelding bij de identiteitsprovider is verlopen. Log opnieuw in.",
+  "browserSignInErrorConfigMismatch": "De instellingen voor inloggen via browser van deze server zijn gewijzigd. Log opnieuw in.",
+  "browserSignInErrorExchangeDisabled": "Tokenuitwisseling is uitgeschakeld op deze server. Een beheerder kan die inschakelen met ENABLE_OAUTH_TOKEN_EXCHANGE=true.",
+  "browserSignInErrorServerTooOld": "Deze server is te oud voor inloggen via browser. Er is Open WebUI 0.8 of later nodig.",
+  "browserSignInErrorCannotDetermineClient": "Open WebUI accepteert alleen tokens die aan vermelde clients zijn uitgegeven en kon de identiteitsprovider niet vragen aan welke client dit token is uitgegeven. Log in de app in, of vraag een beheerder OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS te controleren: dit vereist tokenintrospectie, die Google en Microsoft niet hebben.",
+  "browserSignInErrorAccessProhibited": "Open WebUI heeft dit account geweigerd. Mogelijk is het e-maildomein, de rol of deze client niet toegestaan.",
+  "browserSignInErrorMissingClaims": "De identiteitsprovider heeft het e-mailadres of de ID van het account niet gedeeld. Sta de scopes email en profile toe voor deze client.",
+  "browserSignInErrorUserNotFound": "Er hoort nog geen Open WebUI-account bij deze aanmelding. Log één keer in via de webinterface en probeer het daarna opnieuw.",
+  "browserSignInErrorUserMismatch": "Die aanmelding hoort bij een andere Open WebUI-gebruiker dan dit account.",
+  "browserSignInErrorTokenRejected": "Open WebUI kon de aanmelding niet controleren bij de identiteitsprovider. Probeer het opnieuw.",
+  "browserSignInErrorAuthenticationChanged": "Je aanmelding is intussen op de server gewijzigd. Probeer het opnieuw.",
+  "browserSignInErrorRateLimited": "Te veel inlogpogingen. Wacht even en probeer het daarna opnieuw.",
+  "browserSignInErrorNetwork": "Kan de server of identiteitsprovider niet bereiken. Controleer je verbinding.",
+  "browserSignInErrorTls": "Het certificaat van de server of identiteitsprovider wordt niet vertrouwd.",
+  "browserSignInErrorServerError": "Er ging iets mis bij de server of identiteitsprovider. Probeer het later opnieuw.",
   "ldap": "LDAP",
   "ldapDescription": "Aanmelden met uw LDAP-directorygegevens",
   "signInWithLdap": "Aanmelden met LDAP",
@@ -1168,7 +1245,6 @@
   "personalConnectionsTestInvalidTarget": "Voer eerst een geldige URL en een pad in.",
   "personalConnectionsTestUnsupportedAuth": "Deze authenticatiemodus kan hier niet worden getest.",
   "personalConnectionsUnsupported": "Deze verbinding gebruikt instellingen die de app niet kan bewerken. Je kunt haar nog wel in- of uitschakelen of verwijderen.",
-  "personalConnectionsDeleteTitle": "Verbinding verwijderen?",
   "personalConnectionsDeleteMessage": "{name} wordt verwijderd uit je Open WebUI-account.",
   "personalConnectionsUrlRequired": "Voer een URL in.",
   "personalConnectionsUrlInvalid": "Voer een volledige http- of https-URL in.",
@@ -1203,6 +1279,16 @@
   "terminalNoServersConfigured": "Geen terminalservers beschikbaar.",
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
+  },
+  "folderMachineOnly": "In deze map kan alleen {machine} worden gebruikt",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
   },
   "terminalConnectAction": "Verbinden",
   "@terminalConnectAction": {
@@ -1368,7 +1454,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Delen...",
+  "shareSystemSheet": "Delen…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -2094,8 +2180,6 @@
   "workspaceUnsupported": "Deze server ondersteunt geen werkruimtebeheer.",
   "workspaceLoadFailed": "Kan de werkruimte niet laden.",
   "workspaceRetry": "Opnieuw proberen",
-  "workspaceSelectItem": "Selecteer een item om de details te bekijken.",
-  "workspaceEditorComingSoon": "Deze editor komt beschikbaar in de volgende mijlpaal van de werkruimte.",
   "workspaceSearchHint": "Bronnen in de werkruimte zoeken",
   "workspaceLoadMore": "Meer laden",
   "workspaceAccessPublicDisabled": "Je hebt geen toestemming om dit openbaar te delen.",
@@ -2124,8 +2208,6 @@
   "workspaceEditorDiscardMessage": "Je niet-opgeslagen wijzigingen gaan verloren.",
   "workspaceEditorDiscardConfirm": "Weggooien",
   "workspaceEditorKeepEditing": "Verder bewerken",
-  "workspaceEditorSaveTooltip": "Wijzigingen opslaan",
-  "workspaceEditorSaving": "Opslaan…",
   "workspaceEditorMoreActions": "Meer acties",
   "workspaceImportChooseFile": "JSON-bestand kiezen",
   "workspaceImportPasteLabel": "Of plak JSON",
@@ -2338,10 +2420,6 @@
   "@workspaceModelDelete": {
     "description": "Action that deletes the model."
   },
-  "workspaceModelDeleteConfirmTitle": "Model verwijderen?",
-  "@workspaceModelDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a model."
-  },
   "workspaceModelDeleteConfirmMessage": "Hiermee wordt {name} definitief verwijderd.",
   "@workspaceModelDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a model.",
@@ -2387,10 +2465,6 @@
   "@workspaceModelDeleted": {
     "description": "Confirmation that the model was deleted."
   },
-  "workspaceModelAddAction": "Toevoegen",
-  "@workspaceModelAddAction": {
-    "description": "Confirm button in a small add-text dialog."
-  },
   "workspaceKnowledgeCreateTitle": "Nieuwe kennisbank",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2423,10 +2497,6 @@
   "@workspaceKnowledgeDelete": {
     "description": "Overflow action that deletes the knowledge base."
   },
-  "workspaceKnowledgeDeleteConfirmTitle": "Kennisbank verwijderen?",
-  "@workspaceKnowledgeDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a knowledge base."
-  },
   "workspaceKnowledgeDeleteConfirmMessage": "Hiermee wordt {name} definitief verwijderd en worden de bestanden ervan losgekoppeld.",
   "@workspaceKnowledgeDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a knowledge base.",
@@ -2439,10 +2509,6 @@
   "workspaceKnowledgeReset": "Resetten",
   "@workspaceKnowledgeReset": {
     "description": "Overflow action that removes all files from a knowledge base."
-  },
-  "workspaceKnowledgeResetConfirmTitle": "Kennisbank resetten?",
-  "@workspaceKnowledgeResetConfirmTitle": {
-    "description": "Confirmation dialog title for resetting a knowledge base."
   },
   "workspaceKnowledgeResetConfirmMessage": "Hiermee worden alle bestanden uit {name} verwijderd, maar de kennisbank blijft bestaan.",
   "@workspaceKnowledgeResetConfirmMessage": {
@@ -2513,22 +2579,6 @@
   "@workspaceKnowledgeFilesLoadFailed": {
     "description": "Error when the knowledge base file list fails to load."
   },
-  "workspaceKnowledgeRefreshFiles": "Vernieuwen",
-  "@workspaceKnowledgeRefreshFiles": {
-    "description": "Tooltip for the button that refreshes the knowledge file list."
-  },
-  "workspaceKnowledgeRoot": "Hoofdmap",
-  "@workspaceKnowledgeRoot": {
-    "description": "Breadcrumb label for the top level of a knowledge base."
-  },
-  "workspaceKnowledgeAddMenu": "Bestanden toevoegen",
-  "@workspaceKnowledgeAddMenu": {
-    "description": "Tooltip for the menu that adds files or folders to a knowledge base."
-  },
-  "workspaceKnowledgeUpload": "Bestand uploaden",
-  "@workspaceKnowledgeUpload": {
-    "description": "Menu item to upload a single local file into a knowledge base."
-  },
   "workspaceKnowledgeUploading": "{name} uploaden…",
   "@workspaceKnowledgeUploading": {
     "description": "Progress label shown while a file uploads into a knowledge base.",
@@ -2541,10 +2591,6 @@
   "workspaceKnowledgeUploadFailed": "Het bestand kon niet worden geüpload.",
   "@workspaceKnowledgeUploadFailed": {
     "description": "Error when uploading a file into a knowledge base fails."
-  },
-  "workspaceKnowledgeBatchAttach": "Meerdere bestanden uploaden",
-  "@workspaceKnowledgeBatchAttach": {
-    "description": "Menu item to upload several local files into a knowledge base at once."
   },
   "workspaceKnowledgeAttachExisting": "Serverbestand koppelen",
   "@workspaceKnowledgeAttachExisting": {
@@ -2589,10 +2635,6 @@
   "workspaceKnowledgeDeleteFolder": "Map verwijderen",
   "@workspaceKnowledgeDeleteFolder": {
     "description": "Action to delete a knowledge base directory."
-  },
-  "workspaceKnowledgeDeleteFolderConfirmTitle": "Map verwijderen?",
-  "@workspaceKnowledgeDeleteFolderConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a knowledge base directory."
   },
   "workspaceKnowledgeDeleteFolderConfirmMessage": "Bestanden in {name} worden naar de bovenliggende map verplaatst.",
   "@workspaceKnowledgeDeleteFolderConfirmMessage": {
@@ -2716,18 +2758,6 @@
   "@workspacePromptContentRequired": {
     "description": "Validation error when the prompt content is empty."
   },
-  "workspacePromptWriteTab": "Schrijven",
-  "@workspacePromptWriteTab": {
-    "description": "Toggle label for the editable prompt content view."
-  },
-  "workspacePromptPreviewTab": "Voorvertoning",
-  "@workspacePromptPreviewTab": {
-    "description": "Toggle label for the rendered markdown preview of the prompt content."
-  },
-  "workspacePromptPreviewEmpty": "Nog niets om te tonen.",
-  "@workspacePromptPreviewEmpty": {
-    "description": "Empty-state text shown in the prompt preview when there is no content."
-  },
   "workspacePromptTags": "Tags",
   "@workspacePromptTags": {
     "description": "Label for the prompt tags field."
@@ -2787,10 +2817,6 @@
   "workspacePromptDelete": "Prompt verwijderen",
   "@workspacePromptDelete": {
     "description": "Overflow action that deletes a prompt."
-  },
-  "workspacePromptDeleteConfirmTitle": "Prompt verwijderen?",
-  "@workspacePromptDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a prompt."
   },
   "workspacePromptDeleteConfirmMessage": "„{name}” wordt definitief verwijderd.",
   "@workspacePromptDeleteConfirmMessage": {
@@ -2885,10 +2911,6 @@
   "@workspacePromptHistoryDelete": {
     "description": "Action that deletes a prompt history entry."
   },
-  "workspacePromptHistoryDeleteConfirmTitle": "Versie verwijderen?",
-  "@workspacePromptHistoryDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a prompt version."
-  },
   "workspacePromptHistoryDeleteConfirmMessage": "Deze momentopname van de versie wordt verwijderd. Dit kan niet ongedaan worden gemaakt.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
@@ -2957,18 +2979,6 @@
   "@workspaceSkillContentRequired": {
     "description": "Validation error when the skill instructions are empty."
   },
-  "workspaceSkillWriteTab": "Schrijven",
-  "@workspaceSkillWriteTab": {
-    "description": "Toggle label for the editable skill instructions view."
-  },
-  "workspaceSkillPreviewTab": "Voorvertoning",
-  "@workspaceSkillPreviewTab": {
-    "description": "Toggle label for the rendered markdown preview of the skill instructions."
-  },
-  "workspaceSkillPreviewEmpty": "Nog niets om te tonen.",
-  "@workspaceSkillPreviewEmpty": {
-    "description": "Empty-state text shown in the skill preview when there is no content."
-  },
   "workspaceSkillManageAccess": "Toegang beheren",
   "@workspaceSkillManageAccess": {
     "description": "Action to open the sharing/access editor for a skill."
@@ -3001,10 +3011,6 @@
   "@workspaceSkillDelete": {
     "description": "Overflow action that deletes a skill."
   },
-  "workspaceSkillDeleteConfirmTitle": "Vaardigheid verwijderen?",
-  "@workspaceSkillDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a skill."
-  },
   "workspaceSkillDeleteConfirmMessage": "„{name}” wordt definitief verwijderd.",
   "@workspaceSkillDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a skill.",
@@ -3025,10 +3031,6 @@
   "workspaceSkillImportMarkdown": "Markdown importeren",
   "@workspaceSkillImportMarkdown": {
     "description": "Overflow action that imports a skill from a Markdown file into the create editor."
-  },
-  "workspaceSkillImportJson": "JSON importeren",
-  "@workspaceSkillImportJson": {
-    "description": "Overflow action that imports one or more skills from a JSON file."
   },
   "workspaceSkillImportMarkdownLoaded": "Markdown geladen. Controleer het en sla op om de vaardigheid te maken.",
   "@workspaceSkillImportMarkdownLoaded": {
@@ -3068,10 +3070,8 @@
   "workspaceToolClone": "Dupliceren",
   "workspaceToolCloneSuffix": "(kopie)",
   "workspaceToolDelete": "Verwijderen",
-  "workspaceToolDeleteConfirmTitle": "Tool verwijderen?",
   "workspaceToolDeleteConfirmMessage": "„{name}” wordt definitief verwijderd.",
   "workspaceToolImport": "Tools importeren",
-  "workspaceToolImportJson": "JSON importeren",
   "workspaceToolImportUrl": "Importeren via URL",
   "workspaceToolImportUrlTitle": "Tool importeren via URL",
   "workspaceToolImportUrlHint": "Voer een GitHub-URL naar het Python-bestand van een tool in",
@@ -3086,7 +3086,6 @@
   "workspaceToolManifestRequiredVersion": "Vereist Open WebUI {version}",
   "workspaceToolManifestFunding": "Financiering: {url}",
   "workspaceToolSpecs": "Gegenereerde specificaties",
-  "workspaceToolDetails": "Tooldetails",
   "workspaceToolFunctionCount": "{count, plural, =1{1 functie} other{{count} functies}}",
   "@workspaceToolFunctionCount": {"placeholders":{"count":{"type":"int"}}},
   "workspaceToolSpecsEmpty": "Er zijn geen specificaties voor deze tool gegenereerd.",
@@ -3172,6 +3171,8 @@
   "hermesConversationsTitle": "Gesprekken",
   "hermesBotsTitle": "Bots",
   "hermesConversationsLoadError": "Kan Hermes-gesprekken niet laden.\nControleer de verbinding in Instellingen → Hermes Agent.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Deze Hermes-verbinding kan niet in chats zoeken, dus alleen chattitels worden doorzocht.",
+  "hermesSearchTitlesOnlyUnreachable": "Hermes-zoeken is nu niet bereikbaar, dus alleen de titels van al geladen chats worden doorzocht.",
   "hermesSchedulesLoading": "Planningen laden…",
   "hermesSchedulesUnavailable": "Planningen niet beschikbaar",
   "hermesNoSchedulesYet": "Geen planningen",
@@ -3364,6 +3365,8 @@
   "hermesAuthNative": "Systeemeigen",
   "hermesAuthDashboard": "Dashboard",
   "hermesNativeSignIn": "Aanmelden met Hermes",
+  "hermesSwitchToNativeSignIn": "Overschakelen naar Aanmelden met Hermes",
+  "hermesNativeSignInOffer": "Deze server biedt ook Aanmelden met Hermes, dat rechtstreeks verbindt in plaats van via de dashboardpagina. Je meldt je nog één keer aan; de chats en instellingen van deze verbinding blijven behouden.",
   "hermesDashboardSignIn": "Dashboard-aanmelding openen",
   "hermesGatewayAccessHeaders": "Gateway-toegangsheaders",
   "hermesGatewayAccessHeadersHelp": "Optionele headers voor een beveiligd Hermes-dashboard.",
@@ -3503,8 +3506,10 @@
   "markdownShowLess": "Toon minder",
   "voiceBargeIn": "Onderbreken",
   "voiceBargeInDescription": "Blijft luisteren terwijl de assistent praat, zodat je hem kunt onderbreken.",
+  "voiceBargeInDeviceOnlyDescription": "Vereist spraakherkenning op het apparaat.",
   "voiceCallSpeakerOn": "Luidspreker inschakelen",
   "voiceCallSpeakerOff": "Luidspreker uitschakelen",
+  "voiceCallStopSpeaking": "Stop met spreken",
   "colorScheme": "Kleurenschema",
   "channelEmptyHint": "Maak een kanaal om een groepsgesprek te starten.",
   "passwordChangeDescription": "Werk je accountwachtwoord bij",
@@ -3707,6 +3712,7 @@
   "directImagesPerRequestSaveFailed": "Afbeeldingen per verzoek kon niet worden opgeslagen. Probeer het opnieuw.",
   "directModelTooManyImages": "Dit model accepteert minder afbeeldingen per verzoek dan deze chat heeft verstuurd. Verlaag Afbeeldingen per verzoek in de instellingen voor Directe verbindingen en probeer het opnieuw. Als dit bericht alleen al meer afbeeldingen heeft dan het model accepteert, verstuur het dan opnieuw met minder afbeeldingen.",
   "directToolLoopNoAnswer": "Het model bleef hulpmiddelen gebruiken zonder antwoord te geven. Probeer het opnieuw of zet webzoeken en hulpmiddelen uit.",
+  "heldReplyStillRunning": "De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien.",
   "directContextLimitOllamaNote": "Voor Ollama-modellen op je eigen server is een hier gekozen limiet ook het contextvenster waarmee Ollama het model laadt. Een groter venster gebruikt meer geheugen.",
   "directContextCompactionModelCount": "{count, plural, =1{1 model} other{{count} modellen}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -4286,13 +4292,11 @@
   "personalToolSettingsSaved": "Gereedschapsinstellingen opgeslagen",
   "personalToolSettingsLoadFailed": "Kan gereedschapsinstellingen niet laden.",
   "personalToolSettingsSaveFailed": "Kan gereedschapsinstellingen niet opslaan.",
-  "scheduledTaskDeleteTitle": "Geplande taak verwijderen?",
   "scheduledTaskRunning": "Bezig met uitvoeren…",
   "scheduledTaskRunFinished": "Uitvoering voltooid.",
   "scheduledTaskRunFailedNotice": "De uitvoering is mislukt. Zie Geschiedenis voor details.",
   "scheduledTaskLastRunFailed": "Laatste uitvoering mislukt",
   "scheduledTaskRruleRuns": "Draait: {summary}",
-  "scheduledTaskFolderSearchHint": "Mappen zoeken",
   "scheduledTasksEmptyHint": "Laat een model je instructies volgens schema uitvoeren, zoals een ochtendoverzicht van het nieuws.",
   "scheduledTasksShowAll": "Alle taken tonen",
   "personalConnectionsEmptyToolServersHint": "Voeg een OpenAPI-toolserver toe om de tools ervan in je chats te gebruiken.",
@@ -4729,6 +4733,7 @@
   "hermesErrorSession": "Deze chat kan hier niet verder",
   "hermesErrorBusy": "Hermes is bezig met deze chat",
   "hermesErrorGateway": "Hermes liep tegen een probleem aan",
+  "hermesErrorGatewaySignIn": "Uitgelogd bij Hermes",
   "hermesErrorDisk": "Hermes heeft geen schijfruimte meer",
   "hermesErrorUnknown": "Hermes kon dit antwoord niet afmaken",
   "hermesErrorBlocking": "Geblokkeerd tot dit is opgelost",
@@ -4780,12 +4785,211 @@
   "@hermesProcessKillFailed": {"placeholders": {"error": {"type": "String"}}},
   "modelPickerCodingAgents": "Codeeragents",
   "modelControlServiceTier": "Serviceniveau",
-  "scheduledTaskTerminalSearchHint": "Terminals zoeken",
   "scheduledTaskWorkingFolderLabel": "Werkmap",
   "scheduledTaskWorkingFolderHint": "Standaard van de terminal",
   "scheduledTaskTerminalRequired": "Kies de terminal waarop deze agent draait.",
   "scheduledTaskAgentNeedsChat": "De resultaten van een agent gaan naar een nieuwe chat.",
   "scheduledTaskAgentsLoading": "Agents van deze terminal laden…",
+  "personalizationMemoryGone": "Deze herinnering staat niet meer op de server. Ga terug om je herinneringen te zien.",
+  "hermesConnectionModeTitle": "Verbindingsmodus",
+  "hermesModeResponsesApi": "Responses API",
+  "hermesProfilesNeedUrl": "Voer eerst de URL van de Hermes-server in.",
+  "hermesProfilesNeedTest": "Test de verbinding en vernieuw daarna de profiellijst.",
+  "hermesProfilesNone": "Hermes gaf geen profielen terug.",
+  "hermesProfilesNeedSignIn": "Meld je aan en vernieuw daarna de profiellijst.",
+  "hermesNativeSignInFailed": "Aanmelden bij Hermes is mislukt of geannuleerd. Controleer of native PKCE is ingeschakeld en probeer het opnieuw.",
+  "hermesGatewaySignInAgain": "Opnieuw inloggen",
+  "hermesNativeSignInHelp": "Stel bij inloggen met een Hermes-wachtwoord HERMES_DASHBOARD_BASIC_AUTH_SECRET in op de gateway. Anders logt elke herstart van de gateway Conduit uit.",
+  "hermesDashboardSignInTitle": "Aanmelden bij Hermes",
+  "hermesDashboardSignInLoadFailed": "Aanmelden bij Hermes kon niet worden geladen.",
+  "hermesJobLastDeliveryError": "Bezorging: {error}",
+  "@hermesJobLastDeliveryError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesJobRunsLoadFailed": "De uitvoergeschiedenis kon niet worden geladen.",
+  "hermesJobPause": "Pauzeren",
+  "hermesJobResume": "Hervatten",
+  "hermesMcpAddServer": "MCP-server toevoegen",
+  "hermesMcpAddFromCatalog": "Toevoegen uit catalogus",
+  "hermesMcpLoadFailed": "MCP-servers konden niet worden geladen.",
+  "hermesMcpNone": "Geen MCP-servers ingesteld.",
+  "hermesMcpTest": "Testen",
+  "hermesMcpRemove": "Verwijderen",
+  "hermesMcpRemoveMessage": "Hiermee wordt de server uit Hermes verwijderd.",
+  "hermesMcpToolsList": "Tools: {tools}",
+  "@hermesMcpToolsList": {
+    "placeholders": {
+      "tools": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpToolFilter": "Toolfilter",
+  "hermesMcpToolFilterSummary": "Toolfilter: {filter}",
+  "@hermesMcpToolFilterSummary": {
+    "placeholders": {
+      "filter": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpAuthenticate": "Authenticeren",
+  "hermesMcpSetApiKey": "API-sleutel instellen",
+  "hermesMcpSetApiKeyFor": "API-sleutel voor {name}",
+  "@hermesMcpSetApiKeyFor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpHttpUrl": "HTTP-URL",
+  "hermesMcpStdioCommand": "Opdracht (stdio)",
+  "hermesMcpArguments": "Argumenten (één per regel)",
+  "hermesMcpApiKeyOptional": "API-sleutel (optioneel)",
+  "hermesMcpAdd": "Toevoegen",
+  "hermesMcpCatalogAsks": "Vraagt om {names}",
+  "@hermesMcpCatalogAsks": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpCatalogNeeds": "Vereist {names}, wat deze verbinding niet kan versturen. Voeg hem toe vanuit Hermes op je computer.",
+  "@hermesMcpCatalogNeeds": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpActionFailed": "De MCP-actie van Hermes is mislukt.",
+  "hermesMcpKeepsValues": "Hermes bewaart elke waarde voor {name}.",
+  "@hermesMcpKeepsValues": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpValueRequired": "{name} (verplicht)",
+  "@hermesMcpValueRequired": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpValueOptional": "{name} (optioneel)",
+  "@hermesMcpValueOptional": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpFillRequired": "Vul alle verplichte waarden in.",
+  "hermesMcpStillInstallingSignIn": "Hermes installeert {name} nog. Zodra hij in de lijst staat, meld je je aan met Authenticeren op zijn pagina.",
+  "@hermesMcpStillInstallingSignIn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpStillInstalling": "Hermes installeert {name} nog. Als het klaar is, verschijnt hij in de lijst.",
+  "@hermesMcpStillInstalling": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpAddedSignInUnfinished": "{name} is toegevoegd, maar het aanmelden is niet voltooid. Gebruik Authenticeren op zijn pagina om het opnieuw te proberen.",
+  "@hermesMcpAddedSignInUnfinished": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpResourcesPrompts": "Bronnen: {resources} · Prompts: {prompts}",
+  "@hermesMcpResourcesPrompts": {
+    "placeholders": {
+      "resources": {
+        "type": "int"
+      },
+      "prompts": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesMcpTestConnected": "Verbonden · Tools: {tools} · Bronnen: {resources} · Prompts: {prompts}",
+  "@hermesMcpTestConnected": {
+    "placeholders": {
+      "tools": {
+        "type": "int"
+      },
+      "resources": {
+        "type": "int"
+      },
+      "prompts": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesMcpTestFailed": "De MCP-test is mislukt.",
+  "scheduledTasksFilterLabel": "Tonen",
+  "personalConnectionsTurnOn": "Inschakelen",
+  "personalConnectionsTurnOff": "Uitschakelen",
+  "calendarDayEmpty": "Geen afspraken",
+  "workspaceModelCapabilityVision": "Beeldherkenning",
+  "@workspaceModelCapabilityVision": {
+    "description": "Model capability: understands images it is given."
+  },
+  "workspaceModelCapabilityFileUpload": "Bestanden uploaden",
+  "@workspaceModelCapabilityFileUpload": {
+    "description": "Model capability: accepts uploaded files."
+  },
+  "workspaceModelCapabilityCitations": "Bronvermeldingen",
+  "@workspaceModelCapabilityCitations": {
+    "description": "Model capability: cites its sources."
+  },
+  "workspaceModelCapabilityUsage": "Gebruik",
+  "@workspaceModelCapabilityUsage": {
+    "description": "Model capability: reports token usage."
+  },
+  "workspacePromptHistoryDiffRemovedLine": "Verwijderd: {line}",
+  "@workspacePromptHistoryDiffRemovedLine": {
+    "description": "What a screen reader says for a line removed in a comparison of two prompt versions; {line} is the line.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "workspacePromptHistoryDiffAddedLine": "Toegevoegd: {line}",
+  "@workspacePromptHistoryDiffAddedLine": {
+    "description": "What a screen reader says for a line added in a comparison of two prompt versions; {line} is the line.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "workspaceKnowledgeSourceLabel": "Bron",
+  "@workspaceKnowledgeSourceLabel": {
+    "description": "Label of the menu on the Knowledge list in Settings that filters bases by where they come from (all, local, connected)."
+  },
+  "workspaceKnowledgeUploadFiles": "Bestanden uploaden",
+  "@workspaceKnowledgeUploadFiles": {
+    "description": "Row in a knowledge base's files in Settings that opens the file picker to upload one or more files."
+  },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "Nieuwe melding",
   "pushReplyTitle": "Nieuw antwoord",
@@ -4910,5 +5114,289 @@
   "pushHermesCommandLatest": "Hiermee installeer je de nieuwste gepubliceerde versie van de plug-in.",
   "hermesJobCreatedNotifyFailed": "Taak gemaakt, maar de meldingen ervoor konden niet worden ingeschakeld.",
   "hermesJobUpdatedNotifyFailed": "Taak opgeslagen, maar de meldingen ervan konden niet worden gewijzigd.",
-  "hermesJobNotifyNeedsScheduled": "Zet Geplande taken aan bij Meldingen om dit te gebruiken."
+  "hermesJobNotifyNeedsScheduled": "Zet Geplande taken aan bij Meldingen om dit te gebruiken.",
+  "pushSettingsMenuAction": "Pushinstellingen",
+  "workspaceSkillCloneSaveFirst": "Sla je wijzigingen op of verwerp ze voordat je de vaardigheid dupliceert.",
+  "@workspaceSkillCloneSaveFirst": {
+    "description": "Said on a skill's editor when Duplicate is tapped with unsaved changes: Duplicate copies the skill as saved."
+  },
+  "workspaceSkillToggleSaveFirst": "Sla je wijzigingen op of verwerp ze voordat je de vaardigheid in- of uitschakelt.",
+  "@workspaceSkillToggleSaveFirst": {
+    "description": "Said on a skill's editor when its on/off switch is tapped with unsaved changes."
+  },
+  "hermesShowScheduledRuns": "Geplande uitvoeringen tonen",
+  "hermesShowScheduledRunsDescription": "Elke uitvoering van een geplande agent start een eigen chat. Zet dit uit om die chats uit de Hermes-lijst weg te laten. Vastgepinde chats blijven staan.",
+  "hermesScheduledRunsHidden": "{count, plural, =1{1 geplande uitvoering verborgen} other{{count} geplande uitvoeringen verborgen}}",
+  "@hermesScheduledRunsHidden": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
+  "hermesShowScheduledRunsAction": "Tonen",
+  "voiceCallLibreChatUnavailable": "Spraakoproepen zijn niet beschikbaar in LibreChat-chats.",
+  "messageHintTextForModel": "Vraag {modelName}",
+  "@messageHintTextForModel": {
+    "placeholders": {
+      "modelName": {
+        "type": "String",
+        "example": "Research Assistant"
+      }
+    }
+  },
+  "showModelNameInComposer": "Modelnaam in berichtveld tonen",
+  "showModelNameInComposerDescription": "Het lege berichtveld noemt het gekozen model in plaats van Conduit.",
+  "workspaceEditorAccountChanged": "Het ingelogde account is gewijzigd, dus je wijziging is niet opgeslagen.",
+  "@workspaceEditorAccountChanged": {
+    "description": "Shown on a Workspace skill or tool editor read again because the signed-in account changed while a change on it (a save, switch, duplicate, delete or valve save) was under way, when that change was never sent or failed."
+  },
+  "settingsAddAction": "Toevoegen",
+  "@settingsAddAction": {
+    "description": "Read aloud for the plus button in a Settings page's bar that adds an item, such as a calendar event."
+  },
+  "notificationCalendarTitle": "Agendaherinneringen",
+  "@notificationCalendarTitle": {
+    "description": "Toggle title for reminders of Open WebUI calendar events."
+  },
+  "notificationCalendarDescription": "Herinner me aan agenda-afspraken, ook als de app gesloten is.",
+  "@notificationCalendarDescription": {
+    "description": "Toggle description for calendar event reminders."
+  },
+  "notificationChannelCalendarName": "Agendaherinneringen",
+  "@notificationChannelCalendarName": {
+    "description": "Android notification channel name for calendar event reminders."
+  },
+  "notificationChannelCalendarDescription": "Herinneringen aan komende agenda-afspraken",
+  "@notificationChannelCalendarDescription": {
+    "description": "Android notification channel description for calendar event reminders."
+  },
+  "calendarReminderStartsAt": "Begint om {time}",
+  "@calendarReminderStartsAt": {
+    "description": "Body of a calendar event reminder: when the event starts. {time} is a clock time such as 14:30 or 2:30 PM.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "14:30"
+      }
+    }
+  },
+  "notificationCalendarExactTitle": "Exacte tijd",
+  "@notificationCalendarExactTitle": {
+    "description": "Settings row under Calendar Reminders on Android, shown when reminders cannot fire at the exact time. Opens the system's Alarms & reminders permission."
+  },
+  "notificationCalendarExactDescription": "Sta \"Wekkers en herinneringen\" toe zodat agendaherinneringen op de minuut komen.",
+  "@notificationCalendarExactDescription": {
+    "description": "Subtitle of the exact-timing row: why to allow Alarms & reminders."
+  },
+  "personalConnectionsKeyRemovedForNewAddress": "De opgeslagen sleutel wordt niet naar het nieuwe adres verzonden en wordt daarom verwijderd. Voer een sleutel in voor dit adres.",
+  "chatHeldMessageWaiting": "Wacht tot het huidige antwoord klaar is",
+  "@chatHeldMessageWaiting": {
+    "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
+  },
+  "personalConnectionsMovedToTether": "Deze server haalt persoonlijke hulpmiddelen en terminals nu via Tether van je apparaten.",
+  "@personalConnectionsMovedToTether": {
+    "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
+  },
+  "personalConnectionsSavedListUnused": "De server gebruikt de hier opgeslagen verbindingen niet meer. Ze blijven ter referentie bewaard.",
+  "@personalConnectionsSavedListUnused": {
+    "description": "Shown above the personal tool servers and terminals saved on a server that moved them to Tether: the server ignores them, and they are listed to read only."
+  },
+  "openWebUiDirectConnectionsMovedToTether": "Deze server heeft directe verbindingen naar Tether verplaatst. Modellen van je apparaten staan bij de andere modellen van de server.",
+  "@openWebUiDirectConnectionsMovedToTether": {
+    "description": "Shown in the Open WebUI section of Direct Connections settings when the server is 0.13.4 or later, which replaced the direct connections users kept on it with Tether, Open WebUI's companion app. Keep 'Tether' untranslated."
+  },
+  "composerYourDevices": "Je apparaten",
+  "@composerYourDevices": {
+    "description": "Heading in the message box's tools menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later)."
+  },
+  "tetherRelayInterrupted": "De verbinding met je apparaat is onderbroken. De bewerking kan toch zijn voltooid, dus controleer dat voordat je het opnieuw probeert.",
+  "@tetherRelayInterrupted": {
+    "description": "Shown for a reply or request Open WebUI relayed to one of the user's own devices through Tether when the relay broke: the operation may still have completed, so the user should check its result rather than repeat it."
+  },
+  "tetherRelayUnavailable": "Je apparaat is nu niet bereikbaar via Tether. Controleer of Tether erop draait.",
+  "@tetherRelayUnavailable": {
+    "description": "Shown when Open WebUI could not reach the user's own device through Tether: the device is offline or no longer offers the connection. Keep 'Tether' untranslated."
+  },
+  "tetherRelayBusy": "Je apparaat is via Tether bezig met andere verzoeken. Probeer het opnieuw als die klaar zijn.",
+  "@tetherRelayBusy": {
+    "description": "Shown when Open WebUI turned a request away because the user's device already runs as many Tether operations as it allows. Keep 'Tether' untranslated."
+  },
+  "knowledgeBaseEntire": "Hele kennisbank",
+  "@knowledgeBaseEntire": {
+    "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
+  },
+  "chatBackendSignInRequired": "Log in bij {backend} en probeer het opnieuw.",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "Hermes Agent is niet ingesteld. Verbind hem in Instellingen → Hermes Agent en probeer het opnieuw.",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "Dit model is niet meer beschikbaar. Kies een ander model en probeer het opnieuw.",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "Hermes Agent staat uit. Zet hem aan in Instellingen → Hermes Agent en probeer het opnieuw.",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "Toestemming voor tool vereist: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "{name} geweigerd",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "Resultaat van {name} bekijken",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "{name} wordt voorbereid…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "{name} wordt uitgevoerd…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "{name} niet voltooid",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "{name} mislukt",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "{name} wordt uitgevoerd…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "{name} gebruikt",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "Details",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "Invoer",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "Alles tonen ({count} tekens)",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "De voorvertoning is beschikbaar zodra het antwoord klaar is.",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "Ingesloten uitvoer",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "De voorvertoning van de ingesloten uitvoer wordt op verzoek geladen.",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "Ingesloten voorvertoning",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "Laad de ingesloten voorvertoning wanneer je die nodig hebt.",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "Kan ingesloten inhoud niet laden.",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "Kan ingesloten inhoud niet laden (HTTP {status}).",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "HTML-voorvertoning",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "SVG-voorvertoning",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "SVG-voorvertoning laden",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes neemt alleen bestanden aan in zijn eigen chats.",
+  "hermesFilesOnlyForHermesModels": "Bestanden die voor Hermes zijn toegevoegd, gaan alleen naar Hermes. Kies een Hermes-model of verwijder ze.",
+  "labsTitle": "Lab",
+  "labsArchivedChats": "Native gearchiveerde chats",
+  "labsFooter": "Probeer native versies van sommige schermen. Ze kunnen veranderen of verdwijnen. Hermes-sessies houden hun eigen lijst Gearchiveerd.",
+  "archivedChatsEmpty": "Geen gearchiveerde chats",
+  "memoryServerOff": "Herinneringen staan uit op deze server."
 }

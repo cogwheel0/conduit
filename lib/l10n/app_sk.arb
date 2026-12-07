@@ -2260,6 +2260,292 @@
   "@ssoLoadingLogin": {
     "description": "Loading message while SSO login page loads."
   },
+  "browserSignInContinueSubtitle": "Funguje s prístupovými a bezpečnostnými kľúčmi",
+  "@browserSignInContinueSubtitle": {
+    "description": "Subtitle under the button that signs in through the system browser."
+  },
+  "browserSignInWaiting": "Čaká sa na prehliadač…",
+  "@browserSignInWaiting": {
+    "description": "Shown on the sign-in button while the system browser is open for a sign-in."
+  },
+  "browserSignInUseInApp": "Prihlásiť sa v aplikácii",
+  "@browserSignInUseInApp": {
+    "description": "Button that signs in with the server's SSO page inside the app instead of the system browser."
+  },
+  "browserSignInSettings": "Nastavenia prihlásenia cez prehliadač…",
+  "@browserSignInSettings": {
+    "description": "Link that opens the settings for signing in through the system browser."
+  },
+  "browserSignInSetUp": "Nastaviť prihlásenie cez prehliadač (prístupové kľúče)",
+  "@browserSignInSetUp": {
+    "description": "Link that opens the setup for signing in through the system browser, where passkeys work."
+  },
+  "browserSignInHttpWarning": "Adresa tohto servera používa http, takže vaše prihlásenie prechádza sieťou nešifrované. Ak je to možné, použite adresu https.",
+  "@browserSignInHttpWarning": {
+    "description": "Warning on the sign-in page when browser sign-in is used with a server reached over plain http."
+  },
+  "browserSignInSessionExpired": "Vaše prihlásenie cez prehliadač skončilo. Prihláste sa znova.",
+  "@browserSignInSessionExpired": {
+    "description": "Sign-in error when a session signed in through the system browser could not be renewed."
+  },
+  "browserSignInSettingsTitle": "Prihlásenie cez prehliadač",
+  "@browserSignInSettingsTitle": {
+    "description": "Title of the sheet with the settings for signing in through the system browser."
+  },
+  "browserSignInSettingsDescription": "Prihlasujte sa cez prehliadač tohto zariadenia, v ktorom fungujú prístupové a bezpečnostné kľúče. Váš poskytovateľ identity potrebuje klienta zaregistrovaného pre Conduit.",
+  "@browserSignInSettingsDescription": {
+    "description": "Explanation at the top of the browser sign-in settings."
+  },
+  "browserSignInSharedNote": "Tieto nastavenia platia pre všetky účty na tomto serveri.",
+  "@browserSignInSharedNote": {
+    "description": "Note in the browser sign-in settings that they are shared by all accounts on the server."
+  },
+  "browserSignInUnavailable": "Tento server teraz nemôže použiť prihlásenie cez prehliadač. Vyžaduje Open WebUI 0.8 alebo novší s prihlásením cez OpenID Connect, Microsoft alebo Google.",
+  "@browserSignInUnavailable": {
+    "description": "Shown when browser sign-in settings are opened from a server's settings, but the server can't be reached or can't sign in through the browser."
+  },
+  "browserSignInProvider": "Poskytovateľ",
+  "@browserSignInProvider": {
+    "description": "Label of the choice of the server's sign-in provider to use in the browser."
+  },
+  "browserSignInClientId": "ID klienta",
+  "@browserSignInClientId": {
+    "description": "Label of the field for the ID of the identity provider client registered for Conduit."
+  },
+  "browserSignInClientIdHint": "ID klienta zaregistrovaného pre Conduit",
+  "@browserSignInClientIdHint": {
+    "description": "Hint in the client ID field of the browser sign-in settings."
+  },
+  "browserSignInAdvanced": "Pokročilé",
+  "@browserSignInAdvanced": {
+    "description": "Title of the expandable advanced section of the browser sign-in settings."
+  },
+  "browserSignInIssuer": "Vydavateľ (issuer)",
+  "@browserSignInIssuer": {
+    "description": "Label of the field for the identity provider's issuer URL."
+  },
+  "browserSignInIssuerDescription": "Potrebné, len ak Conduit nedokáže nájsť vášho poskytovateľa identity. Zadajte jeho vydavateľa (issuer) alebo URL jeho dokumentu discovery.",
+  "@browserSignInIssuerDescription": {
+    "description": "Explanation under the issuer field of the browser sign-in settings."
+  },
+  "browserSignInRedirectUri": "URI presmerovania",
+  "@browserSignInRedirectUri": {
+    "description": "Label of the redirect URI to register on the identity provider's client."
+  },
+  "browserSignInRedirectUriDescription": "Zaregistrujte tento URI presmerovania v klientovi. Klepnutím ho skopírujete.",
+  "@browserSignInRedirectUriDescription": {
+    "description": "Explanation of the copyable redirect URI in the browser sign-in settings."
+  },
+  "browserSignInGoogleClientIdHint": "Zadajte ID klienta Google typu iOS, aby sa zobrazil jeho URI presmerovania.",
+  "@browserSignInGoogleClientIdHint": {
+    "description": "Shown instead of the redirect URI while the Google client ID entered is not a valid one."
+  },
+  "browserSignInTest": "Otestovať",
+  "@browserSignInTest": {
+    "description": "Button that checks the browser sign-in settings against the server and identity provider."
+  },
+  "browserSignInTestIdentityProvider": "Poskytovateľ identity",
+  "@browserSignInTestIdentityProvider": {
+    "description": "Label of the test result row about finding the identity provider."
+  },
+  "browserSignInTestFound": "Nájdený: {issuer}",
+  "@browserSignInTestFound": {
+    "description": "Test result when the identity provider was found.",
+    "placeholders": {
+      "issuer": {
+        "type": "String",
+        "example": "https://id.example.com"
+      }
+    }
+  },
+  "browserSignInTestExchange": "Výmena tokenov",
+  "@browserSignInTestExchange": {
+    "description": "Label of the test result row about Open WebUI's token exchange."
+  },
+  "browserSignInTestExchangeOn": "Zapnutá",
+  "@browserSignInTestExchangeOn": {
+    "description": "Test result when Open WebUI's token exchange is on."
+  },
+  "browserSignInRemove": "Odstrániť",
+  "@browserSignInRemove": {
+    "description": "Button that removes the browser sign-in settings of the server."
+  },
+  "browserSignInRemoveTitle": "Odstrániť prihlásenie cez prehliadač?",
+  "@browserSignInRemoveTitle": {
+    "description": "Title of the confirmation before removing the browser sign-in settings."
+  },
+  "browserSignInRemoveMessage": "Účty na tomto serveri, ktoré sa prihlásili cez prehliadač, sa budú musieť prihlásiť znova.",
+  "@browserSignInRemoveMessage": {
+    "description": "Message of the confirmation before removing the browser sign-in settings."
+  },
+  "browserSignInChecklistTitle": "Na serveri a u poskytovateľa identity",
+  "@browserSignInChecklistTitle": {
+    "description": "Heading of the setup checklist in the browser sign-in settings."
+  },
+  "browserSignInChecklistExchange": "Open WebUI vo verzii 0.8 alebo novšej s ENABLE_OAUTH_TOKEN_EXCHANGE=true.",
+  "@browserSignInChecklistExchange": {
+    "description": "Checklist item: the server must allow token exchange. Keep the variable name untranslated."
+  },
+  "browserSignInChecklistClient": "Verejný klient s PKCE a bez tajného kľúča, s vyššie uvedeným URI presmerovania a rozsahmi openid, email, profile a offline_access.",
+  "@browserSignInChecklistClient": {
+    "description": "Checklist item: the client to register on the identity provider. Keep the scope names untranslated."
+  },
+  "browserSignInChecklistUsers": "Každý používateľ sa najprv raz prihlási vo webovom rozhraní: výmena tokenov nevytvára účty.",
+  "@browserSignInChecklistUsers": {
+    "description": "Checklist item: users must already exist in Open WebUI."
+  },
+  "browserSignInChecklistMicrosoft": "Microsoft: nastavte OAUTH_MERGE_ACCOUNTS_BY_EMAIL=true. Páruje používateľov podľa e-mailu pri všetkých poskytovateľoch, preto ju použite, len ak každý z nich overuje e-mailové adresy.",
+  "@browserSignInChecklistMicrosoft": {
+    "description": "Checklist item for Microsoft sign-in. Keep the variable name untranslated."
+  },
+  "browserSignInChecklistGoogle": "Google: použite klienta typu iOS. Jeho URI presmerovania vyplýva z jeho ID klienta.",
+  "@browserSignInChecklistGoogle": {
+    "description": "Checklist item for Google sign-in."
+  },
+  "browserSignInChecklistTrustedClients": "Ak poskytovateľ podporuje introspekciu tokenov, nastavte OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS tak, aby obsahovala ID tohto klienta (Open WebUI 0.11 alebo novšie). Bez nej môže ktorákoľvek aplikácia, ktorá má token používateľa od tohto poskytovateľa, vymeniť ho za reláciu tohto používateľa v Open WebUI.",
+  "@browserSignInChecklistTrustedClients": {
+    "description": "Checklist item for providers that may support token introspection: limit token exchange to listed clients, and the risk without it. Keep the variable name untranslated."
+  },
+  "browserSignInChecklistNoClientCheck": "Tento poskytovateľ funguje, len ak OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS nie je nastavená, pretože nepodporuje introspekciu tokenov. Zoznam platí pre všetkých poskytovateľov na serveri, takže bez neho môže ktorákoľvek aplikácia, ktorá má token používateľa od ktoréhokoľvek z nich, vymeniť ho za reláciu tohto používateľa v Open WebUI. Výmenu tokenov zapnite, len ak toto riziko akceptujete.",
+  "@browserSignInChecklistNoClientCheck": {
+    "description": "Checklist item for Google and Microsoft: they work only with the server-wide trusted-client list unset, and the risk that comes with it. Keep the variable name untranslated."
+  },
+  "browserSignInChecklistClaims": "Ak Open WebUI preberá roly alebo skupiny z deklarácií (claims), nastavte pre tohto klienta rovnaké deklarácie.",
+  "@browserSignInChecklistClaims": {
+    "description": "Checklist item: role and group claims must match Open WebUI's own client."
+  },
+  "browserSignInErrorBrowserUnavailable": "Žiadny prehliadač v tomto zariadení nedokáže prihlásenie vykonať. Namiesto toho sa prihláste v aplikácii.",
+  "@browserSignInErrorBrowserUnavailable": {
+    "description": "Browser sign-in error: no system browser is available."
+  },
+  "browserSignInErrorAuthTabRequired": "Prihlásenie cez Google vyžaduje prehliadač s podporou Auth Tab, napríklad Chrome. Nastavte taký prehliadač ako predvolený alebo sa prihláste v aplikácii.",
+  "@browserSignInErrorAuthTabRequired": {
+    "description": "Browser sign-in error on Android when the default browser can't return a Google sign-in."
+  },
+  "browserSignInErrorPresentationFailed": "Prehliadač sa nepodarilo otvoriť nad aplikáciou. Skúste to znova.",
+  "@browserSignInErrorPresentationFailed": {
+    "description": "Browser sign-in error when the system browser could not be shown."
+  },
+  "browserSignInErrorInvalidClientId": "Toto nie je ID klienta Google. Také ID sa končí na .apps.googleusercontent.com.",
+  "@browserSignInErrorInvalidClientId": {
+    "description": "Browser sign-in error when the Google client ID entered is not valid."
+  },
+  "browserSignInErrorProxySignInRequired": "Niečo pred týmto serverom vyžiadalo vlastné prihlásenie. Namiesto toho sa prihláste v aplikácii.",
+  "@browserSignInErrorProxySignInRequired": {
+    "description": "Browser sign-in error when a reverse proxy answered instead of Open WebUI."
+  },
+  "browserSignInErrorProbeNotFound": "Tento server neponúka prihlásenie cez tohto poskytovateľa.",
+  "@browserSignInErrorProbeNotFound": {
+    "description": "Browser sign-in error when Open WebUI has no sign-in for the provider."
+  },
+  "browserSignInErrorProviderNotConfigured": "Open WebUI nemá tohto poskytovateľa nastaveného na výmenu tokenov.",
+  "@browserSignInErrorProviderNotConfigured": {
+    "description": "Browser sign-in error when Open WebUI's token exchange doesn't know the provider."
+  },
+  "browserSignInErrorDiscoveryNotFound": "Vášho poskytovateľa identity sa nepodarilo nájsť. Zadajte jeho vydavateľa v nastaveniach prihlásenia cez prehliadač.",
+  "@browserSignInErrorDiscoveryNotFound": {
+    "description": "Browser sign-in error when the identity provider could not be discovered."
+  },
+  "browserSignInErrorInvalidIssuer": "Vydavateľ nie je platná adresa URL https.",
+  "@browserSignInErrorInvalidIssuer": {
+    "description": "Browser sign-in error when the issuer entered is not a URL."
+  },
+  "browserSignInErrorEndpointMismatch": "Tento vydavateľ nie je poskytovateľ identity, cez ktorého sa prihlasuje na tento server.",
+  "@browserSignInErrorEndpointMismatch": {
+    "description": "Browser sign-in error when the issuer entered belongs to another identity provider."
+  },
+  "browserSignInErrorInsecureIdp": "Poskytovateľ identity musí používať https.",
+  "@browserSignInErrorInsecureIdp": {
+    "description": "Browser sign-in error when the identity provider is not served over https."
+  },
+  "browserSignInErrorCallbackMismatch": "Prehliadač sa vrátil s neočakávanou odpoveďou. Skúste to znova.",
+  "@browserSignInErrorCallbackMismatch": {
+    "description": "Browser sign-in error when the browser returned to an unexpected address."
+  },
+  "browserSignInErrorStateMismatch": "Vrátené prihlásenie nie je to, ktoré spustil Conduit. Skúste to znova.",
+  "@browserSignInErrorStateMismatch": {
+    "description": "Browser sign-in error when the returned sign-in does not match the one started."
+  },
+  "browserSignInErrorIssuerMismatch": "Prihlásenie sa vrátilo od iného poskytovateľa identity. Skúste to znova.",
+  "@browserSignInErrorIssuerMismatch": {
+    "description": "Browser sign-in error when the returned sign-in names another issuer."
+  },
+  "browserSignInErrorNonceMismatch": "Odpoveď poskytovateľa identity nezodpovedá tomuto prihláseniu. Skúste to znova.",
+  "@browserSignInErrorNonceMismatch": {
+    "description": "Browser sign-in error when the ID token was not for this sign-in."
+  },
+  "browserSignInErrorAccessDenied": "Prihlásenie bolo odmietnuté.",
+  "@browserSignInErrorAccessDenied": {
+    "description": "Browser sign-in error when the user or identity provider declined."
+  },
+  "browserSignInErrorClientRejected": "Poskytovateľ identity tohto klienta neprijíma. Skontrolujte ID klienta, či je klient verejný, a jeho URI presmerovania.",
+  "@browserSignInErrorClientRejected": {
+    "description": "Browser sign-in error when the identity provider rejects Conduit's client."
+  },
+  "browserSignInErrorIdpError": "Poskytovateľ identity nedokázal dokončiť prihlásenie. Skúste to znova.",
+  "@browserSignInErrorIdpError": {
+    "description": "Browser sign-in error for any other failure at the identity provider."
+  },
+  "browserSignInErrorRefreshExpired": "Vaše prihlásenie u poskytovateľa identity skončilo. Prihláste sa znova.",
+  "@browserSignInErrorRefreshExpired": {
+    "description": "Browser sign-in error when the saved refresh token is no longer accepted."
+  },
+  "browserSignInErrorConfigMismatch": "Nastavenia prihlásenia cez prehliadač na tomto serveri sa zmenili. Prihláste sa znova.",
+  "@browserSignInErrorConfigMismatch": {
+    "description": "Browser sign-in error when the settings changed since the account signed in."
+  },
+  "browserSignInErrorExchangeDisabled": "Výmena tokenov je na tomto serveri vypnutá. Správca ju môže zapnúť pomocou ENABLE_OAUTH_TOKEN_EXCHANGE=true.",
+  "@browserSignInErrorExchangeDisabled": {
+    "description": "Browser sign-in error when Open WebUI's token exchange is off. Keep the variable name untranslated."
+  },
+  "browserSignInErrorServerTooOld": "Tento server je na prihlásenie cez prehliadač príliš starý. Vyžaduje Open WebUI vo verzii 0.8 alebo novšej.",
+  "@browserSignInErrorServerTooOld": {
+    "description": "Browser sign-in error when the server has no token exchange."
+  },
+  "browserSignInErrorCannotDetermineClient": "Open WebUI prijíma len tokeny vydané uvedeným klientom a od poskytovateľa identity sa nepodarilo zistiť, ktorému klientovi bol tento token vydaný. Prihláste sa v aplikácii alebo požiadajte správcu, aby skontroloval OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS: vyžaduje introspekciu tokenov, ktorú Google a Microsoft nemajú.",
+  "@browserSignInErrorCannotDetermineClient": {
+    "description": "Browser sign-in error when Open WebUI only trusts listed clients and cannot identify this token's client. Keep the variable name untranslated."
+  },
+  "browserSignInErrorAccessProhibited": "Open WebUI tento účet odmietol. Jeho e-mailová doména, rola alebo tento klient nemusia byť povolené.",
+  "@browserSignInErrorAccessProhibited": {
+    "description": "Browser sign-in error when Open WebUI prohibits the account."
+  },
+  "browserSignInErrorMissingClaims": "Poskytovateľ identity nezdieľal e-mail ani ID účtu. Povoľte pre tohto klienta rozsahy email a profile.",
+  "@browserSignInErrorMissingClaims": {
+    "description": "Browser sign-in error when the identity provider's user info lacks required claims."
+  },
+  "browserSignInErrorUserNotFound": "K tomuto prihláseniu zatiaľ nepatrí žiadny účet Open WebUI. Raz sa prihláste vo webovom rozhraní a potom to skúste znova.",
+  "@browserSignInErrorUserNotFound": {
+    "description": "Browser sign-in error when Open WebUI has no user for this identity yet."
+  },
+  "browserSignInErrorUserMismatch": "Toto prihlásenie patrí inému používateľovi Open WebUI než tento účet.",
+  "@browserSignInErrorUserMismatch": {
+    "description": "Browser sign-in error when the sign-in was for another user than the account."
+  },
+  "browserSignInErrorTokenRejected": "Open WebUI nedokázal overiť prihlásenie u poskytovateľa identity. Skúste to znova.",
+  "@browserSignInErrorTokenRejected": {
+    "description": "Browser sign-in error when Open WebUI could not validate the token with the identity provider."
+  },
+  "browserSignInErrorAuthenticationChanged": "Vaše prihlásenie sa medzitým na serveri zmenilo. Skúste to znova.",
+  "@browserSignInErrorAuthenticationChanged": {
+    "description": "Browser sign-in error when the account's sign-in changed on the server during the attempt."
+  },
+  "browserSignInErrorRateLimited": "Príliš veľa pokusov o prihlásenie. Chvíľu počkajte a potom to skúste znova.",
+  "@browserSignInErrorRateLimited": {
+    "description": "Browser sign-in error when requests are rate limited."
+  },
+  "browserSignInErrorNetwork": "Nepodarilo sa spojiť so serverom ani s poskytovateľom identity. Skontrolujte pripojenie.",
+  "@browserSignInErrorNetwork": {
+    "description": "Browser sign-in error when the server or identity provider could not be reached."
+  },
+  "browserSignInErrorTls": "Certifikát servera alebo poskytovateľa identity nie je dôveryhodný.",
+  "@browserSignInErrorTls": {
+    "description": "Browser sign-in error when a TLS certificate was not trusted."
+  },
+  "browserSignInErrorServerError": "Na serveri alebo u poskytovateľa identity nastala chyba. Skúste to neskôr znova.",
+  "@browserSignInErrorServerError": {
+    "description": "Browser sign-in error when the server or identity provider answered with a server error."
+  },
   "ldap": "LDAP",
   "@ldap": {
     "description": "Label for LDAP authentication option."
@@ -2621,10 +2907,6 @@
   "@personalConnectionsUnsupported": {
     "description": "Explains that a connection uses settings the app cannot edit, so it can only be switched or deleted."
   },
-  "personalConnectionsDeleteTitle": "Odstrániť pripojenie?",
-  "@personalConnectionsDeleteTitle": {
-    "description": "Title of the confirmation for deleting a personal connection."
-  },
   "personalConnectionsDeleteMessage": "{name} sa odstráni z vášho účtu Open WebUI.",
   "@personalConnectionsDeleteMessage": {
     "description": "Confirmation text naming the personal connection {name} that will be deleted.",
@@ -2707,6 +2989,16 @@
   "terminalNoServersConfigured": "Nie sú dostupné žiadne terminálové servery.",
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
+  },
+  "folderMachineOnly": "V tomto priečinku možno použiť iba {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
   },
   "terminalConnectAction": "Pripojiť",
   "@terminalConnectAction": {
@@ -2959,7 +3251,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Zdieľať...",
+  "shareSystemSheet": "Zdieľať…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -4017,8 +4309,6 @@
   "workspaceUnsupported": "Tento server nepodporuje správu pracovného priestoru.",
   "workspaceLoadFailed": "Pracovný priestor sa nepodarilo načítať.",
   "workspaceRetry": "Skúsiť znova",
-  "workspaceSelectItem": "Vyberte položku a zobrazte jej podrobnosti.",
-  "workspaceEditorComingSoon": "Tento editor bude k dispozícii v ďalšej etape pracovného priestoru.",
   "workspaceSearchHint": "Hľadať v prostriedkoch pracovného priestoru",
   "workspaceLoadMore": "Načítať ďalšie",
   "workspaceAccessPublicDisabled": "Nemáte oprávnenie zdieľať túto položku verejne.",
@@ -4047,8 +4337,6 @@
   "workspaceEditorDiscardMessage": "Neuložené zmeny sa stratia.",
   "workspaceEditorDiscardConfirm": "Zahodiť",
   "workspaceEditorKeepEditing": "Pokračovať v úpravách",
-  "workspaceEditorSaveTooltip": "Uložiť zmeny",
-  "workspaceEditorSaving": "Ukladá sa…",
   "workspaceEditorMoreActions": "Ďalšie akcie",
   "workspaceImportChooseFile": "Vybrať súbor JSON",
   "workspaceImportPasteLabel": "Alebo vložte JSON",
@@ -4261,10 +4549,6 @@
   "@workspaceModelDelete": {
     "description": "Action that deletes the model."
   },
-  "workspaceModelDeleteConfirmTitle": "Odstrániť model?",
-  "@workspaceModelDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a model."
-  },
   "workspaceModelDeleteConfirmMessage": "Model {name} sa natrvalo odstráni.",
   "@workspaceModelDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a model.",
@@ -4310,10 +4594,6 @@
   "@workspaceModelDeleted": {
     "description": "Confirmation that the model was deleted."
   },
-  "workspaceModelAddAction": "Pridať",
-  "@workspaceModelAddAction": {
-    "description": "Confirm button in a small add-text dialog."
-  },
   "workspaceKnowledgeCreateTitle": "Nová znalostná báza",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -4346,10 +4626,6 @@
   "@workspaceKnowledgeDelete": {
     "description": "Overflow action that deletes the knowledge base."
   },
-  "workspaceKnowledgeDeleteConfirmTitle": "Odstrániť znalostnú bázu?",
-  "@workspaceKnowledgeDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a knowledge base."
-  },
   "workspaceKnowledgeDeleteConfirmMessage": "Znalostná báza {name} sa natrvalo odstráni a jej súbory sa odpoja.",
   "@workspaceKnowledgeDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a knowledge base.",
@@ -4362,10 +4638,6 @@
   "workspaceKnowledgeReset": "Resetovať",
   "@workspaceKnowledgeReset": {
     "description": "Overflow action that removes all files from a knowledge base."
-  },
-  "workspaceKnowledgeResetConfirmTitle": "Resetovať znalostnú bázu?",
-  "@workspaceKnowledgeResetConfirmTitle": {
-    "description": "Confirmation dialog title for resetting a knowledge base."
   },
   "workspaceKnowledgeResetConfirmMessage": "Zo znalostnej bázy {name} sa odstránia všetky súbory, ale báza zostane zachovaná.",
   "@workspaceKnowledgeResetConfirmMessage": {
@@ -4436,22 +4708,6 @@
   "@workspaceKnowledgeFilesLoadFailed": {
     "description": "Error when the knowledge base file list fails to load."
   },
-  "workspaceKnowledgeRefreshFiles": "Obnoviť",
-  "@workspaceKnowledgeRefreshFiles": {
-    "description": "Tooltip for the button that refreshes the knowledge file list."
-  },
-  "workspaceKnowledgeRoot": "Koreň",
-  "@workspaceKnowledgeRoot": {
-    "description": "Breadcrumb label for the top level of a knowledge base."
-  },
-  "workspaceKnowledgeAddMenu": "Pridať súbory",
-  "@workspaceKnowledgeAddMenu": {
-    "description": "Tooltip for the menu that adds files or folders to a knowledge base."
-  },
-  "workspaceKnowledgeUpload": "Nahrať súbor",
-  "@workspaceKnowledgeUpload": {
-    "description": "Menu item to upload a single local file into a knowledge base."
-  },
   "workspaceKnowledgeUploading": "Nahráva sa {name}…",
   "@workspaceKnowledgeUploading": {
     "description": "Progress label shown while a file uploads into a knowledge base.",
@@ -4464,10 +4720,6 @@
   "workspaceKnowledgeUploadFailed": "Súbor sa nepodarilo nahrať.",
   "@workspaceKnowledgeUploadFailed": {
     "description": "Error when uploading a file into a knowledge base fails."
-  },
-  "workspaceKnowledgeBatchAttach": "Nahrať viac súborov",
-  "@workspaceKnowledgeBatchAttach": {
-    "description": "Menu item to upload several local files into a knowledge base at once."
   },
   "workspaceKnowledgeAttachExisting": "Pripojiť súbor zo servera",
   "@workspaceKnowledgeAttachExisting": {
@@ -4512,10 +4764,6 @@
   "workspaceKnowledgeDeleteFolder": "Odstrániť priečinok",
   "@workspaceKnowledgeDeleteFolder": {
     "description": "Action to delete a knowledge base directory."
-  },
-  "workspaceKnowledgeDeleteFolderConfirmTitle": "Odstrániť priečinok?",
-  "@workspaceKnowledgeDeleteFolderConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a knowledge base directory."
   },
   "workspaceKnowledgeDeleteFolderConfirmMessage": "Súbory z priečinka {name} sa presunú do nadradeného priečinka.",
   "@workspaceKnowledgeDeleteFolderConfirmMessage": {
@@ -4639,18 +4887,6 @@
   "@workspacePromptContentRequired": {
     "description": "Validation error when the prompt content is empty."
   },
-  "workspacePromptWriteTab": "Písať",
-  "@workspacePromptWriteTab": {
-    "description": "Toggle label for the editable prompt content view."
-  },
-  "workspacePromptPreviewTab": "Ukážka",
-  "@workspacePromptPreviewTab": {
-    "description": "Toggle label for the rendered markdown preview of the prompt content."
-  },
-  "workspacePromptPreviewEmpty": "Zatiaľ nie je čo zobraziť.",
-  "@workspacePromptPreviewEmpty": {
-    "description": "Empty-state text shown in the prompt preview when there is no content."
-  },
   "workspacePromptTags": "Štítky",
   "@workspacePromptTags": {
     "description": "Label for the prompt tags field."
@@ -4710,10 +4946,6 @@
   "workspacePromptDelete": "Odstrániť prompt",
   "@workspacePromptDelete": {
     "description": "Overflow action that deletes a prompt."
-  },
-  "workspacePromptDeleteConfirmTitle": "Odstrániť prompt?",
-  "@workspacePromptDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a prompt."
   },
   "workspacePromptDeleteConfirmMessage": "„{name}“ sa natrvalo odstráni.",
   "@workspacePromptDeleteConfirmMessage": {
@@ -4808,10 +5040,6 @@
   "@workspacePromptHistoryDelete": {
     "description": "Action that deletes a prompt history entry."
   },
-  "workspacePromptHistoryDeleteConfirmTitle": "Odstrániť verziu?",
-  "@workspacePromptHistoryDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a prompt version."
-  },
   "workspacePromptHistoryDeleteConfirmMessage": "Táto snímka verzie sa odstráni. Túto akciu nie je možné vrátiť späť.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
@@ -4880,18 +5108,6 @@
   "@workspaceSkillContentRequired": {
     "description": "Validation error when the skill instructions are empty."
   },
-  "workspaceSkillWriteTab": "Písať",
-  "@workspaceSkillWriteTab": {
-    "description": "Toggle label for the editable skill instructions view."
-  },
-  "workspaceSkillPreviewTab": "Ukážka",
-  "@workspaceSkillPreviewTab": {
-    "description": "Toggle label for the rendered markdown preview of the skill instructions."
-  },
-  "workspaceSkillPreviewEmpty": "Zatiaľ nie je čo zobraziť.",
-  "@workspaceSkillPreviewEmpty": {
-    "description": "Empty-state text shown in the skill preview when there is no content."
-  },
   "workspaceSkillManageAccess": "Spravovať prístup",
   "@workspaceSkillManageAccess": {
     "description": "Action to open the sharing/access editor for a skill."
@@ -4924,10 +5140,6 @@
   "@workspaceSkillDelete": {
     "description": "Overflow action that deletes a skill."
   },
-  "workspaceSkillDeleteConfirmTitle": "Odstrániť zručnosť?",
-  "@workspaceSkillDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a skill."
-  },
   "workspaceSkillDeleteConfirmMessage": "„{name}“ sa natrvalo odstráni.",
   "@workspaceSkillDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a skill.",
@@ -4948,10 +5160,6 @@
   "workspaceSkillImportMarkdown": "Importovať Markdown",
   "@workspaceSkillImportMarkdown": {
     "description": "Overflow action that imports a skill from a Markdown file into the create editor."
-  },
-  "workspaceSkillImportJson": "Importovať JSON",
-  "@workspaceSkillImportJson": {
-    "description": "Overflow action that imports one or more skills from a JSON file."
   },
   "workspaceSkillImportMarkdownLoaded": "Markdown bol načítaný. Skontrolujte ho a uložením vytvorte zručnosť.",
   "@workspaceSkillImportMarkdownLoaded": {
@@ -4991,10 +5199,8 @@
   "workspaceToolClone": "Duplikovať",
   "workspaceToolCloneSuffix": "(kópia)",
   "workspaceToolDelete": "Odstrániť",
-  "workspaceToolDeleteConfirmTitle": "Odstrániť nástroj?",
   "workspaceToolDeleteConfirmMessage": "„{name}“ sa natrvalo odstráni.",
   "workspaceToolImport": "Importovať nástroje",
-  "workspaceToolImportJson": "Importovať JSON",
   "workspaceToolImportUrl": "Importovať z URL",
   "workspaceToolImportUrlTitle": "Importovať nástroj z URL",
   "workspaceToolImportUrlHint": "Zadajte URL na GitHube k súboru Python nástroja",
@@ -5009,7 +5215,6 @@
   "workspaceToolManifestRequiredVersion": "Vyžaduje Open WebUI {version}",
   "workspaceToolManifestFunding": "Financovanie: {url}",
   "workspaceToolSpecs": "Vygenerované špecifikácie",
-  "workspaceToolDetails": "Podrobnosti nástroja",
   "workspaceToolFunctionCount": "Počet funkcií: {count}",
   "@workspaceToolFunctionCount": {"placeholders":{"count":{"type":"int"}}},
   "workspaceToolSpecsEmpty": "Pre tento nástroj sa nevygenerovali žiadne špecifikácie.",
@@ -5095,6 +5300,8 @@
   "hermesConversationsTitle": "Konverzácie",
   "hermesBotsTitle": "Boti",
   "hermesConversationsLoadError": "Konverzácie Hermes sa nepodarilo načítať.\nSkontrolujte pripojenie v časti Nastavenia → Hermes Agent.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Toto pripojenie Hermes nevie prehľadávať obsah četov, preto sa hľadá len v názvoch četov.",
+  "hermesSearchTitlesOnlyUnreachable": "Vyhľadávanie Hermes teraz nie je dostupné, preto sa hľadá len v názvoch už načítaných četov.",
   "hermesSchedulesLoading": "Načítavajú sa plány…",
   "hermesSchedulesUnavailable": "Plány nie sú k dispozícii",
   "hermesNoSchedulesYet": "Žiadne plány",
@@ -5287,6 +5494,8 @@
   "hermesAuthNative": "Natívne",
   "hermesAuthDashboard": "Nástenka",
   "hermesNativeSignIn": "Prihlásiť sa cez Hermes",
+  "hermesSwitchToNativeSignIn": "Prepnúť na Prihlásiť sa cez Hermes",
+  "hermesNativeSignInOffer": "Tento server ponúka aj Prihlásiť sa cez Hermes, ktoré sa pripája priamo, nie cez stránku nástenky. Prihlásite sa ešte raz; čety a nastavenia tohto pripojenia zostanú.",
   "hermesDashboardSignIn": "Otvoriť prihlásenie do nástenky",
   "hermesGatewayAccessHeaders": "Prístupové hlavičky brány",
   "hermesGatewayAccessHeadersHelp": "Voliteľné hlavičky pre chránenú nástenku Hermes.",
@@ -5426,8 +5635,10 @@
   "markdownShowLess": "Zobraziť menej",
   "voiceBargeIn": "Skákať do reči",
   "voiceBargeInDescription": "Počúva aj počas toho, ako asistent hovorí, takže ho môžete prerušiť.",
+  "voiceBargeInDeviceOnlyDescription": "Vyžaduje rozpoznávanie reči v zariadení.",
   "voiceCallSpeakerOn": "Zapnúť reproduktor",
   "voiceCallSpeakerOff": "Vypnúť reproduktor",
+  "voiceCallStopSpeaking": "Zastaviť hovorenie",
   "colorScheme": "Farebná schéma",
   "channelEmptyHint": "Vytvorte kanál a začnite skupinovú konverzáciu.",
   "passwordChangeDescription": "Aktualizovať heslo účtu",
@@ -5630,6 +5841,7 @@
   "directImagesPerRequestSaveFailed": "Nastavenie Obrázky na požiadavku sa nepodarilo uložiť. Skúste to znova.",
   "directModelTooManyImages": "Tento model prijíma v jednej požiadavke menej obrázkov, než tento chat odoslal. Znížte Obrázky na požiadavku v nastaveniach Priame pripojenia a skúste to znova. Ak samotná táto správa obsahuje viac obrázkov, než model prijíma, odošlite ju znova s menším počtom obrázkov.",
   "directToolLoopNoAnswer": "Model stále používal nástroje bez toho, aby odpovedal. Skúste to znova alebo vypnite vyhľadávanie na webe a nástroje.",
+  "heldReplyStillRunning": "Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli.",
   "directContextLimitOllamaNote": "Pri modeloch Ollama na vašom vlastnom serveri je tu zvolený limit zároveň veľkosťou kontextového okna, s ktorou Ollama model načíta. Väčšie okno spotrebuje viac pamäte.",
   "directContextCompactionModelCount": "{count, plural, one{{count} model} few{{count} modely} many{{count} modelu} other{{count} modelov}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -6209,13 +6421,11 @@
   "personalToolSettingsSaved": "Nastavenia nástrojov uložené",
   "personalToolSettingsLoadFailed": "Nastavenia nástrojov sa nepodarilo načítať.",
   "personalToolSettingsSaveFailed": "Nastavenia nástrojov sa nepodarilo uložiť.",
-  "scheduledTaskDeleteTitle": "Odstrániť naplánovanú úlohu?",
   "scheduledTaskRunning": "Prebieha…",
   "scheduledTaskRunFinished": "Spustenie bolo dokončené.",
   "scheduledTaskRunFailedNotice": "Spustenie zlyhalo. Podrobnosti nájdete v Histórii.",
   "scheduledTaskLastRunFailed": "Posledné spustenie zlyhalo",
   "scheduledTaskRruleRuns": "Spúšťa sa: {summary}",
-  "scheduledTaskFolderSearchHint": "Hľadať priečinky",
   "scheduledTasksEmptyHint": "Nechajte model plniť vaše pokyny podľa plánu, napríklad ranný prehľad správ.",
   "scheduledTasksShowAll": "Zobraziť všetky úlohy",
   "personalConnectionsEmptyToolServersHint": "Pridajte server nástrojov OpenAPI a používajte jeho nástroje v chatoch.",
@@ -6652,6 +6862,7 @@
   "hermesErrorSession": "Tento chat tu nemôže pokračovať",
   "hermesErrorBusy": "Hermes je s týmto chatom zaneprázdnený",
   "hermesErrorGateway": "Hermes narazil na problém",
+  "hermesErrorGatewaySignIn": "Odhlásené z Hermes",
   "hermesErrorDisk": "Hermesu došlo miesto na disku",
   "hermesErrorUnknown": "Hermes nemohol dokončiť túto odpoveď",
   "hermesErrorBlocking": "Zablokované, kým sa to nevyrieši",
@@ -6703,12 +6914,211 @@
   "@hermesProcessKillFailed": {"placeholders": {"error": {"type": "String"}}},
   "modelPickerCodingAgents": "Programovací agenti",
   "modelControlServiceTier": "Úroveň služby",
-  "scheduledTaskTerminalSearchHint": "Hľadať terminály",
   "scheduledTaskWorkingFolderLabel": "Pracovný priečinok",
   "scheduledTaskWorkingFolderHint": "Predvolený priečinok terminálu",
   "scheduledTaskTerminalRequired": "Vyberte terminál, na ktorom tento agent beží.",
   "scheduledTaskAgentNeedsChat": "Výsledky agenta sa ukladajú do nového chatu.",
   "scheduledTaskAgentsLoading": "Načítavajú sa agenti tohto terminálu…",
+  "personalizationMemoryGone": "Táto spomienka už na serveri nie je. Vráťte sa späť a zobrazte svoje spomienky.",
+  "hermesConnectionModeTitle": "Režim pripojenia",
+  "hermesModeResponsesApi": "Responses API",
+  "hermesProfilesNeedUrl": "Najprv zadajte URL servera Hermes.",
+  "hermesProfilesNeedTest": "Otestujte pripojenie a potom obnovte zoznam profilov.",
+  "hermesProfilesNone": "Hermes nevrátil žiadne profily.",
+  "hermesProfilesNeedSignIn": "Prihláste sa a potom obnovte zoznam profilov.",
+  "hermesNativeSignInFailed": "Prihlásenie do Hermes zlyhalo alebo bolo zrušené. Skontrolujte, či je zapnuté natívne PKCE, a skúste to znova.",
+  "hermesGatewaySignInAgain": "Znova sa prihlásiť",
+  "hermesNativeSignInHelp": "Pri prihlasovaní heslom Hermes nastavte na bráne HERMES_DASHBOARD_BASIC_AUTH_SECRET. Bez toho každý reštart brány Conduit odhlási.",
+  "hermesDashboardSignInTitle": "Prihlásenie do Hermes",
+  "hermesDashboardSignInLoadFailed": "Prihlásenie do Hermes sa nepodarilo načítať.",
+  "hermesJobLastDeliveryError": "Doručenie: {error}",
+  "@hermesJobLastDeliveryError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesJobRunsLoadFailed": "Históriu spustení sa nepodarilo načítať.",
+  "hermesJobPause": "Pozastaviť",
+  "hermesJobResume": "Obnoviť",
+  "hermesMcpAddServer": "Pridať MCP server",
+  "hermesMcpAddFromCatalog": "Pridať z katalógu",
+  "hermesMcpLoadFailed": "MCP servery sa nepodarilo načítať.",
+  "hermesMcpNone": "Nie sú nastavené žiadne MCP servery.",
+  "hermesMcpTest": "Otestovať",
+  "hermesMcpRemove": "Odstrániť",
+  "hermesMcpRemoveMessage": "Týmto odstránite server z Hermes.",
+  "hermesMcpToolsList": "Nástroje: {tools}",
+  "@hermesMcpToolsList": {
+    "placeholders": {
+      "tools": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpToolFilter": "Filter nástrojov",
+  "hermesMcpToolFilterSummary": "Filter nástrojov: {filter}",
+  "@hermesMcpToolFilterSummary": {
+    "placeholders": {
+      "filter": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpAuthenticate": "Overiť",
+  "hermesMcpSetApiKey": "Nastaviť API kľúč",
+  "hermesMcpSetApiKeyFor": "API kľúč pre {name}",
+  "@hermesMcpSetApiKeyFor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpHttpUrl": "HTTP URL",
+  "hermesMcpStdioCommand": "Príkaz (stdio)",
+  "hermesMcpArguments": "Argumenty (jeden na riadok)",
+  "hermesMcpApiKeyOptional": "API kľúč (voliteľné)",
+  "hermesMcpAdd": "Pridať",
+  "hermesMcpCatalogAsks": "Žiada o {names}",
+  "@hermesMcpCatalogAsks": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpCatalogNeeds": "Vyžaduje {names}, čo toto pripojenie nemôže odoslať. Pridajte ho z Hermes vo svojom počítači.",
+  "@hermesMcpCatalogNeeds": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpActionFailed": "Akcia MCP v Hermes zlyhala.",
+  "hermesMcpKeepsValues": "Hermes uloží každú hodnotu pre {name}.",
+  "@hermesMcpKeepsValues": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpValueRequired": "{name} (povinné)",
+  "@hermesMcpValueRequired": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpValueOptional": "{name} (voliteľné)",
+  "@hermesMcpValueOptional": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpFillRequired": "Vyplňte všetky povinné hodnoty.",
+  "hermesMcpStillInstallingSignIn": "Hermes stále inštaluje {name}. Keď sa zobrazí v zozname, prihláste sa cez Overiť na jeho stránke.",
+  "@hermesMcpStillInstallingSignIn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpStillInstalling": "Hermes stále inštaluje {name}. Po dokončení sa zobrazí v zozname.",
+  "@hermesMcpStillInstalling": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpAddedSignInUnfinished": "{name} bol pridaný, ale prihlásenie sa nedokončilo. Skúste to znova cez Overiť na jeho stránke.",
+  "@hermesMcpAddedSignInUnfinished": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpResourcesPrompts": "Zdroje: {resources} · Prompty: {prompts}",
+  "@hermesMcpResourcesPrompts": {
+    "placeholders": {
+      "resources": {
+        "type": "int"
+      },
+      "prompts": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesMcpTestConnected": "Pripojené · Nástroje: {tools} · Zdroje: {resources} · Prompty: {prompts}",
+  "@hermesMcpTestConnected": {
+    "placeholders": {
+      "tools": {
+        "type": "int"
+      },
+      "resources": {
+        "type": "int"
+      },
+      "prompts": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesMcpTestFailed": "Test MCP zlyhal.",
+  "scheduledTasksFilterLabel": "Zobraziť",
+  "personalConnectionsTurnOn": "Zapnúť",
+  "personalConnectionsTurnOff": "Vypnúť",
+  "calendarDayEmpty": "Žiadne udalosti",
+  "workspaceModelCapabilityVision": "Videnie",
+  "@workspaceModelCapabilityVision": {
+    "description": "Model capability: understands images it is given."
+  },
+  "workspaceModelCapabilityFileUpload": "Nahrávanie súborov",
+  "@workspaceModelCapabilityFileUpload": {
+    "description": "Model capability: accepts uploaded files."
+  },
+  "workspaceModelCapabilityCitations": "Citácie",
+  "@workspaceModelCapabilityCitations": {
+    "description": "Model capability: cites its sources."
+  },
+  "workspaceModelCapabilityUsage": "Využitie",
+  "@workspaceModelCapabilityUsage": {
+    "description": "Model capability: reports token usage."
+  },
+  "workspacePromptHistoryDiffRemovedLine": "Odstránené: {line}",
+  "@workspacePromptHistoryDiffRemovedLine": {
+    "description": "What a screen reader says for a line removed in a comparison of two prompt versions; {line} is the line.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "workspacePromptHistoryDiffAddedLine": "Pridané: {line}",
+  "@workspacePromptHistoryDiffAddedLine": {
+    "description": "What a screen reader says for a line added in a comparison of two prompt versions; {line} is the line.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "workspaceKnowledgeSourceLabel": "Zdroj",
+  "@workspaceKnowledgeSourceLabel": {
+    "description": "Label of the menu on the Knowledge list in Settings that filters bases by where they come from (all, local, connected)."
+  },
+  "workspaceKnowledgeUploadFiles": "Nahrať súbory",
+  "@workspaceKnowledgeUploadFiles": {
+    "description": "Row in a knowledge base's files in Settings that opens the file picker to upload one or more files."
+  },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "Nové upozornenie",
   "pushReplyTitle": "Nová odpoveď",
@@ -6833,5 +7243,289 @@
   "pushHermesCommandLatest": "Týmto sa nainštaluje najnovšia zverejnená verzia pluginu.",
   "hermesJobCreatedNotifyFailed": "Úloha bola vytvorená, ale upozornenia pre ňu sa nepodarilo zapnúť.",
   "hermesJobUpdatedNotifyFailed": "Úloha bola uložená, ale jej upozornenia sa nepodarilo zmeniť.",
-  "hermesJobNotifyNeedsScheduled": "Ak to chcete použiť, zapnite v Upozorneniach Naplánované úlohy."
+  "hermesJobNotifyNeedsScheduled": "Ak to chcete použiť, zapnite v Upozorneniach Naplánované úlohy.",
+  "pushSettingsMenuAction": "Nastavenia push",
+  "workspaceSkillCloneSaveFirst": "Pred duplikovaním zručnosti zmeny uložte alebo zahoďte.",
+  "@workspaceSkillCloneSaveFirst": {
+    "description": "Said on a skill's editor when Duplicate is tapped with unsaved changes: Duplicate copies the skill as saved."
+  },
+  "workspaceSkillToggleSaveFirst": "Pred zapnutím alebo vypnutím zručnosti zmeny uložte alebo zahoďte.",
+  "@workspaceSkillToggleSaveFirst": {
+    "description": "Said on a skill's editor when its on/off switch is tapped with unsaved changes."
+  },
+  "hermesShowScheduledRuns": "Zobrazovať naplánované spustenia",
+  "hermesShowScheduledRunsDescription": "Každé spustenie naplánovaného agenta vytvorí vlastný chat. Vypnutím tieto chaty vynecháte zo zoznamu Hermes. Pripnuté zostanú.",
+  "hermesScheduledRunsHidden": "{count, plural, one{Skryté 1 naplánované spustenie} few{Skryté {count} naplánované spustenia} other{Skrytých {count} naplánovaných spustení}}",
+  "@hermesScheduledRunsHidden": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
+  "hermesShowScheduledRunsAction": "Zobraziť",
+  "voiceCallLibreChatUnavailable": "Hlasové hovory nie sú v chatoch LibreChat k dispozícii.",
+  "messageHintTextForModel": "Opýtať sa modelu {modelName}",
+  "@messageHintTextForModel": {
+    "placeholders": {
+      "modelName": {
+        "type": "String",
+        "example": "Research Assistant"
+      }
+    }
+  },
+  "showModelNameInComposer": "Zobrazovať názov modelu v poli správy",
+  "showModelNameInComposerDescription": "Prázdne pole správy uvádza názov vybraného modelu namiesto Conduitu.",
+  "workspaceEditorAccountChanged": "Prihlásený účet sa zmenil, preto sa vaša zmena neuložila.",
+  "@workspaceEditorAccountChanged": {
+    "description": "Shown on a Workspace skill or tool editor read again because the signed-in account changed while a change on it (a save, switch, duplicate, delete or valve save) was under way, when that change was never sent or failed."
+  },
+  "settingsAddAction": "Pridať",
+  "@settingsAddAction": {
+    "description": "Read aloud for the plus button in a Settings page's bar that adds an item, such as a calendar event."
+  },
+  "notificationCalendarTitle": "Pripomienky kalendára",
+  "@notificationCalendarTitle": {
+    "description": "Toggle title for reminders of Open WebUI calendar events."
+  },
+  "notificationCalendarDescription": "Pripomínať udalosti v kalendári, aj keď je aplikácia zatvorená.",
+  "@notificationCalendarDescription": {
+    "description": "Toggle description for calendar event reminders."
+  },
+  "notificationChannelCalendarName": "Pripomienky kalendára",
+  "@notificationChannelCalendarName": {
+    "description": "Android notification channel name for calendar event reminders."
+  },
+  "notificationChannelCalendarDescription": "Pripomienky nadchádzajúcich udalostí v kalendári",
+  "@notificationChannelCalendarDescription": {
+    "description": "Android notification channel description for calendar event reminders."
+  },
+  "calendarReminderStartsAt": "Začína o {time}",
+  "@calendarReminderStartsAt": {
+    "description": "Body of a calendar event reminder: when the event starts. {time} is a clock time such as 14:30 or 2:30 PM.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "14:30"
+      }
+    }
+  },
+  "notificationCalendarExactTitle": "Presný čas",
+  "@notificationCalendarExactTitle": {
+    "description": "Settings row under Calendar Reminders on Android, shown when reminders cannot fire at the exact time. Opens the system's Alarms & reminders permission."
+  },
+  "notificationCalendarExactDescription": "Povoľte „Budíky a pripomienky“, aby pripomienky kalendára prichádzali presne na minútu.",
+  "@notificationCalendarExactDescription": {
+    "description": "Subtitle of the exact-timing row: why to allow Alarms & reminders."
+  },
+  "personalConnectionsKeyRemovedForNewAddress": "Uložený kľúč sa na novú adresu neodošle, preto sa odstráni. Zadajte kľúč pre túto adresu.",
+  "chatHeldMessageWaiting": "Čaká na dokončenie aktuálnej odpovede",
+  "@chatHeldMessageWaiting": {
+    "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
+  },
+  "personalConnectionsMovedToTether": "Tento server teraz preberá osobné nástroje a terminály z vašich zariadení cez Tether.",
+  "@personalConnectionsMovedToTether": {
+    "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
+  },
+  "personalConnectionsSavedListUnused": "Server už pripojenia uložené tu nepoužíva. Zostávajú tu pre informáciu.",
+  "@personalConnectionsSavedListUnused": {
+    "description": "Shown above the personal tool servers and terminals saved on a server that moved them to Tether: the server ignores them, and they are listed to read only."
+  },
+  "openWebUiDirectConnectionsMovedToTether": "Tento server presunul priame pripojenia do aplikácie Tether. Modely z vašich zariadení sa zobrazujú spolu s jeho ostatnými modelmi.",
+  "@openWebUiDirectConnectionsMovedToTether": {
+    "description": "Shown in the Open WebUI section of Direct Connections settings when the server is 0.13.4 or later, which replaced the direct connections users kept on it with Tether, Open WebUI's companion app. Keep 'Tether' untranslated."
+  },
+  "composerYourDevices": "Vaše zariadenia",
+  "@composerYourDevices": {
+    "description": "Heading in the message box's tools menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later)."
+  },
+  "tetherRelayInterrupted": "Spojenie s vaším zariadením sa prerušilo. Operácia mohla aj tak prebehnúť, preto ju pred opakovaním skontrolujte.",
+  "@tetherRelayInterrupted": {
+    "description": "Shown for a reply or request Open WebUI relayed to one of the user's own devices through Tether when the relay broke: the operation may still have completed, so the user should check its result rather than repeat it."
+  },
+  "tetherRelayUnavailable": "Vaše zariadenie teraz nie je cez Tether dostupné. Skontrolujte, či je na ňom spustený Tether.",
+  "@tetherRelayUnavailable": {
+    "description": "Shown when Open WebUI could not reach the user's own device through Tether: the device is offline or no longer offers the connection. Keep 'Tether' untranslated."
+  },
+  "tetherRelayBusy": "Vaše zariadenie cez Tether spracúva iné požiadavky. Skúste to znova, keď sa dokončia.",
+  "@tetherRelayBusy": {
+    "description": "Shown when Open WebUI turned a request away because the user's device already runs as many Tether operations as it allows. Keep 'Tether' untranslated."
+  },
+  "knowledgeBaseEntire": "Celá znalostná báza",
+  "@knowledgeBaseEntire": {
+    "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
+  },
+  "chatBackendSignInRequired": "Prihláste sa do {backend} a skúste to znova.",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "Hermes Agent nie je nastavený. Pripojte ho v časti Nastavenia → Hermes Agent a skúste to znova.",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "Tento model už nie je k dispozícii. Vyberte iný model a skúste to znova.",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "Hermes Agent je vypnutý. Zapnite ho v časti Nastavenia → Hermes Agent a skúste to znova.",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "Nástroj vyžaduje schválenie: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "Zamietnuté: {name}",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "Zobraziť výsledok: {name}",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "Pripravuje sa {name}…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "Vykonáva sa {name}…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "Nedokončené: {name}",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "Zlyhalo: {name}",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "Spúšťa sa {name}…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "Použité: {name}",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "Podrobnosti",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "Vstup",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "Zobraziť všetko ({count, plural, one{{count} znak} few{{count} znaky} many{{count} znaku} other{{count} znakov}})",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "Ukážka bude k dispozícii po dokončení odpovede.",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "Vložený výstup",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "Ukážka vloženého výstupu sa načíta na požiadanie.",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "Vložená ukážka",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "Vložená ukážka sa načíta, keď ju budete potrebovať.",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "Vložený obsah sa nepodarilo načítať.",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "Vložený obsah sa nepodarilo načítať (HTTP {status}).",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "Ukážka HTML",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "Ukážka SVG",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "Načítať ukážku SVG",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes prijíma súbory len vo svojich vlastných chatoch.",
+  "hermesFilesOnlyForHermesModels": "Súbory pridané pre Hermes idú len do Hermes. Vyberte model Hermes alebo ich odstráňte.",
+  "labsTitle": "Laboratórium",
+  "labsArchivedChats": "Natívne archivované chaty",
+  "labsFooter": "Vyskúšajte natívne verzie niektorých obrazoviek. Môžu sa zmeniť alebo zmiznúť. Relácie Hermes majú vlastný zoznam Archivované.",
+  "archivedChatsEmpty": "Žiadne archivované chaty",
+  "memoryServerOff": "Pamäte sú na tomto serveri vypnuté."
 }

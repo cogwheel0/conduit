@@ -11,6 +11,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/auth/oidc/oidc_pkce.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/network/external_link.dart';
@@ -23,13 +24,19 @@ import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_context_usage.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
+import 'package:conduit_core/features/hermes/models/hermes_gateway_model.dart';
+import 'package:conduit_core/features/hermes/models/hermes_gateway_settings.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
+import 'package:conduit_core/features/hermes/models/hermes_side_task.dart';
+import 'package:conduit_core/features/hermes/models/hermes_slash_command.dart';
 import 'package:conduit_core/features/hermes/models/hermes_todo.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_http_transport.dart';
@@ -41,18 +48,26 @@ import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session.dart'
+    show kHermesScheduledSessionSource, kMaxHermesSessionTitleCharacters;
 
 part 'hermes_desktop_administration.dart';
 part 'hermes_desktop_audio.dart';
 part 'hermes_desktop_auth_rest.dart';
 part 'hermes_desktop_bots.dart';
+part 'hermes_desktop_chat_commands.dart';
 part 'hermes_desktop_background_work.dart';
 part 'hermes_desktop_canonical.dart';
 part 'hermes_desktop_context.dart';
 part 'hermes_desktop_event_projection.dart';
+part 'hermes_desktop_gateway_model.dart';
+part 'hermes_desktop_gateway_settings.dart';
 part 'hermes_desktop_live_runtime.dart';
+part 'hermes_desktop_queue.dart';
 part 'hermes_desktop_raw_rest.dart';
 part 'hermes_desktop_rooms.dart';
+part 'hermes_desktop_session_titles.dart';
+part 'hermes_desktop_session_tools.dart';
 part 'hermes_desktop_todos.dart';
 part 'hermes_desktop_turn_runtime.dart';
 part 'hermes_desktop_working_directories.dart';
@@ -60,6 +75,25 @@ part 'hermes_desktop_working_directories.dart';
 typedef HermesDesktopCredentialsWriter = Future<void> Function(
   HermesDesktopCredentials credentials,
 );
+
+/// The gateway tokens stored for a client's connection, read as it is about
+/// to renew. Another client may have rotated them since it read its own.
+typedef HermesDesktopTokensReader = Future<HermesDesktopTokenSet?> Function();
+
+/// Runs [action] while no other client of the same gateway connection runs
+/// one: a renewal reads the stored tokens, spends their refresh token and
+/// saves the new ones, and a sign-in reads and replaces them, each as one
+/// step.
+typedef HermesDesktopTokenGuard =
+    Future<T> Function<T>(Future<T> Function() action);
+
+/// A [HermesDesktopCredentialsWriter] refused a token rotation because
+/// another client of the same gateway tokens stored its own first. The
+/// stored tokens are the newer ones; nobody signed out.
+final class HermesTokenRotationSuperseded extends StateError {
+  HermesTokenRotationSuperseded()
+    : super('Another client stored a newer Hermes token rotation.');
+}
 
 ({String? model, String? provider}) hermesDesktopSessionModelSelection(
   String? model,
@@ -188,17 +222,59 @@ Future<List<Map<String, dynamic>>> loadHermesDesktopTranscriptPages(
   return messages;
 }
 
+/// Each session's last usable transcript. Forgetting one ([remove],
+/// [clear]) also fences the reads already out: what one that began before
+/// read may hold turns since taken off, so it is never kept, nor preferred
+/// to a later read ([markOf]).
+final class _LastTranscripts
+    extends MapBase<String, List<Map<String, dynamic>>> {
+  final Map<String, List<Map<String, dynamic>>> _rows = {};
+  final Map<String, int> _forgotten = {};
+  var _cleared = 0;
+
+  /// Unchanged for as long as nothing forgets [id]'s transcript.
+  (int, int) markOf(String id) => (_cleared, _forgotten[id] ?? 0);
+
+  @override
+  List<Map<String, dynamic>>? operator [](Object? key) => _rows[key];
+
+  @override
+  void operator []=(String key, List<Map<String, dynamic>> value) =>
+      _rows[key] = value;
+
+  @override
+  Iterable<String> get keys => _rows.keys;
+
+  @override
+  List<Map<String, dynamic>>? remove(Object? key) {
+    if (key is String) _forgotten[key] = (_forgotten[key] ?? 0) + 1;
+    return _rows.remove(key);
+  }
+
+  @override
+  void clear() {
+    _cleared++;
+    _rows.clear();
+  }
+}
+
 @visibleForTesting
 List<Map<String, dynamic>> preferLastUsableHermesTranscript(
   List<Map<String, dynamic>> previous,
   List<Map<String, dynamic>> candidate,
 ) => candidate.length < previous.length ? previous : candidate;
 
+/// Whether a request refused with [previous] may go again with [refreshed]:
+/// other tokens, not expired. A renewal Hermes could not answer leaves the
+/// held ones, or expired ones taken up from another client.
 @visibleForTesting
 bool hermesNativeRefreshAllowsRetry(
   HermesDesktopTokenSet? previous,
   HermesDesktopTokenSet? refreshed,
-) => refreshed != null && !identical(previous, refreshed);
+) =>
+    refreshed != null &&
+    !identical(previous, refreshed) &&
+    !refreshed.expiresWithin(Duration.zero);
 
 @visibleForTesting
 bool hermesSlashNeedsCommandDispatch(HermesDesktopRpcException error) =>
@@ -236,8 +312,11 @@ final class HermesDesktopApiService
     Dio? dio,
     HermesDesktopRpcClient? rpc,
     OpenExternalUrlPort? openExternalUrl,
+    BrowserAuthPort? browserAuth,
     HermesDashboardBridgeFactory? dashboardBridgeFactory,
     this.onCredentialsChanged,
+    HermesDesktopTokensReader? readStoredTokens,
+    HermesDesktopTokenGuard? guardTokens,
     HermesModelSwitchPrompt? confirmModelSwitch,
     @visibleForTesting
     this.gatewayStartRetryDelays = const [
@@ -253,6 +332,9 @@ final class HermesDesktopApiService
     @visibleForTesting
     this.pendingCompactionDeadline = const Duration(minutes: 15),
   }) : _openExternalUrl = openExternalUrl ?? const NullOpenExternalUrlPort(),
+       _browserAuth = browserAuth ?? const NullBrowserAuthPort(),
+       _readStoredTokens = readStoredTokens,
+       _guardTokens = guardTokens,
        _dashboardBridgeFactory = dashboardBridgeFactory,
        _confirmModelSwitch = confirmModelSwitch,
        _nativeTokens = config.desktopCredentials?.nativeTokens,
@@ -283,6 +365,20 @@ final class HermesDesktopApiService
   /// sidecar has no browser and refuses, and the flow reports that it could
   /// not start rather than waiting for a callback nothing will send.
   final OpenExternalUrlPort _openExternalUrl;
+
+  /// Runs native sign-in in the system browser's sheet, which returns to
+  /// the app by itself; without one, [_openExternalUrl] opens the page.
+  final BrowserAuthPort _browserAuth;
+
+  /// Read before a renewal: other clients of the same gateway tokens (push,
+  /// a settings probe) rotate them too, and a refresh token one of them
+  /// spent ends the whole session at a provider that detects its reuse.
+  final HermesDesktopTokensReader? _readStoredTokens;
+
+  /// Shared by the clients of the same gateway connection: without it, two
+  /// renewing at once (the live client and push, as the app resumes) would
+  /// both send the refresh token storage holds.
+  final HermesDesktopTokenGuard? _guardTokens;
 
   /// How long to wait before each new attempt to reach a gateway that said
   /// it is not ready (starting, restarting or draining).
@@ -323,7 +419,7 @@ final class HermesDesktopApiService
   final Map<String, HermesSessionBinding> _bindings = {};
   final Map<String, int> _bindingSocketGenerations = {};
   final Set<String> _freshSessionIds = {};
-  final Map<String, List<Map<String, dynamic>>> _lastTranscripts = {};
+  final _LastTranscripts _lastTranscripts = _LastTranscripts();
 
   /// Chats whose next transcript may be shorter than the one shown.
   final Set<String> _shortenedTranscripts = {};
@@ -382,20 +478,78 @@ final class HermesDesktopApiService
   final Map<String, String> _workingDirectories = {};
   final _workingDirectoryChanges = StreamController<String>.broadcast();
 
+  /// The title Hermes last gave each session (stored id), and which
+  /// session's changed.
+  final LinkedHashMap<String, String> _sessionTitles = LinkedHashMap();
+  final _sessionTitleChanges =
+      StreamController<({String sessionId, String title})>.broadcast();
+
   /// Chats whose subagents or background processes may have changed.
   final _backgroundWorkHints = StreamController<String>.broadcast();
+
+  /// Side questions and background runs asked from each chat, by stored id
+  /// (`hermes_desktop_chat_commands.dart`).
+  final _sideTasks = <String, List<HermesSideTask>>{};
+
+  /// Side task answers that came before their task's id, by task id.
+  final _earlySideAnswers = <String, String>{};
+
+  /// Side tasks asked of each chat and not yet answered with an id, by
+  /// stored id: each holds a place among the chat's running ones.
+  final _sideTasksAsked = <String, int>{};
+  final _sideTaskChanges = StreamController<String>.broadcast();
+
+  /// Each session's queue as its gateway last listed it, by runtime id
+  /// (`hermes_desktop_queue.dart`), and which chats' changed.
+  final Map<String, _HermesQueueListing> _queues = {};
+
+  /// Chats whose queue was asked for, newest last: told to read it again
+  /// when a socket comes or goes.
+  final LinkedHashSet<String> _queueReads = LinkedHashSet<String>();
+
+  /// The socket that opened last, until it goes.
+  int? _queueReadySocket;
+  final _queueChanges = StreamController<String>.broadcast();
+  StreamSubscription<void>? _queueDisconnects;
   final _desktopContractChanges = StreamController<int>.broadcast();
 
   Map<String, dynamic>? _status;
   Future<void>? _connecting;
   Future<HermesDesktopTokenSet?>? _refreshing;
+
+  /// Refresh tokens this client sent in a renewal Hermes answered, since
+  /// storage last moved on. They are spent: storage still holds one when
+  /// saving the rotation that replaced it failed, and sending it again would
+  /// end the session.
+  final Set<String> _spentRefreshTokens = {};
   Future<void>? _foregroundReconciliation;
+
+  /// The token renewal the last return to the foreground started.
+  @visibleForTesting
+  Future<void>? resumeRenewal;
   StreamSubscription<HermesDesktopEvent>? _stateSubscription;
   bool _authoritativeRunning = true;
   bool _supportsMcpRpcLifecycle = true;
   bool _reconciliationStale = false;
   StreamSubscription<AppLifecyclePhase>? _lifecycleSubscription;
   int _desktopContract = 0;
+
+  /// The socket whose gateway [_desktopContract] describes.
+  int? _desktopContractSocket;
+
+  /// The socket on which [_learnDesktopUploadContract] got its answer.
+  int? _uploadContractProbedSocket;
+
+  /// The `file.attach` question still waiting for its answer, and the
+  /// socket it was asked on.
+  ({int socket, Future<void> answer})? _uploadContractQuestion;
+
+  /// Whether anything has asked if the gateway takes uploads; from then on
+  /// each new socket's gateway is asked too.
+  bool _uploadContractAsked = false;
+
+  /// The contract [desktopContracts] last gave its listeners.
+  int _publishedDesktopContract = 0;
 
   /// Starts reconciling the desktop transport across foreground changes.
   ///
@@ -473,6 +627,12 @@ final class HermesDesktopApiService
   /// info gives it when the chat is opened or created.
   Stream<String?> workingDirectoriesFor(String storedId) =>
       _workingDirectoriesFor(storedId);
+
+  /// Each new title Hermes gives a session (by stored id): its own title
+  /// as it names the chat (Hermes titles a chat from its first prompt, then
+  /// better), and a rename.
+  Stream<({String sessionId, String title})> get sessionTitleChanges =>
+      _sessionTitleChanges.stream;
   Stream<int> get desktopContractChanges => _desktopContractChanges.stream;
   Stream<int> desktopContracts() => Stream<int>.multi((controller) {
     final subscription = _desktopContractChanges.stream.listen(
@@ -481,10 +641,12 @@ final class HermesDesktopApiService
       onDone: controller.close,
     );
     controller
-      ..add(_desktopContract)
+      ..add(_publishedDesktopContract)
       ..onCancel = subscription.cancel;
   });
-  int get desktopContract => _desktopContract;
+
+  /// The contract of the gateway on the current socket; 0 until it is known.
+  int get desktopContract => _currentDesktopContract;
   bool get supportsAuthoritativeRunning => _authoritativeRunning;
   bool get supportsMcpCredentialUpdate => _supportsMcpRpcLifecycle;
   HermesDesktopRpcClient get rpc => _rpc;
@@ -508,6 +670,8 @@ final class HermesDesktopApiService
 
   bool _isProfileScopedRestPath(String path) =>
       path.startsWith('/api/sessions') ||
+      path.startsWith('/api/config') ||
+      path.startsWith('/api/model/') ||
       path.startsWith('/api/cron') ||
       path.startsWith('/api/mcp') ||
       path.startsWith('/api/audio');
@@ -517,7 +681,10 @@ final class HermesDesktopApiService
   Future<Map<String, dynamic>> statusProbe({bool refresh = false}) =>
       _authStatusProbe(refresh: refresh);
   Future<List<String>> listProfiles() => _authListProfiles();
-  Future<HermesDesktopTokenSet> signInNative({String? provider}) =>
+
+  /// Signs in to the gateway in the browser and saves the tokens. Null when
+  /// the user closed the browser.
+  Future<HermesDesktopTokenSet?> signInNative({String? provider}) =>
       _authSignInNative(provider: provider);
 
   @override
@@ -534,7 +701,9 @@ final class HermesDesktopApiService
     cancelToken: cancelToken,
   );
   @override
-  Future<List<Map<String, dynamic>>> listSessions() => _runtimeListSessions();
+  Future<List<Map<String, dynamic>>> listSessions({
+    bool excludeScheduledRuns = false,
+  }) => _runtimeListSessions(excludeScheduledRuns: excludeScheduledRuns);
   @override
   Future<List<Map<String, dynamic>>> getSessionMessages(
     String id, {
@@ -555,11 +724,13 @@ final class HermesDesktopApiService
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   }) => _runtimeSetSessionFlags(
     id,
     pinned: pinned,
     archived: archived,
     hidden: hidden,
+    unread: unread,
   );
   @override
   Future<List<Map<String, dynamic>>?> listArchivedSessions() =>
@@ -864,6 +1035,12 @@ final class HermesDesktopApiService
   Future<void> interrupt(String storedId) => _runtimeInterrupt(storedId);
   Future<bool> steer(String storedId, String text) =>
       _runtimeSteer(storedId, text);
+
+  /// Redirects [storedId]'s running turn to [text], keeping the work done
+  /// so far. False when no turn took it: it was sent as the next message.
+  /// Throws [HermesSteerUncertain] as [steer] does.
+  Future<bool> redirect(String storedId, String text) =>
+      _runtimeSteer(storedId, text, redirect: true);
   Future<void> queue(String storedId, String text) =>
       _runtimeQueue(storedId, text);
   @override
@@ -939,7 +1116,11 @@ final class HermesDesktopApiService
     unawaited(_transcriptChanges.close());
     unawaited(_todoChanges.close());
     unawaited(_workingDirectoryChanges.close());
+    unawaited(_sessionTitleChanges.close());
     unawaited(_backgroundWorkHints.close());
+    unawaited(_sideTaskChanges.close());
+    unawaited(_queueDisconnects?.cancel());
+    unawaited(_queueChanges.close());
     unawaited(_desktopContractChanges.close());
     _eventBuffer.clear();
     _bindings.clear();
@@ -975,4 +1156,20 @@ final class HermesDesktopApiService
   void _emitDesktopContract(int value) {
     if (!_closed) _desktopContractChanges.add(value);
   }
+}
+
+/// Writes a pending decision down without waiting for it. The store refuses
+/// writes while the app signs out, and a write can fail outright; started
+/// from an event handler, nothing would catch either. Only the error's type
+/// is logged: a decision's prompt may hold what the user typed.
+void _persistPendingQuietly(Future<void> write) {
+  unawaited(
+    write.catchError((Object error) {
+      DebugLogger.warning(
+        'pending-decision-write-failed',
+        scope: 'hermes/desktop',
+        data: {'error': error.runtimeType.toString()},
+      );
+    }),
+  );
 }

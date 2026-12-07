@@ -1,0 +1,14 @@
+{
+  "outcome": "made",
+  "current": {
+    "provider": "nous",
+    "model": "demo-model"
+  },
+  "staleTasks": [
+    "vision"
+  ],
+  "routedTools": [
+    "web"
+  ],
+  "notice": "A larger window costs more."
+}

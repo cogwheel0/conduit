@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -138,6 +139,16 @@ void main() {
     final stored = container.read(attachedFilesProvider).single;
     expect(stored.status, FileUploadStatus.completed);
     expect(stored.fileId, 'srv-1');
+    // Sent with the LibreChat model as any of its files.
+    expect(
+      () => ensureHermesFilesStayInHermesChats(
+        toHermes: false,
+        chatId: null,
+        attachmentIds: ['srv-1'],
+        states: [stored],
+      ),
+      returnsNormally,
+    );
     expect(fields['endpoint'], 'Ollama');
     expect(fields['endpointType'], 'custom');
     expect(fields['width'], '1');
@@ -153,6 +164,106 @@ void main() {
     expect(turnFile['filepath'], '/images/user1/srv-1.png');
     expect(turnFile['width'], 1);
   });
+
+  // The picker compresses a large photo once; LibreChat's upload measured it
+  // and encoded it again.
+  test(
+    'a photo compressed when it was picked goes up to LibreChat as it is',
+    () async {
+      final fake = FakeLibreChatServer()..addUser();
+      final auth = LibreChatAuthService(_server, adapter: fake);
+      addTearDown(auth.close);
+      final signedIn = await auth.signIn(
+        email: 'dev@example.com',
+        password: 'devpassword',
+      ) as LibreChatSignedIn;
+      final handle = LibreChatSessionHandle(
+        session: signedIn.session,
+        store: _MemoryStore(),
+        renew: auth.renew,
+      );
+      addTearDown(handle.dispose);
+      final client = LibreChatHttpClient(
+        server: _server,
+        session: handle,
+        adapter: fake,
+      );
+      addTearDown(client.close);
+      final names = <String>[];
+      // Bytes that do not decode as an image go up on the files route.
+      for (final route in ['/api/files/images', '/api/files']) {
+        fake.on('POST', route, (request, match) {
+          final form = request.data as FormData;
+          names.addAll(form.files.map((file) => file.value.filename ?? ''));
+          return FakeLibreChatResponse.json({
+            'file_id': 'srv-2',
+            'filepath': '/images/user1/srv-2.jpg',
+            'filename': 'photo.jpg',
+            'type': 'image/jpeg',
+          });
+        });
+      }
+
+      final picked = await Directory.systemTemp.createTemp('conduit_img_');
+      addTearDown(() async {
+        if (await picked.exists()) await picked.delete(recursive: true);
+      });
+      final photo = File('${picked.path}/converted.jpg');
+      await photo.writeAsBytes(List<int>.filled(600 * 1024, 7));
+      final converted = <String>[];
+
+      final model = libreChatCatalog(
+        startupConfig: const <String, dynamic>{},
+        endpoints: const <String, dynamic>{
+          'Ollama': {'order': 1, 'type': 'custom'},
+        },
+        models: const {
+          'Ollama': ['llama3.2'],
+        },
+      ).single;
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(null),
+          selectedModelProvider.overrideWithValue(model),
+          libreChatApiServiceProvider.overrideWithValue(
+            LibreChatApiService(client),
+          ),
+          imageUploadConverterProvider.overrideWithValue((filePath) async {
+            converted.add(filePath);
+            return null;
+          }),
+          attachedFilesProvider.overrideWith(
+            () => _SeededAttachedFiles([
+              FileUploadState(
+                file: photo,
+                fileName: 'photo.jpg',
+                fileSize: 600 * 1024,
+                progress: 0,
+                status: FileUploadStatus.pending,
+                isImage: true,
+              ),
+            ]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container
+          .read(mediaUploadControllerProvider)
+          .upload(
+            filePath: photo.path,
+            fileName: 'photo.jpg',
+            fileSize: 600 * 1024,
+          );
+
+      expect(converted, isEmpty);
+      expect(names, ['photo.jpg']);
+      expect(
+        container.read(attachedFilesProvider).single.status,
+        FileUploadStatus.completed,
+      );
+    },
+  );
 
   test('a file larger than the LibreChat server takes is refused before it '
       'goes up', () async {

@@ -85,7 +85,57 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     if (!apiAlive) {
       return _localPinnedModelSettings();
     }
+    _followMemoryDefault();
     return _loadSettings();
+  }
+
+  /// An account with no Memory setting shows the server's default as sends
+  /// read it, also once a later config read, or a new client for the same
+  /// server, changes it.
+  void _followMemoryDefault() {
+    StreamSubscription<void>? changes;
+    ref.onDispose(() => changes?.cancel());
+    ref.listen<ApiService?>(apiServiceProvider, (previous, api) {
+      unawaited(changes?.cancel());
+      changes = null;
+      if (api == null) return;
+      void follow() {
+        final serverId = api.serverConfig.id;
+        if (state case AsyncData(:final value)
+            when serverId == _settingsServerId && _isCurrentServer(serverId)) {
+          final followed = _withMemoryDefault(value);
+          if (followed.memoryEnabled == value.memoryEnabled) return;
+          _settingsSnapshot = followed;
+          state = AsyncData(followed);
+        }
+      }
+
+      changes = api.memoryDefaultChanges.listen((_) => follow());
+      // The first call comes during build, which loads the settings itself.
+      if (previous != null) follow();
+    }, fireImmediately: true);
+  }
+
+  /// [settings] with an unset Memory resolved as sends through the client in
+  /// use resolve it: a read may have gone through one since replaced.
+  ServerUserSettings _withMemoryDefault(ServerUserSettings settings) {
+    final api = ref.read(apiServiceProvider);
+    if (settings.memorySetting != null || api == null) return settings;
+    return settings.copyWith(memoryEnabled: api.serverMemoryDefault);
+  }
+
+  /// Shows the settings a write returned, for [serverId] still in use.
+  ServerUserSettings _commitWrite(
+    String? serverId,
+    ServerUserSettings written,
+  ) {
+    final shown = _withMemoryDefault(written);
+    _settingsServerId = serverId;
+    _settingsSnapshot = shown;
+    state = AsyncData(shown);
+    ref.invalidate(rawUserSettingsProvider);
+    ref.invalidate(userSettingsProvider);
+    return shown;
   }
 
   Future<void> refresh() async {
@@ -100,20 +150,18 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
 
     final serverId = api.serverConfig.id;
-    final updated = await api.updateUserSystemPrompt(systemPrompt);
+    // Saved but not read back: the rest stays as shown until a read.
+    final updated =
+        await api.updateUserSystemPrompt(systemPrompt) ??
+        (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
+            .copyWith(systemPrompt: normalizeServerSettingText(systemPrompt));
     if (!ref.mounted) {
       return updated;
     }
     if (!_isCurrentServer(serverId)) {
       return _currentSettingsForActiveServerOrDefault();
     }
-
-    _settingsServerId = serverId;
-    _settingsSnapshot = updated;
-    state = AsyncData(updated);
-    ref.invalidate(rawUserSettingsProvider);
-    ref.invalidate(userSettingsProvider);
-    return updated;
+    return _commitWrite(serverId, updated);
   }
 
   Future<ServerUserSettings> setMemoryEnabled(bool enabled) async {
@@ -123,20 +171,18 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
 
     final serverId = api.serverConfig.id;
-    final updated = await api.updateUserMemoryEnabled(enabled);
+    // Saved but not read back: the rest stays as shown until a read.
+    final updated =
+        await api.updateUserMemoryEnabled(enabled) ??
+        (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
+            .copyWith(memoryEnabled: enabled, memorySetting: enabled);
     if (!ref.mounted) {
       return updated;
     }
     if (!_isCurrentServer(serverId)) {
       return _currentSettingsForActiveServerOrDefault();
     }
-
-    _settingsServerId = serverId;
-    _settingsSnapshot = updated;
-    state = AsyncData(updated);
-    ref.invalidate(rawUserSettingsProvider);
-    ref.invalidate(userSettingsProvider);
-    return updated;
+    return _commitWrite(serverId, updated);
   }
 
   Future<ServerUserSettings> setReasoningEffort(String? effort) async {
@@ -146,18 +192,16 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
 
     final serverId = api.serverConfig.id;
-    final updated = await api.updateUserReasoningEffort(effort);
+    // Saved but not read back: the rest stays as shown until a read.
+    final updated =
+        await api.updateUserReasoningEffort(effort) ??
+        (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
+            .copyWith(reasoningEffort: normalizeServerSettingText(effort));
     if (!ref.mounted) return updated;
     if (!_isCurrentServer(serverId)) {
       return _currentSettingsForActiveServerOrDefault();
     }
-
-    _settingsServerId = serverId;
-    _settingsSnapshot = updated;
-    state = AsyncData(updated);
-    ref.invalidate(rawUserSettingsProvider);
-    ref.invalidate(userSettingsProvider);
-    return updated;
+    return _commitWrite(serverId, updated);
   }
 
   Future<ServerUserSettings> setPinnedModels(List<String> modelIds) async {
@@ -179,7 +223,13 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
 
     try {
-      final updated = await api.updateUserPinnedModels(sanitized);
+      // Saved but not read back: the pins over what is shown now, which may
+      // have changed while the write was out.
+      final updated =
+          await api.updateUserPinnedModels(sanitized) ??
+          (_currentSettingsForServer(serverId) ?? optimistic).copyWith(
+            pinnedModelIds: sanitized,
+          );
       if (!ref.mounted) {
         return updated;
       }
@@ -190,13 +240,8 @@ class PersonalizationSettings extends _$PersonalizationSettings {
         return state.asData?.value ?? updated;
       }
 
-      _settingsServerId = serverId;
-      _settingsSnapshot = updated;
-      state = AsyncData(updated);
       _cachePinnedModelsLocally(updated.pinnedModelIds, accountId: serverId);
-      ref.invalidate(rawUserSettingsProvider);
-      ref.invalidate(userSettingsProvider);
-      return updated;
+      return _commitWrite(serverId, updated);
     } catch (error, stackTrace) {
       if (!_isCurrentServer(serverId)) {
         return _currentSettingsForActiveServerOrDefault();
@@ -246,13 +291,14 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
     final serverId = api.serverConfig.id;
     final readGeneration = _pinnedModelsWriteGeneration;
-    final settings = await api.getServerUserSettingsModel();
+    final loaded = await api.getServerUserSettingsModel();
     if (!ref.mounted) {
-      return settings;
+      return loaded;
     }
     if (!_isCurrentServer(serverId)) {
       return _currentSettingsForActiveServerOrDefault();
     }
+    final settings = _withMemoryDefault(loaded);
     // Server is authoritative for the Open WebUI-aligned notification prefs;
     // mirror them into local settings for cross-device parity (no-ops nulls).
     // Only once per server so a fresh local toggle isn't overwritten by a
@@ -363,6 +409,15 @@ class PersonalizationSettings extends _$PersonalizationSettings {
             ref.read(activeServerProvider).asData?.value?.id;
         if (landsUnder != accountId) return;
         await ref.read(appSettingsProvider.notifier).setPinnedModels(modelIds);
+      }).catchError((Object error, StackTrace stackTrace) {
+        // The local copy is a cache: a write refused while signing out
+        // leaves the server's pins in charge, as before.
+        DebugLogger.error(
+          'pins-cache-failed',
+          scope: 'settings/pins',
+          error: error,
+          stackTrace: stackTrace,
+        );
       }),
     );
   }
@@ -435,7 +490,13 @@ typedef _MemoryOperation = ({
   OpenWebUiCacheOwnershipSnapshot ownership,
 });
 
-@Riverpod(keepAlive: true)
+// A failed read is not retried behind the page: Riverpod keeps `.future`
+// pending for a retry that runs only while something listens, and the Memory
+// page reads once, so it sat on Loading. Opening it again, or its Retry,
+// reads again.
+Duration? _doNotRetryMemoriesRead(int retryCount, Object error) => null;
+
+@Riverpod(keepAlive: true, retry: _doNotRetryMemoriesRead)
 class UserMemories extends _$UserMemories {
   @override
   Future<List<ServerMemory>> build() async {
@@ -673,18 +734,49 @@ class UserMemories extends _$UserMemories {
 
 @Riverpod(keepAlive: true)
 class AccountProfile extends _$AccountProfile {
+  /// The server the profile held was read from. A copy kept through a
+  /// reload or a failed read may be another server's.
+  String? _serverId;
+
   @override
   Future<AccountMetadata?> build() async {
     final api = ref.watch(apiServiceProvider);
     if (api == null) {
       return null;
     }
-    return api.getAccountMetadata();
+    final profile = await api.getAccountMetadata();
+    // A build another server's replaced meanwhile: its result is dropped,
+    // and it says nothing about the profile held.
+    if (identical(ref.read(apiServiceProvider), api)) {
+      _serverId = api.serverConfig.id;
+    }
+    return profile;
   }
 
+  /// The profile held, the copy kept from before a refresh included, when
+  /// it was read from server [serverId]: null when it is another server's,
+  /// as after a switch whose read failed.
+  AccountMetadata? profileOn(String serverId) {
+    final server = _serverId;
+    if (server != null && server != serverId) return null;
+    return state.value;
+  }
+
+  /// Counts refreshes, so one answered after a newer one is dropped.
+  int _refreshes = 0;
+
   Future<void> refresh() async {
+    final api = ref.read(apiServiceProvider);
+    final refresh = ++_refreshes;
     state = const AsyncLoading();
-    state = await AsyncValue.guard(_loadProfile);
+    final next = await AsyncValue.guard(() => _loadProfile(api));
+    // Another server, or session, took over while it was read: the profile
+    // read is the last one's, and the provider has the new one's already.
+    if (!ref.mounted || !identical(ref.read(apiServiceProvider), api)) return;
+    // A newer refresh began meanwhile: its answer is the one kept.
+    if (refresh != _refreshes) return;
+    if (next.hasValue && api != null) _serverId = api.serverConfig.id;
+    state = next;
   }
 
   Future<AccountMetadata> save({
@@ -708,10 +800,19 @@ class AccountProfile extends _$AccountProfile {
       dateOfBirth: dateOfBirth,
       timezone: timezone,
     );
-    if (!ref.mounted) {
+    // Another session, or another account's profile read meanwhile: the
+    // saved one is not put over it.
+    final held = state.value;
+    if (!ref.mounted ||
+        !identical(api, ref.read(apiServiceProvider)) ||
+        (held != null && held.id != updated.id)) {
       return updated;
     }
 
+    _serverId = api.serverConfig.id;
+    // A refresh still on its way read the profile before this save: its
+    // answer is older than what was just saved, and is dropped.
+    _refreshes++;
     state = AsyncData(updated);
     await ref.read(authActionsProvider).refresh();
     ref.invalidate(currentUserProvider);
@@ -739,8 +840,7 @@ class AccountProfile extends _$AccountProfile {
     await ref.read(authStateManagerProvider.notifier).logout();
   }
 
-  Future<AccountMetadata?> _loadProfile() async {
-    final api = ref.read(apiServiceProvider);
+  Future<AccountMetadata?> _loadProfile(ApiService? api) async {
     if (api == null) {
       return null;
     }

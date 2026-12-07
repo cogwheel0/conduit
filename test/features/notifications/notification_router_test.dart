@@ -6,6 +6,7 @@ import 'package:conduit_core/features/notifications/models/app_notification.dart
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
+import 'package:conduit_core/features/notifications/services/notification_policy.dart';
 import 'package:conduit/features/notifications/services/local_notification_service.dart';
 import 'package:conduit/features/notifications/services/notification_router.dart';
 import 'package:conduit/features/notifications/services/notification_sound_service.dart';
@@ -329,13 +330,55 @@ void main() {
       check(unreads.single.kind).equals(NotificationKind.channelMessage);
     });
 
-    test('suppressed notifications have no side effects', () async {
+    // Open WebUI counts a channel message before it reads any notification
+    // setting (`+layout.svelte`): switching alerts off leaves the unread
+    // count rising, and only the alert goes.
+    for (final (name, settings, scopeEnabled) in <(
+      String,
+      AppSettings,
+      ScopeNotificationsEnabled?,
+    )>[
+      ('notifications', allOn.copyWith(notificationsEnabled: false), null),
+      (
+        'channel notifications',
+        allOn.copyWith(notificationChannelEnabled: false),
+        null,
+      ),
+      ("the account's notifications", allOn, (_) => false),
+    ]) {
+      for (final foreground in [true, false]) {
+        final where = foreground ? 'foreground' : 'background';
+        test('with $name off, a channel message alerts nothing but counts '
+            'as unread once ($where)', () async {
+          final router = build(
+            settings: settings,
+            scopeEnabled: scopeEnabled,
+            foreground: foreground,
+          );
+          check(await router.route(_channel()))
+              .equals(NotificationSurface.suppressed);
+          check(await router.route(_channel()))
+              .equals(NotificationSurface.suppressed);
+          check(unreads).deepEquals([_channel()]);
+          check(banners).isEmpty();
+          check(claims).isEmpty();
+          verifyNeverShown();
+          verifyNever(() => sound.play());
+        });
+      }
+    }
+
+    test('with notifications off, the channel on screen still counts '
+        'nothing', () async {
       final router = build(
         settings: allOn.copyWith(notificationsEnabled: false),
+        view: const ActiveView(
+          channelId: 'chan-1',
+          openWebUiAccountId: 'acct-1',
+        ),
       );
-      await router.route(_channel());
+      await router.route(_channel(id: 'chan-1'));
       check(unreads).isEmpty();
-      verifyNever(() => sound.play());
     });
 
     // Open WebUI 0.12.1: a channel set to mentions only keeps counting
@@ -675,6 +718,30 @@ void main() {
         check(unreads).deepEquals([unnamed]);
       });
 
+      for (final (name, settings) in [
+        ('', allOn),
+        (', notifications off', allOn.copyWith(notificationsEnabled: false)),
+      ]) {
+        test('in the foreground, is not counted again by its push, and '
+            "leaves another message's push to count$name", () async {
+          foreground = true;
+          router = build(
+            settings: settings,
+            isForeground: () => foreground,
+            pushOn: {'owui:acct-1'},
+          );
+          final unnamed = frame('digest-1', text: 'See you at 3');
+          await router.route(unnamed);
+          final other = pushed('m-2', text: 'Lunch?');
+          await router.route(other, alreadyClaimed: true);
+          await router.route(
+            pushed('m-1', text: 'See you at 3'),
+            alreadyClaimed: true,
+          );
+          check(unreads).deepEquals([unnamed, other]);
+        });
+      }
+
       test("is not taken by another message's push", () async {
         final unnamed = frame('digest-1', text: 'See you at 3');
         await router.route(unnamed);
@@ -960,5 +1027,75 @@ void main() {
       final router = build(foreground: false, pushOn: {'owui:acct-1'});
       check(await router.route(_chat())).equals(NotificationSurface.system);
     });
+  });
+
+  // The phone routes with its own side effects (dedup, push cover, claims,
+  // per-account switches), but the gating it shares with other hosts must
+  // answer as decideNotification does.
+  test('routes as the shared gating chain decides', () async {
+    final variants = <String, AppSettings>{
+      'all on': allOn,
+      'master off': allOn.copyWith(notificationsEnabled: false),
+      'chats off': allOn.copyWith(notificationChatEnabled: false),
+      'channels off': allOn.copyWith(notificationChannelEnabled: false),
+      'no banner': allOn.copyWith(notificationInAppBanner: false),
+      'no system': allOn.copyWith(notificationSystem: false),
+      'no sound': allOn.copyWith(notificationSound: false),
+      'sound not always': allOn.copyWith(notificationSoundAlways: false),
+    };
+    var n = 0;
+    for (final MapEntry(key: name, value: settings) in variants.entries) {
+      for (final kind in [
+        NotificationKind.chatCompletion,
+        NotificationKind.channelMessage,
+      ]) {
+        for (final foreground in [true, false]) {
+          for (final viewing in [true, false]) {
+            for (final alert in [true, false]) {
+              final key = 'pin-${n++}';
+              final notification = kind == NotificationKind.channelMessage
+                  ? _channel(key: key)
+                  : _chat(key: key);
+              final view = !viewing
+                  ? home
+                  : kind == NotificationKind.channelMessage
+                  ? const ActiveView(
+                      openWebUiAccountId: 'acct-1',
+                      channelId: 'chan-1',
+                    )
+                  : const ActiveView(
+                      openWebUiAccountId: 'acct-1',
+                      chatId: 'chat-1',
+                    );
+              unreads.clear();
+              clearInteractions(sound);
+              final routed = await build(
+                settings: settings,
+                view: view,
+                foreground: foreground,
+              ).route(notification, alert: alert);
+              final decided = decideNotification(
+                settings: settings,
+                kind: kind,
+                foreground: foreground,
+                viewing: viewing,
+                alert: alert,
+              );
+              final row =
+                  '$name, ${kind.name}, foreground $foreground, '
+                  'viewing $viewing, alert $alert';
+              check(because: row, routed).equals(decided.surface);
+              check(because: row, unreads.isNotEmpty)
+                  .equals(decided.countsUnread);
+              if (decided.cue) {
+                verify(() => sound.play()).called(1);
+              } else {
+                verifyNever(() => sound.play());
+              }
+            }
+          }
+        }
+      }
+    }
   });
 }

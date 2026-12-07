@@ -33,9 +33,15 @@ class LibreChatActiveGenerations extends Notifier<Set<String>> {
 
   /// Per account: another LibreChat account in use starts with none, so a
   /// chat it holds under the same id never opens as one started here.
+  /// The account the set is for. The notifier outlives an account change
+  /// (a rebuild keeps it), so a late removal says which account it means.
+  String? _accountId;
+
   @override
   Set<String> build() {
-    ref.watch(activeLibreChatAccountProvider.select((account) => account?.id));
+    _accountId = ref.watch(
+      activeLibreChatAccountProvider.select((account) => account?.id),
+    );
     _started.clear();
     return const <String>{};
   }
@@ -45,6 +51,13 @@ class LibreChatActiveGenerations extends Notifier<Set<String>> {
   void remove(String conversationId) {
     _started.remove(conversationId);
     state = {...state}..remove(conversationId);
+  }
+
+  /// [remove], for a reply of account [accountId] only: one of an account
+  /// left since leaves the next account's chat of the same id alone.
+  void removeFor(String? accountId, String conversationId) {
+    if (accountId != _accountId) return;
+    remove(conversationId);
   }
 
   /// Notes [chat] as a new chat whose first reply is generating here.
@@ -112,8 +125,12 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
     holdDatabase: () =>
         ref.mounted ? ref.read(libreChatDatabaseHoldProvider)(db) : null,
     completion: ref.watch(libreChatCompletionRunnerProvider),
+    testGate: ref.read(outboxDrainGateProvider),
   );
-  ref.onDispose(engine.close);
+  // Nothing can wait on a dispose: a host that must know the engine's writes
+  // have ended (conduitd shutting down) closes it first and waits on that
+  // once the container, and with it the client, is gone.
+  ref.onDispose(() => unawaited(engine.close()));
   return engine;
 });
 
@@ -126,6 +143,18 @@ final class LibreChatAccountChangedException implements Exception {
   String toString() =>
       'LibreChatAccountChangedException: the LibreChat account changed '
       'while a chat was loading';
+}
+
+/// How many pulls of the LibreChat chat list have run, whoever asked for
+/// them (the sync triggers, a refresh, a list read over the protocol).
+final libreChatListPullsProvider =
+    NotifierProvider<LibreChatListPulls, int>(LibreChatListPulls.new);
+
+class LibreChatListPulls extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void _ran() => state++;
 }
 
 /// The [PrimarySync] of a LibreChat account that owns the Chats tab.
@@ -142,6 +171,10 @@ final class LibreChatPrimarySync implements PrimarySync {
 
   LibreChatSyncEngine? get _engine => _ref.read(libreChatSyncEngineProvider);
 
+  void _notePulled() {
+    if (_ref.mounted) _ref.read(libreChatListPullsProvider.notifier)._ran();
+  }
+
   @override
   bool get canSync => _engine != null;
 
@@ -156,6 +189,7 @@ final class LibreChatPrimarySync implements PrimarySync {
     );
     try {
       final result = await engine.pull();
+      _notePulled();
       // A sync cycle also retries changes still queued from an earlier
       // attempt, as Open WebUI's does.
       await engine.drain();
@@ -184,6 +218,7 @@ final class LibreChatPrimarySync implements PrimarySync {
     if (engine == null) return;
     try {
       await engine.pull(forceReconcile: true);
+      _notePulled();
     } catch (error, stackTrace) {
       DebugLogger.error(
         'reconcile-failed',

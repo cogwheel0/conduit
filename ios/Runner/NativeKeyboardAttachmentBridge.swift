@@ -99,7 +99,8 @@ final class NativeKeyboardAttachmentBridge: NativeKeyboardAttachmentHostApi {
     private weak var activeResponder: UIResponder?
     private var actions: [NativeKeyboardAttachmentAction] = []
     private var shouldPresentOnNextFocus = false
-    private var cachedKeyboardHeight = NativeKeyboardAttachmentInputView.defaultHeight
+    /// The docked keyboard's height, once one was seen.
+    private var cachedKeyboardHeight: CGFloat?
     private lazy var attachmentInputView = NativeKeyboardAttachmentInputView {
         [weak self] action in
         self?.handleAction(action)
@@ -330,7 +331,7 @@ final class NativeKeyboardAttachmentBridge: NativeKeyboardAttachmentHostApi {
 
     /// Measures the keyboard in the responder's window, retaining the last
     /// usable height when focus arrives before a keyboard frame is available.
-    private func measuredKeyboardHeight(for responder: UIResponder) -> CGFloat {
+    private func measuredKeyboardHeight(for responder: UIResponder) -> CGFloat? {
         guard #available(iOS 15.0, *) else {
             return cachedKeyboardHeight
         }
@@ -372,7 +373,10 @@ final class NativeKeyboardAttachmentBridge: NativeKeyboardAttachmentHostApi {
         let windowHeight = window?.bounds.height ?? UIScreen.main.bounds.height
         let visibleHeight = max(0, windowHeight - convertedFrame.minY)
 
-        guard visibleHeight > NativeKeyboardAttachmentInputView.minimumHeight,
+        // Only a keyboard docked at the bottom sets the panel's height: an
+        // iPad's floating or split keyboard ends above it.
+        guard convertedFrame.maxY >= windowHeight - 1,
+              visibleHeight > NativeKeyboardAttachmentInputView.minimumHeight,
               visibleHeight != cachedKeyboardHeight
         else {
             return
@@ -456,7 +460,8 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
     private var gridWidth: CGFloat = 0
     private let scrollView = UIScrollView()
     private let stackView = UIStackView()
-    private var preferredHeight = defaultHeight
+    /// The docked keyboard's height, once one was measured.
+    private var keyboardHeight: CGFloat?
     private weak var sizingWindow: UIWindow?
     private lazy var heightConstraint = heightAnchor.constraint(
         equalToConstant: Self.defaultHeight
@@ -548,10 +553,12 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
         nil
     }
 
-    /// Sizes the panel to its content, never taller than the keyboard it
-    /// replaces nor half the window (so the composer keeps its space on
-    /// rotation), and never shorter than `minimumHeight`. A panel with a single
-    /// tool row no longer leaves most of a keyboard's height empty.
+    /// Makes the panel as tall as the keyboard it replaces, whatever its
+    /// content, so a swap between them leaves the composer where it was;
+    /// content taller than that scrolls. Before a keyboard was measured (the
+    /// panel opened first, or a hardware keyboard), it fits its content
+    /// between `minimumHeight` and `defaultHeight`. Never taller than half the
+    /// window, so the composer keeps its space on rotation.
     override func layoutSubviews() {
         // Rotation or a resized window changes how many tiles fit a row.
         if !currentActions.isEmpty, abs(currentPanelWidth - gridWidth) > 1 {
@@ -563,9 +570,13 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
                 scrollView.contentInset.bottom = bottomInset
             }
             let width = bounds.width > 0 ? bounds.width : window.bounds.width
-            let ceiling = min(preferredHeight, window.bounds.height / 2)
+            let halfWindow = window.bounds.height / 2
             let fitted = fittedHeight(forWidth: width, bottomInset: bottomInset)
-            let height = min(ceiling, max(fitted, Self.minimumHeight))
+            let height = if let keyboardHeight {
+                min(keyboardHeight, halfWindow)
+            } else {
+                min(Self.defaultHeight, halfWindow, max(fitted, Self.minimumHeight))
+            }
             if heightConstraint.constant != height {
                 heightConstraint.constant = height
                 invalidateIntrinsicContentSize()
@@ -620,9 +631,12 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
 
         let grouped = Dictionary(grouping: actions, by: \.section)
         // List rows centre their symbol on the first tile's, so the rows'
-        // symbols stand in the grid's first column.
-        let listIconCenter = grouped["attachments"].map { attachments in
-            firstAttachmentTileCenter(count: attachments.count)
+        // symbols stand in the grid's first column. Under one or two tiles,
+        // which keep a third of the row, they start at its leading edge.
+        let listIconCenter = grouped["attachments"].flatMap { attachments in
+            attachments.count >= Self.attachmentGridMinimumColumns
+                ? firstAttachmentTileCenter(count: attachments.count)
+                : nil
         }
         let preferredOrder = ["attachments", "features", "tools"]
         let sectionKeys = preferredOrder.filter { grouped[$0] != nil }
@@ -665,11 +679,13 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
 
     /// Preserves the measured keyboard height independently of the panel's
     /// current bounds so repeated frame changes cannot compound its size.
-    func updatePreferredHeight(_ height: CGFloat, in window: UIWindow?) {
-        guard height > Self.minimumHeight else { return }
-        preferredHeight = height
+    /// Nil while no keyboard was measured.
+    func updatePreferredHeight(_ height: CGFloat?, in window: UIWindow?) {
         sizingWindow = window
-        heightConstraint.constant = height
+        if let height, height > Self.minimumHeight {
+            keyboardHeight = height
+            heightConstraint.constant = height
+        }
         setNeedsLayout()
     }
 
@@ -733,12 +749,38 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
         return rows
     }
 
+    /// The columns fewer tiles than this take while that many fit: one or
+    /// two tiles keep the width they would have beside a third, and the rest
+    /// of their row stays blank, as a shorter last row's does.
+    static let attachmentGridMinimumColumns = 3
+
+    /// How many columns a grid of [count] tiles draws: its widest row, or
+    /// [attachmentGridMinimumColumns] for fewer tiles than that.
+    static func attachmentGridColumns(
+        count: Int,
+        availableWidth: CGFloat,
+        spacing: CGFloat = attachmentTileSpacing,
+        minimumTileWidth: CGFloat = attachmentTileMinimumWidth
+    ) -> Int {
+        guard let widest = attachmentGridRows(
+            count: count,
+            availableWidth: availableWidth,
+            spacing: spacing,
+            minimumTileWidth: minimumTileWidth
+        ).first else {
+            return 0
+        }
+        if count >= attachmentGridMinimumColumns { return widest }
+        let fitting = max(1, Int((availableWidth + spacing) / (minimumTileWidth + spacing)))
+        return max(widest, min(attachmentGridMinimumColumns, fitting))
+    }
+
     /// How far the first attachment tile's centre is from the content's
     /// leading edge, for a grid of [count] tiles at the current width.
     private func firstAttachmentTileCenter(count: Int) -> CGFloat {
         let available = currentPanelWidth - 2 * horizontalContentInset
         let columns = CGFloat(
-            Self.attachmentGridRows(count: count, availableWidth: available).first ?? 1
+            max(Self.attachmentGridColumns(count: count, availableWidth: available), 1)
         )
         let spacing = Self.attachmentTileSpacing
         let tileWidth = (available - (columns - 1) * spacing) / max(columns, 1)
@@ -753,11 +795,9 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
         grid.spacing = Self.attachmentTileSpacing
         grid.alignment = .fill
 
-        let rows = Self.attachmentGridRows(
-            count: actions.count,
-            availableWidth: currentPanelWidth - 2 * horizontalContentInset
-        )
-        let columns = rows.first ?? 0
+        let available = currentPanelWidth - 2 * horizontalContentInset
+        let rows = Self.attachmentGridRows(count: actions.count, availableWidth: available)
+        let columns = Self.attachmentGridColumns(count: actions.count, availableWidth: available)
 
         var index = 0
         for rowCount in rows {
@@ -778,7 +818,8 @@ private final class NativeKeyboardAttachmentInputView: UIInputView {
                 tilesByID[action.id] = button
                 row.addArrangedSubview(button)
             }
-            // A shorter last row keeps the columns of the rows above it.
+            // A shorter row keeps the grid's columns, so its tiles stay as
+            // wide as the others and the rest of the row stays blank.
             for _ in rowCount..<columns {
                 let spacer = UIView()
                 spacer.isAccessibilityElement = false

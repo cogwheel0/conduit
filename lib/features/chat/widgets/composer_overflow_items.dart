@@ -9,11 +9,13 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:conduit_core/models/toggle_filter.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/integrations/personal_connection_display.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
+import 'package:conduit_core/features/tether/tether_offers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/web_search/services/direct_web_search_mode.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -85,6 +87,9 @@ enum ComposerOverflowSection {
   attachments('attachments'),
   features('features'),
   tools('tools'),
+
+  /// What the user's own devices offer through Tether (Open WebUI 0.13.4).
+  devices('devices'),
   filters('filters');
 
   const ComposerOverflowSection(this.nativeValue);
@@ -97,6 +102,7 @@ enum ComposerOverflowSection {
     ComposerOverflowSection.attachments => null,
     ComposerOverflowSection.features => null,
     ComposerOverflowSection.tools => l10n.tools,
+    ComposerOverflowSection.devices => l10n.composerYourDevices,
     ComposerOverflowSection.filters => l10n.filters,
   };
 }
@@ -376,7 +382,9 @@ List<ComposerOverflowItem> buildComposerOverflowToolItems({
       ComposerOverflowItem(
         id: ComposerOverflowActionIds.tool(tool.id),
         kind: ComposerOverflowItemKind.toggle,
-        section: ComposerOverflowSection.tools,
+        section: isTetherToolId(tool.id)
+            ? ComposerOverflowSection.devices
+            : ComposerOverflowSection.tools,
         label: tool.name,
         subtitle: composerOverflowToolDescription(tool),
         cupertinoIcon: composerOverflowToolCupertinoIcon(tool),
@@ -421,6 +429,7 @@ class ComposerPersonalConnections {
     this.toolServers = const <PersonalConnectionEntry>[],
     this.terminals = const <TerminalServerInfo>[],
     this.selectedTerminalId,
+    this.folderMachine,
   });
 
   static const none = ComposerPersonalConnections(
@@ -433,6 +442,10 @@ class ComposerPersonalConnections {
   final List<PersonalConnectionEntry> toolServers;
   final List<TerminalServerInfo> terminals;
   final String? selectedTerminalId;
+
+  /// The machine the chat's folder sets for it; one it fixes is the only
+  /// terminal the chat can use.
+  final FolderMachine? folderMachine;
 }
 
 /// Reads the connections of the account that is signed in now.
@@ -460,6 +473,7 @@ ComposerPersonalConnections readComposerPersonalConnections(ComposerRead read) {
         read(terminalAvailableServersProvider).asData?.value ??
         const <TerminalServerInfo>[],
     selectedTerminalId: read(selectedTerminalIdProvider),
+    folderMachine: read(chatFolderMachineProvider),
   );
 }
 
@@ -482,7 +496,7 @@ Set<int> _selectedToolServerIndices(
 }
 
 /// Personal tool servers and terminals, in the tools section like the ordinary
-/// tools, so the native panel renders them without a new section.
+/// tools; a terminal on one of the user's devices goes under Your devices.
 List<ComposerOverflowItem> buildComposerOverflowConnectionItems({
   required AppLocalizations l10n,
   required ComposerPersonalConnections connections,
@@ -492,6 +506,16 @@ List<ComposerOverflowItem> buildComposerOverflowConnectionItems({
     connections.toolServers,
     selectedToolIds,
   );
+  final folder = connections.folderMachine;
+  final fixed = folder != null && folder.fixed ? folder : null;
+  // The folder's own terminal says why; with none the account can use,
+  // every row does.
+  String? terminalSubtitle(TerminalServerInfo server) =>
+      fixed != null &&
+          (fixed.selectionId == null ||
+              fixed.selectionId == server.selectionId)
+      ? l10n.folderMachineOnly(fixed.name)
+      : server.subtitle;
 
   return <ComposerOverflowItem>[
     for (final entry in connections.toolServers)
@@ -513,31 +537,24 @@ List<ComposerOverflowItem> buildComposerOverflowConnectionItems({
       ComposerOverflowItem(
         id: ComposerOverflowActionIds.terminal(server),
         kind: ComposerOverflowItemKind.toggle,
-        section: ComposerOverflowSection.tools,
+        section: server.isTetherDevice
+            ? ComposerOverflowSection.devices
+            : ComposerOverflowSection.tools,
         label: server.displayName,
-        subtitle: server.subtitle,
+        subtitle: terminalSubtitle(server),
         cupertinoIcon: CupertinoIcons.chevron_left_slash_chevron_right,
         materialIcon: Icons.terminal_rounded,
         sfSymbol: 'terminal',
+        enabled: fixed == null,
         selected: connections.selectedTerminalId == server.selectionId,
         dismissesKeyboard: false,
       ),
   ];
 }
 
-/// The entry's description, else its host. The full URL can carry a token.
-String? _toolServerSubtitle(PersonalConnectionEntry entry) {
-  final info = personalConnectionMap(entry.raw['info']);
-  for (final candidate in <Object?>[
-    entry.raw['description'],
-    info?['description'],
-  ]) {
-    final text = candidate?.toString().trim() ?? '';
-    if (text.isNotEmpty) return text;
-  }
-  final host = Uri.tryParse(entry.url)?.host.trim() ?? '';
-  return host.isEmpty ? null : host;
-}
+/// The entry's description, else its host (core's rule).
+String? _toolServerSubtitle(PersonalConnectionEntry entry) =>
+    personalToolServerSubtitle(entry.raw, entry.url);
 
 /// Whether [actionId] names a personal tool server or a terminal, whose
 /// selection is validated against the signed-in account before it applies.

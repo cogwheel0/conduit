@@ -244,7 +244,7 @@
   "slovak": "Slovenčina",
   "polish": "Polaco",
   "deleteMessagesTitle": "Eliminar mensajes",
-  "deleteMessagesMessage": "¿Eliminar {count} mensajes?",
+  "deleteMessagesMessage": "{count, plural, =1{¿Eliminar 1 mensaje?} other{¿Eliminar {count} mensajes?}}",
   "@deleteMessagesMessage": {
     "placeholders": {
       "count": {
@@ -983,6 +983,84 @@
   "ssoAuthenticating": "Iniciando sesión…",
   "ssoAuthFailed": "Error de autenticación SSO",
   "ssoLoadingLogin": "Cargando la página de inicio de sesión…",
+  "browserSignInContinueSubtitle": "Funciona con llaves de acceso y llaves de seguridad",
+  "browserSignInWaiting": "Esperando al navegador…",
+  "browserSignInUseInApp": "Usar el inicio de sesión en la app",
+  "browserSignInSettings": "Ajustes de inicio de sesión en el navegador…",
+  "browserSignInSetUp": "Configurar el inicio de sesión en el navegador (llaves de acceso)",
+  "browserSignInHttpWarning": "La dirección de este servidor usa http, así que tu inicio de sesión viaja por la red sin cifrar. Usa una dirección https siempre que puedas.",
+  "browserSignInSessionExpired": "Tu inicio de sesión en el navegador ha finalizado. Vuelve a iniciar sesión.",
+  "browserSignInSettingsTitle": "Inicio de sesión en el navegador",
+  "browserSignInSettingsDescription": "Inicia sesión con el navegador de este dispositivo, donde funcionan las llaves de acceso y las llaves de seguridad. Tu proveedor de identidad necesita un cliente registrado para Conduit.",
+  "browserSignInSharedNote": "Estos ajustes se aplican a todas las cuentas de este servidor.",
+  "browserSignInUnavailable": "Este servidor no puede usar el inicio de sesión en el navegador ahora mismo. Necesita Open WebUI 0.8 o posterior con inicio de sesión de OpenID Connect, Microsoft o Google.",
+  "browserSignInProvider": "Proveedor",
+  "browserSignInClientId": "ID de cliente",
+  "browserSignInClientIdHint": "El ID del cliente registrado para Conduit",
+  "browserSignInAdvanced": "Avanzado",
+  "browserSignInIssuer": "Emisor (issuer)",
+  "browserSignInIssuerDescription": "Solo es necesario si Conduit no encuentra tu proveedor de identidad. Introduce su emisor (issuer) o la URL de su documento de descubrimiento.",
+  "browserSignInRedirectUri": "URI de redirección",
+  "browserSignInRedirectUriDescription": "Registra este URI de redirección en el cliente. Tócalo para copiarlo.",
+  "browserSignInGoogleClientIdHint": "Introduce el ID de cliente de un cliente de Google de tipo iOS para ver su URI de redirección.",
+  "browserSignInTest": "Probar",
+  "browserSignInTestIdentityProvider": "Proveedor de identidad",
+  "browserSignInTestFound": "Encontrado: {issuer}",
+  "@browserSignInTestFound": {
+    "placeholders": {
+      "issuer": {
+        "type": "String",
+        "example": "https://id.example.com"
+      }
+    }
+  },
+  "browserSignInTestExchange": "Intercambio de tokens",
+  "browserSignInTestExchangeOn": "Activado",
+  "browserSignInRemove": "Eliminar",
+  "browserSignInRemoveTitle": "¿Eliminar el inicio de sesión en el navegador?",
+  "browserSignInRemoveMessage": "Las cuentas de este servidor que iniciaron sesión con el navegador tendrán que volver a iniciar sesión.",
+  "browserSignInChecklistTitle": "En el servidor y el proveedor de identidad",
+  "browserSignInChecklistExchange": "Open WebUI 0.8 o posterior, con ENABLE_OAUTH_TOKEN_EXCHANGE=true.",
+  "browserSignInChecklistClient": "Un cliente público con PKCE y sin secreto, con el URI de redirección anterior y los ámbitos openid, email, profile y offline_access.",
+  "browserSignInChecklistUsers": "Cada usuario inicia sesión primero una vez en la web: el intercambio de tokens no crea cuentas.",
+  "browserSignInChecklistMicrosoft": "Microsoft: establece OAUTH_MERGE_ACCOUNTS_BY_EMAIL=true. Vincula usuarios por correo electrónico en todos los proveedores, así que úsalo solo si cada uno verifica las direcciones de correo.",
+  "browserSignInChecklistGoogle": "Google: usa un cliente de tipo iOS. Su URI de redirección se deriva de su ID de cliente.",
+  "browserSignInChecklistTrustedClients": "Si el proveedor admite la introspección de tokens, configura OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS para que incluya el ID de este cliente (Open WebUI 0.11 o posterior). Sin ella, cualquier app que tenga un token de un usuario de este proveedor puede canjearlo por la sesión de ese usuario en Open WebUI.",
+  "browserSignInChecklistNoClientCheck": "Este proveedor solo funciona sin OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS, porque no admite la introspección de tokens. La lista se aplica a todos los proveedores del servidor, así que sin ella cualquier app que tenga un token de un usuario de cualquiera de ellos puede canjearlo por la sesión de ese usuario en Open WebUI. Activa el intercambio de tokens solo si aceptas este riesgo.",
+  "browserSignInChecklistClaims": "Si Open WebUI toma los roles o grupos de los claims, dale a este cliente los mismos claims.",
+  "browserSignInErrorBrowserUnavailable": "Ningún navegador de este dispositivo puede realizar el inicio de sesión. Usa el inicio de sesión en la app.",
+  "browserSignInErrorAuthTabRequired": "El inicio de sesión con Google necesita un navegador compatible con Auth Tab, como Chrome. Configura uno como navegador predeterminado o usa el inicio de sesión en la app.",
+  "browserSignInErrorPresentationFailed": "El navegador no pudo abrirse sobre la app. Inténtalo de nuevo.",
+  "browserSignInErrorInvalidClientId": "Eso no es un ID de cliente de Google. Termina en .apps.googleusercontent.com.",
+  "browserSignInErrorProxySignInRequired": "Algo situado delante de este servidor pidió su propio inicio de sesión. Usa el inicio de sesión en la app.",
+  "browserSignInErrorProbeNotFound": "Este servidor no ofrece inicio de sesión con este proveedor.",
+  "browserSignInErrorProviderNotConfigured": "Open WebUI no tiene este proveedor configurado para el intercambio de tokens.",
+  "browserSignInErrorDiscoveryNotFound": "No se encontró tu proveedor de identidad. Introduce su emisor (issuer) en los ajustes de inicio de sesión en el navegador.",
+  "browserSignInErrorInvalidIssuer": "El emisor no es una URL https válida.",
+  "browserSignInErrorEndpointMismatch": "Ese emisor no es el proveedor de identidad con el que inicia sesión este servidor.",
+  "browserSignInErrorInsecureIdp": "El proveedor de identidad debe usar https.",
+  "browserSignInErrorCallbackMismatch": "El navegador volvió con una respuesta inesperada. Inténtalo de nuevo.",
+  "browserSignInErrorStateMismatch": "El inicio de sesión que volvió no es el que inició Conduit. Inténtalo de nuevo.",
+  "browserSignInErrorIssuerMismatch": "El inicio de sesión volvió de otro proveedor de identidad. Inténtalo de nuevo.",
+  "browserSignInErrorNonceMismatch": "La respuesta del proveedor de identidad no coincide con este inicio de sesión. Inténtalo de nuevo.",
+  "browserSignInErrorAccessDenied": "Se rechazó el inicio de sesión.",
+  "browserSignInErrorClientRejected": "El proveedor de identidad no acepta este cliente. Comprueba el ID de cliente, que el cliente sea público y su URI de redirección.",
+  "browserSignInErrorIdpError": "El proveedor de identidad no pudo completar el inicio de sesión. Inténtalo de nuevo.",
+  "browserSignInErrorRefreshExpired": "Tu sesión con el proveedor de identidad ha finalizado. Vuelve a iniciar sesión.",
+  "browserSignInErrorConfigMismatch": "Los ajustes de inicio de sesión en el navegador de este servidor han cambiado. Vuelve a iniciar sesión.",
+  "browserSignInErrorExchangeDisabled": "El intercambio de tokens está desactivado en este servidor. Un administrador puede activarlo con ENABLE_OAUTH_TOKEN_EXCHANGE=true.",
+  "browserSignInErrorServerTooOld": "Este servidor es demasiado antiguo para el inicio de sesión en el navegador. Necesita Open WebUI 0.8 o posterior.",
+  "browserSignInErrorCannotDetermineClient": "Open WebUI solo acepta tokens emitidos para los clientes indicados y no pudo consultar al proveedor de identidad para qué cliente se emitió este. Usa el inicio de sesión en la app o pide a un administrador que revise OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS: requiere introspección de tokens, que Google y Microsoft no tienen.",
+  "browserSignInErrorAccessProhibited": "Open WebUI rechazó esta cuenta. Puede que su dominio de correo, su rol o este cliente no estén permitidos.",
+  "browserSignInErrorMissingClaims": "El proveedor de identidad no compartió el correo electrónico ni el ID de la cuenta. Permite los ámbitos email y profile para este cliente.",
+  "browserSignInErrorUserNotFound": "Aún no hay ninguna cuenta de Open WebUI asociada a este inicio de sesión. Inicia sesión una vez en la web y vuelve a intentarlo.",
+  "browserSignInErrorUserMismatch": "Ese inicio de sesión pertenece a un usuario de Open WebUI distinto del de esta cuenta.",
+  "browserSignInErrorTokenRejected": "Open WebUI no pudo verificar el inicio de sesión con el proveedor de identidad. Inténtalo de nuevo.",
+  "browserSignInErrorAuthenticationChanged": "Tu inicio de sesión cambió en el servidor mientras tanto. Inténtalo de nuevo.",
+  "browserSignInErrorRateLimited": "Demasiados intentos de inicio de sesión. Espera un momento y vuelve a intentarlo.",
+  "browserSignInErrorNetwork": "No se pudo conectar con el servidor ni con el proveedor de identidad. Comprueba tu conexión.",
+  "browserSignInErrorTls": "El certificado del servidor o del proveedor de identidad no es de confianza.",
+  "browserSignInErrorServerError": "El servidor o el proveedor de identidad ha fallado. Inténtalo de nuevo más tarde.",
   "ldap": "LDAP",
   "ldapDescription": "Iniciar sesión con sus credenciales de directorio LDAP",
   "signInWithLdap": "Iniciar sesión con LDAP",
@@ -1168,7 +1246,6 @@
   "personalConnectionsTestInvalidTarget": "Introduce primero una URL y una ruta válidas.",
   "personalConnectionsTestUnsupportedAuth": "Este modo de autenticación no se puede probar aquí.",
   "personalConnectionsUnsupported": "Esta conexión usa ajustes que la app no puede editar. Aún puedes activarla, desactivarla o eliminarla.",
-  "personalConnectionsDeleteTitle": "¿Eliminar la conexión?",
   "personalConnectionsDeleteMessage": "{name} se quitará de tu cuenta de Open WebUI.",
   "personalConnectionsUrlRequired": "Introduce una URL.",
   "personalConnectionsUrlInvalid": "Introduce una URL http o https completa.",
@@ -1203,6 +1280,16 @@
   "terminalNoServersConfigured": "No hay servidores de terminal disponibles.",
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
+  },
+  "folderMachineOnly": "En esta carpeta solo se puede usar {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
   },
   "terminalConnectAction": "Conectar",
   "@terminalConnectAction": {
@@ -1368,7 +1455,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Compartir...",
+  "shareSystemSheet": "Compartir…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -2094,8 +2181,6 @@
   "workspaceUnsupported": "Este servidor no admite la gestión del espacio de trabajo.",
   "workspaceLoadFailed": "No se pudo cargar el espacio de trabajo.",
   "workspaceRetry": "Reintentar",
-  "workspaceSelectItem": "Selecciona un elemento para ver sus detalles.",
-  "workspaceEditorComingSoon": "Este editor estará disponible en la próxima etapa del espacio de trabajo.",
   "workspaceSearchHint": "Buscar recursos del espacio de trabajo",
   "workspaceLoadMore": "Cargar más",
   "workspaceAccessPublicDisabled": "No tienes permiso para compartir esto públicamente.",
@@ -2124,8 +2209,6 @@
   "workspaceEditorDiscardMessage": "Se perderán los cambios que no hayas guardado.",
   "workspaceEditorDiscardConfirm": "Descartar",
   "workspaceEditorKeepEditing": "Seguir editando",
-  "workspaceEditorSaveTooltip": "Guardar cambios",
-  "workspaceEditorSaving": "Guardando…",
   "workspaceEditorMoreActions": "Más acciones",
   "workspaceImportChooseFile": "Elegir archivo JSON",
   "workspaceImportPasteLabel": "O pega JSON",
@@ -2338,10 +2421,6 @@
   "@workspaceModelDelete": {
     "description": "Action that deletes the model."
   },
-  "workspaceModelDeleteConfirmTitle": "¿Eliminar el modelo?",
-  "@workspaceModelDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a model."
-  },
   "workspaceModelDeleteConfirmMessage": "Esto elimina {name} de forma permanente.",
   "@workspaceModelDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a model.",
@@ -2387,10 +2466,6 @@
   "@workspaceModelDeleted": {
     "description": "Confirmation that the model was deleted."
   },
-  "workspaceModelAddAction": "Añadir",
-  "@workspaceModelAddAction": {
-    "description": "Confirm button in a small add-text dialog."
-  },
   "workspaceKnowledgeCreateTitle": "Nueva base de conocimientos",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2423,10 +2498,6 @@
   "@workspaceKnowledgeDelete": {
     "description": "Overflow action that deletes the knowledge base."
   },
-  "workspaceKnowledgeDeleteConfirmTitle": "¿Eliminar la base de conocimientos?",
-  "@workspaceKnowledgeDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a knowledge base."
-  },
   "workspaceKnowledgeDeleteConfirmMessage": "Esto elimina {name} de forma permanente y desvincula sus archivos.",
   "@workspaceKnowledgeDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a knowledge base.",
@@ -2439,10 +2510,6 @@
   "workspaceKnowledgeReset": "Restablecer",
   "@workspaceKnowledgeReset": {
     "description": "Overflow action that removes all files from a knowledge base."
-  },
-  "workspaceKnowledgeResetConfirmTitle": "¿Restablecer la base de conocimientos?",
-  "@workspaceKnowledgeResetConfirmTitle": {
-    "description": "Confirmation dialog title for resetting a knowledge base."
   },
   "workspaceKnowledgeResetConfirmMessage": "Esto quita todos los archivos de {name}, pero conserva la base de conocimientos.",
   "@workspaceKnowledgeResetConfirmMessage": {
@@ -2513,22 +2580,6 @@
   "@workspaceKnowledgeFilesLoadFailed": {
     "description": "Error when the knowledge base file list fails to load."
   },
-  "workspaceKnowledgeRefreshFiles": "Actualizar",
-  "@workspaceKnowledgeRefreshFiles": {
-    "description": "Tooltip for the button that refreshes the knowledge file list."
-  },
-  "workspaceKnowledgeRoot": "Raíz",
-  "@workspaceKnowledgeRoot": {
-    "description": "Breadcrumb label for the top level of a knowledge base."
-  },
-  "workspaceKnowledgeAddMenu": "Añadir archivos",
-  "@workspaceKnowledgeAddMenu": {
-    "description": "Tooltip for the menu that adds files or folders to a knowledge base."
-  },
-  "workspaceKnowledgeUpload": "Subir archivo",
-  "@workspaceKnowledgeUpload": {
-    "description": "Menu item to upload a single local file into a knowledge base."
-  },
   "workspaceKnowledgeUploading": "Subiendo {name}…",
   "@workspaceKnowledgeUploading": {
     "description": "Progress label shown while a file uploads into a knowledge base.",
@@ -2541,10 +2592,6 @@
   "workspaceKnowledgeUploadFailed": "No se pudo subir el archivo.",
   "@workspaceKnowledgeUploadFailed": {
     "description": "Error when uploading a file into a knowledge base fails."
-  },
-  "workspaceKnowledgeBatchAttach": "Subir varios archivos",
-  "@workspaceKnowledgeBatchAttach": {
-    "description": "Menu item to upload several local files into a knowledge base at once."
   },
   "workspaceKnowledgeAttachExisting": "Adjuntar archivo del servidor",
   "@workspaceKnowledgeAttachExisting": {
@@ -2589,10 +2636,6 @@
   "workspaceKnowledgeDeleteFolder": "Eliminar carpeta",
   "@workspaceKnowledgeDeleteFolder": {
     "description": "Action to delete a knowledge base directory."
-  },
-  "workspaceKnowledgeDeleteFolderConfirmTitle": "¿Eliminar la carpeta?",
-  "@workspaceKnowledgeDeleteFolderConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a knowledge base directory."
   },
   "workspaceKnowledgeDeleteFolderConfirmMessage": "Los archivos de {name} se moverán a la carpeta superior.",
   "@workspaceKnowledgeDeleteFolderConfirmMessage": {
@@ -2716,18 +2759,6 @@
   "@workspacePromptContentRequired": {
     "description": "Validation error when the prompt content is empty."
   },
-  "workspacePromptWriteTab": "Escribir",
-  "@workspacePromptWriteTab": {
-    "description": "Toggle label for the editable prompt content view."
-  },
-  "workspacePromptPreviewTab": "Vista previa",
-  "@workspacePromptPreviewTab": {
-    "description": "Toggle label for the rendered markdown preview of the prompt content."
-  },
-  "workspacePromptPreviewEmpty": "Aún no hay nada que previsualizar.",
-  "@workspacePromptPreviewEmpty": {
-    "description": "Empty-state text shown in the prompt preview when there is no content."
-  },
   "workspacePromptTags": "Etiquetas",
   "@workspacePromptTags": {
     "description": "Label for the prompt tags field."
@@ -2787,10 +2818,6 @@
   "workspacePromptDelete": "Eliminar prompt",
   "@workspacePromptDelete": {
     "description": "Overflow action that deletes a prompt."
-  },
-  "workspacePromptDeleteConfirmTitle": "¿Eliminar el prompt?",
-  "@workspacePromptDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a prompt."
   },
   "workspacePromptDeleteConfirmMessage": "«{name}» se eliminará de forma permanente.",
   "@workspacePromptDeleteConfirmMessage": {
@@ -2885,10 +2912,6 @@
   "@workspacePromptHistoryDelete": {
     "description": "Action that deletes a prompt history entry."
   },
-  "workspacePromptHistoryDeleteConfirmTitle": "¿Eliminar la versión?",
-  "@workspacePromptHistoryDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a prompt version."
-  },
   "workspacePromptHistoryDeleteConfirmMessage": "Se quitará esta instantánea de la versión. Esta acción no se puede deshacer.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
@@ -2957,18 +2980,6 @@
   "@workspaceSkillContentRequired": {
     "description": "Validation error when the skill instructions are empty."
   },
-  "workspaceSkillWriteTab": "Escribir",
-  "@workspaceSkillWriteTab": {
-    "description": "Toggle label for the editable skill instructions view."
-  },
-  "workspaceSkillPreviewTab": "Vista previa",
-  "@workspaceSkillPreviewTab": {
-    "description": "Toggle label for the rendered markdown preview of the skill instructions."
-  },
-  "workspaceSkillPreviewEmpty": "Aún no hay nada que previsualizar.",
-  "@workspaceSkillPreviewEmpty": {
-    "description": "Empty-state text shown in the skill preview when there is no content."
-  },
   "workspaceSkillManageAccess": "Gestionar acceso",
   "@workspaceSkillManageAccess": {
     "description": "Action to open the sharing/access editor for a skill."
@@ -3001,10 +3012,6 @@
   "@workspaceSkillDelete": {
     "description": "Overflow action that deletes a skill."
   },
-  "workspaceSkillDeleteConfirmTitle": "¿Eliminar la habilidad?",
-  "@workspaceSkillDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a skill."
-  },
   "workspaceSkillDeleteConfirmMessage": "«{name}» se eliminará de forma permanente.",
   "@workspaceSkillDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a skill.",
@@ -3025,10 +3032,6 @@
   "workspaceSkillImportMarkdown": "Importar Markdown",
   "@workspaceSkillImportMarkdown": {
     "description": "Overflow action that imports a skill from a Markdown file into the create editor."
-  },
-  "workspaceSkillImportJson": "Importar JSON",
-  "@workspaceSkillImportJson": {
-    "description": "Overflow action that imports one or more skills from a JSON file."
   },
   "workspaceSkillImportMarkdownLoaded": "Markdown cargado. Revísalo y guarda para crear la habilidad.",
   "@workspaceSkillImportMarkdownLoaded": {
@@ -3068,10 +3071,8 @@
   "workspaceToolClone": "Duplicar",
   "workspaceToolCloneSuffix": "(copia)",
   "workspaceToolDelete": "Eliminar",
-  "workspaceToolDeleteConfirmTitle": "¿Eliminar la herramienta?",
   "workspaceToolDeleteConfirmMessage": "«{name}» se eliminará de forma permanente.",
   "workspaceToolImport": "Importar herramientas",
-  "workspaceToolImportJson": "Importar JSON",
   "workspaceToolImportUrl": "Importar desde URL",
   "workspaceToolImportUrlTitle": "Importar herramienta desde URL",
   "workspaceToolImportUrlHint": "Introduce una URL de GitHub al archivo Python de una herramienta",
@@ -3086,7 +3087,6 @@
   "workspaceToolManifestRequiredVersion": "Requiere Open WebUI {version}",
   "workspaceToolManifestFunding": "Financiación: {url}",
   "workspaceToolSpecs": "Especificaciones generadas",
-  "workspaceToolDetails": "Detalles de la herramienta",
   "workspaceToolFunctionCount": "{count, plural, =1{1 función} other{{count} funciones}}",
   "@workspaceToolFunctionCount": {"placeholders":{"count":{"type":"int"}}},
   "workspaceToolSpecsEmpty": "No se generaron especificaciones para esta herramienta.",
@@ -3172,6 +3172,8 @@
   "hermesConversationsTitle": "Conversaciones",
   "hermesBotsTitle": "Bots",
   "hermesConversationsLoadError": "No se pudieron cargar las conversaciones de Hermes.\nComprueba la conexión en Ajustes → Agente Hermes.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Esta conexión de Hermes no puede buscar dentro de los chats, así que solo se buscan los títulos.",
+  "hermesSearchTitlesOnlyUnreachable": "La búsqueda de Hermes no está disponible ahora, así que solo se buscan los títulos de los chats ya cargados.",
   "hermesSchedulesLoading": "Cargando programaciones…",
   "hermesSchedulesUnavailable": "Las programaciones no están disponibles",
   "hermesNoSchedulesYet": "Aún no hay programaciones",
@@ -3364,6 +3366,8 @@
   "hermesAuthNative": "Nativo",
   "hermesAuthDashboard": "Panel",
   "hermesNativeSignIn": "Iniciar sesión con Hermes",
+  "hermesSwitchToNativeSignIn": "Cambiar a Iniciar sesión con Hermes",
+  "hermesNativeSignInOffer": "Este servidor también ofrece Iniciar sesión con Hermes, que se conecta directamente en lugar de a través de la página del panel. Inicias sesión una vez más; los chats y ajustes de esta conexión se conservan.",
   "hermesDashboardSignIn": "Abrir inicio de sesión del panel",
   "hermesGatewayAccessHeaders": "Encabezados de acceso de la puerta de enlace",
   "hermesGatewayAccessHeadersHelp": "Encabezados opcionales para un panel de Hermes protegido.",
@@ -3503,8 +3507,10 @@
   "markdownShowLess": "Mostrar menos",
   "voiceBargeIn": "Interrumpir",
   "voiceBargeInDescription": "Sigue escuchando mientras el asistente habla para que puedas interrumpirlo.",
+  "voiceBargeInDeviceOnlyDescription": "Requiere reconocimiento de voz en el dispositivo.",
   "voiceCallSpeakerOn": "Activar el altavoz",
   "voiceCallSpeakerOff": "Desactivar el altavoz",
+  "voiceCallStopSpeaking": "Dejar de hablar",
   "channelEmptyHint": "Crea un canal para iniciar una conversación en grupo.",
   "colorScheme": "Esquema de color",
   "disabled": "Desactivado",
@@ -3707,6 +3713,7 @@
   "directImagesPerRequestSaveFailed": "No se pudo guardar Imágenes por solicitud. Vuelve a intentarlo.",
   "directModelTooManyImages": "Este modelo acepta menos imágenes por solicitud de las que envió este chat. Reduce Imágenes por solicitud en los ajustes de Conexiones directas y vuelve a intentarlo. Si este mensaje por sí solo tiene más imágenes de las que acepta el modelo, envíalo de nuevo con menos.",
   "directToolLoopNoAnswer": "El modelo siguió usando herramientas sin dar una respuesta. Vuelve a intentarlo o desactiva la búsqueda web y las herramientas.",
+  "heldReplyStillRunning": "El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla.",
   "directContextLimitOllamaNote": "En los modelos de Ollama de tu propio servidor, el límite que elijas aquí también es la ventana de contexto con la que Ollama carga el modelo. Una ventana más grande usa más memoria.",
   "directContextCompactionModelCount": "{count, plural, =1{1 modelo} other{{count} modelos}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -4286,13 +4293,11 @@
   "personalToolSettingsSaved": "Ajustes de herramientas guardados",
   "personalToolSettingsLoadFailed": "No se pudieron cargar los ajustes de herramientas.",
   "personalToolSettingsSaveFailed": "No se pudieron guardar los ajustes de herramientas.",
-  "scheduledTaskDeleteTitle": "¿Eliminar la tarea programada?",
   "scheduledTaskRunning": "Ejecutando…",
   "scheduledTaskRunFinished": "Ejecución terminada.",
   "scheduledTaskRunFailedNotice": "La ejecución falló. Consulta el Historial para ver los detalles.",
   "scheduledTaskLastRunFailed": "La última ejecución falló",
   "scheduledTaskRruleRuns": "Se ejecuta: {summary}",
-  "scheduledTaskFolderSearchHint": "Buscar carpetas",
   "scheduledTasksEmptyHint": "Haz que un modelo siga tus instrucciones según una programación, como un resumen de noticias por la mañana.",
   "scheduledTasksShowAll": "Mostrar todas las tareas",
   "personalConnectionsEmptyToolServersHint": "Añade un servidor de herramientas OpenAPI para usar sus herramientas en tus chats.",
@@ -4729,6 +4734,7 @@
   "hermesErrorSession": "Este chat no puede continuar aquí",
   "hermesErrorBusy": "Hermes está ocupado con este chat",
   "hermesErrorGateway": "Hermes tuvo un problema",
+  "hermesErrorGatewaySignIn": "Se cerró la sesión de Hermes",
   "hermesErrorDisk": "Hermes se quedó sin espacio en disco",
   "hermesErrorUnknown": "Hermes no pudo terminar esta respuesta",
   "hermesErrorBlocking": "Bloqueado hasta que se solucione",
@@ -4780,12 +4786,211 @@
   "@hermesProcessKillFailed": {"placeholders": {"error": {"type": "String"}}},
   "modelPickerCodingAgents": "Agentes de programación",
   "modelControlServiceTier": "Nivel de servicio",
-  "scheduledTaskTerminalSearchHint": "Buscar terminales",
   "scheduledTaskWorkingFolderLabel": "Carpeta de trabajo",
   "scheduledTaskWorkingFolderHint": "La predeterminada del terminal",
   "scheduledTaskTerminalRequired": "Elige el terminal en el que se ejecuta este agente.",
   "scheduledTaskAgentNeedsChat": "Los resultados de un agente van a un chat nuevo.",
   "scheduledTaskAgentsLoading": "Cargando los agentes de este terminal…",
+  "personalizationMemoryGone": "Este recuerdo ya no está en el servidor. Vuelve atrás para ver tus recuerdos.",
+  "hermesConnectionModeTitle": "Modo de conexión",
+  "hermesModeResponsesApi": "Responses API",
+  "hermesProfilesNeedUrl": "Primero introduce la URL del servidor de Hermes.",
+  "hermesProfilesNeedTest": "Prueba la conexión y luego actualiza la lista de perfiles.",
+  "hermesProfilesNone": "Hermes no devolvió ningún perfil.",
+  "hermesProfilesNeedSignIn": "Inicia sesión y luego actualiza la lista de perfiles.",
+  "hermesNativeSignInFailed": "El inicio de sesión en Hermes falló o se canceló. Comprueba que PKCE nativo esté activado e inténtalo de nuevo.",
+  "hermesGatewaySignInAgain": "Volver a iniciar sesión",
+  "hermesNativeSignInHelp": "Si inicias sesión con una contraseña de Hermes, define HERMES_DASHBOARD_BASIC_AUTH_SECRET en la puerta de enlace. Si no, cada reinicio de la puerta de enlace cierra la sesión de Conduit.",
+  "hermesDashboardSignInTitle": "Inicio de sesión en Hermes",
+  "hermesDashboardSignInLoadFailed": "No se pudo cargar el inicio de sesión de Hermes.",
+  "hermesJobLastDeliveryError": "Entrega: {error}",
+  "@hermesJobLastDeliveryError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesJobRunsLoadFailed": "No se pudo cargar el historial de ejecuciones.",
+  "hermesJobPause": "Pausar",
+  "hermesJobResume": "Reanudar",
+  "hermesMcpAddServer": "Añadir servidor MCP",
+  "hermesMcpAddFromCatalog": "Añadir desde el catálogo",
+  "hermesMcpLoadFailed": "No se pudieron cargar los servidores MCP.",
+  "hermesMcpNone": "No hay servidores MCP configurados.",
+  "hermesMcpTest": "Probar",
+  "hermesMcpRemove": "Eliminar",
+  "hermesMcpRemoveMessage": "Esto elimina el servidor de Hermes.",
+  "hermesMcpToolsList": "Herramientas: {tools}",
+  "@hermesMcpToolsList": {
+    "placeholders": {
+      "tools": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpToolFilter": "Filtro de herramientas",
+  "hermesMcpToolFilterSummary": "Filtro de herramientas: {filter}",
+  "@hermesMcpToolFilterSummary": {
+    "placeholders": {
+      "filter": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpAuthenticate": "Autenticar",
+  "hermesMcpSetApiKey": "Establecer clave de API",
+  "hermesMcpSetApiKeyFor": "Clave de API de {name}",
+  "@hermesMcpSetApiKeyFor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpHttpUrl": "URL HTTP",
+  "hermesMcpStdioCommand": "Comando (stdio)",
+  "hermesMcpArguments": "Argumentos (uno por línea)",
+  "hermesMcpApiKeyOptional": "Clave de API (opcional)",
+  "hermesMcpAdd": "Añadir",
+  "hermesMcpCatalogAsks": "Pide {names}",
+  "@hermesMcpCatalogAsks": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpCatalogNeeds": "Necesita {names}, que esta conexión no puede enviar. Añádelo desde Hermes en tu ordenador.",
+  "@hermesMcpCatalogNeeds": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpActionFailed": "La acción MCP de Hermes falló.",
+  "hermesMcpKeepsValues": "Hermes guarda cada valor para {name}.",
+  "@hermesMcpKeepsValues": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpValueRequired": "{name} (obligatorio)",
+  "@hermesMcpValueRequired": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpValueOptional": "{name} (opcional)",
+  "@hermesMcpValueOptional": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpFillRequired": "Rellena todos los valores obligatorios.",
+  "hermesMcpStillInstallingSignIn": "Hermes todavía está instalando {name}. Cuando aparezca en la lista, inicia sesión con Autenticar en su página.",
+  "@hermesMcpStillInstallingSignIn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpStillInstalling": "Hermes todavía está instalando {name}. Aparecerá en la lista cuando termine.",
+  "@hermesMcpStillInstalling": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpAddedSignInUnfinished": "Se añadió {name}, pero el inicio de sesión no terminó. Usa Autenticar en su página para intentarlo de nuevo.",
+  "@hermesMcpAddedSignInUnfinished": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpResourcesPrompts": "Recursos: {resources} · Prompts: {prompts}",
+  "@hermesMcpResourcesPrompts": {
+    "placeholders": {
+      "resources": {
+        "type": "int"
+      },
+      "prompts": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesMcpTestConnected": "Conectado · Herramientas: {tools} · Recursos: {resources} · Prompts: {prompts}",
+  "@hermesMcpTestConnected": {
+    "placeholders": {
+      "tools": {
+        "type": "int"
+      },
+      "resources": {
+        "type": "int"
+      },
+      "prompts": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesMcpTestFailed": "La prueba de MCP falló.",
+  "scheduledTasksFilterLabel": "Mostrar",
+  "personalConnectionsTurnOn": "Activar",
+  "personalConnectionsTurnOff": "Desactivar",
+  "calendarDayEmpty": "No hay eventos",
+  "workspaceModelCapabilityVision": "Visión",
+  "@workspaceModelCapabilityVision": {
+    "description": "Model capability: understands images it is given."
+  },
+  "workspaceModelCapabilityFileUpload": "Carga de archivos",
+  "@workspaceModelCapabilityFileUpload": {
+    "description": "Model capability: accepts uploaded files."
+  },
+  "workspaceModelCapabilityCitations": "Citas",
+  "@workspaceModelCapabilityCitations": {
+    "description": "Model capability: cites its sources."
+  },
+  "workspaceModelCapabilityUsage": "Uso",
+  "@workspaceModelCapabilityUsage": {
+    "description": "Model capability: reports token usage."
+  },
+  "workspacePromptHistoryDiffRemovedLine": "Eliminado: {line}",
+  "@workspacePromptHistoryDiffRemovedLine": {
+    "description": "What a screen reader says for a line removed in a comparison of two prompt versions; {line} is the line.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "workspacePromptHistoryDiffAddedLine": "Añadido: {line}",
+  "@workspacePromptHistoryDiffAddedLine": {
+    "description": "What a screen reader says for a line added in a comparison of two prompt versions; {line} is the line.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "workspaceKnowledgeSourceLabel": "Origen",
+  "@workspaceKnowledgeSourceLabel": {
+    "description": "Label of the menu on the Knowledge list in Settings that filters bases by where they come from (all, local, connected)."
+  },
+  "workspaceKnowledgeUploadFiles": "Subir archivos",
+  "@workspaceKnowledgeUploadFiles": {
+    "description": "Row in a knowledge base's files in Settings that opens the file picker to upload one or more files."
+  },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "Nueva notificación",
   "pushReplyTitle": "Nueva respuesta",
@@ -4910,5 +5115,289 @@
   "pushHermesCommandLatest": "Esto instala la versión publicada más reciente del plugin.",
   "hermesJobCreatedNotifyFailed": "Tarea creada, pero no se pudieron activar sus notificaciones.",
   "hermesJobUpdatedNotifyFailed": "Tarea guardada, pero no se pudieron cambiar sus notificaciones.",
-  "hermesJobNotifyNeedsScheduled": "Activa Tareas programadas en Notificaciones para usar esto."
+  "hermesJobNotifyNeedsScheduled": "Activa Tareas programadas en Notificaciones para usar esto.",
+  "pushSettingsMenuAction": "Ajustes de push",
+  "workspaceSkillCloneSaveFirst": "Guarda o descarta los cambios antes de duplicar la habilidad.",
+  "@workspaceSkillCloneSaveFirst": {
+    "description": "Said on a skill's editor when Duplicate is tapped with unsaved changes: Duplicate copies the skill as saved."
+  },
+  "workspaceSkillToggleSaveFirst": "Guarda o descarta los cambios antes de activar o desactivar la habilidad.",
+  "@workspaceSkillToggleSaveFirst": {
+    "description": "Said on a skill's editor when its on/off switch is tapped with unsaved changes."
+  },
+  "hermesShowScheduledRuns": "Mostrar ejecuciones programadas",
+  "hermesShowScheduledRunsDescription": "Cada ejecución de un agente programado inicia su propio chat. Desactiva esto para dejar esos chats fuera de la lista de Hermes. Los anclados se mantienen.",
+  "hermesScheduledRunsHidden": "{count, plural, =1{1 ejecución programada oculta} other{{count} ejecuciones programadas ocultas}}",
+  "@hermesScheduledRunsHidden": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
+  "hermesShowScheduledRunsAction": "Mostrar",
+  "voiceCallLibreChatUnavailable": "Las llamadas de voz no están disponibles en los chats de LibreChat.",
+  "messageHintTextForModel": "Pregunta a {modelName}",
+  "@messageHintTextForModel": {
+    "placeholders": {
+      "modelName": {
+        "type": "String",
+        "example": "Research Assistant"
+      }
+    }
+  },
+  "showModelNameInComposer": "Mostrar el nombre del modelo en el cuadro de mensaje",
+  "showModelNameInComposerDescription": "El cuadro de mensaje vacío muestra el nombre del modelo seleccionado en lugar de Conduit.",
+  "workspaceEditorAccountChanged": "La cuenta con la sesión iniciada ha cambiado, así que tu cambio no se guardó.",
+  "@workspaceEditorAccountChanged": {
+    "description": "Shown on a Workspace skill or tool editor read again because the signed-in account changed while a change on it (a save, switch, duplicate, delete or valve save) was under way, when that change was never sent or failed."
+  },
+  "settingsAddAction": "Añadir",
+  "@settingsAddAction": {
+    "description": "Read aloud for the plus button in a Settings page's bar that adds an item, such as a calendar event."
+  },
+  "notificationCalendarTitle": "Recordatorios del calendario",
+  "@notificationCalendarTitle": {
+    "description": "Toggle title for reminders of Open WebUI calendar events."
+  },
+  "notificationCalendarDescription": "Recordarme los eventos del calendario, incluso con la app cerrada.",
+  "@notificationCalendarDescription": {
+    "description": "Toggle description for calendar event reminders."
+  },
+  "notificationChannelCalendarName": "Recordatorios del calendario",
+  "@notificationChannelCalendarName": {
+    "description": "Android notification channel name for calendar event reminders."
+  },
+  "notificationChannelCalendarDescription": "Recordatorios de los próximos eventos del calendario",
+  "@notificationChannelCalendarDescription": {
+    "description": "Android notification channel description for calendar event reminders."
+  },
+  "calendarReminderStartsAt": "Empieza a las {time}",
+  "@calendarReminderStartsAt": {
+    "description": "Body of a calendar event reminder: when the event starts. {time} is a clock time such as 14:30 or 2:30 PM.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "14:30"
+      }
+    }
+  },
+  "notificationCalendarExactTitle": "Hora exacta",
+  "@notificationCalendarExactTitle": {
+    "description": "Settings row under Calendar Reminders on Android, shown when reminders cannot fire at the exact time. Opens the system's Alarms & reminders permission."
+  },
+  "notificationCalendarExactDescription": "Permite \"Alarmas y recordatorios\" para que los recordatorios del calendario lleguen al minuto.",
+  "@notificationCalendarExactDescription": {
+    "description": "Subtitle of the exact-timing row: why to allow Alarms & reminders."
+  },
+  "personalConnectionsKeyRemovedForNewAddress": "La clave guardada no se enviará a la nueva dirección, así que se quitará. Escribe una clave para esta dirección.",
+  "chatHeldMessageWaiting": "Esperando a que termine la respuesta actual",
+  "@chatHeldMessageWaiting": {
+    "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
+  },
+  "personalConnectionsMovedToTether": "Este servidor ahora obtiene las herramientas y los terminales personales de tus dispositivos a través de Tether.",
+  "@personalConnectionsMovedToTether": {
+    "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
+  },
+  "personalConnectionsSavedListUnused": "El servidor ya no usa las conexiones guardadas aquí. Se conservan como referencia.",
+  "@personalConnectionsSavedListUnused": {
+    "description": "Shown above the personal tool servers and terminals saved on a server that moved them to Tether: the server ignores them, and they are listed to read only."
+  },
+  "openWebUiDirectConnectionsMovedToTether": "Este servidor trasladó las conexiones directas a Tether. Los modelos de tus dispositivos aparecen junto a sus otros modelos.",
+  "@openWebUiDirectConnectionsMovedToTether": {
+    "description": "Shown in the Open WebUI section of Direct Connections settings when the server is 0.13.4 or later, which replaced the direct connections users kept on it with Tether, Open WebUI's companion app. Keep 'Tether' untranslated."
+  },
+  "composerYourDevices": "Tus dispositivos",
+  "@composerYourDevices": {
+    "description": "Heading in the message box's tools menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later)."
+  },
+  "tetherRelayInterrupted": "Se interrumpió la conexión con tu dispositivo. Puede que la operación haya terminado igualmente, así que compruébalo antes de volver a intentarlo.",
+  "@tetherRelayInterrupted": {
+    "description": "Shown for a reply or request Open WebUI relayed to one of the user's own devices through Tether when the relay broke: the operation may still have completed, so the user should check its result rather than repeat it."
+  },
+  "tetherRelayUnavailable": "Tu dispositivo no está disponible a través de Tether en este momento. Comprueba que Tether se esté ejecutando en él.",
+  "@tetherRelayUnavailable": {
+    "description": "Shown when Open WebUI could not reach the user's own device through Tether: the device is offline or no longer offers the connection. Keep 'Tether' untranslated."
+  },
+  "tetherRelayBusy": "Tu dispositivo está ocupado con otras solicitudes a través de Tether. Vuelve a intentarlo cuando terminen.",
+  "@tetherRelayBusy": {
+    "description": "Shown when Open WebUI turned a request away because the user's device already runs as many Tether operations as it allows. Keep 'Tether' untranslated."
+  },
+  "knowledgeBaseEntire": "Toda la base de conocimientos",
+  "@knowledgeBaseEntire": {
+    "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
+  },
+  "chatBackendSignInRequired": "Inicia sesión en {backend} y vuelve a intentarlo.",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "El Agente Hermes no está configurado. Conéctalo en Ajustes → Agente Hermes y vuelve a intentarlo.",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "Este modelo ya no está disponible. Elige otro modelo y vuelve a intentarlo.",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "El Agente Hermes está desactivado. Actívalo en Ajustes → Agente Hermes y vuelve a intentarlo.",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "Se requiere aprobación para la herramienta: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "Se denegó {name}",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "Ver el resultado de {name}",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "Preparando {name}…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "Ejecutando {name}…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "{name} no terminó",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "Falló {name}",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "Ejecutando {name}…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "Se usó {name}",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "Detalles",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "Entrada",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "Mostrar todo ({count} caracteres)",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "La vista previa estará disponible cuando termine la respuesta.",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "Salida incrustada",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "La vista previa de la salida incrustada se carga cuando la pidas.",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "Vista previa incrustada",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "Carga la vista previa incrustada cuando la necesites.",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "No se pudo cargar el contenido incrustado.",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "No se pudo cargar el contenido incrustado (HTTP {status}).",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "Vista previa de HTML",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "Vista previa de SVG",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "Cargar vista previa de SVG",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes solo admite archivos en sus propios chats.",
+  "hermesFilesOnlyForHermesModels": "Los archivos añadidos para Hermes solo van a Hermes. Elige un modelo de Hermes o quítalos.",
+  "labsTitle": "Laboratorio",
+  "labsArchivedChats": "Chats archivados nativos",
+  "labsFooter": "Prueba versiones nativas de algunas pantallas. Pueden cambiar o desaparecer. Las sesiones de Hermes mantienen su propia lista de Archivado.",
+  "archivedChatsEmpty": "No hay chats archivados",
+  "memoryServerOff": "Las memorias están desactivadas en este servidor."
 }

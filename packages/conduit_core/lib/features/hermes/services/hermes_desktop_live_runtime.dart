@@ -65,6 +65,10 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       await _rpc.disconnect();
       return;
     }
+    _queueDisconnects ??= _rpc.disconnects.listen(
+      (_) => _forgetQueuesOnDisconnect(),
+    );
+    _announceQueuesOnConnect();
     _stateSubscription ??= _rpc.events.listen((event) {
       if (_rpc.sessionAuthority) _observeCanonicalEvent(event);
       final startedBuffering = _eventBuffer.add(event);
@@ -99,10 +103,8 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
           event.type == 'sudo.request' ||
           event.type == 'secret.request' ||
           event.type == 'mcp.setup.request') {
-        unawaited(
-          _persistPendingDecisionEvent(
-            event,
-          ).then(refreshRestoredCards, onError: (Object _) {}),
+        _persistPendingQuietly(
+          _persistPendingDecisionEvent(event).then(refreshRestoredCards),
         );
       }
       if (event.type == 'connection.update') {
@@ -115,18 +117,34 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       }
       if (event.type == 'session.info') {
         _adoptWorkingDirectory(event.sessionId, event.payload['cwd']);
+        _adoptSessionTitle(event.sessionId, event.payload['title']);
+        // A session authority sends its whole queue with every change.
+        if (_rpc.sessionAuthority) {
+          _adoptQueue(
+            event.sessionId,
+            event.payload['pending'],
+            epoch: event.replayEpoch,
+            sequence: event.seq,
+          );
+        }
+      }
+      // Auto-titling names the session by its stored key in the payload.
+      if (event.type == 'session.title') {
+        _adoptSessionTitle(
+          event.payload['session_id']?.toString() ?? event.sessionId,
+          event.payload['title'],
+        );
       }
       _observeBackgroundWorkEvent(event);
+      _observeSideTaskEvent(event);
       if (event.type == 'approval.responded' ||
           event.type == 'approval.expire' ||
           event.type == 'clarify.expire' ||
           event.type == 'sudo.expire' ||
           event.type == 'secret.expire' ||
           event.type == 'mcp.setup.expire') {
-        unawaited(
-          _resolvePendingDecisionEvent(
-            event,
-          ).then(refreshRestoredCards, onError: (Object _) {}),
+        _persistPendingQuietly(
+          _resolvePendingDecisionEvent(event).then(refreshRestoredCards),
         );
       }
       if (startedBuffering &&
@@ -138,6 +156,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       }
     });
     _emitTurnState(HermesDesktopTurnState.idle);
+    _relearnDesktopUploadContract();
   }
 
   /// Removes the saved decision [event] closes; resolves to whether one
@@ -168,6 +187,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         // closing a valid transport merely because the app backgrounded.
         _reconciliationStale = true;
       case AppLifecyclePhase.resumed:
+        resumeRenewal = _authRefreshOnResume();
         _foregroundReconciliation ??= _reconcileForeground().whenComplete(
           () => _foregroundReconciliation = null,
         );
@@ -287,6 +307,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _emitTurnState(HermesDesktopTurnState.synchronizing);
     // A prompt settled from here on is stale in the snapshot asked for now.
     final settleMark = _rpc.canonicalSettleMark;
+    final socket = _rpc.socketGeneration;
     final result = _object(
       await _rpc.request<Object?>(
         'session.resume',
@@ -308,10 +329,24 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       throw const FormatException('Hermes returned invalid session IDs.');
     }
     final info = _object(result['info']);
+    // Taken as the socket that answered lists it, before any wait: a list
+    // another socket answered is never stamped as the current one's.
+    if (_canonical && socket == _rpc.socketGeneration) {
+      final lastSequence = result['last_sequence'];
+      _adoptQueue(
+        runtime,
+        result['pending'],
+        storedId: stored,
+        from: 'resume',
+        epoch: result['replay_epoch']?.toString(),
+        sequence: lastSequence is int ? lastSequence : null,
+      );
+    }
     final running = result['running'] ?? info['running'];
     _recordDesktopContract(info);
     final binding = HermesSessionBinding(storedId: stored, runtimeId: runtime);
     _adoptWorkingDirectory(stored, info['cwd']);
+    _adoptSessionTitle(stored, info['title']);
     final profile = _sessionProfiles[storedId];
     if (profile != null) _sessionProfiles[stored] = profile;
     _bindings[storedId] = binding;
@@ -458,6 +493,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     final info = _object(result['info']);
     _recordDesktopContract(info);
     _adoptWorkingDirectory(stored, info['cwd']);
+    _adoptSessionTitle(stored, info['title']);
     if (_canonical) _adoptCanonicalSnapshot(runtime, result);
     final running = result['running'] ?? info['running'];
     if (running is bool) {
@@ -469,13 +505,23 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     return stored;
   }
 
-  Future<List<Map<String, dynamic>>> _runtimeListSessions() async {
+  Future<List<Map<String, dynamic>>> _runtimeListSessions({
+    bool excludeScheduledRuns = false,
+  }) async {
     try {
       return _objects(
         await _requestJson(
           'GET',
           '/api/sessions',
-          query: {'limit': 100, 'offset': 0, 'order': 'recent'},
+          query: {
+            'limit': 100,
+            'offset': 0,
+            'order': 'recent',
+            // As Hermes Desktop lists recents: runs left out by the server,
+            // so they cannot fill the page. Older dashboards ignore it.
+            if (excludeScheduledRuns)
+              'exclude_sources': kHermesScheduledSessionSource,
+          },
           readErrorDetail: true,
         ),
         'sessions',
@@ -500,6 +546,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     CancelToken? cancelToken,
     bool current = false,
   }) async {
+    final mark = _lastTranscripts.markOf(id);
     // Hermes persists session.create lazily; resume fails until the first prompt.
     if (_freshSessionIds.contains(id) &&
         _bindings.containsKey(id) &&
@@ -591,6 +638,9 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     // A failed resume left the connection state at "synchronizing"; the
     // transcript is loaded, and no turn is known to be running.
     if (binding == null) _emitTurnState(HermesDesktopTurnState.idle);
+    // Forgotten while this read was out (a restore or an undo took turns
+    // off): returned to its caller, never kept for the next read.
+    if (_lastTranscripts.markOf(id) != mark) return messages;
     final usable = current
         ? messages
         : preferLastUsableHermesTranscript(
@@ -640,16 +690,17 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       await _canonicalMutate(binding, 'rename', {
         'title': title,
       }, fenceGeneration: false);
-      return;
+    } else {
+      await _rpc.request<Object?>(
+        'session.title',
+        params: {
+          'session_id': binding.runtimeId,
+          'title': title,
+          ..._sessionScope(binding.storedId),
+        },
+      );
     }
-    await _rpc.request<Object?>(
-      'session.title',
-      params: {
-        'session_id': binding.runtimeId,
-        'title': title,
-        ..._sessionScope(binding.storedId),
-      },
-    );
+    _adoptSessionTitle(binding.storedId, title);
   }
 
   Future<void> _runtimeDeleteSession(
@@ -726,11 +777,13 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   }) async {
     final flags = <String, Object?>{
       'pinned': ?pinned,
       'archived': ?archived,
       'hidden': ?hidden,
+      'unread': ?unread,
     };
     if (flags.isEmpty) return;
     await _fencedSessionWrite(
@@ -951,6 +1004,25 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
 
   Future<bool> _runtimeUndoLastTurn(String id, {int? rowId}) async {
     final binding = await _resume(id);
+    try {
+      return await _undoLastTurnOf(binding, id, rowId: rowId);
+    } on HermesDesktopRpcException catch (error) {
+      // Sent, with no answer back: it may have taken the turn off. A read
+      // of the session out meanwhile is not kept.
+      if (error.deliveryAmbiguous) {
+        _lastTranscripts
+          ..remove(id)
+          ..remove(binding.storedId);
+      }
+      rethrow;
+    }
+  }
+
+  Future<bool> _undoLastTurnOf(
+    HermesSessionBinding binding,
+    String id, {
+    int? rowId,
+  }) async {
     _lastTranscripts
       ..remove(id)
       ..remove(binding.storedId);

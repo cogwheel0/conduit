@@ -345,6 +345,33 @@ void main() {
       check(container.read(pendingApprovalChatIdsProvider)).isEmpty();
     });
 
+    test('a refresh read before chats started or ended does not undo it', () async {
+      final socket = _MockSocketService();
+      addTearDown(socket.disposeController);
+      final api = _FakeApiService()
+        ..nextActive = {'c1'}
+        ..hold = Completer<void>();
+      final container = _makeContainer(
+        socket: socket,
+        api: api,
+        conversations: [_conv('c1'), _conv('c2')],
+      );
+      container.read(activeChatsSyncProvider);
+      await container.read(conversationsProvider.future);
+      await Future<void>.delayed(Duration.zero);
+      check(api.checkActiveChatsCalls).equals(1);
+
+      // While the list is read, c1's last task ends and c2 starts one.
+      final reg = socket.registrations.single;
+      reg.handler(_activeEnvelope(chatId: 'c1', active: true), null);
+      reg.handler(_activeEnvelope(chatId: 'c1', active: false), null);
+      reg.handler(_activeEnvelope(chatId: 'c2', active: true), null);
+      api.hold!.complete();
+      await Future<void>.delayed(Duration.zero);
+
+      check(container.read(activeChatIdsProvider)).deepEquals({'c2'});
+    });
+
     test('a refresh replaces the set from the chat list', () async {
       final socket = _MockSocketService();
       addTearDown(socket.disposeController);

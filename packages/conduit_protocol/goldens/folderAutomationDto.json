@@ -1,0 +1,10 @@
+{
+  "id": "automation-1",
+  "name": "Morning digest",
+  "userName": "Sam Example",
+  "active": true,
+  "lastRunAt": 1767225600000,
+  "lastRunStatus": "success",
+  "nextRunAt": 1767312000000,
+  "canEdit": true
+}

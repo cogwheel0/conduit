@@ -1,0 +1,56 @@
+{
+  "summary": {
+    "id": "shared:5b1e0c2d-pond",
+    "title": "Pond liner sizes",
+    "updatedAtMs": 1758412800000,
+    "pinned": false,
+    "archived": false,
+    "tags": [],
+    "shared": false,
+    "readOnly": true,
+    "unread": false,
+    "onDevice": false,
+    "answering": false,
+    "awaitingApproval": false,
+    "menu": {
+      "share": false,
+      "duplicate": false,
+      "move": false,
+      "markUnread": false,
+      "generateTitle": false,
+      "export": false,
+      "tags": false
+    }
+  },
+  "messages": [],
+  "readOnly": true,
+  "abilities": {
+    "fork": false,
+    "openWebUi": false,
+    "export": false,
+    "exportJsonOnly": false,
+    "rollback": false,
+    "merge": false,
+    "branch": false,
+    "deleteMessages": false,
+    "markUnread": false,
+    "generateTitle": false,
+    "share": false,
+    "saveTemporary": false,
+    "compare": false,
+    "stopAnswer": false,
+    "branchFromHere": false,
+    "undoLastTurn": false,
+    "hermesWork": false,
+    "hermesContext": false,
+    "continueResponse": false,
+    "runCode": false,
+    "compact": false
+  },
+  "temporary": false,
+  "tasks": [],
+  "sharedLink": {
+    "url": "https://studio.example.com/s/5b1e0c2d-pond",
+    "canClone": true
+  }
+}

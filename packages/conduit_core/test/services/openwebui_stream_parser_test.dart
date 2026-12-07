@@ -746,28 +746,72 @@ void main() {
       }
     });
 
-    test('delegate_task displays the task and background mode', () {
+    test('delegate_task goes by its title, else its task (Open WebUI '
+        '0.13.5)', () {
       for (final entry in <(Object?, String)>[
-        ('{"task":"Check docs"}', 'Sub-agent: "Check docs"'),
+        // 0.13.4 writes no title.
+        ('{"task":"Check docs"}', 'Check docs'),
+        ({'task': 'Check docs', 'background': true}, 'Check docs'),
         (
-          {'task': 'Check docs', 'background': true},
-          'Background sub-agent: "Check docs"',
+          '{"title":"Count markers","task":"Count the harbour markers"}',
+          'Count markers',
         ),
-        ({'task': 'x' * 65}, 'Sub-agent: "${'x' * 60}..."'),
+        ({'title': '', 'task': 'Read "the" log'}, 'Read "the" log'),
+        ({'task': 'x' * 65}, 'x' * 60),
+        // Cut on whole characters: the wave stays whole at the limit.
+        ({'title': '${'x' * 59}\u{1F30A}more'}, '${'x' * 59}\u{1F30A}'),
+        ({'title': '', 'task': ''}, 'Sub-agent'),
+        ('[]', 'Sub-agent'),
         ('{', 'Sub-agent'),
+        // A title like a tool's id is still the model's title.
+        ({'title': 'iOS'}, 'iOS'),
+        ({'title': 'read_logs'}, 'read_logs'),
       ]) {
-        final block =
-            parseOpenWebUIStructuredOutput([
-                  {
-                    'type': 'function_call',
-                    'call_id': 'subagent',
-                    'name': 'delegate_task',
-                    'arguments': entry.$1,
-                  },
-                ]).single
-                as StructuredOutputToolCallBlock;
-        check(block.name).equals(entry.$2);
+        for (final builtin in [false, true]) {
+          final block =
+              parseOpenWebUIStructuredOutput([
+                    {
+                      'type': 'function_call',
+                      'call_id': 'subagent',
+                      'name': 'delegate_task',
+                      'arguments': entry.$1,
+                      if (builtin) 'tool_type': 'builtin',
+                      if (builtin) 'tool_id': 'builtin:delegate_task',
+                    },
+                  ]).single
+                  as StructuredOutputToolCallBlock;
+          check(block.name).equals(entry.$2);
+          check(block.nameIsTitle).isTrue();
+        }
       }
+      // A user's own tool that shares the name is named so too, as the web
+      // names it.
+      final own =
+          parseOpenWebUIStructuredOutput([
+                {
+                  'type': 'function_call',
+                  'call_id': 'mine',
+                  'name': 'delegate_task',
+                  'arguments': '{"title":"iOS"}',
+                  'tool_type': 'function',
+                  'tool_id': 'tide_tools',
+                },
+              ]).single
+              as StructuredOutputToolCallBlock;
+      check((own.name, own.nameIsTitle)).equals(('iOS', true));
+      // Any other call's name is an id.
+      final clock =
+          parseOpenWebUIStructuredOutput([
+                {
+                  'type': 'function_call',
+                  'call_id': 'c',
+                  'name': 'get_current_timestamp',
+                  'arguments': '{}',
+                  'tool_type': 'builtin',
+                },
+              ]).single
+              as StructuredOutputToolCallBlock;
+      check(clock.nameIsTitle).isFalse();
     });
 
     test('completed function call stays pending until output arrives', () {

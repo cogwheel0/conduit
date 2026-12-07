@@ -2260,6 +2260,292 @@
   "@ssoLoadingLogin": {
     "description": "Loading message while SSO login page loads."
   },
+  "browserSignInContinueSubtitle": "パスキーとセキュリティキーに対応",
+  "@browserSignInContinueSubtitle": {
+    "description": "Subtitle under the button that signs in through the system browser."
+  },
+  "browserSignInWaiting": "ブラウザーを待っています…",
+  "@browserSignInWaiting": {
+    "description": "Shown on the sign-in button while the system browser is open for a sign-in."
+  },
+  "browserSignInUseInApp": "アプリ内サインインを使用",
+  "@browserSignInUseInApp": {
+    "description": "Button that signs in with the server's SSO page inside the app instead of the system browser."
+  },
+  "browserSignInSettings": "ブラウザーサインインの設定…",
+  "@browserSignInSettings": {
+    "description": "Link that opens the settings for signing in through the system browser."
+  },
+  "browserSignInSetUp": "ブラウザーサインインを設定（パスキー）",
+  "@browserSignInSetUp": {
+    "description": "Link that opens the setup for signing in through the system browser, where passkeys work."
+  },
+  "browserSignInHttpWarning": "このサーバーのアドレスは http を使用しているため、サインイン情報は暗号化されずにネットワークを通過します。可能であれば https のアドレスを使用してください。",
+  "@browserSignInHttpWarning": {
+    "description": "Warning on the sign-in page when browser sign-in is used with a server reached over plain http."
+  },
+  "browserSignInSessionExpired": "ブラウザーサインインが終了しました。もう一度サインインしてください。",
+  "@browserSignInSessionExpired": {
+    "description": "Sign-in error when a session signed in through the system browser could not be renewed."
+  },
+  "browserSignInSettingsTitle": "ブラウザーサインイン",
+  "@browserSignInSettingsTitle": {
+    "description": "Title of the sheet with the settings for signing in through the system browser."
+  },
+  "browserSignInSettingsDescription": "このデバイスのブラウザーでサインインします。ブラウザーではパスキーとセキュリティキーを使用できます。ID プロバイダーに Conduit 用のクライアントを登録する必要があります。",
+  "@browserSignInSettingsDescription": {
+    "description": "Explanation at the top of the browser sign-in settings."
+  },
+  "browserSignInSharedNote": "これらの設定は、このサーバー上のすべてのアカウントに適用されます。",
+  "@browserSignInSharedNote": {
+    "description": "Note in the browser sign-in settings that they are shared by all accounts on the server."
+  },
+  "browserSignInUnavailable": "このサーバーでは現在ブラウザーサインインを使用できません。OpenID Connect、Microsoft、または Google のサインインが有効な Open WebUI 0.8 以降が必要です。",
+  "@browserSignInUnavailable": {
+    "description": "Shown when browser sign-in settings are opened from a server's settings, but the server can't be reached or can't sign in through the browser."
+  },
+  "browserSignInProvider": "プロバイダー",
+  "@browserSignInProvider": {
+    "description": "Label of the choice of the server's sign-in provider to use in the browser."
+  },
+  "browserSignInClientId": "クライアント ID",
+  "@browserSignInClientId": {
+    "description": "Label of the field for the ID of the identity provider client registered for Conduit."
+  },
+  "browserSignInClientIdHint": "Conduit 用に登録したクライアントの ID",
+  "@browserSignInClientIdHint": {
+    "description": "Hint in the client ID field of the browser sign-in settings."
+  },
+  "browserSignInAdvanced": "詳細設定",
+  "@browserSignInAdvanced": {
+    "description": "Title of the expandable advanced section of the browser sign-in settings."
+  },
+  "browserSignInIssuer": "発行者",
+  "@browserSignInIssuer": {
+    "description": "Label of the field for the identity provider's issuer URL."
+  },
+  "browserSignInIssuerDescription": "Conduit が ID プロバイダーを見つけられない場合にのみ必要です。発行者、またはディスカバリードキュメントの URL を入力してください。",
+  "@browserSignInIssuerDescription": {
+    "description": "Explanation under the issuer field of the browser sign-in settings."
+  },
+  "browserSignInRedirectUri": "リダイレクト URI",
+  "@browserSignInRedirectUri": {
+    "description": "Label of the redirect URI to register on the identity provider's client."
+  },
+  "browserSignInRedirectUriDescription": "このリダイレクト URI をクライアントに登録してください。タップするとコピーできます。",
+  "@browserSignInRedirectUriDescription": {
+    "description": "Explanation of the copyable redirect URI in the browser sign-in settings."
+  },
+  "browserSignInGoogleClientIdHint": "iOS タイプの Google クライアントのクライアント ID を入力すると、リダイレクト URI が表示されます。",
+  "@browserSignInGoogleClientIdHint": {
+    "description": "Shown instead of the redirect URI while the Google client ID entered is not a valid one."
+  },
+  "browserSignInTest": "テスト",
+  "@browserSignInTest": {
+    "description": "Button that checks the browser sign-in settings against the server and identity provider."
+  },
+  "browserSignInTestIdentityProvider": "ID プロバイダー",
+  "@browserSignInTestIdentityProvider": {
+    "description": "Label of the test result row about finding the identity provider."
+  },
+  "browserSignInTestFound": "{issuer} が見つかりました",
+  "@browserSignInTestFound": {
+    "description": "Test result when the identity provider was found.",
+    "placeholders": {
+      "issuer": {
+        "type": "String",
+        "example": "https://id.example.com"
+      }
+    }
+  },
+  "browserSignInTestExchange": "トークン交換",
+  "@browserSignInTestExchange": {
+    "description": "Label of the test result row about Open WebUI's token exchange."
+  },
+  "browserSignInTestExchangeOn": "有効",
+  "@browserSignInTestExchangeOn": {
+    "description": "Test result when Open WebUI's token exchange is on."
+  },
+  "browserSignInRemove": "削除",
+  "@browserSignInRemove": {
+    "description": "Button that removes the browser sign-in settings of the server."
+  },
+  "browserSignInRemoveTitle": "ブラウザーサインインを削除しますか？",
+  "@browserSignInRemoveTitle": {
+    "description": "Title of the confirmation before removing the browser sign-in settings."
+  },
+  "browserSignInRemoveMessage": "このサーバーでブラウザーからサインインしたアカウントは、もう一度サインインする必要があります。",
+  "@browserSignInRemoveMessage": {
+    "description": "Message of the confirmation before removing the browser sign-in settings."
+  },
+  "browserSignInChecklistTitle": "サーバーと ID プロバイダーでの設定",
+  "@browserSignInChecklistTitle": {
+    "description": "Heading of the setup checklist in the browser sign-in settings."
+  },
+  "browserSignInChecklistExchange": "Open WebUI 0.8 以降（ENABLE_OAUTH_TOKEN_EXCHANGE=true を設定）。",
+  "@browserSignInChecklistExchange": {
+    "description": "Checklist item: the server must allow token exchange. Keep the variable name untranslated."
+  },
+  "browserSignInChecklistClient": "シークレットなしで PKCE を使用するパブリッククライアント（上記のリダイレクト URI と、openid、email、profile、offline_access のスコープを設定）。",
+  "@browserSignInChecklistClient": {
+    "description": "Checklist item: the client to register on the identity provider. Keep the scope names untranslated."
+  },
+  "browserSignInChecklistUsers": "各ユーザーは先に Web で 1 回サインインしてください。トークン交換ではアカウントは作成されません。",
+  "@browserSignInChecklistUsers": {
+    "description": "Checklist item: users must already exist in Open WebUI."
+  },
+  "browserSignInChecklistMicrosoft": "Microsoft: OAUTH_MERGE_ACCOUNTS_BY_EMAIL=true を設定してください。この設定はすべてのプロバイダーでメールアドレスによってユーザーを照合するため、各プロバイダーがメールアドレスを検証している場合にのみ使用してください。",
+  "@browserSignInChecklistMicrosoft": {
+    "description": "Checklist item for Microsoft sign-in. Keep the variable name untranslated."
+  },
+  "browserSignInChecklistGoogle": "Google: iOS タイプのクライアントを使用してください。リダイレクト URI はクライアント ID から決まります。",
+  "@browserSignInChecklistGoogle": {
+    "description": "Checklist item for Google sign-in."
+  },
+  "browserSignInChecklistTrustedClients": "ID プロバイダーがトークンイントロスペクションに対応している場合は、OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS にこのクライアント ID を含めてください（Open WebUI 0.11 以降）。設定しないと、この ID プロバイダーが発行したユーザーのトークンを持つアプリはどれでも、それをそのユーザーの Open WebUI セッションに交換できます。",
+  "@browserSignInChecklistTrustedClients": {
+    "description": "Checklist item for providers that may support token introspection: limit token exchange to listed clients, and the risk without it. Keep the variable name untranslated."
+  },
+  "browserSignInChecklistNoClientCheck": "この ID プロバイダーはトークンイントロスペクションに対応していないため、OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS が設定されていない場合にのみ動作します。このリストはサーバー上のすべてのプロバイダーに適用されるため、設定しないと、いずれかのプロバイダーが発行したユーザーのトークンを持つアプリはどれでも、それをそのユーザーの Open WebUI セッションに交換できます。このリスクを受け入れる場合にのみトークン交換を有効にしてください。",
+  "@browserSignInChecklistNoClientCheck": {
+    "description": "Checklist item for Google and Microsoft: they work only with the server-wide trusted-client list unset, and the risk that comes with it. Keep the variable name untranslated."
+  },
+  "browserSignInChecklistClaims": "Open WebUI がロールやグループをクレームから取得している場合は、このクライアントにも同じクレームを含めてください。",
+  "@browserSignInChecklistClaims": {
+    "description": "Checklist item: role and group claims must match Open WebUI's own client."
+  },
+  "browserSignInErrorBrowserUnavailable": "このデバイスにはサインインを実行できるブラウザーがありません。代わりにアプリ内サインインを使用してください。",
+  "@browserSignInErrorBrowserUnavailable": {
+    "description": "Browser sign-in error: no system browser is available."
+  },
+  "browserSignInErrorAuthTabRequired": "Google でのサインインには、Chrome など Auth Tab に対応したブラウザーが必要です。そのようなブラウザーを既定のブラウザーに設定するか、アプリ内サインインを使用してください。",
+  "@browserSignInErrorAuthTabRequired": {
+    "description": "Browser sign-in error on Android when the default browser can't return a Google sign-in."
+  },
+  "browserSignInErrorPresentationFailed": "アプリの上にブラウザーを開けませんでした。もう一度お試しください。",
+  "@browserSignInErrorPresentationFailed": {
+    "description": "Browser sign-in error when the system browser could not be shown."
+  },
+  "browserSignInErrorInvalidClientId": "これは Google のクライアント ID ではありません。Google のクライアント ID は .apps.googleusercontent.com で終わります。",
+  "@browserSignInErrorInvalidClientId": {
+    "description": "Browser sign-in error when the Google client ID entered is not valid."
+  },
+  "browserSignInErrorProxySignInRequired": "このサーバーの前段にあるプロキシなどが、独自のサインインを要求しました。代わりにアプリ内サインインを使用してください。",
+  "@browserSignInErrorProxySignInRequired": {
+    "description": "Browser sign-in error when a reverse proxy answered instead of Open WebUI."
+  },
+  "browserSignInErrorProbeNotFound": "このサーバーでは、このプロバイダーでのサインインは提供されていません。",
+  "@browserSignInErrorProbeNotFound": {
+    "description": "Browser sign-in error when Open WebUI has no sign-in for the provider."
+  },
+  "browserSignInErrorProviderNotConfigured": "Open WebUI で、このプロバイダーがトークン交換用に設定されていません。",
+  "@browserSignInErrorProviderNotConfigured": {
+    "description": "Browser sign-in error when Open WebUI's token exchange doesn't know the provider."
+  },
+  "browserSignInErrorDiscoveryNotFound": "ID プロバイダーが見つかりませんでした。ブラウザーサインインの設定で発行者を入力してください。",
+  "@browserSignInErrorDiscoveryNotFound": {
+    "description": "Browser sign-in error when the identity provider could not be discovered."
+  },
+  "browserSignInErrorInvalidIssuer": "発行者が有効な https URL ではありません。",
+  "@browserSignInErrorInvalidIssuer": {
+    "description": "Browser sign-in error when the issuer entered is not a URL."
+  },
+  "browserSignInErrorEndpointMismatch": "その発行者は、このサーバーがサインインに使用する ID プロバイダーではありません。",
+  "@browserSignInErrorEndpointMismatch": {
+    "description": "Browser sign-in error when the issuer entered belongs to another identity provider."
+  },
+  "browserSignInErrorInsecureIdp": "ID プロバイダーは https を使用する必要があります。",
+  "@browserSignInErrorInsecureIdp": {
+    "description": "Browser sign-in error when the identity provider is not served over https."
+  },
+  "browserSignInErrorCallbackMismatch": "ブラウザーから予期しない応答が返されました。もう一度お試しください。",
+  "@browserSignInErrorCallbackMismatch": {
+    "description": "Browser sign-in error when the browser returned to an unexpected address."
+  },
+  "browserSignInErrorStateMismatch": "返されたサインインは Conduit が開始したものではありません。もう一度お試しください。",
+  "@browserSignInErrorStateMismatch": {
+    "description": "Browser sign-in error when the returned sign-in does not match the one started."
+  },
+  "browserSignInErrorIssuerMismatch": "サインインが別の ID プロバイダーから返されました。もう一度お試しください。",
+  "@browserSignInErrorIssuerMismatch": {
+    "description": "Browser sign-in error when the returned sign-in names another issuer."
+  },
+  "browserSignInErrorNonceMismatch": "ID プロバイダーの応答がこのサインインと一致しませんでした。もう一度お試しください。",
+  "@browserSignInErrorNonceMismatch": {
+    "description": "Browser sign-in error when the ID token was not for this sign-in."
+  },
+  "browserSignInErrorAccessDenied": "サインインが拒否されました。",
+  "@browserSignInErrorAccessDenied": {
+    "description": "Browser sign-in error when the user or identity provider declined."
+  },
+  "browserSignInErrorClientRejected": "ID プロバイダーがこのクライアントを受け付けません。クライアント ID、クライアントがパブリックであること、リダイレクト URI を確認してください。",
+  "@browserSignInErrorClientRejected": {
+    "description": "Browser sign-in error when the identity provider rejects Conduit's client."
+  },
+  "browserSignInErrorIdpError": "ID プロバイダーでサインインを完了できませんでした。もう一度お試しください。",
+  "@browserSignInErrorIdpError": {
+    "description": "Browser sign-in error for any other failure at the identity provider."
+  },
+  "browserSignInErrorRefreshExpired": "ID プロバイダーでのサインインが終了しました。もう一度サインインしてください。",
+  "@browserSignInErrorRefreshExpired": {
+    "description": "Browser sign-in error when the saved refresh token is no longer accepted."
+  },
+  "browserSignInErrorConfigMismatch": "このサーバーのブラウザーサインインの設定が変更されました。もう一度サインインしてください。",
+  "@browserSignInErrorConfigMismatch": {
+    "description": "Browser sign-in error when the settings changed since the account signed in."
+  },
+  "browserSignInErrorExchangeDisabled": "このサーバーではトークン交換が無効になっています。管理者は ENABLE_OAUTH_TOKEN_EXCHANGE=true で有効にできます。",
+  "@browserSignInErrorExchangeDisabled": {
+    "description": "Browser sign-in error when Open WebUI's token exchange is off. Keep the variable name untranslated."
+  },
+  "browserSignInErrorServerTooOld": "このサーバーはバージョンが古いため、ブラウザーサインインを使用できません。Open WebUI 0.8 以降が必要です。",
+  "@browserSignInErrorServerTooOld": {
+    "description": "Browser sign-in error when the server has no token exchange."
+  },
+  "browserSignInErrorCannotDetermineClient": "Open WebUI は許可リストにあるクライアントに発行されたトークンのみを受け付けますが、このトークンがどのクライアントに発行されたかを ID プロバイダーに問い合わせられませんでした。アプリ内サインインを使用するか、OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS を確認するよう管理者に依頼してください。この設定にはトークンイントロスペクションが必要ですが、Google と Microsoft は対応していません。",
+  "@browserSignInErrorCannotDetermineClient": {
+    "description": "Browser sign-in error when Open WebUI only trusts listed clients and cannot identify this token's client. Keep the variable name untranslated."
+  },
+  "browserSignInErrorAccessProhibited": "Open WebUI がこのアカウントを拒否しました。メールドメイン、ロール、またはこのクライアントが許可されていない可能性があります。",
+  "@browserSignInErrorAccessProhibited": {
+    "description": "Browser sign-in error when Open WebUI prohibits the account."
+  },
+  "browserSignInErrorMissingClaims": "ID プロバイダーからアカウントのメールアドレスまたは ID が提供されませんでした。このクライアントで email と profile のスコープを許可してください。",
+  "@browserSignInErrorMissingClaims": {
+    "description": "Browser sign-in error when the identity provider's user info lacks required claims."
+  },
+  "browserSignInErrorUserNotFound": "このサインインに対応する Open WebUI アカウントはまだありません。Web で 1 回サインインしてから、もう一度お試しください。",
+  "@browserSignInErrorUserNotFound": {
+    "description": "Browser sign-in error when Open WebUI has no user for this identity yet."
+  },
+  "browserSignInErrorUserMismatch": "そのサインインは、このアカウントとは別の Open WebUI ユーザーのものです。",
+  "@browserSignInErrorUserMismatch": {
+    "description": "Browser sign-in error when the sign-in was for another user than the account."
+  },
+  "browserSignInErrorTokenRejected": "Open WebUI が ID プロバイダーでサインインを確認できませんでした。もう一度お試しください。",
+  "@browserSignInErrorTokenRejected": {
+    "description": "Browser sign-in error when Open WebUI could not validate the token with the identity provider."
+  },
+  "browserSignInErrorAuthenticationChanged": "その間にサーバー上でサインイン情報が変更されました。もう一度お試しください。",
+  "@browserSignInErrorAuthenticationChanged": {
+    "description": "Browser sign-in error when the account's sign-in changed on the server during the attempt."
+  },
+  "browserSignInErrorRateLimited": "サインインの試行回数が多すぎます。しばらく待ってから、もう一度お試しください。",
+  "@browserSignInErrorRateLimited": {
+    "description": "Browser sign-in error when requests are rate limited."
+  },
+  "browserSignInErrorNetwork": "サーバーまたは ID プロバイダーに接続できませんでした。接続を確認してください。",
+  "@browserSignInErrorNetwork": {
+    "description": "Browser sign-in error when the server or identity provider could not be reached."
+  },
+  "browserSignInErrorTls": "サーバーまたは ID プロバイダーの証明書が信頼されていません。",
+  "@browserSignInErrorTls": {
+    "description": "Browser sign-in error when a TLS certificate was not trusted."
+  },
+  "browserSignInErrorServerError": "サーバーまたは ID プロバイダーでエラーが発生しました。しばらくしてからもう一度お試しください。",
+  "@browserSignInErrorServerError": {
+    "description": "Browser sign-in error when the server or identity provider answered with a server error."
+  },
   "ldap": "LDAP",
   "@ldap": {
     "description": "Label for LDAP authentication option."
@@ -2621,10 +2907,6 @@
   "@personalConnectionsUnsupported": {
     "description": "Explains that a connection uses settings the app cannot edit, so it can only be switched or deleted."
   },
-  "personalConnectionsDeleteTitle": "接続を削除しますか？",
-  "@personalConnectionsDeleteTitle": {
-    "description": "Title of the confirmation for deleting a personal connection."
-  },
   "personalConnectionsDeleteMessage": "{name} は Open WebUI アカウントから削除されます。",
   "@personalConnectionsDeleteMessage": {
     "description": "Confirmation text naming the personal connection {name} that will be deleted.",
@@ -2708,6 +2990,16 @@
   "terminalNoServersConfigured": "利用可能なターミナルサーバーがありません。",
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
+  },
+  "folderMachineOnly": "このフォルダーでは{machine}のみ使用できます",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
   },
   "terminalConnectAction": "接続",
   "@terminalConnectAction": {
@@ -2959,7 +3251,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "共有...",
+  "shareSystemSheet": "共有…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -3711,8 +4003,6 @@
   "workspaceUnsupported": "このサーバーはワークスペースの管理に対応していません。",
   "workspaceLoadFailed": "ワークスペースを読み込めませんでした。",
   "workspaceRetry": "再試行",
-  "workspaceSelectItem": "項目を選択すると詳細が表示されます。",
-  "workspaceEditorComingSoon": "このエディタは、ワークスペースの次の段階で利用できるようになります。",
   "workspaceSearchHint": "ワークスペースのリソースを検索",
   "workspaceLoadMore": "さらに読み込む",
   "workspaceAccessPublicDisabled": "これを公開で共有する権限がありません。",
@@ -3741,8 +4031,6 @@
   "workspaceEditorDiscardMessage": "保存していない変更は失われます。",
   "workspaceEditorDiscardConfirm": "破棄",
   "workspaceEditorKeepEditing": "編集を続ける",
-  "workspaceEditorSaveTooltip": "変更を保存",
-  "workspaceEditorSaving": "保存しています…",
   "workspaceEditorMoreActions": "その他の操作",
   "workspaceImportChooseFile": "JSON ファイルを選択",
   "workspaceImportPasteLabel": "または JSON を貼り付け",
@@ -3955,10 +4243,6 @@
   "@workspaceModelDelete": {
     "description": "Action that deletes the model."
   },
-  "workspaceModelDeleteConfirmTitle": "モデルを削除しますか？",
-  "@workspaceModelDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a model."
-  },
   "workspaceModelDeleteConfirmMessage": "{name} を完全に削除します。",
   "@workspaceModelDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a model.",
@@ -4004,10 +4288,6 @@
   "@workspaceModelDeleted": {
     "description": "Confirmation that the model was deleted."
   },
-  "workspaceModelAddAction": "追加",
-  "@workspaceModelAddAction": {
-    "description": "Confirm button in a small add-text dialog."
-  },
   "workspaceKnowledgeCreateTitle": "新しいナレッジベース",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -4040,10 +4320,6 @@
   "@workspaceKnowledgeDelete": {
     "description": "Overflow action that deletes the knowledge base."
   },
-  "workspaceKnowledgeDeleteConfirmTitle": "ナレッジベースを削除しますか？",
-  "@workspaceKnowledgeDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a knowledge base."
-  },
   "workspaceKnowledgeDeleteConfirmMessage": "{name} を完全に削除し、ファイルの関連付けを解除します。",
   "@workspaceKnowledgeDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a knowledge base.",
@@ -4056,10 +4332,6 @@
   "workspaceKnowledgeReset": "リセット",
   "@workspaceKnowledgeReset": {
     "description": "Overflow action that removes all files from a knowledge base."
-  },
-  "workspaceKnowledgeResetConfirmTitle": "ナレッジベースをリセットしますか？",
-  "@workspaceKnowledgeResetConfirmTitle": {
-    "description": "Confirmation dialog title for resetting a knowledge base."
   },
   "workspaceKnowledgeResetConfirmMessage": "{name} からすべてのファイルを削除します。ナレッジベース自体は残ります。",
   "@workspaceKnowledgeResetConfirmMessage": {
@@ -4130,22 +4402,6 @@
   "@workspaceKnowledgeFilesLoadFailed": {
     "description": "Error when the knowledge base file list fails to load."
   },
-  "workspaceKnowledgeRefreshFiles": "更新",
-  "@workspaceKnowledgeRefreshFiles": {
-    "description": "Tooltip for the button that refreshes the knowledge file list."
-  },
-  "workspaceKnowledgeRoot": "ルート",
-  "@workspaceKnowledgeRoot": {
-    "description": "Breadcrumb label for the top level of a knowledge base."
-  },
-  "workspaceKnowledgeAddMenu": "ファイルを追加",
-  "@workspaceKnowledgeAddMenu": {
-    "description": "Tooltip for the menu that adds files or folders to a knowledge base."
-  },
-  "workspaceKnowledgeUpload": "ファイルをアップロード",
-  "@workspaceKnowledgeUpload": {
-    "description": "Menu item to upload a single local file into a knowledge base."
-  },
   "workspaceKnowledgeUploading": "{name} をアップロードしています…",
   "@workspaceKnowledgeUploading": {
     "description": "Progress label shown while a file uploads into a knowledge base.",
@@ -4158,10 +4414,6 @@
   "workspaceKnowledgeUploadFailed": "ファイルをアップロードできませんでした。",
   "@workspaceKnowledgeUploadFailed": {
     "description": "Error when uploading a file into a knowledge base fails."
-  },
-  "workspaceKnowledgeBatchAttach": "複数のファイルをアップロード",
-  "@workspaceKnowledgeBatchAttach": {
-    "description": "Menu item to upload several local files into a knowledge base at once."
   },
   "workspaceKnowledgeAttachExisting": "サーバーのファイルを添付",
   "@workspaceKnowledgeAttachExisting": {
@@ -4206,10 +4458,6 @@
   "workspaceKnowledgeDeleteFolder": "フォルダーを削除",
   "@workspaceKnowledgeDeleteFolder": {
     "description": "Action to delete a knowledge base directory."
-  },
-  "workspaceKnowledgeDeleteFolderConfirmTitle": "フォルダーを削除しますか？",
-  "@workspaceKnowledgeDeleteFolderConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a knowledge base directory."
   },
   "workspaceKnowledgeDeleteFolderConfirmMessage": "{name} 内のファイルは親フォルダーに移動します。",
   "@workspaceKnowledgeDeleteFolderConfirmMessage": {
@@ -4333,18 +4581,6 @@
   "@workspacePromptContentRequired": {
     "description": "Validation error when the prompt content is empty."
   },
-  "workspacePromptWriteTab": "編集",
-  "@workspacePromptWriteTab": {
-    "description": "Toggle label for the editable prompt content view."
-  },
-  "workspacePromptPreviewTab": "プレビュー",
-  "@workspacePromptPreviewTab": {
-    "description": "Toggle label for the rendered markdown preview of the prompt content."
-  },
-  "workspacePromptPreviewEmpty": "プレビューする内容はまだありません。",
-  "@workspacePromptPreviewEmpty": {
-    "description": "Empty-state text shown in the prompt preview when there is no content."
-  },
   "workspacePromptTags": "タグ",
   "@workspacePromptTags": {
     "description": "Label for the prompt tags field."
@@ -4404,10 +4640,6 @@
   "workspacePromptDelete": "プロンプトを削除",
   "@workspacePromptDelete": {
     "description": "Overflow action that deletes a prompt."
-  },
-  "workspacePromptDeleteConfirmTitle": "プロンプトを削除しますか？",
-  "@workspacePromptDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a prompt."
   },
   "workspacePromptDeleteConfirmMessage": "「{name}」を完全に削除します。",
   "@workspacePromptDeleteConfirmMessage": {
@@ -4502,10 +4734,6 @@
   "@workspacePromptHistoryDelete": {
     "description": "Action that deletes a prompt history entry."
   },
-  "workspacePromptHistoryDeleteConfirmTitle": "バージョンを削除しますか？",
-  "@workspacePromptHistoryDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a prompt version."
-  },
   "workspacePromptHistoryDeleteConfirmMessage": "このバージョンのスナップショットを削除します。この操作は取り消せません。",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
@@ -4574,18 +4802,6 @@
   "@workspaceSkillContentRequired": {
     "description": "Validation error when the skill instructions are empty."
   },
-  "workspaceSkillWriteTab": "編集",
-  "@workspaceSkillWriteTab": {
-    "description": "Toggle label for the editable skill instructions view."
-  },
-  "workspaceSkillPreviewTab": "プレビュー",
-  "@workspaceSkillPreviewTab": {
-    "description": "Toggle label for the rendered markdown preview of the skill instructions."
-  },
-  "workspaceSkillPreviewEmpty": "プレビューする内容はまだありません。",
-  "@workspaceSkillPreviewEmpty": {
-    "description": "Empty-state text shown in the skill preview when there is no content."
-  },
   "workspaceSkillManageAccess": "アクセスを管理",
   "@workspaceSkillManageAccess": {
     "description": "Action to open the sharing/access editor for a skill."
@@ -4618,10 +4834,6 @@
   "@workspaceSkillDelete": {
     "description": "Overflow action that deletes a skill."
   },
-  "workspaceSkillDeleteConfirmTitle": "スキルを削除しますか？",
-  "@workspaceSkillDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a skill."
-  },
   "workspaceSkillDeleteConfirmMessage": "「{name}」を完全に削除します。",
   "@workspaceSkillDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a skill.",
@@ -4642,10 +4854,6 @@
   "workspaceSkillImportMarkdown": "Markdown をインポート",
   "@workspaceSkillImportMarkdown": {
     "description": "Overflow action that imports a skill from a Markdown file into the create editor."
-  },
-  "workspaceSkillImportJson": "JSON をインポート",
-  "@workspaceSkillImportJson": {
-    "description": "Overflow action that imports one or more skills from a JSON file."
   },
   "workspaceSkillImportMarkdownLoaded": "Markdown を読み込みました。内容を確認し、保存してスキルを作成してください。",
   "@workspaceSkillImportMarkdownLoaded": {
@@ -4685,10 +4893,8 @@
   "workspaceToolClone": "複製",
   "workspaceToolCloneSuffix": "（複製）",
   "workspaceToolDelete": "削除",
-  "workspaceToolDeleteConfirmTitle": "ツールを削除しますか？",
   "workspaceToolDeleteConfirmMessage": "「{name}」を完全に削除します。",
   "workspaceToolImport": "ツールをインポート",
-  "workspaceToolImportJson": "JSON をインポート",
   "workspaceToolImportUrl": "URL からインポート",
   "workspaceToolImportUrlTitle": "URL からツールをインポート",
   "workspaceToolImportUrlHint": "ツールの Python ファイルの GitHub URL を入力",
@@ -4703,7 +4909,6 @@
   "workspaceToolManifestRequiredVersion": "Open WebUI {version} が必要",
   "workspaceToolManifestFunding": "支援: {url}",
   "workspaceToolSpecs": "生成された仕様",
-  "workspaceToolDetails": "ツールの詳細",
   "workspaceToolFunctionCount": "{count} 個の関数",
   "@workspaceToolFunctionCount": {"placeholders":{"count":{"type":"int"}}},
   "workspaceToolSpecsEmpty": "このツールの仕様は生成されませんでした。",
@@ -4789,6 +4994,8 @@
   "hermesConversationsTitle": "会話",
   "hermesBotsTitle": "ボット",
   "hermesConversationsLoadError": "Hermes の会話を読み込めませんでした。\n設定 → Hermes Agent で接続を確認してください。",
+  "hermesSearchTitlesOnlyNoServerSearch": "この Hermes 接続ではチャットの内容を検索できないため、チャットのタイトルのみを検索します。",
+  "hermesSearchTitlesOnlyUnreachable": "現在 Hermes の検索に接続できないため、読み込み済みのチャットのタイトルのみを検索します。",
   "hermesSchedulesLoading": "スケジュールを読み込んでいます…",
   "hermesSchedulesUnavailable": "スケジュールを利用できません",
   "hermesNoSchedulesYet": "スケジュールはありません",
@@ -4981,6 +5188,8 @@
   "hermesAuthNative": "ネイティブ",
   "hermesAuthDashboard": "ダッシュボード",
   "hermesNativeSignIn": "Hermes でサインイン",
+  "hermesSwitchToNativeSignIn": "「Hermes でサインイン」に切り替える",
+  "hermesNativeSignInOffer": "このサーバーは「Hermes でサインイン」にも対応しています。ダッシュボードのページを経由せず、直接接続します。もう一度サインインが必要ですが、この接続のチャットと設定はそのまま残ります。",
   "hermesDashboardSignIn": "ダッシュボードのサインインを開く",
   "hermesGatewayAccessHeaders": "ゲートウェイアクセスヘッダー",
   "hermesGatewayAccessHeadersHelp": "保護された Hermes ダッシュボード用の任意のヘッダーです。",
@@ -5120,8 +5329,10 @@
   "markdownShowLess": "表示を減らす",
   "voiceBargeIn": "割り込み",
   "voiceBargeInDescription": "アシスタントの発話中も聞き取りを続け、割り込めるようにします。",
+  "voiceBargeInDeviceOnlyDescription": "オンデバイス音声認識が必要です。",
   "voiceCallSpeakerOn": "スピーカーをオンにする",
   "voiceCallSpeakerOff": "スピーカーをオフにする",
+  "voiceCallStopSpeaking": "発話を停止",
   "colorScheme": "カラースキーム",
   "channelEmptyHint": "チャンネルを作成してグループ会話を始めましょう。",
   "passwordChangeDescription": "アカウントのパスワードを更新",
@@ -5324,6 +5535,7 @@
   "directImagesPerRequestSaveFailed": "「リクエストあたりの画像数」を保存できませんでした。もう一度お試しください。",
   "directModelTooManyImages": "このモデルが 1 回のリクエストで受け付ける画像は、このチャットが送信した数より少なくなっています。ダイレクト接続の設定で「リクエストあたりの画像数」を減らしてから、もう一度お試しください。このメッセージだけでモデルが受け付ける数より多くの画像が含まれている場合は、画像を減らして送信し直してください。",
   "directToolLoopNoAnswer": "モデルが回答せずにツールを使い続けました。もう一度お試しいただくか、Web 検索とツールをオフにしてください。",
+  "heldReplyStillRunning": "サーバーはまだこの回答を作成しています。後でこのチャットをもう一度開いて確認してください。",
   "directContextLimitOllamaNote": "自分のサーバーで動く Ollama モデルでは、ここで選んだ上限が、Ollama がモデルを読み込むときのコンテキストウィンドウにもなります。ウィンドウを大きくするとメモリを多く使います。",
   "directContextCompactionModelCount": "{count, plural, other{{count} 個のモデル}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -5903,13 +6115,11 @@
   "personalToolSettingsSaved": "ツール設定を保存しました",
   "personalToolSettingsLoadFailed": "ツール設定を読み込めませんでした。",
   "personalToolSettingsSaveFailed": "ツール設定を保存できませんでした。",
-  "scheduledTaskDeleteTitle": "スケジュールされたタスクを削除しますか？",
   "scheduledTaskRunning": "実行中…",
   "scheduledTaskRunFinished": "実行が完了しました。",
   "scheduledTaskRunFailedNotice": "実行に失敗しました。詳細は履歴を確認してください。",
   "scheduledTaskLastRunFailed": "前回の実行に失敗",
   "scheduledTaskRruleRuns": "実行: {summary}",
-  "scheduledTaskFolderSearchHint": "フォルダを検索",
   "scheduledTasksEmptyHint": "毎朝のニュースまとめのように、モデルにスケジュールどおり指示を実行させます。",
   "scheduledTasksShowAll": "すべてのタスクを表示",
   "personalConnectionsEmptyToolServersHint": "OpenAPI ツールサーバーを追加すると、そのツールをチャットで使えます。",
@@ -6346,6 +6556,7 @@
   "hermesErrorSession": "このチャットはここでは続けられません",
   "hermesErrorBusy": "Hermes はこのチャットを処理中です",
   "hermesErrorGateway": "Hermes で問題が発生しました",
+  "hermesErrorGatewaySignIn": "Hermes からサインアウトされました",
   "hermesErrorDisk": "Hermes のディスク容量が不足しています",
   "hermesErrorUnknown": "Hermes はこの返信を完了できませんでした",
   "hermesErrorBlocking": "解決するまで続行できません",
@@ -6397,12 +6608,211 @@
   "@hermesProcessKillFailed": {"placeholders": {"error": {"type": "String"}}},
   "modelPickerCodingAgents": "コーディングエージェント",
   "modelControlServiceTier": "サービスティア",
-  "scheduledTaskTerminalSearchHint": "ターミナルを検索",
   "scheduledTaskWorkingFolderLabel": "作業フォルダ",
   "scheduledTaskWorkingFolderHint": "ターミナルの既定",
   "scheduledTaskTerminalRequired": "このエージェントを実行するターミナルを選択してください。",
   "scheduledTaskAgentNeedsChat": "エージェントの結果は新しいチャットに送られます。",
   "scheduledTaskAgentsLoading": "このターミナルのエージェントを読み込み中…",
+  "personalizationMemoryGone": "このメモリはサーバー上にありません。戻ってメモリの一覧を確認してください。",
+  "hermesConnectionModeTitle": "接続モード",
+  "hermesModeResponsesApi": "Responses API",
+  "hermesProfilesNeedUrl": "先に Hermes サーバーの URL を入力してください。",
+  "hermesProfilesNeedTest": "接続をテストしてから、プロファイル一覧を更新してください。",
+  "hermesProfilesNone": "Hermes からプロファイルが返されませんでした。",
+  "hermesProfilesNeedSignIn": "サインインしてから、プロファイル一覧を更新してください。",
+  "hermesNativeSignInFailed": "Hermes へのサインインに失敗したか、キャンセルされました。ネイティブ PKCE が有効になっていることを確認して、もう一度お試しください。",
+  "hermesGatewaySignInAgain": "もう一度サインイン",
+  "hermesNativeSignInHelp": "Hermes のパスワードでサインインする場合は、ゲートウェイに HERMES_DASHBOARD_BASIC_AUTH_SECRET を設定してください。設定しないと、ゲートウェイを再起動するたびに Conduit がサインアウトされます。",
+  "hermesDashboardSignInTitle": "Hermes サインイン",
+  "hermesDashboardSignInLoadFailed": "Hermes のサインインを読み込めませんでした。",
+  "hermesJobLastDeliveryError": "配信: {error}",
+  "@hermesJobLastDeliveryError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesJobRunsLoadFailed": "実行履歴を読み込めませんでした。",
+  "hermesJobPause": "一時停止",
+  "hermesJobResume": "再開",
+  "hermesMcpAddServer": "MCP サーバーを追加",
+  "hermesMcpAddFromCatalog": "カタログから追加",
+  "hermesMcpLoadFailed": "MCP サーバーを読み込めませんでした。",
+  "hermesMcpNone": "MCP サーバーが設定されていません。",
+  "hermesMcpTest": "テスト",
+  "hermesMcpRemove": "削除",
+  "hermesMcpRemoveMessage": "このサーバーを Hermes から削除します。",
+  "hermesMcpToolsList": "ツール: {tools}",
+  "@hermesMcpToolsList": {
+    "placeholders": {
+      "tools": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpToolFilter": "ツールフィルター",
+  "hermesMcpToolFilterSummary": "ツールフィルター: {filter}",
+  "@hermesMcpToolFilterSummary": {
+    "placeholders": {
+      "filter": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpAuthenticate": "認証",
+  "hermesMcpSetApiKey": "API キーを設定",
+  "hermesMcpSetApiKeyFor": "{name} の API キー",
+  "@hermesMcpSetApiKeyFor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpHttpUrl": "HTTP URL",
+  "hermesMcpStdioCommand": "コマンド (stdio)",
+  "hermesMcpArguments": "引数（1 行に 1 つ）",
+  "hermesMcpApiKeyOptional": "API キー（任意）",
+  "hermesMcpAdd": "追加",
+  "hermesMcpCatalogAsks": "{names} の入力が必要です",
+  "@hermesMcpCatalogAsks": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpCatalogNeeds": "{names} が必要ですが、この接続では送信できません。お使いのコンピュータの Hermes から追加してください。",
+  "@hermesMcpCatalogNeeds": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpActionFailed": "Hermes の MCP 操作に失敗しました。",
+  "hermesMcpKeepsValues": "Hermes は各値を {name} 用に保存します。",
+  "@hermesMcpKeepsValues": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpValueRequired": "{name}（必須）",
+  "@hermesMcpValueRequired": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpValueOptional": "{name}（任意）",
+  "@hermesMcpValueOptional": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpFillRequired": "必須の値をすべて入力してください。",
+  "hermesMcpStillInstallingSignIn": "Hermes は {name} をまだインストールしています。一覧に表示されたら、そのページの「認証」からサインインしてください。",
+  "@hermesMcpStillInstallingSignIn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpStillInstalling": "Hermes は {name} をまだインストールしています。完了すると一覧に表示されます。",
+  "@hermesMcpStillInstalling": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpAddedSignInUnfinished": "{name} を追加しましたが、サインインが完了しませんでした。そのページの「認証」からもう一度お試しください。",
+  "@hermesMcpAddedSignInUnfinished": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpResourcesPrompts": "リソース: {resources} · プロンプト: {prompts}",
+  "@hermesMcpResourcesPrompts": {
+    "placeholders": {
+      "resources": {
+        "type": "int"
+      },
+      "prompts": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesMcpTestConnected": "接続済み · ツール: {tools} · リソース: {resources} · プロンプト: {prompts}",
+  "@hermesMcpTestConnected": {
+    "placeholders": {
+      "tools": {
+        "type": "int"
+      },
+      "resources": {
+        "type": "int"
+      },
+      "prompts": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesMcpTestFailed": "MCP のテストに失敗しました。",
+  "scheduledTasksFilterLabel": "表示",
+  "personalConnectionsTurnOn": "オンにする",
+  "personalConnectionsTurnOff": "オフにする",
+  "calendarDayEmpty": "予定はありません",
+  "workspaceModelCapabilityVision": "画像認識",
+  "@workspaceModelCapabilityVision": {
+    "description": "Model capability: understands images it is given."
+  },
+  "workspaceModelCapabilityFileUpload": "ファイルのアップロード",
+  "@workspaceModelCapabilityFileUpload": {
+    "description": "Model capability: accepts uploaded files."
+  },
+  "workspaceModelCapabilityCitations": "引用",
+  "@workspaceModelCapabilityCitations": {
+    "description": "Model capability: cites its sources."
+  },
+  "workspaceModelCapabilityUsage": "使用状況",
+  "@workspaceModelCapabilityUsage": {
+    "description": "Model capability: reports token usage."
+  },
+  "workspacePromptHistoryDiffRemovedLine": "削除: {line}",
+  "@workspacePromptHistoryDiffRemovedLine": {
+    "description": "What a screen reader says for a line removed in a comparison of two prompt versions; {line} is the line.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "workspacePromptHistoryDiffAddedLine": "追加: {line}",
+  "@workspacePromptHistoryDiffAddedLine": {
+    "description": "What a screen reader says for a line added in a comparison of two prompt versions; {line} is the line.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "workspaceKnowledgeSourceLabel": "ソース",
+  "@workspaceKnowledgeSourceLabel": {
+    "description": "Label of the menu on the Knowledge list in Settings that filters bases by where they come from (all, local, connected)."
+  },
+  "workspaceKnowledgeUploadFiles": "ファイルをアップロード",
+  "@workspaceKnowledgeUploadFiles": {
+    "description": "Row in a knowledge base's files in Settings that opens the file picker to upload one or more files."
+  },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "新しい通知",
   "pushReplyTitle": "新しい返信",
@@ -6527,5 +6937,289 @@
   "pushHermesCommandLatest": "プラグインの最新の公開バージョンをインストールします。",
   "hermesJobCreatedNotifyFailed": "ジョブは作成されましたが、通知をオンにできませんでした。",
   "hermesJobUpdatedNotifyFailed": "ジョブは保存されましたが、通知を変更できませんでした。",
-  "hermesJobNotifyNeedsScheduled": "使うには、通知で「スケジュールされたタスク」をオンにしてください。"
+  "hermesJobNotifyNeedsScheduled": "使うには、通知で「スケジュールされたタスク」をオンにしてください。",
+  "pushSettingsMenuAction": "プッシュの設定",
+  "workspaceSkillCloneSaveFirst": "スキルを複製する前に、変更を保存するか破棄してください。",
+  "@workspaceSkillCloneSaveFirst": {
+    "description": "Said on a skill's editor when Duplicate is tapped with unsaved changes: Duplicate copies the skill as saved."
+  },
+  "workspaceSkillToggleSaveFirst": "スキルを有効または無効にする前に、変更を保存するか破棄してください。",
+  "@workspaceSkillToggleSaveFirst": {
+    "description": "Said on a skill's editor when its on/off switch is tapped with unsaved changes."
+  },
+  "hermesShowScheduledRuns": "スケジュール実行を表示",
+  "hermesShowScheduledRunsDescription": "スケジュールされたエージェントは実行のたびに新しいチャットを作成します。オフにすると、それらのチャットを Hermes の一覧に表示しません。ピン留めしたものは残ります。",
+  "hermesScheduledRunsHidden": "{count, plural, other{{count} 件のスケジュール実行を非表示}}",
+  "@hermesScheduledRunsHidden": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
+  "hermesShowScheduledRunsAction": "表示",
+  "voiceCallLibreChatUnavailable": "LibreChat のチャットでは音声通話を利用できません。",
+  "messageHintTextForModel": "{modelName} に質問",
+  "@messageHintTextForModel": {
+    "placeholders": {
+      "modelName": {
+        "type": "String",
+        "example": "Research Assistant"
+      }
+    }
+  },
+  "showModelNameInComposer": "メッセージ欄にモデル名を表示",
+  "showModelNameInComposerDescription": "空のメッセージ欄に、Conduit の代わりに選択中のモデル名を表示します。",
+  "workspaceEditorAccountChanged": "サインイン中のアカウントが変更されたため、変更は保存されませんでした。",
+  "@workspaceEditorAccountChanged": {
+    "description": "Shown on a Workspace skill or tool editor read again because the signed-in account changed while a change on it (a save, switch, duplicate, delete or valve save) was under way, when that change was never sent or failed."
+  },
+  "settingsAddAction": "追加",
+  "@settingsAddAction": {
+    "description": "Read aloud for the plus button in a Settings page's bar that adds an item, such as a calendar event."
+  },
+  "notificationCalendarTitle": "カレンダーのリマインダー",
+  "@notificationCalendarTitle": {
+    "description": "Toggle title for reminders of Open WebUI calendar events."
+  },
+  "notificationCalendarDescription": "アプリを閉じていてもカレンダーの予定を通知します。",
+  "@notificationCalendarDescription": {
+    "description": "Toggle description for calendar event reminders."
+  },
+  "notificationChannelCalendarName": "カレンダーのリマインダー",
+  "@notificationChannelCalendarName": {
+    "description": "Android notification channel name for calendar event reminders."
+  },
+  "notificationChannelCalendarDescription": "今後のカレンダーの予定のリマインダー",
+  "@notificationChannelCalendarDescription": {
+    "description": "Android notification channel description for calendar event reminders."
+  },
+  "calendarReminderStartsAt": "{time}に開始",
+  "@calendarReminderStartsAt": {
+    "description": "Body of a calendar event reminder: when the event starts. {time} is a clock time such as 14:30 or 2:30 PM.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "14:30"
+      }
+    }
+  },
+  "notificationCalendarExactTitle": "正確な時刻",
+  "@notificationCalendarExactTitle": {
+    "description": "Settings row under Calendar Reminders on Android, shown when reminders cannot fire at the exact time. Opens the system's Alarms & reminders permission."
+  },
+  "notificationCalendarExactDescription": "「アラームとリマインダー」を許可すると、カレンダーのリマインダーが正確な時刻に届きます。",
+  "@notificationCalendarExactDescription": {
+    "description": "Subtitle of the exact-timing row: why to allow Alarms & reminders."
+  },
+  "personalConnectionsKeyRemovedForNewAddress": "保存済みのキーは新しいアドレスには送信されないため、削除されます。このアドレス用のキーを入力してください。",
+  "chatHeldMessageWaiting": "現在の回答が終わるのを待っています",
+  "@chatHeldMessageWaiting": {
+    "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
+  },
+  "personalConnectionsMovedToTether": "このサーバーは、個人用のツールとターミナルを Tether 経由でお使いのデバイスから取得するようになりました。",
+  "@personalConnectionsMovedToTether": {
+    "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
+  },
+  "personalConnectionsSavedListUnused": "ここに保存された接続は、サーバーで使用されなくなりました。参照用に残してあります。",
+  "@personalConnectionsSavedListUnused": {
+    "description": "Shown above the personal tool servers and terminals saved on a server that moved them to Tether: the server ignores them, and they are listed to read only."
+  },
+  "openWebUiDirectConnectionsMovedToTether": "このサーバーは直接接続を Tether に移行しました。お使いのデバイスのモデルは、サーバーのほかのモデルと一緒に表示されます。",
+  "@openWebUiDirectConnectionsMovedToTether": {
+    "description": "Shown in the Open WebUI section of Direct Connections settings when the server is 0.13.4 or later, which replaced the direct connections users kept on it with Tether, Open WebUI's companion app. Keep 'Tether' untranslated."
+  },
+  "composerYourDevices": "自分のデバイス",
+  "@composerYourDevices": {
+    "description": "Heading in the message box's tools menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later)."
+  },
+  "tetherRelayInterrupted": "デバイスとの接続が中断されました。処理は完了している可能性があるため、もう一度実行する前に確認してください。",
+  "@tetherRelayInterrupted": {
+    "description": "Shown for a reply or request Open WebUI relayed to one of the user's own devices through Tether when the relay broke: the operation may still have completed, so the user should check its result rather than repeat it."
+  },
+  "tetherRelayUnavailable": "現在、Tether 経由でデバイスに接続できません。デバイスで Tether が実行されていることを確認してください。",
+  "@tetherRelayUnavailable": {
+    "description": "Shown when Open WebUI could not reach the user's own device through Tether: the device is offline or no longer offers the connection. Keep 'Tether' untranslated."
+  },
+  "tetherRelayBusy": "デバイスは Tether 経由でほかのリクエストを処理中です。完了してからもう一度お試しください。",
+  "@tetherRelayBusy": {
+    "description": "Shown when Open WebUI turned a request away because the user's device already runs as many Tether operations as it allows. Keep 'Tether' untranslated."
+  },
+  "knowledgeBaseEntire": "ナレッジベース全体",
+  "@knowledgeBaseEntire": {
+    "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
+  },
+  "chatBackendSignInRequired": "{backend} にサインインしてから、もう一度お試しください。",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "Hermes Agent が設定されていません。設定 → Hermes Agent で接続してから、もう一度お試しください。",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "このモデルは利用できなくなりました。別のモデルを選んでから、もう一度お試しください。",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "Hermes Agent はオフになっています。設定 → Hermes Agent でオンにしてから、もう一度お試しください。",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "ツールの承認が必要です: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "{name} を拒否しました",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "{name} の結果を表示",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "{name} を準備中…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "{name} を実行中…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "{name} は完了しませんでした",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "{name} に失敗しました",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "{name} を実行中…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "{name} を使用しました",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "詳細",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "入力",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "すべて表示（{count} 文字）",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "プレビューは応答の完了後に表示できます。",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "埋め込み出力",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "埋め込み出力のプレビューは必要なときに読み込めます。",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "埋め込みプレビュー",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "必要なときに埋め込みプレビューを読み込みます。",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "埋め込みコンテンツを読み込めませんでした。",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "埋め込みコンテンツを読み込めませんでした（HTTP {status}）。",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "HTML プレビュー",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "SVG プレビュー",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "SVG プレビューを読み込む",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes がファイルを受け付けるのは、Hermes 自身のチャットだけです。",
+  "hermesFilesOnlyForHermesModels": "Hermes 用に追加したファイルは Hermes にのみ送信されます。Hermes のモデルを選ぶか、ファイルを削除してください。",
+  "labsTitle": "ラボ",
+  "labsArchivedChats": "ネイティブのアーカイブ済みチャット",
+  "labsFooter": "一部の画面のネイティブ版を試せます。変更または削除される場合があります。Hermes セッションには独自の「アーカイブ済み」リストがあります。",
+  "archivedChatsEmpty": "アーカイブ済みのチャットはありません",
+  "memoryServerOff": "このサーバーではメモリがオフになっています。"
 }

@@ -14,53 +14,6 @@ final class NativeSheetNavigationOrigin {
   const NativeSheetNavigationOrigin();
 }
 
-typedef NativeSheetNavigationRequest = ({String routeName, Object extra});
-
-/// Direct Connections is pushed as the native profile sheet starts to slide
-/// away, so the page is already underneath when it has gone. Keep its route and transition marker coupled so this entry point cannot
-/// accidentally restore a second Cupertino transition over the native sheet.
-const NativeSheetNavigationRequest
-directConnectionsNativeSheetNavigationRequest = (
-  routeName: RouteNames.directConnections,
-  extra: NativeSheetNavigationOrigin(),
-);
-
-/// Personal connections open the same way: the list page is pushed as the
-/// native sheet slides away, without a second transition over it.
-const NativeSheetNavigationRequest
-personalConnectionsNativeSheetNavigationRequest = (
-  routeName: RouteNames.personalConnections,
-  extra: NativeSheetNavigationOrigin(),
-);
-
-/// Scheduled tasks open the same way, from the native Settings sheet.
-const NativeSheetNavigationRequest scheduledTasksNativeSheetNavigationRequest =
-    (
-      routeName: RouteNames.scheduledTasks,
-      extra: NativeSheetNavigationOrigin(),
-    );
-
-/// The calendar opens the same way, from the native Settings sheet.
-const NativeSheetNavigationRequest calendarNativeSheetNavigationRequest = (
-  routeName: RouteNames.calendar,
-  extra: NativeSheetNavigationOrigin(),
-);
-
-/// LibreChat's Personalization opens the same way, from the native Settings
-/// sheet.
-const NativeSheetNavigationRequest
-libreChatPersonalizationNativeSheetNavigationRequest = (
-  routeName: RouteNames.personalization,
-  extra: NativeSheetNavigationOrigin(),
-);
-
-/// Data controls open the same way, from the native Settings sheet.
-const NativeSheetNavigationRequest
-chatDataControlsNativeSheetNavigationRequest = (
-  routeName: RouteNames.chatDataControls,
-  extra: NativeSheetNavigationOrigin(),
-);
-
 /// Service for handling navigation throughout the app.
 ///
 /// With GoRouter in place, this class mostly provides convenient wrappers
@@ -199,6 +152,16 @@ class NavigationService {
     final router = _router;
     if (router == null) return null;
     return router.routeInformationProvider.value.uri.toString();
+  }
+
+  /// The location of the top-most page, a page pushed through the router
+  /// included: a push leaves [currentRoute] as it was.
+  static String? get topMatchedLocation {
+    final router = _router;
+    if (router == null || router.routerDelegate.currentConfiguration.isEmpty) {
+      return null;
+    }
+    return router.state.matchedLocation;
   }
 
   /// The current folder ID when the active route is `/folder/:id`.

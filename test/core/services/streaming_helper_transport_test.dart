@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/socket_health.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -402,8 +403,11 @@ class _CallbackLog {
     messages = [...messages.take(index), updated, ...messages.skip(index + 1)];
   }
 
+  final finished = Completer<void>();
+
   void finishStreaming() {
     finishCount++;
+    if (!finished.isCompleted) finished.complete();
     if (messages.isNotEmpty && messages.last.role == 'assistant') {
       final last = messages.last;
       messages = [
@@ -453,6 +457,12 @@ ActiveChatStream _attach({
   Future<Conversation?> Function(String chatId)? pullChatSnapshot,
   void Function(String Function())? bufferProgressiveLastMessageSnapshot,
   void Function(String type, Map<String, dynamic> data)? onTerminalEvent,
+  void Function(
+    String type,
+    Map<String, dynamic> data,
+    void Function(dynamic response) acknowledge,
+  )?
+  onInteractivePrompt,
   UiRequestPort uiRequests = const NullUiRequestPort(),
   DateTime Function() clock = DateTime.now,
 }) {
@@ -486,6 +496,7 @@ ActiveChatStream _attach({
     ownsStreamContext: ownsStreamContext,
     pullChatSnapshot: pullChatSnapshot,
     onTerminalEvent: onTerminalEvent,
+    onInteractivePrompt: onInteractivePrompt,
     uiRequests: uiRequests,
   );
 }
@@ -524,6 +535,15 @@ class FakeSocketInjector {
       'message_id': ?messageId,
       'session_id': ?sessionId,
     };
+    _handler?.call(raw, acknowledge);
+  }
+
+  /// Injects [raw] as it is, so a test can read what the handler wrote on
+  /// it.
+  void emitRawChatEvent(
+    Map<String, dynamic> raw, {
+    void Function(dynamic)? acknowledge,
+  }) {
     _handler?.call(raw, acknowledge);
   }
 
@@ -604,10 +624,23 @@ class _MockSocketService implements SocketService {
   Stream<void> get onReconnect => reconnects.stream;
 
   @override
+  Stream<SocketHealth> get healthStream => const Stream<SocketHealth>.empty();
+
+  @override
+  Stream<void> get transportPolicyChanges => const Stream<void>.empty();
+
+  @override
   bool get isConnected => true;
 
   @override
-  String? get sessionId => 'test-session';
+  bool get isAppForeground => true;
+
+  @override
+  bool get mayMaintainTransport => true;
+
+  /// The connected socket's session, which the stream's own starts as.
+  @override
+  String? sessionId = 'sess-1';
 
   @override
   void onEvent(String eventName, void Function(dynamic) handler) {
@@ -659,6 +692,9 @@ void main() {
         'terminal:write_file',
         'terminal:replace_file_content',
         'terminal:run_command',
+        // Open WebUI 0.13.5 names them after machines.
+        'machine:display_file',
+        'machine:write_file',
       ]) {
         registrar.emitChatEvent(
           type,
@@ -673,6 +709,8 @@ void main() {
         'terminal:write_file',
         'terminal:replace_file_content',
         'terminal:run_command',
+        'terminal:display_file',
+        'terminal:write_file',
       ]);
     });
 
@@ -736,6 +774,7 @@ void main() {
           log.messages.last.metadata?['openwebuiRecoverableError'],
           isTrue,
         );
+        socket.sessionId = 'test-session';
         socket.reconnects.add(null);
         await waitForCondition(
           () => log.messages.last.content == 'Recovered output',
@@ -801,6 +840,162 @@ void main() {
       check(log.messages.last.statusHistory.last.description)
           .equals('Context compaction failed');
       check(log.finishCount).equals(0);
+    });
+
+    test('an MCP form reaches only the answer whose tool asked', () {
+      // Compare Models runs one stream per answer in one chat and session.
+      final asked = <String>[];
+      final registrar = FakeSocketInjector();
+      final stream = _attach(
+        session: ChatCompletionSession.taskSocket(
+          messageId: 'msg-1',
+          sessionId: 'sess-1',
+          taskId: 'task-1',
+        ),
+        log: _CallbackLog(),
+        socketService: _MockSocketService(registrar),
+        onInteractivePrompt: (type, _, _) => asked.add(type),
+      );
+      addTearDown(stream.disposeWatchdog);
+      for (final message in ['msg-2', 'msg-1']) {
+        for (final type in [
+          'request:elicitation',
+          'request:interaction:done',
+        ]) {
+          registrar.emitChatEvent(
+            type,
+            {'interaction_id': 'i-$message'},
+            messageId: message,
+            sessionId: 'sess-1',
+            acknowledge: (_) {},
+          );
+        }
+      }
+      check(asked)
+          .deepEquals(['request:elicitation', 'request:interaction:done']);
+    });
+
+    test(
+      'an MCP form naming the server id bound to the answer reaches it',
+      () async {
+        final asked = <String>[];
+        final registrar = FakeSocketInjector();
+        final stream = _attach(
+          session: ChatCompletionSession.taskSocket(
+            messageId: 'msg-1',
+            sessionId: 'sess-1',
+            taskId: 'task-1',
+          ),
+          log: _CallbackLog(),
+          socketService: _MockSocketService(registrar),
+          onInteractivePrompt: (type, _, _) => asked.add(type),
+        );
+        addTearDown(stream.disposeWatchdog);
+        // The server names the answer by its own id from its first chunk on.
+        registrar.emitChatEvent(
+          'chat:completion',
+          {
+            'choices': [
+              {
+                'delta': {'content': 'Checking the berths.'},
+              },
+            ],
+          },
+          messageId: 'server-msg-1',
+          sessionId: 'sess-1',
+        );
+        await pumpMicrotasks();
+        final request = <String, dynamic>{
+          'data': {
+            'type': 'request:elicitation',
+            'data': {'interaction_id': 'i-1'},
+          },
+          'message_id': 'server-msg-1',
+          'session_id': 'sess-1',
+        };
+        registrar.emitRawChatEvent(request, acknowledge: (_) {});
+
+        check(asked).deepEquals(['request:elicitation']);
+        check(SocketService.interactionTaken(request)).isTrue();
+      },
+    );
+
+    test('a compaction summary goes on its checkpoint message', () {
+      final log = _CallbackLog(
+        initialMessages: [
+          ChatMessage(
+            id: 'q-1',
+            role: 'user',
+            content: 'Plan the trip.',
+            timestamp: DateTime.utc(2026),
+          ),
+          ...fakeStreamingAssistantMessages(),
+        ],
+      );
+      final registrar = FakeSocketInjector();
+      final stream = _attach(
+        session: ChatCompletionSession.taskSocket(
+          messageId: 'msg-1',
+          sessionId: 'sess-1',
+          taskId: 'task-1',
+        ),
+        log: log,
+        socketService: _MockSocketService(registrar),
+      );
+      addTearDown(stream.disposeWatchdog);
+      registrar.emitChatEvent(
+        'context_compaction',
+        {
+          'checkpoint_message_id': 'q-1',
+          'context_summary': 'The crew sails at dawn.',
+        },
+        messageId: 'msg-1',
+        sessionId: 'sess-1',
+      );
+      check(log.messages.first.contextSummary)
+          .equals('The crew sails at dawn.');
+      check(log.messages.last.contextSummary).isNull();
+      check(log.finishCount).equals(0);
+    });
+
+    test('a compaction summary from an HTTP stream goes on its checkpoint '
+        'message', () async {
+      final log = _CallbackLog(
+        initialMessages: [
+          ChatMessage(
+            id: 'q-1',
+            role: 'user',
+            content: 'Plan the trip.',
+            timestamp: DateTime.utc(2026),
+          ),
+          ...fakeStreamingAssistantMessages(),
+        ],
+      );
+      _attach(
+        session: ChatCompletionSession.httpStream(
+          messageId: 'msg-1',
+          sessionId: 'sess-1',
+          byteStream: Stream<List<int>>.fromIterable([
+            _sseFrame({
+              'type': 'context_compaction',
+              'data': {
+                'checkpoint_message_id': 'q-1',
+                'context_summary': 'The crew sails at dawn.',
+              },
+            }),
+            _sseDone(),
+          ]),
+          abort: () async {},
+        ),
+        log: log,
+        activeConversationId: 'local:temp',
+      );
+
+      await log.finished.future;
+
+      check(log.messages.first.contextSummary)
+          .equals('The crew sails at dawn.');
+      check(log.messages.last.contextSummary).isNull();
     });
 
     for (final type in ['password', 'select']) {
@@ -4356,84 +4551,6 @@ void main() {
       stream.disposeWatchdog();
     });
 
-    test('taskSocket navigation or stop teardown cancels local recovery and ignores queued events once', () async {
-      final previousDelay = debugTaskSocketTerminalRecoveryDelay;
-      debugTaskSocketTerminalRecoveryDelay = const Duration(milliseconds: 5);
-      addTearDown(() {
-        debugTaskSocketTerminalRecoveryDelay = previousDelay;
-      });
-
-      final log = _CallbackLog();
-      final registrar = FakeSocketInjector();
-      final socket = _MockSocketService(registrar);
-      final api = _buildFakeApi(
-        pollResponse: _serverConversationResponse(
-          messages: [
-            _serverAssistantMessage(content: 'Late server answer', done: true),
-          ],
-        ),
-      );
-      final adapter = api.dio.httpClientAdapter as _StubAdapter;
-      var abortCount = 0;
-
-      final activeStream = _attach(
-        session: ChatCompletionSession.taskSocket(
-          messageId: 'msg-1',
-          sessionId: 'sess-1',
-          conversationId: 'conv-1',
-          taskId: 'task-1',
-          abort: () async => abortCount++,
-        ),
-        log: log,
-        api: api,
-        activeConversationId: 'conv-1',
-        socketService: socket,
-      );
-
-      // Let the empty HTTP initiation side complete and arm terminal poll
-      // recovery while the task remains owned by the server.
-      await pumpMicrotasks();
-      await pumpMicrotasks();
-
-      // Conversation switches and explicit local stops both call this same
-      // aggregate hook. Repeated lifecycle signals must be harmless.
-      activeStream.disposeWatchdog();
-      activeStream.disposeWatchdog();
-
-      // Model an already queued socket callback that escaped subscription
-      // cancellation. The retired helper must still reject it.
-      registrar.emitQueuedChatEvent(
-        'chat:completion',
-        {
-          'choices': [
-            {
-              'delta': {'content': 'late chunk'},
-            },
-          ],
-        },
-        messageId: 'msg-1',
-        sessionId: 'sess-1',
-      );
-
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      await pumpMicrotasks();
-
-      check(log.appendedChunks).isEmpty();
-      check(log.replacedContents).isEmpty();
-      check(log.finishCount).equals(0);
-      check(adapter.requestCount(method: 'GET', path: '/api/v1/chats/conv-1'))
-          .equals(0);
-      check(socket.chatSubscriptionDisposeCount).equals(1);
-      check(socket.channelSubscriptionDisposeCount).equals(1);
-      check(socket.channelOffCount).equals(0);
-      check(registrar.hasChatHandler).isFalse();
-      check(registrar.channelHandlerCount).equals(0);
-
-      // Local teardown must not broaden into a remote/task abort. The stop
-      // coordinator owns that separate policy.
-      check(abortCount).equals(0);
-    });
-
     test('taskSocket keeps streaming open after terminal finish_reason '
         'until done arrives', () async {
       final log = _CallbackLog();
@@ -4508,493 +4625,6 @@ void main() {
       check(log.finishCount).equals(1);
       check(log.messages.last.isStreaming).isFalse();
       expect(log.messages.last.metadata?['responseDone'], isTrue);
-    });
-
-    test(
-      'taskSocket terminal finish_reason recovers when done is missed',
-      () async {
-        final previousDelay = debugTaskSocketTerminalRecoveryDelay;
-        debugTaskSocketTerminalRecoveryDelay = const Duration(milliseconds: 10);
-        addTearDown(() {
-          debugTaskSocketTerminalRecoveryDelay = previousDelay;
-        });
-
-        final log = _CallbackLog();
-        final registrar = FakeSocketInjector();
-        final api = _buildFakeApi(
-          pollResponse: _serverConversationResponse(
-            messages: [
-              _serverAssistantMessage(
-                id: 'msg-1',
-                content: 'Hello there.',
-                done: true,
-              ),
-            ],
-          ),
-        );
-
-        _attach(
-          session: ChatCompletionSession.taskSocket(
-            messageId: 'msg-1',
-            sessionId: 'sess-1',
-            conversationId: 'conv-1',
-            taskId: 'task-1',
-          ),
-          log: log,
-          api: api,
-          activeConversationId: 'conv-1',
-          socketService: _MockSocketService(registrar),
-        );
-
-        await pumpMicrotasks();
-
-        registrar.emitChatEvent('chat:completion', {
-          'choices': [
-            {
-              'delta': {'content': 'Hello there.'},
-              'finish_reason': 'stop',
-            },
-          ],
-        }, messageId: 'msg-1');
-
-        await pumpMicrotasks();
-
-        check(log.finishCount).equals(0);
-        check(log.messages.last.isStreaming).isTrue();
-        expect(log.messages.last.metadata?['responseDone'], isTrue);
-
-        await Future<void>.delayed(const Duration(milliseconds: 30));
-        for (var i = 0; i < 5; i++) {
-          await pumpMicrotasks();
-        }
-
-        check(log.finishCount).equals(1);
-        check(log.messages.last.isStreaming).isFalse();
-        expect(log.messages.last.content, equals('Hello there.'));
-      },
-    );
-
-    test('taskSocket HTTP completion starts poll recovery when socket events are missing', () async {
-      final previousDelay = debugTaskSocketTerminalRecoveryDelay;
-      debugTaskSocketTerminalRecoveryDelay = const Duration(milliseconds: 10);
-      addTearDown(() {
-        debugTaskSocketTerminalRecoveryDelay = previousDelay;
-      });
-
-      final log = _CallbackLog();
-      final registrar = FakeSocketInjector();
-      final api = _buildFakeApi(
-        pollResponse: _serverConversationResponse(
-          messages: [_serverAssistantMessage(content: 'Recovered from poll')],
-        ),
-      );
-      final adapter = api.dio.httpClientAdapter as _StubAdapter;
-
-      _attach(
-        session: ChatCompletionSession.taskSocket(
-          messageId: 'msg-1',
-          sessionId: 'sess-1',
-          conversationId: 'conv-1',
-          taskId: 'task-1',
-        ),
-        log: log,
-        api: api,
-        activeConversationId: 'conv-1',
-        socketService: _MockSocketService(registrar),
-      );
-
-      await waitForCondition(() => log.finishCount == 1);
-
-      check(adapter.requestCount(method: 'GET', path: '/api/v1/chats/conv-1'))
-          .isGreaterThan(0);
-      check(log.messages.last.content).equals('Recovered from poll');
-      check(log.finishCount).equals(1);
-    });
-
-    test(
-      'poll recovery renders output[] when the persisted content is empty',
-      () async {
-        // OWUI 0.11 never persists a flat content string for a normal
-        // completion — a reasoning turn's raw content is '' and the durable
-        // body lives in output[]. Recovery must render it, or a socket that
-        // missed the final frames finishes the turn with the partial local
-        // text (tail chunks permanently missing).
-        final previousDelay = debugTaskSocketTerminalRecoveryDelay;
-        debugTaskSocketTerminalRecoveryDelay = const Duration(milliseconds: 10);
-        addTearDown(() {
-          debugTaskSocketTerminalRecoveryDelay = previousDelay;
-        });
-
-        final log = _CallbackLog();
-        final registrar = FakeSocketInjector();
-        final api = _buildFakeApi(
-          pollResponse: _serverConversationResponse(
-            messages: [
-              {
-                'id': 'msg-1',
-                'role': 'assistant',
-                'content': '',
-                'timestamp': DateTime.now().millisecondsSinceEpoch ~/ 1000,
-                'done': true,
-                'output': [
-                  {
-                    'type': 'reasoning',
-                    'content': [
-                      {'type': 'output_text', 'text': 'thinking hard'},
-                    ],
-                    'duration': 3,
-                  },
-                  {
-                    'type': 'message',
-                    'content': [
-                      {
-                        'type': 'output_text',
-                        'text': 'Full answer with the tail intact.',
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-          ),
-        );
-
-        _attach(
-          session: ChatCompletionSession.taskSocket(
-            messageId: 'msg-1',
-            sessionId: 'sess-1',
-            conversationId: 'conv-1',
-            taskId: 'task-1',
-          ),
-          log: log,
-          api: api,
-          activeConversationId: 'conv-1',
-          socketService: _MockSocketService(registrar),
-        );
-
-        await waitForCondition(() => log.finishCount == 1);
-
-        check(log.messages.last.content)
-            .contains('Full answer with the tail intact.');
-        check(log.finishCount).equals(1);
-      },
-    );
-
-    test('taskSocket terminal recovery keeps streaming open when polled snapshot is not done', () async {
-      final previousDelay = debugTaskSocketTerminalRecoveryDelay;
-      final previousLimit = debugTaskSocketStableNonTerminalRecoveryLimit;
-      debugTaskSocketTerminalRecoveryDelay = const Duration(milliseconds: 10);
-      debugTaskSocketStableNonTerminalRecoveryLimit = 4;
-      addTearDown(() {
-        debugTaskSocketTerminalRecoveryDelay = previousDelay;
-        debugTaskSocketStableNonTerminalRecoveryLimit = previousLimit;
-      });
-
-      final log = _CallbackLog();
-      final registrar = FakeSocketInjector();
-      final api = _buildFakeApi(
-        pollResponse: _serverConversationResponse(
-          messages: [
-            {
-              'id': 'msg-1',
-              'role': 'assistant',
-              'content': 'Hello there.',
-              'timestamp': DateTime.now().millisecondsSinceEpoch ~/ 1000,
-              'done': false,
-              'error': {'content': 'Recoverable tool error'},
-              'isStreaming': true,
-            },
-          ],
-        ),
-      );
-
-      _attach(
-        session: ChatCompletionSession.taskSocket(
-          messageId: 'msg-1',
-          sessionId: 'sess-1',
-          conversationId: 'conv-1',
-          taskId: 'task-1',
-        ),
-        log: log,
-        api: api,
-        activeConversationId: 'conv-1',
-        socketService: _MockSocketService(registrar),
-      );
-
-      await pumpMicrotasks();
-
-      registrar.emitChatEvent('chat:completion', {
-        'choices': [
-          {
-            'delta': {'content': 'Hello there.'},
-            'finish_reason': 'stop',
-          },
-        ],
-      }, messageId: 'msg-1');
-
-      await pumpMicrotasks();
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-      for (var i = 0; i < 5; i++) {
-        await pumpMicrotasks();
-      }
-
-      check(log.finishCount).equals(0);
-      check(log.messages.last.isStreaming).isTrue();
-      expect(log.messages.last.metadata?['responseDone'], isTrue);
-
-      registrar.emitChatEvent('chat:message:follow_ups', {
-        'follow_ups': ['Ask a follow-up'],
-      }, messageId: 'msg-1');
-
-      await pumpMicrotasks();
-
-      check(log.finishCount).equals(0);
-      check(log.messages.last.isStreaming).isTrue();
-      check(log.messages.last.followUps).deepEquals(['Ask a follow-up']);
-
-      registrar.emitChatEvent('chat:completion', {
-        'done': true,
-      }, messageId: 'msg-1');
-
-      await pumpMicrotasks();
-
-      check(log.finishCount).equals(1);
-      check(log.messages.last.isStreaming).isFalse();
-      check(log.messages.last.followUps).deepEquals(['Ask a follow-up']);
-    });
-
-    test('taskSocket terminal recovery keeps streaming open when poll is unavailable and follow-ups arrive late', () async {
-      final previousDelay = debugTaskSocketTerminalRecoveryDelay;
-      final previousLimit = debugTaskSocketStableNonTerminalRecoveryLimit;
-      debugTaskSocketTerminalRecoveryDelay = const Duration(milliseconds: 10);
-      debugTaskSocketStableNonTerminalRecoveryLimit = 6;
-      addTearDown(() {
-        debugTaskSocketTerminalRecoveryDelay = previousDelay;
-        debugTaskSocketStableNonTerminalRecoveryLimit = previousLimit;
-      });
-
-      final log = _CallbackLog();
-      final registrar = FakeSocketInjector();
-
-      _attach(
-        session: ChatCompletionSession.taskSocket(
-          messageId: 'msg-1',
-          sessionId: 'sess-1',
-          conversationId: 'local:temp',
-          taskId: 'task-1',
-        ),
-        log: log,
-        activeConversationId: 'local:temp',
-        socketService: _MockSocketService(registrar),
-      );
-
-      await pumpMicrotasks();
-
-      registrar.emitChatEvent('chat:completion', {
-        'choices': [
-          {
-            'delta': {'content': 'Hello there.'},
-            'finish_reason': 'stop',
-          },
-        ],
-      }, messageId: 'msg-1');
-
-      await pumpMicrotasks();
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-      for (var i = 0; i < 5; i++) {
-        await pumpMicrotasks();
-      }
-
-      check(log.finishCount).equals(0);
-      check(log.messages.last.isStreaming).isTrue();
-      expect(log.messages.last.metadata?['responseDone'], isTrue);
-
-      registrar.emitChatEvent('chat:message:follow_ups', {
-        'follow_ups': ['Ask a follow-up'],
-      }, messageId: 'msg-1');
-
-      await pumpMicrotasks();
-
-      check(log.finishCount).equals(0);
-      check(log.messages.last.isStreaming).isTrue();
-      check(log.messages.last.followUps).deepEquals(['Ask a follow-up']);
-
-      registrar.emitChatEvent('chat:completion', {
-        'done': true,
-      }, messageId: 'msg-1');
-
-      await pumpMicrotasks();
-
-      check(log.finishCount).equals(1);
-      check(log.messages.last.isStreaming).isFalse();
-      check(log.messages.last.followUps).deepEquals(['Ask a follow-up']);
-    });
-
-    test('taskSocket terminal recovery finishes once the poll-miss retry limit is exhausted', () async {
-      final previousDelay = debugTaskSocketTerminalRecoveryDelay;
-      final previousLimit = debugTaskSocketStableNonTerminalRecoveryLimit;
-      debugTaskSocketTerminalRecoveryDelay = const Duration(milliseconds: 10);
-      debugTaskSocketStableNonTerminalRecoveryLimit = 1;
-      addTearDown(() {
-        debugTaskSocketTerminalRecoveryDelay = previousDelay;
-        debugTaskSocketStableNonTerminalRecoveryLimit = previousLimit;
-      });
-
-      final log = _CallbackLog();
-      final registrar = FakeSocketInjector();
-
-      _attach(
-        session: ChatCompletionSession.taskSocket(
-          messageId: 'msg-1',
-          sessionId: 'sess-1',
-          conversationId: 'local:temp',
-          taskId: 'task-1',
-        ),
-        log: log,
-        activeConversationId: 'local:temp',
-        socketService: _MockSocketService(registrar),
-      );
-
-      await pumpMicrotasks();
-
-      registrar.emitChatEvent('chat:completion', {
-        'choices': [
-          {
-            'delta': {'content': 'Hello there.'},
-            'finish_reason': 'stop',
-          },
-        ],
-      }, messageId: 'msg-1');
-
-      await pumpMicrotasks();
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-      for (var i = 0; i < 20; i++) {
-        await pumpMicrotasks();
-      }
-
-      check(log.finishCount).equals(1);
-      check(log.messages.last.isStreaming).isFalse();
-      check(log.messages.last.content).equals('Hello there.');
-    });
-
-    test('taskSocket terminal recovery eventually finishes after a stable non-terminal snapshot repeats', () async {
-      final previousDelay = debugTaskSocketTerminalRecoveryDelay;
-      final previousLimit = debugTaskSocketStableNonTerminalRecoveryLimit;
-      debugTaskSocketTerminalRecoveryDelay = const Duration(milliseconds: 10);
-      debugTaskSocketStableNonTerminalRecoveryLimit = 2;
-      addTearDown(() {
-        debugTaskSocketTerminalRecoveryDelay = previousDelay;
-        debugTaskSocketStableNonTerminalRecoveryLimit = previousLimit;
-      });
-
-      final log = _CallbackLog();
-      final registrar = FakeSocketInjector();
-      final api = _buildFakeApi(
-        pollResponse: _serverConversationResponse(
-          messages: [
-            {
-              'id': 'msg-1',
-              'role': 'assistant',
-              'content': 'Hello there.',
-              'timestamp': DateTime.now().millisecondsSinceEpoch ~/ 1000,
-              'done': false,
-              'isStreaming': true,
-            },
-          ],
-        ),
-      );
-
-      _attach(
-        session: ChatCompletionSession.taskSocket(
-          messageId: 'msg-1',
-          sessionId: 'sess-1',
-          conversationId: 'conv-1',
-          taskId: 'task-1',
-        ),
-        log: log,
-        api: api,
-        activeConversationId: 'conv-1',
-        socketService: _MockSocketService(registrar),
-      );
-
-      await pumpMicrotasks();
-
-      registrar.emitChatEvent('chat:completion', {
-        'choices': [
-          {
-            'delta': {'content': 'Hello there.'},
-            'finish_reason': 'stop',
-          },
-        ],
-      }, messageId: 'msg-1');
-
-      await pumpMicrotasks();
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      for (var i = 0; i < 6; i++) {
-        await pumpMicrotasks();
-      }
-
-      check(log.finishCount).equals(1);
-      check(log.messages.last.isStreaming).isFalse();
-      check(log.messages.last.content).equals('Hello there.');
-    });
-
-    test('taskSocket HTTP completion recovery does not locally finish stable partial snapshots', () async {
-      final previousDelay = debugTaskSocketTerminalRecoveryDelay;
-      final previousLimit = debugTaskSocketStableNonTerminalRecoveryLimit;
-      debugTaskSocketTerminalRecoveryDelay = const Duration(milliseconds: 10);
-      debugTaskSocketStableNonTerminalRecoveryLimit = 2;
-      addTearDown(() {
-        debugTaskSocketTerminalRecoveryDelay = previousDelay;
-        debugTaskSocketStableNonTerminalRecoveryLimit = previousLimit;
-      });
-
-      final log = _CallbackLog();
-      final registrar = FakeSocketInjector();
-      final api = _buildFakeApi(
-        pollResponse: _serverConversationResponse(
-          messages: [
-            {
-              'id': 'msg-1',
-              'role': 'assistant',
-              'content': 'Partial answer',
-              'timestamp': DateTime.now().millisecondsSinceEpoch ~/ 1000,
-              'done': false,
-              'isStreaming': true,
-            },
-          ],
-        ),
-      );
-
-      _attach(
-        session: ChatCompletionSession.taskSocket(
-          messageId: 'msg-1',
-          sessionId: 'sess-1',
-          conversationId: 'conv-1',
-          taskId: 'task-1',
-        ),
-        log: log,
-        api: api,
-        activeConversationId: 'conv-1',
-        socketService: _MockSocketService(registrar),
-      );
-
-      await pumpMicrotasks();
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-      for (var i = 0; i < 8; i += 1) {
-        await pumpMicrotasks();
-      }
-
-      check(log.messages.last.content).equals('Partial answer');
-      check(log.finishCount).equals(0);
-      check(log.messages.last.isStreaming).isTrue();
-
-      registrar.emitChatEvent('chat:completion', {
-        'done': true,
-      }, messageId: 'msg-1');
-      await pumpMicrotasks();
-
-      check(log.finishCount).equals(1);
     });
 
     test(

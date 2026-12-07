@@ -983,6 +983,84 @@
   "ssoAuthenticating": "正在登入…",
   "ssoAuthFailed": "SSO 驗證失敗",
   "ssoLoadingLogin": "正在載入登入頁面…",
+  "browserSignInContinueSubtitle": "支援通行密鑰和安全密鑰",
+  "browserSignInWaiting": "正在等待瀏覽器…",
+  "browserSignInUseInApp": "使用應用程式內登入",
+  "browserSignInSettings": "瀏覽器登入設定…",
+  "browserSignInSetUp": "設定瀏覽器登入（通行密鑰）",
+  "browserSignInHttpWarning": "此伺服器位址使用 http，您的登入資訊將以未加密的形式在網路上傳輸。請盡可能使用 https 位址。",
+  "browserSignInSessionExpired": "您的瀏覽器登入已結束。請重新登入。",
+  "browserSignInSettingsTitle": "瀏覽器登入",
+  "browserSignInSettingsDescription": "透過此裝置的瀏覽器登入，可使用通行密鑰和安全密鑰。您的身份提供商需要為 Conduit 註冊一個用戶端。",
+  "browserSignInSharedNote": "這些設定適用於此伺服器上的所有帳戶。",
+  "browserSignInUnavailable": "此伺服器目前無法使用瀏覽器登入。需要 Open WebUI 0.8 或更新版本，並啟用 OpenID Connect、Microsoft 或 Google 登入。",
+  "browserSignInProvider": "提供商",
+  "browserSignInClientId": "用戶端 ID",
+  "browserSignInClientIdHint": "為 Conduit 註冊的用戶端 ID",
+  "browserSignInAdvanced": "進階",
+  "browserSignInIssuer": "簽發者",
+  "browserSignInIssuerDescription": "僅在 Conduit 找不到您的身份提供商時需要。請輸入其簽發者，或其探索文件的 URL。",
+  "browserSignInRedirectUri": "重新導向 URI",
+  "browserSignInRedirectUriDescription": "請在用戶端上註冊此重新導向 URI。點一下即可複製。",
+  "browserSignInGoogleClientIdHint": "輸入 iOS 類型 Google 用戶端的用戶端 ID，即可查看其重新導向 URI。",
+  "browserSignInTest": "測試",
+  "browserSignInTestIdentityProvider": "身份提供商",
+  "browserSignInTestFound": "已找到 {issuer}",
+  "@browserSignInTestFound": {
+    "placeholders": {
+      "issuer": {
+        "type": "String",
+        "example": "https://id.example.com"
+      }
+    }
+  },
+  "browserSignInTestExchange": "權杖交換",
+  "browserSignInTestExchangeOn": "已啟用",
+  "browserSignInRemove": "移除",
+  "browserSignInRemoveTitle": "移除瀏覽器登入？",
+  "browserSignInRemoveMessage": "此伺服器上透過瀏覽器登入的帳戶需要重新登入。",
+  "browserSignInChecklistTitle": "伺服器和身份提供商端的設定",
+  "browserSignInChecklistExchange": "Open WebUI 0.8 或更新版本，並設定 ENABLE_OAUTH_TOKEN_EXCHANGE=true。",
+  "browserSignInChecklistClient": "一個使用 PKCE 且不含用戶端密鑰的公用用戶端，並設定上方的重新導向 URI 以及 openid、email、profile 和 offline_access 範圍。",
+  "browserSignInChecklistUsers": "每位使用者需先在網頁上登入一次：權杖交換不會建立帳戶。",
+  "browserSignInChecklistMicrosoft": "Microsoft：設定 OAUTH_MERGE_ACCOUNTS_BY_EMAIL=true。此設定會對所有提供商依電子郵件比對使用者，因此僅在每個提供商都驗證電子郵件地址時使用。",
+  "browserSignInChecklistGoogle": "Google：使用 iOS 類型的用戶端。其重新導向 URI 由用戶端 ID 決定。",
+  "browserSignInChecklistTrustedClients": "如果身份提供商支援權杖內省，請設定 OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS 並包含此用戶端 ID（Open WebUI 0.11 或更新版本）。否則，任何持有該提供商為使用者簽發之權杖的應用程式，都能用它換取該使用者的 Open WebUI 工作階段。",
+  "browserSignInChecklistNoClientCheck": "此身份提供商不支援權杖內省，因此僅在未設定 OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS 時可用。該清單適用於伺服器上的所有提供商，因此不設定時，任何持有其中任一提供商簽發之使用者權杖的應用程式，都能用它換取該使用者的 Open WebUI 工作階段。僅在接受此風險時啟用權杖交換。",
+  "browserSignInChecklistClaims": "如果 Open WebUI 從宣告中取得角色或群組，請為此用戶端提供相同的宣告。",
+  "browserSignInErrorBrowserUnavailable": "此裝置上沒有可以完成登入的瀏覽器。請改用應用程式內登入。",
+  "browserSignInErrorAuthTabRequired": "Google 登入需要支援 Auth Tab 的瀏覽器，例如 Chrome。請將此類瀏覽器設為預設瀏覽器，或使用應用程式內登入。",
+  "browserSignInErrorPresentationFailed": "無法在應用程式上方開啟瀏覽器。請再試一次。",
+  "browserSignInErrorInvalidClientId": "這不是 Google 用戶端 ID。Google 用戶端 ID 以 .apps.googleusercontent.com 結尾。",
+  "browserSignInErrorProxySignInRequired": "此伺服器前方的某個元件（例如代理）要求另外登入。請改用應用程式內登入。",
+  "browserSignInErrorProbeNotFound": "此伺服器不支援使用此提供商登入。",
+  "browserSignInErrorProviderNotConfigured": "Open WebUI 未針對權杖交換設定此提供商。",
+  "browserSignInErrorDiscoveryNotFound": "找不到您的身份提供商。請在瀏覽器登入設定中輸入其簽發者。",
+  "browserSignInErrorInvalidIssuer": "簽發者不是有效的 https URL。",
+  "browserSignInErrorEndpointMismatch": "該簽發者不是此伺服器用於登入的身份提供商。",
+  "browserSignInErrorInsecureIdp": "身份提供商必須使用 https。",
+  "browserSignInErrorCallbackMismatch": "瀏覽器傳回了非預期的回應。請再試一次。",
+  "browserSignInErrorStateMismatch": "傳回的登入並非 Conduit 發起的那一次。請再試一次。",
+  "browserSignInErrorIssuerMismatch": "登入結果來自其他身份提供商。請再試一次。",
+  "browserSignInErrorNonceMismatch": "身份提供商的回應與此次登入不符。請再試一次。",
+  "browserSignInErrorAccessDenied": "登入遭到拒絕。",
+  "browserSignInErrorClientRejected": "身份提供商不接受此用戶端。請檢查用戶端 ID、用戶端是否為公用用戶端，以及其重新導向 URI。",
+  "browserSignInErrorIdpError": "身份提供商無法完成登入。請再試一次。",
+  "browserSignInErrorRefreshExpired": "您在身份提供商的登入已結束。請重新登入。",
+  "browserSignInErrorConfigMismatch": "此伺服器的瀏覽器登入設定已變更。請重新登入。",
+  "browserSignInErrorExchangeDisabled": "此伺服器未啟用權杖交換。管理員可透過設定 ENABLE_OAUTH_TOKEN_EXCHANGE=true 啟用。",
+  "browserSignInErrorServerTooOld": "此伺服器版本過舊，無法使用瀏覽器登入。需要 Open WebUI 0.8 或更新版本。",
+  "browserSignInErrorCannotDetermineClient": "Open WebUI 僅接受簽發給清單中用戶端的權杖，但無法向身份提供商查詢此權杖是簽發給哪個用戶端的。請改用應用程式內登入，或請管理員檢查 OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS：該設定需要權杖內省，而 Google 和 Microsoft 不支援。",
+  "browserSignInErrorAccessProhibited": "Open WebUI 拒絕了此帳戶。其電子郵件網域、角色或此用戶端可能未獲允許。",
+  "browserSignInErrorMissingClaims": "身份提供商未提供該帳戶的電子郵件或 ID。請為此用戶端允許 email 和 profile 範圍。",
+  "browserSignInErrorUserNotFound": "尚無與此次登入對應的 Open WebUI 帳戶。請先在網頁上登入一次，然後再試一次。",
+  "browserSignInErrorUserMismatch": "該登入屬於另一個 Open WebUI 使用者，而非此帳戶。",
+  "browserSignInErrorTokenRejected": "Open WebUI 無法透過身份提供商驗證此次登入。請再試一次。",
+  "browserSignInErrorAuthenticationChanged": "在此期間，您在伺服器上的登入資訊已變更。請再試一次。",
+  "browserSignInErrorRateLimited": "登入嘗試次數過多。請稍候片刻，然後再試一次。",
+  "browserSignInErrorNetwork": "無法連線至伺服器或身份提供商。請檢查您的網路連線。",
+  "browserSignInErrorTls": "伺服器或身份提供商的憑證不受信任。",
+  "browserSignInErrorServerError": "伺服器或身份提供商發生錯誤。請稍後再試一次。",
   "ldap": "LDAP",
   "ldapDescription": "使用 LDAP 目錄憑據登入",
   "signInWithLdap": "使用 LDAP 登入",
@@ -1168,7 +1246,6 @@
   "personalConnectionsTestInvalidTarget": "請先輸入有效的 URL 和路徑。",
   "personalConnectionsTestUnsupportedAuth": "此處無法測試這種驗證方式。",
   "personalConnectionsUnsupported": "此連線使用了應用程式無法編輯的設定。你仍可以開啟、關閉或刪除它。",
-  "personalConnectionsDeleteTitle": "刪除連線？",
   "personalConnectionsDeleteMessage": "{name} 將從你的 Open WebUI 帳號中移除。",
   "personalConnectionsUrlRequired": "請輸入 URL。",
   "personalConnectionsUrlInvalid": "請輸入完整的 http 或 https URL。",
@@ -1203,6 +1280,16 @@
   "terminalNoServersConfigured": "沒有可用的終端機伺服器。",
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
+  },
+  "folderMachineOnly": "此資料夾中只能使用 {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
   },
   "terminalConnectAction": "連線",
   "@terminalConnectAction": {
@@ -1368,7 +1455,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "分享...",
+  "shareSystemSheet": "分享…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -2094,8 +2181,6 @@
   "workspaceUnsupported": "此伺服器不支援工作區管理。",
   "workspaceLoadFailed": "無法載入工作區。",
   "workspaceRetry": "重試",
-  "workspaceSelectItem": "選擇項目以檢視詳細資料。",
-  "workspaceEditorComingSoon": "此編輯器將在工作區的下一個階段推出。",
   "workspaceSearchHint": "搜尋工作區資源",
   "workspaceLoadMore": "載入更多",
   "workspaceAccessPublicDisabled": "您沒有權限公開分享此項目。",
@@ -2124,8 +2209,6 @@
   "workspaceEditorDiscardMessage": "未儲存的變更將會遺失。",
   "workspaceEditorDiscardConfirm": "捨棄",
   "workspaceEditorKeepEditing": "繼續編輯",
-  "workspaceEditorSaveTooltip": "儲存變更",
-  "workspaceEditorSaving": "正在儲存…",
   "workspaceEditorMoreActions": "更多動作",
   "workspaceImportChooseFile": "選擇 JSON 檔案",
   "workspaceImportPasteLabel": "或貼上 JSON",
@@ -2338,10 +2421,6 @@
   "@workspaceModelDelete": {
     "description": "Action that deletes the model."
   },
-  "workspaceModelDeleteConfirmTitle": "要刪除模型嗎？",
-  "@workspaceModelDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a model."
-  },
   "workspaceModelDeleteConfirmMessage": "這會永久移除 {name}。",
   "@workspaceModelDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a model.",
@@ -2387,10 +2466,6 @@
   "@workspaceModelDeleted": {
     "description": "Confirmation that the model was deleted."
   },
-  "workspaceModelAddAction": "新增",
-  "@workspaceModelAddAction": {
-    "description": "Confirm button in a small add-text dialog."
-  },
   "workspaceKnowledgeCreateTitle": "新增知識庫",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2423,10 +2498,6 @@
   "@workspaceKnowledgeDelete": {
     "description": "Overflow action that deletes the knowledge base."
   },
-  "workspaceKnowledgeDeleteConfirmTitle": "要刪除知識庫嗎？",
-  "@workspaceKnowledgeDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a knowledge base."
-  },
   "workspaceKnowledgeDeleteConfirmMessage": "這會永久移除 {name}，並解除其檔案的連結。",
   "@workspaceKnowledgeDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a knowledge base.",
@@ -2439,10 +2510,6 @@
   "workspaceKnowledgeReset": "重設",
   "@workspaceKnowledgeReset": {
     "description": "Overflow action that removes all files from a knowledge base."
-  },
-  "workspaceKnowledgeResetConfirmTitle": "要重設知識庫嗎？",
-  "@workspaceKnowledgeResetConfirmTitle": {
-    "description": "Confirmation dialog title for resetting a knowledge base."
   },
   "workspaceKnowledgeResetConfirmMessage": "這會移除 {name} 中的所有檔案，但保留知識庫本身。",
   "@workspaceKnowledgeResetConfirmMessage": {
@@ -2513,22 +2580,6 @@
   "@workspaceKnowledgeFilesLoadFailed": {
     "description": "Error when the knowledge base file list fails to load."
   },
-  "workspaceKnowledgeRefreshFiles": "重新整理",
-  "@workspaceKnowledgeRefreshFiles": {
-    "description": "Tooltip for the button that refreshes the knowledge file list."
-  },
-  "workspaceKnowledgeRoot": "根目錄",
-  "@workspaceKnowledgeRoot": {
-    "description": "Breadcrumb label for the top level of a knowledge base."
-  },
-  "workspaceKnowledgeAddMenu": "新增檔案",
-  "@workspaceKnowledgeAddMenu": {
-    "description": "Tooltip for the menu that adds files or folders to a knowledge base."
-  },
-  "workspaceKnowledgeUpload": "上傳檔案",
-  "@workspaceKnowledgeUpload": {
-    "description": "Menu item to upload a single local file into a knowledge base."
-  },
   "workspaceKnowledgeUploading": "正在上傳 {name}…",
   "@workspaceKnowledgeUploading": {
     "description": "Progress label shown while a file uploads into a knowledge base.",
@@ -2541,10 +2592,6 @@
   "workspaceKnowledgeUploadFailed": "無法上傳檔案。",
   "@workspaceKnowledgeUploadFailed": {
     "description": "Error when uploading a file into a knowledge base fails."
-  },
-  "workspaceKnowledgeBatchAttach": "上傳多個檔案",
-  "@workspaceKnowledgeBatchAttach": {
-    "description": "Menu item to upload several local files into a knowledge base at once."
   },
   "workspaceKnowledgeAttachExisting": "附加伺服器檔案",
   "@workspaceKnowledgeAttachExisting": {
@@ -2589,10 +2636,6 @@
   "workspaceKnowledgeDeleteFolder": "刪除資料夾",
   "@workspaceKnowledgeDeleteFolder": {
     "description": "Action to delete a knowledge base directory."
-  },
-  "workspaceKnowledgeDeleteFolderConfirmTitle": "要刪除資料夾嗎？",
-  "@workspaceKnowledgeDeleteFolderConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a knowledge base directory."
   },
   "workspaceKnowledgeDeleteFolderConfirmMessage": "{name} 中的檔案將移至上層資料夾。",
   "@workspaceKnowledgeDeleteFolderConfirmMessage": {
@@ -2716,18 +2759,6 @@
   "@workspacePromptContentRequired": {
     "description": "Validation error when the prompt content is empty."
   },
-  "workspacePromptWriteTab": "編輯",
-  "@workspacePromptWriteTab": {
-    "description": "Toggle label for the editable prompt content view."
-  },
-  "workspacePromptPreviewTab": "預覽",
-  "@workspacePromptPreviewTab": {
-    "description": "Toggle label for the rendered markdown preview of the prompt content."
-  },
-  "workspacePromptPreviewEmpty": "尚無可預覽的內容。",
-  "@workspacePromptPreviewEmpty": {
-    "description": "Empty-state text shown in the prompt preview when there is no content."
-  },
   "workspacePromptTags": "標籤",
   "@workspacePromptTags": {
     "description": "Label for the prompt tags field."
@@ -2787,10 +2818,6 @@
   "workspacePromptDelete": "刪除提示詞",
   "@workspacePromptDelete": {
     "description": "Overflow action that deletes a prompt."
-  },
-  "workspacePromptDeleteConfirmTitle": "要刪除提示詞嗎？",
-  "@workspacePromptDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a prompt."
   },
   "workspacePromptDeleteConfirmMessage": "「{name}」將被永久刪除。",
   "@workspacePromptDeleteConfirmMessage": {
@@ -2885,10 +2912,6 @@
   "@workspacePromptHistoryDelete": {
     "description": "Action that deletes a prompt history entry."
   },
-  "workspacePromptHistoryDeleteConfirmTitle": "要刪除版本嗎？",
-  "@workspacePromptHistoryDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a prompt version."
-  },
   "workspacePromptHistoryDeleteConfirmMessage": "此版本快照將被移除。此動作無法復原。",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
@@ -2957,18 +2980,6 @@
   "@workspaceSkillContentRequired": {
     "description": "Validation error when the skill instructions are empty."
   },
-  "workspaceSkillWriteTab": "編輯",
-  "@workspaceSkillWriteTab": {
-    "description": "Toggle label for the editable skill instructions view."
-  },
-  "workspaceSkillPreviewTab": "預覽",
-  "@workspaceSkillPreviewTab": {
-    "description": "Toggle label for the rendered markdown preview of the skill instructions."
-  },
-  "workspaceSkillPreviewEmpty": "尚無可預覽的內容。",
-  "@workspaceSkillPreviewEmpty": {
-    "description": "Empty-state text shown in the skill preview when there is no content."
-  },
   "workspaceSkillManageAccess": "管理存取權",
   "@workspaceSkillManageAccess": {
     "description": "Action to open the sharing/access editor for a skill."
@@ -3001,10 +3012,6 @@
   "@workspaceSkillDelete": {
     "description": "Overflow action that deletes a skill."
   },
-  "workspaceSkillDeleteConfirmTitle": "要刪除技能嗎？",
-  "@workspaceSkillDeleteConfirmTitle": {
-    "description": "Confirmation dialog title for deleting a skill."
-  },
   "workspaceSkillDeleteConfirmMessage": "「{name}」將被永久刪除。",
   "@workspaceSkillDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a skill.",
@@ -3025,10 +3032,6 @@
   "workspaceSkillImportMarkdown": "匯入 Markdown",
   "@workspaceSkillImportMarkdown": {
     "description": "Overflow action that imports a skill from a Markdown file into the create editor."
-  },
-  "workspaceSkillImportJson": "匯入 JSON",
-  "@workspaceSkillImportJson": {
-    "description": "Overflow action that imports one or more skills from a JSON file."
   },
   "workspaceSkillImportMarkdownLoaded": "已載入 Markdown。請檢查後儲存以建立技能。",
   "@workspaceSkillImportMarkdownLoaded": {
@@ -3068,10 +3071,8 @@
   "workspaceToolClone": "複製",
   "workspaceToolCloneSuffix": "（副本）",
   "workspaceToolDelete": "刪除",
-  "workspaceToolDeleteConfirmTitle": "要刪除工具嗎？",
   "workspaceToolDeleteConfirmMessage": "「{name}」將被永久刪除。",
   "workspaceToolImport": "匯入工具",
-  "workspaceToolImportJson": "匯入 JSON",
   "workspaceToolImportUrl": "從網址匯入",
   "workspaceToolImportUrlTitle": "從網址匯入工具",
   "workspaceToolImportUrlHint": "輸入工具 Python 檔案的 GitHub 網址",
@@ -3086,7 +3087,6 @@
   "workspaceToolManifestRequiredVersion": "需要 Open WebUI {version}",
   "workspaceToolManifestFunding": "贊助：{url}",
   "workspaceToolSpecs": "產生的規格",
-  "workspaceToolDetails": "工具詳細資料",
   "workspaceToolFunctionCount": "{count} 個函式",
   "@workspaceToolFunctionCount": {"placeholders":{"count":{"type":"int"}}},
   "workspaceToolSpecsEmpty": "未為此工具產生任何規格。",
@@ -3172,6 +3172,8 @@
   "hermesConversationsTitle": "對話",
   "hermesBotsTitle": "機器人",
   "hermesConversationsLoadError": "無法載入 Hermes 對話。\n請在「設定 → Hermes Agent」中檢查連線。",
+  "hermesSearchTitlesOnlyNoServerSearch": "此 Hermes 連線無法搜尋聊天內容，因此只搜尋聊天標題。",
+  "hermesSearchTitlesOnlyUnreachable": "目前無法連線到 Hermes 搜尋，因此只搜尋已載入聊天的標題。",
   "hermesSchedulesLoading": "正在載入排程…",
   "hermesSchedulesUnavailable": "無法使用排程",
   "hermesNoSchedulesYet": "沒有排程",
@@ -3364,6 +3366,8 @@
   "hermesAuthNative": "原生",
   "hermesAuthDashboard": "儀表板",
   "hermesNativeSignIn": "使用 Hermes 登入",
+  "hermesSwitchToNativeSignIn": "切換到「使用 Hermes 登入」",
+  "hermesNativeSignInOffer": "此伺服器也支援「使用 Hermes 登入」，它會直接連線，而不是透過儀表板頁面。你需要再登入一次；此連線的聊天與設定會保留。",
   "hermesDashboardSignIn": "開啟儀表板登入",
   "hermesGatewayAccessHeaders": "閘道存取標頭",
   "hermesGatewayAccessHeadersHelp": "用於受保護的 Hermes 儀表板的選用標頭。",
@@ -3503,8 +3507,10 @@
   "markdownShowLess": "收合",
   "voiceBargeIn": "插話",
   "voiceBargeInDescription": "助理說話時持續聆聽，讓你隨時打斷。",
+  "voiceBargeInDeviceOnlyDescription": "需要本機語音識別。",
   "voiceCallSpeakerOn": "開啟揚聲器",
   "voiceCallSpeakerOff": "關閉揚聲器",
+  "voiceCallStopSpeaking": "停止說話",
   "colorScheme": "配色方案",
   "channelEmptyHint": "建立頻道以開始群組對話。",
   "passwordChangeDescription": "更新帳號密碼",
@@ -3707,6 +3713,7 @@
   "directImagesPerRequestSaveFailed": "無法儲存「每次請求的圖片數」。請再試一次。",
   "directModelTooManyImages": "此模型每次請求接受的圖片少於此聊天傳送的數量。請在「直接連線」設定中調低「每次請求的圖片數」，然後再試一次。如果這則訊息本身包含的圖片就超過模型可接受的數量，請減少圖片後重新傳送。",
   "directToolLoopNoAnswer": "模型一直在使用工具，沒有給出回答。請再試一次，或關閉網頁搜尋和工具。",
+  "heldReplyStillRunning": "伺服器仍在處理此回覆。請稍後重新開啟此對話查看。",
   "directContextLimitOllamaNote": "對於你自己伺服器上的 Ollama 模型，在此選擇的上限也是 Ollama 載入模型時使用的上下文視窗。視窗越大，佔用的記憶體越多。",
   "directContextCompactionModelCount": "{count, plural, other{{count} 個模型}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -4286,13 +4293,11 @@
   "personalToolSettingsSaved": "工具設定已儲存",
   "personalToolSettingsLoadFailed": "無法載入工具設定。",
   "personalToolSettingsSaveFailed": "無法儲存工具設定。",
-  "scheduledTaskDeleteTitle": "要刪除排程工作嗎？",
   "scheduledTaskRunning": "執行中…",
   "scheduledTaskRunFinished": "執行完成。",
   "scheduledTaskRunFailedNotice": "執行失敗。請在「記錄」中查看詳細資訊。",
   "scheduledTaskLastRunFailed": "上次執行失敗",
   "scheduledTaskRruleRuns": "執行：{summary}",
-  "scheduledTaskFolderSearchHint": "搜尋資料夾",
   "scheduledTasksEmptyHint": "讓模型依排程執行你的指示，例如每天早上的新聞摘要。",
   "scheduledTasksShowAll": "顯示所有工作",
   "personalConnectionsEmptyToolServersHint": "新增 OpenAPI 工具伺服器，即可在聊天中使用其工具。",
@@ -4729,6 +4734,7 @@
   "hermesErrorSession": "此聊天無法在這裡繼續",
   "hermesErrorBusy": "Hermes 正在處理此聊天",
   "hermesErrorGateway": "Hermes 遇到了問題",
+  "hermesErrorGatewaySignIn": "已從 Hermes 登出",
   "hermesErrorDisk": "Hermes 磁碟空間不足",
   "hermesErrorUnknown": "Hermes 無法完成此回覆",
   "hermesErrorBlocking": "解決前無法繼續",
@@ -4780,12 +4786,211 @@
   "@hermesProcessKillFailed": {"placeholders": {"error": {"type": "String"}}},
   "modelPickerCodingAgents": "程式設計代理",
   "modelControlServiceTier": "服務等級",
-  "scheduledTaskTerminalSearchHint": "搜尋終端機",
   "scheduledTaskWorkingFolderLabel": "工作資料夾",
   "scheduledTaskWorkingFolderHint": "終端機的預設資料夾",
   "scheduledTaskTerminalRequired": "請選擇執行此代理的終端機。",
   "scheduledTaskAgentNeedsChat": "代理的結果會傳送到新聊天。",
   "scheduledTaskAgentsLoading": "正在載入此終端機的代理…",
+  "personalizationMemoryGone": "此記憶已不在伺服器上。請返回查看您的記憶。",
+  "hermesConnectionModeTitle": "連線模式",
+  "hermesModeResponsesApi": "Responses API",
+  "hermesProfilesNeedUrl": "請先輸入 Hermes 伺服器 URL。",
+  "hermesProfilesNeedTest": "請先測試連線，然後重新整理設定檔清單。",
+  "hermesProfilesNone": "Hermes 未傳回任何設定檔。",
+  "hermesProfilesNeedSignIn": "請先登入，然後重新整理設定檔清單。",
+  "hermesNativeSignInFailed": "Hermes 登入失敗或已取消。請確認已啟用原生 PKCE，然後再試一次。",
+  "hermesGatewaySignInAgain": "重新登入",
+  "hermesNativeSignInHelp": "使用 Hermes 密碼登入時，請在閘道上設定 HERMES_DASHBOARD_BASIC_AUTH_SECRET。否則，每次閘道重新啟動都會讓 Conduit 登出。",
+  "hermesDashboardSignInTitle": "Hermes 登入",
+  "hermesDashboardSignInLoadFailed": "無法載入 Hermes 登入頁面。",
+  "hermesJobLastDeliveryError": "傳送：{error}",
+  "@hermesJobLastDeliveryError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesJobRunsLoadFailed": "無法載入執行紀錄。",
+  "hermesJobPause": "暫停",
+  "hermesJobResume": "繼續",
+  "hermesMcpAddServer": "新增 MCP 伺服器",
+  "hermesMcpAddFromCatalog": "從目錄新增",
+  "hermesMcpLoadFailed": "無法載入 MCP 伺服器。",
+  "hermesMcpNone": "尚未設定 MCP 伺服器。",
+  "hermesMcpTest": "測試",
+  "hermesMcpRemove": "移除",
+  "hermesMcpRemoveMessage": "這會將此伺服器從 Hermes 中移除。",
+  "hermesMcpToolsList": "工具：{tools}",
+  "@hermesMcpToolsList": {
+    "placeholders": {
+      "tools": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpToolFilter": "工具篩選",
+  "hermesMcpToolFilterSummary": "工具篩選：{filter}",
+  "@hermesMcpToolFilterSummary": {
+    "placeholders": {
+      "filter": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpAuthenticate": "驗證",
+  "hermesMcpSetApiKey": "設定 API 金鑰",
+  "hermesMcpSetApiKeyFor": "{name} 的 API 金鑰",
+  "@hermesMcpSetApiKeyFor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpHttpUrl": "HTTP URL",
+  "hermesMcpStdioCommand": "命令 (stdio)",
+  "hermesMcpArguments": "參數（每行一個）",
+  "hermesMcpApiKeyOptional": "API 金鑰（選填）",
+  "hermesMcpAdd": "新增",
+  "hermesMcpCatalogAsks": "需要填寫 {names}",
+  "@hermesMcpCatalogAsks": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpCatalogNeeds": "需要 {names}，但此連線無法傳送。請在您電腦上的 Hermes 中新增。",
+  "@hermesMcpCatalogNeeds": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpActionFailed": "Hermes MCP 操作失敗。",
+  "hermesMcpKeepsValues": "Hermes 會為 {name} 保存每個值。",
+  "@hermesMcpKeepsValues": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpValueRequired": "{name}（必填）",
+  "@hermesMcpValueRequired": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpValueOptional": "{name}（選填）",
+  "@hermesMcpValueOptional": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpFillRequired": "請填寫所有必填值。",
+  "hermesMcpStillInstallingSignIn": "Hermes 仍在安裝 {name}。列出後，請在其頁面上使用「驗證」登入。",
+  "@hermesMcpStillInstallingSignIn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpStillInstalling": "Hermes 仍在安裝 {name}。完成後會顯示在清單中。",
+  "@hermesMcpStillInstalling": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpAddedSignInUnfinished": "已新增 {name}，但登入未完成。請在其頁面上使用「驗證」再試一次。",
+  "@hermesMcpAddedSignInUnfinished": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesMcpResourcesPrompts": "資源：{resources} · 提示詞：{prompts}",
+  "@hermesMcpResourcesPrompts": {
+    "placeholders": {
+      "resources": {
+        "type": "int"
+      },
+      "prompts": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesMcpTestConnected": "已連線 · 工具：{tools} · 資源：{resources} · 提示詞：{prompts}",
+  "@hermesMcpTestConnected": {
+    "placeholders": {
+      "tools": {
+        "type": "int"
+      },
+      "resources": {
+        "type": "int"
+      },
+      "prompts": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesMcpTestFailed": "MCP 測試失敗。",
+  "scheduledTasksFilterLabel": "顯示",
+  "personalConnectionsTurnOn": "開啟",
+  "personalConnectionsTurnOff": "關閉",
+  "calendarDayEmpty": "沒有活動",
+  "workspaceModelCapabilityVision": "視覺",
+  "@workspaceModelCapabilityVision": {
+    "description": "Model capability: understands images it is given."
+  },
+  "workspaceModelCapabilityFileUpload": "檔案上傳",
+  "@workspaceModelCapabilityFileUpload": {
+    "description": "Model capability: accepts uploaded files."
+  },
+  "workspaceModelCapabilityCitations": "引用",
+  "@workspaceModelCapabilityCitations": {
+    "description": "Model capability: cites its sources."
+  },
+  "workspaceModelCapabilityUsage": "用量",
+  "@workspaceModelCapabilityUsage": {
+    "description": "Model capability: reports token usage."
+  },
+  "workspacePromptHistoryDiffRemovedLine": "已刪除：{line}",
+  "@workspacePromptHistoryDiffRemovedLine": {
+    "description": "What a screen reader says for a line removed in a comparison of two prompt versions; {line} is the line.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "workspacePromptHistoryDiffAddedLine": "已新增：{line}",
+  "@workspacePromptHistoryDiffAddedLine": {
+    "description": "What a screen reader says for a line added in a comparison of two prompt versions; {line} is the line.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "workspaceKnowledgeSourceLabel": "來源",
+  "@workspaceKnowledgeSourceLabel": {
+    "description": "Label of the menu on the Knowledge list in Settings that filters bases by where they come from (all, local, connected)."
+  },
+  "workspaceKnowledgeUploadFiles": "上傳檔案",
+  "@workspaceKnowledgeUploadFiles": {
+    "description": "Row in a knowledge base's files in Settings that opens the file picker to upload one or more files."
+  },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "新通知",
   "pushReplyTitle": "新回覆",
@@ -4910,5 +5115,289 @@
   "pushHermesCommandLatest": "這會安裝外掛最新發佈的版本。",
   "hermesJobCreatedNotifyFailed": "排程工作已建立，但無法為其開啟通知。",
   "hermesJobUpdatedNotifyFailed": "排程工作已儲存，但無法變更其通知。",
-  "hermesJobNotifyNeedsScheduled": "要使用此功能，請在「通知」中開啟「排程工作」。"
+  "hermesJobNotifyNeedsScheduled": "要使用此功能，請在「通知」中開啟「排程工作」。",
+  "pushSettingsMenuAction": "推播設定",
+  "workspaceSkillCloneSaveFirst": "請先儲存或捨棄變更，再複製此技能。",
+  "@workspaceSkillCloneSaveFirst": {
+    "description": "Said on a skill's editor when Duplicate is tapped with unsaved changes: Duplicate copies the skill as saved."
+  },
+  "workspaceSkillToggleSaveFirst": "請先儲存或捨棄變更，再啟用或停用此技能。",
+  "@workspaceSkillToggleSaveFirst": {
+    "description": "Said on a skill's editor when its on/off switch is tapped with unsaved changes."
+  },
+  "hermesShowScheduledRuns": "顯示排程執行",
+  "hermesShowScheduledRunsDescription": "排程代理程式每次執行都會建立一個新聊天。關閉後，這些聊天不會顯示在 Hermes 列表中。已置頂的仍會保留。",
+  "hermesScheduledRunsHidden": "{count, plural, other{已隱藏 {count} 個排程執行}}",
+  "@hermesScheduledRunsHidden": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
+  "hermesShowScheduledRunsAction": "顯示",
+  "voiceCallLibreChatUnavailable": "LibreChat 聊天不支援語音通話。",
+  "messageHintTextForModel": "問 {modelName}",
+  "@messageHintTextForModel": {
+    "placeholders": {
+      "modelName": {
+        "type": "String",
+        "example": "Research Assistant"
+      }
+    }
+  },
+  "showModelNameInComposer": "在訊息框中顯示模型名稱",
+  "showModelNameInComposerDescription": "空白訊息框會顯示所選模型的名稱，而非 Conduit。",
+  "workspaceEditorAccountChanged": "目前登入的帳戶已變更，因此未儲存你的變更。",
+  "@workspaceEditorAccountChanged": {
+    "description": "Shown on a Workspace skill or tool editor read again because the signed-in account changed while a change on it (a save, switch, duplicate, delete or valve save) was under way, when that change was never sent or failed."
+  },
+  "settingsAddAction": "新增",
+  "@settingsAddAction": {
+    "description": "Read aloud for the plus button in a Settings page's bar that adds an item, such as a calendar event."
+  },
+  "notificationCalendarTitle": "行事曆提醒",
+  "@notificationCalendarTitle": {
+    "description": "Toggle title for reminders of Open WebUI calendar events."
+  },
+  "notificationCalendarDescription": "即使 App 已關閉，也提醒我行事曆活動。",
+  "@notificationCalendarDescription": {
+    "description": "Toggle description for calendar event reminders."
+  },
+  "notificationChannelCalendarName": "行事曆提醒",
+  "@notificationChannelCalendarName": {
+    "description": "Android notification channel name for calendar event reminders."
+  },
+  "notificationChannelCalendarDescription": "即將到來的行事曆活動提醒",
+  "@notificationChannelCalendarDescription": {
+    "description": "Android notification channel description for calendar event reminders."
+  },
+  "calendarReminderStartsAt": "{time} 開始",
+  "@calendarReminderStartsAt": {
+    "description": "Body of a calendar event reminder: when the event starts. {time} is a clock time such as 14:30 or 2:30 PM.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "14:30"
+      }
+    }
+  },
+  "notificationCalendarExactTitle": "準確時間",
+  "@notificationCalendarExactTitle": {
+    "description": "Settings row under Calendar Reminders on Android, shown when reminders cannot fire at the exact time. Opens the system's Alarms & reminders permission."
+  },
+  "notificationCalendarExactDescription": "允許「鬧鐘與提醒」，行事曆提醒才能準時送達。",
+  "@notificationCalendarExactDescription": {
+    "description": "Subtitle of the exact-timing row: why to allow Alarms & reminders."
+  },
+  "personalConnectionsKeyRemovedForNewAddress": "已儲存的金鑰不會傳送到新位址，因此將被移除。請為此位址輸入金鑰。",
+  "chatHeldMessageWaiting": "正在等待目前的回覆完成",
+  "@chatHeldMessageWaiting": {
+    "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
+  },
+  "personalConnectionsMovedToTether": "此伺服器現在透過 Tether 從您的裝置取得個人工具和終端機。",
+  "@personalConnectionsMovedToTether": {
+    "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
+  },
+  "personalConnectionsSavedListUnused": "伺服器不再使用此處儲存的連線。它們保留在此僅供參考。",
+  "@personalConnectionsSavedListUnused": {
+    "description": "Shown above the personal tool servers and terminals saved on a server that moved them to Tether: the server ignores them, and they are listed to read only."
+  },
+  "openWebUiDirectConnectionsMovedToTether": "此伺服器已將直接連線移至 Tether。來自您裝置的模型會與伺服器的其他模型一同顯示。",
+  "@openWebUiDirectConnectionsMovedToTether": {
+    "description": "Shown in the Open WebUI section of Direct Connections settings when the server is 0.13.4 or later, which replaced the direct connections users kept on it with Tether, Open WebUI's companion app. Keep 'Tether' untranslated."
+  },
+  "composerYourDevices": "您的裝置",
+  "@composerYourDevices": {
+    "description": "Heading in the message box's tools menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later)."
+  },
+  "tetherRelayInterrupted": "與您裝置的連線已中斷。操作可能已經完成，請在重試前先確認。",
+  "@tetherRelayInterrupted": {
+    "description": "Shown for a reply or request Open WebUI relayed to one of the user's own devices through Tether when the relay broke: the operation may still have completed, so the user should check its result rather than repeat it."
+  },
+  "tetherRelayUnavailable": "目前無法透過 Tether 連線到您的裝置。請確認裝置上的 Tether 正在執行。",
+  "@tetherRelayUnavailable": {
+    "description": "Shown when Open WebUI could not reach the user's own device through Tether: the device is offline or no longer offers the connection. Keep 'Tether' untranslated."
+  },
+  "tetherRelayBusy": "您的裝置正在透過 Tether 處理其他要求。請在完成後再試一次。",
+  "@tetherRelayBusy": {
+    "description": "Shown when Open WebUI turned a request away because the user's device already runs as many Tether operations as it allows. Keep 'Tether' untranslated."
+  },
+  "knowledgeBaseEntire": "整個知識庫",
+  "@knowledgeBaseEntire": {
+    "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
+  },
+  "chatBackendSignInRequired": "請登入 {backend}，然後再試一次。",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "Hermes Agent 尚未設定。請在「設定 → Hermes Agent」中連線，然後再試一次。",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "此模型已無法使用。請選擇其他模型，然後再試一次。",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "Hermes Agent 已關閉。請在「設定 → Hermes Agent」中開啟，然後再試一次。",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "工具需要核准：{name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "已拒絕 {name}",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "查看 {name} 的結果",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "正在準備 {name}…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "正在執行 {name}…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "{name} 未完成",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "{name} 執行失敗",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "正在執行 {name}…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "已使用 {name}",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "詳細資訊",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "輸入",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "顯示全部（{count} 個字元）",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "回覆完成後即可預覽。",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "嵌入的輸出",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "視需要載入嵌入輸出的預覽。",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "嵌入預覽",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "需要時再載入嵌入預覽。",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "無法載入嵌入內容。",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "無法載入嵌入內容（HTTP {status}）。",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "HTML 預覽",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "SVG 預覽",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "載入 SVG 預覽",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes 只在它自己的聊天中接受檔案。",
+  "hermesFilesOnlyForHermesModels": "為 Hermes 新增的檔案只會傳送給 Hermes。請選擇 Hermes 模型，或移除這些檔案。",
+  "labsTitle": "實驗室",
+  "labsArchivedChats": "原生已存檔聊天",
+  "labsFooter": "試用部分畫面的原生版本。它們可能會變更或移除。Hermes 工作階段有自己的「已存檔」清單。",
+  "archivedChatsEmpty": "沒有已存檔的聊天",
+  "memoryServerOff": "此伺服器已關閉記憶功能。"
 }

@@ -21,6 +21,10 @@ class Conversations extends _$Conversations {
   bool _isLoadingMoreArchivedChats = false;
   List<Conversation>? _lastSuccessfulDatabaseProjection;
 
+  /// The rows [_lastSuccessfulDatabaseProjection] was read from, one per
+  /// conversation; null for the demo list.
+  List<LocatedChatListEntry>? _lastSuccessfulDatabaseEntries;
+
   bool hasMoreRegularChats() => _hasMoreRegularChats;
   bool isLoadingMoreRegularChats() => _isLoadingMoreRegularChats;
   int archivedChatCount() => _archivedChatCount;
@@ -68,6 +72,7 @@ class Conversations extends _$Conversations {
       _paginationIncludesOpenWebUi = null;
       _paginationAuthSessionEpoch = null;
       _lastSuccessfulDatabaseProjection = conversations;
+      _lastSuccessfulDatabaseEntries = null;
       _hasMoreRegularChats = false;
       _isLoadingMoreRegularChats = false;
       _archivedChatCount = conversations
@@ -110,6 +115,7 @@ class Conversations extends _$Conversations {
         _paginationIncludesOpenWebUi != includeAccountDatabase ||
         !identical(_paginationAuthSessionEpoch, authSessionEpoch)) {
       _lastSuccessfulDatabaseProjection = null;
+      _lastSuccessfulDatabaseEntries = null;
       _paginationRepository = repository;
       _paginationIncludesOpenWebUi = includeAccountDatabase;
       _paginationAuthSessionEpoch = authSessionEpoch;
@@ -202,6 +208,8 @@ class Conversations extends _$Conversations {
           }),
         );
         _lastSuccessfulDatabaseProjection = conversations;
+        _lastSuccessfulDatabaseEntries = pagedEntries;
+        final shown = _withOwnReadStates(conversations, pagedEntries);
         if (!completer.isCompleted) {
           coldStart.stop();
           DebugLogger.log(
@@ -209,7 +217,7 @@ class Conversations extends _$Conversations {
             scope: 'perf/list',
             data: {'ms': coldStart.elapsedMilliseconds, 'rows': entries.length},
           );
-          completer.complete(conversations);
+          completer.complete(shown);
           return;
         }
         // Drift invalidates table watchers on ANY chats write, including
@@ -220,14 +228,11 @@ class Conversations extends _$Conversations {
         // exactly; comparing against the published value (not the previous
         // raw projection) keeps emissions that must correct a diverged
         // optimistic in-memory update flowing through.
-        if (const ListEquality<Object?>().equals(
-          state.asData?.value,
-          conversations,
-        )) {
+        if (const ListEquality<Object?>().equals(state.asData?.value, shown)) {
           return;
         }
         if (ref.mounted) {
-          state = AsyncData<List<Conversation>>(conversations);
+          state = AsyncData<List<Conversation>>(shown);
         }
       },
       onError: (Object error, StackTrace stackTrace) {
@@ -247,7 +252,14 @@ class Conversations extends _$Conversations {
             // Keep the last projection from this exact repository/account
             // context instead of publishing a synthetic empty conversation
             // list. A true cold-start failure remains observable below.
-            completer.complete(List<Conversation>.unmodifiable(retained));
+            final entries = _lastSuccessfulDatabaseEntries;
+            completer.complete(
+              List<Conversation>.unmodifiable(
+                entries == null
+                    ? retained
+                    : _withOwnReadStates(retained, entries),
+              ),
+            );
           } else {
             completer.completeError(error, stackTrace);
           }
@@ -497,55 +509,241 @@ class Conversations extends _$Conversations {
     );
   }
 
-  void markConversationRead(String id, DateTime readAt) {
-    if (id.isEmpty) return;
+  /// Each chat's reads still being written, by its database and raw id (two
+  /// accounts, or an account and this device, may hold the same id).
+  final Map<(AppDatabase, String), _ReadWrites> _readWrites =
+      <(AppDatabase, String), _ReadWrites>{};
+
+  /// The read states this device has shown, by database and raw id, until
+  /// the list shows them from the database ([_withOwnReadStates]).
+  final Map<(AppDatabase, String), _OwnReadState> _ownReadStates =
+      <(AppDatabase, String), _OwnReadState>{};
+
+  /// [listed], as just read from the database into [entries] (one per
+  /// conversation), with the read states this device has shown since. A
+  /// list can reach here holding rows read before such a change was stored:
+  /// the merged stores' list sends the account's last rows again whenever
+  /// the on-device list changes (`_combineChatLists`). A row read once the
+  /// change was stored ([ChatListEntry.readStatesStored]) shows the
+  /// database's own read state, whatever changed it since, and so does one
+  /// showing the read shown or a later one: the database never lowers a
+  /// read.
+  List<Conversation> _withOwnReadStates(
+    List<Conversation> listed,
+    List<LocatedChatListEntry> entries,
+  ) {
+    if (_ownReadStates.isEmpty) return listed;
+    List<Conversation>? kept;
+    _ownReadStates.removeWhere((key, own) {
+      final index = _conversationIndexForSelection(listed, own.id);
+      if (index < 0) return true;
+      final conversation = listed[index];
+      try {
+        final identity = ChatStorageIdentity.parse(own.id);
+        if (!identical(_readDatabase(conversation, identity), key.$1)) {
+          return true;
+        }
+      } catch (_) {
+        // Storage that cannot be read now cannot tell which chat is listed.
+        return true;
+      }
+      final storedAt = own.storedAt;
+      final read = conversation.lastReadAt;
+      if ((storedAt != null &&
+              entries[index].entry.readStatesStored >= storedAt) ||
+          (own.shown.millisecondsSinceEpoch != 0 &&
+              read != null &&
+              !read.isBefore(own.shown))) {
+        return true;
+      }
+      if (conversation.lastReadAt != own.shown) {
+        (kept ??= <Conversation>[...listed])[index] = conversation.copyWith(
+          lastReadAt: own.shown,
+        );
+      }
+      return false;
+    });
+    final shown = kept;
+    return shown == null ? listed : List<Conversation>.unmodifiable(shown);
+  }
+
+  /// Completes once the read is stored, with an error when it could not be
+  /// (no database holds the chat, or the write failed, which takes the read
+  /// shown back); throws at once when the chat cannot be looked up. A read
+  /// no later than the one shown completes with the write still storing
+  /// that one, unless it is [explicit], the user's own Mark as Read, which
+  /// is always stored: it ends a hold the read shown can't tell
+  /// ([ChatsDao.setLastReadAt]).
+  Future<void> markConversationRead(
+    String id,
+    DateTime readAt, {
+    bool explicit = false,
+  }) {
+    if (id.isEmpty) return Future<void>.value();
     final identity = ChatStorageIdentity.parse(id);
+    final rawId = identity.rawId;
     final current = state.asData?.value;
     final index = current == null
         ? -1
         : _conversationIndexForSelection(current, id);
-    Conversation? target = index >= 0 ? current![index] : null;
-    if (current != null) {
-      if (index >= 0) {
-        final conversation = current[index];
-        final existing = conversation.lastReadAt;
-        if (existing != null && !readAt.isAfter(existing)) {
-          return;
+    final listed = index >= 0 ? current![index] : null;
+    final db = _readDatabase(listed, identity);
+    final temporary = isTemporaryChat(rawId);
+    if (db == null && !temporary) {
+      return Future<void>.error(StateError('no database holds chat $rawId'));
+    }
+    if (listed != null) {
+      final existing = listed.lastReadAt;
+      if (existing != null && !readAt.isAfter(existing)) {
+        if (explicit && db != null && !temporary) {
+          // The list shows a read no earlier: this write only ends a hold,
+          // and the reads skipped here go on waiting for the read shown.
+          return db.chatsDao.setLastReadAt(
+            rawId,
+            _epochSecondsOf(readAt),
+            explicit: true,
+          );
         }
-        target = conversation.copyWith(lastReadAt: readAt);
-        final updated = <Conversation>[...current]..[index] = target;
-        _replaceState(updated);
+        return (db == null ? null : _readWrites[(db, rawId)])?.newest ??
+            Future<void>.value();
+      }
+      final updated = <Conversation>[...current!]
+        ..[index] = listed.copyWith(lastReadAt: readAt);
+      _replaceState(updated);
+    }
+    if (db == null || temporary) return Future<void>.value();
+    final key = (db, rawId);
+    final own = listed == null
+        ? null
+        : _ownReadStates[key] = _OwnReadState(
+            id,
+            readAt,
+            before: _ownReadStates[key],
+          );
+    // Pre-existing UI-only read marks come from the device clock; the DAO's
+    // max() rule means the column is never lowered and the value never enters
+    // watermark logic.
+    final write = db.chatsDao.setLastReadAt(
+      rawId,
+      _epochSecondsOf(readAt),
+      explicit: explicit,
+    );
+    final writes = _readWrites.putIfAbsent(key, _ReadWrites.new);
+    if (listed != null && !writes.seeded) {
+      // Nothing optimistic is shown yet: the list holds what is stored.
+      writes
+        ..seeded = true
+        ..stored = _latestDateTime(writes.stored, listed.lastReadAt);
+    }
+    final entry = (readAt, write);
+    writes.pending.add(entry);
+    void settled() {
+      writes.pending.remove(entry);
+      if (writes.pending.isEmpty && identical(_readWrites[key], writes)) {
+        _readWrites.remove(key);
       }
     }
+
+    write.then(
+      (_) {
+        own
+          ?..storedAt = db.chatsDao.readStatesStored
+          ..before = null;
+        writes.stored = _latestDateTime(writes.stored, readAt);
+        settled();
+      },
+      onError: (Object _) {
+        settled();
+        if (own != null) {
+          own.failed = true;
+          if (identical(_ownReadStates[key], own)) {
+            // A read this one replaced still needs its own record.
+            final standing = own.standing;
+            if (standing == null) {
+              _ownReadStates.remove(key);
+            } else {
+              _ownReadStates[key] = standing;
+            }
+          }
+        }
+        if (listed != null) {
+          _takeBackRead(id, readAt, writes.goingBackTo, db);
+        }
+      },
+    );
+    return write;
+  }
+
+  /// The database that stores chat [id]'s reads.
+  AppDatabase? _readDatabaseOf(String id) {
+    final current = state.asData?.value;
+    final index = current == null
+        ? -1
+        : _conversationIndexForSelection(current, id);
+    return _readDatabase(
+      index >= 0 ? current![index] : null,
+      ChatStorageIdentity.parse(id),
+    );
+  }
+
+  /// The database that stores chat [listed]'s reads, or, while it is not
+  /// listed, that of the storage [identity] names, or its raw id's
+  /// on-device prefix.
+  AppDatabase? _readDatabase(
+    Conversation? listed,
+    ChatStorageIdentity identity,
+  ) {
     final directLocal =
-        isDirectLocalConversation(target) ||
-        (target == null && identity.storage == ChatStorageKind.directLocal);
+        isDirectLocalConversation(listed) ||
+        (listed == null &&
+            (identity.storage == ChatStorageKind.directLocal ||
+                (identity.storage == null &&
+                    identity.rawId.startsWith('direct-local:'))));
     final libreChat =
-        isLibreChatConversation(target) ||
-        (target == null && identity.storage == ChatStorageKind.libreChat);
-    final db = directLocal
+        isLibreChatConversation(listed) ||
+        (listed == null && identity.storage == ChatStorageKind.libreChat);
+    return directLocal
         ? ref.read(directLocalDatabaseProvider)
         : libreChat
         ? ref.read(chatDatabaseRepositoryProvider).libreChatLocation?.database
         : ref.read(appDatabaseProvider);
-    final rawId = identity.rawId;
-    if (db == null || isTemporaryChat(rawId)) return;
-    // Pre-existing UI-only read marks come from the device clock; the DAO's
-    // max() rule means the column is never lowered and the value never enters
-    // watermark logic.
-    unawaited(
-      db.chatsDao.setLastReadAt(rawId, _epochSecondsOf(readAt)).catchError((
-        Object error,
-        StackTrace stackTrace,
-      ) {
-        DebugLogger.error(
-          'read-mark-failed',
-          scope: 'conversations',
-          error: error,
-          stackTrace: stackTrace,
-          data: {'id': rawId},
-        );
-      }),
+  }
+
+  /// A read that could not be stored in [db] goes from the list too, unless
+  /// a later one replaced it, so asking again writes it: back to [before],
+  /// or to the newer read [db] last published for the chat. Only while the
+  /// list still shows [db]'s chat: another account's may share the id, and
+  /// even the read time.
+  void _takeBackRead(
+    String id,
+    DateTime readAt,
+    DateTime? before,
+    AppDatabase db,
+  ) {
+    if (!ref.mounted) return;
+    final current = state.asData?.value;
+    final index = current == null
+        ? -1
+        : _conversationIndexForSelection(current, id);
+    if (index < 0 || current![index].lastReadAt != readAt) return;
+    var back = before;
+    try {
+      final identity = ChatStorageIdentity.parse(id);
+      if (!identical(_readDatabase(current[index], identity), db)) return;
+      final published = _lastSuccessfulDatabaseProjection;
+      final at = published == null
+          ? -1
+          : _conversationIndexForSelection(published, id);
+      if (at >= 0 && identical(_readDatabase(published![at], identity), db)) {
+        back = _latestDateTime(back, published[at].lastReadAt);
+      }
+    } catch (_) {
+      // Storage that cannot be read now cannot tell which chat is listed.
+      return;
+    }
+    _replaceState(
+      <Conversation>[...current]
+        ..[index] = current[index].copyWith(lastReadAt: back),
     );
   }
 
@@ -556,20 +754,52 @@ class Conversations extends _$Conversations {
     ref.read(_folderConversationRefreshTickProvider.notifier).bumpIfMounted();
   }
 
-  /// Shows the chat [id] as unread at once. The database row, written by the
-  /// caller, takes over when the list stream next emits.
-  void showConversationUnread(String id) {
-    if (!ref.mounted) return;
+  /// Shows the chat [id] as unread at once, once the caller has stored it.
+  /// The database row takes over once the list shows it. Returns what
+  /// [forgetConversationUnread] takes if the server refuses.
+  Object? showConversationUnread(String id) {
+    if (!ref.mounted) return null;
     final current = state.asData?.value;
     final index = current == null
         ? -1
         : _conversationIndexForSelection(current, id);
-    if (index < 0) return;
-    final updated = <Conversation>[...current!]
-      ..[index] = current[index].copyWith(
-        lastReadAt: DateTime.fromMillisecondsSinceEpoch(0),
-      );
-    _replaceState(updated);
+    if (index < 0) return null;
+    final listed = current![index];
+    final unread = DateTime.fromMillisecondsSinceEpoch(0);
+    final identity = ChatStorageIdentity.parse(id);
+    final db = _readDatabase(listed, identity);
+    _OwnReadState? own;
+    if (db != null) {
+      final key = (db, identity.rawId);
+      own = _ownReadStates[key] = _OwnReadState(
+        id,
+        unread,
+        before: _ownReadStates[key],
+      )..storedAt = db.chatsDao.readStatesStored;
+    }
+    _replaceState(
+      <Conversation>[...current]..[index] = listed.copyWith(lastReadAt: unread),
+    );
+    return own;
+  }
+
+  /// A Mark as Unread the server refused, as [showConversationUnread]
+  /// returned it: the read the database has back shows again, unless the
+  /// chat was read or marked again since.
+  void forgetConversationUnread(Object? shown) {
+    if (shown is! _OwnReadState) return;
+    // A read made since may hold it to fall back on ([_OwnReadState.before]).
+    shown.failed = true;
+    for (final MapEntry(:key, :value) in [..._ownReadStates.entries]) {
+      if (!identical(value, shown)) continue;
+      // The read it replaced is what the database has back.
+      final standing = shown.standing;
+      if (standing == null) {
+        _ownReadStates.remove(key);
+      } else {
+        _ownReadStates[key] = standing;
+      }
+    }
   }
 
   /// Applies a server-confirmed conversation summary mutation.
@@ -628,6 +858,10 @@ class Conversations extends _$Conversations {
   /// Title generation updates the server row and blob but does not advance the
   /// server watermark. Persist the event directly so a title cannot remain
   /// stale merely because the row is outside the loaded page.
+  ///
+  /// Stored once the chat is free, so it carries the moment it arrived: a
+  /// title this device wrote since (a rename that waited for the chat) is
+  /// neither replaced nor hidden.
   void applyServerGeneratedTitle(String serverId, String title) {
     final normalizedTitle = title.trim();
     final identity = ChatStorageIdentity.parse(serverId);
@@ -646,12 +880,17 @@ class Conversations extends _$Conversations {
       return;
     }
     final locks = ref.read(chatLocksProvider);
+    final since = db.chatsDao.localTitleClock;
     unawaited(
       locks
           .runExclusive(
             rawId,
-            () =>
-                db.chatsDao.updateServerGeneratedTitle(rawId, normalizedTitle),
+            () async => db.chatsDao.titleWrittenSince(rawId, since)
+                ? null
+                : db.chatsDao.updateServerGeneratedTitle(
+                    rawId,
+                    normalizedTitle,
+                  ),
           )
           .then<void>((persistedTitle) {
             if (persistedTitle != null) {
@@ -725,6 +964,12 @@ class Conversations extends _$Conversations {
           }),
     );
   }
+
+  /// Shows [title] for Open WebUI chat [rawId] in the loaded list and the
+  /// open chat, without storing it: for a writer that has stored it already,
+  /// in the chat's lock.
+  void showTitle(String rawId, String title) =>
+      _applyGeneratedTitleToLoadedState(rawId, title);
 
   void _applyGeneratedTitleToLoadedState(
     String rawId,
@@ -811,6 +1056,7 @@ class Conversations extends _$Conversations {
               lastReadAt: lastReadAt == null
                   ? null
                   : _epochSecondsOf(lastReadAt),
+              keepTitleWrittenHere: true,
             );
           })
           .then((_) => folderConversationRefresh.bumpIfMounted())
@@ -856,6 +1102,7 @@ class Conversations extends _$Conversations {
                     pinned: Value(conversation.pinned),
                     archived: Value(conversation.archived),
                     updatedAt: Value(_epochSecondsOf(conversation.updatedAt)),
+                    keepTitleWrittenHere: true,
                   );
           })
           .then((_) => folderConversationRefresh.bumpIfMounted())
@@ -895,6 +1142,58 @@ class Conversations extends _$Conversations {
       ],
     ),
   ];
+}
+
+/// A read state this device has shown for a chat, until the list shows it
+/// from the database.
+final class _OwnReadState {
+  _OwnReadState(this.id, this.shown, {this.before});
+
+  /// The chat, as the list selects it.
+  final String id;
+
+  /// The read shown, or the epoch for a Mark as Unread.
+  final DateTime shown;
+
+  /// [ChatsDao.readStatesStored] once [shown] is stored; null while its
+  /// write runs.
+  int? storedAt;
+
+  /// The record this one replaced, kept until this one can no longer fail:
+  /// a read's until it is stored, a Mark as Unread's for as long as it lasts.
+  _OwnReadState? before;
+
+  /// Whether this one's write failed.
+  bool failed = false;
+
+  /// The latest of the records this one replaced whose write has not failed.
+  _OwnReadState? get standing {
+    var record = before;
+    while (record != null && record.failed) {
+      record = record.before;
+    }
+    return record;
+  }
+}
+
+/// A chat's reads still being written, and the read last stored.
+final class _ReadWrites {
+  /// The newest read known stored: the one listed before these writes, or
+  /// one a write stored since.
+  DateTime? stored;
+
+  /// Whether [stored] holds what the list showed.
+  bool seeded = false;
+
+  /// Reads being written, with their writes, oldest first.
+  final List<(DateTime, Future<void>)> pending = <(DateTime, Future<void>)>[];
+
+  Future<void>? get newest => pending.lastOrNull?.$2;
+
+  /// What a read whose write failed goes back to: the newest still being
+  /// written, which goes back in turn if it fails, or else the one stored.
+  DateTime? get goingBackTo =>
+      pending.fold(stored, (newest, read) => _latestDateTime(newest, read.$1));
 }
 
 final _folderConversationRefreshTickProvider =
@@ -1049,24 +1348,35 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
 /// Returns true if the given conversation ID represents a temporary chat.
 bool isTemporaryChat(String? id) => id != null && id.startsWith('local:');
 
-void markConversationRead(
+/// Marks [conversationId] read up to [readAt] (or now). Completes once the
+/// read is stored on this device: true, or false when it could not be
+/// (logged). Never throws, so a caller may leave it unawaited.
+///
+/// [explicit] is the user's own Mark as Read: it also ends a hold on the
+/// chat for the server's text not stored here yet, which the reads the app
+/// makes itself (opening or leaving a chat, [ShownChats]) leave in place.
+Future<bool> markConversationRead(
   dynamic ref,
   String? conversationId, {
   DateTime? readAt,
-}) {
+  bool explicit = false,
+}) async {
   final scopedId = conversationId?.trim();
   if (scopedId == null || scopedId.isEmpty) {
-    return;
+    return true;
   }
   final identity = ChatStorageIdentity.parse(scopedId);
   final id = identity.rawId;
   if (isTemporaryChat(id)) {
-    return;
+    return true;
   }
 
   final timestamp = readAt ?? DateTime.now();
   Conversation? targetConversation;
   var resolvedSelectionId = scopedId;
+  Future<void>? stored;
+  Object? failure;
+  StackTrace? failureStack;
   try {
     final conversations = (ref.read(
       conversationsProvider,
@@ -1078,10 +1388,19 @@ void markConversationRead(
         resolvedSelectionId = conversationScopedId(targetConversation);
       }
     }
-    ref
-        .read(conversationsProvider.notifier)
-        .markConversationRead(resolvedSelectionId, timestamp);
-  } catch (_) {}
+    stored =
+        ref
+                .read(conversationsProvider.notifier)
+                .markConversationRead(
+                  resolvedSelectionId,
+                  timestamp,
+                  explicit: explicit,
+                )
+            as Future<void>;
+  } catch (error, stackTrace) {
+    failure = error;
+    failureStack = stackTrace;
+  }
 
   try {
     final active = ref.read(activeConversationProvider) as Conversation?;
@@ -1099,18 +1418,66 @@ void markConversationRead(
     }
   } catch (_) {}
 
-  if (isDirectLocalConversation(targetConversation) ||
-      isLibreChatConversation(targetConversation) ||
-      identity.storage == ChatStorageKind.directLocal ||
-      identity.storage == ChatStorageKind.libreChat ||
-      (identity.storage == null && id.startsWith('direct-local:'))) {
-    return;
+  final onServer =
+      !isDirectLocalConversation(targetConversation) &&
+      !isLibreChatConversation(targetConversation) &&
+      identity.storage != ChatStorageKind.directLocal &&
+      identity.storage != ChatStorageKind.libreChat &&
+      !(identity.storage == null && id.startsWith('direct-local:'));
+  if (onServer) {
+    try {
+      ref.read(socketServiceProvider)?.emit('events:chat', {
+        'chat_id': id,
+        'data': {'type': 'last_read_at'},
+      });
+    } catch (_) {}
   }
+  if (stored != null) {
+    try {
+      await stored;
+    } catch (error, stackTrace) {
+      failure = error;
+      failureStack = stackTrace;
+    }
+  }
+  if (failure == null) {
+    if (explicit && onServer) {
+      unawaited(_pullTextMarkedRead(ref, resolvedSelectionId, id));
+    }
+    return true;
+  }
+  DebugLogger.error(
+    'read-mark-failed',
+    scope: 'conversations',
+    error: failure,
+    stackTrace: failureStack,
+    data: {'id': id},
+  );
+  return false;
+}
 
+/// After the user's own Mark as Read of [scopedId], a chat whose server text
+/// that read covers isn't stored here yet is pulled at once: the text shows,
+/// and a later save made here goes over it.
+Future<void> _pullTextMarkedRead(
+  dynamic ref,
+  String scopedId,
+  String rawId,
+) async {
   try {
-    ref.read(socketServiceProvider)?.emit('events:chat', {
-      'chat_id': id,
-      'data': {'type': 'last_read_at'},
-    });
-  } catch (_) {}
+    final conversations =
+        ref.read(conversationsProvider.notifier) as Conversations;
+    final db = conversations._readDatabaseOf(scopedId);
+    if (db == null) return;
+    if ((await db.chatsDao.getChat(rawId))?.heldTextAt == null) return;
+    // The engine pulls into the signed-in account's database only.
+    if (!identical(ref.read(appDatabaseProvider), db)) return;
+    await ref.read(syncEngineProvider.notifier).pullChatNow(rawId);
+  } catch (error) {
+    DebugLogger.warning(
+      'marked-read-pull-failed',
+      scope: 'conversations',
+      data: {'id': rawId, 'error': '$error'},
+    );
+  }
 }

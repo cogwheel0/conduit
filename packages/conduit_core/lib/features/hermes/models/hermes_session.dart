@@ -2,6 +2,9 @@ import 'package:conduit_core/features/hermes/utils/hermes_time_parsing.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 
 const int kMaxHermesSessionTitleCharacters = 512;
+
+/// The title a session Hermes has not titled is listed under.
+const String kHermesUntitledSessionTitle = 'Untitled session';
 const int kMaxHermesSessionPreviewCharacters = 4096;
 const int kMaxHermesSessionSourceCharacters = 128;
 
@@ -18,6 +21,28 @@ bool isForeignHermesSessionSource(String? source) {
       !kHermesApiOwnedSessionSources.contains(normalized);
 }
 
+/// The source Hermes gives the session a scheduled job (cron) starts each
+/// time it runs.
+const String kHermesScheduledSessionSource = 'cron';
+
+/// Whether a session is the run of a scheduled job.
+bool isHermesScheduledSessionSource(String? source) =>
+    source?.trim().toLowerCase() == kHermesScheduledSessionSource;
+
+/// [sessions] as the chat list shows them: without the runs of scheduled
+/// jobs unless [showScheduled]. A run the user pinned stays.
+List<HermesSessionSummary> hermesListedSessions(
+  List<HermesSessionSummary> sessions, {
+  required bool showScheduled,
+}) {
+  if (showScheduled) return sessions;
+  return [
+    for (final session in sessions)
+      if (session.pinned || !isHermesScheduledSessionSource(session.source))
+        session,
+  ];
+}
+
 /// Lightweight summary of a Hermes server-side session, for the sessions list.
 class HermesSessionSummary {
   const HermesSessionSummary({
@@ -29,6 +54,7 @@ class HermesSessionSummary {
     this.pinned = false,
     this.archived = false,
     this.hidden = false,
+    this.unread,
   });
 
   final String id;
@@ -53,11 +79,17 @@ class HermesSessionSummary {
   /// Left out of every list; reachable only from Hermes settings.
   final bool hidden;
 
+  /// Has news since it was last read, as the gateway keeps read state
+  /// (`last_read_at`). Null when the gateway keeps none: an older one, or
+  /// the API server's list.
+  final bool? unread;
+
   HermesSessionSummary copyWith({
     String? title,
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   }) => HermesSessionSummary(
     id: id,
     title: title ?? this.title,
@@ -67,6 +99,7 @@ class HermesSessionSummary {
     pinned: pinned ?? this.pinned,
     archived: archived ?? this.archived,
     hidden: hidden ?? this.hidden,
+    unread: unread ?? this.unread,
   );
 
   /// Parses one session object from `GET /api/sessions`, or null when it has no
@@ -93,7 +126,7 @@ class HermesSessionSummary {
 
     return HermesSessionSummary(
       id: id,
-      title: rawTitle ?? 'Untitled session',
+      title: rawTitle ?? kHermesUntitledSessionTitle,
       preview: rawPreview,
       source: validateHermesBoundedString(
         json['source'],
@@ -108,6 +141,11 @@ class HermesSessionSummary {
       pinned: _hermesSessionFlag(json['pinned']),
       archived: _hermesSessionFlag(json['archived']),
       hidden: _hermesSessionFlag(json['hidden']),
+      unread: switch (json['unread']) {
+        true || 1 => true,
+        false || 0 => false,
+        _ => null,
+      },
     );
   }
 }

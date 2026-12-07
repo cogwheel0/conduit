@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show kReplyStillRunningMessage;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/model.dart';
@@ -12,7 +14,10 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit/features/chat/providers/assistant_response_builder_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
+    show ChatModelPick, ChatModelPickNotifier, chatModelPickProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show
@@ -43,7 +48,8 @@ import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart'
     show CNPopupMenuSubmenu;
-import 'package:flutter/foundation.dart' show SynchronousFuture;
+import 'package:flutter/foundation.dart'
+    show SynchronousFuture, ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -163,7 +169,25 @@ Widget _buildAssistantHarness(
   List<Override> overrides = const [],
   bool deletable = true,
   bool allowsRegenerate = true,
+  ConversationCitations? citations,
+  ValueListenable<ChatMessage>? updates,
 }) {
+  Widget assistant(ChatMessage message) => AssistantMessageWidget(
+    message: message,
+    isStreaming: isStreaming,
+    showFollowUps: showFollowUps,
+    showActionBar: showActionBar,
+    readOnly: readOnly,
+    resolveGroupedResponseText: resolveGroupedResponseText,
+    animateOnMount: false,
+    modelName: message.model,
+    onCopy: onCopy ?? () {},
+    onRegenerate: onRegenerate ?? () {},
+    allowsRegenerate: allowsRegenerate,
+    onDelete: deletable ? () {} : null,
+    onFollowUpSelected: onFollowUpSelected,
+    citations: citations,
+  );
   return ProviderScope(
     overrides: [
       ...overrides,
@@ -186,21 +210,12 @@ Widget _buildAssistantHarness(
         child: child!,
       ),
       home: Scaffold(
-        body: AssistantMessageWidget(
-          message: message,
-          isStreaming: isStreaming,
-          showFollowUps: showFollowUps,
-          showActionBar: showActionBar,
-          readOnly: readOnly,
-          resolveGroupedResponseText: resolveGroupedResponseText,
-          animateOnMount: false,
-          modelName: message.model,
-          onCopy: onCopy ?? () {},
-          onRegenerate: onRegenerate ?? () {},
-          allowsRegenerate: allowsRegenerate,
-          onDelete: deletable ? () {} : null,
-          onFollowUpSelected: onFollowUpSelected,
-        ),
+        body: updates == null
+            ? assistant(message)
+            : ValueListenableBuilder<ChatMessage>(
+                valueListenable: updates,
+                builder: (context, message, _) => assistant(message),
+              ),
       ),
     ),
   );
@@ -322,7 +337,7 @@ void main() {
         find.byKey(const ValueKey('assistant-response-overflow-button')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Share...'));
+      await tester.tap(find.text('Share…'));
       await tester.pumpAndSettle();
     }
 
@@ -435,7 +450,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         check(find.text('Delete').evaluate()).isNotEmpty();
-        check(find.text('Share...').evaluate()).isEmpty();
+        check(find.text('Share…').evaluate()).isEmpty();
       });
     }
 
@@ -703,6 +718,66 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets("a citation of an earlier answer's source shows it, and the "
+      "chip counts it after the answer's own once the text cites it", (
+    tester,
+  ) async {
+    ChatSourceReference source(String title, int number) =>
+        ChatSourceReference(id: title, title: title, citationNumber: number);
+    ChatMessage turn(
+      String id,
+      String role, {
+      String? parent,
+      String content = 'And neap tides?',
+      List<ChatSourceReference> sources = const <ChatSourceReference>[],
+    }) => ChatMessage(
+      id: id,
+      role: role,
+      content: content,
+      timestamp: DateTime.utc(2026, 1, 1),
+      metadata: <String, dynamic>{'parentId': ?parent},
+      sources: sources,
+    );
+    final answer = turn(
+      'tides-a2',
+      'assistant',
+      parent: 'tides-q2',
+      content: 'Neap tides [3] are weaker than spring tides.',
+      sources: [source('Neap notes', 3)],
+    );
+    final citations = ConversationCitations([
+      turn('tides-q1', 'user'),
+      turn(
+        'tides-a1',
+        'assistant',
+        parent: 'tides-q1',
+        sources: [source('Tide table', 1), source('Moon chart', 2)],
+      ),
+      turn('tides-q2', 'user', parent: 'tides-a1'),
+      answer,
+    ]);
+
+    final shown = ValueNotifier(answer);
+    addTearDown(shown.dispose);
+    await tester.pumpWidget(
+      _buildAssistantHarness(answer, citations: citations, updates: shown),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Tide table'), findsNothing);
+    expect(find.text('1 Source'), findsOneWidget);
+
+    // The stored text gains the citation in place, as a sync can bring it.
+    shown.value = answer.copyWith(
+      content: 'Neap tides [3] are weaker than spring tides [1].',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Neap notes'), findsOneWidget);
+    expect(find.text('Tide table'), findsOneWidget);
+    expect(find.text('Moon chart'), findsNothing);
+    expect(find.text('2 Sources'), findsOneWidget);
   });
 
   testWidgets('source chip opens a details bottom sheet', (tester) async {
@@ -1369,7 +1444,7 @@ void main() {
         name: 'puts the everyday actions in a row of icons',
         inline: ['copy'],
         sections: [
-          'palette: Listen, Regenerate, Share...',
+          'palette: Listen, Regenerate, Share…',
           'inline: Info',
           'inline: Delete',
         ],
@@ -1377,7 +1452,7 @@ void main() {
       (
         name: 'lists a lone everyday action with its group',
         inline: null,
-        sections: ['inline: Info, Share...', 'inline: Delete'],
+        sections: ['inline: Info, Share…', 'inline: Delete'],
       ),
       (
         name: 'puts what makes another answer before what reads this one',
@@ -1606,6 +1681,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('gpt-realtime · gesprochen'), findsOneWidget);
     expect(find.text('gpt-realtime · spoken'), findsNothing);
+  });
+
+  testWidgets('a regeneration refused while a reply runs says so in the app '
+      'language', (tester) async {
+    final message = ChatMessage(
+      id: 'refused-regeneration',
+      role: 'assistant',
+      content: '',
+      timestamp: DateTime(2026),
+      model: 'Model A',
+      error: const ChatMessageError(content: kReplyStillRunningMessage),
+    );
+
+    await tester.pumpWidget(
+      _buildAssistantHarness(message, locale: const Locale('de')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Eine Antwort läuft noch. Stoppe sie und versuche es dann erneut.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text(kReplyStillRunningMessage), findsNothing);
   });
 
   testWidgets('assistant header follows the active version model', (
@@ -2815,8 +2915,15 @@ void main() {
       Map<String, String> picks = const {},
       Map<String, dynamic>? chatParams,
       bool pickWritesFail = false,
+      Completer<void>? pickWritesHeld,
       VoidCallback? onRegenerate,
+      ChatMessage? message,
+      List<Model>? listed,
+      ValueChanged<String>? onRegenerateColumn,
+      List<ChatMessage>? transcript,
+      ChatModelPick? pick,
     }) async {
+      final shown = message ?? failed;
       final container = ProviderContainer(
         overrides: [
           textToSpeechControllerProvider.overrideWith(
@@ -2839,13 +2946,19 @@ void main() {
           ),
           selectedModelProvider.overrideWith(() => _SelectedAs(selected)),
           // A live answer, not a queued one.
-          queuedCompletionInfoForMessageProvider(failed.id)
+          queuedCompletionInfoForMessageProvider(shown.id)
               .overrideWith((ref) => Stream<QueuedCompletionInfo?>.value(null)),
+          if (listed != null)
+            modelsProvider.overrideWith(() => _FixedModels(listed)),
+          if (transcript != null)
+            chatMessagesProvider.overrideWith(() => _Transcript(transcript)),
+          if (pick != null)
+            chatModelPickProvider.overrideWith(() => _PickedModel(pick)),
           localReasoningEffortsProvider.overrideWith(
             () => _PickedEfforts({
               for (final MapEntry(:key, :value) in picks.entries)
                 'openwebui:live:$key': value,
-            }, writesFail: pickWritesFail),
+            }, writesFail: pickWritesFail, writesHeld: pickWritesHeld),
           ),
           // Branching is not under test.
           chatForkAvailabilityProvider.overrideWithValue(
@@ -2866,18 +2979,21 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      // Loaded, as the app's list is by the time an answer shows.
+      if (listed != null) await container.read(modelsProvider.future);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
           child: _buildHarness(
             AssistantMessageWidget(
-              message: failed,
+              message: shown,
               isStreaming: false,
               showFollowUps: false,
               animateOnMount: false,
-              modelName: failed.model,
+              modelName: shown.model,
               onCopy: () {},
               onRegenerate: onRegenerate ?? () {},
+              onRegenerateColumn: onRegenerateColumn,
               onDelete: () {},
             ),
           ),
@@ -2951,6 +3067,130 @@ void main() {
       expect(localReasoningEffortForModel(container.read, plain), 'automatic');
     });
 
+    const a = Model(id: 'model-a', name: 'Model A');
+    const b = Model(id: 'model-b', name: 'Model B');
+    // Column A is the message; column B's answer, rejected, is kept among
+    // its alternatives.
+    final comparison = ChatMessage(
+      id: 'answer-a',
+      role: 'assistant',
+      content: 'A answered.',
+      timestamp: DateTime(2024, 1, 1),
+      model: a.id,
+      metadata: const {'parentId': 'question', 'modelIdx': 0},
+      versions: [
+        ChatMessageVersion(
+          id: 'answer-b',
+          content: '',
+          timestamp: DateTime(2024, 1, 1),
+          model: b.id,
+          modelName: b.name,
+          modelIdx: 1,
+          error: const ChatMessageError(
+            content:
+                'Unrecognized request argument supplied: reasoning_effort',
+          ),
+        ),
+      ],
+    );
+
+    testWidgets("under another column's tab, is decided for that column's "
+        'model, clears its pick and regenerates that column', (tester) async {
+      var regenerations = 0;
+      final columns = <String>[];
+      final container = await pumpFailed(
+        tester,
+        selected: plain,
+        message: comparison,
+        listed: const [a, b],
+        picks: {a.id: 'high', b.id: 'high'},
+        onRegenerate: () => regenerations += 1,
+        onRegenerateColumn: columns.add,
+      );
+      await tester.tap(find.bySemanticsLabel(RegExp('Model B')).first);
+      await tester.pumpAndSettle();
+
+      await tester.tap(retryWithoutEffort);
+      await tester.pumpAndSettle();
+
+      expect(columns, ['answer-b']);
+      expect(regenerations, 0);
+      expect(localReasoningEffortForModel(container.read, b), 'automatic');
+      expect(localReasoningEffortForModel(container.read, a), 'high');
+    });
+
+    testWidgets("under another column's tab, regenerates that column though "
+        'another tab is chosen while its pick is cleared', (tester) async {
+      var regenerations = 0;
+      final columns = <String>[];
+      final clearing = Completer<void>();
+      final container = await pumpFailed(
+        tester,
+        selected: plain,
+        message: comparison,
+        listed: const [a, b],
+        picks: {a.id: 'high', b.id: 'high'},
+        pickWritesHeld: clearing,
+        onRegenerate: () => regenerations += 1,
+        onRegenerateColumn: columns.add,
+      );
+      await tester.tap(find.bySemanticsLabel(RegExp('Model B')).first);
+      await tester.pumpAndSettle();
+
+      await tester.tap(retryWithoutEffort);
+      await tester.pump();
+      // The first column's tab, chosen while B's pick is being cleared.
+      await tester.tap(find.bySemanticsLabel(RegExp('model-a')).first);
+      await tester.pump();
+      clearing.complete();
+      await tester.pumpAndSettle();
+
+      expect(columns, ['answer-b']);
+      expect(regenerations, 0);
+      expect(localReasoningEffortForModel(container.read, b), 'automatic');
+      expect(localReasoningEffortForModel(container.read, a), 'high');
+    });
+
+    testWidgets("under another column's tab, after a model was picked in the "
+        'chat since the turn, is decided for the picked model, which the '
+        'column regenerates on', (tester) async {
+      const c = Model(id: 'model-c', name: 'Model C');
+      final columns = <String>[];
+      final container = await pumpFailed(
+        tester,
+        selected: plain,
+        message: comparison,
+        listed: const [a, b, c],
+        picks: {a.id: 'high', b.id: 'high', c.id: 'high'},
+        chatParams: const <String, dynamic>{},
+        transcript: [
+          ChatMessage(
+            id: 'question',
+            role: 'user',
+            content: 'Compare',
+            timestamp: DateTime(2024, 1, 1),
+            metadata: const {
+              'models': ['model-a', 'model-b'],
+            },
+          ),
+          comparison,
+        ],
+        // Picked once the chat held this turn's prompt.
+        pick: (chatId: 'chat-1', modelId: c.id, promptIds: {'question'}),
+        onRegenerateColumn: columns.add,
+      );
+      await tester.tap(find.bySemanticsLabel(RegExp('Model B')).first);
+      await tester.pumpAndSettle();
+
+      await tester.tap(retryWithoutEffort);
+      await tester.pumpAndSettle();
+
+      expect(columns, ['answer-b']);
+      expect(localReasoningEffortForModel(container.read, c), 'automatic');
+      expect(localReasoningEffortForModel(container.read, b), 'high');
+      expect(localReasoningEffortForModel(container.read, a), 'high');
+    });
+
     testWidgets('does not regenerate when the pick could not be cleared', (
       tester,
     ) async {
@@ -2988,6 +3228,24 @@ final class _AdvertisingSelectedModel extends SelectedModel {
   Model? build() => const Model(id: 'gpt-5', name: 'GPT-5');
 }
 
+final class _Transcript extends ChatMessagesNotifier {
+  _Transcript(this.messages);
+
+  final List<ChatMessage> messages;
+
+  @override
+  List<ChatMessage> build() => messages;
+}
+
+final class _PickedModel extends ChatModelPickNotifier {
+  _PickedModel(this.pick);
+
+  final ChatModelPick pick;
+
+  @override
+  ChatModelPick? build() => pick;
+}
+
 final class _SelectedAs extends SelectedModel {
   _SelectedAs(this.model);
 
@@ -3023,16 +3281,20 @@ final class _ActiveAs extends ActiveConversationNotifier {
 /// The picker's per-model picks, held in memory. With [writesFail] every
 /// write throws, as preference storage that cannot be written does.
 final class _PickedEfforts extends LocalReasoningEfforts {
-  _PickedEfforts(this.picks, {this.writesFail = false});
+  _PickedEfforts(this.picks, {this.writesFail = false, this.writesHeld});
 
   final Map<String, String> picks;
   final bool writesFail;
+
+  /// Writes wait for this while it is set.
+  final Completer<void>? writesHeld;
 
   @override
   Map<String, String> build() => picks;
 
   @override
   Future<void> set(String key, String? effort) async {
+    await writesHeld?.future;
     if (writesFail) throw StateError('Preferences are unavailable.');
     final updated = Map<String, String>.of(state)..remove(key);
     state = {...updated, key: ?effort};

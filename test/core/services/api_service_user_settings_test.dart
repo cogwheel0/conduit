@@ -23,9 +23,11 @@ void main() {
         throwsA(isA<DioException>()),
       );
       await expectLater(
-        api.updateUserSettings(const <String, dynamic>{
-          'ui': <String, dynamic>{},
-        }, authSnapshot: staleSnapshot),
+        api.updateUserSettings(
+          const <String, dynamic>{'ui': <String, dynamic>{}},
+          edited: const <String, dynamic>{},
+          authSnapshot: staleSnapshot,
+        ),
         throwsA(isA<DioException>()),
       );
 
@@ -62,7 +64,16 @@ void main() {
           terminalUpdate,
         ]);
 
-        expect(adapter.requestMethods, <String>['GET', 'POST', 'GET', 'POST']);
+        // The prompt: its own settings, the write, the settings in effect.
+        // The terminal: the settings in effect it edits, its own, the write.
+        expect(adapter.requestMethods, <String>[
+          'GET',
+          'POST',
+          'GET',
+          'GET',
+          'GET',
+          'POST',
+        ]);
         expect(adapter.maximumConcurrentRequests, 1);
         expect(
           (adapter.settings['ui'] as Map<String, dynamic>)['system'],
@@ -113,7 +124,7 @@ void main() {
       ).equals('medium');
       adapter.releaseFirstGet.complete();
 
-      final result = await api.updateUserReasoningEffort(null);
+      final result = (await api.updateUserReasoningEffort(null))!;
 
       check(result.reasoningEffort).isNull();
       check(adapter.settings['params'])
@@ -134,7 +145,7 @@ void main() {
       final api = _buildApi(adapter, authToken: 'account-a');
       adapter.releaseFirstGet.complete();
 
-      final afterPrompt = await api.updateUserSystemPrompt('   ');
+      final afterPrompt = (await api.updateUserSystemPrompt('   '))!;
       final promptUi = adapter.lastSubmitted!['ui'] as Map<String, dynamic>;
       check(promptUi.containsKey('system')).isTrue();
       check(promptUi['system']).isNull();

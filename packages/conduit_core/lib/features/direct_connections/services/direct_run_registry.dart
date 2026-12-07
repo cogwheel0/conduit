@@ -140,6 +140,12 @@ final class DirectRunRegistry {
         !reservation._outputFinalized;
   }
 
+  /// Whether any chat's live run ([hasLiveIntent]) writes the assistant
+  /// message [assistantMessageId].
+  bool hasLiveIntentForMessage(String assistantMessageId) => _latest.keys.any(
+    (key) => key.assistantMessageId == assistantMessageId && hasLiveIntent(key),
+  );
+
   /// Reserves an assistant identity before asynchronous attachment/history
   /// preflight begins. A stop or profile edit can then cancel the intent before
   /// an HTTP request exists.
@@ -802,6 +808,21 @@ final class DirectRunRegistry {
     return Future<void>.value();
   }
 
+  /// Cancels the live run ([hasLiveIntent]) writing the assistant message
+  /// [assistantMessageId], when exactly one is: a stop that knows the reply
+  /// but not the chat it shows in. Null when there is none, or more than one.
+  Future<void>? cancelForMessage(String assistantMessageId) {
+    final matches = _latest.keys
+        .where(
+          (key) =>
+              key.assistantMessageId == assistantMessageId &&
+              hasLiveIntent(key),
+        )
+        .toList(growable: false);
+    if (matches.length != 1) return null;
+    return cancel(matches.single);
+  }
+
   List<Future<void>> cancelProfile(String profileId) {
     final futures = <Future<void>>[];
     for (final entry in _runs.entries.toList(growable: false)) {
@@ -826,14 +847,16 @@ final class DirectRunRegistry {
     return futures;
   }
 
-  List<Future<void>> cancelAll() {
+  List<Future<void>> cancelAll() => cancelWhere((_) => true);
+
+  List<Future<void>> cancelWhere(bool Function(DirectRunKey key) test) {
     final futures = <Future<void>>[];
-    for (final key in _runs.keys.toList(growable: false)) {
+    for (final key in _runs.keys.where(test).toList(growable: false)) {
       final cancellation = cancel(key);
       if (cancellation != null) futures.add(cancellation);
     }
     for (final pending in _pending.values) {
-      if (pending._cancelled) continue;
+      if (pending._cancelled || !test(pending._key)) continue;
       _cancelReservation(pending);
       futures.add(Future<void>.value());
     }

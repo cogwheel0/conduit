@@ -55,20 +55,25 @@ class ActiveChatIds extends _$ActiveChatIds {
   // a chat was (re)activated after the clear was scheduled and skip itself.
   int _seq = 0;
   final Map<String, int> _activationToken = {};
+  final Map<String, int> _changedAt = {};
 
   /// Mark a chat as active (background task running).
   void setActive(String chatId) {
-    _activationToken[chatId] = ++_seq;
+    _activationToken[chatId] = _changedAt[chatId] = ++_seq;
     if (state.contains(chatId)) return;
     state = {...state, chatId};
   }
 
   /// Mark a chat as inactive (background task completed).
   void setInactive(String chatId) {
+    _changedAt[chatId] = ++_seq;
     _activationToken.remove(chatId);
     if (!state.contains(chatId)) return;
     state = {...state}..remove(chatId);
   }
+
+  /// A mark to take before asking the server, for [setAll]'s `since`.
+  int mark() => _seq;
 
   /// The current activation token for [chatId], or null if not active. Capture
   /// this before an async task-registry check, then pass it to
@@ -83,13 +88,28 @@ class ActiveChatIds extends _$ActiveChatIds {
     setInactive(chatId);
   }
 
-  /// Bulk-initialize from a server response.
-  void setAll(Set<String> chatIds) {
-    _seq++;
-    _activationToken
-      ..clear()
-      ..addEntries([for (final id in chatIds) MapEntry(id, _seq)]);
-    state = chatIds;
+  /// Replaces the whole set from a server response. With [since], a chat
+  /// an event started or ended after that [mark] keeps the event's state:
+  /// the response may have been read before it.
+  void setAll(Set<String> chatIds, {int? since}) {
+    final next = since == null
+        ? chatIds
+        : <String>{
+            for (final id in chatIds)
+              if ((_changedAt[id] ?? 0) <= since) id,
+            for (final id in state)
+              if ((_changedAt[id] ?? 0) > since) id,
+          };
+    final token = ++_seq;
+    _activationToken.removeWhere((id, _) => !next.contains(id));
+    for (final id in next) {
+      // The response's chats start anew; one an event started keeps its own.
+      if (since == null || (_changedAt[id] ?? 0) <= since) {
+        _activationToken[id] = token;
+      }
+    }
+    if (since == null) _changedAt.clear();
+    state = next;
   }
 }
 
@@ -381,6 +401,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     final socket = _boundSocket;
     final generation = _bindingGeneration;
     final authSessionEpoch = _boundAuthSessionEpoch;
+    final activeMark = ref.read(activeChatIdsProvider.notifier).mark();
     final pendingMark = ref.read(pendingApprovalChatIdsProvider.notifier).mark();
     try {
       final activity = await api.checkChatActivity(ids);
@@ -394,7 +415,9 @@ class ActiveChatsSync extends _$ActiveChatsSync {
           )) {
         return;
       }
-      ref.read(activeChatIdsProvider.notifier).setAll(activity.active);
+      ref
+          .read(activeChatIdsProvider.notifier)
+          .setAll(activity.active, since: activeMark);
       ref
           .read(pendingApprovalChatIdsProvider.notifier)
           .setAll(activity.pendingApproval, since: pendingMark);

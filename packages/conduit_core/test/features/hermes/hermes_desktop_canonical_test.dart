@@ -6,8 +6,10 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -96,7 +98,9 @@ final class _Authority {
 
   static const Object silent = Object();
 
-  final Map<String, Object?> readyPayload = const {'session_authority': true};
+  /// What `gateway.ready` says. An empty payload makes this a legacy
+  /// dashboard socket, which resolves a Bot Chat by `session_id` only.
+  Map<String, Object?> readyPayload = const {'session_authority': true};
   final channel = _MockWebSocketChannel();
   final sink = _MockWebSocketSink();
   final incoming = StreamController<dynamic>.broadcast();
@@ -108,8 +112,12 @@ final class _Authority {
   int revision = 3;
   int generation = 2;
   List<Map<String, Object?>> prompts = const [];
+
+  /// What a snapshot lists as pending (`PendingAdmission` rows).
+  List<Map<String, Object?>> pending = const [];
   Map<String, Object?>? todoState;
   String? cwd;
+  String? title;
 
   Map<String, Object?> snapshot(String id) => {
     'session_id': id,
@@ -123,10 +131,14 @@ final class _Authority {
     'subscription_id': 'sub-$id',
     'revision': revision,
     'execution_generation': generation,
-    'pending': const <Object?>[],
+    'pending': pending,
     'prompts': prompts,
     'todo_state': ?todoState,
-    'info': {'desktop_protocol': kHermesCanonicalGatewayProtocol, 'cwd': ?cwd},
+    'info': {
+      'desktop_protocol': kHermesCanonicalGatewayProtocol,
+      'cwd': ?cwd,
+      'title': ?title,
+    },
   };
 
   Object? defaults(String method, Map<String, dynamic> params) =>
@@ -220,6 +232,29 @@ final class _Authority {
   Future<void> dispose() => incoming.close();
 }
 
+/// A `PendingAdmission` row as a session authority lists it.
+Map<String, Object?> _pendingRow(
+  String id,
+  int sequence, {
+  String status = 'queued',
+  String text = '',
+  List<String> controls = const ['steer', 'replace'],
+  bool steering = false,
+  String? inputId,
+}) => {
+  'admission_id': id,
+  'ref': {'profile_id': 'default', 'session_id': 'local-1'},
+  'sequence': sequence,
+  'status': status,
+  'outcome': null,
+  'authority_epoch': 1,
+  'execution_generation': status == 'queued' ? null : 2,
+  'input_id': inputId ?? 'sub-$id',
+  'text': text,
+  'controls': controls,
+  'steering': steering,
+};
+
 /// The open chat continues Hermes session `local-1`.
 /// An OpenWebUI chat whose latest reply came from Hermes session
 /// `local-1`.
@@ -254,6 +289,25 @@ final class _OpenHermesChat extends ActiveConversationNotifier {
     createdAt: DateTime.utc(2030),
     updatedAt: DateTime.utc(2030),
     metadata: const {'hermesSessionId': 'local-1'},
+  );
+}
+
+/// [_NativeHermesChat] as a bot's Bot Chat, which keeps the bot's name.
+final class _BotHermesChat extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => markNativeHermesConversation(
+    Conversation(
+      id: 'local:hermes_local-1',
+      title: 'Bot Chat',
+      createdAt: DateTime.utc(2030),
+      updatedAt: DateTime.utc(2030),
+      metadata: {
+        'hermesSessionId': 'local-1',
+        ...hermesBotChatMetadata(
+          bot: const HermesBot(name: 'default', title: 'Synthetic bot'),
+        ),
+      },
+    ),
   );
 }
 
@@ -685,6 +739,47 @@ void main() {
         'session_id': 'local-1',
         'admission_id': 'adm-1',
       });
+      check(events.whereType<HermesRunError>()).isEmpty();
+      check(events.last).isA<HermesRunDone>();
+    });
+
+    /// Ordering: the socket drops mid-turn; the reconnect asks for the
+    /// prompt's receipt, and the socket drops again under that request.
+    /// Another pass follows, as for a drop anywhere else in the pass: it
+    /// resumes and asks again, and the turn ends by the receipt it gets,
+    /// not with "could not say".
+    test('a socket that drops again during the receipt is reconciled again',
+        () async {
+      var dropped = false;
+      var resumesAfterDrop = 0;
+      var receipts = 0;
+      gateway.handler = (method, params) {
+        if (method == 'session.resume' && dropped) {
+          resumesAfterDrop++;
+          return {...gateway.snapshot('local-1'), 'running': true};
+        }
+        if (method == 'prompt.receipt') {
+          if (++receipts == 1) {
+            scheduleMicrotask(
+              () => gateway.incoming.addError(StateError('gone again')),
+            );
+            return _Authority.silent;
+          }
+          // Hermes answers only on a session resumed since the second drop.
+          if (resumesAfterDrop < 2) {
+            throw const _Refusal(-32000, 'storage_unavailable');
+          }
+          return {'admission_id': params['admission_id'], 'status': 'terminal'};
+        }
+        return gateway.defaults(method, params);
+      };
+      final events = await stream(() {
+        gateway.event('message.start', {}, admission: 'adm-1');
+        dropped = true;
+        gateway.incoming.addError(StateError('gone'));
+      });
+
+      check(resumesAfterDrop).isGreaterOrEqual(2);
       check(events.whereType<HermesRunError>()).isEmpty();
       check(events.last).isA<HermesRunDone>();
     });
@@ -2118,6 +2213,114 @@ void main() {
     });
   });
 
+  group('session title', () {
+    test('comes from the chat\'s resume, its live infos and its '
+        'auto-titling', () async {
+      final gateway = _Authority()..title = 'Is the tide out?';
+      final service = _service(gateway);
+      final seen = <(String, String)>[];
+      // Completed by the listener itself, as it takes its first, third
+      // and fourth title.
+      final heard = {
+        1: Completer<void>(),
+        3: Completer<void>(),
+        4: Completer<void>(),
+      };
+      final sub = service.sessionTitleChanges.listen((change) {
+        seen.add((change.sessionId, change.title));
+        heard[seen.length]?.complete();
+      });
+      addTearDown(sub.cancel);
+
+      await service.pendingDecisionsForSession('local-1');
+      await heard[1]!.future;
+      // A repeat, an info without a title and an untitled one change
+      // nothing.
+      gateway.event('session.info', {'title': 'Is the tide out?'});
+      gateway.event('session.info', {'cwd': '/home/dev/sample-app'});
+      gateway.event('session.info', {'title': ''});
+      gateway.event('session.title', {
+        'session_id': 'local-1',
+        'title': 'Tide pool survey',
+      });
+      // Another chat's title stays with that chat.
+      gateway.event(
+        'session.info',
+        {'title': 'Rock pools'},
+        session: 'local-other',
+      );
+      await heard[3]!.future;
+
+      check(seen).deepEquals([
+        ('local-1', 'Is the tide out?'),
+        ('local-1', 'Tide pool survey'),
+        ('local-other', 'Rock pools'),
+      ]);
+
+      // A rename made here is announced too, whatever the gateway says
+      // after: the titles known for the connection follow it.
+      await service.renameSession('local-1', 'Harbour notes');
+      await heard[4]!.future;
+      check(seen.last).equals(('local-1', 'Harbour notes'));
+    });
+
+    test('names the open chat, but not a Bot Chat or an Open WebUI '
+        'chat', () async {
+      final gateway = _Authority();
+      final service = _service(gateway);
+      await service.pendingDecisionsForSession('local-1');
+      final follow = Provider<void>(
+        (ref) => followHermesSessionTitles(ref, service),
+      );
+      ProviderContainer open(ActiveConversationNotifier Function() chat) {
+        final container = ProviderContainer(
+          overrides: [
+            hermesApiServiceProvider.overrideWithValue(service),
+            activeConversationProvider.overrideWith(chat),
+            chatMessagesProvider.overrideWith(_MixedMessages.new),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(follow, (_, _) {});
+        return container;
+      }
+
+      final native = open(_NativeHermesChat.new);
+      final retitled = Completer<void>();
+      native.listen(activeConversationProvider, (_, chat) {
+        if (chat?.title == 'Tide pool survey' && !retitled.isCompleted) {
+          retitled.complete();
+        }
+      });
+      gateway.event('session.title', {
+        'session_id': 'local-1',
+        'title': 'Tide pool survey',
+      });
+      await retitled.future;
+      // A Bot Chat and an Open WebUI chat are offered the same title, as the
+      // listener offers it, and keep theirs.
+      final offer = Provider<void>(
+        (ref) => adoptHermesSessionTitle(ref, 'local-1', 'Tide pool survey'),
+      );
+      final bot = open(_BotHermesChat.new)..read(offer);
+      final mixed = open(_MixedChat.new)..read(offer);
+
+      final named = native.read(activeConversationProvider)!;
+      check(named.title).equals('Tide pool survey');
+      check(isNativeHermesConversation(named)).isTrue();
+      // The shown reply stays: the chat takes the messages on screen.
+      check(named.messages.map((m) => m.id)).deepEquals(['reply-1']);
+      check(
+        native.read(chatMessagesProvider).map((m) => m.id),
+      ).deepEquals(['reply-1']);
+      check(bot.read(activeConversationProvider)!.title).equals('Bot Chat');
+      check(
+        chatHermesBotPresentation(bot.read(activeConversationProvider))?.title,
+      ).equals('Synthetic bot');
+      check(mixed.read(activeConversationProvider)!.title).equals('Tides');
+    });
+  });
+
   group('working directory', () {
     test('comes from the chat\'s resume and its live infos', () async {
       final gateway = _Authority()..cwd = '/home/dev/sample-app';
@@ -2310,6 +2513,177 @@ void main() {
     check(resume.containsKey('session_id')).isFalse();
   });
 
+  test(
+    'opening a bot chat fails closed on profile_mismatch without calling session.create',
+    () async {
+      final gateway = _Authority();
+      gateway.handler = (method, params) {
+        if (method == 'session.resume') {
+          throw const _Refusal(4001, 'profile_mismatch', {
+            'reason': 'profile_mismatch',
+          });
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+
+      Object? failure;
+      try {
+        await service.openBotChat(
+          const HermesBot(
+            name: 'sibling',
+            title: 'Sibling bot',
+            chatSessionId: 'sibling-chat-1',
+          ),
+        );
+      } catch (error) {
+        failure = error;
+      }
+      check(failure).isA<HermesDesktopRpcException>()
+        ..has((e) => e.code, 'code').equals(4001)
+        ..has((e) => e.reason, 'reason').equals('profile_mismatch');
+      check(gateway.calls('session.resume')).length.equals(1);
+      check(gateway.calls('session.create')).isEmpty();
+    },
+  );
+
+  test(
+    'a legacy dashboard socket fails closed on a bot chat it cannot resume',
+    () async {
+      final gateway = _Authority()..readyPayload = const {};
+      gateway.handler = (method, params) {
+        if (method == 'session.resume') {
+          throw const _Refusal(4130, 'Session too large to resume');
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+
+      Object? failure;
+      try {
+        await service.openBotChat(
+          const HermesBot(name: 'researcher', title: 'Research'),
+        );
+      } catch (error) {
+        failure = error;
+      }
+      check(failure)
+          .isA<HermesDesktopRpcException>()
+          .has((error) => error.code, 'code')
+          .equals(4130);
+      // A legacy socket mints a second "Bot Chat" on any create, so a refusal
+      // that is not "not found" must never reach the title lookup or one.
+      check(gateway.calls('session.create')).isEmpty();
+      final resumes = gateway.calls('session.resume');
+      check(resumes).length.equals(1);
+      check(resumes.single.containsKey('session_id')).isTrue();
+      check(resumes.single.containsKey('title')).isFalse();
+    },
+  );
+
+  test(
+    'opening a bot chat falls back from a stale id and creates only on not_found',
+    () async {
+      final gateway = _Authority();
+      gateway.handler = (method, params) {
+        if (method == 'session.resume') {
+          throw const _Refusal(4001, 'not_found', {'reason': 'not_found'});
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+
+      final stored = await service.openBotChat(
+        const HermesBot(
+          name: 'researcher',
+          title: 'Research',
+          chatSessionId: 'retired-bot-chat',
+        ),
+      );
+
+      check(stored).equals('local-1');
+      final resumes = gateway.calls('session.resume');
+      check(resumes).length.equals(2);
+      check(resumes[0]['session_id']).equals('retired-bot-chat');
+      check(resumes[1]['title']).equals('Bot Chat');
+      check(gateway.calls('session.create')).length.equals(1);
+    },
+  );
+
+  test(
+    'a compressed canonical bot chat correlates with its logical owner and preserves its profile on transient reopen failures',
+    () async {
+      final gateway = _Authority();
+      var failNextResume = false;
+      gateway.handler = (method, params) {
+        if (method == 'profiles.list') {
+          return {
+            'bot_mode_protocol': true,
+            'profiles': [
+              {
+                'name': 'researcher',
+                'ui_meta': {
+                  'hermes-bots': {'title': 'Research'},
+                },
+                'canonical_session': {
+                  'id': 'local-root',
+                  'resolved_id': 'tip-2',
+                  'preview': 'Compressed summary',
+                  'last_active': 1767226000,
+                },
+              },
+            ],
+          };
+        }
+        if (method == 'session.resume') {
+          if (failNextResume) {
+            throw const _Refusal(4001, 'runtime_draining', {
+              'reason': 'runtime_draining',
+              'detail': 'the profile is still starting',
+            });
+          }
+          // Canonical resume maps either physical tip or logical root back to
+          // the logical owner.
+          return gateway.snapshot('local-root');
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+
+      final listed = (await service.listBots()).single;
+      check(listed.chatSessionId).equals('local-root');
+      check(listed.ownsSession('local-root')).isTrue();
+      check(listed.ownsSession('tip-2')).isTrue();
+
+      // Even a tip-keyed row from HermesBot.fromJson correlates after resume
+      // returns the logical owner.
+      final tipKeyed = HermesBot.fromJson({
+        'name': 'researcher',
+        'ui_meta': {
+          'hermes-bots': {'title': 'Research'},
+        },
+        'canonical_session': {
+          'id': 'local-root',
+          'resolved_id': 'tip-2',
+        },
+      })!;
+      final stored = await service.openBotChat(tipKeyed);
+      check(stored).equals('local-root');
+      check(tipKeyed.ownsSession(stored)).isTrue();
+
+      // A transient reopen failure on an already-bound Bot Chat must keep its
+      // profile mapping so later session calls stay scoped to the bot profile.
+      failNextResume = true;
+      await check(
+        service.openBotChat(listed),
+      ).throws<HermesDesktopRpcException>();
+
+      await service.interrupt('local-root');
+      final interrupt = gateway.calls('session.interrupt').single;
+      check(interrupt['profile']).equals('researcher');
+    },
+  );
+
   test('an undo refused because the chat moved on is not sent again',
       () async {
     final gateway = _Authority();
@@ -2469,5 +2843,272 @@ void main() {
     check(skills.map((skill) => skill['name']))
         .deepEquals(['apple-notes', 'obsidian', 'youtube-content']);
     check(skills[1]['description']).equals('Work with an Obsidian vault');
+  });
+
+  group('queue', () {
+    test('lists the queued turns in the order the gateway runs them', () async {
+      final gateway = _Authority()
+        ..pending = [
+          _pendingRow('adm-run', 1, status: 'started', text: 'Plan a trip'),
+          _pendingRow('adm-3', 3, text: 'And the parking', controls: []),
+          _pendingRow('adm-2', 2, text: 'Then list the ferry times'),
+          _pendingRow('adm-st', 4, status: 'started', steering: true),
+        ];
+      final service = _service(gateway);
+
+      final turns = await service.readQueue('local-1');
+
+      check(turns).isNotNull().deepEquals(const [
+        HermesQueuedTurn(
+          id: 'adm-2',
+          text: 'Then list the ferry times',
+          submissionId: 'sub-adm-2',
+          editable: true,
+        ),
+        HermesQueuedTurn(
+          id: 'adm-3',
+          text: 'And the parking',
+          submissionId: 'sub-adm-3',
+        ),
+      ]);
+      check(service.queuedTurnsFor('local-1')).equals(turns);
+    });
+
+    test('follows the queue the gateway sends with each change, never an '
+        'older one', () async {
+      final gateway = _Authority();
+      final service = _service(gateway);
+      check(await service.readQueue('local-1')).isNotNull().isEmpty();
+      final changes = <String>[];
+      final changed = StreamIterator(
+        service.queueChanges.map((id) {
+          changes.add(id);
+          return id;
+        }),
+      );
+
+      gateway.event('session.info', {
+        'running': true,
+        'pending': [_pendingRow('adm-5', 5, text: 'Newer')],
+      }, seq: 5);
+      check(await changed.moveNext()).isTrue();
+      check(service.queuedTurnsFor('local-1')!.single.id).equals('adm-5');
+
+      // Sent before the one above: it changes nothing.
+      gateway.event('session.info', {
+        'running': true,
+        'pending': [_pendingRow('adm-3', 3, text: 'Older')],
+      }, seq: 3);
+      gateway.event('session.info', {
+        'running': true,
+        'pending': <Object?>[],
+      }, seq: 6);
+      check(await changed.moveNext()).isTrue();
+
+      check(service.queuedTurnsFor('local-1')).isNotNull().isEmpty();
+      check(changes).deepEquals(['local-1', 'local-1']);
+      await changed.cancel();
+    });
+
+    test('is not listed by a gateway without a session authority', () async {
+      final gateway = _Authority()..readyPayload = const {};
+      final service = _service(gateway);
+
+      check(await service.readQueue('local-1')).isNull();
+      check(service.queuedTurnsFor('local-1')).isNull();
+    });
+
+    test('is read again after the socket drops', () async {
+      final gateway = _Authority()
+        ..pending = [_pendingRow('adm-2', 2, text: 'Queued')];
+      final service = _service(gateway);
+      await service.readQueue('local-1');
+      final changed = service.queueChanges.first;
+
+      gateway.incoming.addError(StateError('dropped'));
+
+      check(await changed).equals('local-1');
+      check(service.queuedTurnsFor('local-1')).isNull();
+      check(await service.readQueue('local-1')).isNotNull().length.equals(1);
+    });
+
+    test('an edit replaces the turn under its own submission id', () async {
+      final gateway = _Authority()
+        ..pending = [_pendingRow('adm-2', 2, text: 'Ferry times')];
+      final service = _service(gateway);
+
+      final result = await service.editQueuedTurn(
+        'local-1',
+        'adm-2',
+        'Evening ferry times',
+      );
+
+      check(result.outcome).equals(HermesQueueOutcome.done);
+      check(gateway.calls('prompt.replace_queued').single).deepEquals({
+        'profile': 'default',
+        'session_id': 'local-1',
+        'admission_id': 'adm-2',
+        'submission_id': result.submissionId,
+        'text': 'Evening ferry times',
+      });
+    });
+
+    for (final (receipt, outcome) in [
+      ({'status': 'started'}, HermesQueueOutcome.started),
+      ({'status': 'terminal', 'outcome': 'cancelled'}, HermesQueueOutcome.gone),
+    ]) {
+      test('an edit of a turn that is no longer queued says why '
+          '(${receipt.values.join(' ')})', () async {
+        final gateway = _Authority();
+        gateway.handler = (method, params) => switch (method) {
+          'prompt.replace_queued' => throw const _Refusal(
+            4009,
+            'admission_started',
+            {'reason': 'admission_started'},
+          ),
+          'prompt.receipt' => {'admission_id': 'adm-2', ...receipt},
+          _ => gateway.defaults(method, params),
+        };
+        final service = _service(gateway);
+
+        final result = await service.editQueuedTurn(
+          'local-1',
+          'adm-2',
+          'Evening ferry times',
+        );
+
+        check(result.outcome).equals(outcome);
+        check(gateway.calls('prompt.replace_queued')).length.equals(1);
+      });
+    }
+
+    test(
+      'an edit whose answer was lost is sent once more under the same id',
+      () async {
+        final gateway = _Authority();
+        var replaces = 0;
+        gateway.handler = (method, params) {
+          if (method == 'prompt.replace_queued' && replaces++ == 0) {
+            scheduleMicrotask(
+              () => gateway.incoming.addError(StateError('dropped')),
+            );
+            return _Authority.silent;
+          }
+          return gateway.defaults(method, params);
+        };
+        final service = _service(gateway);
+
+        final result = await service.editQueuedTurn(
+          'local-1',
+          'adm-2',
+          'Evening ferry times',
+        );
+
+        check(result.outcome).equals(HermesQueueOutcome.done);
+        final sent = gateway.calls('prompt.replace_queued');
+        check(sent).length.equals(2);
+        check(sent.last['submission_id']).equals(sent.first['submission_id']);
+      },
+    );
+
+    test(
+      'an edit lost twice is not known, and is tried again under its id',
+      () async {
+        final gateway = _Authority();
+        var drop = true;
+        gateway.handler = (method, params) {
+          if (method == 'prompt.replace_queued' && drop) {
+            scheduleMicrotask(
+              () => gateway.incoming.addError(StateError('dropped')),
+            );
+            return _Authority.silent;
+          }
+          return gateway.defaults(method, params);
+        };
+        final service = _service(gateway);
+
+        final lost = await service.editQueuedTurn(
+          'local-1',
+          'adm-2',
+          'Evening ferry times',
+        );
+        check(lost.outcome).equals(HermesQueueOutcome.unknown);
+
+        drop = false;
+        final again = await service.editQueuedTurn(
+          'local-1',
+          'adm-2',
+          'Evening ferry times',
+          submissionId: lost.submissionId,
+        );
+
+        check(again.outcome).equals(HermesQueueOutcome.done);
+        check(
+          gateway.calls('prompt.replace_queued').map((c) => c['submission_id']),
+        ).every((id) => id.equals(lost.submissionId));
+      },
+    );
+
+    for (final (receipt, outcome) in [
+      ({'status': 'terminal', 'outcome': 'cancelled'}, HermesQueueOutcome.done),
+      (
+        {'status': 'terminal', 'outcome': 'interrupted'},
+        HermesQueueOutcome.started,
+      ),
+      ({'status': 'started'}, HermesQueueOutcome.started),
+      // Neither stopped nor taken out: Hermes lost track of the turn.
+      ({'status': 'unknown'}, HermesQueueOutcome.unknown),
+      ({'status': 'terminal', 'outcome': 'completed'}, HermesQueueOutcome.gone),
+    ]) {
+      test('a removal reports what the gateway did '
+          '(${receipt.values.join(' ')})', () async {
+        final gateway = _Authority();
+        gateway.handler = (method, params) => method == 'prompt.cancel'
+            ? {'admission_id': 'adm-2', ...receipt}
+            : gateway.defaults(method, params);
+        final service = _service(gateway);
+
+        check(await service.removeQueuedTurn('local-1', 'adm-2'))
+            .equals(outcome);
+        check(gateway.calls('prompt.cancel').single).deepEquals({
+          'profile': 'default',
+          'session_id': 'local-1',
+          'admission_id': 'adm-2',
+        });
+      });
+    }
+
+    test('a removal of a turn the gateway no longer has is gone', () async {
+      final gateway = _Authority();
+      gateway.handler = (method, params) => method == 'prompt.cancel'
+          ? throw const _Refusal(4004, 'not_found', {'reason': 'not_found'})
+          : gateway.defaults(method, params);
+      final service = _service(gateway);
+
+      check(await service.removeQueuedTurn('local-1', 'adm-2'))
+          .equals(HermesQueueOutcome.gone);
+    });
+
+    test('a removal whose answer was lost is sent once more', () async {
+      final gateway = _Authority();
+      var cancels = 0;
+      gateway.handler = (method, params) {
+        if (method == 'prompt.cancel' && cancels++ == 0) {
+          scheduleMicrotask(
+            () => gateway.incoming.addError(StateError('dropped')),
+          );
+          return _Authority.silent;
+        }
+        if (method == 'prompt.cancel') {
+          return {'status': 'terminal', 'outcome': 'cancelled'};
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+
+      check(await service.removeQueuedTurn('local-1', 'adm-2'))
+          .equals(HermesQueueOutcome.done);
+      check(gateway.calls('prompt.cancel')).length.equals(2);
+    });
   });
 }

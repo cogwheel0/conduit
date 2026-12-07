@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "name": "calendar",
+      "description": "",
+      "credentials": [],
+      "canAdd": true,
+      "fromDashboard": false,
+      "oauth": false,
+      "runsOnHost": false,
+      "hostSetup": false
+    }
+  ]
+}

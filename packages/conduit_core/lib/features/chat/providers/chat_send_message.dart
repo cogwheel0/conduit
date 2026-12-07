@@ -11,6 +11,9 @@ Future<void> _sendMessageInternal(
   onAssistantPlaceholderCreated,
   ChatSendVoiceContext? voice,
   void Function()? onTurnStarted,
+  List<FileUploadState>? attachmentStates,
+  bool backendPrepared = false,
+  String? filesHermesConnection,
 ]) async {
   final libreChatSelected = ref.read(selectedModelProvider) as Model?;
   final libreChatActive = ref.read(activeConversationProvider) as Conversation?;
@@ -34,29 +37,28 @@ Future<void> _sendMessageInternal(
   if (isLibreChatConversation(libreChatActive)) {
     throw StateError('A LibreChat chat continues only with a LibreChat model.');
   }
-  final hermesSelectedAtStart = ref.read(selectedModelProvider) as Model?;
-  if (hermesSelectedAtStart != null && isHermesModel(hermesSelectedAtStart)) {
-    // Before anything below is captured: switching connections replaces the
-    // Hermes runtime and the selected model.
-    final ownerBeforeOffer = captureChatMutationOwner(
-      ref,
-      ref.read(activeConversationProvider) as Conversation?,
-    );
-    final offer = _offerHermesConnectionSwitchForMixedChat(ref);
-    if (offer is Future<void>) {
-      await offer;
-      // The user may have opened another chat while the prompt or the switch
-      // ran; this text belongs to the chat it was typed in. Thrown so the
-      // composer keeps the text instead of treating it as sent.
-      if (!chatMutationTokenStillActive(ref, ownerBeforeOffer)) {
-        throw StateError(
-          'The conversation changed while preparing the message.',
-        );
-      }
-    }
+  // Before anything below is captured: switching connections replaces the
+  // Hermes runtime and the selected model. Thrown refusals keep the
+  // composer's text, as for any send that did not go.
+  if (!backendPrepared &&
+      _hermesConnectionSwitchOffered(
+        ref,
+        ref.read(selectedModelProvider) as Model?,
+      )) {
+    await prepareChatTurnBackend(ref);
   }
   final conversationAtSendStart =
       ref.read(activeConversationProvider) as Conversation?;
+  // The files' states the Hermes check reads are the ones the send takes.
+  final sentStates =
+      attachmentStates ??
+      ref.read(attachedFilesProvider) as List<FileUploadState>;
+  _refuseHermesFilesOutsideHermesChats(
+    ref,
+    chat: conversationAtSendStart,
+    attachments: attachments,
+    states: sentStates,
+  );
   final sendMutationOwner = captureChatMutationOwner(
     ref,
     conversationAtSendStart,
@@ -107,6 +109,16 @@ Future<void> _sendMessageInternal(
   final HermesBackendService? hermesServiceGeneration = usesHermes
       ? ref.read(hermesApiServiceProvider)
       : null;
+  // Files held for one Hermes connection go to it alone. Every later wait
+  // ends the send if the connection changes from this one.
+  if (filesHermesConnection != null &&
+      (hermesServiceGeneration == null ||
+          hermesConnectionIdentity(hermesServiceGeneration.config) !=
+              filesHermesConnection)) {
+    throw const HermesChatInputException(
+      'These files were attached for another Hermes connection.',
+    );
+  }
   final resolvedDirectRoute = await _resolveDirectRoute(
     ref,
     selectedModelCandidate,
@@ -162,10 +174,15 @@ Future<void> _sendMessageInternal(
   final directSendConversationId = currentConversation == null
       ? null
       : _directRunOwnerScopeForConversation(ref, currentConversation);
-  final directAttachmentContentTypes = _durableAttachmentContentTypesFromState(
+  final directAttachmentFacts = _durableAttachmentFactsFromState(
     ref,
     attachments ?? const <String>[],
+    states: sentStates,
   );
+  final directAttachmentNames = <String>[
+    for (final attachment in attachments ?? const <String>[])
+      ?directAttachmentFacts[attachment]?.name,
+  ];
   Stream<RemapEvent>? directRemapEvents;
   SyncEngine? directOpenWebUiSyncEngine;
   if (sendMutationOwner.usesOpenWebUiContext) {
@@ -198,6 +215,7 @@ Future<void> _sendMessageInternal(
           selectedModel: selectedModel,
           text: message,
           attachmentIds: attachments,
+          attachmentStates: sentStates,
           contextAttachments: contextAttachments,
         )
       : null;
@@ -205,6 +223,7 @@ Future<void> _sendMessageInternal(
       ? await _prepareDirectDocuments(
           ref,
           attachmentIds: attachments,
+          attachmentStates: sentStates,
           supportsOpenRouterPdfInputs:
               directRoute.profile.supportsOpenRouterPdfInputs,
         )
@@ -235,10 +254,17 @@ Future<void> _sendMessageInternal(
   final serverFileIds = <String>[];
 
   if (attachments != null && preparedHermesTurn == null) {
+    final trayNames = <String, String>{
+      for (final file in sentStates) ?file.fileId: file.fileName,
+    };
     for (final attachment in attachments) {
       if (attachment.startsWith('data:image/')) {
         // Legacy base64 format - keep for backwards compatibility
-        legacyBase64Images.add({'type': 'image', 'url': attachment});
+        legacyBase64Images.add({
+          'type': 'image',
+          'url': attachment,
+          'name': ?trayNames[attachment],
+        });
       } else if (!(preparedDirectDocuments?.attachmentIds.contains(
             attachment,
           ) ??
@@ -305,6 +331,7 @@ Future<void> _sendMessageInternal(
       if (directRoute != null) 'transport': kDirectTransport,
       if (selectedModel.name.trim().isNotEmpty)
         'modelName': selectedModel.name.trim(),
+      ...tetherAnswerRecord(selectedModel),
     },
   );
   final voiceReply = voice?.reply;
@@ -369,6 +396,7 @@ Future<void> _sendMessageInternal(
           openWebUiSyncEngine: directOpenWebUiSyncEngine,
           pendingFolderId:
               pendingFolderIdOverride ?? ref.read(pendingFolderIdProvider),
+          attachmentNames: directAttachmentNames,
         );
       } finally {
         await owner?.releaseDatabaseLease();
@@ -601,7 +629,7 @@ Future<void> _sendMessageInternal(
           : null;
       final failed = (visible ?? assistantPlaceholder).copyWith(
         isStreaming: false,
-        error: ChatMessageError(content: chatErrorContentForException(error)),
+        error: chatMessageErrorFor(error),
       );
       if (hermesOwner.isActive(ref)) {
         messagesNotifier.updateMessageById(assistantMessageId, (_) => failed);
@@ -666,7 +694,7 @@ Future<void> _sendMessageInternal(
             owner = resolvedOwner;
             directStopIndex!.rebind(directIndexedRunKey!, nextKey);
             directIndexedRunKey = nextKey;
-            sendHandle._bindOwnerScope(resolvedOwner.scopedConversationId);
+            sendHandle._bindOwnerScope(resolvedOwner.mutationOwnerScope);
           }
           return rebound;
         },
@@ -678,6 +706,7 @@ Future<void> _sendMessageInternal(
         openWebUiSyncEngine: directOpenWebUiSyncEngine,
         pendingFolderId:
             pendingFolderIdOverride ?? ref.read(pendingFolderIdProvider),
+        attachmentNames: directAttachmentNames,
       );
       final runOwner = owner;
       if (runOwner == null) return;
@@ -737,7 +766,7 @@ Future<void> _sendMessageInternal(
           sourceApi: directSourceApi,
           sourceAuthSnapshot: directSourceAuthSnapshot,
           cancelToken: preflightCancelToken,
-          capturedContentTypes: directAttachmentContentTypes,
+          capturedFacts: directAttachmentFacts,
           requireSourceContext: () =>
               _requireDirectOwnerSourceAuthSession(ref, runOwner),
         ),
@@ -767,8 +796,8 @@ Future<void> _sendMessageInternal(
         systemPrompt: currentConversation?.systemPrompt,
       );
       // The turn is in the chat and goes to its run, which this send waits
-      // out to the end, tool approvals included.
-      onTurnStarted?.call();
+      // out to the end, tool approvals included. Signal turn start only after
+      // dispatch preflight checks pass and the run is registered.
       await _dispatchDirectRunFromChat(
         ref,
         route: directRoute,
@@ -786,6 +815,7 @@ Future<void> _sendMessageInternal(
             preparedDirectDocuments?.ephemeralFilePartsByAttachmentId ??
             const <String, DirectFilePart>{},
         sendHandle: sendHandle,
+        onRunStarting: onTurnStarted,
       );
       if (_isDirectConversationOwnerActive(ref, runOwner) &&
           identical(ref.read(contextAttachmentsProvider), contextAttachments)) {
@@ -803,6 +833,7 @@ Future<void> _sendMessageInternal(
               owner: authChangedOwner,
               assistantMessageId: assistantMessageId,
               isCurrentGeneration: () => registry.isLatest(reservation),
+              partial: error.partial,
             );
           } catch (settlementError, stackTrace) {
             DebugLogger.error(
@@ -885,7 +916,7 @@ Future<void> _sendMessageInternal(
           assistantPlaceholder;
       final failedSnapshot = failed.copyWith(
         isStreaming: false,
-        error: ChatMessageError(content: chatErrorContentForException(error)),
+        error: chatMessageErrorFor(error),
       );
       if (ownerIsActive) {
         if (unavailableOwner?.placeholderWasDurablyDeleted == true) {
@@ -1095,7 +1126,7 @@ Future<void> _sendMessageInternal(
           final updatedConversation = localConversation.copyWith(
             id: serverConversation.id,
             messages: currentMessages,
-            folderId: serverConversation.folderId ?? pendingFolderId,
+            folderId: serverConversation.folderId,
           );
           sendHandle._bindConversation(updatedConversation);
           ref
@@ -1180,6 +1211,10 @@ Future<void> _sendMessageInternal(
     return;
   }
 
+  final isTemporary =
+      (activeConversation != null && isTemporaryChat(activeConversation.id)) ||
+      ref.read(temporaryChatEnabledProvider);
+
   // Get conversation history for context
   final List<ChatMessage> messages = ref.read(chatMessagesProvider);
   final List<Map<String, dynamic>> conversationMessages =
@@ -1192,8 +1227,10 @@ Future<void> _sendMessageInternal(
       // Prepare cleaned text content (strip tool details etc.)
       final cleaned = outboundProviderReplayText(msg);
 
+      // Only a temporary chat's request keeps its history
+      // ([_buildChatCompletionMessages]), so only there are images fetched.
       final List<String> ids = msg.attachmentIds ?? const <String>[];
-      if (ids.isNotEmpty) {
+      if (ids.isNotEmpty && isTemporary) {
         final messageMap = await _buildMessagePayloadWithAttachments(
           api: api!,
           role: msg.role,
@@ -1233,9 +1270,6 @@ Future<void> _sendMessageInternal(
   final selectedToolIds = toolIds ?? const <String>[];
   final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
   final selectedTerminalId = ref.read(selectedTerminalIdProvider);
-  final isTemporary =
-      (activeConversation != null && isTemporaryChat(activeConversation.id)) ||
-      ref.read(temporaryChatEnabledProvider);
 
   // Check feature toggles for API (gated by server availability)
   final webSearchEnabled =
@@ -1413,6 +1447,10 @@ Future<void> _sendMessageInternal(
         ref,
         now: DateTime.now(),
         userSettings: userSettingsData,
+        prompts: _openWebUiRequestPrompts(
+          requestMessages,
+          models: <Model?>[selectedModel],
+        ),
       );
     } catch (e) {
       DebugLogger.error(
@@ -1447,6 +1485,23 @@ Future<void> _sendMessageInternal(
       );
     }
 
+    // Clear context attachments after successfully initiating the message send.
+    // This prevents stale attachments from being included in subsequent messages.
+    void clearSentContextAttachments() {
+      try {
+        final ownerStillActive =
+            submittedOwner != null &&
+            activeOpenWebUiChatIdForMutation(ref, submittedOwner) != null;
+        if (ownerStillActive &&
+            identical(
+              ref.read(contextAttachmentsProvider),
+              contextAttachments,
+            )) {
+          ref.read(contextAttachmentsProvider.notifier).clear();
+        }
+      } catch (_) {}
+    }
+
     try {
       requireOpenWebUiPreflightOwner();
       _admitPersonalToolServers(
@@ -1456,30 +1511,46 @@ Future<void> _sendMessageInternal(
         messageId: assistantMessageId,
         admitted: admittedToolServers,
       );
-      final session = await api.sendMessageSession(
-        messages: requestMessages,
-        model: serverModelId,
-        conversationId: submittedOwner?.chatId,
-        terminalId: terminalIdForApi,
-        toolIds: toolIdsForApi.isNotEmpty ? toolIdsForApi : null,
-        filterIds: filterIdsForApi,
-        enableWebSearch: webSearchEnabled,
-        enableImageGeneration: imageGenerationEnabled,
-        enableCodeInterpreter: codeInterpreterEnabled,
-        isVoiceMode: isVoiceMode,
-        modelItem: modelItem,
-        sessionIdOverride: socketSessionId,
-        toolServers: toolServers,
-        backgroundTasks: bgTasks,
-        responseMessageId: assistantMessageId,
-        userSettings: userSettingsData,
-        chatParams: turnSettings.chatParams,
-        reasoningEffort: turnSettings.reasoningEffort,
-        parentId: userMessageMap?['parentId']?.toString(),
-        userMessage: userMessageMap,
-        variables: promptVariables,
-        files: _extractTopLevelRequestFiles(userMessageMap),
-      );
+      final ChatCompletionSession session;
+      try {
+        session = await api.sendMessageSession(
+          messages: requestMessages,
+          model: serverModelId,
+          conversationId: submittedOwner?.chatId,
+          terminalId: terminalIdForApi,
+          toolIds: toolIdsForApi.isNotEmpty ? toolIdsForApi : null,
+          filterIds: filterIdsForApi,
+          enableWebSearch: webSearchEnabled,
+          enableImageGeneration: imageGenerationEnabled,
+          enableCodeInterpreter: codeInterpreterEnabled,
+          isVoiceMode: isVoiceMode,
+          modelItem: modelItem,
+          sessionIdOverride: socketSessionId,
+          toolServers: toolServers,
+          backgroundTasks: bgTasks,
+          responseMessageId: assistantMessageId,
+          userSettings: userSettingsData,
+          chatParams: turnSettings.chatParams,
+          reasoningEffort: turnSettings.reasoningEffort,
+          parentId: userMessageMap?['parentId']?.toString(),
+          userMessage: userMessageMap,
+          variables: promptVariables,
+          files: _extractTopLevelRequestFiles(userMessageMap),
+          viaTether: answerViaTether(placeholder),
+          authSnapshot: submittedOwner?.authSnapshot,
+        );
+      } on ChatCompletionHeld {
+        // Only a saved chat is held, so it has an owner.
+        await settleHeldOpenWebUiCompletion(
+          ref,
+          api: api,
+          owner: submittedOwner!,
+          questionId: userMessageMap?['id']?.toString(),
+          assistantMessageIds: [assistantMessageId],
+        );
+        clearSentContextAttachments();
+        return;
+      }
 
       if (submittedOwner != null) {
         submittedOwner.chatId = await resolveOpenWebUiCompletionChatId(
@@ -1518,6 +1589,7 @@ Future<void> _sendMessageInternal(
             // Inline sends have no requestCompletion outbox op that could
             // replay this POST when a legacy placeholder row is absent.
             requireDurableSubmittedMarker: false,
+            viaTether: answerViaTether(placeholder),
           );
         }
       } else {
@@ -1554,6 +1626,7 @@ Future<void> _sendMessageInternal(
           filterIds: filterIdsForApi,
           ownsActiveConversation: () =>
               activeOpenWebUiChatIdForMutation(ref, submittedOwner!) != null,
+          viaTether: answerViaTether(placeholder),
         );
         if (!attached) {
           if (isTemporary) {
@@ -1565,6 +1638,7 @@ Future<void> _sendMessageInternal(
               owner: submittedOwner!,
               assistantMessageId: assistantMessageId,
               requireDurableSubmittedMarker: false,
+              viaTether: answerViaTether(placeholder),
             );
           }
         }
@@ -1579,18 +1653,7 @@ Future<void> _sendMessageInternal(
       }
     }
 
-    // Clear context attachments after successfully initiating the message send.
-    // This prevents stale attachments from being included in subsequent messages.
-    try {
-      final ownerStillActive =
-          submittedOwner != null &&
-          activeOpenWebUiChatIdForMutation(ref, submittedOwner) != null;
-      if (ownerStillActive &&
-          identical(ref.read(contextAttachmentsProvider), contextAttachments)) {
-        ref.read(contextAttachmentsProvider.notifier).clear();
-      }
-    } catch (_) {}
-
+    clearSentContextAttachments();
     return;
   } catch (e, st) {
     // Clean up buffering on error
@@ -1622,24 +1685,8 @@ Future<void> _sendMessageInternal(
       );
     }
     // A 401 or 403 here may be a model provider rejecting its API key, which
-    // Open WebUI passes through, or the session ending. Ask the session
-    // endpoint: as everywhere else, the auth interceptor reports its refusal
-    // as the session ending, and a provider's refusal only marks the reply.
-    if (e is ChatCompletionHttpException && e.mayRejectSession) {
-      final ApiService? api = ref.read(apiServiceProvider) as ApiService?;
-      if (api != null) {
-        unawaited(
-          api.getCurrentUser().then<void>(
-            (_) {},
-            onError: (Object error) => DebugLogger.log(
-              'session-check-after-refused-completion',
-              scope: 'chat/providers',
-              data: {'errorType': error.runtimeType.toString()},
-            ),
-          ),
-        );
-      }
-    }
+    // Open WebUI passes through, or the session ending.
+    _checkSessionAfterRefusedCompletion(ref, e);
   }
 }
 
@@ -1719,6 +1766,13 @@ Future<String> _temporaryChatIdForSession(
   return renewedId;
 }
 
+/// The error an answer that failed with [e] keeps: its words, and the failed
+/// relay to one of the user's devices the refusal reported.
+ChatMessageError chatMessageErrorFor(Object e) => ChatMessageError(
+  content: chatErrorContentForException(e),
+  relay: e is ChatCompletionHttpException ? e.relay : null,
+);
+
 /// Returns a user-friendly error description based on the exception.
 String chatErrorContentForException(Object e) {
   if (e is _DirectConversationOwnerUnavailable) {
@@ -1735,8 +1789,19 @@ String chatErrorContentForException(Object e) {
       e.detail.trim() == TemporaryChatUnavailable.serverDetail) {
     return TemporaryChatUnavailable.userMessage;
   }
+  // Any other refusal in the server's own words ("Model not found", a
+  // provider's "Incorrect API key provided"), as Open WebUI's client shows
+  // it: only the server knows why it said no.
+  if (e is ChatCompletionHttpException) {
+    final words = _serverRefusalWords(e.detail);
+    if (words != null) return words;
+  }
+  // Only a regeneration whose question has an answer gets here: anything
+  // else the server holds waits for its answer.
+  if (e is ChatCompletionHeld) return kReplyStillRunningMessage;
   if (e is HermesAttachmentsUnsupportedException) return e.message;
   if (e is HermesDesktopGatewayStartingException) return e.message;
+  if (e is HermesGatewaySignInRequired) return e.message;
   if (e is HermesChatInputException) return e.message;
   if (e is HermesLocalDocumentException) return e.message;
   if (e is DirectChatInputException) return e.message;
@@ -1768,6 +1833,39 @@ String chatErrorContentForException(Object e) {
     return 'An unexpected error occurred while processing your request. '
         'Please try again or check your connection.';
   }
+}
+
+/// The text of a refused completion request when it reads as words to a
+/// person: not empty, not a page of HTML from a proxy, not a JSON body (a
+/// validation error's field list) and not a wall of text.
+String? _serverRefusalWords(String detail) {
+  final words = detail.trim();
+  if (words.isEmpty || words.length > 600) return null;
+  if (words.startsWith('<') || words.startsWith('{') || words.startsWith('[')) {
+    return null;
+  }
+  return words;
+}
+
+/// Asks the session endpoint after a completion the server refused with 401
+/// or 403. A model provider's own refusal of its API key comes through as
+/// one, as does the session ending; as everywhere else, the auth interceptor
+/// reports the session endpoint's refusal as the session ending, and a
+/// provider's refusal only marks the reply.
+void _checkSessionAfterRefusedCompletion(dynamic ref, Object error) {
+  if (error is! ChatCompletionHttpException || !error.mayRejectSession) return;
+  final ApiService? api = ref.read(apiServiceProvider) as ApiService?;
+  if (api == null) return;
+  unawaited(
+    api.getCurrentUser().then<void>(
+      (_) {},
+      onError: (Object error) => DebugLogger.log(
+        'session-check-after-refused-completion',
+        scope: 'chat/providers',
+        data: {'errorType': error.runtimeType.toString()},
+      ),
+    ),
+  );
 }
 
 // Save current conversation to OpenWebUI server

@@ -17,10 +17,10 @@ class ServerVersionCompat {
   /// Servers reporting a `/api/config` `version` strictly greater than this are
   /// shown a compatibility warning. Bump this (and re-verify against
   /// `openwebui-src/`) whenever a newer server release is validated.
-  static const String maxSupportedVersion = '0.13.3';
+  static const String maxSupportedVersion = '0.13.5';
 
   /// Parsed [maxSupportedVersion] components: `[major, minor, patch]`.
-  static const List<int> _maxSupported = [0, 13, 3];
+  static const List<int> _maxSupported = [0, 13, 5];
 
   /// Whether [rawVersion] is within the supported range (<= [maxSupportedVersion]).
   ///
@@ -37,8 +37,28 @@ class ServerVersionCompat {
   /// Convenience inverse of [isSupported] for readable call sites.
   static bool isUnsupported(String? rawVersion) => !isSupported(rawVersion);
 
+  /// The first Open WebUI release that stores a chat's turns itself, and so
+  /// can continue a stored answer (`assistant_message_id`) where it ended.
+  static const String continueResponseVersion = '0.9.0';
+
+  /// The first Open WebUI release whose web client turns memory on for an
+  /// account with no Memory setting of its own when the server's
+  /// `features.enable_memories` is on. Servers from 0.7.0 send that flag
+  /// too, but their web client leaves such an account's memory off.
+  static const String memoryDefaultVersion = '0.10.0';
+
   /// The first Open WebUI release that can mark a chat unread.
   static const String markChatUnreadVersion = '0.11.0';
+
+  /// The first Open WebUI release with two-step verification
+  /// (`/api/v1/auths/mfa/status`).
+  static const String twoStepVersion = '0.12.0';
+
+  /// The first Open WebUI release whose groups the admin panel can manage:
+  /// before it there is no group hierarchy (`parent_group_id`) and no
+  /// members route (`/api/v1/groups/id/{id}/members`), and an update
+  /// writes the group's `data` whole.
+  static const String adminGroupsVersion = '0.12.0';
 
   /// The first Open WebUI release that stores a note as pages, with its
   /// attachments as links in the page content.
@@ -64,6 +84,31 @@ class ServerVersionCompat {
   /// The first Open WebUI release that runs a coding agent as a scheduled
   /// task, and lists the agents a task's terminal offers.
   static const String automationAgentsVersion = '0.13.3';
+
+  /// The first Open WebUI release without Direct Connections and Direct
+  /// Integrations: the models, tool servers and terminals a user kept in
+  /// their own settings come from their Tether devices instead.
+  static const String directConnectionsRemovedVersion = '0.13.4';
+
+  /// The first Open WebUI release that no longer reads `model_item` and
+  /// `tool_servers` from a chat request, and passes them on to the provider
+  /// with the rest of it.
+  static const String clientModelFieldsPassedOnVersion = '0.13.4';
+
+  /// The first Open WebUI release that holds a message sent while a reply in
+  /// its chat is still running, and that reads `regeneration_message_id`,
+  /// which keeps a regeneration from being held. An older one passes that
+  /// field on to the provider.
+  static const String heldMessagesVersion = '0.13.4';
+
+  /// The first Open WebUI release that holds such a message only when its
+  /// request asks with `queue`, and that first moves it to the newest message
+  /// below its parent.
+  static const String queuedMessagesVersion = '0.13.5';
+
+  /// The first Open WebUI release that serves its terminals as machines, at
+  /// `/api/v1/machines` instead of `/api/v1/terminals`.
+  static const String machinesVersion = '0.13.5';
 
   /// Whether [rawVersion] is [minimum] or newer, or null when [rawVersion]
   /// cannot be read. For a choice that must not guess either way.

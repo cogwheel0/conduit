@@ -1,0 +1,49 @@
+name: sqlite3 library
+description: >-
+  Fetches the precompiled SQLite library that package:sqlite3's build hook
+  downloads, once per job and before any step that runs the hooks: from the
+  Actions cache when an earlier run kept it, otherwise from the hook's own
+  download, retried when that download fails the hook's hash check. Every
+  later hook run in the job then finds the file in place, checks its hash,
+  and downloads nothing. Run it after `pub get`, from the repository root.
+
+runs:
+  using: composite
+  steps:
+    # The hook keeps the file in the workspace's shared hook output, in a
+    # folder named after the file's expected hash, and checks that hash
+    # before it reuses the file: a stale or damaged copy is downloaded
+    # again, never used.
+    - name: Read the sqlite3 version
+      id: version
+      shell: bash
+      run: |
+        version=$(awk '/^  sqlite3:$/ { found = 1 } found && /^    version:/ { gsub(/"/, "", $2); print $2; exit }' pubspec.lock)
+        if [ -z "$version" ]; then
+          echo "::error::pubspec.lock names no sqlite3 version."
+          exit 1
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+    - name: Restore the sqlite3 library
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .dart_tool/hooks_runner/shared/sqlite3/build/download-*
+        key: sqlite3-library-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.version }}
+    # A script with no imports, run from conduit_core: `dart run` runs the
+    # build hooks of the package the script sits in, and conduit_core's only
+    # hook is sqlite3's. Its build/ folder is ignored by git.
+    - name: Run the sqlite3 build hook
+      shell: bash
+      working-directory: packages/conduit_core
+      run: |
+        mkdir -p build/ci
+        echo 'void main() {}' > build/ci/run_build_hooks.dart
+        bash ../../.github/actions/sqlite3-library/retry-on-corrupt-download.sh \
+          dart run build/ci/run_build_hooks.dart
+    - name: Keep the sqlite3 library
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .dart_tool/hooks_runner/shared/sqlite3/build/download-*
+        key: ${{ steps.restore.outputs.cache-primary-key }}

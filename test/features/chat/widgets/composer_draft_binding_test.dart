@@ -6,6 +6,7 @@ import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Store extends ComposerDraftStore {
@@ -17,6 +18,9 @@ class _Store extends ComposerDraftStore {
   Completer<void>? pendingClear;
   bool failRead = false;
   bool failWrite = false;
+
+  /// When set, each save waits on a gate of its own, added here in order.
+  List<Completer<void>>? heldSaves;
 
   @override
   Future<String> resolveChatId(String scope, String chatId) async =>
@@ -31,6 +35,12 @@ class _Store extends ComposerDraftStore {
   @override
   Future<void> save(String scope, String chatId, String content) async {
     if (failWrite) throw StateError('Synthetic disk failure');
+    final held = heldSaves;
+    if (held != null) {
+      final gate = Completer<void>();
+      held.add(gate);
+      await gate.future;
+    }
     values[chatId] = content;
   }
 
@@ -482,6 +492,319 @@ void main() {
       );
       expect(controller.text, isEmpty);
       expect(clearedAccount.values, isEmpty);
+    },
+  );
+
+  test(
+    'prefill during a pending chat switch keeps the source draft and fills the destination',
+    () async {
+      final source = context('chat-1');
+      final newChat = (
+        owner: source.owner,
+        scope: 'new:',
+        chatId: '',
+        store: store as ComposerDraftStore?,
+        temporary: false,
+      );
+      store.values[''] = snapshot('Older unsent new-chat draft');
+      await binding.bind(source);
+      controller.text = 'Existing source draft';
+      await binding.flush();
+
+      final switching = binding.bind(newChat);
+      final prefilling = binding.applyPrefill(newChat, 'Handoff prompt');
+      await Future.wait([switching, prefilling]);
+
+      expect(await prefilling, isTrue);
+      expect(controller.text, 'Handoff prompt');
+      expect(
+        controller.selection,
+        const TextSelection.collapsed(offset: 'Handoff prompt'.length),
+      );
+      expect(store.values['chat-1'], snapshot('Existing source draft'));
+      expect(store.values[''], snapshot('Handoff prompt'));
+
+      await binding.bind(source);
+      expect(controller.text, 'Existing source draft');
+      await binding.bind(newChat);
+      expect(controller.text, 'Handoff prompt');
+    },
+  );
+
+  test(
+    'prefill after a first send keeps the input bound to the created chat',
+    () async {
+      final newChat = (
+        owner: context('a').owner,
+        scope: 'new:',
+        chatId: '',
+        store: store as ComposerDraftStore?,
+        temporary: false,
+      );
+      final created = context('created-chat');
+      await binding.bind(newChat);
+      await binding.bind(created, preserveInput: true);
+
+      expect(await binding.applyPrefill(created, 'Ask intent prompt'), isTrue);
+      expect(controller.text, 'Ask intent prompt');
+      expect(store.values['created-chat'], snapshot('Ask intent prompt'));
+    },
+  );
+
+  group('a prefill when one new chat replaces another', () {
+    late _Store hermesStore;
+
+    ComposerDraftContext newChat(
+      String backend,
+      String scope,
+      _Store? storage,
+    ) => (
+      owner: (
+        backend: backend,
+        account: 'example',
+        principal: 'reader',
+        session: null,
+      ),
+      scope: scope,
+      chatId: '',
+      store: storage,
+      temporary: false,
+    );
+
+    bool anyNewChat(ComposerDraftContext current) => current.chatId.isEmpty;
+
+    setUp(() => hermesStore = _Store(database));
+
+    test('moves an untouched prefill and empties the old draft', () async {
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      final accountNew = newChat('account', 'new:', store);
+      store.values[''] = snapshot('Older unsent new-chat draft');
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        follows: anyNewChat,
+      );
+
+      await binding.bind(accountNew);
+      await tick();
+
+      expect(controller.text, 'Shared prompt');
+      expect(store.values[''], snapshot('Shared prompt'));
+      expect(hermesStore.values[''], '');
+
+      controller.text = 'Shared prompt, then edited';
+      await binding.bind(hermesNew);
+      expect(controller.text, '');
+    });
+
+    test('keeps the old draft when the new one fails to save', () async {
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      final accountNew = newChat('account', 'new:', store);
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        follows: anyNewChat,
+      );
+      store.failWrite = true;
+
+      await binding.bind(accountNew);
+      await tick();
+
+      expect(controller.text, 'Shared prompt');
+      expect(hermesStore.values[''], snapshot('Shared prompt'));
+      expect(failures, hasLength(1));
+
+      store.failWrite = false;
+      failures.single.retry();
+      await tick();
+
+      expect(store.values[''], snapshot('Shared prompt'));
+      expect(hermesStore.values[''], '');
+    });
+
+    test('keeps the old draft when only another chat saves', () async {
+      final otherStore = _Store(database);
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      final accountNew = newChat('account', 'new:', store);
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        follows: anyNewChat,
+      );
+      store.failWrite = true;
+      await binding.bind(accountNew);
+
+      await binding.bind(context('chat-2', storage: otherStore));
+      controller.text = 'Chat two words';
+      await tick();
+
+      expect(otherStore.values['chat-2'], snapshot('Chat two words'));
+      expect(hermesStore.values[''], snapshot('Shared prompt'));
+    });
+
+    test('keeps the old draft when only an earlier save lands', () async {
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      final accountNew = newChat('account', 'new:', store);
+      final saves = store.heldSaves = <Completer<void>>[];
+      await binding.bind(accountNew);
+      controller.text = 'Earlier words';
+      await tick();
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        follows: anyNewChat,
+      );
+
+      final moving = binding.bind(accountNew);
+      await tick();
+      expect(saves, hasLength(2));
+      saves[0].complete();
+      await tick();
+      saves[1].completeError(StateError('Synthetic disk failure'));
+      store.heldSaves = null;
+      await moving;
+      await tick();
+
+      expect(hermesStore.values[''], snapshot('Shared prompt'));
+    });
+
+    test('clears the old draft when the move saves after closing', () async {
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      final accountNew = newChat('account', 'new:', store);
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        follows: anyNewChat,
+      );
+      final saves = store.heldSaves = <Completer<void>>[];
+
+      final moving = binding.bind(accountNew);
+      await tick();
+      final closing = binding.dispose();
+      store.heldSaves = null;
+      saves.single.complete();
+      await moving;
+      await closing;
+      await tick();
+
+      expect(store.values[''], snapshot('Shared prompt'));
+      expect(hermesStore.values[''], '');
+    });
+
+    test('keeps the old draft until a storeless new chat saves', () async {
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        follows: anyNewChat,
+      );
+
+      await binding.bind(newChat('account', 'new:', null));
+      await tick();
+      expect(hermesStore.values[''], snapshot('Shared prompt'));
+
+      await binding.bind(newChat('account', 'new:', store));
+      await tick();
+      expect(store.values[''], snapshot('Shared prompt'));
+      expect(hermesStore.values[''], '');
+    });
+
+    test('clears the first draft once a later move saves', () async {
+      final otherStore = _Store(database);
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      final accountNew = newChat('account', 'new:', store);
+      final otherNew = newChat('other', 'new:other:', otherStore);
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        follows: anyNewChat,
+      );
+      store.failWrite = true;
+      await binding.bind(accountNew);
+
+      await binding.bind(otherNew);
+      await tick();
+
+      expect(controller.text, 'Shared prompt');
+      expect(otherStore.values[''], snapshot('Shared prompt'));
+      expect(hermesStore.values[''], '');
+    });
+
+    test('leaves an edited prefill where it was edited', () async {
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      final accountNew = newChat('account', 'new:', store);
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        follows: anyNewChat,
+      );
+      controller.text = 'Shared prompt, edited';
+      await binding.flush();
+
+      await binding.bind(accountNew);
+
+      expect(controller.text, '');
+      expect(hermesStore.values[''], snapshot('Shared prompt, edited'));
+    });
+
+    test('never moves it into an existing chat', () async {
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      store.values['chat-2'] = snapshot('Chat two draft');
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        follows: (_) => true,
+      );
+
+      await binding.bind(context('chat-2'));
+
+      expect(controller.text, 'Chat two draft');
+      expect(hermesStore.values[''], snapshot('Shared prompt'));
+    });
+  });
+
+  test(
+    'prefill is dropped if the composer switches away before it applies',
+    () async {
+      final source = context('chat-1');
+      final other = context('chat-2');
+      final newChat = (
+        owner: source.owner,
+        scope: 'new:',
+        chatId: '',
+        store: store as ComposerDraftStore?,
+        temporary: false,
+      );
+      store.values['chat-2'] = snapshot('Other chat draft');
+      await binding.bind(source);
+      controller.text = 'Existing source draft';
+      await binding.flush();
+
+      final switchingToNew = binding.bind(newChat);
+      final prefilling = binding.applyPrefill(newChat, 'Stale handoff prompt');
+      final switchingToOther = binding.bind(other);
+      await Future.wait([switchingToNew, prefilling, switchingToOther]);
+
+      expect(await prefilling, isFalse);
+      expect(controller.text, 'Other chat draft');
+      expect(store.values['chat-1'], snapshot('Existing source draft'));
+      expect(store.values['chat-2'], snapshot('Other chat draft'));
+      expect(store.values[''], isNull);
+
+      expect(
+        await binding.applyPrefill(newChat, 'Late handoff prompt'),
+        isFalse,
+      );
+      expect(controller.text, 'Other chat draft');
     },
   );
 }

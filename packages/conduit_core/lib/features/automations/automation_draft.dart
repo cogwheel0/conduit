@@ -124,6 +124,22 @@ final class AutomationDraft {
     );
   }
 
+  /// Moves the task to terminal [id], or to none. The working folder
+  /// belonged to the old terminal and goes with it, and a coding agent runs
+  /// only on its own terminal, so one chosen from another is cleared.
+  AutomationDraft withTerminal(String? id) {
+    final agentTerminal = parseTerminalAgentModelId(modelId.trim())?.terminalId;
+    final moved = id != terminalId;
+    final next = id == null
+        ? copyWith(clearTerminal: true)
+        : moved
+        ? copyWith(clearTerminal: true).copyWith(terminalId: id)
+        : copyWith(terminalId: id);
+    return agentTerminal != null && agentTerminal != id
+        ? next.copyWith(modelId: '')
+        : next;
+  }
+
   /// Whether the draft differs from the task it started from. A new task is
   /// always a change.
   bool get isChanged {
@@ -201,17 +217,24 @@ final class AutomationDraft {
     }
     final terminal = terminalId;
     final stored = task?.terminal;
+    // Sent under both names: Open WebUI 0.13.5 reads `machine` before
+    // `terminal`, and an older one reads only `terminal`.
     if (terminal == null) {
-      data.remove('terminal');
+      data
+        ..remove('terminal')
+        ..remove('machine');
     } else if (stored == null ||
         terminal != _terminalText(stored['server_id']) ||
         _cwd != _terminalText(stored['cwd'])) {
       // Any other key the server keeps on the terminal stays with it.
-      data['terminal'] = <String, dynamic>{
+      final config = <String, dynamic>{
         ...?stored,
         'server_id': terminal,
         'cwd': ?_cwd,
       }..removeWhere((key, _) => key == 'cwd' && _cwd == null);
+      data
+        ..['terminal'] = config
+        ..['machine'] = config;
     }
     return AutomationForm(
       name: name.trim(),

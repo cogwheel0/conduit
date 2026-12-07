@@ -47,6 +47,7 @@ void main() {
       check(config.androidConfig.audioSource)
           .equals(AndroidAudioSource.voiceCommunication);
       check(config.androidConfig.manageBluetooth).isFalse();
+      check(config.audioInterruption).equals(AudioInterruptionMode.none);
     });
 
     test('a dictation profile does not', () {
@@ -57,6 +58,7 @@ void main() {
       check(config.androidConfig.audioSource)
           .equals(AndroidAudioSource.voiceRecognition);
       check(config.androidConfig.manageBluetooth).isTrue();
+      check(config.audioInterruption).equals(AudioInterruptionMode.pause);
     });
 
     test('the signal settings the recogniser needs survive the mapping', () {

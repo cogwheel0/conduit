@@ -5,6 +5,12 @@ import 'dart:ui' as ui;
 import 'package:checks/checks.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -21,15 +27,18 @@ import 'package:conduit/shared/widgets/markdown/markdown_display_part.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_loading_skeleton.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/markdown_text.dart';
+import 'package:conduit_core/utils/openwebui_source_parser.dart';
 import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
 import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit/shared/widgets/web_content_embed.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 class _RecordedPlatformCall {
@@ -361,6 +370,32 @@ class _DeferredStreamingCompileService extends MarkdownCompileService
       await _release.future;
     }
     return compilePreparedSynchronously(preparedContent);
+  }
+}
+
+/// A server that turns every MCP App request away, recording which app asked.
+final class _RefusingMcpAppApi extends ApiService {
+  _RefusingMcpAppApi()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'invented-server',
+          name: 'Invented server',
+          url: 'http://localhost:0',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final requests = <(String server, String tool, String binding, String)>[];
+
+  @override
+  Future<Map<String, dynamic>> runMcpAppRequest(
+    OpenWebUiMcpApp app, {
+    required String method,
+    Map<String, dynamic> params = const <String, dynamic>{},
+    CancelToken? cancelToken,
+  }) async {
+    requests.add((app.serverId, app.toolName, app.binding, method));
+    throw const McpAppRpcException('The invented map server is offline.');
   }
 }
 
@@ -1016,8 +1051,10 @@ void main() {
     MarkdownLinkTapCallback? onTapLink,
     Widget Function(Uri uri, String? title, String? alt)? imageBuilderOverride,
     bool enableStreamingTextFade = false,
+    List<Override> overrides = const <Override>[],
   }) {
     return ProviderScope(
+      overrides: overrides,
       child: MaterialApp(
         locale: locale,
         theme: theme ?? defaultHarnessTheme,
@@ -1544,6 +1581,40 @@ graph TD
       expect(chipText.style?.fontSize, AppTypography.labelSmall);
     },
   );
+
+  testWidgets('a citation names the source Open WebUI numbered it by', (
+    tester,
+  ) async {
+    // A later turn: Open WebUI 0.13.5 numbers sources across the chat, so
+    // this answer's sources are 4 and 5, not 1 and 2.
+    final sources = parseOpenWebUISourceList([
+      for (final (number, url) in [
+        (4, 'https://moon.example/phases'),
+        (5, 'https://tides.example/spring'),
+      ])
+        {
+          'source': {'id': url},
+          'document': ['Notes from $url'],
+          'metadata': [
+            {'source': url},
+          ],
+          'citation_ids': [number],
+        },
+    ]);
+
+    await tester.pumpWidget(
+      buildHarness(
+        'Spring tides [5] follow the moon [4], as before [1].',
+        sources: sources,
+      ),
+    );
+
+    expect(find.text('tides.example'), findsOneWidget);
+    expect(find.text('moon.example'), findsOneWidget);
+    // No source here is numbered 1, so that marker stays text.
+    expect(find.textContaining('[1]', findRichText: true), findsOneWidget);
+    expect(find.textContaining('[5]', findRichText: true), findsNothing);
+  });
 
   testWidgets('citation-like text stays literal when sources are absent', (
     tester,
@@ -2386,7 +2457,7 @@ After
     expect(find.text('View Result from browser'), findsOneWidget);
   });
 
-  testWidgets('a tool call that showed an MCP App offers to open it', (
+  testWidgets('a tool call that showed an MCP App loads it in place', (
     tester,
   ) async {
     const content =
@@ -2398,13 +2469,29 @@ After
         '&quot;arguments&quot;:{},&quot;result&quot;:{}}]">\n'
         '<summary>Tool Executed</summary>\n'
         '</details>\n';
+    final api = _RefusingMcpAppApi();
 
-    await tester.pumpWidget(buildHarness(content));
+    await tester.pumpWidget(
+      buildHarness(
+        content,
+        overrides: [
+          apiServiceProvider.overrideWithValue(api),
+          appDatabaseProvider.overrideWithValue(null),
+          currentUserProvider2.overrideWithValue(null),
+        ],
+      ),
+    );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('mcp-app-card')), findsOneWidget);
-    expect(find.text('Open App'), findsOneWidget);
-    expect(find.textContaining('An interactive app from maps'), findsOneWidget);
+    // Nothing was tapped: the app asked for its page as it appeared.
+    expect(find.text('Open App'), findsNothing);
+    expect(api.requests, [('maps', 'show_map', 'b', 'ui/resource')]);
+    expect(
+      find.text(
+        'The app could not be loaded: The invented map server is offline.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -4200,6 +4287,33 @@ $circles
       );
     },
   );
+
+  testWidgets("an svg preview's load button follows a change of language", (
+    tester,
+  ) async {
+    final circles = List<String>.generate(
+      1800,
+      (index) => '<circle cx="${index % 100}" cy="${index % 100}" r="2" />',
+    ).join('\n');
+    final content =
+        '''
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+$circles
+</svg>
+```
+''';
+
+    await tester.pumpWidget(buildHarness(content));
+    expect(find.text('Load SVG preview'), findsOneWidget);
+
+    // The same answer, already rendered, as the app's language changes.
+    await tester.pumpWidget(buildHarness(content, locale: const Locale('de')));
+    await tester.pump();
+
+    expect(find.text('SVG-Vorschau laden'), findsOneWidget);
+    expect(find.text('Load SVG preview'), findsNothing);
+  });
 
   testWidgets('renders reasoning details inline with localized summary text', (
     tester,

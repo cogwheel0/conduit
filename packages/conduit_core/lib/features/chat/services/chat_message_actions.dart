@@ -6,8 +6,10 @@
 /// mutations live here, where they are tested without Flutter.
 library;
 
+import 'dart:async';
+
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
-import 'package:conduit_core/features/chat/services/chat_transport_dispatch.dart';
+import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'package:conduit_core/features/chat/utils/message_targeting.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -15,6 +17,10 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -48,6 +54,15 @@ enum ChatMessageDeleteOutcome {
   persistFailed,
 }
 
+/// An edit asked of a view that closed before anything was sent (an account
+/// change closes its chat's): nothing was cut or sent.
+final class ChatViewClosedException implements Exception {
+  const ChatViewClosedException();
+
+  @override
+  String toString() => 'ChatViewClosedException: the chat was closed';
+}
+
 /// Deletes every row of one grouped response (or one user message) from the
 /// active chat, as the Flutter page's `_deleteMessageGroup` did after its
 /// confirmation.
@@ -58,14 +73,31 @@ enum ChatMessageDeleteOutcome {
 /// the state captured before the delete, minus the ids the server confirmed,
 /// so the transcript never shows a message the server no longer has.
 ///
-/// [isStillCurrent] is checked after the server round trip, before a failure
-/// is rolled back (the Flutter page passes its `mounted`).
+/// [isStillCurrent] is checked after the server round trip: a view no longer
+/// current is neither rolled back nor touched (the Flutter page passes its
+/// `mounted`, the desktop's chat scope whether it is still open).
+///
+/// The chat is held meanwhile ([chatTurnHoldsProvider]): a queued batch sent
+/// before the server answers would be lost from the transcript put back.
 Future<ChatMessageDeleteOutcome> deleteChatMessageGroup(
   dynamic ref,
   List<String> messageIds, {
   bool Function()? isStillCurrent,
-}) async {
-  if (messageIds.isEmpty) return ChatMessageDeleteOutcome.nothingToDelete;
+}) {
+  if (messageIds.isEmpty) {
+    return Future.value(ChatMessageDeleteOutcome.nothingToDelete);
+  }
+  return (ref.read(chatTurnHoldsProvider.notifier) as ChatTurnHolds).holding(
+    (ref.read(activeConversationProvider) as Conversation?)?.id,
+    () => _deleteChatMessageGroup(ref, messageIds, isStillCurrent),
+  );
+}
+
+Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
+  dynamic ref,
+  List<String> messageIds,
+  bool Function()? isStillCurrent,
+) async {
   final latestMessages = List<ChatMessage>.from(
     ref.read(chatMessagesProvider) as List<ChatMessage>,
     growable: false,
@@ -84,14 +116,17 @@ Future<ChatMessageDeleteOutcome> deleteChatMessageGroup(
   }
   if (removedIds.isEmpty) return ChatMessageDeleteOutcome.nothingToDelete;
 
-  final removedStreamingMessage = latestMessages
-      .where((candidate) => removedIds.contains(candidate.id))
-      .where((candidate) => candidate.isStreaming)
-      .firstOrNull;
+  final removedStreaming = [
+    for (final candidate in latestMessages)
+      if (removedIds.contains(candidate.id) && candidate.isStreaming) candidate,
+  ];
   final messagesNotifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
-  if (removedStreamingMessage != null) {
-    stopActiveTransport(removedStreamingMessage, ref.read(apiServiceProvider));
+  if (removedStreaming.isNotEmpty) {
+    // Stopped as Stop stops it, the stop owed until the server takes it.
+    unawaited(
+      stopRemovedAnswer(ref, removedStreaming.first, shown: latestMessages),
+    );
     messagesNotifier.cancelActiveMessageStream();
   }
   messagesNotifier.setMessages(updatedMessages);
@@ -122,10 +157,6 @@ Future<ChatMessageDeleteOutcome> deleteChatMessageGroup(
       await api.deleteConversationMessage(updatedConversation.id, id);
       deletedOnServer.add(id);
     }
-    ref
-        .read(conversationsProvider.notifier)
-        .trustConversation(updatedConversation.id);
-    return ChatMessageDeleteOutcome.deleted;
   } catch (error, stackTrace) {
     DebugLogger.error(
       'delete-message-persist-failed',
@@ -145,7 +176,17 @@ Future<ChatMessageDeleteOutcome> deleteChatMessageGroup(
         id,
       );
     }
-    final restoredConversation = deletedOnServer.isEmpty
+    // The answers this delete stopped come back stopped: nothing streams them.
+    final stoppedIds = {for (final message in removedStreaming) message.id};
+    if (stoppedIds.isNotEmpty) {
+      restoredMessages = [
+        for (final message in restoredMessages)
+          stoppedIds.contains(message.id)
+              ? message.copyWith(isStreaming: false)
+              : message,
+      ];
+    }
+    final restoredConversation = deletedOnServer.isEmpty && stoppedIds.isEmpty
         ? activeConversation
         : inheritNativeHermesConversationProvenance(
             activeConversation,
@@ -161,6 +202,14 @@ Future<ChatMessageDeleteOutcome> deleteChatMessageGroup(
         );
     return ChatMessageDeleteOutcome.persistFailed;
   }
+  // Deleted on the server. A view closed meanwhile (an account change closes
+  // its chat's) is not touched: its providers are gone.
+  if (isStillCurrent == null || isStillCurrent()) {
+    ref
+        .read(conversationsProvider.notifier)
+        .trustConversation(updatedConversation.id);
+  }
+  return ChatMessageDeleteOutcome.deleted;
 }
 
 final RegExp _fileIdPattern = RegExp(r'/api/v1/files/([^/]+)(?:/content)?$');
@@ -216,17 +265,44 @@ List<String>? editedMessageAttachmentIds(ChatMessage message) {
 /// Returns false when there is nothing to do (blank or unchanged text, or
 /// the message is gone). A failed send recovers its optimistic assistant and
 /// rethrows, so the host can report it.
+///
+/// [isStillCurrent] is checked once the backend is ready, before the
+/// transcript is cut: a view no longer current is neither read nor written,
+/// and nothing is sent ([ChatViewClosedException]).
 Future<bool> resendEditedUserMessage(
   dynamic ref, {
   required String messageId,
   required String newText,
+  bool Function()? isStillCurrent,
 }) async {
   final text = newText.trim();
-  final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
-  final index = indexOfMessageId(messages, messageId);
-  if (index < 0 || text.isEmpty || text == messages[index].content) {
+  bool nothingToDo(List<ChatMessage> messages) {
+    final index = indexOfMessageId(messages, messageId);
+    return index < 0 || text.isEmpty || text == messages[index].content;
+  }
+
+  // An edit that changes nothing asks nothing of the backend.
+  if (nothingToDo(ref.read(chatMessagesProvider) as List<ChatMessage>)) {
     return false;
   }
+  // Before the transcript is cut: the send's own preparation (the mixed
+  // chat's connection offer, then the answering backend), so a refusal
+  // leaves the transcript as it was.
+  bool closed() => isStillCurrent != null && !isStillCurrent();
+  final prepared = prepareChatTurnBackend(ref);
+  if (prepared != null) {
+    try {
+      await prepared;
+    } catch (_) {
+      // What the wait met is moot for a view that has gone.
+      if (closed()) throw const ChatViewClosedException();
+      rethrow;
+    }
+  }
+  if (closed()) throw const ChatViewClosedException();
+  final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  if (nothingToDo(messages)) return false;
+  final index = indexOfMessageId(messages, messageId);
   final original = messages[index];
   // One turn at a time in a LibreChat chat: refused before the transcript
   // changes, so nothing it shows goes and the edit can be sent once the
@@ -248,6 +324,26 @@ Future<bool> resendEditedUserMessage(
       );
       return true;
     }
+    // Nothing could send it: refused before the transcript is cut.
+    final selected = ref.read(selectedModelProvider) as Model?;
+    if (selected == null) {
+      throw StateError('No model is selected to send the edit with.');
+    }
+    final resent = isLibreChatConversation(active)
+        ? reattachLibreChatFiles(ref, original)
+        : editedMessageAttachmentIds(original);
+    // Refused before the transcript is cut: the message's files sent again
+    // to Hermes in a chat its server keeps would be stored there anew. The
+    // send checks the same states again and so cannot refuse after the cut.
+    final states = List<FileUploadState>.of(
+      ref.read(attachedFilesProvider) as List<FileUploadState>,
+    );
+    ensureHermesFilesStayInHermesChats(
+      toHermes: isHermesModel(selected),
+      chatId: active?.id,
+      attachmentIds: resent,
+      states: states,
+    );
     final keep = truncateMessagesAfterId(
       messages,
       messageId,
@@ -259,11 +355,12 @@ Future<bool> resendEditedUserMessage(
     await durableSend(
       ref,
       text,
-      isLibreChatConversation(active)
-          ? reattachLibreChatFiles(ref, original)
-          : editedMessageAttachmentIds(original),
+      resent,
+      attachmentStates: states,
       toolIds: toolIds.isNotEmpty ? toolIds : null,
       onAssistantPlaceholderCreated: (handle) => pendingSend = handle,
+      backendPrepared: true,
+      mayBeHeld: false,
     );
     return true;
   } catch (error) {
@@ -344,12 +441,11 @@ Future<bool> _undoLastHermesTurn(
     messages: messages,
     index: lastUser,
   );
-  final ordinal = messages
-      .take(lastUser)
-      .where((message) => message.role == 'user')
-      .length;
+  final ordinal = hermesSentUserTurnsBefore(messages, lastUser);
   final stored = row != null && userRows.isNotEmpty && row == userRows.last;
-  if (!stored && (row != null || userRows.length > ordinal)) {
+  if (!stored &&
+      !hermesUserTurnNeverSent(messages, lastUser) &&
+      (row != null || userRows.length > ordinal)) {
     throw StateError(
       'The last turn could not be found in the Hermes chat. Reopen the chat '
       'and try again.',
@@ -368,7 +464,6 @@ Future<bool> _undoLastHermesTurn(
     // Hermes dropped nothing: the chat keeps the turn the session kept.
     throw StateError('Hermes did not undo the last turn.');
   }
-
   final current = ref.read(activeConversationProvider) as Conversation?;
   if (current == null || !conversationMatchesScopedId(current, scopedId)) {
     return true;

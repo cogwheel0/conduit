@@ -27,6 +27,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -682,43 +683,48 @@ void main() {
     },
   );
 
-  testWidgets('iOS destination search stays inside the navigation bar', (
-    tester,
-  ) async {
-    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
-    PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
-    PlatformUiCapabilities.debugNativeIOS26Override = false;
-    addTearDown(PlatformUiCapabilities.resetDebugOverrides);
-    await tester.pumpWidget(
-      sidebarTestBuildHarness(
-        controllers: SidebarTestSidebarHarnessControllers(),
-        initialLocation: Routes.notes,
-        theme: ThemeData(platform: TargetPlatform.iOS),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(ConduitGlassSearchField), findsNothing);
-    await tester.tap(
-      find.byKey(const ValueKey<String>('destination-search-button')),
-    );
-    await tester.pumpAndSettle();
-    final search = find.descendant(
-      of: find.byType(SidebarDestinationPage),
-      matching: find.byType(ConduitGlassSearchField),
-    );
-    expect(
-      tester.getCenter(search).dy,
-      closeTo(
-        tester
-            .getCenter(
-              find.byKey(const ValueKey<String>('sidebar-page-back-button')),
-            )
-            .dy,
-        1,
-      ),
-    );
-    expect(tester.takeException(), isNull);
-  });
+  for (final hermes in [false, true]) {
+    testWidgets('iOS destination search stays inside the navigation bar '
+        '(Hermes: $hermes)', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
+      PlatformUiCapabilities.debugNativeIOS26Override = false;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(),
+          initialLocation: hermes ? Routes.hermesSessions : Routes.notes,
+          hermesOnly: hermes,
+          hermesEnabled: hermes,
+          hasApiService: !hermes,
+          isAuthenticated: !hermes,
+          theme: ThemeData(platform: TargetPlatform.iOS),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ConduitGlassSearchField), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('destination-search-button')),
+      );
+      await tester.pumpAndSettle();
+      final search = find.descendant(
+        of: find.byType(SidebarDestinationPage),
+        matching: find.byType(ConduitGlassSearchField),
+      );
+      expect(
+        tester.getCenter(search).dy,
+        closeTo(
+          tester
+              .getCenter(
+                find.byKey(const ValueKey<String>('sidebar-page-back-button')),
+              )
+              .dy,
+          1,
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('on iOS 26 a destination\'s Search and Create share one glass '
       'capsule', (tester) async {
@@ -769,17 +775,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('back no longer returns to a folder deleted from the sidebar', (
-    tester,
-  ) async {
+  testWidgets('a folder deleted from the sidebar keeps its chats, and back '
+      'no longer returns to it', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    final server = FakeOpenWebUiServer()
+      ..seedChat(
+        id: 'kept',
+        blob: const <String, dynamic>{'title': 'Field notes draft'},
+        createdAt: 1,
+        updatedAt: 1,
+        folderId: 'paper',
+      );
     await tester.pumpWidget(
       sidebarTestBuildHarness(
         controllers: SidebarTestSidebarHarnessControllers(),
         shellChat: _chat(),
         folders: const [Folder(id: 'paper', name: 'Paper projects')],
+        conversations: [
+          Conversation(
+            id: 'kept',
+            title: 'Field notes draft',
+            createdAt: DateTime(2026, 11, 1),
+            updatedAt: DateTime(2026, 11, 1),
+            folderId: 'paper',
+          ),
+        ],
       ),
     );
     await tester.pumpAndSettle();
@@ -789,7 +811,17 @@ void main() {
     );
     final api =
         container.read(apiServiceProvider)! as SidebarTestSidebarApiService;
-    when(() => api.deleteFolder('paper')).thenAnswer((_) async {});
+    when(
+      () => api.deleteFolderRaw(
+        'paper',
+        deleteContents: any(named: 'deleteContents'),
+      ),
+    ).thenAnswer(
+      (call) async => server.deleteFolder(
+        'paper',
+        deleteContents: call.namedArguments[#deleteContents] as bool,
+      ),
+    );
     for (final location in ['/folder/paper', Routes.notes]) {
       NavigationService.router.go(location);
       await tester.pumpAndSettle();
@@ -816,7 +848,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text(l10n.delete).last);
     await tester.pumpAndSettle();
-    verify(() => api.deleteFolder('paper')).called(1);
+    expect(server.getChatById('kept'), isNotNull);
+    expect(server.getChatById('kept')!['folder_id'], isNull);
+    expect(
+      find.descendant(
+        of: find.byType(ChatsDrawer),
+        matching: find.text('Field notes draft'),
+      ),
+      findsOneWidget,
+    );
 
     NavigationService.returnToPreviousPage(fallback: Routes.chat);
     await tester.pumpAndSettle();

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../utils/unicode_prefix.dart';
+
 /// Typed representation of Open WebUI structured `output` items.
 ///
 /// These blocks keep protocol parsing separate from UI string rendering. Raw
@@ -38,6 +40,8 @@ final class StructuredOutputToolCallBlock extends StructuredOutputBlock {
     this.embeds,
     this.runningLabel,
     this.completedLabel,
+    this.toolId,
+    this.nameIsTitle = false,
   });
 
   final String id;
@@ -55,6 +59,15 @@ final class StructuredOutputToolCallBlock extends StructuredOutputBlock {
 
   /// What the call did, likewise; null without one.
   final String? completedLabel;
+
+  /// The server's id for one of its own tools (`builtin:execute_code`), as
+  /// Open WebUI writes it for a call it marks `tool_type: builtin`; null for
+  /// any other call, whose name a user's tool may share.
+  final String? toolId;
+
+  /// [name] is a title the model wrote (a sub-agent's task), to show as
+  /// written, not a tool's id to read as words.
+  final bool nameIsTitle;
 }
 
 /// An image the model made itself, as a Responses API `image_generation_call`
@@ -143,6 +156,7 @@ List<StructuredOutputBlock> parseOpenWebUIStructuredOutput(
           StructuredOutputToolCallBlock(
             id: callId,
             name: _toolName(item, itemType),
+            nameIsTitle: _isSubAgentCall(item, itemType),
             arguments: _shownToolArguments(
               item['arguments'] ?? item['input'] ?? '',
             ),
@@ -159,6 +173,9 @@ List<StructuredOutputBlock> parseOpenWebUIStructuredOutput(
             result: resultItem?['output'] ?? resultItem?['content'],
             files: resultItem?['files'],
             embeds: resultItem?['embeds'],
+            toolId: item['tool_type'] == 'builtin' && item['tool_id'] is String
+                ? item['tool_id'] as String
+                : null,
           ),
         );
       case 'function_call_output':
@@ -214,6 +231,37 @@ List<StructuredOutputBlock> parseOpenWebUIStructuredOutput(
 
   return List<StructuredOutputBlock>.unmodifiable(blocks);
 }
+
+/// Where a compaction Open WebUI's server ran for an answer stands.
+enum OutputCompactionStage { running, failed, done }
+
+/// A compaction in an answer's `output` (Open WebUI's
+/// `open_webui:context_compaction` item): its place among the items, where
+/// it stands, and the summary it made (empty without one).
+typedef OutputCompaction = ({
+  int index,
+  OutputCompactionStage stage,
+  String summary,
+});
+
+/// The compactions in [output], in order, read as the web client's
+/// `buildOutputDisplayItems` reads them: `in_progress` and `failed` as they
+/// are, any other status as done, a summary only when it is text.
+List<OutputCompaction> outputCompactions(List<dynamic>? output) => [
+  if (output != null)
+    for (var index = 0; index < output.length; index++)
+      if (output[index] case final Map item
+          when item['type'] == 'open_webui:context_compaction')
+        (
+          index: index,
+          stage: switch (item['status']) {
+            'in_progress' => OutputCompactionStage.running,
+            'failed' => OutputCompactionStage.failed,
+            _ => OutputCompactionStage.done,
+          },
+          summary: item['summary'] is String ? item['summary'] as String : '',
+        ),
+];
 
 final RegExp _openWebUiFilePath = RegExp(r'^/api/v1/files/([\w-]+)/content$');
 
@@ -414,29 +462,39 @@ String? _label(Object? value) {
   return label.isEmpty ? null : label;
 }
 
+/// A call's name as Open WebUI 0.13.5's `buildToolCallToken` gives it: a
+/// sub-agent's task goes by its title, else its task, else "Sub-agent" (the
+/// web's own word, which hosts may say in theirs), cut at 60 characters,
+/// never between the halves of one (the web cuts 60 code units).
+const String kSubAgentToolName = 'Sub-agent';
+
+/// Whether [item] is named as a sub-agent's task: any `delegate_task` call,
+/// as Open WebUI's web client names one, whichever tool it is.
+bool _isSubAgentCall(Map<String, dynamic> item, String itemType) =>
+    itemType == 'function_call' && item['name'] == 'delegate_task';
+
 String _toolName(Map<String, dynamic> item, String itemType) {
   final name =
       item['name']?.toString() ??
       (itemType == 'custom_tool_call' ? 'Custom Tool' : '');
-  if (name != 'delegate_task') return name;
+  if (!_isSubAgentCall(item, itemType)) return name;
+  final Object? arguments;
   try {
     final raw = item['arguments'];
-    final arguments = raw is String
-        ? jsonDecode(raw.isEmpty ? '{}' : raw)
-        : raw;
-    final taskValue = arguments is Map ? arguments['task'] : null;
-    final task = taskValue is String && taskValue.isNotEmpty ? taskValue : '?';
-    final background = arguments is Map ? arguments['background'] : null;
-    final isBackground =
-        background != null &&
-        background != false &&
-        background != 0 &&
-        background != '';
-    final label = isBackground ? 'Background sub-agent' : 'Sub-agent';
-    return '$label: "${task.length > 60 ? '${task.substring(0, 60)}...' : task}"';
+    arguments = raw is String ? jsonDecode(raw.isEmpty ? '{}' : raw) : raw;
   } catch (_) {
-    return 'Sub-agent';
+    return kSubAgentToolName;
   }
+  // JavaScript's `args.title || args.task || 'Sub-agent'`.
+  String? truthy(Object? value) => switch (value) {
+    null || false || '' => null,
+    num() when value == 0 || value.isNaN => null,
+    _ => value.toString(),
+  };
+  final named = arguments is Map
+      ? truthy(arguments['title']) ?? truthy(arguments['task'])
+      : null;
+  return takeUnicodeScalarPrefix(named ?? kSubAgentToolName, 60);
 }
 
 String _openAiToolName(String itemType) {

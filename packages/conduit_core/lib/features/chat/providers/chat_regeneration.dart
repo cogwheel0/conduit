@@ -7,15 +7,21 @@ const String kHermesStoredUserContentKey = 'hermesStoredContent';
 /// A Desktop Gateway session's place to cut before [replayedUserIndex], or
 /// null when the turn goes to a new session instead: the REST transport
 /// replays an explicit history, and a chat with no session has nothing to
-/// cut. [rowId] is null when the replayed turn never reached the session,
-/// which then only gets the prompt again.
+/// cut. [rowId] is null when the replayed turn never reached the session
+/// and nothing stored after it needs to go, which then only gets the prompt
+/// again. [promptStored] says whether the session holds the replayed turn
+/// itself.
 ///
 /// [originalText] is the replayed prompt as the session stores it, when an
 /// edit has already changed it on screen. [previousText] is the text shown
 /// before that edit: a turn edited before is stored with that one once the
 /// earlier edit went through, and with [originalText] when it did not.
+///
+/// [promptNeverSent] marks a replayed prompt that never reached the session
+/// even where the chat no longer shows the note that says so (an edit drops
+/// it with everything after the prompt).
 @visibleForTesting
-Future<({String sessionId, int? rowId, int? lastRowId})?>
+Future<({String sessionId, int? rowId, int? lastRowId, bool promptStored})?>
 hermesDesktopRewindTarget({
   required HermesBackendService? service,
   required Conversation? conversation,
@@ -23,6 +29,7 @@ hermesDesktopRewindTarget({
   required int replayedUserIndex,
   String? originalText,
   String? previousText,
+  bool promptNeverSent = false,
 }) async {
   if (service is! HermesDesktopTurnService ||
       replayedUserIndex < 0 ||
@@ -43,7 +50,11 @@ hermesDesktopRewindTarget({
   // have been cleared yet) counts only at the turn's place: out of place it
   // may be a later turn another app sent with it.
   final shown = messages[replayedUserIndex].content.trim();
-  int? find(String? text) => hermesTranscriptUserRowIndex(
+  final neverSent =
+      promptNeverSent || hermesUserTurnNeverSent(messages, replayedUserIndex);
+  int? find(String? text) => neverSent
+      ? null
+      : hermesTranscriptUserRowIndex(
     transcript: transcript,
     messages: messages,
     index: replayedUserIndex,
@@ -72,24 +83,64 @@ hermesDesktopRewindTarget({
   }
   final rowId = row == null ? null : hermesTranscriptRowId(transcript[row]);
   if (rowId != null) {
-    return (sessionId: sessionId, rowId: rowId, lastRowId: lastRowId);
-  }
-  var ordinal = 0;
-  for (var index = 0; index < replayedUserIndex; index++) {
-    if (messages[index].role == 'user') ordinal++;
-  }
-  final storedTurns = transcript
-      .where((row) => hermesTranscriptUserContent(row) != null)
-      .length;
-  if (storedTurns > ordinal) {
-    // The session holds this turn or a later one, and neither can be told
-    // apart for certain: sending again uncut would leave them in place.
-    throw StateError(
-      'This message could not be found in the Hermes chat. Reopen the chat '
-      'and try again.',
+    return (
+      sessionId: sessionId,
+      rowId: rowId,
+      lastRowId: lastRowId,
+      promptStored: true,
     );
   }
-  return (sessionId: sessionId, rowId: null, lastRowId: lastRowId);
+  final ordinal = hermesSentUserTurnsBefore(messages, replayedUserIndex);
+  final userRows = <int>[
+    for (var index = 0; index < transcript.length; index++)
+      if (hermesTranscriptUserContent(transcript[index]) != null) index,
+  ];
+  if (userRows.length > ordinal) {
+    // A prompt kept off a model switch has no row of its own: what the
+    // session stores after the turns kept before it goes, as it left the
+    // chat, once those turns are certainly the session's own.
+    var previous = replayedUserIndex - 1;
+    while (previous >= 0 &&
+        (messages[previous].role != 'user' ||
+            hermesUserTurnNeverSent(messages, previous))) {
+      previous--;
+    }
+    final cut =
+        neverSent &&
+            (ordinal == 0 ||
+                hermesTranscriptUserRowIndex(
+                      transcript: transcript,
+                      messages: messages,
+                      index: previous,
+                      // Every earlier turn in its place: a text found out
+                      // of place says nothing of the turns before it.
+                      inPlaceOnly: true,
+                    ) ==
+                    userRows[ordinal - 1])
+        ? hermesTranscriptRowId(transcript[userRows[ordinal]])
+        : null;
+    // Otherwise the session holds this turn or a later one, and neither can
+    // be told apart for certain: sending again uncut would leave them in
+    // place.
+    if (cut == null) {
+      throw StateError(
+        'This message could not be found in the Hermes chat. Reopen the chat '
+        'and try again.',
+      );
+    }
+    return (
+      sessionId: sessionId,
+      rowId: cut,
+      lastRowId: lastRowId,
+      promptStored: false,
+    );
+  }
+  return (
+    sessionId: sessionId,
+    rowId: null,
+    lastRowId: lastRowId,
+    promptStored: false,
+  );
 }
 
 Future<void> _regenerateHermesMessage(
@@ -101,6 +152,7 @@ Future<void> _regenerateHermesMessage(
   required HermesBackendService? serviceGeneration,
   String? originalUserContent,
   String? previousUserContent,
+  bool promptNeverSent = false,
 }) async {
   final reasoningEffort = ref.read(configuredReasoningEffortProvider);
   final activeAtStart = ref.read(activeConversationProvider) as Conversation?;
@@ -142,6 +194,12 @@ Future<void> _regenerateHermesMessage(
   final replayedFiles = replayedUser?.files ?? const <Map<String, dynamic>>[];
   final replayedAttachments = replayedUser?.attachmentIds ?? const <String>[];
   final assistantMessageId = previousAssistant?.id ?? const Uuid().v4();
+  // A prompt kept off a model switch stays unsent until Hermes takes it: a
+  // replay that ends before then leaves it as it was.
+  final keptUnsent =
+      promptNeverSent ||
+      (replayedUserIndex >= 0 &&
+          hermesUserTurnNeverSent(existingMessages, replayedUserIndex));
   final notifier = ref.read(chatMessagesProvider.notifier);
   ChatMessage assistantMessage({
     required bool isStreaming,
@@ -157,7 +215,11 @@ Future<void> _regenerateHermesMessage(
     versions: previousAssistant == null
         ? const <ChatMessageVersion>[]
         : _buildReplayVersions(previousAssistant),
-    metadata: {'modelName': selectedModel.name, 'transport': kHermesTransport},
+    metadata: {
+      'modelName': selectedModel.name,
+      'transport': kHermesTransport,
+      if (keptUnsent) kHermesModelSwitchKeptKey: true,
+    },
   );
   void installAssistant(ChatMessage message) {
     if (previousAssistant == null) {
@@ -176,10 +238,7 @@ Future<void> _regenerateHermesMessage(
       'File attachments cannot be regenerated. Send the file again.',
     );
     installAssistant(
-      assistantMessage(
-        isStreaming: false,
-        error: ChatMessageError(content: chatErrorContentForException(error)),
-      ),
+      assistantMessage(isStreaming: false, error: chatMessageErrorFor(error)),
     );
     throw error;
   }
@@ -212,6 +271,7 @@ Future<void> _regenerateHermesMessage(
     replayedUserIndex: replayedUserIndex,
     originalText: texts.originalText,
     previousText: texts.previousText,
+    promptNeverSent: promptNeverSent,
   );
   if (!chatMutationTokenStillActive(ref, mutationOwner)) return;
   if (!configController.sessionActionAdmissionIsCurrent(configAdmission) ||
@@ -233,6 +293,7 @@ Future<void> _regenerateHermesMessage(
     forceNewSession: rewind == null,
     truncateBeforeRowId: rewind?.rowId,
     truncateSeenThroughRowId: rewind?.lastRowId,
+    replaysStoredPrompt: rewind?.promptStored ?? false,
     // Regeneration branches from [continuityMessages]. Chaining the response
     // being replaced would restore the wrong tail and the wrong server session.
     previousResponseIdOverride: null,
@@ -242,6 +303,18 @@ Future<void> _regenerateHermesMessage(
               : _hermesInputFromPersistedMessage(
                   replayedUser,
                   inputImagesSupported: inputImagesSupported,
+                  // The message keeps the limits its send had; the smaller
+                  // replay budget is for the history before it.
+                  replayImageBudget:
+                      serviceGeneration is HermesDesktopTurnService
+                      ? _HermesReplayImageBudget(
+                          maxImages: kHermesMaxInlineImages,
+                          maxDecodedBytes: kHermesMaxDecodedImageBytes,
+                        )
+                      : _HermesReplayImageBudget(
+                          maxImages: kHermesApiServerMaxImages,
+                          maxDecodedBytes: kHermesApiServerMaxImageBytes,
+                        ),
                 )
         : null,
     localDocumentPromptText: trustedReplayDocumentPrompt?.promptText,
@@ -500,7 +573,7 @@ Future<void> _regenerateDirectMessage(
       reasoningEffort: reasoningEffort,
       localMcpToolIds: localMcpToolIds,
     );
-  } on _DirectOpenWebUiAuthSessionChanged {
+  } on _DirectOpenWebUiAuthSessionChanged catch (error) {
     registry.discardFinalizedOutput(reservation);
     final owner = _DirectConversationOwner(
       conversationId: active.id,
@@ -520,6 +593,7 @@ Future<void> _regenerateDirectMessage(
         owner: owner,
         assistantMessageId: assistant.id,
         isCurrentGeneration: () => registry.isLatest(reservation),
+        partial: error.partial,
       );
     } catch (settlementError, stackTrace) {
       DebugLogger.error(
@@ -608,7 +682,7 @@ Future<void> _regenerateDirectMessage(
         assistant;
     final failedSnapshot = failed.copyWith(
       isStreaming: false,
-      error: ChatMessageError(content: chatErrorContentForException(error)),
+      error: chatMessageErrorFor(error),
     );
     if (ownerIsActive) {
       notifier.failLastStreamingAssistant(
@@ -673,6 +747,9 @@ Future<void> regenerateEditedHermesUserMessage(
   if (index < 0) throw StateError('The Hermes user message was not found.');
 
   final original = messages[index];
+  // A prompt kept off a model switch has no stored text: the edit drops the
+  // note that says so, and the cut falls after the turns before it.
+  final neverSent = hermesUserTurnNeverSent(messages, index);
   // The text the session stores for this turn, kept until it is replaced:
   // a retry after a replacement that failed before its cut finds the turn
   // by it.
@@ -684,11 +761,14 @@ Future<void> regenerateEditedHermesUserMessage(
   };
   final edited = original.copyWith(
     content: content,
+    // The text Hermes stored for the prompt as read is the old prompt's: a
+    // replayed history gives the model the edited words. The row it was
+    // read from stays, and is where the edit cuts.
     metadata: <String, dynamic>{
       ...?original.metadata,
       'childrenIds': const <String>[],
-      kHermesStoredUserContentKey: storedContent,
-    },
+      if (!neverSent) kHermesStoredUserContentKey: storedContent,
+    }..remove(kHermesStoredPromptMeta),
   );
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
@@ -704,8 +784,9 @@ Future<void> regenerateEditedHermesUserMessage(
       null,
       // A Desktop session finds the turn to cut by the text it stored: the
       // one before any edit, or the one shown now once an edit went through.
-      hermesOriginalUserContent: storedContent,
-      hermesPreviousUserContent: original.content,
+      hermesOriginalUserContent: neverSent ? null : storedContent,
+      hermesPreviousUserContent: neverSent ? null : original.content,
+      hermesPromptNeverSent: neverSent,
     );
     await forgetReplacedHermesStoredContent(ref, messageId: messageId);
   } catch (_) {
@@ -787,7 +868,17 @@ Future<void> forgetReplacedHermesStoredContent(
       messages[index].metadata?[kHermesStoredUserContentKey] == null ||
       hermesTranscriptUserRowIndex(
             transcript: transcript,
-            messages: messages,
+            // What the message shows now decides, not the row it was read
+            // from, which may still hold the text before the edit.
+            messages: [
+              for (final (place, message) in messages.indexed)
+                place == index
+                    ? message.copyWith(
+                        metadata: {...?message.metadata}
+                          ..remove(kHermesRowIdMeta),
+                      )
+                    : message,
+            ],
             index: index,
             // The edited text is stored at the turn's own place. Out of
             // place, the same text is a turn another app sent.
@@ -816,13 +907,19 @@ Future<void> forgetReplacedHermesStoredContent(
 /// wrote the answer: so once the user picked a model ([picked]) after the turn
 /// was sent, that model answers in the column. A single-model turn returns
 /// null and regenerates with the picker's model as before.
+///
+/// [answerId] names the answer shown when it is one of the last message's
+/// stored alternatives (another column's answer): that column is the one
+/// regenerated.
 ({String modelId, int slot})? _comparisonRegenerationTarget(
   List<ChatMessage> messages, {
   ChatModelPick? picked,
+  String? answerId,
 }) {
   if (messages.isEmpty || messages.last.role != 'assistant') return null;
   final tail = messages.last;
-  final modelId = tail.model?.trim() ?? '';
+  final shown = tail.versions.where((v) => v.id == answerId).firstOrNull;
+  final modelId = (shown == null ? tail.model : shown.model)?.trim() ?? '';
   if (modelId.isEmpty) return null;
   for (var index = messages.length - 2; index >= 0; index--) {
     final candidate = messages[index];
@@ -836,12 +933,95 @@ Future<void> forgetReplacedHermesStoredContent(
           picked != null && picked.promptIds.contains(candidate.id);
       return (
         modelId: pickedSince ? picked.modelId : modelId,
-        slot: tail.modelSlot,
+        slot: shown == null ? tail.modelSlot : shown.modelIdx ?? 0,
       );
     }
     return null;
   }
   return null;
+}
+
+/// The model regenerating [answer], the answer to [question], runs on when
+/// the caller names none: for one of a comparison's answers, its column's
+/// own model (or the one picked in the chat since that turn was sent,
+/// [picked]), as [_comparisonRegenerationTarget] keeps it; null for an
+/// answer of a single-model turn, which runs on the model selected now.
+///
+/// [answerId] names another column's answer kept among [answer]'s
+/// alternatives, as [_comparisonRegenerationTarget] takes it.
+String? comparisonColumnModelId({
+  required ChatMessage question,
+  required ChatMessage answer,
+  ChatModelPick? picked,
+  String? answerId,
+}) => _comparisonRegenerationTarget(
+  <ChatMessage>[question, answer],
+  picked: picked,
+  answerId: answerId,
+)?.modelId;
+
+/// The listed model of [id], else the one in the composer when it is that
+/// one, else one known by its id alone: a comparison's column model the list
+/// no longer holds is still asked by its id. Never a direct model by its id
+/// alone, which the server would be asked for as its own: null then.
+Model? _listedModel(dynamic ref, String id) {
+  final listed =
+      (ref.read(modelsProvider) as AsyncValue<List<Model>>).asData?.value ??
+      const <Model>[];
+  final selected = ref.read(selectedModelProvider) as Model?;
+  return listed.where((model) => model.id == id).firstOrNull ??
+      (selected?.id == id ? selected : null) ??
+      (DirectModelId.decode(id) == null ? Model(id: id, name: id) : null);
+}
+
+/// One answer of a multi-model turn (only an Open WebUI chat holds one)
+/// regenerates on its own column's model, or the one picked since that turn
+/// was sent, whatever the picker holds now: that column's target in
+/// [conversation], whose transcript ends with [messages] (the open chat's
+/// when null); null otherwise.
+({String modelId, int slot})? _comparisonTargetIn(
+  dynamic ref,
+  Conversation? conversation, {
+  List<ChatMessage>? messages,
+  String? answerId,
+}) {
+  if (ref.read(reviewerModeProvider) == true ||
+      conversation == null ||
+      !conversationUsesOpenWebUiStorage(conversation)) {
+    return null;
+  }
+  return _comparisonRegenerationTarget(
+    messages ?? ref.read(chatMessagesProvider) as List<ChatMessage>,
+    picked: switch (ref.read(chatModelPickProvider) as ChatModelPick?) {
+      final pick? when pick.chatId == conversation.id => pick,
+      _ => null,
+    },
+    answerId: answerId,
+  );
+}
+
+/// The model regenerating [answer], the answer to [question], in the open
+/// chat runs on, as [regenerateMessage] picks it: a comparison column's
+/// ([_comparisonTargetIn]), else the one selected now. A column whose model
+/// can no longer be found ([_listedModel]) throws
+/// [ChatBackendNotReady.modelUnavailable].
+Model? regenerationModelFor(
+  dynamic ref, {
+  required ChatMessage question,
+  required ChatMessage answer,
+  String? answerId,
+}) {
+  final target = _comparisonTargetIn(
+    ref,
+    ref.read(activeConversationProvider) as Conversation?,
+    messages: <ChatMessage>[question, answer],
+    answerId: answerId,
+  );
+  if (target == null) return ref.read(selectedModelProvider) as Model?;
+  return _listedModel(ref, target.modelId) ??
+      (throw const ChatBackendNotReadyException(
+        ChatBackendNotReady.modelUnavailable,
+      ));
 }
 
 /// [_comparisonRegenerationTarget], for tests.
@@ -851,6 +1031,18 @@ Future<void> forgetReplacedHermesStoredContent(
   ChatModelPick? picked,
 }) => _comparisonRegenerationTarget(messages, picked: picked);
 
+/// Whether [model] can write another answer in [conversation] (null: a new
+/// chat): a regenerate runs on the chat's own backend, so a Hermes model
+/// answers again only in a Hermes chat, and a LibreChat model only in a
+/// LibreChat chat. An Open WebUI chat would ask its server for either by an
+/// id it does not know.
+bool modelCanRegenerateIn(Conversation? conversation, Model model) {
+  if (conversation == null) return true;
+  if (isNativeHermesConversation(conversation)) return true;
+  if (isLibreChatConversation(conversation)) return isLibreChatModel(model);
+  return !isHermesModel(model) && !isLibreChatModel(model);
+}
+
 Future<void> regenerateMessage(
   dynamic ref,
   String userMessageContent,
@@ -859,6 +1051,8 @@ Future<void> regenerateMessage(
   bool Function()? ownsPreparationState,
   String? hermesOriginalUserContent,
   String? hermesPreviousUserContent,
+  bool hermesPromptNeverSent = false,
+  String? comparisonAnswerId,
 }) async {
   final conversationAtRegenerationStart =
       ref.read(activeConversationProvider) as Conversation?;
@@ -876,7 +1070,16 @@ Future<void> regenerateMessage(
 
   final reviewerMode = ref.read(reviewerModeProvider);
   final api = ref.read(apiServiceProvider);
-  final selectedModelCandidate = ref.read(selectedModelProvider) as Model?;
+  // Decided first, so the transport, the checks below and the model the
+  // answer names all follow it, on every host.
+  final comparisonTarget = _comparisonTargetIn(
+    ref,
+    conversationAtRegenerationStart,
+    answerId: comparisonAnswerId,
+  );
+  final selectedModelCandidate = comparisonTarget == null
+      ? ref.read(selectedModelProvider) as Model?
+      : _listedModel(ref, comparisonTarget.modelId);
   // Admitted with the account and model this regeneration started under. The
   // request below drops it if a terminal turns out to be part of it.
   final codeInterpreterAtRegenerationStart = _admitCodeInterpreter(ref);
@@ -964,6 +1167,10 @@ Future<void> regenerateMessage(
     throw StateError('A LibreChat model can only continue a LibreChat chat.');
   }
   if (!reviewerMode &&
+      !modelCanRegenerateIn(activeConversation, selectedModel)) {
+    throw StateError('That model cannot answer in this chat.');
+  }
+  if (!reviewerMode &&
       usesHermesTransportForRegeneration(
         selectedModel: selectedModel,
         activeConversation: activeConversation,
@@ -977,6 +1184,7 @@ Future<void> regenerateMessage(
       serviceGeneration: hermesServiceGeneration,
       originalUserContent: hermesOriginalUserContent,
       previousUserContent: hermesPreviousUserContent,
+      promptNeverSent: hermesPromptNeverSent,
     );
     return;
   }
@@ -1000,29 +1208,6 @@ Future<void> regenerateMessage(
     await _regenerateDirectMessage(ref, route: directRoute);
     return;
   }
-  // Regenerating one answer of a multi-model turn keeps that answer's model and
-  // column whatever the picker holds now. Read only once the turn is known to be
-  // an Open WebUI one, so the other transports never touch the transcript here.
-  final comparisonTarget = reviewerMode || openWebUiDirectRoute != null
-      ? null
-      : _comparisonRegenerationTarget(
-          ref.read(chatMessagesProvider) as List<ChatMessage>,
-          picked: switch (ref.read(chatModelPickProvider) as ChatModelPick?) {
-            final pick? when pick.chatId == activeConversation.id => pick,
-            _ => null,
-          },
-        );
-  if (comparisonTarget != null) {
-    final listed =
-        (ref.read(modelsProvider) as AsyncValue<List<Model>>).asData?.value ??
-        const <Model>[];
-    selectedModel =
-        listed
-            .where((model) => model.id == comparisonTarget.modelId)
-            .firstOrNull ??
-        Model(id: comparisonTarget.modelId, name: comparisonTarget.modelId);
-    serverModelId = selectedModel.id;
-  }
   final regenerationOwner = captureOpenWebUiCompletionOwner(
     ref,
     chatId: activeConversation.id,
@@ -1031,6 +1216,14 @@ Future<void> regenerateMessage(
   ChatSendPlaceholderHandle? regenerationPlaceholder;
   var regenerationPlaceholderWasEstablished = false;
   ChatCompletionSession? submittedSession;
+  void stopSubmittedTasks(ChatCompletionSession? session) => unawaited(
+    _stopRequestTasksQuietly(
+      api,
+      administrator: _maySingleTasksBeStopped(ref),
+      taskIds: [?session?.taskId],
+      session: regenerationOwner.authSnapshot,
+    ),
+  );
   void requireRegenerationOwner() {
     final activeChatId = activeOpenWebUiChatIdForMutation(
       ref,
@@ -1110,6 +1303,9 @@ Future<void> regenerateMessage(
     final List<ChatMessage> messages = ref.read(chatMessagesProvider);
     final List<Map<String, dynamic>> conversationMessages =
         <Map<String, dynamic>>[];
+    final isTemporary =
+        isTemporaryChat(activeConversation.id) ||
+        ref.read(temporaryChatEnabledProvider);
     var lastUserIndex = -1;
     for (var index = messages.length - 1; index >= 0; index--) {
       if (messages[index].role == 'user') {
@@ -1133,7 +1329,9 @@ Future<void> regenerateMessage(
             ? List<String>.from(attachments)
             : (msg.attachmentIds ?? const <String>[]);
 
-        if (messageAttachments.isNotEmpty) {
+        // Only a temporary chat's request keeps its history
+        // ([_buildChatCompletionMessages]), so only there are images fetched.
+        if (messageAttachments.isNotEmpty && isTemporary) {
           final messageMap = await _buildMessagePayloadWithAttachments(
             api: api,
             role: msg.role,
@@ -1173,9 +1371,6 @@ Future<void> regenerateMessage(
       legacyChatSystem: activeConversation.systemPrompt,
       globalSystem: userSystemPrompt,
     );
-    final isTemporary =
-        isTemporaryChat(activeConversation.id) ||
-        ref.read(temporaryChatEnabledProvider);
     final requestMessages = _buildChatCompletionMessages(
       conversationMessages: conversationMessages,
       isTemporary: isTemporary,
@@ -1213,6 +1408,8 @@ Future<void> regenerateMessage(
       }
     }
 
+    // A new attempt for the same answer: a Stop of an earlier one is over.
+    api?.beginSend(assistantMessageId);
     await _preseedAssistantAndPersist(
       ref,
       existingAssistantId: assistantMessageId,
@@ -1222,9 +1419,14 @@ Future<void> regenerateMessage(
         _openWebUiRegenerationAttemptMetadataKey: regenerationAttemptId,
         if (comparisonTarget != null)
           kMessageModelIdxMetadataKey: comparisonTarget.slot,
+        ...tetherAnswerRecord(selectedModel),
       },
     );
     regenerationPlaceholderWasEstablished = true;
+    final viaTether = _answerRecordsViaTether(
+      ref.read(chatMessagesProvider) as List<ChatMessage>,
+      assistantMessageId,
+    );
     if (!ownsLiveRegenerationPlaceholder()) {
       _clearOpenWebUiRegenerationAttemptMarker(
         ref,
@@ -1369,6 +1571,10 @@ Future<void> regenerateMessage(
         ref,
         now: DateTime.now(),
         userSettings: userSettingsData,
+        prompts: _openWebUiRequestPrompts(
+          requestMessages,
+          models: <Model?>[selectedModel],
+        ),
       );
     } catch (_) {}
 
@@ -1381,6 +1587,20 @@ Future<void> regenerateMessage(
         useModelIdForModels: openWebUiDirectRoute != null,
       );
     } catch (_) {}
+    // Open WebUI holds a regeneration under a reply still running as it holds
+    // a new message, and answers the held copy under new ids: an answer the
+    // question has would be left behind. Such a regeneration names the
+    // answer it asks for, which the server never holds; one whose question
+    // has none yet waits as a send does if held. Null when it has one.
+    final questionId = parentMsgMap?['id']?.toString() ?? lastUserMessageId;
+    final earlierHolds = isTemporary
+        ? const <String>{}
+        : await _heldQuestionEarlierHolds(
+            ref,
+            regenerationOwner,
+            questionId: questionId,
+            placeholderId: assistantMessageId,
+          );
     if (!ownsLiveRegenerationPlaceholder()) {
       _clearOpenWebUiRegenerationAttemptMarker(
         ref,
@@ -1416,39 +1636,63 @@ Future<void> regenerateMessage(
         admitted: admittedToolServers,
       );
       // Use transport-aware session dispatch
-      final session = await api!.sendMessageSession(
-        messages: requestMessages,
-        model: serverModelId,
-        conversationId: regenerationOwner.chatId,
-        terminalId: terminalIdForApi,
-        toolIds: toolIdsForApi.isNotEmpty ? toolIdsForApi : null,
-        filterIds: selectedFilterIds.isNotEmpty ? selectedFilterIds : null,
-        enableWebSearch: webSearchEnabled,
-        enableImageGeneration: imageGenerationEnabled,
-        enableCodeInterpreter: codeInterpreterEnabled,
-        modelItem: modelItem,
-        sessionIdOverride: socketSessionId,
-        toolServers: toolServers,
-        backgroundTasks: bgTasks,
-        responseMessageId: assistantMessageId,
-        userSettings: userSettingsData,
-        chatParams: turnSettings.chatParams,
-        reasoningEffort: turnSettings.reasoningEffort,
-        parentId: parentMsgMap?['parentId']?.toString(),
-        userMessage: parentMsgMap,
-        variables: promptVars2,
-        files: _extractTopLevelRequestFiles(parentMsgMap),
-        // Only this one answer is asked for again, in its own column.
-        messageIds: comparisonTarget == null
-            ? null
-            : [
-                ChatCompletionTarget(
-                  modelId: serverModelId,
-                  messageId: assistantMessageId,
-                  modelIdx: comparisonTarget.slot,
-                ),
-              ],
-      );
+      final ChatCompletionSession session;
+      try {
+        session = await api!.sendMessageSession(
+          messages: requestMessages,
+          model: serverModelId,
+          conversationId: regenerationOwner.chatId,
+          terminalId: terminalIdForApi,
+          toolIds: toolIdsForApi.isNotEmpty ? toolIdsForApi : null,
+          filterIds: selectedFilterIds.isNotEmpty ? selectedFilterIds : null,
+          enableWebSearch: webSearchEnabled,
+          enableImageGeneration: imageGenerationEnabled,
+          enableCodeInterpreter: codeInterpreterEnabled,
+          modelItem: modelItem,
+          sessionIdOverride: socketSessionId,
+          toolServers: toolServers,
+          backgroundTasks: bgTasks,
+          responseMessageId: assistantMessageId,
+          userSettings: userSettingsData,
+          chatParams: turnSettings.chatParams,
+          reasoningEffort: turnSettings.reasoningEffort,
+          parentId: parentMsgMap?['parentId']?.toString(),
+          userMessage: parentMsgMap,
+          variables: promptVars2,
+          files: _extractTopLevelRequestFiles(parentMsgMap),
+          // Only this one answer is asked for again, in its own column.
+          messageIds: comparisonTarget == null
+              ? null
+              : [
+                  ChatCompletionTarget(
+                    modelId: serverModelId,
+                    messageId: assistantMessageId,
+                    modelIdx: comparisonTarget.slot,
+                  ),
+                ],
+          viaTether: viaTether,
+          regenerationMessageId: earlierHolds == null
+              ? assistantMessageId
+              : null,
+          authSnapshot: regenerationOwner.authSnapshot,
+        );
+      } on ChatCompletionHeld {
+        // Regenerated under a reply still running (on another device): the
+        // server holds the question, and answers it once that reply ends
+        // only while nothing answers it. One with an answer of its own, held
+        // by a server not known to read what it names, fails as any
+        // regeneration does, and keeps that answer here.
+        if (earlierHolds == null) rethrow;
+        await settleHeldOpenWebUiCompletion(
+          ref,
+          api: api,
+          owner: regenerationOwner,
+          questionId: questionId,
+          assistantMessageIds: [assistantMessageId],
+          earlierHoldIds: earlierHolds,
+        );
+        return;
+      }
       submittedSession = session;
 
       // Stop/replacement can race the completion POST itself. The request may
@@ -1460,7 +1704,7 @@ Future<void> regenerateMessage(
           ) &&
           !ownsLiveRegenerationPlaceholder()) {
         await _abortQuietly(session);
-        _stopOpenWebUiTaskQuietly(api, session.taskId);
+        stopSubmittedTasks(session);
         _clearOpenWebUiRegenerationAttemptMarker(
           ref,
           regenerationPlaceholderForAttempt,
@@ -1496,6 +1740,7 @@ Future<void> regenerateMessage(
             assistantMessageId: assistantMessageId,
             // Regeneration is an inline request, not a replayable outbox op.
             requireDurableSubmittedMarker: false,
+            viaTether: viaTether,
           );
         }
         return;
@@ -1503,7 +1748,7 @@ Future<void> regenerateMessage(
       regenerationOwner.chatId = activeOwnerChatId;
       if (!ownsLiveRegenerationPlaceholder()) {
         await _abortQuietly(session);
-        _stopOpenWebUiTaskQuietly(api, session.taskId);
+        stopSubmittedTasks(session);
         _clearOpenWebUiRegenerationAttemptMarker(
           ref,
           regenerationPlaceholderForAttempt,
@@ -1545,13 +1790,14 @@ Future<void> regenerateMessage(
         ownsActiveConversation: () =>
             activeOpenWebUiChatIdForMutation(ref, regenerationOwner) != null,
         ownsPendingPlaceholder: ownsLiveRegenerationPlaceholder,
+        viaTether: viaTether,
       );
       if (!attached) {
         final ownerIsStillActive =
             activeOpenWebUiChatIdForMutation(ref, regenerationOwner) != null;
         if (ownerIsStillActive && !ownsLiveRegenerationPlaceholder()) {
           await _abortQuietly(session);
-          _stopOpenWebUiTaskQuietly(api, session.taskId);
+          stopSubmittedTasks(session);
           _clearOpenWebUiRegenerationAttemptMarker(
             ref,
             regenerationPlaceholderForAttempt,
@@ -1565,6 +1811,7 @@ Future<void> regenerateMessage(
             owner: regenerationOwner,
             assistantMessageId: assistantMessageId,
             requireDurableSubmittedMarker: false,
+            viaTether: viaTether,
           );
         }
       } else {
@@ -1586,7 +1833,7 @@ Future<void> regenerateMessage(
     if (session != null) {
       await _abortQuietly(session);
     }
-    _stopOpenWebUiTaskQuietly(api, session?.taskId);
+    stopSubmittedTasks(session);
     final placeholder = regenerationPlaceholder;
     if (regenerationPlaceholderWasEstablished &&
         placeholder != null &&
@@ -1605,9 +1852,65 @@ Future<void> regenerateMessage(
       error: error,
       placeholder: regenerationPlaceholder,
       submittedTaskId: session?.taskId,
+      authSnapshot: regenerationOwner.authSnapshot,
     );
     Error.throwWithStackTrace(error, stackTrace);
   }
+}
+
+/// The answers of question [questionId] besides [placeholderId] when all of
+/// them are empty ones a hold of it left, and null once one of them answers
+/// it. An earlier hold's answer is marked held ([kCompletionHeldMetadataKey])
+/// in the transcript, or the stored chat knows it as one
+/// ([ChatsDao.questionAnswers]): the transcript's copy is usually the one its
+/// send showed, which no mark reaches, and the stored row may be one a pull
+/// wrote.
+///
+/// The transcript is read only while it shows [owner]'s chat: message ids
+/// are a chat's own, and another chat may hold the same ones.
+Future<Set<String>?> _heldQuestionEarlierHolds(
+  dynamic ref,
+  OpenWebUiCompletionOwner owner, {
+  required String? questionId,
+  required String placeholderId,
+}) async {
+  final earlierHolds = <String>{};
+  if (questionId == null) return earlierHolds;
+  final shownAnswers = <ChatMessage>[];
+  if (activeOpenWebUiChatIdForMutation(ref, owner) != null) {
+    final shown = ref.read(chatMessagesProvider) as List<ChatMessage>;
+    final at = shown.indexWhere((m) => m.id == questionId);
+    if (at >= 0) {
+      for (final later in shown.skip(at + 1)) {
+        if (later.role == 'user') break;
+        if (later.role == 'assistant') shownAnswers.add(later);
+      }
+    }
+  }
+  final stored =
+      await owner.database?.chatsDao.questionAnswers(
+        owner.chatId,
+        questionId,
+      ) ??
+      (answers: const <String>[], holds: const <String>{});
+  // Whether [id] answers the question: false for an earlier hold's, noted.
+  bool answers(String id, {Object? metadata}) {
+    if (id == placeholderId || earlierHolds.contains(id)) return false;
+    if ((metadata is Map && metadata[kCompletionHeldMetadataKey] == true) ||
+        stored.holds.contains(id)) {
+      earlierHolds.add(id);
+      return false;
+    }
+    return true;
+  }
+
+  for (final answer in shownAnswers) {
+    if (answers(answer.id, metadata: answer.metadata)) return null;
+  }
+  for (final id in stored.answers) {
+    if (answers(id)) return null;
+  }
+  return earlierHolds;
 }
 
 const String _openWebUiRegenerationAttemptMetadataKey =
@@ -1722,6 +2025,7 @@ void _settleFailedOpenWebUiRegeneration({
   required Object error,
   required ChatSendPlaceholderHandle? placeholder,
   required String? submittedTaskId,
+  required ApiAuthSnapshot? authSnapshot,
 }) {
   if (placeholder == null) return;
   final ownedAssistant = _ownedMarkedOpenWebUiRegenerationPlaceholder(
@@ -1739,8 +2043,15 @@ void _settleFailedOpenWebUiRegeneration({
     api?.cancelStreamingMessage(ownedAssistant.id);
   }
   final metadataTaskId = metadata?['taskId']?.toString();
-  if (metadataTaskId != submittedTaskId) {
-    _stopOpenWebUiTaskQuietly(api, metadataTaskId);
+  if (metadataTaskId != null && metadataTaskId != submittedTaskId) {
+    unawaited(
+      _stopRequestTasksQuietly(
+        api,
+        administrator: _maySingleTasksBeStopped(ref),
+        taskIds: [metadataTaskId],
+        session: authSnapshot,
+      ),
+    );
   }
   (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
       .failLastStreamingAssistant(
@@ -1748,13 +2059,4 @@ void _settleFailedOpenWebUiRegeneration({
         assistantMessageId: placeholder.assistantMessageId,
       );
   _clearOpenWebUiRegenerationAttemptMarker(ref, placeholder);
-}
-
-void _stopOpenWebUiTaskQuietly(ApiService? api, String? taskId) {
-  if (api == null || taskId == null || taskId.isEmpty) return;
-  unawaited(() async {
-    try {
-      await api.stopTask(taskId);
-    } catch (_) {}
-  }());
 }

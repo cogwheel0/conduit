@@ -1,0 +1,27 @@
+{
+  "id": "chat-7c1f0b2a",
+  "title": "Rewriting the sync engine",
+  "updatedAtMs": 1758412800000,
+  "pinned": true,
+  "archived": false,
+  "model": "gpt-4o",
+  "tags": [
+    "work",
+    "architecture"
+  ],
+  "shared": true,
+  "readOnly": true,
+  "unread": false,
+  "onDevice": false,
+  "answering": false,
+  "awaitingApproval": false,
+  "menu": {
+    "share": false,
+    "duplicate": false,
+    "move": false,
+    "markUnread": false,
+    "generateTitle": false,
+    "export": false,
+    "tags": false
+  }
+}

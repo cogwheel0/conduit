@@ -123,6 +123,36 @@ void main() {
     check(item).isNull();
   });
 
+  test('an engine that cannot work now is greyed, and says so when chosen', () {
+    final parts = buildNativeAudioSheetParts(
+      l10n,
+      const AppSettings(ttsEngine: TtsEngine.server),
+      availability: const NativeVoiceEngineAvailability(
+        serverRecognition: false,
+        serverSpeech: false,
+      ),
+    );
+    final sections = parts.mainSections;
+    NativeSheetItemConfig row(String id) => sections
+        .expand((section) => section.items)
+        .singleWhere((item) => item.id == id);
+    bool enabled(String rowId, String option) =>
+        row(rowId).options.singleWhere((o) => o.id == option).enabled;
+
+    check(enabled('stt-engine', 'serverOnly')).isFalse();
+    check(enabled('stt-engine', 'deviceOnly')).isTrue();
+    check(enabled('tts-engine', 'server')).isFalse();
+    // Device recognition is chosen and works: no warning under it.
+    final stt = sections.singleWhere(
+      (section) => section.items.any((item) => item.id == 'stt-engine'),
+    );
+    check(stt.footer).isNull();
+    final tts = sections.singleWhere(
+      (section) => section.items.any((item) => item.id == 'tts-engine'),
+    );
+    check(tts.footer).equals(l10n.ttsServerUnavailableWarning);
+  });
+
   test('native barge-in toggle is off by default', () {
     final parts = buildNativeAudioSheetParts(l10n, const AppSettings());
     final bargeIn = parts.mainSections
@@ -152,7 +182,16 @@ void main() {
               .singleWhere((item) => item.id == 'voice-barge-in');
 
           check(bargeIn.kind).equals(NativeSheetItemKind.toggle);
-          check(bargeIn.value).equals(enabled);
+          if (stt == SttPreference.serverOnly) {
+            check(bargeIn.disabled).isTrue();
+            check(bargeIn.value).equals(false);
+            check(bargeIn.subtitle)
+                .equals(l10n.voiceBargeInDeviceOnlyDescription);
+          } else {
+            check(bargeIn.disabled).isFalse();
+            check(bargeIn.value).equals(enabled);
+            check(bargeIn.subtitle).equals(l10n.voiceBargeInDescription);
+          }
         });
       }
     }
@@ -247,8 +286,16 @@ void main() {
           .singleWhere((item) => item.id == 'tts-speed');
 
       check(speed.value).equals('1.25');
-      check(speed.options.map((option) => option.label))
-          .deepEquals(['0.75×', '1×', '1.25×', '1.5×', '2×']);
+      check(speed.options.map((option) => option.label)).deepEquals([
+        '0.25×',
+        '0.5×',
+        '0.75×',
+        '1×',
+        '1.25×',
+        '1.5×',
+        '1.75×',
+        '2×',
+      ]);
       check(speed.subtitle).isNull();
     }
   });

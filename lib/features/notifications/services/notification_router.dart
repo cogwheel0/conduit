@@ -5,25 +5,14 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
+import 'package:conduit_core/features/notifications/services/notification_policy.dart';
 import 'package:conduit_core/features/notifications/services/notification_preview_text.dart';
 
 import 'local_notification_service.dart';
 import 'notification_sound_service.dart';
 
-/// The visible surface a notification was routed to (or why it was dropped).
-enum NotificationSurface {
-  /// In-app banner (app foreground).
-  banner,
-
-  /// OS system notification (app background).
-  system,
-
-  /// Passed gating but no visible surface (the relevant surface pref is off).
-  silent,
-
-  /// Suppressed by gating (pref off, duplicate, or currently viewing target).
-  suppressed,
-}
+export 'package:conduit_core/features/notifications/services/notification_policy.dart'
+    show NotificationSurface;
 
 /// Claims [dedupKey] before a system notification for it is posted, and says
 /// whether this app may post it. [localNotificationId] is the id the posted
@@ -173,13 +162,15 @@ class NotificationRouter {
     // 1. Master toggle: the switch of the account the notification belongs
     // to, not the active account's. Hermes and Direct follow the
     // device-level switch (see notificationsEnabledForScope).
-    final enabled =
-        _scopeNotificationsEnabled?.call(notification.scope) ??
-        settings.notificationsEnabled;
-    if (!enabled) return NotificationSurface.suppressed;
-
     // 2. Per-kind toggle.
-    if (!_kindEnabled(notification.kind, settings)) {
+    // Both silence alerts only. As in Open WebUI, a channel message still
+    // counts as unread: it goes on through the counting steps below and
+    // stops before anything alerts.
+    final alerts =
+        (_scopeNotificationsEnabled?.call(notification.scope) ??
+            settings.notificationsEnabled) &&
+        notificationKindEnabled(notification.kind, settings);
+    if (!alerts && notification.kind != NotificationKind.channelMessage) {
       return NotificationSurface.suppressed;
     }
 
@@ -258,8 +249,15 @@ class NotificationRouter {
     if (notification.kind == NotificationKind.channelMessage &&
         !alreadyCounted) {
       _onChannelUnread(notification);
+      // A push for the same message may still come in the foreground, as
+      // in step 3's background.
+      if (!alreadyClaimed &&
+          !notification.sharesPushDedupKey &&
+          _pushCovers(notification)) {
+        _countedByFrame.record(notification);
+      }
     }
-    if (!alert) return NotificationSurface.suppressed;
+    if (!alert || !alerts) return NotificationSurface.suppressed;
     if (settings.notificationSound && settings.notificationSoundAlways) {
       await _sound.play();
       if (signedOutSince()) return NotificationSurface.suppressed;
@@ -292,21 +290,6 @@ class NotificationRouter {
         return NotificationSurface.system;
       }
       return NotificationSurface.silent;
-    }
-  }
-
-  bool _kindEnabled(NotificationKind kind, AppSettings settings) {
-    switch (kind) {
-      case NotificationKind.chatCompletion:
-      case NotificationKind.replyFailed:
-        return settings.notificationChatEnabled;
-      case NotificationKind.channelMessage:
-        return settings.notificationChannelEnabled;
-      case NotificationKind.scheduledTask:
-        return settings.notificationScheduledEnabled;
-      case NotificationKind.pushTest:
-        // A test push only proves delivery; it is never shown here.
-        return false;
     }
   }
 

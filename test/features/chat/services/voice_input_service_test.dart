@@ -363,6 +363,30 @@ void main() {
     },
   );
 
+  test(
+    'willUseNativeLocalStt tracks native availability without iOS response-wait capture',
+    () async {
+      final nativeStt = _FakeNativeSttService();
+      final service = _SupportedVoiceInputService(
+        nativeStt: nativeStt,
+        serverSpeech: () => OpenWebUiServerSpeech(_MockApiService()),
+        supportsNativeResponseWaitCapture: false,
+      );
+
+      await service.initialize(forceLocalStt: true);
+      check(service.willUseNativeLocalStt).isTrue();
+
+      service.updatePreference(SttPreference.serverOnly);
+      check(service.willUseNativeLocalStt).isFalse();
+
+      service.updatePreference(SttPreference.deviceOnly);
+      check(service.willUseNativeLocalStt).isTrue();
+
+      await service.dispose();
+      await nativeStt.dispose();
+    },
+  );
+
   group('VoiceInputService server STT consumers', () {
     test('cancels a queued server recorder start after stop', () async {
       final recorder = _FakeServerVadRecorder();
@@ -706,39 +730,251 @@ void main() {
     });
 
     test('still hands a held call recorder over to the device', () async {
-      (await service.beginListeningEvents()).listen((_) {});
+      final iosService = _SupportedVoiceInputService(
+        nativeStt: _FakeNativeSttService(),
+        serverSpeech: () => OpenWebUiServerSpeech(api),
+        serverVadRecorderFactory: () => recorder,
+        vadHandlerFactory: () => vad,
+        holdsServerRecorderForResponseWait: true,
+      )..updatePreference(SttPreference.serverOnly);
+      addTearDown(iosService.dispose);
+      await iosService.initialize();
+
+      (await iosService.beginListeningEvents()).listen((_) {});
       await pumpEventQueue();
       vad.endSpeech(speech);
       await pumpEventQueue();
       reply.complete(const {'text': 'over to you'});
       await pumpEventQueue();
-      check(service.isHoldingServerRecorderForResponse).isTrue();
+      check(iosService.isHoldingServerRecorderForResponse).isTrue();
 
       // Releasing the held recorder is the start's own stop.
-      service.updatePreference(SttPreference.deviceOnly);
-      await service.startListening();
+      iosService.updatePreference(SttPreference.deviceOnly);
+      await iosService.startListening();
 
-      check(service.isHoldingServerRecorderForResponse).isFalse();
-      check(service.isUsingNativeLocalStt).isTrue();
+      check(iosService.isHoldingServerRecorderForResponse).isFalse();
+      check(iosService.isUsingNativeLocalStt).isTrue();
     });
 
     test('ends a call without waiting for a transcript it left', () async {
-      final events = await service.beginListeningEvents();
+      final iosService = _SupportedVoiceInputService(
+        nativeStt: _FakeNativeSttService(),
+        serverSpeech: () => OpenWebUiServerSpeech(api),
+        serverVadRecorderFactory: () => recorder,
+        vadHandlerFactory: () => vad,
+        holdsServerRecorderForResponseWait: true,
+      )..updatePreference(SttPreference.serverOnly);
+      addTearDown(() async {
+        if (!reply.isCompleted) reply.complete(const {'text': ''});
+        await iosService.dispose();
+      });
+      await iosService.initialize();
+
+      final events = await iosService.beginListeningEvents();
       final subscription = events.listen((_) {});
       await pumpEventQueue();
       vad.endSpeech(speech);
       await pumpEventQueue();
-      check(service.isHoldingServerRecorderForResponse).isTrue();
+      check(iosService.isHoldingServerRecorderForResponse).isTrue();
 
       // Hanging up detaches from the transcript before stopping.
       await subscription.cancel();
       var stopped = false;
-      unawaited(service.stopListening().then((_) => stopped = true));
+      unawaited(iosService.stopListening().then((_) => stopped = true));
       await pumpEventQueue();
 
       check(stopped).isTrue();
-      check(service.isHoldingServerRecorderForResponse).isFalse();
+      check(iosService.isHoldingServerRecorderForResponse).isFalse();
     });
+
+    test(
+      'releases the server recorder between call turns on Android and starts '
+      'turn 2 cleanly',
+      () async {
+        final recorders = <_FakeServerVadRecorder>[];
+        final vads = <_FakeVadHandler>[];
+        final firstRecorderCreated = Completer<_FakeServerVadRecorder>();
+        final secondRecorderCreated = Completer<_FakeServerVadRecorder>();
+        final turnApi = _MockApiService();
+        var turnNumber = 0;
+        when(
+          () => turnApi.transcribeSpeech(
+            audioBytes: any(named: 'audioBytes'),
+            fileName: any(named: 'fileName'),
+            mimeType: any(named: 'mimeType'),
+            language: any(named: 'language'),
+          ),
+        ).thenAnswer((_) async {
+          turnNumber++;
+          return {'text': turnNumber == 1 ? 'first turn' : 'second turn'};
+        });
+
+        final androidService = _SupportedVoiceInputService(
+          nativeStt: _FakeNativeSttService(),
+          serverSpeech: () => OpenWebUiServerSpeech(turnApi),
+          vadDisposeCooldown: Duration.zero,
+          serverVadRecorderFactory: () {
+            final created = _FakeServerVadRecorder();
+            recorders.add(created);
+            if (recorders.length == 1 && !firstRecorderCreated.isCompleted) {
+              firstRecorderCreated.complete(created);
+            } else if (recorders.length == 2 &&
+                !secondRecorderCreated.isCompleted) {
+              secondRecorderCreated.complete(created);
+            }
+            return created;
+          },
+          vadHandlerFactory: () {
+            final created = _FakeVadHandler();
+            vads.add(created);
+            return created;
+          },
+        )..updatePreference(SttPreference.serverOnly);
+        await androidService.initialize();
+
+        try {
+          final turn1Events = <VoiceTranscriptEvent>[];
+          final turn1Done = Completer<void>();
+          final turn1Sub = (await androidService.beginListeningEvents(
+            iosAudioSessionManagedExternally: true,
+          )).listen(turn1Events.add, onDone: turn1Done.complete);
+          final firstRecorder = await firstRecorderCreated.future;
+          await firstRecorder.started.future;
+
+          vads.single.endSpeech(speech);
+          await turn1Done.future;
+          await turn1Sub.cancel();
+
+          check(turn1Events.map((e) => (e.text, e.isFinal)))
+              .deepEquals([('first turn', true)]);
+          check(androidService.isHoldingServerRecorderForResponse).isFalse();
+          check(firstRecorder.calls).contains('stop');
+          check(await androidService.prepareResponseWaitHandoff()).isFalse();
+
+          final turn2Events = <VoiceTranscriptEvent>[];
+          final turn2Done = Completer<void>();
+          final turn2Sub = (await androidService.beginListeningEvents(
+            iosAudioSessionManagedExternally: true,
+          )).listen(turn2Events.add, onDone: turn2Done.complete);
+          final secondRecorder = await secondRecorderCreated.future;
+          await secondRecorder.started.future;
+
+          check(recorders[0].calls).contains('dispose');
+          check(recorders).length.equals(2);
+          check(secondRecorder.calls).contains('start-stream');
+
+          vads[1].endSpeech(speech);
+          await turn2Done.future;
+          await turn2Sub.cancel();
+
+          check(turn2Events.map((e) => (e.text, e.isFinal)))
+              .deepEquals([('second turn', true)]);
+          check(androidService.isHoldingServerRecorderForResponse).isFalse();
+          check(secondRecorder.calls).contains('stop');
+        } finally {
+          await androidService.dispose();
+          for (final created in recorders) {
+            await created.close();
+          }
+        }
+      },
+    );
+
+    test(
+      'holds the server recorder across call turns on iOS and resumes without '
+      'restarting',
+      () async {
+        final recorders = <_FakeServerVadRecorder>[];
+        final vads = <_FakeVadHandler>[];
+        final firstRecorderCreated = Completer<_FakeServerVadRecorder>();
+        final secondVadStart = Completer<void>();
+        final turnApi = _MockApiService();
+        var turnNumber = 0;
+        when(
+          () => turnApi.transcribeSpeech(
+            audioBytes: any(named: 'audioBytes'),
+            fileName: any(named: 'fileName'),
+            mimeType: any(named: 'mimeType'),
+            language: any(named: 'language'),
+          ),
+        ).thenAnswer((_) async {
+          turnNumber++;
+          return {'text': turnNumber == 1 ? 'first turn' : 'second turn'};
+        });
+
+        final iosService = _SupportedVoiceInputService(
+          nativeStt: _FakeNativeSttService(),
+          serverSpeech: () => OpenWebUiServerSpeech(turnApi),
+          holdsServerRecorderForResponseWait: true,
+          vadDisposeCooldown: Duration.zero,
+          serverVadRecorderFactory: () {
+            final created = _FakeServerVadRecorder();
+            recorders.add(created);
+            if (recorders.length == 1 && !firstRecorderCreated.isCompleted) {
+              firstRecorderCreated.complete(created);
+            }
+            return created;
+          },
+          vadHandlerFactory: () {
+            final created = _FakeVadHandler()
+              ..onStartListening = (count) {
+                if (count == 2 && !secondVadStart.isCompleted) {
+                  secondVadStart.complete();
+                }
+              };
+            vads.add(created);
+            return created;
+          },
+        )..updatePreference(SttPreference.serverOnly);
+        await iosService.initialize();
+
+        try {
+          final turn1Events = <VoiceTranscriptEvent>[];
+          final turn1Done = Completer<void>();
+          final turn1Sub = (await iosService.beginListeningEvents(
+            iosAudioSessionManagedExternally: true,
+          )).listen(turn1Events.add, onDone: turn1Done.complete);
+          final recorderInstance = await firstRecorderCreated.future;
+          await recorderInstance.started.future;
+
+          vads.single.endSpeech(speech);
+          await turn1Done.future;
+          await turn1Sub.cancel();
+
+          check(turn1Events.map((e) => (e.text, e.isFinal)))
+              .deepEquals([('first turn', true)]);
+          check(iosService.isHoldingServerRecorderForResponse).isTrue();
+          check(recorderInstance.calls).not((it) => it.contains('stop'));
+          check(await iosService.prepareResponseWaitHandoff()).isTrue();
+
+          final turn2Events = <VoiceTranscriptEvent>[];
+          final turn2Done = Completer<void>();
+          final turn2Sub = (await iosService.beginListeningEvents(
+            iosAudioSessionManagedExternally: true,
+          )).listen(turn2Events.add, onDone: turn2Done.complete);
+          await secondVadStart.future;
+
+          check(recorders).length.equals(1);
+          check(
+            recorderInstance.calls.where((call) => call == 'start-stream'),
+          ).length.equals(1);
+
+          vads.single.endSpeech(speech);
+          await turn2Done.future;
+          await turn2Sub.cancel();
+
+          check(turn2Events.map((e) => (e.text, e.isFinal)))
+              .deepEquals([('second turn', true)]);
+          check(iosService.isHoldingServerRecorderForResponse).isTrue();
+          check(recorderInstance.calls).not((it) => it.contains('stop'));
+        } finally {
+          await iosService.dispose();
+          for (final created in recorders) {
+            await created.close();
+          }
+        }
+      },
+    );
   });
 
   // Issues #752 and #853: stopping, the recording cap and the wait for
@@ -782,6 +1018,7 @@ void main() {
       Ref? ref,
       Duration noSpeech = const Duration(seconds: 90),
       Duration cap = const Duration(minutes: 10),
+      bool? holdsServerRecorderForResponseWait,
     }) async {
       final started = _SupportedVoiceInputService(
         ref: ref,
@@ -791,6 +1028,7 @@ void main() {
         vadHandlerFactory: () => vad,
         serverNoSpeechTimeout: noSpeech,
         serverRecordingMaxDuration: cap,
+        holdsServerRecorderForResponseWait: holdsServerRecorderForResponseWait,
       )..updatePreference(SttPreference.serverOnly);
       await started.initialize();
       return service = started;
@@ -872,7 +1110,10 @@ void main() {
     });
 
     test('a call keeps its recorder when the cap ends a turn', () async {
-      final voice = await start(cap: const Duration(milliseconds: 100));
+      final voice = await start(
+        cap: const Duration(milliseconds: 100),
+        holdsServerRecorderForResponseWait: true,
+      );
       final events = <VoiceTranscriptEvent>[];
       (await voice.beginListeningEvents()).listen(events.add);
       await pumpEventQueue();
@@ -1363,8 +1604,13 @@ class _FakeServerVadRecorder implements AudioCapturePort {
   final Object? startError;
   final Object? disposeError;
   final List<String> calls = <String>[];
-  final StreamController<Uint8List> audio =
-      StreamController<Uint8List>.broadcast();
+  late final StreamController<Uint8List> audio =
+      StreamController<Uint8List>.broadcast(
+        onListen: () {
+          if (!started.isCompleted) started.complete();
+        },
+      );
+  final Completer<void> started = Completer<void>();
 
   /// Holds [stop] open until it completes, like a slow platform recorder.
   Future<void>? stopGate;
@@ -1416,6 +1662,8 @@ class _FakeVadHandler extends Fake implements VadHandler {
 
   /// What the service passed to `startListening`.
   Map<Symbol, dynamic>? startArgs;
+  int startCount = 0;
+  void Function(int count)? onStartListening;
 
   /// Speech under way and not yet ended by a pause. Audio the VAD scores
   /// joins it, and [stopListening] hands it over, as the real handler does
@@ -1476,6 +1724,8 @@ class _FakeVadHandler extends Fake implements VadHandler {
       startArgs = invocation.namedArguments;
       final audio = invocation.namedArguments[#audioStream];
       _audio = (audio as Stream<Uint8List>?)?.listen(_score);
+      startCount++;
+      onStartListening?.call(startCount);
       return Future<void>.value();
     }
     return super.noSuchMethod(invocation);
@@ -1491,10 +1741,12 @@ class _SupportedVoiceInputService extends VoiceInputService {
     super.vadHandlerFactory,
     super.serverNoSpeechTimeout,
     super.serverRecordingMaxDuration,
+    super.vadDisposeCooldown,
     this.deviceLocaleTag = 'en-US',
     this.usesAutomaticNativeLanguage = true,
     this.supportsNativeResponseWaitCapture = false,
-  });
+    bool? holdsServerRecorderForResponseWait,
+  }) : _holdsServerRecorderForResponseWait = holdsServerRecorderForResponseWait;
 
   @override
   final String deviceLocaleTag;
@@ -1504,6 +1756,13 @@ class _SupportedVoiceInputService extends VoiceInputService {
 
   @override
   final bool supportsNativeResponseWaitCapture;
+
+  final bool? _holdsServerRecorderForResponseWait;
+
+  @override
+  bool get holdsServerRecorderForResponseWait =>
+      _holdsServerRecorderForResponseWait ??
+      super.holdsServerRecorderForResponseWait;
 
   @override
   bool get isSupportedPlatform => true;

@@ -76,6 +76,27 @@ class SocketService {
   final ServerConfig serverConfig;
   final bool websocketOnly;
   final bool allowWebsocketUpgrade;
+
+  /// Whether the server serves Engine.IO long-polling. Open WebUI with its
+  /// WebSocket support on, its default, serves a WebSocket alone and answers
+  /// every polling handshake 400, so there a connection never falls back to
+  /// polling.
+  ///
+  /// The server's config can arrive after the service is made (a first
+  /// sign-in has none stored). The connection that is up is kept; the answer
+  /// applies from the next attempt, and a polling fallback that is running
+  /// goes back to a WebSocket.
+  bool get allowPolling => _allowPolling;
+  bool _allowPolling;
+  set allowPolling(bool value) {
+    if (_allowPolling == value) return;
+    _allowPolling = value;
+    if (value || !_forcePollingFallback) return;
+    _forcePollingFallback = false;
+    if (_mayMaintainTransport && !isConnected) {
+      connectBestEffort(force: true, reason: 'server-serves-no-polling');
+    }
+  }
   final SocketFactory _socketFactory;
   final Duration _resumeReconnectWatchdogTimeout;
   final DateTime Function() _now;
@@ -88,6 +109,7 @@ class SocketService {
   bool _wasBackgrounded = false;
   bool _resumeReconnectInFlight = false;
   bool _signalReconnectOnConnect = false;
+  bool _hasConnected = false;
   bool _hasNetwork = true;
   int _backgroundActivityLeases = 0;
   final Set<String> _backgroundLeaseHandlerIds = <String>{};
@@ -136,6 +158,10 @@ class SocketService {
     try {
       final transport = engine.transport;
       if (transport != null) {
+        // On native platforms polling runs inside the library's WebSocket
+        // transport, which is named for that; the address says which it is.
+        final requested = transport.query?['transport'];
+        if (requested is String && requested.isNotEmpty) return requested;
         return transport.name ?? 'unknown';
       }
     } catch (_) {}
@@ -240,6 +266,7 @@ class SocketService {
     }
     for (final scope in scopes) {
       _removeBufferScope(scope);
+      _cancelUnownedForms(scope.events);
       scope.events.clear();
       scope.estimatedBytes = 0;
     }
@@ -315,6 +342,7 @@ class SocketService {
     final retainedEventCount = eventCount ?? scope.events.length;
     final retainedBytes = estimatedBytes ?? scope.estimatedBytes;
     _removeBufferScope(scope);
+    _cancelUnownedForms(scope.events);
     scope.events.clear();
     scope.estimatedBytes = 0;
     _recordReplayGap(
@@ -466,11 +494,13 @@ class SocketService {
     String? authToken,
     this.websocketOnly = false,
     this.allowWebsocketUpgrade = true,
+    bool allowPolling = true,
     SocketFactory? socketFactory,
     DateTime Function()? now,
     Duration resumeReconnectWatchdogTimeout =
         _defaultResumeReconnectWatchdogTimeout,
-  }) : _authToken = authToken,
+  }) : _allowPolling = allowPolling,
+       _authToken = authToken,
        _now = now ?? DateTime.now,
        _resumeReconnectWatchdogTimeout = resumeReconnectWatchdogTimeout,
        _socketFactory =
@@ -481,6 +511,8 @@ class SocketService {
     final phase = lifecycle.current;
     _isAppForeground = phase == null || phase.isForeground;
     _wasBackgrounded = phase != null && phase.isBackground;
+    _publishedForeground = _isAppForeground;
+    _publishedMayMaintainTransport = _mayMaintainTransport;
     _lifecycleSubscription = lifecycle.changes.listen(_onLifecyclePhase);
   }
 
@@ -513,6 +545,7 @@ class SocketService {
           }
         }
     }
+    _publishTransportPolicy();
   }
 
   Future<void> _reconnectAfterResume() async {
@@ -554,9 +587,17 @@ class SocketService {
     if (!shouldSignalReconnect) return;
 
     _signalReconnectOnConnect = false;
+    _announceReconnect();
+  }
+
+  /// Tells listeners a connection came back so they refresh what it may have
+  /// missed. That includes the user's devices: one that joined or left
+  /// meanwhile sent its `terminals:changed` to a socket that wasn't there.
+  void _announceReconnect() {
     if (!_reconnectController.isClosed) {
       _reconnectController.add(null);
     }
+    tetherDevicesChangedHandler?.call();
   }
 
   void _clearPendingResumeReconnect() {
@@ -572,6 +613,18 @@ class SocketService {
   }
 
   String? get sessionId => _socket?.id;
+
+  /// Whether a connection starts on a WebSocket, falling back to polling when
+  /// that fails and the server serves polling ([allowPolling]). In WebSocket
+  /// mode it does, and on a server that serves no polling; in polling mode, a
+  /// session that cannot upgrade (native platforms, see
+  /// [socketPollingCanUpgrade]) does too when the server allows WebSockets,
+  /// which keeps that mode's promise of a WebSocket when possible and polling
+  /// when it is blocked.
+  bool get _triesWebsocketFirst =>
+      websocketOnly ||
+      !allowPolling ||
+      (allowWebsocketUpgrade && !socketPollingCanUpgrade);
 
   /// How long the server's `execute:tool` call may wait for this client.
   static const Duration toolExecutionTimeout = Duration(seconds: 120);
@@ -599,6 +652,59 @@ class SocketService {
       _toolExecutionHandler = handler;
 
   SocketChatHandoffHandler? _chatHandoffHandler;
+
+  /// Whether MCP elicitation requests (`request:elicitation`) go to the
+  /// chat's stream, whose host draws a form for them. Off, they are
+  /// cancelled on arrival. Set by the owner that ties the service to an
+  /// account.
+  bool answersElicitation = false;
+
+  static const String _takenKey = 'conduit:interaction_taken';
+
+  /// Called by the handler that answers an interactive request [event]
+  /// handed to it: the stream of the answer whose tool asked, by its own
+  /// reading of the event's ids (a server id it has bound included). A
+  /// request no handler takes is cancelled at once.
+  static void markInteractionTaken(Map<String, dynamic> event) =>
+      event[_takenKey] = true;
+
+  /// Whether a handler took the interactive request [event].
+  static bool interactionTaken(Map<String, dynamic> event) =>
+      event[_takenKey] == true;
+
+  /// Answers `cancel` to an MCP form for this session that no handler has
+  /// taken, and marks it taken so that it is answered once. Whether it was.
+  bool _cancelUnownedForm(
+    Map<String, dynamic> event,
+    void Function(dynamic)? ack,
+  ) {
+    final data = event['data'];
+    if (ack == null ||
+        data is! Map ||
+        data['type'] != 'request:elicitation' ||
+        interactionTaken(event)) {
+      return false;
+    }
+    final session = _extractSessionId(event);
+    if (session != null && session != sessionId) return false;
+    markInteractionTaken(event);
+    ack(const <String, dynamic>{'action': 'cancel'});
+    return true;
+  }
+
+  void _cancelUnownedForms(
+    Iterable<(Map<String, dynamic>, void Function(dynamic)?)> events,
+  ) {
+    for (final (event, ack) in events) {
+      _cancelUnownedForm(event, ack);
+    }
+  }
+
+  /// Told when the user's Tether devices change what they offer (Open
+  /// WebUI's `terminals:changed`, sent to the account rather than a chat).
+  /// Set by the owner that ties the service to an account, and cleared
+  /// with it.
+  void Function()? tetherDevicesChangedHandler;
 
   /// Who answers `chat:handoff` events for this service, or null for nobody;
   /// a call then gets an `unsupported` reply. Set by the owner that ties the
@@ -655,6 +761,33 @@ class SocketService {
   bool get _mayMaintainTransport =>
       _hasNetwork && (_isAppForeground || _backgroundActivityLeases > 0);
 
+  /// Whether the transport is kept up now: the network is reachable, and the
+  /// app is in the foreground or a background activity lease holds it.
+  bool get mayMaintainTransport => _mayMaintainTransport;
+
+  final _transportPolicyController = StreamController<void>.broadcast();
+  bool _publishedForeground = true;
+  bool _publishedMayMaintainTransport = true;
+
+  /// Emits when [isAppForeground] or [mayMaintainTransport] changes. A return
+  /// to the foreground while offline, for one, connects nothing, so neither
+  /// [healthStream] nor [onReconnect] says it happened.
+  Stream<void> get transportPolicyChanges => _transportPolicyController.stream;
+
+  void _publishTransportPolicy() {
+    final foreground = _isAppForeground;
+    final mayMaintain = _mayMaintainTransport;
+    if (foreground == _publishedForeground &&
+        mayMaintain == _publishedMayMaintainTransport) {
+      return;
+    }
+    _publishedForeground = foreground;
+    _publishedMayMaintainTransport = mayMaintain;
+    if (!_transportPolicyController.isClosed) {
+      _transportPolicyController.add(null);
+    }
+  }
+
   /// Starts a connection that has no caller awaiting its result while still
   /// observing every asynchronous failure. Lifecycle/provider kicks are
   /// intentionally best-effort, but an ignored error Future would otherwise
@@ -699,6 +832,9 @@ class SocketService {
   void updateNetworkAvailability(bool available) {
     if (_hasNetwork == available) return;
     _hasNetwork = available;
+    // A polling fallback chosen while the way to the server was failing
+    // says nothing about it once the network is back.
+    if (!available) _forcePollingFallback = false;
     _applyTransportActivityPolicy();
     if (_mayMaintainTransport && !isConnected) {
       connectBestEffort(force: true, reason: 'network-available');
@@ -722,6 +858,7 @@ class SocketService {
   }
 
   void _applyTransportActivityPolicy() {
+    _publishTransportPolicy();
     if (_mayMaintainTransport) {
       _setAutomaticReconnection(true);
       if (isConnected) _startHeartbeat();
@@ -822,19 +959,29 @@ class SocketService {
     final path = '/ws/socket.io';
 
     final usePollingFallback = _forcePollingFallback;
-    final effectiveWebsocketOnly = websocketOnly && !usePollingFallback;
-    final usePollingOnly = !effectiveWebsocketOnly && !allowWebsocketUpgrade;
+    final effectiveWebsocketOnly = _triesWebsocketFirst && !usePollingFallback;
+    // On native platforms a polling session cannot move to a WebSocket (see
+    // socketPollingCanUpgrade), so there polling means polling alone.
+    final upgradeFromPolling =
+        !effectiveWebsocketOnly &&
+        allowWebsocketUpgrade &&
+        socketPollingCanUpgrade;
     final transports = effectiveWebsocketOnly
         ? const ['websocket']
-        : usePollingOnly
-        ? const ['polling']
-        : const ['polling', 'websocket'];
+        : upgradeFromPolling
+        ? const ['polling', 'websocket']
+        : const ['polling'];
 
     final builder = io.OptionBuilder()
+        // socket_io_client keeps one Manager per host and hands it to the next
+        // socket for that host with the options it was first made with. Each
+        // connection here gets its own, or a change of transports (the polling
+        // fallback, or the server's policy arriving) would reuse the old ones.
+        .enableForceNew()
         // Transport selection switches between WebSocket-only and polling fallback
         .setTransports(transports)
-        .setRememberUpgrade(!effectiveWebsocketOnly && allowWebsocketUpgrade)
-        .setUpgrade(!effectiveWebsocketOnly && allowWebsocketUpgrade)
+        .setRememberUpgrade(upgradeFromPolling)
+        .setUpgrade(upgradeFromPolling)
         // Tune reconnect/backoff and timeouts
         // Keep eventual recovery, but let a persistently unavailable Socket.IO
         // endpoint cool down. Foreground and connectivity transitions still
@@ -980,6 +1127,7 @@ class SocketService {
               scope: 'socket/dispatch',
             );
           }
+          _cancelUnownedForm(map, ackFn);
         }
       }
     }
@@ -1172,6 +1320,7 @@ class SocketService {
     _backgroundLeaseHandlerIds.clear();
     _reconnectController.close();
     _healthController.close();
+    _transportPolicyController.close();
     _connectionCompleter?.completeError(StateError('Service disposed'));
     _connectionCompleter = null;
     final pendingForcedConnect = _pendingForcedConnect;
@@ -1329,7 +1478,18 @@ class SocketService {
     // Emit health update
     _emitHealthUpdate();
 
-    _publishPendingResumeReconciliation();
+    // Any connection after the first is a reconnect, however it came back:
+    // Socket.IO reconnecting this socket (socket_io_client 3 sends
+    // `reconnect` to the manager alone, so only `connect` arrives here), or a
+    // new socket after the network gate, a resume or a chat's lease.
+    final reconnected = _hasConnected;
+    _hasConnected = true;
+    if (reconnected) {
+      _clearPendingResumeReconnect();
+      _announceReconnect();
+    } else {
+      _publishPendingResumeReconciliation();
+    }
   }
 
   void _handleReconnectAttempt(dynamic attempt) {
@@ -1397,9 +1557,7 @@ class SocketService {
     _connectionCompleter = null;
 
     // Notify listeners that a reconnection occurred so they can refresh state
-    if (!_reconnectController.isClosed) {
-      _reconnectController.add(null);
-    }
+    _announceReconnect();
     _clearPendingResumeReconnect();
 
     // Emit health update
@@ -1416,8 +1574,15 @@ class SocketService {
     );
 
     // If WebSocket-only handshake fails, retry once with polling+websocket
-    // transports to avoid endless spinners (issue #172).
-    if (websocketOnly && !_forcePollingFallback) {
+    // transports to avoid endless spinners (issue #172). Not on a server that
+    // serves no polling: it answers every polling handshake 400, and the
+    // fallback, cleared only by a successful connection, would keep it out of
+    // reach for good. Nor when the server could not be reached at all
+    // (refused, no route, no such host): polling would fail the same way.
+    if (_triesWebsocketFirst &&
+        allowPolling &&
+        !_forcePollingFallback &&
+        !_serverUnreachable(err)) {
       _forcePollingFallback = true;
       DebugLogger.warning(
         'WebSocket connect failed; retrying with polling fallback',
@@ -1432,6 +1597,27 @@ class SocketService {
     }
     _runPendingForcedConnectBestEffort(reason: 'connect-error');
   }
+
+  /// Whether a connect error says the server could not be reached at all:
+  /// a platform socket error from before any connection existed (refused, no
+  /// route, network down, a failed host lookup). A connection that was made
+  /// and then reset or timed out, or a WebSocket that was refused, may be a
+  /// proxy that blocks WebSockets, so those still fall back to polling.
+  static bool _serverUnreachable(Object? err) {
+    final text = '$err';
+    if (!text.startsWith('SocketException')) return false;
+    final lower = text.toLowerCase();
+    return _unreachableReasons.any(lower.contains);
+  }
+
+  static const _unreachableReasons = <String>[
+    'connection refused',
+    'failed host lookup',
+    'no route to host',
+    'network is unreachable',
+    'network is down',
+    'host is down',
+  ];
 
   void _handleReconnectFailed(dynamic _) {
     _isConnecting = false;
@@ -1552,8 +1738,11 @@ class SocketService {
       // read, and no user terminal open for the shell tools.
       'request:terminal' => const <String, dynamic>{},
       'request:terminal:state' => const <String, dynamic>{'connected': false},
-      // MCP elicitation has no form here; cancelling lets the tool go on.
-      'request:elicitation' => const <String, dynamic>{'action': 'cancel'},
+      // MCP elicitation, where the host has no form for it: cancelling
+      // lets the tool go on.
+      'request:elicitation' when !answersElicitation => const <String, dynamic>{
+        'action': 'cancel',
+      },
       // Conduit shows no voice avatar, so a gesture has nothing to play.
       'voice:play_animation' => const <String, dynamic>{
         'status': 'unavailable',
@@ -1567,8 +1756,21 @@ class SocketService {
       return;
     }
     // Says an interactive request was answered or timed out on the server.
-    // Conduit's prompts keep their own deadline, so there is nothing to do.
-    if (type == 'request:interaction:done') return;
+    // Conduit's prompts keep their own deadline; only an MCP form, which a
+    // host that draws them holds, is taken down by it.
+    if (type == 'request:interaction:done' && !answersElicitation) return;
+
+    // Open WebUI 0.13.5 names it `machines:changed`.
+    if (type == 'terminals:changed' || type == 'machines:changed') {
+      tetherDevicesChangedHandler?.call();
+      return;
+    }
+
+    // Open WebUI 0.13.4 sends what older servers sent as `events:app` here.
+    if (type == 'channel:app') {
+      _handleAppEvent((event as Map)['data']);
+      return;
+    }
 
     // A direct tool call is consumed here for the same reason: the server
     // blocks until this session answers, whichever chat is open.
@@ -1629,6 +1831,20 @@ class SocketService {
       sessionId: sessionId,
       messageId: messageId,
     );
+    // An MCP form neither an answer's stream nor a pending send here takes:
+    // cancelled at once, as the web client cancels one for a chat that is
+    // not open, rather than left for the server's timeout.
+    // A pending send holds a form only for its own chat or answer: one
+    // buffering another chat's answer on this session owns nothing of it.
+    final holdsForm =
+        bufferScope != null &&
+        ((chatId != null &&
+                bufferScope.aliases.contains(
+                  _conversationBufferAlias(chatId),
+                )) ||
+            (messageId != null &&
+                bufferScope.aliases.contains(_messageBufferAlias(messageId))));
+    if (!holdsForm && _cancelUnownedForm(map, ackFn)) return;
     if (bufferScope != null) {
       _bufferChatEvent(bufferScope, map, ackFn);
     }
@@ -1805,6 +2021,7 @@ class SocketService {
         eventCount: scope.events.length + 1,
         estimatedBytes: scope.estimatedBytes + estimatedBytes,
       );
+      _cancelUnownedForm(event, ack);
       return;
     }
     if (scope.events.length >= maxBufferedEventsPerScope) {
@@ -1814,6 +2031,7 @@ class SocketService {
         eventCount: scope.events.length + 1,
         estimatedBytes: scope.estimatedBytes + estimatedBytes,
       );
+      _cancelUnownedForm(event, ack);
       return;
     }
     if (scope.estimatedBytes + estimatedBytes > maxBufferedBytesPerScope) {
@@ -1823,6 +2041,7 @@ class SocketService {
         eventCount: scope.events.length + 1,
         estimatedBytes: scope.estimatedBytes + estimatedBytes,
       );
+      _cancelUnownedForm(event, ack);
       return;
     }
     scope.events.add((Map<String, dynamic>.from(event), ack));

@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show isLocallyMintedDirectModel;
@@ -28,6 +27,7 @@ import 'package:conduit_core/features/channels/providers/channel_providers.dart'
 
 import '../../channels/utils/channel_request_owner.dart';
 import '../../channels/widgets/channel_form_dialog.dart';
+import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
@@ -97,7 +97,32 @@ const channelSidebarCreateAction = SidebarCreateAction(
   handler: _createChannel,
 );
 
-Future<void> _startNewChat(BuildContext context, WidgetRef ref) async {
+/// How a New Chat went.
+enum NewChatStart {
+  started,
+
+  /// Something newer came first while the model was looked up (another
+  /// chat, a page, a message sent): nothing started, and nothing to say.
+  overtaken,
+
+  /// No model to start one with: the person was told.
+  failed,
+}
+
+/// The native drawer's New Chat: as the Chats history's, whichever history
+/// the hidden Flutter sidebar shows.
+Future<NewChatStart> startNewChatFromNativeDrawer(
+  BuildContext context,
+  WidgetRef ref,
+) => _startNewChat(context, ref, anyHistory: true);
+
+/// Unless [anyHistory], a model lookup outlived by a switch to another
+/// history starts nothing.
+Future<NewChatStart> _startNewChat(
+  BuildContext context,
+  WidgetRef ref, {
+  bool anyHistory = false,
+}) async {
   ConduitHaptics.selectionClick();
   final sliding = ref.read(appSettingsProvider).slidingSidebarEnabled;
   if (sliding) {
@@ -128,13 +153,14 @@ Future<void> _startNewChat(BuildContext context, WidgetRef ref) async {
             selectionGeneration &&
         (!ref.read(isManualModelSelectionProvider) ||
             (manual && identical(ref.read(selectedModelProvider), selected))) &&
-        ref.read(sidebarSelectedHistoryTabProvider) == SidebarTabId.chats;
+        (anyHistory ||
+            ref.read(sidebarSelectedHistoryTabProvider) == SidebarTabId.chats);
     var modelsFailed = false;
     final models = await ref.read(modelsProvider.future).catchError((Object _) {
       modelsFailed = true;
       return <Model>[];
     });
-    if (!context.mounted || !isCurrent()) return;
+    if (!context.mounted || !isCurrent()) return NewChatStart.overtaken;
     // This history starts chats on every backend but Hermes, which has its
     // own. Otherwise the choice follows the default a new chat restores.
     final usable = [
@@ -156,14 +182,14 @@ Future<void> _startNewChat(BuildContext context, WidgetRef ref) async {
           .read(optimizedStorageServiceProvider)
           .getLocalDefaultModel()
           .catchError((Object _) => null);
-      if (!context.mounted || !isCurrent()) return;
+      if (!context.mounted || !isCurrent()) return NewChatStart.overtaken;
       model = candidates.where((model) => model.id == cached?.id).firstOrNull;
     }
     if (model == null && candidates.isNotEmpty) {
       final serverDefault = await api?.getDefaultModel().catchError(
         (Object _) => null,
       );
-      if (!context.mounted || !isCurrent()) return;
+      if (!context.mounted || !isCurrent()) return NewChatStart.overtaken;
       model =
           candidates.where((model) => model.id == serverDefault).firstOrNull ??
           candidates.where((model) => model.name == serverDefault).singleOrNull;
@@ -182,7 +208,7 @@ Future<void> _startNewChat(BuildContext context, WidgetRef ref) async {
             ? l10n.failedToLoadModels
             : l10n.noModelsAvailable,
       );
-      return;
+      return NewChatStart.failed;
     }
     chat.startNewChat(ref, modelForNewConversation: model);
   } else {
@@ -190,6 +216,7 @@ Future<void> _startNewChat(BuildContext context, WidgetRef ref) async {
   }
   NavigationService.router.go(Routes.chat);
   _closeSidebarIfNeeded(context);
+  return NewChatStart.started;
 }
 
 /// Messages the person has sent in the open transcript. Without one there is
@@ -245,9 +272,9 @@ Future<void> _createChannel(BuildContext context, WidgetRef ref) async {
   }
 
   try {
-    final json = await api.createChannel(
+    final channel = await createGroupChannel(
+      api,
       name: result.name,
-      type: 'group',
       description: result.description,
       isPrivate: result.isPrivate,
     );
@@ -261,7 +288,7 @@ Future<void> _createChannel(BuildContext context, WidgetRef ref) async {
       return;
     }
 
-    ref.read(channelsListProvider.notifier).addChannel(Channel.fromJson(json));
+    ref.read(channelsListProvider.notifier).addChannel(channel);
   } catch (error, stackTrace) {
     DebugLogger.error(
       'create-channel-failed',

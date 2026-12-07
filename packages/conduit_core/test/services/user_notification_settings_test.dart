@@ -22,10 +22,10 @@ void main() {
     );
     api.dio.httpClientAdapter = server;
 
-    final saved = await api.updateUserNotificationSettings(
+    final saved = (await api.updateUserNotificationSettings(
       notificationEnabled: true,
       notificationSound: false,
-    );
+    ))!;
 
     check(server.settings['ui'] as Map<String, dynamic>).deepEquals({
       'theme': 'dark',

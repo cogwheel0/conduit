@@ -10,6 +10,12 @@ final class PreferenceKeys {
   static const String highContrast = 'high_contrast';
   static const String computerEnabled = 'computer_enabled';
   static const String showComposerNotesButton = 'show_composer_notes_button';
+  static const String showModelNameInComposer = 'show_model_name_in_composer';
+
+  /// Device-wide: whether the Hermes chat list shows scheduled job runs.
+  static const String hermesShowScheduledSessions =
+      'hermes_show_scheduled_sessions_v1';
+
   static const String darkMode = 'dark_mode';
   static const String slidingSidebarEnabled = 'sliding_sidebar_enabled';
   static const String defaultModel = 'default_model';
@@ -121,6 +127,13 @@ final class PreferenceKeys {
   /// Device-wide, not per account: scheduled tasks come from Hermes.
   static const String notificationScheduledEnabled =
       'notification_scheduled_enabled';
+  /// Device-wide: reminders of the Open WebUI calendar events.
+  static const String notificationCalendarEnabled =
+      'notification_calendar_enabled';
+  /// Device-wide: the calendar reminders handed to the OS, per account, so
+  /// one that already fired is not posted again.
+  static const String calendarRemindersDelivered =
+      'calendar_reminders_delivered';
 
   // Push notifications. Device-wide, never account-scoped: one toggle covers
   // every account and connection, and no key or token is stored here.
@@ -144,6 +157,11 @@ final class PreferenceKeys {
 
   /// When every target was last checked against its server, in epoch ms.
   static const String pushLastFullReconcile = 'push_last_full_reconcile_v1';
+
+  /// Channel messages alert only when they mention the user or arrive in a
+  /// direct message. Local only; the desktop offers it.
+  static const String notificationChannelMentionsOnly =
+      'notification_channel_mentions_only';
 
   // Hermes Agent (direct second backend) — non-secret config. The API key and
   // long-term memory session key are secrets and live in SecureCredentialStorage.
@@ -206,6 +224,11 @@ final class PreferenceKeys {
   /// their sessions. The next start forgets them before any can open.
   static const String libreChatClearPending = 'librechat_clear_pending_v1';
 
+  /// The ids of the screens the person chose native in Labs
+  /// (`NativeScreenEntry.id`). Device-wide; a build that cannot show them
+  /// keeps the list and does not follow it.
+  static const String nativeScreens = 'native_screens_v1';
+
   /// Non-secret boot hint only. Direct profile contents and credentials live
   /// exclusively in SecureCredentialStorage.
   static const String directConnectionsConfigured =
@@ -255,6 +278,23 @@ final class PreferenceKeys {
   /// `caches` box (it needs a synchronous read). Combined with a safe-encoded
   /// server id: `transport_options:<safeServerId>`.
   static const String transportOptionsPrefix = 'transport_options';
+}
+
+/// The light or dark choice stored under [PreferenceKeys.themeMode].
+enum StoredThemeMode {
+  light,
+  dark,
+  system;
+
+  /// The phone app stores Flutter's `ThemeMode.dark` and the shared settings
+  /// service stores `dark`; on the phone both share one store, so either
+  /// form reads the same. Anything else, a newer build's mode or a corrupted
+  /// value, is [system] rather than an error.
+  static StoredThemeMode parse(String? stored) => switch (stored) {
+    'light' || 'ThemeMode.light' => light,
+    'dark' || 'ThemeMode.dark' => dark,
+    _ => system,
+  };
 }
 
 final class LegacyPreferenceKeys {

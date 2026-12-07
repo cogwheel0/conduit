@@ -150,11 +150,107 @@ enum PlatformNativeSheetItemKind {
   /// Each option's swatches paint its preview; one with dark swatches too
   /// previews both halves.
   appearanceTiles,
+
+  /// A day as a compact date control: value is local ISO 8601 without a
+  /// zone; min and max are the first and last days, in epoch milliseconds.
+  date,
+
+  /// A time of day as a compact time control; value as for [date].
+  time,
+
+  /// One read-only line of a comparison: title is the line; value is
+  /// `added`, `removed` or `context`; subtitle is what VoiceOver reads.
+  diffLine,
+
+  /// Source code, monospaced, filling the page it is the only row of; value
+  /// is the code, sent back as a text row's is; disabled reads only.
+  code,
 }
 
 /// Whether a keyboard attachment row turns an option on and off, or runs a
 /// command (attaching a file, opening a sheet).
 enum PlatformKeyboardAttachmentActionKind { toggle, command }
+
+/// A native screen Flutter can open: one value per screen moved to native.
+enum PlatformNativeScreen {
+  /// Debug builds only: proves the way in and out.
+  placeholder,
+
+  /// The sidebar's archived chats, as a screen of their own.
+  archivedChats,
+
+  /// Debug and profile builds only: the chat list's rows in SwiftUI, then
+  /// in UIKit, to measure which the native list should use.
+  chatListMeasureSwiftUI,
+  chatListMeasureUIKit,
+}
+
+/// How a native screen ended.
+enum PlatformNativeScreenExit {
+  /// Not shown: this build or platform has no such screen, or another native
+  /// screen is up.
+  unavailable,
+
+  /// The person went back.
+  closed,
+
+  /// The person picked a chat for Flutter to open, named by `chatId`.
+  openChat,
+
+  /// The person asked to share the chat named by `chatId`: Flutter shows its
+  /// share sheet for it.
+  shareChat,
+}
+
+/// The activation of the window a native screen covers, as iOS reports it.
+enum PlatformSceneActivation {
+  foregroundActive,
+  foregroundInactive,
+  background,
+}
+
+/// What a native drawer shows: one value per drawer content.
+enum PlatformNativeDrawerContent {
+  /// Debug and profile builds only: proves the drawer's movement and its
+  /// hand-offs, and measures its lag.
+  placeholder,
+}
+
+/// What the drawer asks Flutter to do.
+enum PlatformNativeDrawerHandOffKind {
+  /// Open the chat named by `id`, as the protocol's `chats.list` gives it.
+  openChat,
+  newChat,
+  openSettings,
+
+  /// Open the folder page of the folder named by `id`.
+  openFolder,
+
+  /// Open the page of the sidebar destination named by `id`: `hermes`,
+  /// `notes`, `terminal` or `channels`.
+  openDestination,
+}
+
+/// How Flutter took a hand-off.
+enum PlatformNativeDrawerHandOffOutcome {
+  /// Done: the drawer closes.
+  committed,
+
+  /// Dropped, as when something newer took over: the drawer stays. Settings
+  /// is the exception: it waits for the drawer to go before it opens, so
+  /// when it is dropped the drawer has already gone.
+  cancelled,
+
+  /// It did not work, and Flutter shows its usual message, which it draws
+  /// under the drawer: the drawer closes so it can be read.
+  failed,
+
+  /// This build does not do it yet: the drawer stays.
+  unsupported,
+}
+
+/// How a system-browser sign-in ended.
+enum PlatformBrowserAuthOutcome { success, cancelled, unavailable, failed }
 
 class PlatformBackgroundStreamLease {
   PlatformBackgroundStreamLease({
@@ -1619,6 +1715,12 @@ class PlatformNativeSheetItem {
     this.accent,
     this.usesProfileAvatar,
     this.filterAllLabel,
+    this.confirmMessage,
+    this.disabled,
+    this.keyboard,
+    this.passwordRole,
+    this.rowActions,
+    this.symbolColor,
   });
 
   String id;
@@ -1693,6 +1795,29 @@ class PlatformNativeSheetItem {
 
   String? filterAllLabel;
 
+  /// Asked before the row acts; the row's title confirms.
+  String? confirmMessage;
+
+  /// Shown dimmed, and does nothing when tapped.
+  bool? disabled;
+
+  /// The keyboard a text row brings up: `url`, `email`, `number`, or the
+  /// default when null.
+  String? keyboard;
+
+  /// For a secure row holding the account's own password: `current`, or
+  /// `newPassword` for one being set. Null marks any other secret (an API
+  /// key, a token), which the system must not offer to save as a password.
+  String? passwordRole;
+
+  /// What else the row can do, besides what a tap does: a long press lists
+  /// them, and a swipe offers them where the page is not reordering.
+  List<PlatformNativeSheetRowAction>? rowActions;
+
+  /// The colour the row's symbol is drawn in, as ARGB, in place of the
+  /// page's tint: a calendar's own colour, say.
+  int? symbolColor;
+
   List<Object?> _toList() {
     return <Object?>[
       id,
@@ -1728,6 +1853,12 @@ class PlatformNativeSheetItem {
       accent,
       usesProfileAvatar,
       filterAllLabel,
+      confirmMessage,
+      disabled,
+      keyboard,
+      passwordRole,
+      rowActions,
+      symbolColor,
     ];
   }
 
@@ -1771,6 +1902,13 @@ class PlatformNativeSheetItem {
       accent: result[30] as bool?,
       usesProfileAvatar: result[31] as bool?,
       filterAllLabel: result[32] as String?,
+      confirmMessage: result[33] as String?,
+      disabled: result[34] as bool?,
+      keyboard: result[35] as String?,
+      passwordRole: result[36] as String?,
+      rowActions: (result[37] as List<Object?>?)
+          ?.cast<PlatformNativeSheetRowAction>(),
+      symbolColor: result[38] as int?,
     );
   }
 
@@ -1815,7 +1953,13 @@ class PlatformNativeSheetItem {
         _deepEquals(checked, other.checked) &&
         _deepEquals(accent, other.accent) &&
         _deepEquals(usesProfileAvatar, other.usesProfileAvatar) &&
-        _deepEquals(filterAllLabel, other.filterAllLabel);
+        _deepEquals(filterAllLabel, other.filterAllLabel) &&
+        _deepEquals(confirmMessage, other.confirmMessage) &&
+        _deepEquals(disabled, other.disabled) &&
+        _deepEquals(keyboard, other.keyboard) &&
+        _deepEquals(passwordRole, other.passwordRole) &&
+        _deepEquals(rowActions, other.rowActions) &&
+        _deepEquals(symbolColor, other.symbolColor);
   }
 
   @override
@@ -1824,7 +1968,87 @@ class PlatformNativeSheetItem {
 
   @override
   String toString() {
-    return 'PlatformNativeSheetItem(id: $id, title: $title, subtitle: $subtitle, sfSymbol: $sfSymbol, iconAsset: $iconAsset, iconSize: $iconSize, showsDisclosure: $showsDisclosure, destructive: $destructive, dismissOnSelect: $dismissOnSelect, actionId: $actionId, actionValue: $actionValue, url: $url, kind: $kind, value: $value, placeholder: $placeholder, options: $options, sourceIndex: $sourceIndex, sourceUrl: $sourceUrl, sourceType: $sourceType, snippet: $snippet, faviconUrl: $faviconUrl, queries: $queries, links: $links, pending: $pending, min: $min, max: $max, divisions: $divisions, avatarName: $avatarName, avatarBytes: $avatarBytes, checked: $checked, accent: $accent, usesProfileAvatar: $usesProfileAvatar, filterAllLabel: $filterAllLabel)';
+    return 'PlatformNativeSheetItem(id: $id, title: $title, subtitle: $subtitle, sfSymbol: $sfSymbol, iconAsset: $iconAsset, iconSize: $iconSize, showsDisclosure: $showsDisclosure, destructive: $destructive, dismissOnSelect: $dismissOnSelect, actionId: $actionId, actionValue: $actionValue, url: $url, kind: $kind, value: $value, placeholder: $placeholder, options: $options, sourceIndex: $sourceIndex, sourceUrl: $sourceUrl, sourceType: $sourceType, snippet: $snippet, faviconUrl: $faviconUrl, queries: $queries, links: $links, pending: $pending, min: $min, max: $max, divisions: $divisions, avatarName: $avatarName, avatarBytes: $avatarBytes, checked: $checked, accent: $accent, usesProfileAvatar: $usesProfileAvatar, filterAllLabel: $filterAllLabel, confirmMessage: $confirmMessage, disabled: $disabled, keyboard: $keyboard, passwordRole: $passwordRole, rowActions: $rowActions, symbolColor: $symbolColor)';
+  }
+}
+
+/// One more thing a row can do, sent as its own control id.
+class PlatformNativeSheetRowAction {
+  PlatformNativeSheetRowAction({
+    required this.id,
+    required this.label,
+    this.sfSymbol,
+    required this.destructive,
+    this.confirmMessage,
+    this.detailId,
+  });
+
+  String id;
+
+  String label;
+
+  String? sfSymbol;
+
+  bool destructive;
+
+  /// Asked before it acts; the label confirms.
+  String? confirmMessage;
+
+  /// The page it opens instead of sending its id.
+  String? detailId;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      id,
+      label,
+      sfSymbol,
+      destructive,
+      confirmMessage,
+      detailId,
+    ];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeSheetRowAction decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeSheetRowAction(
+      id: result[0]! as String,
+      label: result[1]! as String,
+      sfSymbol: result[2] as String?,
+      destructive: result[3]! as bool,
+      confirmMessage: result[4] as String?,
+      detailId: result[5] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeSheetRowAction ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(label, other.label) &&
+        _deepEquals(sfSymbol, other.sfSymbol) &&
+        _deepEquals(destructive, other.destructive) &&
+        _deepEquals(confirmMessage, other.confirmMessage) &&
+        _deepEquals(detailId, other.detailId);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeSheetRowAction(id: $id, label: $label, sfSymbol: $sfSymbol, destructive: $destructive, confirmMessage: $confirmMessage, detailId: $detailId)';
   }
 }
 
@@ -2246,6 +2470,16 @@ class PlatformNativeSheetDetail {
     this.maxHeightFraction,
     this.trailingActionId,
     this.trailingActionSfSymbol,
+    this.trailingActionDetailId,
+    this.discardTitle,
+    this.discardMessage,
+    this.discardConfirmLabel,
+    this.discardCancelLabel,
+    this.busy,
+    this.announcement,
+    this.edited,
+    this.search,
+    this.calendar,
   });
 
   String id;
@@ -2269,6 +2503,36 @@ class PlatformNativeSheetDetail {
 
   String? trailingActionSfSymbol;
 
+  /// With it, the bar button pushes this page, as a row leading to it
+  /// would, rather than sending [trailingActionId].
+  String? trailingActionDetailId;
+
+  /// What the page asks before its unsaved changes are dropped, by Back,
+  /// a swipe back, or the sheet swiped away. Null drops them without asking.
+  String? discardTitle;
+
+  String? discardMessage;
+
+  String? discardConfirmLabel;
+
+  String? discardCancelLabel;
+
+  /// Working on what Done sent: Done waits, and the rows take no taps.
+  bool? busy;
+
+  /// Read out by assistive technology as the page is described with it.
+  String? announcement;
+
+  /// Holds changes not yet saved, made on this page or on the pages it
+  /// leads to: leaving asks the discard question.
+  bool? edited;
+
+  /// A search field above the rows, filtering them as the person types.
+  PlatformNativeSheetSearch? search;
+
+  /// A month calendar above the rows, the rows being the chosen day's.
+  PlatformNativeSheetMonthCalendar? calendar;
+
   List<Object?> _toList() {
     return <Object?>[
       id,
@@ -2281,6 +2545,16 @@ class PlatformNativeSheetDetail {
       maxHeightFraction,
       trailingActionId,
       trailingActionSfSymbol,
+      trailingActionDetailId,
+      discardTitle,
+      discardMessage,
+      discardConfirmLabel,
+      discardCancelLabel,
+      busy,
+      announcement,
+      edited,
+      search,
+      calendar,
     ];
   }
 
@@ -2302,6 +2576,16 @@ class PlatformNativeSheetDetail {
       maxHeightFraction: result[7] as double?,
       trailingActionId: result[8] as String?,
       trailingActionSfSymbol: result[9] as String?,
+      trailingActionDetailId: result[10] as String?,
+      discardTitle: result[11] as String?,
+      discardMessage: result[12] as String?,
+      discardConfirmLabel: result[13] as String?,
+      discardCancelLabel: result[14] as String?,
+      busy: result[15] as bool?,
+      announcement: result[16] as String?,
+      edited: result[17] as bool?,
+      search: result[18] as PlatformNativeSheetSearch?,
+      calendar: result[19] as PlatformNativeSheetMonthCalendar?,
     );
   }
 
@@ -2324,7 +2608,17 @@ class PlatformNativeSheetDetail {
         _deepEquals(confirmActionLabel, other.confirmActionLabel) &&
         _deepEquals(maxHeightFraction, other.maxHeightFraction) &&
         _deepEquals(trailingActionId, other.trailingActionId) &&
-        _deepEquals(trailingActionSfSymbol, other.trailingActionSfSymbol);
+        _deepEquals(trailingActionSfSymbol, other.trailingActionSfSymbol) &&
+        _deepEquals(trailingActionDetailId, other.trailingActionDetailId) &&
+        _deepEquals(discardTitle, other.discardTitle) &&
+        _deepEquals(discardMessage, other.discardMessage) &&
+        _deepEquals(discardConfirmLabel, other.discardConfirmLabel) &&
+        _deepEquals(discardCancelLabel, other.discardCancelLabel) &&
+        _deepEquals(busy, other.busy) &&
+        _deepEquals(announcement, other.announcement) &&
+        _deepEquals(edited, other.edited) &&
+        _deepEquals(search, other.search) &&
+        _deepEquals(calendar, other.calendar);
   }
 
   @override
@@ -2333,7 +2627,192 @@ class PlatformNativeSheetDetail {
 
   @override
   String toString() {
-    return 'PlatformNativeSheetDetail(id: $id, title: $title, subtitle: $subtitle, items: $items, sections: $sections, confirmActionId: $confirmActionId, confirmActionLabel: $confirmActionLabel, maxHeightFraction: $maxHeightFraction, trailingActionId: $trailingActionId, trailingActionSfSymbol: $trailingActionSfSymbol)';
+    return 'PlatformNativeSheetDetail(id: $id, title: $title, subtitle: $subtitle, items: $items, sections: $sections, confirmActionId: $confirmActionId, confirmActionLabel: $confirmActionLabel, maxHeightFraction: $maxHeightFraction, trailingActionId: $trailingActionId, trailingActionSfSymbol: $trailingActionSfSymbol, trailingActionDetailId: $trailingActionDetailId, discardTitle: $discardTitle, discardMessage: $discardMessage, discardConfirmLabel: $discardConfirmLabel, discardCancelLabel: $discardCancelLabel, busy: $busy, announcement: $announcement, edited: $edited, search: $search, calendar: $calendar)';
+  }
+}
+
+/// A page's month calendar: the system's month grid, with marks under the
+/// days that hold something. Paging to another month goes back as a change
+/// of `<id>:month` with the month's first day, and choosing a day as a
+/// change of `<id>:day` with that day, each as `yyyy-MM-dd`.
+class PlatformNativeSheetMonthCalendar {
+  PlatformNativeSheetMonthCalendar({
+    required this.id,
+    this.locale,
+    required this.month,
+    required this.selectedDay,
+    required this.marks,
+  });
+
+  String id;
+
+  /// The language the grid's month and weekday names are in, as a BCP 47
+  /// tag: the app's own, which may not be the device's. Null for the
+  /// device's.
+  String? locale;
+
+  /// The first day of the month to show, `yyyy-MM-dd`. The grid keeps the
+  /// month the person paged to unless this changes.
+  String month;
+
+  /// The chosen day, `yyyy-MM-dd`.
+  String selectedDay;
+
+  /// The days that hold something, with the colours to mark them in.
+  List<PlatformNativeSheetCalendarMark> marks;
+
+  List<Object?> _toList() {
+    return <Object?>[id, locale, month, selectedDay, marks];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeSheetMonthCalendar decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeSheetMonthCalendar(
+      id: result[0]! as String,
+      locale: result[1] as String?,
+      month: result[2]! as String,
+      selectedDay: result[3]! as String,
+      marks: (result[4]! as List<Object?>)
+          .cast<PlatformNativeSheetCalendarMark>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeSheetMonthCalendar ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(locale, other.locale) &&
+        _deepEquals(month, other.month) &&
+        _deepEquals(selectedDay, other.selectedDay) &&
+        _deepEquals(marks, other.marks);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeSheetMonthCalendar(id: $id, locale: $locale, month: $month, selectedDay: $selectedDay, marks: $marks)';
+  }
+}
+
+/// A day of a month calendar that holds something: a dot under it in each
+/// of [colors] (ARGB), up to three.
+class PlatformNativeSheetCalendarMark {
+  PlatformNativeSheetCalendarMark({required this.day, required this.colors});
+
+  /// `yyyy-MM-dd`.
+  String day;
+
+  List<int> colors;
+
+  List<Object?> _toList() {
+    return <Object?>[day, colors];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeSheetCalendarMark decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeSheetCalendarMark(
+      day: result[0]! as String,
+      colors: (result[1]! as List<Object?>).cast<int>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeSheetCalendarMark ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(day, other.day) && _deepEquals(colors, other.colors);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeSheetCalendarMark(day: $day, colors: $colors)';
+  }
+}
+
+/// A page's search field: what is typed goes back as a change of [id] a
+/// moment after typing pauses, and as the empty text on cancel.
+class PlatformNativeSheetSearch {
+  PlatformNativeSheetSearch({
+    required this.id,
+    this.placeholder,
+    required this.value,
+  });
+
+  String id;
+
+  String? placeholder;
+
+  /// The query the page's rows answer; the field keeps text being typed
+  /// unless this changes.
+  String value;
+
+  List<Object?> _toList() {
+    return <Object?>[id, placeholder, value];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeSheetSearch decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeSheetSearch(
+      id: result[0]! as String,
+      placeholder: result[1] as String?,
+      value: result[2]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeSheetSearch ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(placeholder, other.placeholder) &&
+        _deepEquals(value, other.value);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeSheetSearch(id: $id, placeholder: $placeholder, value: $value)';
   }
 }
 
@@ -2851,6 +3330,215 @@ class PlatformNativeSheetOptionsSelectorRequest {
   }
 }
 
+/// One answer to a question asked over the sheet.
+class PlatformNativeSheetAlertAction {
+  PlatformNativeSheetAlertAction({
+    required this.id,
+    required this.label,
+    required this.style,
+  });
+
+  String id;
+
+  String label;
+
+  /// `default`, `cancel` or `destructive`.
+  String style;
+
+  List<Object?> _toList() {
+    return <Object?>[id, label, style];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeSheetAlertAction decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeSheetAlertAction(
+      id: result[0]! as String,
+      label: result[1]! as String,
+      style: result[2]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeSheetAlertAction ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(label, other.label) &&
+        _deepEquals(style, other.style);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeSheetAlertAction(id: $id, label: $label, style: $style)';
+  }
+}
+
+/// A question asked over whatever the sheet shows.
+class PlatformNativeSheetAlertRequest {
+  PlatformNativeSheetAlertRequest({
+    required this.title,
+    this.message,
+    required this.actions,
+  });
+
+  String title;
+
+  String? message;
+
+  List<PlatformNativeSheetAlertAction> actions;
+
+  List<Object?> _toList() {
+    return <Object?>[title, message, actions];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeSheetAlertRequest decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeSheetAlertRequest(
+      title: result[0]! as String,
+      message: result[1] as String?,
+      actions: (result[2]! as List<Object?>)
+          .cast<PlatformNativeSheetAlertAction>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeSheetAlertRequest ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(title, other.title) &&
+        _deepEquals(message, other.message) &&
+        _deepEquals(actions, other.actions);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeSheetAlertRequest(title: $title, message: $message, actions: $actions)';
+  }
+}
+
+/// A sign-in page shown in a web view over Settings.
+class PlatformWebSignInRequest {
+  PlatformWebSignInRequest({
+    required this.sessionId,
+    required this.title,
+    required this.url,
+    required this.checkScript,
+    required this.checkUrl,
+    required this.cancelLabel,
+    required this.reloadLabel,
+    required this.loadFailedMessage,
+  });
+
+  /// Names this sign-in in the questions the web view asks Dart.
+  String sessionId;
+
+  String title;
+
+  /// The page it opens on.
+  String url;
+
+  /// Body of an async JavaScript function (argument `url`) answering
+  /// whether the user is signed in; run on a page Dart agrees to.
+  String checkScript;
+
+  /// The `url` argument of [checkScript].
+  String checkUrl;
+
+  String cancelLabel;
+
+  String reloadLabel;
+
+  String loadFailedMessage;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      sessionId,
+      title,
+      url,
+      checkScript,
+      checkUrl,
+      cancelLabel,
+      reloadLabel,
+      loadFailedMessage,
+    ];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformWebSignInRequest decode(Object result) {
+    result as List<Object?>;
+    return PlatformWebSignInRequest(
+      sessionId: result[0]! as String,
+      title: result[1]! as String,
+      url: result[2]! as String,
+      checkScript: result[3]! as String,
+      checkUrl: result[4]! as String,
+      cancelLabel: result[5]! as String,
+      reloadLabel: result[6]! as String,
+      loadFailedMessage: result[7]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformWebSignInRequest ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(sessionId, other.sessionId) &&
+        _deepEquals(title, other.title) &&
+        _deepEquals(url, other.url) &&
+        _deepEquals(checkScript, other.checkScript) &&
+        _deepEquals(checkUrl, other.checkUrl) &&
+        _deepEquals(cancelLabel, other.cancelLabel) &&
+        _deepEquals(reloadLabel, other.reloadLabel) &&
+        _deepEquals(loadFailedMessage, other.loadFailedMessage);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformWebSignInRequest(sessionId: $sessionId, title: $title, url: $url, checkScript: $checkScript, checkUrl: $checkUrl, cancelLabel: $cancelLabel, reloadLabel: $reloadLabel, loadFailedMessage: $loadFailedMessage)';
+  }
+}
+
 class PlatformNativeSheetDatePickerRequest {
   PlatformNativeSheetDatePickerRequest({
     required this.title,
@@ -3077,6 +3765,7 @@ class PlatformNativeSheetApplyDetailPatchRequest {
     this.subtitle,
     required this.clearSubtitle,
     this.detailSheets,
+    this.whole,
   });
 
   String detailId;
@@ -3093,6 +3782,10 @@ class PlatformNativeSheetApplyDetailPatchRequest {
 
   List<PlatformNativeSheetDetail>? detailSheets;
 
+  /// The page in full, replacing everything it was -- its bar actions and
+  /// discard question too, which a patch of rows keeps.
+  PlatformNativeSheetDetail? whole;
+
   List<Object?> _toList() {
     return <Object?>[
       detailId,
@@ -3102,6 +3795,7 @@ class PlatformNativeSheetApplyDetailPatchRequest {
       subtitle,
       clearSubtitle,
       detailSheets,
+      whole,
     ];
   }
 
@@ -3121,6 +3815,7 @@ class PlatformNativeSheetApplyDetailPatchRequest {
       clearSubtitle: result[5]! as bool,
       detailSheets: (result[6] as List<Object?>?)
           ?.cast<PlatformNativeSheetDetail>(),
+      whole: result[7] as PlatformNativeSheetDetail?,
     );
   }
 
@@ -3140,7 +3835,8 @@ class PlatformNativeSheetApplyDetailPatchRequest {
         _deepEquals(title, other.title) &&
         _deepEquals(subtitle, other.subtitle) &&
         _deepEquals(clearSubtitle, other.clearSubtitle) &&
-        _deepEquals(detailSheets, other.detailSheets);
+        _deepEquals(detailSheets, other.detailSheets) &&
+        _deepEquals(whole, other.whole);
   }
 
   @override
@@ -3149,7 +3845,7 @@ class PlatformNativeSheetApplyDetailPatchRequest {
 
   @override
   String toString() {
-    return 'PlatformNativeSheetApplyDetailPatchRequest(detailId: $detailId, items: $items, sections: $sections, title: $title, subtitle: $subtitle, clearSubtitle: $clearSubtitle, detailSheets: $detailSheets)';
+    return 'PlatformNativeSheetApplyDetailPatchRequest(detailId: $detailId, items: $items, sections: $sections, title: $title, subtitle: $subtitle, clearSubtitle: $clearSubtitle, detailSheets: $detailSheets, whole: $whole)';
   }
 }
 
@@ -4047,6 +4743,196 @@ class PlatformPccStreamEvent {
   }
 }
 
+class PlatformNativeScreenRequest {
+  PlatformNativeScreenRequest({required this.screen});
+
+  PlatformNativeScreen screen;
+
+  List<Object?> _toList() {
+    return <Object?>[screen];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeScreenRequest decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeScreenRequest(
+      screen: result[0]! as PlatformNativeScreen,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeScreenRequest ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(screen, other.screen);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeScreenRequest(screen: $screen)';
+  }
+}
+
+class PlatformNativeScreenResult {
+  PlatformNativeScreenResult({required this.exit, this.chatId});
+
+  PlatformNativeScreenExit exit;
+
+  /// The chat to open, for [PlatformNativeScreenExit.openChat], or to share,
+  /// for [PlatformNativeScreenExit.shareChat]: an id as the protocol's
+  /// `chats.list` gives it.
+  String? chatId;
+
+  List<Object?> _toList() {
+    return <Object?>[exit, chatId];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeScreenResult decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeScreenResult(
+      exit: result[0]! as PlatformNativeScreenExit,
+      chatId: result[1] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeScreenResult ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(exit, other.exit) && _deepEquals(chatId, other.chatId);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeScreenResult(exit: $exit, chatId: $chatId)';
+  }
+}
+
+class PlatformNativeDrawerRequest {
+  PlatformNativeDrawerRequest({
+    required this.content,
+    required this.rightToLeft,
+  });
+
+  PlatformNativeDrawerContent content;
+
+  /// Flutter's layout direction: the drawer comes from the trailing edge in
+  /// a right-to-left language.
+  bool rightToLeft;
+
+  List<Object?> _toList() {
+    return <Object?>[content, rightToLeft];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeDrawerRequest decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeDrawerRequest(
+      content: result[0]! as PlatformNativeDrawerContent,
+      rightToLeft: result[1]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeDrawerRequest ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(content, other.content) &&
+        _deepEquals(rightToLeft, other.rightToLeft);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeDrawerRequest(content: $content, rightToLeft: $rightToLeft)';
+  }
+}
+
+class PlatformNativeDrawerHandOff {
+  PlatformNativeDrawerHandOff({required this.kind, this.id});
+
+  PlatformNativeDrawerHandOffKind kind;
+
+  String? id;
+
+  List<Object?> _toList() {
+    return <Object?>[kind, id];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformNativeDrawerHandOff decode(Object result) {
+    result as List<Object?>;
+    return PlatformNativeDrawerHandOff(
+      kind: result[0]! as PlatformNativeDrawerHandOffKind,
+      id: result[1] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformNativeDrawerHandOff ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(kind, other.kind) && _deepEquals(id, other.id);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformNativeDrawerHandOff(kind: $kind, id: $id)';
+  }
+}
+
 /// One end-to-end-encrypted push subscription: a P-256 key pair and auth
 /// secret kept by the platform (Keychain on iOS, Keystore-wrapped on Android),
 /// for one Open WebUI account or Hermes connection. See docs/push/PROTOCOL.md.
@@ -4393,6 +5279,148 @@ class PlatformPushTap {
   }
 }
 
+/// A sign-in page to open in the system browser, and the redirect that ends
+/// it. The redirect is matched exactly: scheme, host (empty when the redirect
+/// has none, as `com.googleusercontent.apps.<id>:/oauth2redirect` does) and
+/// path.
+class PlatformBrowserAuthRequest {
+  PlatformBrowserAuthRequest({
+    required this.authorizationUrl,
+    required this.callbackScheme,
+    required this.callbackHost,
+    required this.callbackPath,
+    required this.preferEphemeralSession,
+  });
+
+  String authorizationUrl;
+
+  String callbackScheme;
+
+  String callbackHost;
+
+  String callbackPath;
+
+  /// Asks the browser not to share cookies with its other sessions.
+  bool preferEphemeralSession;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      authorizationUrl,
+      callbackScheme,
+      callbackHost,
+      callbackPath,
+      preferEphemeralSession,
+    ];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformBrowserAuthRequest decode(Object result) {
+    result as List<Object?>;
+    return PlatformBrowserAuthRequest(
+      authorizationUrl: result[0]! as String,
+      callbackScheme: result[1]! as String,
+      callbackHost: result[2]! as String,
+      callbackPath: result[3]! as String,
+      preferEphemeralSession: result[4]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformBrowserAuthRequest ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(authorizationUrl, other.authorizationUrl) &&
+        _deepEquals(callbackScheme, other.callbackScheme) &&
+        _deepEquals(callbackHost, other.callbackHost) &&
+        _deepEquals(callbackPath, other.callbackPath) &&
+        _deepEquals(preferEphemeralSession, other.preferEphemeralSession);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformBrowserAuthRequest(authorizationUrl: $authorizationUrl, callbackScheme: $callbackScheme, callbackHost: $callbackHost, callbackPath: $callbackPath, preferEphemeralSession: $preferEphemeralSession)';
+  }
+}
+
+class PlatformBrowserAuthResult {
+  PlatformBrowserAuthResult({
+    required this.outcome,
+    this.callbackUrl,
+    this.errorCode,
+    this.channel,
+  });
+
+  PlatformBrowserAuthOutcome outcome;
+
+  /// The redirect the browser ended on, for [PlatformBrowserAuthOutcome.success].
+  String? callbackUrl;
+
+  /// Why the sign-in did not finish: `presentation_failed`, `no_browser`,
+  /// `start_failed`, `unexpected_callback`, `auth_tab_required`,
+  /// `superseded` or `invalid_request`.
+  String? errorCode;
+
+  /// The browser surface used: `web_authentication_session` (iOS),
+  /// `auth_tab`, `custom_tabs` or `external_browser` (Android).
+  String? channel;
+
+  List<Object?> _toList() {
+    return <Object?>[outcome, callbackUrl, errorCode, channel];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlatformBrowserAuthResult decode(Object result) {
+    result as List<Object?>;
+    return PlatformBrowserAuthResult(
+      outcome: result[0]! as PlatformBrowserAuthOutcome,
+      callbackUrl: result[1] as String?,
+      errorCode: result[2] as String?,
+      channel: result[3] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlatformBrowserAuthResult ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(outcome, other.outcome) &&
+        _deepEquals(callbackUrl, other.callbackUrl) &&
+        _deepEquals(errorCode, other.errorCode) &&
+        _deepEquals(channel, other.channel);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlatformBrowserAuthResult(outcome: $outcome, callbackUrl: $callbackUrl, errorCode: $errorCode, channel: $channel)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -4427,182 +5455,242 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PlatformKeyboardAttachmentActionKind) {
       buffer.putUint8(137);
       writeValue(buffer, value.index);
-    } else if (value is PlatformBackgroundStreamLease) {
+    } else if (value is PlatformNativeScreen) {
       buffer.putUint8(138);
-      writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundStartRequest) {
+      writeValue(buffer, value.index);
+    } else if (value is PlatformNativeScreenExit) {
       buffer.putUint8(139);
-      writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundStopRequest) {
+      writeValue(buffer, value.index);
+    } else if (value is PlatformSceneActivation) {
       buffer.putUint8(140);
-      writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundKeepAliveRequest) {
+      writeValue(buffer, value.index);
+    } else if (value is PlatformNativeDrawerContent) {
       buffer.putUint8(141);
-      writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundAudioSessionOwnerRequest) {
+      writeValue(buffer, value.index);
+    } else if (value is PlatformNativeDrawerHandOffKind) {
       buffer.putUint8(142);
-      writeValue(buffer, value.encode());
-    } else if (value is PlatformServiceFailureEvent) {
+      writeValue(buffer, value.index);
+    } else if (value is PlatformNativeDrawerHandOffOutcome) {
       buffer.putUint8(143);
-      writeValue(buffer, value.encode());
-    } else if (value is PlatformTimeLimitWarningEvent) {
+      writeValue(buffer, value.index);
+    } else if (value is PlatformBrowserAuthOutcome) {
       buffer.putUint8(144);
-      writeValue(buffer, value.encode());
-    } else if (value is PlatformStreamsSuspendingEvent) {
+      writeValue(buffer, value.index);
+    } else if (value is PlatformBackgroundStreamLease) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformBackgroundTaskExtendedEvent) {
+    } else if (value is PlatformBackgroundStartRequest) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformAppIntentImagePayload) {
+    } else if (value is PlatformBackgroundStopRequest) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformAppIntentResponse) {
+    } else if (value is PlatformBackgroundKeepAliveRequest) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativePasteImageItem) {
+    } else if (value is PlatformBackgroundAudioSessionOwnerRequest) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativePastePayload) {
+    } else if (value is PlatformServiceFailureEvent) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformKeyboardAttachmentActionConfig) {
+    } else if (value is PlatformTimeLimitWarningEvent) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformKeyboardAttachmentConfig) {
+    } else if (value is PlatformStreamsSuspendingEvent) {
       buffer.putUint8(152);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformKeyboardAttachmentActionEvent) {
+    } else if (value is PlatformBackgroundTaskExtendedEvent) {
       buffer.putUint8(153);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformKeyboardAttachmentVisibilityEvent) {
+    } else if (value is PlatformAppIntentImagePayload) {
       buffer.putUint8(154);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformRect) {
+    } else if (value is PlatformAppIntentResponse) {
       buffer.putUint8(155);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformDropdownOption) {
+    } else if (value is PlatformNativePasteImageItem) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformImageViewerItem) {
+    } else if (value is PlatformNativePastePayload) {
       buffer.putUint8(157);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformImageViewerRequest) {
+    } else if (value is PlatformKeyboardAttachmentActionConfig) {
       buffer.putUint8(158);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformDropdownRequest) {
+    } else if (value is PlatformKeyboardAttachmentConfig) {
       buffer.putUint8(159);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetOption) {
+    } else if (value is PlatformKeyboardAttachmentActionEvent) {
       buffer.putUint8(160);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetTheme) {
+    } else if (value is PlatformKeyboardAttachmentVisibilityEvent) {
       buffer.putUint8(161);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetItem) {
+    } else if (value is PlatformRect) {
       buffer.putUint8(162);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetLink) {
+    } else if (value is PlatformDropdownOption) {
       buffer.putUint8(163);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetSection) {
+    } else if (value is PlatformImageViewerItem) {
       buffer.putUint8(164);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeEditProfileSheetConfig) {
+    } else if (value is PlatformImageViewerRequest) {
       buffer.putUint8(165);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeProfileSheetUser) {
+    } else if (value is PlatformDropdownRequest) {
       buffer.putUint8(166);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetDetail) {
+    } else if (value is PlatformNativeSheetOption) {
       buffer.putUint8(167);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeProfileSheetConfig) {
+    } else if (value is PlatformNativeSheetTheme) {
       buffer.putUint8(168);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelOption) {
+    } else if (value is PlatformNativeSheetItem) {
       buffer.putUint8(169);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelSelectorRequest) {
+    } else if (value is PlatformNativeSheetRowAction) {
       buffer.putUint8(170);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelControl) {
+    } else if (value is PlatformNativeSheetLink) {
       buffer.putUint8(171);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetOptionsSelectorRequest) {
+    } else if (value is PlatformNativeSheetSection) {
       buffer.putUint8(172);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetDatePickerRequest) {
+    } else if (value is PlatformNativeEditProfileSheetConfig) {
       buffer.putUint8(173);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetTextEditorRequest) {
+    } else if (value is PlatformNativeProfileSheetUser) {
       buffer.putUint8(174);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetResultRequest) {
+    } else if (value is PlatformNativeSheetDetail) {
       buffer.putUint8(175);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetApplyDetailPatchRequest) {
+    } else if (value is PlatformNativeSheetMonthCalendar) {
       buffer.putUint8(176);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetControlChangedEvent) {
+    } else if (value is PlatformNativeSheetCalendarMark) {
       buffer.putUint8(177);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetDetailAppearedEvent) {
+    } else if (value is PlatformNativeSheetSearch) {
       buffer.putUint8(178);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelPinToggledEvent) {
+    } else if (value is PlatformNativeProfileSheetConfig) {
       buffer.putUint8(179);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetReasoningEffortChangedEvent) {
+    } else if (value is PlatformNativeSheetModelOption) {
       buffer.putUint8(180);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetModelControlChangedEvent) {
+    } else if (value is PlatformNativeSheetModelSelectorRequest) {
       buffer.putUint8(181);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeEditProfileCommittedEvent) {
+    } else if (value is PlatformNativeSheetModelControl) {
       buffer.putUint8(182);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformNativeSheetActionResult) {
+    } else if (value is PlatformNativeSheetOptionsSelectorRequest) {
       buffer.putUint8(183);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccStatus) {
+    } else if (value is PlatformNativeSheetAlertAction) {
       buffer.putUint8(184);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccImage) {
+    } else if (value is PlatformNativeSheetAlertRequest) {
       buffer.putUint8(185);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccMessage) {
+    } else if (value is PlatformWebSignInRequest) {
       buffer.putUint8(186);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccToolDefinition) {
+    } else if (value is PlatformNativeSheetDatePickerRequest) {
       buffer.putUint8(187);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccToolCall) {
+    } else if (value is PlatformNativeSheetTextEditorRequest) {
       buffer.putUint8(188);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccToolResult) {
+    } else if (value is PlatformNativeSheetResultRequest) {
       buffer.putUint8(189);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccCompletionRequest) {
+    } else if (value is PlatformNativeSheetApplyDetailPatchRequest) {
       buffer.putUint8(190);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPccStreamEvent) {
+    } else if (value is PlatformNativeSheetControlChangedEvent) {
       buffer.putUint8(191);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushSubscription) {
+    } else if (value is PlatformNativeSheetDetailAppearedEvent) {
       buffer.putUint8(192);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushToken) {
+    } else if (value is PlatformNativeSheetModelPinToggledEvent) {
       buffer.putUint8(193);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushConfig) {
+    } else if (value is PlatformNativeSheetReasoningEffortChangedEvent) {
       buffer.putUint8(194);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushMessage) {
+    } else if (value is PlatformNativeSheetModelControlChangedEvent) {
       buffer.putUint8(195);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPushTap) {
+    } else if (value is PlatformNativeEditProfileCommittedEvent) {
       buffer.putUint8(196);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformNativeSheetActionResult) {
+      buffer.putUint8(197);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPccStatus) {
+      buffer.putUint8(198);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPccImage) {
+      buffer.putUint8(199);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPccMessage) {
+      buffer.putUint8(200);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPccToolDefinition) {
+      buffer.putUint8(201);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPccToolCall) {
+      buffer.putUint8(202);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPccToolResult) {
+      buffer.putUint8(203);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPccCompletionRequest) {
+      buffer.putUint8(204);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPccStreamEvent) {
+      buffer.putUint8(205);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformNativeScreenRequest) {
+      buffer.putUint8(206);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformNativeScreenResult) {
+      buffer.putUint8(207);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformNativeDrawerRequest) {
+      buffer.putUint8(208);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformNativeDrawerHandOff) {
+      buffer.putUint8(209);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPushSubscription) {
+      buffer.putUint8(210);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPushToken) {
+      buffer.putUint8(211);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPushConfig) {
+      buffer.putUint8(212);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPushMessage) {
+      buffer.putUint8(213);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformPushTap) {
+      buffer.putUint8(214);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformBrowserAuthRequest) {
+      buffer.putUint8(215);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformBrowserAuthResult) {
+      buffer.putUint8(216);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -4644,147 +5732,198 @@ class _PigeonCodec extends StandardMessageCodec {
             ? null
             : PlatformKeyboardAttachmentActionKind.values[value];
       case 138:
-        return PlatformBackgroundStreamLease.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PlatformNativeScreen.values[value];
       case 139:
-        return PlatformBackgroundStartRequest.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PlatformNativeScreenExit.values[value];
       case 140:
-        return PlatformBackgroundStopRequest.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PlatformSceneActivation.values[value];
       case 141:
-        return PlatformBackgroundKeepAliveRequest.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PlatformNativeDrawerContent.values[value];
       case 142:
+        final value = readValue(buffer) as int?;
+        return value == null
+            ? null
+            : PlatformNativeDrawerHandOffKind.values[value];
+      case 143:
+        final value = readValue(buffer) as int?;
+        return value == null
+            ? null
+            : PlatformNativeDrawerHandOffOutcome.values[value];
+      case 144:
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PlatformBrowserAuthOutcome.values[value];
+      case 145:
+        return PlatformBackgroundStreamLease.decode(readValue(buffer)!);
+      case 146:
+        return PlatformBackgroundStartRequest.decode(readValue(buffer)!);
+      case 147:
+        return PlatformBackgroundStopRequest.decode(readValue(buffer)!);
+      case 148:
+        return PlatformBackgroundKeepAliveRequest.decode(readValue(buffer)!);
+      case 149:
         return PlatformBackgroundAudioSessionOwnerRequest.decode(
           readValue(buffer)!,
         );
-      case 143:
-        return PlatformServiceFailureEvent.decode(readValue(buffer)!);
-      case 144:
-        return PlatformTimeLimitWarningEvent.decode(readValue(buffer)!);
-      case 145:
-        return PlatformStreamsSuspendingEvent.decode(readValue(buffer)!);
-      case 146:
-        return PlatformBackgroundTaskExtendedEvent.decode(readValue(buffer)!);
-      case 147:
-        return PlatformAppIntentImagePayload.decode(readValue(buffer)!);
-      case 148:
-        return PlatformAppIntentResponse.decode(readValue(buffer)!);
-      case 149:
-        return PlatformNativePasteImageItem.decode(readValue(buffer)!);
       case 150:
-        return PlatformNativePastePayload.decode(readValue(buffer)!);
+        return PlatformServiceFailureEvent.decode(readValue(buffer)!);
       case 151:
+        return PlatformTimeLimitWarningEvent.decode(readValue(buffer)!);
+      case 152:
+        return PlatformStreamsSuspendingEvent.decode(readValue(buffer)!);
+      case 153:
+        return PlatformBackgroundTaskExtendedEvent.decode(readValue(buffer)!);
+      case 154:
+        return PlatformAppIntentImagePayload.decode(readValue(buffer)!);
+      case 155:
+        return PlatformAppIntentResponse.decode(readValue(buffer)!);
+      case 156:
+        return PlatformNativePasteImageItem.decode(readValue(buffer)!);
+      case 157:
+        return PlatformNativePastePayload.decode(readValue(buffer)!);
+      case 158:
         return PlatformKeyboardAttachmentActionConfig.decode(
           readValue(buffer)!,
         );
-      case 152:
+      case 159:
         return PlatformKeyboardAttachmentConfig.decode(readValue(buffer)!);
-      case 153:
+      case 160:
         return PlatformKeyboardAttachmentActionEvent.decode(readValue(buffer)!);
-      case 154:
+      case 161:
         return PlatformKeyboardAttachmentVisibilityEvent.decode(
           readValue(buffer)!,
         );
-      case 155:
-        return PlatformRect.decode(readValue(buffer)!);
-      case 156:
-        return PlatformDropdownOption.decode(readValue(buffer)!);
-      case 157:
-        return PlatformImageViewerItem.decode(readValue(buffer)!);
-      case 158:
-        return PlatformImageViewerRequest.decode(readValue(buffer)!);
-      case 159:
-        return PlatformDropdownRequest.decode(readValue(buffer)!);
-      case 160:
-        return PlatformNativeSheetOption.decode(readValue(buffer)!);
-      case 161:
-        return PlatformNativeSheetTheme.decode(readValue(buffer)!);
       case 162:
-        return PlatformNativeSheetItem.decode(readValue(buffer)!);
+        return PlatformRect.decode(readValue(buffer)!);
       case 163:
-        return PlatformNativeSheetLink.decode(readValue(buffer)!);
+        return PlatformDropdownOption.decode(readValue(buffer)!);
       case 164:
-        return PlatformNativeSheetSection.decode(readValue(buffer)!);
+        return PlatformImageViewerItem.decode(readValue(buffer)!);
       case 165:
-        return PlatformNativeEditProfileSheetConfig.decode(readValue(buffer)!);
+        return PlatformImageViewerRequest.decode(readValue(buffer)!);
       case 166:
-        return PlatformNativeProfileSheetUser.decode(readValue(buffer)!);
+        return PlatformDropdownRequest.decode(readValue(buffer)!);
       case 167:
-        return PlatformNativeSheetDetail.decode(readValue(buffer)!);
+        return PlatformNativeSheetOption.decode(readValue(buffer)!);
       case 168:
-        return PlatformNativeProfileSheetConfig.decode(readValue(buffer)!);
+        return PlatformNativeSheetTheme.decode(readValue(buffer)!);
       case 169:
-        return PlatformNativeSheetModelOption.decode(readValue(buffer)!);
+        return PlatformNativeSheetItem.decode(readValue(buffer)!);
       case 170:
+        return PlatformNativeSheetRowAction.decode(readValue(buffer)!);
+      case 171:
+        return PlatformNativeSheetLink.decode(readValue(buffer)!);
+      case 172:
+        return PlatformNativeSheetSection.decode(readValue(buffer)!);
+      case 173:
+        return PlatformNativeEditProfileSheetConfig.decode(readValue(buffer)!);
+      case 174:
+        return PlatformNativeProfileSheetUser.decode(readValue(buffer)!);
+      case 175:
+        return PlatformNativeSheetDetail.decode(readValue(buffer)!);
+      case 176:
+        return PlatformNativeSheetMonthCalendar.decode(readValue(buffer)!);
+      case 177:
+        return PlatformNativeSheetCalendarMark.decode(readValue(buffer)!);
+      case 178:
+        return PlatformNativeSheetSearch.decode(readValue(buffer)!);
+      case 179:
+        return PlatformNativeProfileSheetConfig.decode(readValue(buffer)!);
+      case 180:
+        return PlatformNativeSheetModelOption.decode(readValue(buffer)!);
+      case 181:
         return PlatformNativeSheetModelSelectorRequest.decode(
           readValue(buffer)!,
         );
-      case 171:
+      case 182:
         return PlatformNativeSheetModelControl.decode(readValue(buffer)!);
-      case 172:
+      case 183:
         return PlatformNativeSheetOptionsSelectorRequest.decode(
           readValue(buffer)!,
         );
-      case 173:
+      case 184:
+        return PlatformNativeSheetAlertAction.decode(readValue(buffer)!);
+      case 185:
+        return PlatformNativeSheetAlertRequest.decode(readValue(buffer)!);
+      case 186:
+        return PlatformWebSignInRequest.decode(readValue(buffer)!);
+      case 187:
         return PlatformNativeSheetDatePickerRequest.decode(readValue(buffer)!);
-      case 174:
+      case 188:
         return PlatformNativeSheetTextEditorRequest.decode(readValue(buffer)!);
-      case 175:
+      case 189:
         return PlatformNativeSheetResultRequest.decode(readValue(buffer)!);
-      case 176:
+      case 190:
         return PlatformNativeSheetApplyDetailPatchRequest.decode(
           readValue(buffer)!,
         );
-      case 177:
+      case 191:
         return PlatformNativeSheetControlChangedEvent.decode(
           readValue(buffer)!,
         );
-      case 178:
+      case 192:
         return PlatformNativeSheetDetailAppearedEvent.decode(
           readValue(buffer)!,
         );
-      case 179:
+      case 193:
         return PlatformNativeSheetModelPinToggledEvent.decode(
           readValue(buffer)!,
         );
-      case 180:
+      case 194:
         return PlatformNativeSheetReasoningEffortChangedEvent.decode(
           readValue(buffer)!,
         );
-      case 181:
+      case 195:
         return PlatformNativeSheetModelControlChangedEvent.decode(
           readValue(buffer)!,
         );
-      case 182:
+      case 196:
         return PlatformNativeEditProfileCommittedEvent.decode(
           readValue(buffer)!,
         );
-      case 183:
+      case 197:
         return PlatformNativeSheetActionResult.decode(readValue(buffer)!);
-      case 184:
+      case 198:
         return PlatformPccStatus.decode(readValue(buffer)!);
-      case 185:
+      case 199:
         return PlatformPccImage.decode(readValue(buffer)!);
-      case 186:
+      case 200:
         return PlatformPccMessage.decode(readValue(buffer)!);
-      case 187:
+      case 201:
         return PlatformPccToolDefinition.decode(readValue(buffer)!);
-      case 188:
+      case 202:
         return PlatformPccToolCall.decode(readValue(buffer)!);
-      case 189:
+      case 203:
         return PlatformPccToolResult.decode(readValue(buffer)!);
-      case 190:
+      case 204:
         return PlatformPccCompletionRequest.decode(readValue(buffer)!);
-      case 191:
+      case 205:
         return PlatformPccStreamEvent.decode(readValue(buffer)!);
-      case 192:
+      case 206:
+        return PlatformNativeScreenRequest.decode(readValue(buffer)!);
+      case 207:
+        return PlatformNativeScreenResult.decode(readValue(buffer)!);
+      case 208:
+        return PlatformNativeDrawerRequest.decode(readValue(buffer)!);
+      case 209:
+        return PlatformNativeDrawerHandOff.decode(readValue(buffer)!);
+      case 210:
         return PlatformPushSubscription.decode(readValue(buffer)!);
-      case 193:
+      case 211:
         return PlatformPushToken.decode(readValue(buffer)!);
-      case 194:
+      case 212:
         return PlatformPushConfig.decode(readValue(buffer)!);
-      case 195:
+      case 213:
         return PlatformPushMessage.decode(readValue(buffer)!);
-      case 196:
+      case 214:
         return PlatformPushTap.decode(readValue(buffer)!);
+      case 215:
+        return PlatformBrowserAuthRequest.decode(readValue(buffer)!);
+      case 216:
+        return PlatformBrowserAuthResult.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -5798,6 +6937,352 @@ class NativeImageViewerHostApi {
   }
 }
 
+/// Native screens over the Flutter view. iOS debug builds show them; release
+/// builds and Android answer [PlatformNativeScreenExit.unavailable].
+class NativeScreenHostApi {
+  /// Constructor for [NativeScreenHostApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  NativeScreenHostApi({
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  }) : pigeonVar_binaryMessenger = binaryMessenger,
+       pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty
+           ? '.$messageChannelSuffix'
+           : '';
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+  /// Completes once the screen has gone, saying how, so Flutter acts after
+  /// it is off screen.
+  Future<PlatformNativeScreenResult> present(
+    PlatformNativeScreenRequest request,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeScreenHostApi.present$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[request],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as PlatformNativeScreenResult;
+  }
+
+  /// Takes the screen shown away at once, if there is one: Flutter has gone
+  /// somewhere else underneath. Its `present` then completes as closed.
+  Future<void> dismiss() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeScreenHostApi.dismiss$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+}
+
+/// What iOS says while a native screen covers Flutter's view. Flutter's own
+/// lifecycle then follows its view, which is out of the window, so it neither
+/// says the app is in front nor hears it leave.
+abstract class NativeScreenFlutterApi {
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  /// The window's activation changed while a native screen covers it.
+  void sceneActivationChanged(PlatformSceneActivation activation);
+
+  static void setUp(
+    NativeScreenFlutterApi? api, {
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  }) {
+    messageChannelSuffix = messageChannelSuffix.isNotEmpty
+        ? '.$messageChannelSuffix'
+        : '';
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeScreenFlutterApi.sceneActivationChanged$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final PlatformSceneActivation arg_activation =
+              args[0]! as PlatformSceneActivation;
+          try {
+            api.sceneActivationChanged(arg_activation);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+  }
+}
+
+/// A native drawer over the live Flutter view, iOS only. Flutter keeps its
+/// view in the window and keeps drawing; it recognises the opening drag
+/// (it alone knows which of its own views own a sideways drag) and streams
+/// it here, and the drawer finishes or cancels the movement on release.
+/// Builds without native screens and Android answer `false` to `open` and
+/// `dragStarted` and ignore the rest.
+class NativeDrawerHostApi {
+  /// Constructor for [NativeDrawerHostApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  NativeDrawerHostApi({
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  }) : pigeonVar_binaryMessenger = binaryMessenger,
+       pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty
+           ? '.$messageChannelSuffix'
+           : '';
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+  /// Slides the drawer in. False when it cannot show now: this build has
+  /// none, or something is presented over Flutter.
+  Future<bool> open(PlatformNativeDrawerRequest request) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeDrawerHostApi.open$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[request],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
+
+  /// Flutter's opening drag began: the drawer appears, closed, to follow it.
+  /// False as for [open].
+  Future<bool> dragStarted(PlatformNativeDrawerRequest request) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragStarted$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[request],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
+
+  /// The drag is [offset] points toward open from where it began. The touch
+  /// happened at [touchMicros] on the clock of iOS's touch timestamps, or 0
+  /// in a release build, which measures nothing.
+  Future<void> dragMoved(double offset, int touchMicros) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragMoved$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[offset, touchMicros],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// The drag ended, moving at [velocity] points a second toward open: the
+  /// drawer settles open or closed.
+  Future<void> dragEnded(double velocity) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragEnded$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[velocity],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// Slides the drawer away, if it is up: Flutter went somewhere else.
+  Future<void> close() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeDrawerHostApi.close$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+}
+
+abstract class NativeDrawerFlutterApi {
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  /// Asks Flutter to act, then acts on the answer
+  /// ([PlatformNativeDrawerHandOffOutcome]).
+  Future<PlatformNativeDrawerHandOffOutcome> handOff(
+    PlatformNativeDrawerHandOff request,
+  );
+
+  /// The drawer has gone, or did not show after all.
+  void closed();
+
+  /// Debug and profile builds only: the placeholder's way back to Flutter's
+  /// drawer.
+  void useFlutterDrawer();
+
+  static void setUp(
+    NativeDrawerFlutterApi? api, {
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  }) {
+    messageChannelSuffix = messageChannelSuffix.isNotEmpty
+        ? '.$messageChannelSuffix'
+        : '';
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.handOff$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final PlatformNativeDrawerHandOff arg_request =
+              args[0]! as PlatformNativeDrawerHandOff;
+          try {
+            final PlatformNativeDrawerHandOffOutcome output = await api.handOff(
+              arg_request,
+            );
+            return wrapResponse(result: output);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.closed$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          try {
+            api.closed();
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.useFlutterDrawer$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          try {
+            api.useFlutterDrawer();
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+  }
+}
+
 /// Android only. Writes images to the shared Pictures collection.
 class ImageGalleryHostApi {
   /// Constructor for [ImageGalleryHostApi]. The [binaryMessenger] named argument is
@@ -5857,6 +7342,46 @@ class ImageGalleryHostApi {
       pigeonVar_channelName,
       isNullValid: true,
     );
+  }
+}
+
+/// Android only. The certificate authorities the user installed in Settings,
+/// each as PEM text.
+class UserCertificatesHostApi {
+  /// Constructor for [UserCertificatesHostApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  UserCertificatesHostApi({
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  }) : pigeonVar_binaryMessenger = binaryMessenger,
+       pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty
+           ? '.$messageChannelSuffix'
+           : '';
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+  /// Async so the host reads the store off its main thread.
+  Future<List<String>> userCaCertificates() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.UserCertificatesHostApi.userCaCertificates$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<String>();
   }
 }
 
@@ -6168,6 +7693,80 @@ class NativeSheetHostApi {
     );
     return pigeonVar_replyValue! as bool;
   }
+
+  /// Closes the open page [detailId] of the native Settings sheet, going
+  /// back to the page that opened it. Returns whether it was open.
+  Future<bool> closeDetail(String detailId) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeSheetHostApi.closeDetail$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[detailId],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
+
+  /// Asks [request] over whatever is on screen, the Settings sheet and its
+  /// pages included, without closing them. Answers the id of the action
+  /// chosen, or null when nothing could be shown.
+  Future<String?> presentAlert(PlatformNativeSheetAlertRequest request) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentAlert$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[request],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as String?;
+  }
+
+  /// Opens [request]'s page in a web view over Settings, for the user to
+  /// sign in there. Each main-frame navigation is Dart's to allow
+  /// ([NativeSheetFlutterApi.webSignInAllowsNavigation]); on each page Dart
+  /// names ([NativeSheetFlutterApi.webSignInChecksPage]) the web view runs
+  /// the request's check. Answers true once the check says the user is
+  /// signed in, closing the web view; false when it is closed before.
+  Future<bool> presentWebSignIn(PlatformWebSignInRequest request) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentWebSignIn$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[request],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
 }
 
 abstract class NativeSheetFlutterApi {
@@ -6181,6 +7780,9 @@ abstract class NativeSheetFlutterApi {
 
   void onDetailAppeared(PlatformNativeSheetDetailAppearedEvent event);
 
+  /// Page [event]'s detail is gone: popped, or its sheet closed.
+  void onDetailLeft(PlatformNativeSheetDetailAppearedEvent event);
+
   void onModelPinToggled(PlatformNativeSheetModelPinToggledEvent event);
 
   void onReasoningEffortChanged(
@@ -6190,6 +7792,14 @@ abstract class NativeSheetFlutterApi {
   void onModelControlChanged(PlatformNativeSheetModelControlChangedEvent event);
 
   void commitEditProfile(PlatformNativeEditProfileCommittedEvent event);
+
+  /// Whether sign-in [sessionId]'s web view may load [url] in its main
+  /// frame.
+  Future<bool> webSignInAllowsNavigation(String sessionId, String url);
+
+  /// Whether sign-in [sessionId]'s web view, having loaded [url], should
+  /// run its check.
+  Future<bool> webSignInChecksPage(String sessionId, String url);
 
   static void setUp(
     NativeSheetFlutterApi? api, {
@@ -6299,6 +7909,32 @@ abstract class NativeSheetFlutterApi {
     }
     {
       final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeSheetFlutterApi.onDetailLeft$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final PlatformNativeSheetDetailAppearedEvent arg_event =
+              args[0]! as PlatformNativeSheetDetailAppearedEvent;
+          try {
+            api.onDetailLeft(arg_event);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
         'dev.flutter.pigeon.conduit.NativeSheetFlutterApi.onModelPinToggled$messageChannelSuffix',
         pigeonChannelCodec,
         binaryMessenger: binaryMessenger,
@@ -6391,6 +8027,64 @@ abstract class NativeSheetFlutterApi {
           try {
             api.commitEditProfile(arg_event);
             return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeSheetFlutterApi.webSignInAllowsNavigation$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_sessionId = args[0]! as String;
+          final String arg_url = args[1]! as String;
+          try {
+            final bool output = await api.webSignInAllowsNavigation(
+              arg_sessionId,
+              arg_url,
+            );
+            return wrapResponse(result: output);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeSheetFlutterApi.webSignInChecksPage$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_sessionId = args[0]! as String;
+          final String arg_url = args[1]! as String;
+          try {
+            final bool output = await api.webSignInChecksPage(
+              arg_sessionId,
+              arg_url,
+            );
+            return wrapResponse(result: output);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);
           } catch (e) {
@@ -7113,5 +8807,71 @@ abstract class PushFlutterApi {
         });
       }
     }
+  }
+}
+
+/// iOS and Android. Runs a sign-in page in the system browser, where
+/// passkeys and security keys work, and returns the redirect it ends on.
+/// The host ends every sign-in with a [PlatformBrowserAuthResult]; only a
+/// failure of the channel itself throws, as a `PlatformException`.
+class BrowserAuthHostApi {
+  /// Constructor for [BrowserAuthHostApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  BrowserAuthHostApi({
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  }) : pigeonVar_binaryMessenger = binaryMessenger,
+       pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty
+           ? '.$messageChannelSuffix'
+           : '';
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+  /// Completes when the browser reaches the redirect, is dismissed, or
+  /// fails. Starting another sign-in ends this one as `superseded`.
+  Future<PlatformBrowserAuthResult> authenticate(
+    PlatformBrowserAuthRequest request,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.BrowserAuthHostApi.authenticate$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[request],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as PlatformBrowserAuthResult;
+  }
+
+  /// Ends the sign-in in progress as cancelled, if any.
+  Future<void> cancel() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.BrowserAuthHostApi.cancel$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
   }
 }

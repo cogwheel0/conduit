@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -11,9 +13,12 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesTransport;
@@ -36,6 +41,7 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -123,6 +129,21 @@ class _Api extends ApiService {
   Completer<void>? stopGate;
   Completer<void>? settingsGate;
 
+  /// A message delete waits for [deleteGate], then fails with [deleteError].
+  Completer<void>? deleteGate;
+  Object? deleteError;
+
+  @override
+  Future<void> deleteConversationMessage(
+    String conversationId,
+    String messageId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    await deleteGate?.future;
+    final error = deleteError;
+    if (error != null) throw error;
+  }
+
   /// What the server's task registry lists for the chat. A title or tag task
   /// shows up here after the answer itself is done.
   List<String> chatTaskIds = const [];
@@ -142,12 +163,42 @@ class _Api extends ApiService {
   }
 
   @override
+  Future<void> stopTaskRaw(String taskId, {ApiAuthSnapshot? authSnapshot}) =>
+      stopTask(taskId);
+
+  @override
   Future<void> stopTask(String taskId) async {
     stoppedTasks.add(taskId);
   }
 
   @override
   Future<List<String>> getTaskIdsByChat(String chatId) async => chatTaskIds;
+
+  // A Stop asked again goes by the raw routes, bound to its session.
+  @override
+  Future<List<String>> getChatTaskIdsRaw(
+    String chatId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) => getTaskIdsByChat(chatId);
+
+  @override
+  Future<void> stopChatTasksRaw(
+    String chatId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) => stopTasksByChat(chatId);
+
+  /// The server's copy, read before a refused Stop is asked again with no
+  /// task running: no answer in it waits for a tool's approval.
+  @override
+  Future<Map<String, dynamic>?> getChatRaw(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async => <String, dynamic>{
+    'id': id,
+    'chat': <String, dynamic>{
+      'history': <String, dynamic>{'messages': <String, dynamic>{}},
+    },
+  };
 }
 
 /// The outbox drain and the remap announcements, which belong to the sync
@@ -300,6 +351,9 @@ class _Session {
     bool advanced = true,
     bool online = true,
     Model? model,
+    ChatDraftQueueAdmissionWait? admissionWait,
+    ChatTurnGateSettings? gate,
+    List<Override> overrides = const <Override>[],
   }) async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -323,6 +377,8 @@ class _Session {
         ),
         chatMessagesProvider.overrideWith(_Messages.new),
         apiServiceProvider.overrideWith((ref) => ref.watch(wires.api)),
+        // Signed in to that server.
+        isAuthenticatedProvider2.overrideWithValue(true),
         openWebUiAuthSessionEpochProvider.overrideWith(
           (ref) => ref.watch(wires.epoch),
         ),
@@ -348,6 +404,17 @@ class _Session {
         selectedTerminalIdProvider.overrideWithValue(null),
         syncEngineProvider.overrideWith(() => engine),
         attachedFilesProvider.overrideWith(_Tray.new),
+        if (admissionWait != null)
+          chatDraftQueueAdmissionWaitProvider.overrideWithValue(admissionWait),
+        // A hold is looked at again each turn of the event loop, not on a
+        // timer.
+        chatTurnGateSettingsProvider.overrideWithValue(
+          gate ??
+              ChatTurnGateSettings.atOnce.withClock(
+                pause: (_) => Future<void>(() {}),
+              ),
+        ),
+        ...overrides,
       ],
     );
     addTearDown(container.dispose);
@@ -411,6 +478,24 @@ class _Session {
     container.read(_wires.epoch.notifier).use(Object());
   }
 
+  /// Completes once the queue reaches [condition]: at once if it holds now,
+  /// else at the first change of the queue that makes it hold.
+  Future<void> reaches(bool Function() condition) {
+    if (condition()) return Future<void>.value();
+    final reached = Completer<void>();
+    late final ProviderSubscription<List<ChatDraftQueue>> watch;
+    // Asked once the change has reached what is derived from the queue.
+    watch = container.listen(chatDraftQueueProvider, (_, _) {
+      scheduleMicrotask(() {
+        if (!reached.isCompleted && condition()) {
+          reached.complete();
+          watch.close();
+        }
+      });
+    });
+    return reached.future;
+  }
+
   Future<void> until(bool Function() condition) async {
     for (var i = 0; i < 400 && !condition(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 5));
@@ -435,6 +520,17 @@ class _Session {
       ((jsonDecode(row.payload) as Map)['files'] as List)
           .map((file) => (file as Map)['id'] as String)
           .toList();
+}
+
+/// The [Ref] of a provider, for a wait that runs on one.
+final _refProbe = Provider<Ref>((ref) => ref);
+
+/// A comparison merge running until [end].
+class _Merging extends ComparisonMergeController {
+  @override
+  String? build() => 'c0';
+
+  void end() => state = null;
 }
 
 void main() {
@@ -497,6 +593,22 @@ void main() {
       check(s.tray).isEmpty();
       check(s.container.read(contextAttachmentsProvider)).isEmpty();
       check(s.parked.last.upload).identicalTo(uploading);
+    });
+
+    // Send takes files without words; Queue refused them.
+    test('takes files without words, and refuses a draft of neither', () async {
+      final s = await _Session.start();
+
+      check(s.queue.enqueue('  ')).isNull();
+      check(s.active).isNull();
+
+      s.attach([_file('a.txt')]);
+      final draft = s.queue.enqueue('');
+
+      check(draft).isNotNull();
+      check(draft!.text).equals('');
+      check(s.parked.map((held) => held.upload.fileName)).deepEquals(['a.txt']);
+      check(s.tray).isEmpty();
     });
 
     test('is refused, and the composer left alone, when no response runs',
@@ -580,6 +692,70 @@ void main() {
       check(s.engine.drains).equals(1);
     });
 
+    // A file prepared for Hermes goes to Hermes or nowhere. Queued under an
+    // Open WebUI model, it left the tray for the queue's own store, which
+    // the send's Hermes check did not read.
+    test(
+      'a queued file prepared for Hermes is not sent to Open WebUI',
+      () async {
+        const image = 'data:image/png;base64,AQID';
+        final s = await _Session.start();
+        s.attach([
+          markHermesFile(
+            FileUploadState(
+              file: File('/queue-test/chart.png'),
+              fileName: 'chart.png',
+              fileSize: 3,
+              progress: 1,
+              status: FileUploadStatus.completed,
+              fileId: image,
+              isImage: true,
+              base64DataUrl: image,
+            ),
+          ),
+        ]);
+        s.queue.enqueue('What does the chart show?');
+
+        // The batch goes once the answer ends: refused, or (on main) sent.
+        final settled = s.reaches(
+          () => s.active == null || s.active!.admissionFailed,
+        );
+        s.finishResponse();
+        await settled;
+
+        final stored = [
+          for (final row in await s.db.messagesDao.getForChat(_Session.chatId))
+            row.payload,
+          for (final op in await s.db.outboxDao.pendingForChat(_Session.chatId))
+            op.payload,
+        ].join('\n');
+        check(stored).not((it) => it.contains('data:image'));
+        check(await s.sentUserRows()).isEmpty();
+        // Refused before anything was written: the draft and its file stay.
+        check(s.active).isNotNull()
+          ..has((q) => q.admissionFailed, 'admissionFailed').isTrue()
+          ..has((q) => q.drafts, 'drafts').length.equals(1);
+      },
+    );
+
+    test(
+      'a draft of files alone adds its files, and no blank line, to the turn',
+      () async {
+        final s = await _Session.start();
+        s.queue.enqueue('first');
+        s.attach([_file('b.txt')]);
+        s.queue.enqueue('');
+
+        s.finishResponse();
+        await s.reaches(() => s.active == null);
+
+        final rows = await s.sentUserRows();
+        check(rows).length.equals(1);
+        check(rows.single.content).equals('first');
+        check(s.userFileIds(rows.single)).deepEquals(['id-b.txt']);
+      },
+    );
+
     test('carries each draft\'s context attachments into the one turn',
         () async {
       final s = await _Session.start();
@@ -631,15 +807,27 @@ void main() {
       final s = await _Session.start();
       s.attach([_file('bad.txt', status: FileUploadStatus.failed)]);
       final broken = s.queue.enqueue('has a bad file')!;
+      // A draft of files alone has nothing left once its file goes.
+      s.attach([_file('also-bad.txt', status: FileUploadStatus.failed)]);
+      final filesOnly = s.queue.enqueue('')!;
       s.queue.enqueue('fine');
 
       s.finishResponse();
       await s.settle();
       check(await s.sentUserRows()).isEmpty();
-      check(s.active!.drafts).length.equals(2);
+      check(s.active!.drafts).length.equals(3);
 
       check(s.queue.removeDraftAttachment(broken.id, broken.attachmentIds.single))
           .isTrue();
+      check(
+        s.queue.removeDraftAttachment(
+          filesOnly.id,
+          filesOnly.attachmentIds.single,
+        ),
+      ).isTrue();
+      check(s.active!.drafts.map((draft) => draft.id)).not(
+        (it) => it.contains(filesOnly.id),
+      );
       await s.until(() => s.active == null);
 
       check((await s.sentUserRows()).single.content)
@@ -669,6 +857,102 @@ void main() {
       check(rows.single.content).equals('frozen');
       check(s.active!.drafts.single.text).equals('later');
       check(await s.completions()).length.equals(1);
+    });
+
+    test('a batch the host holds before admission leaves the composer free: '
+        'a message sent meanwhile goes first, and the batch follows its '
+        'answer', () async {
+      final hold = Completer<void>();
+      var waits = 0;
+      final s = await _Session.start(
+        // The host lets the chat settle after the first answer only.
+        admissionWait: () => ++waits == 1 ? hold.future : null,
+      );
+      addTearDown(() {
+        if (!hold.isCompleted) hold.complete();
+      });
+      final queued = s.queue.enqueue('queued')!;
+
+      s.finishResponse();
+      await s.reaches(() => s.active?.phase == ChatDraftQueuePhase.admitting);
+      check(s.active!.frozenDraftIds).deepEquals([queued.id]);
+      check(await s.sentUserRows()).isEmpty();
+      // Nothing is running while the host holds the batch, so the composer
+      // sends, as it does while a Stop waits on the server.
+      check(s.container.read(chatMainAnswerActiveProvider)).isFalse();
+      await s.container.read(_sendOrdinaryMessage)('sent meanwhile');
+      check(s.container.read(chatMainAnswerActiveProvider)).isTrue();
+
+      hold.complete();
+      await s.reaches(() => s.active?.phase == ChatDraftQueuePhase.idle);
+      // Nothing was sent over the newer answer; the draft waits, editable,
+      // without a Retry.
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['sent meanwhile']);
+      check(s.active!.drafts.map((d) => d.id)).deepEquals([queued.id]);
+      check(s.active!.frozenDraftIds).isEmpty();
+      check(s.active!.admissionFailed).isFalse();
+
+      s.finishResponse();
+      await s.reaches(() => s.active == null);
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['sent meanwhile', 'queued']);
+      check(await s.completions()).length.equals(2);
+      check(waits).equals(2);
+    });
+
+    for (final (name, wait) in <(String, ChatDraftQueueAdmissionWait)>[
+      ('fails', () => Future<void>.error(StateError('host'))),
+      ('throws instead of waiting', () => throw StateError('host')),
+    ]) {
+      test('a host wait that $name admits nothing and keeps the drafts',
+          () async {
+        final s = await _Session.start(admissionWait: wait);
+        final queued = s.queue.enqueue('queued')!;
+
+        s.finishResponse();
+        await s.reaches(() => s.active?.admissionFailed == true);
+
+        check(await s.sentUserRows()).isEmpty();
+        check(s.active!.drafts.map((d) => d.id)).deepEquals([queued.id]);
+        check(s.active!.phase).equals(ChatDraftQueuePhase.idle);
+      });
+    }
+
+    test('a Stop pressed while the host holds the batch is settled before '
+        'the batch goes', () async {
+      final hold = Completer<void>();
+      var waits = 0;
+      final s = await _Session.start(
+        admissionWait: () => ++waits == 1 ? hold.future : null,
+      );
+      addTearDown(() {
+        if (!hold.isCompleted) hold.complete();
+      });
+      s.queue.enqueue('queued');
+      s.finishResponse();
+      await s.reaches(() => s.active?.phase == ChatDraftQueuePhase.admitting);
+
+      // Meanwhile a message is sent, and its answer stopped; the server has
+      // not taken the Stop yet.
+      await s.container.read(_sendOrdinaryMessage)('sent meanwhile');
+      final stop = s.api.stopGate = Completer<void>();
+      addTearDown(() {
+        if (!stop.isCompleted) stop.complete();
+      });
+      s.container.read(stopGenerationProvider)();
+      hold.complete();
+      await pumpEventQueue();
+
+      // The batch waits on the Stop: still frozen, nothing more sent.
+      check(s.active!.phase).equals(ChatDraftQueuePhase.admitting);
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['sent meanwhile']);
+
+      stop.complete();
+      await s.reaches(() => s.active == null);
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['sent meanwhile', 'queued']);
     });
 
     test('a send refused before it commits keeps every draft and shows nothing',
@@ -1402,6 +1686,44 @@ void main() {
       check(await s.completions('server-a')).length.equals(1);
     });
 
+    // The delete's stop is Stop's, scoped to the chat: one refused before
+    // the chat has its server id is asked again under that id.
+    test('a refused delete stop is asked again for the server chat after a '
+        'remap', () async {
+      final s = await _Session.start();
+      await _seedChat(s.db, 'local:a');
+      await _seedChat(s.db, 'server-a');
+      final turn = _runningTurn();
+      s.switchTo(
+        'local:a',
+        messages: [
+          turn.first,
+          turn.last.copyWith(
+            metadata: const {'taskId': 'task-1', 'taskConversationId': 'local:a'},
+          ),
+        ],
+      );
+      s.api.stopError = StateError('stop refused');
+      s.queue.enqueue('after the deleted answer');
+      // The delete sends its stop as it takes the answer out.
+      await deleteChatMessageGroup(s.container, ['a0']);
+      check(s.api.stoppedChats).deepEquals(['local:a']);
+
+      // Owed under the server id once the chat has it: asked again there.
+      remapStoppedChat(s);
+      await s.reaches(() => s.active?.admissionFailed == true);
+      check(s.api.stoppedChats.last).equals('server-a');
+      check(await s.sentUserRows('server-a')).isEmpty();
+
+      s.api.stopError = null;
+      s.queue.retryAdmission();
+      await s.reaches(() => s.active == null);
+
+      check(s.api.stoppedChats.last).equals('server-a');
+      check((await s.sentUserRows('server-a')).single.content)
+          .equals('after the deleted answer');
+    });
+
     test('a remap announced under another sign-in leaves the Stop where it '
         'was', () async {
       final s = await _Session.start();
@@ -1848,6 +2170,390 @@ void main() {
 
       check((await s.sentUserRows()).single.content).equals('mine');
       check(await s.completions()).length.equals(1);
+    });
+  });
+
+  // A delete, a merge or a Save Chat rewrites the transcript; one the server
+  // refuses puts back the transcript it started from, without a batch sent
+  // meanwhile. The batch goes once it is done.
+  group('a batch and the chat\'s own rewrites', () {
+    test('a delete still on the server holds the batch, which survives its '
+        'refusal', () async {
+      final s = await _Session.start();
+      // A file still uploading keeps the batch back past its answer's end.
+      s.attach([_file('slow.txt', status: FileUploadStatus.uploading)]);
+      s.queue.enqueue('queued');
+      s.finishResponse();
+      await pumpEventQueue();
+
+      s.api
+        ..deleteGate = Completer<void>()
+        ..deleteError = StateError('the server kept the message');
+      final deleting = deleteChatMessageGroup(s.container, ['a0']);
+      // The upload finishes while the server still has the delete.
+      s.container
+          .read(queuedDraftAttachmentsProvider.notifier)
+          .replaceUpload(s.parked.single.upload, _file('slow.txt'));
+      await pumpEventQueue();
+      check(await s.sentUserRows()).isEmpty();
+
+      s.api.deleteGate!.complete();
+      check(await deleting).equals(ChatMessageDeleteOutcome.persistFailed);
+      await s.reaches(() => s.active == null);
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['queued']);
+      check(s.container.read(chatMessagesProvider).map((m) => m.content))
+          .contains('queued');
+    });
+
+    test('a delete begun while the host held the batch sends it once the '
+        'delete is done', () async {
+      final hold = Completer<void>();
+      var waits = 0;
+      final s = await _Session.start(
+        admissionWait: () => ++waits == 1 ? hold.future : null,
+      );
+      addTearDown(() {
+        if (!hold.isCompleted) hold.complete();
+      });
+      s.queue.enqueue('queued');
+      s.finishResponse();
+      await s.reaches(() => s.active?.phase == ChatDraftQueuePhase.admitting);
+
+      s.api
+        ..deleteGate = Completer<void>()
+        ..deleteError = StateError('the server kept the message');
+      final deleting = deleteChatMessageGroup(s.container, ['a0']);
+      hold.complete();
+      await pumpEventQueue();
+      check(await s.sentUserRows()).isEmpty();
+
+      s.api.deleteGate!.complete();
+      await deleting;
+      await s.reaches(() => s.active == null);
+      check(s.container.read(chatMessagesProvider).map((m) => m.content))
+          .contains('queued');
+      check(await s.completions()).length.equals(1);
+    });
+
+    test('a merge running holds the batch until it ends', () async {
+      final s = await _Session.start(
+        overrides: [comparisonMergeProvider.overrideWith(_Merging.new)],
+      );
+      s.queue.enqueue('queued');
+
+      s.finishResponse();
+      await pumpEventQueue();
+      check(await s.sentUserRows()).isEmpty();
+
+      (s.container.read(comparisonMergeProvider.notifier) as _Merging).end();
+      await s.reaches(() => s.active == null);
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['queued']);
+    });
+
+    // The phone's batch goes in the moment its answer ends, as before.
+    test('with nothing held there is nothing to wait for', () async {
+      final s = await _Session.start();
+      final wait = s.container.read(chatDraftQueueAdmissionWaitProvider);
+      check(wait()).isNull();
+
+      final deleting = Completer<void>();
+      final held = s.container
+          .read(chatTurnHoldsProvider.notifier)
+          .holding(_Session.chatId, () => deleting.future);
+      final waiting = wait();
+      check(waiting).isNotNull();
+      deleting.complete();
+      await held;
+      await waiting;
+      check(wait()).isNull();
+    });
+
+    // The phone keeps every chat's holds in one container: another chat's
+    // delete cannot rewrite this chat's transcript.
+    test('a delete out in another chat does not hold this chat\'s batch',
+        () async {
+      final s = await _Session.start();
+      s.queue.enqueue('queued');
+      final elsewhere = Completer<void>();
+      addTearDown(() {
+        if (!elsewhere.isCompleted) elsewhere.complete();
+      });
+      unawaited(
+        s.container
+            .read(chatTurnHoldsProvider.notifier)
+            .holding('another-chat', () => elsewhere.future),
+      );
+
+      s.finishResponse();
+      await s.reaches(() => s.active == null);
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['queued']);
+    });
+
+    // The delete stopped the answer; one the server refuses puts it back
+    // stopped, so the batch goes without another Stop.
+    test('a refused delete of the running answer puts it back stopped, and '
+        'the batch goes', () async {
+      final s = await _Session.start();
+      s.queue.enqueue('queued');
+      s.api
+        ..deleteGate = Completer<void>()
+        ..deleteError = StateError('the server kept the message');
+
+      final deleting = deleteChatMessageGroup(s.container, ['a0']);
+      await pumpEventQueue();
+      check(await s.sentUserRows()).isEmpty();
+
+      s.api.deleteGate!.complete();
+      check(await deleting).equals(ChatMessageDeleteOutcome.persistFailed);
+      await s.reaches(() => s.active == null);
+      final shown = s.container.read(chatMessagesProvider);
+      check(shown.firstWhere((m) => m.id == 'a0').isStreaming).isFalse();
+      check(shown.map((m) => m.content)).contains('queued');
+    });
+
+    // The delete stops the answer's task chat-wide; answered late, that stop
+    // would end the batch's own answer.
+    test('a refused delete holds the batch until the stop it sent is '
+        'answered', () async {
+      final s = await _Session.start();
+      final turn = _runningTurn();
+      s.switchTo(
+        _Session.chatId,
+        messages: [
+          turn.first,
+          turn.last.copyWith(
+            metadata: const {
+              'taskId': 'task-1',
+              'taskConversationId': _Session.chatId,
+            },
+          ),
+        ],
+      );
+      s.queue.enqueue('queued');
+      s.api
+        ..stopGate = Completer<void>()
+        ..deleteError = StateError('the server kept the message');
+
+      final deleting = deleteChatMessageGroup(s.container, ['a0']);
+      await pumpEventQueue();
+      check(s.api.stoppedChats).deepEquals([_Session.chatId]);
+      check(await s.sentUserRows()).isEmpty();
+
+      s.api.stopGate!.complete();
+      check(await deleting).equals(ChatMessageDeleteOutcome.persistFailed);
+      await s.reaches(() => s.active == null);
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['queued']);
+    });
+
+    // The delete's stop is the Stop button's: one the server refuses stays
+    // owed, and the batch waits for it as for any refused Stop.
+    test('a delete whose stop the server refuses keeps it owed, and the '
+        'batch waits for it', () async {
+      final s = await _Session.start();
+      final turn = _runningTurn();
+      s.switchTo(
+        _Session.chatId,
+        messages: [
+          turn.first,
+          turn.last.copyWith(
+            metadata: const {
+              'taskId': 'task-1',
+              'taskConversationId': _Session.chatId,
+            },
+          ),
+        ],
+      );
+      s.queue.enqueue('queued');
+      s.api
+        ..stopError = StateError('stop refused')
+        ..deleteError = StateError('the server kept the message');
+
+      check(
+        await deleteChatMessageGroup(s.container, ['a0']),
+      ).equals(ChatMessageDeleteOutcome.persistFailed);
+      await s.reaches(() => s.active?.admissionFailed == true);
+      check(await s.sentUserRows()).isEmpty();
+
+      s.api.stopError = null;
+      s.queue.retryAdmission();
+      await s.reaches(() => s.active == null);
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['queued']);
+    });
+
+    // Asked again, the delete's stop is Stop's: it ends the chat's tasks only
+    // while nothing but the stopped answer's runs there.
+    test('a refused delete stop asked again leaves another device\'s answer '
+        'running', () async {
+      final s = await _Session.start();
+      final turn = _runningTurn();
+      s.switchTo(
+        _Session.chatId,
+        messages: [
+          turn.first,
+          turn.last.copyWith(
+            metadata: const {
+              'taskId': 'task-1',
+              'taskConversationId': _Session.chatId,
+            },
+          ),
+        ],
+      );
+      s.queue.enqueue('queued');
+      s.api
+        ..stopError = StateError('stop refused')
+        ..deleteError = StateError('the server kept the message');
+      await deleteChatMessageGroup(s.container, ['a0']);
+      await s.reaches(() => s.active?.admissionFailed == true);
+      check(s.api.stoppedChats).length.equals(1);
+
+      // Meanwhile another device's answer runs in the chat.
+      s.api
+        ..stopError = null
+        ..chatTaskIds = const ['task-elsewhere'];
+      s.queue.retryAdmission();
+      await s.reaches(() => s.active == null);
+      check(s.api.stoppedChats).length.equals(1);
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['queued']);
+    });
+
+    test('a refused delete puts every answer it stopped back stopped',
+        () async {
+      final s = await _Session.start();
+      s.showComparison();
+      s.api.deleteError = StateError('the server kept the messages');
+
+      check(
+        await deleteChatMessageGroup(s.container, ['c0', 'c1']),
+      ).equals(ChatMessageDeleteOutcome.persistFailed);
+      final shown = s.container.read(chatMessagesProvider);
+      check(
+        shown.where((m) => m.id == 'c0' || m.id == 'c1').map((m) => m.isStreaming),
+      ).deepEquals([false, false]);
+    });
+
+    // Every wait yields; whatever began meanwhile is looked at again before
+    // the batch goes.
+    test('a delete begun while an owed Stop settles after another delete '
+        'holds the batch', () async {
+      final hold = Completer<void>();
+      var waits = 0;
+      final s = await _Session.start(
+        admissionWait: () => ++waits == 1 ? hold.future : null,
+      );
+      addTearDown(() {
+        if (!hold.isCompleted) hold.complete();
+      });
+      s.queue.enqueue('queued');
+      s.finishResponse();
+      await s.reaches(() => s.active?.phase == ChatDraftQueuePhase.admitting);
+
+      // A first delete is out when the host lets the batch go.
+      final first = s.api.deleteGate = Completer<void>();
+      s.api.deleteError = StateError('the server kept the message');
+      final firstDelete = deleteChatMessageGroup(s.container, ['a0']);
+      hold.complete();
+      await pumpEventQueue();
+
+      // While it is out, a message is sent and stopped; the server has not
+      // taken that Stop yet.
+      await s.container.read(_sendOrdinaryMessage)('sent meanwhile');
+      final stop = s.api.stopGate = Completer<void>();
+      addTearDown(() {
+        if (!stop.isCompleted) stop.complete();
+      });
+      s.container.read(stopGenerationProvider)();
+      first.complete();
+      await firstDelete;
+      await pumpEventQueue();
+
+      // While that Stop settles, a second delete begins.
+      final second = s.api.deleteGate = Completer<void>();
+      addTearDown(() {
+        if (!second.isCompleted) second.complete();
+      });
+      final secondDelete = deleteChatMessageGroup(s.container, ['u0']);
+      stop.complete();
+      await pumpEventQueue();
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['sent meanwhile']);
+
+      second.complete();
+      await secondDelete;
+      await s.reaches(() => s.active == null);
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['sent meanwhile', 'queued']);
+    });
+
+    // Its admission is not awaited: a wait whose chat goes away ends, it
+    // does not throw.
+    test('a hold wait whose provider goes away ends quietly', () async {
+      final container = ProviderContainer(
+        overrides: [
+          chatTurnGateSettingsProvider.overrideWithValue(
+            ChatTurnGateSettings.atOnce.withClock(
+              pause: (_) => Future<void>(() {}),
+            ),
+          ),
+        ],
+      );
+      final never = Completer<void>();
+      unawaited(
+        container
+            .read(chatTurnHoldsProvider.notifier)
+            .holding('chat-a', () => never.future),
+      );
+      final waiting = whileChatHeldByCore(
+        container.read(_refProbe),
+        chatId: 'chat-a',
+      );
+      await pumpEventQueue();
+      container.dispose();
+      await waiting;
+    });
+
+    test('a delete the server takes lets the batch go once it is done',
+        () async {
+      final s = await _Session.start();
+      s.queue.enqueue('queued');
+      s.api.deleteGate = Completer<void>();
+
+      final deleting = deleteChatMessageGroup(s.container, ['a0']);
+      await pumpEventQueue();
+      check(await s.sentUserRows()).isEmpty();
+
+      s.api.deleteGate!.complete();
+      check(await deleting).equals(ChatMessageDeleteOutcome.deleted);
+      await s.reaches(() => s.active == null);
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['queued']);
+    });
+
+    // The desktop's setting, through the queue's own admission wait.
+    test('the strict setting admits the batch once the chat is quiet',
+        () async {
+      var now = DateTime.utc(2026, 11, 23);
+      final s = await _Session.start(
+        gate: ChatTurnGateSettings.strict.withClock(
+          now: () => now,
+          pause: (duration) {
+            now = now.add(duration);
+            return Future<void>(() {});
+          },
+        ),
+      );
+      s.queue.enqueue('queued');
+
+      s.finishResponse();
+      await s.reaches(() => s.active == null);
+      check((await s.sentUserRows()).map((row) => row.content))
+          .deepEquals(['queued']);
+      check(s.active?.admissionFailed ?? false).isFalse();
     });
   });
 }

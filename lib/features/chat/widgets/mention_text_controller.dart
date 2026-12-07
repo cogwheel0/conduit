@@ -44,6 +44,17 @@ class MentionTextEditingController extends TextEditingController {
   /// Removes all tracked mentions.
   void clearMentions() => _mentions.clear();
 
+  /// Replaces the input with plain [nextText], dropping any tracked mentions
+  /// and placing the caret at the end.
+  void replacePlainText(String nextText) {
+    clearMentions();
+    value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: nextText.length),
+    );
+    notifyListeners();
+  }
+
   /// Converts display text to the OpenWebUI wire format.
   ///
   /// Replaces each tracked mention span (e.g. `@GPT-4`)

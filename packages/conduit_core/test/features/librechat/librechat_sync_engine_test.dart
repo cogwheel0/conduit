@@ -12,6 +12,7 @@ import 'package:conduit_core/features/librechat/services/librechat_session_handl
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart';
 import 'package:conduit_core/sync/backoff.dart';
+import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -81,6 +82,15 @@ void main() {
     for (final row in await db.select(db.chats).get())
       if (!row.deleted) row.id,
   ];
+
+  int seconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
+
+  /// Whether chat [id] shows as unread in the chats list.
+  Future<bool> unread(String id) async {
+    final entry = (await db.chatsDao.getChatMeta(id))!;
+    final read = entry.lastReadAt;
+    return read == null || entry.updatedAt > read;
+  }
 
   test('the fake server lists newest first, whatever the precision', () async {
     fake
@@ -284,8 +294,8 @@ void main() {
     check((await db.chatsDao.getChat('c1'))!.pinned).isTrue();
   });
 
-  test('a chat with a rename still queued takes the server\'s messages and '
-      'keeps its title', () async {
+  test('a chat with a rename still queued takes the server\'s messages, '
+      'keeps its title and shows them unread', () async {
     fake.addConversation(
       'c1',
       title: 'Old',
@@ -293,6 +303,7 @@ void main() {
       messageList: _turn('c1', 'Q', 'A'),
     );
     await engine.pull();
+    check(await unread('c1')).isFalse();
     // Answered further elsewhere, while a rename here waits to go out.
     fake.addConversation(
       'c1',
@@ -307,9 +318,12 @@ void main() {
         ),
       ],
     );
+    // Dated by a clock ahead of the server's: dates alone would read the
+    // answer as seen.
     await db.chatsDao.updateEnvelopeWithOutbox(
       'c1',
       title: const Value('New title'),
+      updatedAt: Value(seconds(now.add(const Duration(minutes: 5)))),
       enqueue: true,
     );
 
@@ -318,9 +332,14 @@ void main() {
     final row = (await db.chatsDao.getChat('c1'))!;
     check(row.title).equals('New title');
     check(row.dirty).isTrue();
+    check(await unread('c1')).isTrue();
 
+    now = now.add(const Duration(minutes: 2));
     await engine.drain();
     check(fake.conversations['c1']!['title']).equals('New title');
+    check(await unread('c1')).isTrue();
+    await engine.pull();
+    check(await unread('c1')).isTrue();
   });
 
   test('a pin still queued keeps a rename made elsewhere', () async {
@@ -381,6 +400,89 @@ void main() {
     check(fake.conversations['c1']!['title']).equals('A');
     check((await db.chatsDao.getChat('c1'))!.dirty).isTrue();
   });
+
+  // The connection comes back while a rename's push is out, and that push
+  // then fails: for the engine that sent it, for one handed the database
+  // meanwhile, and for one closed as it waits for the first.
+  for (final (name, handedOver, closedMeanwhile) in [
+    (
+      'an edit whose push was under way as the connection came back, and '
+          'failed, goes again in that drain, not after its backoff',
+      false,
+      false,
+    ),
+    (
+      'an edit another engine on the database was pushing as the connection '
+          'came back, and failed, goes again in the new engine\'s drain',
+      true,
+      false,
+    ),
+    (
+      'an engine closed while its reconnect waits for another engine\'s '
+          'drain ends once that drain does, and drains nothing',
+      true,
+      true,
+    ),
+  ]) {
+    test(name, () async {
+      // A clock that does not move: the push's backoff never runs out here.
+      final clock = _StoppedClock(seconds(now));
+      LibreChatSyncEngine stoppedEngine() => LibreChatSyncEngine(
+        db: db,
+        api: engine.api,
+        backoff: Backoff(jitter: () => 0),
+        clock: clock,
+      );
+      final first = stoppedEngine();
+      addTearDown(first.close);
+      fake.addConversation('c1', title: 'Old', updatedAt: now);
+      await first.pull();
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        'c1',
+        title: const Value('New'),
+        enqueue: true,
+      );
+      final reached = Completer<void>();
+      final release = Completer<void>();
+      var renames = 0;
+      fake.on('POST', '/api/convos/update', (request, _) async {
+        if (renames++ == 0) {
+          reached.complete();
+          await release.future;
+          return FakeLibreChatResponse.json({
+            'message': 'Down',
+          }, statusCode: 503);
+        }
+        final arg = (request.data as Map)['arg'] as Map;
+        fake.conversations['c1']!['title'] = arg['title'];
+        return FakeLibreChatResponse.json(fake.conversations['c1']!);
+      });
+      final draining = first.drain();
+      await reached.future;
+
+      // Handed over: the account is left and returned to while the rename is
+      // out, and the connection comes back for the engine that now has the
+      // database.
+      var reconnecting = first;
+      final ending = <Future<void>>[draining];
+      if (handedOver) {
+        ending.add(first.close());
+        reconnecting = stoppedEngine();
+        addTearDown(reconnecting.close);
+      }
+      ending.add(reconnecting.drainNow());
+      if (closedMeanwhile) ending.add(reconnecting.close());
+      release.complete();
+      await Future.wait(ending);
+
+      if (closedMeanwhile) {
+        check(renames).equals(1);
+        return;
+      }
+      check(renames).equals(2);
+      check(fake.conversations['c1']!['title']).equals('New');
+    });
+  }
 
   test('a pull while a push is out keeps what the push recorded', () async {
     fake.addConversation('c1', title: 'A', updatedAt: now);
@@ -1017,6 +1119,35 @@ void main() {
     check(released).equals(1);
   });
 
+  test('close waits for a copy it is still storing', () async {
+    fake.addConversation(
+      'copy',
+      updatedAt: now,
+      messageList: _turn('copy', 'Pack a flask?', 'Yes, a small one.'),
+    );
+    final conversation = (await engine.api.conversation('copy'))!;
+    final messages = await engine.api.messages('copy');
+    // The test's own transaction keeps the store waiting on the database.
+    final holding = Completer<void>();
+    final release = Completer<void>();
+    final transaction = db.transaction(() async {
+      holding.complete();
+      await release.future;
+    });
+    await holding.future;
+    final ended = <String>[];
+
+    final stored = engine
+        .storeFetched(conversation, messages)
+        .then((_) => ended.add('stored'));
+    final closed = engine.close().then((_) => ended.add('closed'));
+    release.complete();
+    await Future.wait<void>([transaction, stored, closed]);
+
+    check(ended).deepEquals(['stored', 'closed']);
+    check(await storedIds()).contains('copy');
+  });
+
   test('an edit queued while a drain lets its database go still drains',
       () async {
     fake.addConversation('c1', title: 'Old', updatedAt: now);
@@ -1193,6 +1324,136 @@ void main() {
     check(await db.chatsDao.getChat('b')).isNotNull();
   });
 
+  group('a rename made here', () {
+    /// Renames chat [id] as the app does, dated [at] by this device's clock.
+    Future<void> rename(String id, String title, DateTime at) =>
+        db.chatsDao.updateEnvelopeWithOutbox(
+          id,
+          title: Value(title),
+          updatedAt: Value(seconds(at)),
+          enqueue: true,
+        );
+
+    /// Chat [id]'s first turn, and a second one under it.
+    List<Map<String, dynamic>> answeredAgain(String id) => [
+      ..._turn(id, 'Q', 'A'),
+      ..._turn('$id-b', 'Q2', 'A2').map(
+        (message) => message['parentMessageId'] == _root
+            ? {...message, 'parentMessageId': '$id-a'}
+            : message,
+      ),
+    ];
+
+    Future<void> storedAndRead(String id) async {
+      fake.addConversation(
+        id,
+        title: 'Old',
+        updatedAt: now.subtract(const Duration(hours: 1)),
+        messageList: _turn(id, 'Q', 'A'),
+      );
+      await engine.pull();
+      check(await unread(id)).isFalse();
+    }
+
+    for (final (clock, skew) in const [
+      ('the server\'s clock', Duration.zero),
+      ('a clock ahead of the server\'s', Duration(minutes: 2)),
+      ('a clock behind the server\'s', Duration(seconds: -30)),
+    ]) {
+      test('a chat read here stays read through its rename, made by $clock: '
+          'as it is made, once it lands and after the next pull, until '
+          'another device answers in it', () async {
+        await storedAndRead('c1');
+
+        now = now.add(const Duration(minutes: 1));
+        await rename('c1', 'New', now.add(skew));
+        check(await unread('c1')).isFalse();
+
+        await engine.drain();
+        check(fake.conversations['c1']!['title']).equals('New');
+        check(fake.conversations['c1']!['updatedAt'])
+            .equals(now.toIso8601String());
+        check(await unread('c1')).isFalse();
+
+        await engine.pull();
+        check((await db.chatsDao.getChat('c1'))!.updatedAt)
+            .equals(seconds(now));
+        check(await unread('c1')).isFalse();
+
+        now = now.add(const Duration(minutes: 5));
+        fake.addConversation(
+          'c1',
+          title: 'New',
+          updatedAt: now,
+          messageList: answeredAgain('c1'),
+        );
+        await engine.pull();
+        check(await unread('c1')).isTrue();
+      });
+    }
+
+    test('a message another device sent before the rename, not pulled yet, '
+        'leaves the chat unread once the rename lands, until it is read '
+        'here', () async {
+      await storedAndRead('c1');
+      now = now.add(const Duration(minutes: 1));
+      fake.addConversation(
+        'c1',
+        title: 'Old',
+        updatedAt: now,
+        messageList: answeredAgain('c1'),
+      );
+
+      // By a clock ahead of the server's: dates alone would read the
+      // answer as seen.
+      now = now.add(const Duration(minutes: 1));
+      await rename('c1', 'New', now.add(const Duration(minutes: 2)));
+      await engine.drain();
+      check(fake.conversations['c1']!['title']).equals('New');
+      check(await unread('c1')).isTrue();
+
+      await engine.pull();
+      check(await db.messagesDao.getForChat('c1')).length.equals(4);
+      check(await unread('c1')).isTrue();
+
+      await db.chatsDao.setLastReadAt(
+        'c1',
+        seconds(now.add(const Duration(minutes: 2))),
+      );
+      check(await unread('c1')).isFalse();
+    });
+
+    for (final (clock, renamedAt) in const [
+      ('the server\'s clock', Duration(minutes: 1)),
+      ('a clock behind its latest message', Duration(seconds: -10)),
+    ]) {
+      test('a chat unread here stays unread through its rename, made by '
+          '$clock', () async {
+        await storedAndRead('c1');
+        now = now.add(const Duration(minutes: 1));
+        fake.addConversation(
+          'c1',
+          title: 'Old',
+          updatedAt: now,
+          messageList: answeredAgain('c1'),
+        );
+        await engine.pull();
+        // Read here since, but not up to its latest message.
+        await db.chatsDao.setLastReadAt('c1', seconds(now) - 5);
+        check(await unread('c1')).isTrue();
+
+        await rename('c1', 'New', now.add(renamedAt));
+        check(await unread('c1')).isTrue();
+        now = now.add(const Duration(minutes: 2));
+        await engine.drain();
+        check(fake.conversations['c1']!['title']).equals('New');
+        check(await unread('c1')).isTrue();
+        await engine.pull();
+        check(await unread('c1')).isTrue();
+      });
+    }
+  });
+
   test('a queued send without a runner is kept, not counted sent', () async {
     fake.addConversation('c1', updatedAt: now);
     await engine.pull();
@@ -1210,4 +1471,14 @@ void main() {
     check(ops).length.equals(1);
     check(ops.single.attempts).equals(1);
   });
+}
+
+/// A sync clock held at [now] seconds.
+final class _StoppedClock implements SyncClock {
+  const _StoppedClock(this.now);
+
+  final int now;
+
+  @override
+  int nowEpochSeconds() => now;
 }

@@ -184,6 +184,9 @@ Widget sidebarTestBuildHarness({
   Widget? appearancePage,
   Widget? profilePage,
   SidebarNativeProfilePresenter? profilePresenter,
+  // Settings opens as in the app: through the opener its root registers,
+  // over the app's navigator.
+  bool appSettingsOpener = false,
   Widget? noteEditor,
   String? initialLocation,
   // Applied after the rig's own, for what a test needs beyond them.
@@ -192,6 +195,7 @@ Widget sidebarTestBuildHarness({
   final availableTerminalServers =
       terminalServers ?? sidebarTestDefaultTerminalServers();
   final router = GoRouter(
+    navigatorKey: appSettingsOpener ? NavigationService.navigatorKey : null,
     initialLocation:
         initialLocation ??
         sidebarTabDescriptor(controllers.activeTabNotifier.initialValue)
@@ -275,8 +279,10 @@ Widget sidebarTestBuildHarness({
           profilePresenter,
         ),
       ...openWebUiStorageOpenOverrides(open: openWebUiStorageOpen),
-      if (noteEditor != null)
-        connectivityStatusProvider.overrideWithValue(ConnectivityStatus.online),
+      // Every chat's menu asks whether the app is online, which the rig's
+      // API cannot answer. A test about being offline overrides
+      // isOnlineProvider in [extraOverrides].
+      connectivityStatusProvider.overrideWithValue(ConnectivityStatus.online),
       if (syncStatus != null)
         syncEngineProvider.overrideWith(
           () => SidebarTestFixedSyncEngine(syncStatus),
@@ -428,7 +434,10 @@ Widget sidebarTestBuildHarness({
           ),
           child: PersistentTabletSidebarScope(
             active: persistentTabletSidebar,
-            child: child ?? const SizedBox.shrink(),
+            child: _SidebarTestAppRoot(
+              registersSettingsOpener: appSettingsOpener,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
       ),
@@ -475,18 +484,6 @@ class SidebarTestSidebarApiService extends Mock implements ApiService {
     String? sortBy,
     String? sortOrder,
   }) async => const <Conversation>[];
-
-  @override
-  Future<List<Map<String, dynamic>>> searchMessages({
-    required String query,
-    String? chatId,
-    String? userId,
-    String? role,
-    DateTime? fromDate,
-    DateTime? toDate,
-    int? limit,
-    int? offset,
-  }) async => const <Map<String, dynamic>>[];
 }
 
 final class SidebarTestFixedSyncEngine extends SyncEngine {
@@ -1011,4 +1008,41 @@ Future<void> sidebarTestGoBack(WidgetTester tester) async {
     find.byKey(const ValueKey<String>('sidebar-page-back-button')).hitTestable(),
   );
   await tester.pumpAndSettle();
+}
+
+/// The app's root, which registers how Settings opens when
+/// [registersSettingsOpener].
+class _SidebarTestAppRoot extends ConsumerStatefulWidget {
+  const _SidebarTestAppRoot({
+    required this.registersSettingsOpener,
+    required this.child,
+  });
+
+  final bool registersSettingsOpener;
+  final Widget child;
+
+  @override
+  ConsumerState<_SidebarTestAppRoot> createState() =>
+      _SidebarTestAppRootState();
+}
+
+class _SidebarTestAppRootState extends ConsumerState<_SidebarTestAppRoot> {
+  VoidCallback? _unregister;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.registersSettingsOpener) {
+      _unregister = registerAppSettingsOpener(ref);
+    }
+  }
+
+  @override
+  void dispose() {
+    _unregister?.call();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

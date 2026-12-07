@@ -1,7 +1,7 @@
 /// Characterization tests for the conversation-mutation block of
 /// `lib/features/chat/providers/chat_providers.dart`:
 /// `renameDirectLocalConversation`, `deleteDirectLocalConversation`,
-/// `pinConversation`, `markConversationUnread`, `archiveConversation`,
+/// `deleteConversation`, `pinConversation`, `markConversationUnread`, `archiveConversation`,
 /// `shareConversation`, `deleteSharedConversation` and `cloneConversation`.
 ///
 /// These tests pin CURRENT OBSERVED behaviour so the block can be moved
@@ -30,23 +30,31 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:riverpod/misc.dart';
@@ -54,9 +62,109 @@ import 'package:test/test.dart';
 
 import 'package:conduit_core/testing.dart';
 
+/// Fails the read marks' writes: every one, or only the first [fails].
+final class _FailingReadMarks extends QueryInterceptor {
+  _FailingReadMarks({this.fails});
+
+  /// How many writes fail before the rest go through; null fails them all.
+  int? fails;
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (statement.contains('last_read_at = max') && (fails ?? 1) > 0) {
+      if (fails != null) fails = fails! - 1;
+      throw StateError('database or disk is full');
+    }
+    return executor.runUpdate(statement, args);
+  }
+}
+
+/// Holds the read marks' writes while [hold] is set; [reached] completes as
+/// the first gets to the database. With [fails], each held write then fails.
+final class _HeldReadMarks extends QueryInterceptor {
+  Completer<void>? hold;
+  final Completer<void> reached = Completer<void>();
+  bool fails = false;
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final held = hold;
+    if (held != null && statement.contains('last_read_at = max')) {
+      if (!reached.isCompleted) reached.complete();
+      await held.future;
+      if (fails) throw StateError('database or disk is full');
+    }
+    return executor.runUpdate(statement, args);
+  }
+}
+
+/// Holds the chat list's query while [hold] is set, so the list goes on
+/// showing the rows it last read from this database.
+final class _HeldChatList extends QueryInterceptor {
+  Completer<void>? hold;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final held = hold;
+    if (held != null && statement.contains('pinned_rows')) await held.future;
+    return executor.runSelect(statement, args);
+  }
+}
+
 final class _ActiveConversation extends ActiveConversationNotifier {
   @override
   Conversation? build() => null;
+}
+
+const _defaultModel = Model(id: 'default-model', name: 'Default');
+const _shownModel = Model(id: 'shown-model', name: 'Shown');
+
+/// The model list, held until [gate] completes; [asked] completes as it is
+/// first built.
+final class _GatedModels extends Models {
+  final asked = Completer<void>();
+  final gate = Completer<void>();
+
+  @override
+  Future<List<Model>> build() async {
+    if (!asked.isCompleted) asked.complete();
+    await gate.future;
+    return const [_defaultModel, _shownModel];
+  }
+}
+
+final class _Storage implements OptimizedStorageService {
+  @override
+  Future<Model?> getLocalDefaultModel() async => null;
+
+  @override
+  Future<void> saveLocalDefaultModel(Model? model) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
+}
+
+final class _UnsetBackend extends PreferredBackendController {
+  @override
+  PreferredBackend build() => PreferredBackend.unset;
+}
+
+final class _NoHermes extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig();
 }
 
 final class _RecordingSyncEngine extends SyncEngine {
@@ -141,6 +249,7 @@ final class _MutationApi extends ApiService {
   final List<String> shareCalls = <String>[];
   final List<String> deleteShareCalls = <String>[];
   final List<String> cloneCalls = <String>[];
+  final List<String> deleteCalls = <String>[];
 
   /// Thrown by the next call when set.
   Object? failure;
@@ -186,6 +295,12 @@ final class _MutationApi extends ApiService {
     shareCalls.add(id);
     await _admit();
     return shareIdResult;
+  }
+
+  @override
+  Future<void> deleteConversation(String id) async {
+    deleteCalls.add(id);
+    await _admit();
   }
 
   @override
@@ -314,6 +429,8 @@ void main() {
     Override? apiOverride,
     List<Override>? storageOverrides,
     List<Override> extraOverrides = const [],
+    bool signedIn = true,
+    bool reviewer = false,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -322,8 +439,8 @@ void main() {
             openWebUiStorageOpenOverrides(database: serverDb),
         directLocalDatabaseProvider.overrideWithValue(directDb),
         activeConversationProvider.overrideWith(_ActiveConversation.new),
-        isAuthenticatedProvider2.overrideWithValue(true),
-        reviewerModeProvider.overrideWithValue(false),
+        isAuthenticatedProvider2.overrideWithValue(signedIn),
+        reviewerModeProvider.overrideWithValue(reviewer),
         socketServiceProvider.overrideWithValue(null),
         syncEngineProvider.overrideWith(() => _RecordingSyncEngine(pulls)),
         legacyConversationCachePurgerProvider.overrideWith(
@@ -394,6 +511,26 @@ void main() {
       if (DateTime.now().isAfter(deadline)) fail('waitUntil timed out');
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
+  }
+
+  /// Completes once the chat list [container] shows passes [shows], now or
+  /// in a later state.
+  Future<void> listShows(
+    ProviderContainer container,
+    bool Function(List<Conversation> list) shows,
+  ) {
+    final shown = Completer<void>();
+    final listening = container.listen<AsyncValue<List<Conversation>>>(
+      conversationsProvider,
+      (_, next) {
+        final list = next.asData?.value;
+        if (list != null && shows(list) && !shown.isCompleted) {
+          shown.complete();
+        }
+      },
+      fireImmediately: true,
+    );
+    return shown.future.whenComplete(listening.close);
   }
 
   group('renameDirectLocalConversation', () {
@@ -580,6 +717,210 @@ void main() {
     });
   });
 
+  group('deleteConversation', () {
+    // A list names an on-device chat by this bare id, so a native screen over
+    // Flutter deletes the open one with it. A server chat that shares the
+    // raw id is another chat and stays open.
+    for (final (open, closes) in [
+      (ChatStorageKind.directLocal, true),
+      (ChatStorageKind.openWebUi, false),
+    ]) {
+      final outcome = closes ? 'closes' : 'stays';
+      test('an unscoped on-device id is deleted here and never sent, and '
+          'the open chat (${open.name}) $outcome', () async {
+        final api = _MutationApi();
+        final container = containerWith(
+          pulls: <String>[],
+          apiOverride: apiServiceProvider.overrideWithValue(api),
+        );
+
+        await runAsync(() async {
+          await seedDirect('direct-local:chat-d', title: 'Direct');
+          await container.read(conversationsProvider.future);
+          final shown = _conversation(
+            'direct-local:chat-d',
+            title: 'Open',
+            storage: open,
+            messages: [_message('m1', 'hello')],
+          );
+          container.read(activeConversationProvider.notifier).set(shown);
+          container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(shown.messages);
+
+          await deleteConversation(container, 'direct-local:chat-d');
+
+          expect(
+            await directDb.chatsDao.getChat('direct-local:chat-d'),
+            isNull,
+          );
+          expect(listed(container), isEmpty);
+          expect(api.deleteCalls, isEmpty);
+          expect(
+            container.read(activeConversationProvider)?.title,
+            closes ? isNull : 'Open',
+          );
+          expect(
+            container.read(chatMessagesProvider),
+            closes ? isEmpty : hasLength(1),
+          );
+        });
+      });
+    }
+
+    // Whoever asks: the sidebar's menu by the scoped id, or a native screen
+    // over Flutter through the protocol, which names the chat by its bare id.
+    for (final selection in <String>['chat-s', _openWebUiScoped('chat-s')]) {
+      test('an Open WebUI chat ($selection) is deleted on the server by its '
+          'raw id, leaves the list, and closes when it is the open '
+          'one', () async {
+        final api = _MutationApi();
+        final container = containerWith(
+          pulls: <String>[],
+          apiOverride: apiServiceProvider.overrideWithValue(api),
+        );
+
+        await runAsync(() async {
+          await seedServer('chat-s', title: 'Server');
+          await container.read(conversationsProvider.future);
+          final open = _conversation(
+            'chat-s',
+            title: 'Server',
+            storage: ChatStorageKind.openWebUi,
+            messages: [_message('m1', 'hello')],
+          );
+          container.read(activeConversationProvider.notifier).set(open);
+          container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(open.messages);
+
+          await deleteConversation(container, selection);
+
+          expect(api.deleteCalls, ['chat-s']);
+          expect(listed(container), isEmpty);
+          await waitUntil(
+            () async => await serverDb.chatsDao.getChat('chat-s') == null,
+          );
+          expect(container.read(activeConversationProvider), isNull);
+          expect(container.read(chatMessagesProvider), isEmpty);
+        });
+      });
+    }
+
+    test('another chat opened while the delete ran stays open', () async {
+      final api = _MutationApi()
+        ..gate = Completer<void>()
+        ..callStarted = Completer<void>();
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+      );
+
+      await runAsync(() async {
+        await seedServer('chat-s', title: 'Server');
+        await container.read(conversationsProvider.future);
+        container
+            .read(activeConversationProvider.notifier)
+            .set(_conversation('chat-s', storage: ChatStorageKind.openWebUi));
+
+        final deleting = deleteConversation(container, 'chat-s');
+        await api.callStarted!.future;
+        final other = _conversation(
+          'chat-t',
+          storage: ChatStorageKind.openWebUi,
+          messages: [_message('m2', 'still here')],
+        );
+        container.read(activeConversationProvider.notifier).set(other);
+        container
+            .read(chatMessagesProvider.notifier)
+            .setMessages(other.messages);
+        api.gate!.complete();
+        await deleting;
+
+        expect(container.read(activeConversationProvider)?.id, 'chat-t');
+        expect(container.read(chatMessagesProvider), hasLength(1));
+      });
+    });
+
+    for (final (shape, signedIn, reviewer) in [
+      ('no account', false, false),
+      ('reviewer demo', true, true),
+    ]) {
+      test('another chat opened while the default resolved keeps its model '
+          '($shape)', () async {
+        final models = _GatedModels();
+        final container = containerWith(
+          pulls: <String>[],
+          signedIn: signedIn,
+          reviewer: reviewer,
+          extraOverrides: [
+            modelsProvider.overrideWith(() => models),
+            optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+            appSettingsProvider.overrideWithValue(
+              const AppSettings(defaultModel: ''),
+            ),
+            preferredBackendProvider.overrideWith(_UnsetBackend.new),
+            hermesConfigProvider.overrideWith(_NoHermes.new),
+            isAuthLoadingProvider2.overrideWithValue(false),
+            authStatusProvider.overrideWithValue(
+              signedIn ? AuthStatus.authenticated : AuthStatus.unauthenticated,
+            ),
+          ],
+        );
+        final restoring = Completer<void>();
+        container.listen(defaultModelRestoreGuardProvider, (_, next) {
+          if (next != null && !restoring.isCompleted) restoring.complete();
+        });
+
+        await runAsync(() async {
+          await seedDirect('chat-a', title: 'Direct');
+          await container.read(conversationsProvider.future);
+          container.read(selectedModelProvider.notifier).set(_shownModel);
+          container
+              .read(activeConversationProvider.notifier)
+              .set(
+                _conversation('chat-a', storage: ChatStorageKind.directLocal),
+              );
+
+          await deleteConversation(container, _directScoped('chat-a'));
+          await restoring.future;
+          await models.asked.future;
+          container
+              .read(activeConversationProvider.notifier)
+              .set(
+                _conversation('chat-b', storage: ChatStorageKind.directLocal),
+              );
+          models.gate.complete();
+          await container.read(defaultModelProvider.future);
+
+          expect(container.read(activeConversationProvider)?.id, 'chat-b');
+          expect(container.read(selectedModelProvider)?.id, _shownModel.id);
+        });
+      });
+    }
+
+    test('a refused server delete keeps the chat listed', () async {
+      final api = _MutationApi()..failure = Exception('offline');
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+      );
+
+      await runAsync(() async {
+        await seedServer('chat-s', title: 'Server');
+        await container.read(conversationsProvider.future);
+
+        await expectLater(
+          deleteConversation(container, 'chat-s'),
+          throwsA(isA<Exception>()),
+        );
+
+        expect(listed(container), hasLength(1));
+        expect(await serverDb.chatsDao.getChat('chat-s'), isNotNull);
+      });
+    });
+  });
+
   group('pinConversation', () {
     test('pins an on-device chat locally and never calls the API', () async {
       final pulls = <String>[];
@@ -732,6 +1073,360 @@ void main() {
     });
   });
 
+  group('markConversationRead', () {
+    final readAt = DateTime.fromMillisecondsSinceEpoch(500 * 1000);
+
+    /// A container whose Open WebUI chats are kept in [store], holding the
+    /// read chat `chat-s`.
+    Future<ProviderContainer> readingFrom(AppDatabase store) async {
+      addTearDown(store.close);
+      await store.chatsDao.upsertServerChat(
+        rows: _rows('chat-s', title: 'Server', updatedAt: 100),
+      );
+      final container = containerWith(
+        pulls: <String>[],
+        storageOverrides: openWebUiStorageOpenOverrides(database: store),
+      );
+      await container.read(conversationsProvider.future);
+      return container;
+    }
+
+    test('a repeated read completes only once the read before it is '
+        'stored', () async {
+      final marks = _HeldReadMarks();
+      final container = await readingFrom(
+        AppDatabase(NativeDatabase.memory().interceptWith(marks)),
+      );
+      final held = marks.hold = Completer<void>();
+      final notifier = container.read(conversationsProvider.notifier);
+
+      final first = notifier.markConversationRead(
+        _openWebUiScoped('chat-s'),
+        readAt,
+      );
+      var repeatedDone = false;
+      final repeated = notifier
+          .markConversationRead(_openWebUiScoped('chat-s'), readAt)
+          .whenComplete(() => repeatedDone = true);
+      await marks.reached.future;
+      expect(repeatedDone, isFalse);
+
+      held.complete();
+      await first;
+      await repeated;
+      expect(repeatedDone, isTrue);
+    });
+
+    test('a repeated read waits only for its own database\'s write, never '
+        'that of another holding the same chat id', () async {
+      await seedDirect('chat-s', title: 'On this device');
+      final container = await readingFrom(
+        AppDatabase(NativeDatabase.memory().interceptWith(_FailingReadMarks())),
+      );
+      expect(
+        await markConversationRead(
+          container,
+          _directScoped('chat-s'),
+          readAt: readAt,
+        ),
+        isTrue,
+      );
+
+      // The server chat's write fails while the on-device chat is read
+      // again: that read is its own, stored already.
+      final server = markConversationRead(
+        container,
+        _openWebUiScoped('chat-s'),
+        readAt: readAt,
+      );
+      final device = markConversationRead(
+        container,
+        _directScoped('chat-s'),
+        readAt: readAt,
+      );
+      expect(await server, isFalse);
+      expect(await device, isTrue);
+    });
+
+    test('a read whose write failed is written again when it is asked '
+        'again, and the list goes back to the read last stored', () async {
+      final marks = _FailingReadMarks(fails: 0);
+      final store = AppDatabase(NativeDatabase.memory().interceptWith(marks));
+      final container = await readingFrom(store);
+      final chat = _openWebUiScoped('chat-s');
+      DateTime at(int seconds) =>
+          DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+      expect(
+        await markConversationRead(container, chat, readAt: at(300)),
+        isTrue,
+      );
+
+      // Two reads overlap, and neither is stored.
+      marks.fails = 2;
+      final first = markConversationRead(container, chat, readAt: at(400));
+      final second = markConversationRead(container, chat, readAt: at(500));
+      expect(await first, isFalse);
+      expect(await second, isFalse);
+      expect(listedFor(container, chat).lastReadAt, at(300));
+
+      expect(
+        await markConversationRead(container, chat, readAt: at(400)),
+        isTrue,
+      );
+      expect((await store.chatsDao.getChat('chat-s'))!.lastReadAt, 400);
+    });
+
+    test('a failed write goes back to the newest read the database holds, '
+        'one stored while it was being written included', () async {
+      final marks = _HeldReadMarks()..fails = true;
+      final store = AppDatabase(NativeDatabase.memory().interceptWith(marks));
+      final container = await readingFrom(store);
+      final chat = _openWebUiScoped('chat-s');
+      DateTime at(int seconds) =>
+          DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+      expect(
+        await markConversationRead(container, chat, readAt: at(300)),
+        isTrue,
+      );
+      final held = marks.hold = Completer<void>();
+
+      final first = markConversationRead(container, chat, readAt: at(400));
+      await marks.reached.future;
+      // Meanwhile the database stores a newer read (an own push landing),
+      // and the list shows it.
+      final shown = Completer<void>();
+      final listening = container.listen(conversationsProvider, (_, next) {
+        final listed = next.asData?.value.where((c) => c.id == 'chat-s');
+        if (listed?.single.lastReadAt == at(600) && !shown.isCompleted) {
+          shown.complete();
+        }
+      });
+      addTearDown(listening.close);
+      await store.chatsDao.keepReadThroughOwnPush('chat-s', 600);
+      await shown.future;
+      final second = markConversationRead(container, chat, readAt: at(700));
+      held.complete();
+
+      expect(await first, isFalse);
+      expect(await second, isFalse);
+      expect(listedFor(container, chat).lastReadAt, at(600));
+    });
+
+    test('a failed write goes back only in its own account\'s list, never '
+        'in that of an account switched to that holds the same chat, read '
+        'at the same time', () async {
+      final marks = _HeldReadMarks()..fails = true;
+      final store = AppDatabase(NativeDatabase.memory().interceptWith(marks));
+      addTearDown(store.close);
+      await store.chatsDao.upsertServerChat(
+        rows: _rows('chat-s', title: 'Server', updatedAt: 100),
+      );
+      final otherDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(otherDb.close);
+      await otherDb.chatsDao.upsertServerChat(
+        rows: _rows('chat-s', title: 'Other account', updatedAt: 100),
+        listLastReadAt: 500,
+      );
+      final container = containerWith(
+        pulls: <String>[],
+        storageOverrides: [
+          openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
+          _activeDatabaseProvider.overrideWith(() => _ActiveDatabase(store)),
+          appDatabaseProvider.overrideWith(
+            (ref) => ref.watch(_activeDatabaseProvider),
+          ),
+        ],
+      );
+      await container.read(conversationsProvider.future);
+      final chat = _openWebUiScoped('chat-s');
+      final held = marks.hold = Completer<void>();
+
+      final reading = markConversationRead(container, chat, readAt: readAt);
+      await marks.reached.future;
+      container.read(_activeDatabaseProvider.notifier).set(otherDb);
+      await container.read(conversationsProvider.future);
+      expect(listedFor(container, chat).title, 'Other account');
+      held.complete();
+
+      expect(await reading, isFalse);
+      expect(listedFor(container, chat).lastReadAt, readAt);
+    });
+
+    // A push of this device's left the server's copy of `chat-s`, read here
+    // at 100, dated 160 and holding text not stored here.
+    for (final (clock, seconds) in [
+      ('', 500),
+      (' by a clock behind the server\'s', 99),
+    ]) {
+      test('the user\'s own Mark as Read$clock ends the hold on a chat held '
+          'unread for the server\'s text, which a read made on leaving it '
+          'keeps; that text stored later leaves the chat read', () async {
+        final store = AppDatabase(NativeDatabase.memory());
+        final container = await readingFrom(store);
+        final chat = _openWebUiScoped('chat-s');
+        final at = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+        final held = Completer<void>();
+        final listening = container.listen(conversationsProvider, (_, next) {
+          final listed = next.asData?.value.where((c) => c.id == 'chat-s');
+          if (listed?.single.lastReadAt ==
+                  DateTime.fromMillisecondsSinceEpoch(99 * 1000) &&
+              !held.isCompleted) {
+            held.complete();
+          }
+        });
+        addTearDown(listening.close);
+        await store.chatsDao.setLastReadAt('chat-s', 100);
+        await store.chatsDao.holdUnreadUntilPulled('chat-s', 160);
+        await held.future;
+
+        expect(await markConversationRead(container, chat, readAt: at), isTrue);
+        expect((await store.chatsDao.getChat('chat-s'))!.heldUnread, isTrue);
+        // The list shows the hold again, not the read it showed at once.
+        await listShows(
+          container,
+          (_) =>
+              listedFor(container, chat).lastReadAt ==
+              DateTime.fromMillisecondsSinceEpoch(99 * 1000),
+        );
+
+        expect(
+          await markConversationRead(
+            container,
+            chat,
+            readAt: at,
+            explicit: true,
+          ),
+          isTrue,
+        );
+        expect((await store.chatsDao.getChat('chat-s'))!.heldUnread, isFalse);
+        expect(
+          (await store.chatsDao.getChatMeta('chat-s'))!.heldTextUnstored,
+          isFalse,
+        );
+
+        await store.chatsDao.upsertServerChat(
+          rows: _rows('chat-s', title: 'Server', updatedAt: 160),
+        );
+        final stored = (await store.chatsDao.getChat('chat-s'))!;
+        expect(stored.updatedAt, 160);
+        expect(stored.heldUnread, isFalse);
+        expect(stored.lastReadAt, greaterThanOrEqualTo(160));
+      });
+    }
+
+    test('a read stays listed while the list next shows rows read before it '
+        'was stored', () async {
+      final marks = _HeldReadMarks();
+      final container = await readingFrom(
+        AppDatabase(NativeDatabase.memory().interceptWith(marks)),
+      );
+      final chat = _openWebUiScoped('chat-s');
+      final held = marks.hold = Completer<void>();
+      addTearDown(() => held.isCompleted ? null : held.complete());
+
+      final reading = markConversationRead(container, chat, readAt: readAt);
+      await marks.reached.future;
+      // An on-device chat changes: the list shows both stores again, the
+      // account's rows as last read, before this read.
+      await seedDirect('chat-d', title: 'On this device');
+      await listShows(container, (list) => list.any((c) => c.id == 'chat-d'));
+      expect(listedFor(container, chat).lastReadAt, readAt);
+
+      held.complete();
+      expect(await reading, isTrue);
+      expect(listedFor(container, chat).lastReadAt, readAt);
+    });
+
+    test('a read stays listed when a later read of the chat fails, while '
+        'the list next shows rows read before both', () async {
+      final list = _HeldChatList();
+      final marks = _HeldReadMarks();
+      final container = await readingFrom(
+        AppDatabase(
+          NativeDatabase.memory().interceptWith(list).interceptWith(marks),
+        ),
+      );
+      final chat = _openWebUiScoped('chat-s');
+      DateTime at(int seconds) =>
+          DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+      final listHeld = list.hold = Completer<void>();
+      addTearDown(() => listHeld.isCompleted ? null : listHeld.complete());
+
+      expect(
+        await markConversationRead(container, chat, readAt: at(300)),
+        isTrue,
+      );
+      final failing = marks.hold = Completer<void>();
+      marks.fails = true;
+      final later = markConversationRead(container, chat, readAt: at(400));
+      await marks.reached.future;
+      failing.complete();
+      expect(await later, isFalse);
+      // An on-device chat changes: the list shows both stores again, the
+      // account's rows as last read, before either read.
+      await seedDirect('chat-d', title: 'On this device');
+      await listShows(container, (list) => list.any((c) => c.id == 'chat-d'));
+      expect(listedFor(container, chat).lastReadAt, at(300));
+    });
+
+    test('a read no later than the one shown reports the write that stores '
+        'that one, not a Mark as Read made since that left the list as it '
+        'was', () async {
+      final marks = _FailingReadMarks(fails: 0);
+      final store = AppDatabase(NativeDatabase.memory().interceptWith(marks));
+      final container = await readingFrom(store);
+      final chat = _openWebUiScoped('chat-s');
+      DateTime at(int seconds) =>
+          DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+      expect(
+        await markConversationRead(container, chat, readAt: at(100)),
+        isTrue,
+      );
+
+      marks.fails = 1;
+      final shown = markConversationRead(container, chat, readAt: at(500));
+      final marked = markConversationRead(
+        container,
+        chat,
+        readAt: at(99),
+        explicit: true,
+      );
+      final skipped = markConversationRead(container, chat, readAt: at(500));
+      expect(await shown, isFalse);
+      expect(await marked, isTrue);
+      expect(await skipped, isFalse);
+    });
+
+    test('a read with no database to store it in is not stored', () async {
+      final container = containerWith(
+        pulls: <String>[],
+        storageOverrides: [appDatabaseProvider.overrideWith((ref) => null)],
+      );
+
+      expect(
+        await markConversationRead(container, _openWebUiScoped('chat-s')),
+        isFalse,
+      );
+    });
+
+    test('a read whose database cannot be read never escapes as an error, '
+        'so a caller may leave it unawaited', () async {
+      final container = containerWith(
+        pulls: <String>[],
+        storageOverrides: [
+          appDatabaseProvider.overrideWith(
+            (ref) => throw StateError('the chats are locked'),
+          ),
+        ],
+      );
+
+      await expectLater(
+        markConversationRead(container, _openWebUiScoped('chat-s')),
+        completion(isFalse),
+      );
+    });
+  });
+
   group('markConversationUnread', () {
     int? listedReadSeconds(ProviderContainer container, String scopedId) {
       final readAt = listedFor(container, scopedId).lastReadAt;
@@ -764,6 +1459,240 @@ void main() {
       expect(api.unreadCalls, ['chat-s']);
       expect(await storedReadAt('chat-s'), 0);
       expect(listedReadSeconds(container, _openWebUiScoped('chat-s')), 0);
+    });
+
+    test('stays unread while the list next shows rows read before the '
+        'mark', () async {
+      final list = _HeldChatList();
+      final store = AppDatabase(NativeDatabase.memory().interceptWith(list));
+      addTearDown(store.close);
+      await store.chatsDao.upsertServerChat(
+        rows: _rows('chat-s', title: 'Server', updatedAt: 100),
+      );
+      await store.chatsDao.setLastReadAt('chat-s', 200);
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(_MutationApi()),
+        storageOverrides: openWebUiStorageOpenOverrides(database: store),
+      );
+      await container.read(conversationsProvider.future);
+      final chat = _openWebUiScoped('chat-s');
+      await listShows(
+        container,
+        (_) => listedReadSeconds(container, chat) == 200,
+      );
+      final held = list.hold = Completer<void>();
+      addTearDown(() => held.isCompleted ? null : held.complete());
+
+      await markConversationUnread(container, chat);
+      // On-device chats change, twice: each time the list shows both stores
+      // again, the account's rows as last read, before the mark.
+      await seedDirect('chat-d', title: 'On this device');
+      await listShows(container, (list) => list.any((c) => c.id == 'chat-d'));
+      expect(listedReadSeconds(container, chat), 0);
+      await seedDirect('chat-e', title: 'Also on this device');
+      await listShows(container, (list) => list.any((c) => c.id == 'chat-e'));
+      expect(listedReadSeconds(container, chat), 0);
+
+      held.complete();
+      expect((await store.chatsDao.getChat('chat-s'))!.lastReadAt, 0);
+    });
+
+    test('shows an unread from elsewhere stored after a read here, once the '
+        'list reads them both', () async {
+      final list = _HeldChatList();
+      final store = AppDatabase(NativeDatabase.memory().interceptWith(list));
+      addTearDown(store.close);
+      await store.chatsDao.upsertServerChat(
+        rows: _rows('chat-s', title: 'Server', updatedAt: 100),
+      );
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(_MutationApi()),
+        storageOverrides: openWebUiStorageOpenOverrides(database: store),
+      );
+      await container.read(conversationsProvider.future);
+      final chat = _openWebUiScoped('chat-s');
+      await listShows(container, (list) => list.any((c) => c.id == 'chat-s'));
+      final held = list.hold = Completer<void>();
+      addTearDown(() => held.isCompleted ? null : held.complete());
+
+      expect(
+        await markConversationRead(
+          container,
+          chat,
+          readAt: DateTime.fromMillisecondsSinceEpoch(300 * 1000),
+        ),
+        isTrue,
+      );
+      // Another device marks the chat unread, and a pull stores that before
+      // the list reads the chats again.
+      expect(
+        await store.chatsDao.applyListedLastReadAt(
+          'chat-s',
+          0,
+          since: store.chatsDao.localReadStateClock,
+        ),
+        isTrue,
+      );
+      held.complete();
+      await listShows(
+        container,
+        (_) => listedReadSeconds(container, chat) == 0,
+      );
+    });
+
+    test('a refused Mark as Unread leaves a read made while it was sent '
+        'listed', () async {
+      final list = _HeldChatList();
+      final store = AppDatabase(NativeDatabase.memory().interceptWith(list));
+      addTearDown(store.close);
+      await store.chatsDao.upsertServerChat(
+        rows: _rows('chat-s', title: 'Server', updatedAt: 100),
+      );
+      await store.chatsDao.setLastReadAt('chat-s', 200);
+      final api = _MutationApi()
+        ..gate = Completer<void>()
+        ..callStarted = Completer<void>()
+        ..failure = Exception('refused');
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+        storageOverrides: openWebUiStorageOpenOverrides(database: store),
+      );
+      await container.read(conversationsProvider.future);
+      final chat = _openWebUiScoped('chat-s');
+      await listShows(
+        container,
+        (_) => listedReadSeconds(container, chat) == 200,
+      );
+
+      final marking = markConversationUnread(container, chat);
+      await api.callStarted!.future;
+      await listShows(
+        container,
+        (_) => listedReadSeconds(container, chat) == 0,
+      );
+      final held = list.hold = Completer<void>();
+      addTearDown(() => held.isCompleted ? null : held.complete());
+      // The chat is read again while the mark is on its way; then the server
+      // refuses the mark.
+      expect(
+        await markConversationRead(
+          container,
+          chat,
+          readAt: DateTime.fromMillisecondsSinceEpoch(300 * 1000),
+        ),
+        isTrue,
+      );
+      api.gate!.complete();
+      await expectLater(marking, throwsA(isA<Exception>()));
+      // An on-device chat changes: the list shows both stores again, the
+      // account's rows as last read, while the mark was shown.
+      await seedDirect('chat-d', title: 'On this device');
+      await listShows(container, (list) => list.any((c) => c.id == 'chat-d'));
+      expect(listedReadSeconds(container, chat), 300);
+
+      held.complete();
+      expect((await store.chatsDao.getChat('chat-s'))!.lastReadAt, 300);
+    });
+
+    test('a refused Mark as Unread stays gone when a read made while it was '
+        'sent fails too', () async {
+      final list = _HeldChatList();
+      final marks = _HeldReadMarks();
+      final store = AppDatabase(
+        NativeDatabase.memory().interceptWith(list).interceptWith(marks),
+      );
+      addTearDown(store.close);
+      await store.chatsDao.upsertServerChat(
+        rows: _rows('chat-s', title: 'Server', updatedAt: 100),
+      );
+      await store.chatsDao.setLastReadAt('chat-s', 200);
+      final api = _MutationApi()
+        ..gate = Completer<void>()
+        ..callStarted = Completer<void>()
+        ..failure = Exception('refused');
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+        storageOverrides: openWebUiStorageOpenOverrides(database: store),
+      );
+      await container.read(conversationsProvider.future);
+      final chat = _openWebUiScoped('chat-s');
+      await listShows(
+        container,
+        (_) => listedReadSeconds(container, chat) == 200,
+      );
+      final listHeld = list.hold = Completer<void>();
+      addTearDown(() => listHeld.isCompleted ? null : listHeld.complete());
+
+      final marking = markConversationUnread(container, chat);
+      await api.callStarted!.future;
+      // The chat is read again while the mark is on its way; that read's
+      // write waits, then fails after the server refuses the mark.
+      final failing = marks.hold = Completer<void>();
+      marks.fails = true;
+      final reading = markConversationRead(
+        container,
+        chat,
+        readAt: DateTime.fromMillisecondsSinceEpoch(300 * 1000),
+      );
+      await marks.reached.future;
+      api.gate!.complete();
+      await expectLater(marking, throwsA(isA<Exception>()));
+      failing.complete();
+      expect(await reading, isFalse);
+      // An on-device chat changes: the list shows both stores again, the
+      // account's rows as last read, before the mark.
+      await seedDirect('chat-d', title: 'On this device');
+      await listShows(container, (list) => list.any((c) => c.id == 'chat-d'));
+      expect(listedReadSeconds(container, chat), 200);
+      expect((await store.chatsDao.getChat('chat-s'))!.lastReadAt, 200);
+    });
+
+    test('a read stays listed when a Mark as Unread after it is refused, '
+        'while the list next shows rows read before both', () async {
+      final list = _HeldChatList();
+      final store = AppDatabase(NativeDatabase.memory().interceptWith(list));
+      addTearDown(store.close);
+      await store.chatsDao.upsertServerChat(
+        rows: _rows('chat-s', title: 'Server', updatedAt: 100),
+      );
+      await store.chatsDao.setLastReadAt('chat-s', 200);
+      final api = _MutationApi()..failure = Exception('refused');
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+        storageOverrides: openWebUiStorageOpenOverrides(database: store),
+      );
+      await container.read(conversationsProvider.future);
+      final chat = _openWebUiScoped('chat-s');
+      await listShows(
+        container,
+        (_) => listedReadSeconds(container, chat) == 200,
+      );
+      final listHeld = list.hold = Completer<void>();
+      addTearDown(() => listHeld.isCompleted ? null : listHeld.complete());
+
+      expect(
+        await markConversationRead(
+          container,
+          chat,
+          readAt: DateTime.fromMillisecondsSinceEpoch(300 * 1000),
+        ),
+        isTrue,
+      );
+      await expectLater(
+        markConversationUnread(container, chat),
+        throwsA(isA<Exception>()),
+      );
+      expect((await store.chatsDao.getChat('chat-s'))!.lastReadAt, 300);
+      // An on-device chat changes: the list shows both stores again, the
+      // account's rows as last read, before the read.
+      await seedDirect('chat-d', title: 'On this device');
+      await listShows(container, (list) => list.any((c) => c.id == 'chat-d'));
+      expect(listedReadSeconds(container, chat), 300);
     });
 
     test('a refused request restores the earlier read time', () async {

@@ -120,6 +120,20 @@ final openWebUiAccountsProvider = FutureProvider<List<OpenWebUiAccountEntry>>((
   ];
 });
 
+/// The browser sign-in settings of the server [config]'s account is on, or
+/// joins when saved (see [OptimizedStorageService.browserSignInConfigFor]).
+/// Re-read with [serverConfigsProvider]: invalidate that after
+/// [OptimizedStorageService.setServerBrowserSignIn].
+final browserSignInConfigProvider =
+    FutureProvider.family<BrowserSignInConfig?, ServerConfig>((
+      ref,
+      config,
+    ) async {
+      await ref.watch(serverConfigsProvider.future);
+      final storage = ref.watch(optimizedStorageServiceProvider);
+      return storage.browserSignInConfigFor(config);
+    });
+
 final serverConnectionStateProvider = Provider<bool>((ref) {
   final activeServer = ref.watch(activeServerProvider);
   return activeServer.maybeWhen(
@@ -177,6 +191,32 @@ final chatMarkUnreadSupportedProvider = Provider<bool>((ref) {
     config.version,
     ServerVersionCompat.markChatUnreadVersion,
   );
+});
+
+/// Whether the active Open WebUI server can continue a stored answer
+/// (Continue Response), on the same fail-open terms as
+/// [chatMarkUnreadSupportedProvider].
+final continueResponseSupportedProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null) return true;
+  if (config.serverId != activeId) return true;
+  return ServerVersionCompat.isAtLeast(
+    config.version,
+    ServerVersionCompat.continueResponseVersion,
+  );
+});
+
+/// Whether the active Open WebUI server compacts long chats on request
+/// (`features.enable_context_compaction`), as its web client offers Compact
+/// only then. Off until the server's config says so.
+final contextCompactionEnabledProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null || config.serverId != activeId) {
+    return false;
+  }
+  return config.enableContextCompaction == true;
 });
 
 /// Whether the active Open WebUI server stores notes as pages, with their
@@ -294,10 +334,33 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     ref.watch(openWebUiDatabaseAccessProvider);
     ref.watch(openWebUiCertifiedDatabaseServerProvider);
     ref.watch(activeServerProvider);
-    ref.watch(apiServiceProvider);
+    final api = ref.watch(apiServiceProvider);
     final cached = await _storage.getLocalBackendConfig();
     if (ref.mounted) {
-      unawaited(_refreshBackendConfig());
+      // The saved answer tells a send the server's memory default before
+      // the refresh below answers, or when it fails.
+      if (cached != null &&
+          api != null &&
+          cached.serverId == api.serverConfig.id) {
+        api.seedMemoryDefault(cached);
+      }
+      // The cached config answers now; the refresh behind it may fail (a
+      // server switch whose stored configs cannot be read, a storage write)
+      // with nobody waiting on it, so it is logged rather than left to
+      // escape. `refresh()` callers still get their error.
+      unawaited(
+        _refreshBackendConfig().catchError((
+          Object error,
+          StackTrace stackTrace,
+        ) {
+          DebugLogger.error(
+            'refresh-failed',
+            scope: 'settings/backend-config',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }),
+      );
     }
     return cached;
   }
@@ -383,12 +446,22 @@ Future<_OwnedBackendConfig?> _loadBackendConfig(Ref ref) async {
       if (forcedMode != null) {
         final settings = ref.read(appSettingsProvider);
         if (settings.socketTransportMode != forcedMode) {
-          Future.microtask(() {
-            if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
-            ref
-                .read(appSettingsProvider.notifier)
-                .setSocketTransportMode(forcedMode);
-          });
+          unawaited(
+            Future<void>.microtask(() async {
+              if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
+              await ref
+                  .read(appSettingsProvider.notifier)
+                  .setSocketTransportMode(forcedMode);
+            }).catchError((Object error, StackTrace stackTrace) {
+              // A preferences write refused while signing out, say.
+              DebugLogger.error(
+                'transport-mode-save-failed',
+                scope: 'settings/backend-config',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            }),
+          );
         }
       }
     }
@@ -442,6 +515,17 @@ final socketTransportOptionsProvider = Provider<SocketTransportAvailability>((
 /// from a still-unsanitized ServerConfig, reattach its Cookie header, or let
 /// bootstrap restore a surviving bearer/credential. The marker remains set
 /// until cleanup or a durable session commit establishes a new owner.
+///
+/// A sign-out of one account sets it and clears it inside the single hold of
+/// storage's auth lock in which it clears that account's session and waits
+/// for the WebView purge, before the server is told
+/// (`OptimizedStorageService.signOutSession`). The crash recovery below reads
+/// it only after taking that lock, so a refresh never sees it mid-sign-out.
+/// It is left set when a process died in that hold, or when the sign-out
+/// could not finish: then every saved sign-in is cleared (in the same hold,
+/// or by the next refresh or start), as a failed sign-out always has.
+/// Signing out of every account (Reset) sets it before asking the servers
+/// and wipes everything.
 @Riverpod(keepAlive: true)
 final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
   Future<void> _writeTail = Future<void>.value();
