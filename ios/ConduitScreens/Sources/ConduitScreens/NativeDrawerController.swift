@@ -26,6 +26,11 @@
     /// Called once, when the drawer has gone.
     public var onGone: (() -> Void)?
 
+    /// Told whether the archived chats show in the panel: they page into
+    /// the list the app's sidebar shares, which the app leaves to them
+    /// meanwhile and sets back after. Set by the host.
+    public var onArchivedShown: ((Bool) -> Void)?
+
     /// Told what Flutter shows each time it changes. Set by the content.
     public var onShown: ((DrawerShown) -> Void)?
 
@@ -231,6 +236,9 @@
       if outcome.closesDrawer { close() }
       return outcome
     }
+
+    /// The content shows the archived chats, or no longer does.
+    public func archivedShown(_ shown: Bool) { onArchivedShown?(shown) }
 
     // MARK: Movement
 

@@ -997,6 +997,8 @@ public final class ChatListModel: ObservableObject {
   }
 }
 
+extension ChatListModel: ChatRowActing {}
+
 /// A folder's read: its last answer, whether it still holds, and the ask
 /// on its way (0 for none).
 private struct FolderRead {

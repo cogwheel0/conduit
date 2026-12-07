@@ -30,13 +30,25 @@
       let list = ChatListViewController(model: model, applied: ViewApplySignpost(signposter))
       // The app may be set to light or dark whatever the system is.
       model.onAppearance = { [weak list] appearance in
-        list?.overrideUserInterfaceStyle =
-          switch appearance.style {
-          case .light: .light
-          case .dark: .dark
-          case .system: .unspecified
-          }
+        list?.overrideUserInterfaceStyle = appearance.style.interfaceStyle
       }
+      // The Archived row slides the archived chats into the panel. They page
+      // into the list the app's sidebar shares, which Flutter leaves to them
+      // while they show and sets back after.
+      list.makeArchived = { [weak drawer, weak model] in
+        drawer?.archivedShown(true)
+        let archived = ArchivedChatsModel(client: client)
+        archived.onExit = { exit in
+          guard let model else { return }
+          switch exit {
+          case .openChat(let id): Task { await model.open(chat: id) }
+          case .shareChat(let id): Task { await model.share(id) }
+          }
+        }
+        return ArchivedListViewController(
+          model: archived, chrome: .panel, shownChat: model?.shown.chatId)
+      }
+      list.archivedGone = { [weak drawer] in drawer?.archivedShown(false) }
       return list
     }
   }
@@ -68,6 +80,16 @@
       guard let open else { return }
       self.open = nil
       signposter.endInterval("view.apply", open)
+    }
+  }
+
+  extension ScreenAppearance.Style {
+    var interfaceStyle: UIUserInterfaceStyle {
+      switch self {
+      case .light: .light
+      case .dark: .dark
+      case .system: .unspecified
+      }
     }
   }
 
@@ -128,17 +150,26 @@
     static let fade: CGFloat = 30
   }
 
-  private final class ChatListViewController: UIViewController, UICollectionViewDelegate {
+  private final class ChatListViewController: UIViewController, UICollectionViewDelegate,
+    UISearchTextFieldDelegate
+  {
     private let model: ChatListModel
     private let applied: ViewApplySignpost
     private var watching: Set<AnyCancellable> = []
     private var dataSource: UICollectionViewDiffableDataSource<ChatListSection.Kind, String>!
     private var collectionView: UICollectionView!
     private var colors: ChatListColors
+    private lazy var menus = ChatRowMenus(target: model, presenter: self)
     private let topFade = FadeView(edge: .top)
     private let bottomFade = FadeView(edge: .bottom)
     private let profile = RoundButton()
+    private let searchButton = RoundButton()
+    private let searchField = UISearchTextField()
     private let newChat = RoundButton()
+    /// Makes the archived chats' panel, and is told once it has gone.
+    var makeArchived: (() -> ArchivedListViewController)?
+    var archivedGone: (() -> Void)?
+    private var archived: ArchivedListViewController?
     private let syncBar = UIProgressView(progressViewStyle: .bar)
     private let status = UIActivityIndicatorView(style: .medium)
     private let failed = UIStackView()
@@ -172,6 +203,12 @@
       var list = UICollectionLayoutListConfiguration(appearance: .plain)
       list.showsSeparators = false
       list.backgroundColor = .clear
+      list.leadingSwipeActionsConfigurationProvider = { [weak self] indexPath in
+        self?.swipes(at: indexPath, leading: true)
+      }
+      list.trailingSwipeActionsConfigurationProvider = { [weak self] indexPath in
+        self?.swipes(at: indexPath, leading: false)
+      }
       let layout = UICollectionViewCompositionalLayout.list(using: list)
       collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
       collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -195,7 +232,7 @@
         guard let self, let row = self.model.row(id) else { return }
         cell.show(
           row, first: id == self.firstHeader, strings: self.model.strings, colors: self.colors,
-          model: self.model)
+          model: self.model, menus: self.menus)
       }
       dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) {
         collectionView, indexPath, id in
@@ -217,7 +254,24 @@
           guard let model else { return }
           Task { await model.newChat() }
         }, for: .primaryActionTriggered)
+      searchButton.addAction(
+        UIAction { [weak self] _ in self?.toggleSearch() }, for: .primaryActionTriggered)
+      searchField.delegate = self
+      searchField.isHidden = true
+      searchField.returnKeyType = .search
+      searchField.font = .preferredFont(forTextStyle: .body)
+      searchField.adjustsFontForContentSizeCategory = true
+      // The bar keeps its height: the field's text stops growing before it
+      // would clip.
+      searchField.maximumContentSizeCategory = .accessibilityMedium
+      searchField.addAction(
+        UIAction { [weak self] _ in
+          guard let self else { return }
+          self.model.search(self.searchField.text ?? "")
+        }, for: .editingChanged)
       view.addSubview(profile)
+      view.addSubview(searchField)
+      view.addSubview(searchButton)
       view.addSubview(newChat)
 
       status.translatesAutoresizingMaskIntoConstraints = false
@@ -263,7 +317,147 @@
         .receive(on: RunLoop.main)
         .sink { [weak self] _ in self?.showContent() }
         .store(in: &watching)
+      model.$failure
+        .compactMap { $0 }
+        .receive(on: RunLoop.main)
+        .sink { [weak self] failure in
+          self?.menus.sayFailure(failure) { self?.model.failure = nil }
+        }
+        .store(in: &watching)
+      model.$searchState
+        .removeDuplicates()
+        .dropFirst()
+        .receive(on: RunLoop.main)
+        .sink { [weak self] state in self?.announce(state) }
+        .store(in: &watching)
       restyle()
+    }
+
+    // MARK: Search
+
+    private var searchOpen: Bool { !searchField.isHidden }
+
+    /// The search button opens the field in the profile's place, as the
+    /// sliding sidebar's does; open, it is Close, which brings the list back.
+    private func toggleSearch() {
+      if searchOpen {
+        searchField.text = ""
+        searchField.resignFirstResponder()
+        searchField.isHidden = true
+        profile.isHidden = false
+        model.search("")
+      } else {
+        searchField.isHidden = false
+        profile.isHidden = true
+        searchField.becomeFirstResponder()
+      }
+      restyleSearch()
+      UIAccessibility.post(notification: .layoutChanged, argument: searchOpen ? searchField : searchButton)
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+      textField.resignFirstResponder()
+      return true
+    }
+
+    /// Says what a search found when nothing on screen moves VoiceOver to it.
+    private func announce(_ state: ChatListModel.SearchState) {
+      let strings = model.strings
+      let said: String? =
+        switch state {
+        case .empty: strings.noResults
+        case .failed: strings.errorMessage
+        default: nil
+        }
+      if let said { UIAccessibility.post(notification: .announcement, argument: said) }
+    }
+
+    // MARK: Row actions
+
+    private func chatLine(at indexPath: IndexPath) -> ChatLine? {
+      guard let id = dataSource.itemIdentifier(for: indexPath), case .chat(let line)? = model.row(id)
+      else { return nil }
+      return line
+    }
+
+    private func swipes(at indexPath: IndexPath, leading: Bool) -> UISwipeActionsConfiguration? {
+      guard let line = chatLine(at: indexPath) else { return nil }
+      return menus.swipes(line.chat, line.actions, leading: leading)
+    }
+
+    func collectionView(
+      _ collectionView: UICollectionView,
+      contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
+      point: CGPoint
+    ) -> UIContextMenuConfiguration? {
+      guard indexPaths.count == 1, let line = chatLine(at: indexPaths[0]), !line.actions.isEmpty
+      else { return nil }
+      return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+        self?.menus.menu(line.chat, line.actions)
+      }
+    }
+
+    // MARK: Archived chats
+
+    /// Slides the archived chats in over the list, inside the panel, with
+    /// a back button at the top.
+    private func showArchived() {
+      guard archived == nil, let panel = makeArchived?() else { return }
+      archived = panel
+      panel.onBack = { [weak self] in self?.hideArchived() }
+      addChild(panel)
+      panel.view.frame = view.bounds
+      panel.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      view.addSubview(panel.view)
+      panel.didMove(toParent: self)
+      searchField.resignFirstResponder()
+      slide(panel.view, in: true) { [weak self] in
+        guard let self else { return }
+        for subview in self.view.subviews where subview !== panel.view {
+          subview.accessibilityElementsHidden = true
+        }
+        UIAccessibility.post(notification: .screenChanged, argument: panel.firstElement)
+      }
+    }
+
+    private func hideArchived() {
+      guard let panel = archived else { return }
+      archived = nil
+      for subview in view.subviews where subview !== panel.view {
+        subview.accessibilityElementsHidden = false
+      }
+      panel.willMove(toParent: nil)
+      slide(panel.view, in: false) { [weak self] in
+        panel.view.removeFromSuperview()
+        panel.removeFromParent()
+        self?.archivedGone?()
+        guard let self else { return }
+        // VoiceOver lands back on the row that opened them.
+        let row = self.dataSource.indexPath(for: "archived").flatMap {
+          self.collectionView.cellForItem(at: $0)
+        }
+        UIAccessibility.post(notification: .screenChanged, argument: row)
+      }
+    }
+
+    /// The panel's push: from the trailing edge, or a fade under Reduce
+    /// Motion.
+    private func slide(_ moving: UIView, in coming: Bool, done: @escaping () -> Void) {
+      let away = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        ? -view.bounds.width : view.bounds.width
+      let reduce = UIAccessibility.isReduceMotionEnabled
+      let hidden = reduce ? CGAffineTransform.identity : CGAffineTransform(translationX: away, y: 0)
+      if coming {
+        moving.transform = hidden
+        moving.alpha = reduce ? 0 : 1
+      }
+      UIView.animate(
+        withDuration: reduce ? 0.2 : 0.35, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0,
+        options: [.beginFromCurrentState, .allowUserInteraction]
+      ) {
+        moving.transform = coming ? .identity : hidden
+        moving.alpha = coming || !reduce ? 1 : 0
+      } completion: { _ in done() }
     }
 
     /// The floating chrome, laid out by hand as `_SlidingSidebarPage`
@@ -284,9 +478,14 @@
       let size = SidebarMetrics.button
       let leading = SidebarMetrics.chromeInset
       let trailing = bounds.width - SidebarMetrics.chromeInset - size
-      profile.frame = CGRect(
-        x: rightToLeft ? trailing : leading, y: safe.top + (SidebarMetrics.bar - size) / 2,
-        width: size, height: size)
+      let barY = safe.top + (SidebarMetrics.bar - size) / 2
+      profile.frame = CGRect(x: rightToLeft ? trailing : leading, y: barY, width: size, height: size)
+      searchButton.frame = CGRect(
+        x: rightToLeft ? leading : trailing, y: barY, width: size, height: size)
+      let fieldWidth = bounds.width - 2 * SidebarMetrics.chromeInset - size - SidebarMetrics.gap
+      searchField.frame = CGRect(
+        x: rightToLeft ? leading + size + SidebarMetrics.gap : leading, y: barY + 4,
+        width: max(fieldWidth, 0), height: size - 8)
       newChat.frame = CGRect(
         x: rightToLeft ? leading : trailing, y: bounds.height - bottomGap - size, width: size,
         height: size)
@@ -311,6 +510,11 @@
       profile.accessibilityLabel = strings.account
       newChat.show(symbol: "square.and.pencil", tint: colors.foreground)
       newChat.accessibilityLabel = strings.newChat
+      menus.strings = strings
+      menus.colors = colors
+      searchField.placeholder = strings.searchConversations
+      searchField.textColor = colors.foreground
+      restyleSearch()
       showProfile(model.profileImage)
       failedLabel.text = strings.failedToLoadChats
       failedLabel.textColor = colors.secondary
@@ -322,6 +526,12 @@
       snapshot.reconfigureItems(snapshot.itemIdentifiers)
       dataSource.apply(snapshot, animatingDifferences: false)
       showContent()
+    }
+
+    private func restyleSearch() {
+      searchButton.show(symbol: searchOpen ? "xmark" : "magnifyingglass", tint: colors.foreground)
+      searchButton.accessibilityLabel =
+        searchOpen ? model.strings.close : model.strings.searchConversations
     }
 
     /// Flutter's own profile button image, or its placeholder symbol while
@@ -388,7 +598,7 @@
       // A row that refuses the highlight is never selected: a header takes
       // it (its cell hides the highlight) so that a tap opens or closes it.
       switch model.row(id) {
-      case .empty?, .folderLoading?, nil: return false
+      case .empty?, .folderLoading?, .searchStatus?, nil: return false
       default: return true
       }
     }
@@ -398,7 +608,7 @@
     {
       guard let id = dataSource.itemIdentifier(for: indexPath) else { return false }
       switch model.row(id) {
-      case .empty?, .folderLoading?, nil: return false
+      case .empty?, .folderLoading?, .searchStatus?, nil: return false
       default: return true
       }
     }
@@ -414,7 +624,8 @@
       case .folder(let folder, _, _, _, _): Task { await model.openFolder(folder.id) }
       case .destination(let name, _): Task { await model.openDestination(name) }
       case .header(let kind, _): model.toggleSection(kind)
-      case .folderLoading, .empty: break
+      case .archived: showArchived()
+      case .folderLoading, .empty, .searchStatus: break
       }
     }
 
@@ -444,6 +655,7 @@
     let plate: UIColor
     let warning: UIColor
     let primary: UIColor
+    let destructive: UIColor
     /// A selected row's fill and a pressed one's: a wash of the text colour
     /// (`sidebarRowHighlightColor`).
     let selected: UIColor
@@ -466,6 +678,7 @@
       plate = palette.uiColor(.card)
       warning = palette.uiColor(.statusWarning60)
       primary = palette.uiColor(.primary)
+      destructive = palette.uiColor(.destructive)
       func wash(light: CGFloat, dark: CGFloat) -> UIColor {
         UIColor { traits in
           foreground.resolvedColor(with: traits).withAlphaComponent(
@@ -487,11 +700,12 @@
   /// A row of the sliding sidebar, laid out as `ChatStyleSidebarTile` and
   /// the rows inside it are: a highlight inset by the gutter with 12 pt
   /// corners, content 24 pt in, the tree's guides in the gutter's column.
-  private final class SidebarRowCell: UICollectionViewListCell {
+  final class SidebarRowCell: UICollectionViewListCell {
     private var row: ChatListRow?
     private var strings = ConduitStrings(languageTag: nil)
     private var colors: ChatListColors?
     private weak var model: ChatListModel?
+    private weak var menus: ChatRowMenus?
     private var selectedRow = false
 
     private let highlight = UIView()
@@ -500,7 +714,13 @@
     private let glyph = UIImageView()
     private let dot = UIView()
     private let title = UILabel()
+    /// A search hit's matching text, under its title.
+    private let snippet = UILabel()
+    private let texts = UIStackView()
     private let badge = BadgeLabel()
+    /// The Archived row's count and chevron.
+    private let count = UILabel()
+    private let chevron = UIImageView(image: UIImage(systemName: "chevron.forward"))
     private let pin = UIImageView(image: UIImage(systemName: "pin.fill"))
     private let hand = UIImageView(image: UIImage(systemName: "hand.raised.fill"))
     private let spinner = UIActivityIndicatorView(style: .medium)
@@ -536,7 +756,18 @@
       title.lineBreakMode = .byTruncatingTail
       title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
       title.setContentHuggingPriority(.defaultLow, for: .horizontal)
-      for mark in [badge, pin, hand, spinner, disclosure] as [UIView] {
+      snippet.adjustsFontForContentSizeCategory = true
+      snippet.numberOfLines = 2
+      snippet.lineBreakMode = .byTruncatingTail
+      texts.axis = .vertical
+      texts.spacing = 2
+      texts.addArrangedSubview(title)
+      texts.addArrangedSubview(snippet)
+      texts.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      texts.setContentHuggingPriority(.defaultLow, for: .horizontal)
+      count.adjustsFontForContentSizeCategory = true
+      chevron.contentMode = .center
+      for mark in [badge, pin, hand, spinner, count, chevron, disclosure] as [UIView] {
         mark.setContentCompressionResistancePriority(.required, for: .horizontal)
         mark.setContentHuggingPriority(.required, for: .horizontal)
       }
@@ -548,7 +779,7 @@
       line.axis = .horizontal
       line.alignment = .center
       line.spacing = SidebarMetrics.gap
-      for view in [glyph, dot, title, badge, pin, hand, spinner, disclosure] as [UIView] {
+      for view in [glyph, dot, texts, badge, pin, hand, spinner, count, chevron, disclosure] as [UIView] {
         line.addArrangedSubview(view)
       }
       let width: CGFloat = 0
@@ -607,14 +838,24 @@
 
     func show(
       _ row: ChatListRow, first: Bool, strings: ConduitStrings, colors: ChatListColors,
-      model: ChatListModel
+      model: ChatListModel?, menus: ChatRowMenus?
     ) {
       let previous = self.row
       self.row = row
       self.strings = strings
       self.colors = colors
       self.model = model
+      self.menus = menus
       configure(first: first, turning: previous)
+    }
+
+    /// A chat's menu, for VoiceOver: built when it asks, not per row drawn.
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+      get {
+        guard case .chat(let line)? = row, let menus, !line.actions.isEmpty else { return nil }
+        return menus.accessibilityActions(line.chat, line.actions)
+      }
+      set {}
     }
 
     override var isHighlighted: Bool {
@@ -652,11 +893,12 @@
     private func configure(first: Bool, turning previous: ChatListRow?) {
       guard let row, let colors else { return }
       // Reset to a plain row with nothing but the title.
-      for view in [glyph, dot, badge, pin, hand, spinner, disclosure] as [UIView] {
+      for view in [glyph, dot, snippet, badge, pin, hand, spinner, count, chevron, disclosure] as [UIView] {
         view.isHidden = true
       }
       spinner.stopAnimating()
       title.isHidden = false
+      texts.isHidden = false
       title.textAlignment = .natural
       title.numberOfLines = 1
       title.textColor = colors.foreground
@@ -708,7 +950,19 @@
           spinner.color = colors.primary
           spinner.startAnimating()
         }
+        if let found = chatLine.snippet {
+          snippet.isHidden = false
+          let font = Self.font(15, .regular, .subheadline)
+          let text = NSMutableAttributedString(
+            string: found.text, attributes: [.font: font, .foregroundColor: colors.secondary])
+          let bold = Self.font(15, .semibold, .subheadline)
+          for match in found.matches {
+            text.addAttributes([.font: bold, .foregroundColor: colors.foreground], range: match)
+          }
+          snippet.attributedText = text
+        }
         accessibilityLabel = spoken(chatLine)
+        if let found = chatLine.snippet { accessibilityLabel? += ", \(found.text)" }
         if selectedRow { accessibilityTraits.insert(.selected) }
 
       case .folder(let folder, _, let open, let isShown, let folderGuides):
@@ -752,6 +1006,7 @@
       case .folderLoading(_, let depth):
         leading += CGFloat(depth) * CGFloat(TreeGuides.segmentWidth) + CGFloat(TreeGuides.segmentWidth)
         title.isHidden = true
+        texts.isHidden = true
         spinner.isHidden = false
         spinner.color = colors.primary
         spinner.startAnimating()
@@ -809,6 +1064,44 @@
         accessibilityLabel = title.text
         accessibilityTraits = [.header, .button]
         Self.setExpanded(open, on: self, strings: strings)
+
+      case .archived(let total):
+        title.text = strings.archived
+        glyph.isHidden = false
+        glyph.image = UIImage(systemName: "archivebox")
+        glyph.tintColor = colors.foreground
+        glyph.preferredSymbolConfiguration = .init(
+          pointSize: UIFontMetrics(forTextStyle: .body).scaledValue(for: SidebarMetrics.folderSymbol))
+        glyphWidth.constant = UIFontMetrics(forTextStyle: .body).scaledValue(
+          for: SidebarMetrics.destinationColumn)
+        line.setCustomSpacing(SidebarMetrics.gap, after: glyph)
+        count.isHidden = false
+        count.text = NumberFormatter.localizedString(from: NSNumber(value: total), number: .decimal)
+        count.font = Self.font(15, .regular, .subheadline)
+        count.textColor = colors.secondary
+        chevron.isHidden = false
+        chevron.tintColor = colors.secondary
+        chevron.preferredSymbolConfiguration = .init(
+          pointSize: SidebarMetrics.disclosureSymbol, weight: .semibold)
+        accessibilityLabel = "\(strings.archived), \(count.text ?? "")"
+
+      case .searchStatus(let state):
+        highlight.isHidden = true
+        padding = 16
+        if state == .searching {
+          texts.isHidden = true
+          spinner.isHidden = false
+          spinner.color = colors.primary
+          spinner.startAnimating()
+          isAccessibilityElement = false
+        } else {
+          title.text = state == .failed ? strings.errorMessage : strings.noResults
+          title.textColor = colors.secondary
+          title.textAlignment = .center
+          title.numberOfLines = 0
+          accessibilityLabel = title.text
+          accessibilityTraits = .staticText
+        }
 
       case .empty:
         highlight.isHidden = true
@@ -967,7 +1260,7 @@
   /// The fade under the floating chrome (`ConduitChromeGradientFade`): the
   /// panel's colour at 92, 72, 28 and 0 % at 0, 30, 65 and 100 % of its
   /// height, from the edge inward.
-  private final class FadeView: UIView {
+  final class FadeView: UIView {
     enum Edge { case top, bottom }
 
     private let edge: Edge
@@ -1005,7 +1298,7 @@
 
   /// A 44 pt round chrome button: glass from iOS 26, as Flutter's native
   /// glass buttons are, and a plain grey disc before.
-  private final class RoundButton: UIButton {
+  final class RoundButton: UIButton {
     init() {
       super.init(frame: .zero)
       var configuration: UIButton.Configuration

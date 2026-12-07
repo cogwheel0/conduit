@@ -71,6 +71,10 @@ extension ConduitStrings {
         "account": .text("Účet"),
         "chatListSectionExpanded": .text("Rozbaleno"),
         "chatListSectionCollapsed": .text("Sbaleno"),
+        "searchConversations": .text("Hledat konverzace..."),
+        "close": .text("Zavřít"),
+        "archive": .text("Archivovat"),
+        "back": .text("Zpět"),
       ])
     case "de":
       return (.oneOther, [
@@ -132,6 +136,10 @@ extension ConduitStrings {
         "account": .text("Konto"),
         "chatListSectionExpanded": .text("Erweitert"),
         "chatListSectionCollapsed": .text("Reduziert"),
+        "searchConversations": .text("Konversationen durchsuchen..."),
+        "close": .text("Schließen"),
+        "archive": .text("Archivieren"),
+        "back": .text("Zurück"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -193,6 +201,10 @@ extension ConduitStrings {
         "account": .text("Cuenta"),
         "chatListSectionExpanded": .text("Expandido"),
         "chatListSectionCollapsed": .text("Contraído"),
+        "searchConversations": .text("Buscar conversaciones..."),
+        "close": .text("Cerrar"),
+        "archive": .text("Archivar"),
+        "back": .text("Atrás"),
       ])
     case "fr":
       return (.french, [
@@ -254,6 +266,10 @@ extension ConduitStrings {
         "account": .text("Compte"),
         "chatListSectionExpanded": .text("Développé"),
         "chatListSectionCollapsed": .text("Réduit"),
+        "searchConversations": .text("Rechercher des conversations..."),
+        "close": .text("Fermer"),
+        "archive": .text("Archiver"),
+        "back": .text("Retour"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -315,6 +331,10 @@ extension ConduitStrings {
         "account": .text("Account"),
         "chatListSectionExpanded": .text("Espanso"),
         "chatListSectionCollapsed": .text("Compresso"),
+        "searchConversations": .text("Cerca conversazioni..."),
+        "close": .text("Chiudi"),
+        "archive": .text("Archivia"),
+        "back": .text("Indietro"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -376,6 +396,10 @@ extension ConduitStrings {
         "account": .text("アカウント"),
         "chatListSectionExpanded": .text("展開"),
         "chatListSectionCollapsed": .text("折りたたみ"),
+        "searchConversations": .text("会話を検索..."),
+        "close": .text("閉じる"),
+        "archive": .text("アーカイブ"),
+        "back": .text("戻る"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -437,6 +461,10 @@ extension ConduitStrings {
         "account": .text("계정"),
         "chatListSectionExpanded": .text("펼쳐짐"),
         "chatListSectionCollapsed": .text("접힘"),
+        "searchConversations": .text("대화 검색..."),
+        "close": .text("닫기"),
+        "archive": .text("보관"),
+        "back": .text("뒤로"),
       ])
     case "nl":
       return (.oneOther, [
@@ -498,6 +526,10 @@ extension ConduitStrings {
         "account": .text("Account"),
         "chatListSectionExpanded": .text("Uitgevouwen"),
         "chatListSectionCollapsed": .text("Ingevouwen"),
+        "searchConversations": .text("Gesprekken zoeken..."),
+        "close": .text("Sluiten"),
+        "archive": .text("Archiveren"),
+        "back": .text("Terug"),
       ])
     case "pl":
       return (.polish, [
@@ -559,6 +591,10 @@ extension ConduitStrings {
         "account": .text("Konto"),
         "chatListSectionExpanded": .text("Rozwinięte"),
         "chatListSectionCollapsed": .text("Zwinięte"),
+        "searchConversations": .text("Szukaj rozmów…"),
+        "close": .text("Zamknij"),
+        "archive": .text("Archiwizuj"),
+        "back": .text("Wstecz"),
       ])
     case "ru":
       return (.russian, [
@@ -620,6 +656,10 @@ extension ConduitStrings {
         "account": .text("Аккаунт"),
         "chatListSectionExpanded": .text("Развёрнуто"),
         "chatListSectionCollapsed": .text("Свёрнуто"),
+        "searchConversations": .text("Поиск разговоров..."),
+        "close": .text("Закрыть"),
+        "archive": .text("Архивировать"),
+        "back": .text("Назад"),
       ])
     case "sk":
       return (.czech, [
@@ -681,6 +721,10 @@ extension ConduitStrings {
         "account": .text("Účet"),
         "chatListSectionExpanded": .text("Rozbalené"),
         "chatListSectionCollapsed": .text("Zbalené"),
+        "searchConversations": .text("Hľadať konverzácie..."),
+        "close": .text("Zavrieť"),
+        "archive": .text("Archivovať"),
+        "back": .text("Späť"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -742,6 +786,10 @@ extension ConduitStrings {
         "account": .text("账户"),
         "chatListSectionExpanded": .text("已展开"),
         "chatListSectionCollapsed": .text("已折叠"),
+        "searchConversations": .text("搜索对话..."),
+        "close": .text("关闭"),
+        "archive": .text("存档"),
+        "back": .text("返回"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -803,6 +851,10 @@ extension ConduitStrings {
         "account": .text("賬戶"),
         "chatListSectionExpanded": .text("已展開"),
         "chatListSectionCollapsed": .text("已收合"),
+        "searchConversations": .text("搜索對話..."),
+        "close": .text("關閉"),
+        "archive": .text("存檔"),
+        "back": .text("返回"),
       ])
     default:
       return (.oneOther, [
@@ -864,6 +916,10 @@ extension ConduitStrings {
         "account": .text("Account"),
         "chatListSectionExpanded": .text("Expanded"),
         "chatListSectionCollapsed": .text("Collapsed"),
+        "searchConversations": .text("Search conversations..."),
+        "close": .text("Close"),
+        "archive": .text("Archive"),
+        "back": .text("Back"),
       ])
     }
   }
@@ -928,6 +984,10 @@ extension ConduitStrings {
     ("account", \.account),
     ("chatListSectionExpanded", \.chatListSectionExpanded),
     ("chatListSectionCollapsed", \.chatListSectionCollapsed),
+    ("searchConversations", \.searchConversations),
+    ("close", \.close),
+    ("archive", \.archive),
+    ("back", \.back),
   ]
 
   /// Archived
@@ -1219,4 +1279,24 @@ extension ConduitStrings {
   ///
   /// Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is closed and hides its chats. One word.
   public var chatListSectionCollapsed: String { self.table.text("chatListSectionCollapsed") }
+
+  /// Search conversations...
+  ///
+  /// Search input hint scoped to conversations.
+  public var searchConversations: String { self.table.text("searchConversations") }
+
+  /// Close
+  ///
+  /// Button label to close a dialog or sheet.
+  public var close: String { self.table.text("close") }
+
+  /// Archive
+  ///
+  /// Action to archive an item.
+  public var archive: String { self.table.text("archive") }
+
+  /// Back
+  ///
+  /// Back navigation label/tooltip.
+  public var back: String { self.table.text("back") }
 }
