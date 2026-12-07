@@ -1302,6 +1302,42 @@ void main() {
     ]);
   });
 
+  // An undo that lands while the older page is read moves the window the
+  // read was asked for: the page is read again from the window as it now
+  // is, so no row is skipped and the undone turn does not come back.
+  test('an older page read while an undo lands is read again from the '
+      'window as it now is', () async {
+    await connect();
+    final rows = [for (var i = 1; i <= 70; i++) messageRow(i)];
+    var undoAfter = -1;
+    final queries = await useTailGateway(
+      rows,
+      afterRead: (reads) {
+        if (reads != undoAfter) return;
+        rows.removeRange(68, 70);
+        // What TurnsService does once the undo is made.
+        hermes.forget('sess-1');
+      },
+    );
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+    );
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId('sess-1');
+    await chats.get(chatId);
+
+    // The undo lands while the older page's read is out.
+    undoAfter = queries.length + 1;
+    final older = await chats.loadOlder(chatId);
+
+    expect(older.hasOlder, isFalse);
+    expect(older.messages.map((message) => message.content), [
+      for (final row in rows) row['content'],
+    ]);
+  });
+
   // A turn that settled here has no row ids in the chat: the whole window
   // an older page completes calls it what the chat does, or the Mac, which
   // matches messages by id, would show it twice.

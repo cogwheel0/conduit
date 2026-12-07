@@ -1395,6 +1395,28 @@ final class HermesService {
   Future<({List<ChatMessage> messages, bool hasOlder, bool reset})> loadOlder(
     String sessionId,
   ) async {
+    // A change made while a read is out (an undo, an edit, a settled turn:
+    // [forget]) moves the window that read was asked for: its answer is
+    // dropped, and the read made again from the window as it now is, a few
+    // times.
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final older = await _loadOlderOnce(
+        sessionId,
+        forgotten: forgets(sessionId),
+      );
+      if (older != null) return older;
+    }
+    throw const RpcError(
+      code: ConduitErrorCodes.conflict,
+      retryable: true,
+      debugMessage: 'the chat kept changing while its older page was read',
+    );
+  }
+
+  /// One [loadOlder] read; null when [sessionId] was forgotten while it was
+  /// out, as the [forgotten] count says.
+  Future<({List<ChatMessage> messages, bool hasOlder, bool reset})?>
+  _loadOlderOnce(String sessionId, {required int forgotten}) async {
     final kept = _paging[sessionId];
     if (kept == null) {
       return (messages: const <ChatMessage>[], hasOlder: false, reset: false);
@@ -1418,6 +1440,7 @@ final class HermesService {
           debugMessage: 'the Hermes connection changed during the read',
         );
       }
+      if (forgets(sessionId) != forgotten) return null;
       _paging[sessionId] = paging;
     }
     final identity = hermesSessionConnectionIdentity(
@@ -1462,6 +1485,7 @@ final class HermesService {
         debugMessage: 'the Hermes connection changed during the read',
       );
     }
+    if (forgets(sessionId) != forgotten) return null;
     final latestPaging = _paging[sessionId];
     if (latestPaging == null) {
       return (messages: const <ChatMessage>[], hasOlder: false, reset: false);
