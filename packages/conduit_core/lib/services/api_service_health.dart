@@ -274,6 +274,7 @@ mixin _HealthApi on _ApiServiceBase {
     // abort an active SSE chat stream that survived such rebuilds before this
     // client owned its pool.
     _dio.close();
+    unawaited(_memoryDefaultChanges.close());
     ApiService._retiredClients
       ..removeWhere((client) => client.target == null)
       ..add(WeakReference(this as ApiService));
@@ -285,6 +286,7 @@ mixin _HealthApi on _ApiServiceBase {
     _disposed = true;
     _closedNow = true;
     _dio.close(force: true);
+    unawaited(_memoryDefaultChanges.close());
     for (final abandon in List.of(_heldReplyWaits)) {
       abandon();
     }
@@ -321,6 +323,7 @@ mixin _HealthApi on _ApiServiceBase {
       }
 
       _setChatRequestMetadataFormatFromVersion(data['version']);
+      _setMemoryDefaultFromConfig(data);
       return await _enrichBackendConfigWithAudioConfig(
         BackendConfig.fromJson(data),
       );
@@ -332,8 +335,31 @@ mixin _HealthApi on _ApiServiceBase {
   /// Reads `/api/config`. With [authSnapshot], every request here (the audio
   /// enrichment included) is refused if the session changed since it was
   /// captured, rather than being read under a later account's token.
-  Future<BackendConfig?> getBackendConfig({
+  ///
+  /// A send that needs the server's memory default while this read is under
+  /// way waits for the config's answer, not the audio reads after it, rather
+  /// than reading the config again.
+  Future<BackendConfig?> getBackendConfig({ApiAuthSnapshot? authSnapshot}) {
+    final answered = Completer<void>();
+    _backendConfigReads.add(answered.future);
+    void settle() {
+      if (!answered.isCompleted) answered.complete();
+      _backendConfigReads.remove(answered.future);
+    }
+
+    final read = _getBackendConfig(
+      authSnapshot: authSnapshot,
+      onAnswered: settle,
+    );
+    unawaited(
+      read.then<void>((_) => settle(), onError: (Object _) => settle()),
+    );
+    return read;
+  }
+
+  Future<BackendConfig?> _getBackendConfig({
     ApiAuthSnapshot? authSnapshot,
+    required void Function() onAnswered,
   }) async {
     try {
       final response = await _dio.get(
@@ -354,6 +380,8 @@ mixin _HealthApi on _ApiServiceBase {
         return null;
       }
       _setChatRequestMetadataFormatFromVersion(jsonMap['version']);
+      _setMemoryDefaultFromConfig(jsonMap);
+      onAnswered();
       return await _enrichBackendConfigWithAudioConfig(
         BackendConfig.fromJson(jsonMap),
         authSnapshot: authSnapshot,
