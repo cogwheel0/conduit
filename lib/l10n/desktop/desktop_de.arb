@@ -2513,7 +2513,7 @@
   "desktopAdminSettingsChangedElsewhereUnread": "{settings} wurde auf dem Server geändert, seit du begonnen hast, deshalb wurde nichts gesichert. Die Einstellungen ließen sich nicht erneut laden, deshalb siehst du sie noch wie zuvor, mit deinen Änderungen.",
   "desktopAdminSettingsNotSent": "Die Einstellungen ließen sich vor dem Sichern nicht laden, deshalb wurde nichts gesendet. Deine Änderungen sind noch da.",
   "desktopAdminSettingsNotStored": "Der Server hat geantwortet, aber {settings} nicht übernommen. Deine Änderungen sind noch da.",
-  "desktopAdminSettingsNotKnown": "Der Server hat das Sichern nicht bestätigt, daher ist nicht bekannt, ob sich {settings} geändert hat. Prüfe es, bevor du erneut sicherst.",
+  "desktopAdminSettingsNotKnown": "Das Sichern ließ sich nicht überprüfen, daher ist nicht bekannt, ob sich {settings} geändert hat. „Erneut prüfen“ liest es vom Server.",
   "desktopAdminSettingsReadAgainFailed": "Die Einstellungen ließen sich nicht erneut laden. Du siehst sie wie zuletzt geladen.",
   "desktopAdminSettingsGroupsUnread": "Die Gruppen ließen sich nicht laden, deshalb lässt sich die Standardgruppe gerade nicht ändern.",
   "desktopAdminSettingsNowOnServer": "Auf dem Server jetzt: {value}."

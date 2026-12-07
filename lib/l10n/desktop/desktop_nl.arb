@@ -2513,7 +2513,7 @@
   "desktopAdminSettingsChangedElsewhereUnread": "{settings} is op de server gewijzigd sinds je begon, dus er is niets bewaard. De instellingen konden niet opnieuw worden gelezen, dus dit toont ze nog zoals ze waren, met je wijzigingen.",
   "desktopAdminSettingsNotSent": "De instellingen konden voor het bewaren niet worden gelezen, dus er is niets verstuurd. Je wijzigingen zijn er nog.",
   "desktopAdminSettingsNotStored": "De server antwoordde maar hield {settings} niet. Je wijzigingen zijn er nog.",
-  "desktopAdminSettingsNotKnown": "De server heeft het bewaren niet bevestigd, dus het is niet bekend of {settings} is gewijzigd. Controleer het voordat je opnieuw bewaart.",
+  "desktopAdminSettingsNotKnown": "Het bewaren kon niet worden gecontroleerd, dus het is niet bekend of {settings} is gewijzigd. ‘Opnieuw controleren’ leest het van de server.",
   "desktopAdminSettingsReadAgainFailed": "De instellingen konden niet opnieuw worden gelezen. Dit toont ze zoals het laatst gelezen.",
   "desktopAdminSettingsGroupsUnread": "De groepen konden niet worden gelezen, dus de standaardgroep kan nu niet worden gewijzigd.",
   "desktopAdminSettingsNowOnServer": "Nu {value} op de server."

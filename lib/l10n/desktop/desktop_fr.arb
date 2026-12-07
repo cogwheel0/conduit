@@ -2513,7 +2513,7 @@
   "desktopAdminSettingsChangedElsewhereUnread": "{settings} a été modifié sur le serveur depuis que vous avez commencé : rien n’a été enregistré. Les réglages n’ont pas pu être relus, ceci les montre donc toujours tels qu’ils étaient, avec vos modifications.",
   "desktopAdminSettingsNotSent": "Les réglages n’ont pas pu être lus avant l’enregistrement : rien n’a été envoyé. Vos modifications sont toujours là.",
   "desktopAdminSettingsNotStored": "Le serveur a répondu mais n’a pas conservé {settings}. Vos modifications sont toujours là.",
-  "desktopAdminSettingsNotKnown": "Le serveur n’a pas confirmé l’enregistrement : on ne sait pas si {settings} a changé. Vérifiez avant d’enregistrer à nouveau.",
+  "desktopAdminSettingsNotKnown": "L’enregistrement n’a pas pu être vérifié : on ne sait pas si {settings} a changé. « Vérifier à nouveau » relit ces réglages sur le serveur.",
   "desktopAdminSettingsReadAgainFailed": "Les réglages n’ont pas pu être relus. Ceci les montre tels que lus la dernière fois.",
   "desktopAdminSettingsGroupsUnread": "Les groupes n’ont pas pu être lus : le groupe par défaut ne peut pas être modifié pour l’instant.",
   "desktopAdminSettingsNowOnServer": "Actuellement {value} sur le serveur."

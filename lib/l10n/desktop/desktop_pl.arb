@@ -2513,7 +2513,7 @@
   "desktopAdminSettingsChangedElsewhereUnread": "{settings} zmieniło się na serwerze, odkąd zacząłeś, więc nic nie zostało zapisane. Nie udało się ponownie odczytać ustawień, więc wciąż widać je tak jak wcześniej, z twoimi zmianami.",
   "desktopAdminSettingsNotSent": "Nie udało się odczytać ustawień przed zapisaniem, więc nic nie zostało wysłane. Twoje zmiany wciąż tu są.",
   "desktopAdminSettingsNotStored": "Serwer odpowiedział, ale nie zachował: {settings}. Twoje zmiany wciąż tu są.",
-  "desktopAdminSettingsNotKnown": "Serwer nie potwierdził zapisu, więc nie wiadomo, czy {settings} się zmieniło. Sprawdź to przed ponownym zapisaniem.",
+  "desktopAdminSettingsNotKnown": "Nie udało się sprawdzić zapisu, więc nie wiadomo, czy zmieniło się: {settings}. „Sprawdź ponownie” odczyta to z serwera.",
   "desktopAdminSettingsReadAgainFailed": "Nie udało się ponownie odczytać ustawień. Widać je tak, jak odczytano je ostatnio.",
   "desktopAdminSettingsGroupsUnread": "Nie udało się odczytać grup, więc domyślnej grupy nie można teraz zmienić.",
   "desktopAdminSettingsNowOnServer": "Teraz na serwerze: {value}."

@@ -2513,7 +2513,7 @@
   "desktopAdminSettingsChangedElsewhereUnread": "{settings} sa od začiatku úprav na serveri zmenilo, takže nič nebolo uložené. Nastavenia sa nepodarilo znova načítať, takže stále vidno, aké boli, s vašimi zmenami.",
   "desktopAdminSettingsNotSent": "Nastavenia sa pred uložením nepodarilo načítať, takže nič nebolo odoslané. Vaše zmeny sú tu stále.",
   "desktopAdminSettingsNotStored": "Server odpovedal, ale {settings} si neponechal. Vaše zmeny sú tu stále.",
-  "desktopAdminSettingsNotKnown": "Server uloženie nepotvrdil, takže nie je známe, či sa {settings} zmenilo. Pred ďalším uložením to skontrolujte.",
+  "desktopAdminSettingsNotKnown": "Uloženie sa nepodarilo overiť, takže nie je známe, či sa zmenilo: {settings}. „Skontrolovať znova“ to načíta zo servera.",
   "desktopAdminSettingsReadAgainFailed": "Nastavenia sa nepodarilo znova načítať. Zobrazujú sa tak, ako boli naposledy načítané.",
   "desktopAdminSettingsGroupsUnread": "Skupiny sa nepodarilo načítať, takže predvolenú skupinu teraz nemožno zmeniť.",
   "desktopAdminSettingsNowOnServer": "Na serveri je teraz: {value}."

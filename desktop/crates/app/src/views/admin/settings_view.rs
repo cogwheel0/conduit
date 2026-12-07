@@ -166,7 +166,7 @@ impl AdminWindow {
             GROUP_MENU => DEFAULT_GROUP,
             _ => return false,
         };
-        if self.settings.set(key, text(&choice.value)) {
+        if self.settings.pick(key, text(&choice.value)) {
             cx.notify();
         }
         true
@@ -388,7 +388,7 @@ impl AdminWindow {
                         &l.desktop_admin_default_role(),
                         choices,
                         &role,
-                        locked,
+                        !s.menu_enabled(DEFAULT_ROLE),
                         window,
                         cx,
                     ),
@@ -425,7 +425,7 @@ impl AdminWindow {
                         &l.desktop_admin_default_group(),
                         choices,
                         &group,
-                        !s.group_pickable(),
+                        !s.menu_enabled(DEFAULT_GROUP),
                         window,
                         cx,
                     ),

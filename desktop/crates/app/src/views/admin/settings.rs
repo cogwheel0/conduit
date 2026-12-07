@@ -368,6 +368,23 @@ impl SettingsState {
         self.editable() && self.groups_current
     }
 
+    /// Whether a row's pop-up menu is enabled: the Default Group's only
+    /// with current group names, any other while the draft can be edited.
+    /// The pop-up draws it and [`Self::pick`] checks it, so a pick from a
+    /// menu opened before the menu was turned off changes nothing.
+    pub fn menu_enabled(&self, key: &str) -> bool {
+        if key == "DEFAULT_GROUP_ID" {
+            self.group_pickable()
+        } else {
+            self.editable()
+        }
+    }
+
+    /// A pop-up menu's pick: set exactly while that menu is enabled.
+    pub fn pick(&mut self, key: &str, value: AdminSettingValue) -> bool {
+        self.menu_enabled(key) && self.set(key, value)
+    }
+
     /// Whether the groups' names are from the latest read.
     pub fn groups_current(&self) -> bool {
         self.groups_current
@@ -1287,5 +1304,53 @@ mod tests {
         assert!(s.adopt(g, settings(false, "user", false)));
         assert!(!s.unsaved());
         assert_eq!(s.on_server("DEFAULT_USER_ROLE"), None);
+    }
+
+    #[test]
+    fn a_menu_pick_lands_only_while_its_menu_is_enabled() {
+        // (state, menu) → enabled, and a pick from that menu changes the draft
+        // exactly then (a menu opened before can still answer after).
+        type Setup = fn(&mut SettingsState);
+        let rows: [(&str, Setup, &str, &str, bool); 5] = [
+            ("read", |_| {}, "DEFAULT_GROUP_ID", "g-crew", true),
+            ("read", |_| {}, "DEFAULT_USER_ROLE", "user", true),
+            (
+                "groups unread",
+                |s| {
+                    let (g, _) = s.request(9).unwrap();
+                    s.adopt(g, groups_unread(settings(false, "pending", false)));
+                },
+                "DEFAULT_GROUP_ID",
+                "g-crew",
+                false,
+            ),
+            (
+                "groups unread",
+                |s| {
+                    let (g, _) = s.request(9).unwrap();
+                    s.adopt(g, groups_unread(settings(false, "pending", false)));
+                },
+                "DEFAULT_USER_ROLE",
+                "user",
+                true,
+            ),
+            (
+                "a save out",
+                |s| {
+                    s.set("ADMIN_EMAIL", text("office@example.test"));
+                    s.start_save(None);
+                },
+                "DEFAULT_USER_ROLE",
+                "user",
+                false,
+            ),
+        ];
+        for (label, setup, key, value, enabled) in rows {
+            let mut s = read(false, "pending");
+            setup(&mut s);
+            assert_eq!(s.menu_enabled(key), enabled, "{label} {key}");
+            assert_eq!(s.pick(key, text(value)), enabled, "{label} {key}");
+            assert_eq!(s.value(key) == Some(text(value)), enabled, "{label} {key}");
+        }
     }
 }

@@ -2513,7 +2513,7 @@
   "desktopAdminSettingsChangedElsewhereUnread": "你開始編輯後，{settings} 已在伺服器上變更，因此未儲存任何內容。無法重新讀取設定，因此仍照原樣顯示，並保留你的變更。",
   "desktopAdminSettingsNotSent": "儲存前無法讀取設定，因此未傳送任何內容。你的變更仍在。",
   "desktopAdminSettingsNotStored": "伺服器已回應，但未保留 {settings}。你的變更仍在。",
-  "desktopAdminSettingsNotKnown": "伺服器未確認儲存，因此不知道 {settings} 是否已變更。再次儲存前請先檢查。",
+  "desktopAdminSettingsNotKnown": "無法確認儲存結果，因此不知道 {settings} 是否已變更。「再次檢查」會從伺服器讀取。",
   "desktopAdminSettingsReadAgainFailed": "無法重新讀取設定。顯示的是上次讀取的內容。",
   "desktopAdminSettingsGroupsUnread": "無法讀取群組，因此現在不能變更預設群組。",
   "desktopAdminSettingsNowOnServer": "伺服器上現為 {value}。"
