@@ -39,12 +39,6 @@
         controller.navigationItem.title = "Chat list (UIKit)"
       }
       controller.navigationItem.largeTitleDisplayMode = .never
-      // Twenty lists one after another: what twenty `chats.changed` cost.
-      controller.navigationItem.rightBarButtonItem = UIBarButtonItem(
-        title: "×20",
-        primaryAction: UIAction { [weak model] _ in
-          Task { await model?.relist(times: 20) }
-        })
       return controller
     }
 
@@ -88,14 +82,44 @@
     }
   }
 
+  /// The "×20" bar button: twenty lists one after another, what twenty
+  /// `chats.changed` cost. A run stops when its screen goes, so it cannot
+  /// add to the next screen's measurement.
+  @MainActor
+  final class RelistControl {
+    private var running: Task<Void, Never>?
+
+    func button(for model: ChatListModel) -> UIBarButtonItem {
+      UIBarButtonItem(
+        title: "×20",
+        primaryAction: UIAction { [weak self, weak model] _ in
+          guard let self, let model else { return }
+          self.running?.cancel()
+          self.running = Task { await model.relist(times: 20) }
+        })
+    }
+
+    func stop() {
+      running?.cancel()
+      running = nil
+    }
+  }
+
   // MARK: SwiftUI
 
   private final class SwiftUIChatListController: UIHostingController<ChatListMeasureView> {
     private var watching: AnyCancellable?
+    private let relist = RelistControl()
 
     init(model: ChatListModel, applied: ViewApplySignpost) {
       super.init(rootView: ChatListMeasureView(model: model))
       watching = model.objectWillChange.sink { _ in applied.begin() }
+      navigationItem.rightBarButtonItem = relist.button(for: model)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+      super.viewDidDisappear(animated)
+      if isMovingFromParent { relist.stop() }
     }
 
     @available(*, unavailable)
@@ -252,10 +276,18 @@
     private let status = UIActivityIndicatorView(style: .medium)
     private let retry = UIButton(configuration: .bordered())
 
+    private let relist = RelistControl()
+
     init(model: ChatListModel, applied: ViewApplySignpost) {
       self.model = model
       self.applied = applied
       super.init(nibName: nil, bundle: nil)
+      navigationItem.rightBarButtonItem = relist.button(for: model)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+      super.viewDidDisappear(animated)
+      if isMovingFromParent { relist.stop() }
     }
 
     @available(*, unavailable)

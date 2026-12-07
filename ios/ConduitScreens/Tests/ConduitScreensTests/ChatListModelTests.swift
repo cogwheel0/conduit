@@ -247,6 +247,21 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertFalse(model.loadingMore)
   }
 
+  func testRelistingStopsWhenCancelled() async {
+    let model = await opened(list([chat("a")]))
+    host.hold(Methods.ChatsList.self)
+    let relisting = Task { await model.relist(times: 20) }
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsList.self), 2, "the first of twenty on its way")
+
+    relisting.cancel()
+    host.release(Methods.ChatsList.self)
+    await relisting.value
+    await model.settled()
+
+    XCTAssertEqual(host.count(Methods.ChatsList.self), 2, "none after the cancel")
+  }
+
   func testAnUnchangedRowKeepsItsIdentityAcrossARefetch() async {
     let model = await opened(list([chat("a"), chat("b"), chat("c")]))
     let before = model.sections

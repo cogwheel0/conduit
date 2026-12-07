@@ -162,9 +162,10 @@ public final class ChatListModel: ObservableObject {
   }
 
   /// Lists `times` times, one after another: the cost of that many
-  /// `chats.changed`, for measuring.
+  /// `chats.changed`, for measuring. Stops when its task is cancelled.
   public func relist(times: Int) async {
     for _ in 0..<times {
+      guard !Task.isCancelled else { return }
       relist()
       await settled()
     }
