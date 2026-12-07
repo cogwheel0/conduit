@@ -198,6 +198,8 @@ public final class ChatListModel: ObservableObject {
   private var list: ChatList?
   /// Folders opened or closed here that the host has not yet listed so.
   private var folderOpen: [String: Bool] = [:]
+  /// The request each folder's last tap here sent.
+  private var folderToggled: [String: Int] = [:]
   /// Pinned, Folders and Recent, open or closed (`AppPreferences`).
   private var sectionOpen: [ChatListSection.Kind: Bool] = [:]
   /// What `chats.folder` answered for each folder in view, and where its
@@ -469,6 +471,7 @@ public final class ChatListModel: ObservableObject {
     guard let client else { return }
     sent += 1
     let request = sent
+    folderToggled[id] = request
     Task {
       guard
         let answer = try? await client.call(
@@ -561,9 +564,12 @@ public final class ChatListModel: ObservableObject {
     guard request > shownAnswer else { return false }
     shownAnswer = request
     list = answer
-    // What the host now lists as asked here needs no keeping.
-    for folder in answer.folders where folderOpen[folder.id] == folder.expanded {
+    // What the host now lists as asked here needs no keeping, unless the
+    // answer is older than the last tap on the folder.
+    for folder in answer.folders
+    where folderOpen[folder.id] == folder.expanded && request >= (folderToggled[folder.id] ?? 0) {
       folderOpen[folder.id] = nil
+      folderToggled[folder.id] = nil
     }
     var nowFiled: [String: Set<String>] = [:]
     let known = Set(answer.folders.map(\.id))

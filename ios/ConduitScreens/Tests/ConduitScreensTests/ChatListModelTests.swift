@@ -304,6 +304,27 @@ final class ChatListModelTests: XCTestCase {
     changed()
     await model.settled()
     XCTAssertEqual(ids(model), ["header:folders", "folder:f"])
+
+    // Tapped open, closed and open again before any reply: the replies to
+    // the first two taps do not close it under the third.
+    host.hold(Methods.FoldersSetExpanded.self)
+    host.answer(
+      Methods.FoldersSetExpanded.self,
+      list([chat("a", folderId: "f")], folders: [open]),
+      list([chat("a", folderId: "f")], folders: [closed]),
+      list([chat("a", folderId: "f")], folders: [open]))
+    model.toggleFolder("f")
+    model.toggleFolder("f")
+    model.toggleFolder("f")
+    await settle()
+    host.release(Methods.FoldersSetExpanded.self)
+    await settle()
+    host.release(Methods.FoldersSetExpanded.self)
+    await settle()
+    XCTAssertEqual(model.row("folder:f"), .folder(closed, depth: 0, open: true, selected: false, guides: nil))
+    host.release(Methods.FoldersSetExpanded.self)
+    await settle()
+    XCTAssertEqual(model.row("folder:f"), .folder(open, depth: 0, open: true, selected: false, guides: nil))
   }
 
   func testAnOpenFolderShowsItsChatsAsTheFolderAnswersThem() async {
