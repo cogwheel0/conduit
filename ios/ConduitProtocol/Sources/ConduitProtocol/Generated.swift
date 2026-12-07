@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.116.0"
+public let protocolVersion = "1.117.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -44229,6 +44229,51 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
+  /// Starts replacing the account's authenticator, checked with a current
+  /// code ([AccountTwoStepCode]), as the web's Replace. Nothing changes on
+  /// the server until it is confirmed; a refusal or a lost answer leaves
+  /// the authenticator as it was.
+  ///
+  /// `profile.twoStep.replace`: AccountTwoStepCode -> OkResult.
+  public enum ProfileTwoStepReplace: ConduitMethod {
+    public static let name = "profile.twoStep.replace"
+    public typealias Params = ConduitProtocol.AccountTwoStepCode
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// What to add to the new authenticator app ([TwoStepSetup]), for the
+  /// replacement [AccountChangeRef]'s account started. Refused
+  /// (`auth.twoStepExpired`) when none is under way for it.
+  ///
+  /// `profile.twoStep.setup`: AccountChangeRef -> TwoStepSetup.
+  public enum ProfileTwoStepSetup: ConduitMethod {
+    public static let name = "profile.twoStep.setup"
+    public typealias Params = ConduitProtocol.AccountChangeRef
+    public typealias Result = ConduitProtocol.TwoStepSetup
+  }
+
+  /// Confirms the new authenticator with a code from it
+  /// ([AccountTwoStepCode]). Made, the server signs out every session of
+  /// the account, so this one ends too, and the sign-in shows the new
+  /// recovery codes once, as after Generate Recovery Codes.
+  ///
+  /// `profile.twoStep.confirm`: AccountTwoStepCode -> OkResult.
+  public enum ProfileTwoStepConfirm: ConduitMethod {
+    public static let name = "profile.twoStep.confirm"
+    public typealias Params = ConduitProtocol.AccountTwoStepCode
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// Abandons the replacement [AccountChangeRef]'s account has under way,
+  /// started or still starting. Nothing is sent to the server.
+  ///
+  /// `profile.twoStep.cancel`: AccountChangeRef -> OkResult.
+  public enum ProfileTwoStepCancel: ConduitMethod {
+    public static let name = "profile.twoStep.cancel"
+    public typealias Params = ConduitProtocol.AccountChangeRef
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
   /// Ends the account's session so it can sign in again, as two-step
   /// changes need a recent sign-in ([AccountChangeRef]). Nothing stored on
   /// this computer for it is removed.
@@ -48105,6 +48150,10 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "profile.apiKey.create", params: "AccountChangeRef", result: "OkResult"),
   MethodSpec(name: "profile.apiKey.delete", params: "AccountChangeRef", result: "OkResult"),
   MethodSpec(name: "profile.twoStep.regenerate", params: "AccountTwoStepCode", result: "OkResult"),
+  MethodSpec(name: "profile.twoStep.replace", params: "AccountTwoStepCode", result: "OkResult"),
+  MethodSpec(name: "profile.twoStep.setup", params: "AccountChangeRef", result: "TwoStepSetup"),
+  MethodSpec(name: "profile.twoStep.confirm", params: "AccountTwoStepCode", result: "OkResult"),
+  MethodSpec(name: "profile.twoStep.cancel", params: "AccountChangeRef", result: "OkResult"),
   MethodSpec(name: "profile.signInAgain", params: "AccountChangeRef", result: "OkResult"),
   MethodSpec(name: "profile.variables", params: nil, result: "UserVariablesDto"),
   MethodSpec(name: "profile.variables.update", params: "UserVariablesEdit", result: "OkResult"),

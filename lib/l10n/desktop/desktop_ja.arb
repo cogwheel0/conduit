@@ -2314,6 +2314,7 @@
   "desktopHermesMcpRunUnknownMessage": "Hermes が自身のコンピュータでコマンドを実行する可能性があります。どのコマンドかは Conduit では判別できません。",
   "desktopTwoStepManageNote": "新しいコードで確認してください。変更するとすべてのデバイスからサインアウトします。",
   "desktopTwoStepRegenerate": "リカバリーコードを生成",
+  "desktopTwoStepReplace": "認証アプリを置き換える",
   "desktopTwoStepSignInFirst": "認証アプリの設定を変更する前に、もう一度サインインしてください。",
   "desktopTwoStepSignInAgain": "もう一度サインイン",
   "desktopTwoStepCodesNotShown": "リカバリーコードが置き換えられた可能性がありますが、新しいコードを表示できませんでした。サインインしてから、設定で新しいコードを生成してください。",

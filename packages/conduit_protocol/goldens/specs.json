@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.116.0",
+  "protocolVersion": "1.117.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -324,6 +324,26 @@
     {
       "name": "profile.twoStep.regenerate",
       "params": "AccountTwoStepCode",
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.twoStep.replace",
+      "params": "AccountTwoStepCode",
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.twoStep.setup",
+      "params": "AccountChangeRef",
+      "result": "TwoStepSetup"
+    },
+    {
+      "name": "profile.twoStep.confirm",
+      "params": "AccountTwoStepCode",
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.twoStep.cancel",
+      "params": "AccountChangeRef",
       "result": "OkResult"
     },
     {
