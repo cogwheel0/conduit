@@ -317,6 +317,24 @@ elsewhere only through the pulls the core still runs, and pull to refresh
 A build without native screens, a screen the build leaves out, and Android
 answer `unavailable`.
 
+**The drawer.** The native chat list is not a cover but a drawer
+(`NativeDrawerHostApi`, [`native_drawer.dart`](../../lib/platform/native_drawer.dart),
+`NativeDrawerController` in `ios/ConduitScreens`): presented over full
+screen, so Flutter's view stays in the window, drawing and in front, and none
+of the cover's bookkeeping above applies (no picture, no covered lifecycle,
+no forced frame). Flutter keeps recognising the opening drag, from anywhere
+on the page, as its own drawer does (`ResponsiveDrawerLayout` with an
+`ExternalDrawer`): only Flutter knows which of its views own a sideways drag
+(a code block, a table), and a touch Flutter owns cannot be handed to UIKit.
+It streams each move (one `dragMoved`, an offset and the touch's time, which
+iOS turns into a signpost of the lag) and the drawer settles on release; its
+own pan, a tap on the page beside it and the escape gesture close it.
+What it hands off is a call Flutter answers, not the answer to a `present`:
+the drawer goes when the work is done or failed (Flutter's message is drawn
+under it), and stays otherwise. Settings is the exception, opened once the
+drawer has gone: its sheet presents over whatever is on top, and would leave
+with the drawer. A router move takes the drawer away by the cover's rule.
+
 **No state restoration.** The app restores none of its own screens: after
 iOS ends it in the background, a launch starts at the splash route. A native
 screen saves nothing either, so it does not come back; the person returns to

@@ -11,11 +11,12 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show kNativeScreensBuilt;
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, kReleaseMode;
 
 import 'package:conduit_core/sync/sync_engine.dart';
 
 import '../../../core/services/haptic_service.dart';
+import '../../../platform/native_drawer.dart';
 import '../../../platform/native_screen_launch.dart';
 import '../../../platform/native_screens.dart';
 import '../../../shared/services/navigation_service.dart';
@@ -946,8 +947,11 @@ class _SlidingSidebarPage extends ConsumerWidget {
 /// screens under the native placeholder's entry first, whatever the backend.
 Widget _withHistoryHeader(Widget child, [Widget? header]) {
   final rows = [
-    if (kDebugMode && kNativeScreensBuilt && Platform.isIOS)
-      const _NativePlaceholderEntry(),
+    if (kNativeScreensBuilt && Platform.isIOS) ...[
+      if (kDebugMode) const _NativePlaceholderEntry(),
+      // Profile builds too, where the drawer's lag is measured.
+      if (!kReleaseMode) const _NativePlaceholderEntry(drawer: true),
+    ],
     ?header,
   ];
   if (rows.isEmpty) return child;
@@ -967,15 +971,24 @@ Widget _withHistoryHeader(Widget child, [Widget? header]) {
 /// proves the way into a native screen and back
 /// (docs/internals/phone-protocol-host.md). Its label is debug text, not an
 /// app string.
+///
+/// With [drawer], in debug and profile builds, it makes the native drawer
+/// the phone's sidebar instead, until its placeholder hands Flutter's back
+/// or the app restarts: the drag and the bar button then open the native
+/// drawer.
 class _NativePlaceholderEntry extends ConsumerWidget {
-  const _NativePlaceholderEntry();
+  const _NativePlaceholderEntry({this.drawer = false});
+
+  final bool drawer;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = context.conduitTheme;
     final scaler = MediaQuery.textScalerOf(context);
     return ChatStyleSidebarTile(
-      key: const ValueKey<String>('sidebar-native-placeholder'),
+      key: ValueKey<String>(
+        drawer ? 'sidebar-native-drawer' : 'sidebar-native-placeholder',
+      ),
       selected: false,
       onTap: () => unawaited(_open(context, ref)),
       child: ConstrainedBox(
@@ -1003,7 +1016,9 @@ class _NativePlaceholderEntry extends ConsumerWidget {
               const SizedBox(width: _SidebarDestinationGlyph.gap),
               Expanded(
                 child: Text(
-                  'Native placeholder (debug)',
+                  drawer
+                      ? 'Native drawer (debug)'
+                      : 'Native placeholder (debug)',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: sidebarRowTitleLineStyle().copyWith(
@@ -1019,8 +1034,16 @@ class _NativePlaceholderEntry extends ConsumerWidget {
     );
   }
 
-  Future<void> _open(BuildContext context, WidgetRef ref) =>
-      presentNativeScreen(context, ref, NativeScreen.placeholder);
+  Future<void> _open(BuildContext context, WidgetRef ref) async {
+    if (!drawer) {
+      await presentNativeScreen(context, ref, NativeScreen.placeholder);
+      return;
+    }
+    // Not on an iPad or the iPhone app on a Mac.
+    if (!await NativeScreens.instance.offered() || !context.mounted) return;
+    closeSidebarDrawerIfOverlay(context);
+    NativeDrawer.instance.debugChosen.value = true;
+  }
 }
 
 /// Notes, Terminal and Channels, scrolling at the top of the history the

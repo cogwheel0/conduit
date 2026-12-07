@@ -1387,6 +1387,110 @@ abstract class NativeScreenFlutterApi {
   void sceneActivationChanged(PlatformSceneActivation activation);
 }
 
+/// What a native drawer shows: one value per drawer content.
+enum PlatformNativeDrawerContent {
+  /// Debug and profile builds only: proves the drawer's movement and its
+  /// hand-offs, and measures its lag.
+  placeholder,
+}
+
+class PlatformNativeDrawerRequest {
+  PlatformNativeDrawerRequest({
+    required this.content,
+    required this.rightToLeft,
+  });
+
+  PlatformNativeDrawerContent content;
+
+  /// Flutter's layout direction: the drawer comes from the trailing edge in
+  /// a right-to-left language.
+  bool rightToLeft;
+}
+
+/// What the drawer asks Flutter to do.
+enum PlatformNativeDrawerHandOffKind {
+  /// Open the chat named by `id`, as the protocol's `chats.list` gives it.
+  openChat,
+  newChat,
+  openSettings,
+
+  /// Open the folder page of the folder named by `id`.
+  openFolder,
+
+  /// Open the page of the sidebar destination named by `id`: `hermes`,
+  /// `notes`, `terminal` or `channels`.
+  openDestination,
+}
+
+class PlatformNativeDrawerHandOff {
+  PlatformNativeDrawerHandOff({required this.kind, this.id});
+
+  PlatformNativeDrawerHandOffKind kind;
+  String? id;
+}
+
+/// How Flutter took a hand-off.
+enum PlatformNativeDrawerHandOffOutcome {
+  /// Done: the drawer closes.
+  committed,
+
+  /// Dropped, as when something newer took over: the drawer stays.
+  cancelled,
+
+  /// It did not work, and Flutter shows its usual message, which it draws
+  /// under the drawer: the drawer closes so it can be read.
+  failed,
+
+  /// This build does not do it yet: the drawer stays.
+  unsupported,
+}
+
+/// A native drawer over the live Flutter view, iOS only. Flutter keeps its
+/// view in the window and keeps drawing; it recognises the opening drag
+/// (it alone knows which of its own views own a sideways drag) and streams
+/// it here, and the drawer finishes or cancels the movement on release.
+/// Builds without native screens and Android answer `false` to `open` and
+/// `dragStarted` and ignore the rest.
+@HostApi()
+abstract class NativeDrawerHostApi {
+  /// Slides the drawer in. False when it cannot show now: this build has
+  /// none, or something is presented over Flutter.
+  bool open(PlatformNativeDrawerRequest request);
+
+  /// Flutter's opening drag began: the drawer appears, closed, to follow it.
+  /// False as for [open].
+  bool dragStarted(PlatformNativeDrawerRequest request);
+
+  /// The drag is [offset] points toward open from where it began. The touch
+  /// happened at [touchMicros] on the clock of iOS's touch timestamps, or 0
+  /// in a release build, which measures nothing.
+  void dragMoved(double offset, int touchMicros);
+
+  /// The drag ended, moving at [velocity] points a second toward open: the
+  /// drawer settles open or closed.
+  void dragEnded(double velocity);
+
+  /// Slides the drawer away, if it is up: Flutter went somewhere else.
+  void close();
+}
+
+@FlutterApi()
+abstract class NativeDrawerFlutterApi {
+  /// Asks Flutter to act, then acts on the answer
+  /// ([PlatformNativeDrawerHandOffOutcome]).
+  @async
+  PlatformNativeDrawerHandOffOutcome handOff(
+    PlatformNativeDrawerHandOff request,
+  );
+
+  /// The drawer has gone, or did not show after all.
+  void closed();
+
+  /// Debug and profile builds only: the placeholder's way back to Flutter's
+  /// drawer.
+  void useFlutterDrawer();
+}
+
 /// Android only. Writes images to the shared Pictures collection.
 @HostApi()
 abstract class ImageGalleryHostApi {

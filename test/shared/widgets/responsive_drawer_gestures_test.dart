@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -671,4 +673,161 @@ void main() {
       expect(layoutKey.currentState!.isOpen, isTrue);
     },
   );
+
+  group('a drawer drawn outside Flutter', () {
+    testWidgets('takes the opening drag, and Flutter\'s drawer stays closed; '
+        'without one, Flutter\'s drawer opens', (tester) async {
+      for (final external in [DrawerTestExternalDrawer(), null]) {
+        final layoutKey = GlobalKey<ResponsiveDrawerLayoutState>();
+        await tester.pumpWidget(
+          drawerTestBuildHarness(
+            size: drawerTestMobileSize,
+            layoutKey: layoutKey,
+            edgeFraction: 1,
+            externalDrawer: external,
+          ),
+        );
+
+        await tester.flingFrom(
+          const Offset(190, 200),
+          const Offset(180, 0),
+          1000,
+        );
+        await tester.pumpAndSettle();
+
+        final flutterDrawerLeft = tester
+            .getTopLeft(find.byKey(const ValueKey('drawer')))
+            .dx;
+        if (external == null) {
+          expect(flutterDrawerLeft, 0);
+          continue;
+        }
+        expect(flutterDrawerLeft, lessThan(0));
+        expect(external.calls, ['start', 'end']);
+        // Followed the finger toward open, the whole way.
+        expect(external.offsets, isNotEmpty);
+        expect(external.offsets.last, closeTo(180, 0.5));
+        expect(external.endVelocity, greaterThan(0));
+        expect(layoutKey.currentState!.isOpen, isTrue);
+      }
+    });
+
+    testWidgets('the bar button opens and closes it', (tester) async {
+      final external = DrawerTestExternalDrawer();
+      final layoutKey = GlobalKey<ResponsiveDrawerLayoutState>();
+      await tester.pumpWidget(
+        drawerTestBuildHarness(
+          size: drawerTestMobileSize,
+          layoutKey: layoutKey,
+          externalDrawer: external,
+        ),
+      );
+
+      layoutKey.currentState!.toggle();
+      layoutKey.currentState!.toggle();
+      await tester.pumpAndSettle();
+
+      expect(external.calls, ['open', 'close']);
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('drawer'))).dx,
+        lessThan(0),
+      );
+    });
+
+    testWidgets('does not open from a sideways scroller that owns the drag, '
+        'or while it is already out', (tester) async {
+      final external = DrawerTestExternalDrawer();
+      final scroll = ScrollController(initialScrollOffset: 120);
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        drawerTestBuildHarness(
+          size: drawerTestMobileSize,
+          edgeFraction: 1,
+          externalDrawer: external,
+          child: Column(
+            children: [
+              const Expanded(
+                child: HorizontalGestureExclusion(
+                  child: ColoredBox(
+                    key: ValueKey('owner'),
+                    color: Colors.orange,
+                    child: SizedBox.expand(),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: drawerTestBuildHorizontalScrollableContent(
+                  key: const ValueKey('scroller'),
+                  controller: scroll,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final owner = tester.getCenter(find.byKey(const ValueKey('owner')));
+      await tester.dragFrom(owner, const Offset(120, 0));
+      // From the screen edge over a scroller that can still scroll back.
+      final scroller = tester.getCenter(find.byKey(const ValueKey('scroller')));
+      await tester.dragFrom(Offset(10, scroller.dy), const Offset(160, 0));
+      await tester.pumpAndSettle();
+      expect(external.calls, isEmpty);
+      expect(scroll.offset, lessThan(120));
+
+      // The screen edge opens it over an owner, but not once it is out.
+      external.shown = true;
+      await tester.dragFrom(Offset(10, owner.dy), const Offset(160, 0));
+      await tester.pumpAndSettle();
+      expect(external.calls, isEmpty);
+      external.shown = false;
+      await tester.dragFrom(Offset(10, owner.dy), const Offset(160, 0));
+      await tester.pumpAndSettle();
+      expect(external.calls, ['start', 'end']);
+    });
+
+    testWidgets('does not open under a pushed page or a sheet', (tester) async {
+      final external = DrawerTestExternalDrawer();
+      await tester.pumpWidget(
+        drawerTestBuildHarness(
+          size: drawerTestMobileSize,
+          edgeFraction: 1,
+          externalDrawer: external,
+        ),
+      );
+      final navigator = Navigator.of(
+        tester.element(find.byKey(const ValueKey('content'))),
+      );
+
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const ColoredBox(
+              color: Colors.green,
+              child: SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.dragFrom(const Offset(190, 400), const Offset(180, 0));
+      await tester.pumpAndSettle();
+      navigator.pop();
+      await tester.pumpAndSettle();
+
+      unawaited(
+        showModalBottomSheet<void>(
+          context: tester.element(find.byKey(const ValueKey('content'))),
+          builder: (_) => const SizedBox(height: 200),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.dragFrom(const Offset(190, 200), const Offset(180, 0));
+      await tester.dragFrom(const Offset(190, 750), const Offset(180, 0));
+      await tester.pumpAndSettle();
+
+      expect(external.calls, isEmpty);
+    });
+  });
 }

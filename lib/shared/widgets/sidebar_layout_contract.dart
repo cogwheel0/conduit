@@ -16,6 +16,29 @@ abstract interface class SidebarDrawerController {
   void toggle();
 }
 
+/// A phone drawer drawn outside Flutter, such as the native chat list on an
+/// iPhone, that the drawer layout drives in place of its own panel. The
+/// layout still recognises the opening drag, by the same rules for what owns
+/// a sideways drag, and streams it here; its own panel stays closed.
+abstract interface class ExternalDrawer {
+  /// From the moment it is asked to show until it has gone.
+  bool get isOpen;
+
+  void open(TextDirection direction);
+
+  void close();
+
+  void dragStarted(TextDirection direction);
+
+  /// The drag is [offset] points toward open from where it began, at the
+  /// touch's [timeStamp].
+  void dragMoved(double offset, Duration timeStamp);
+
+  /// The drag ended at [velocity] points a second toward open, or was
+  /// cancelled (0).
+  void dragEnded(double velocity);
+}
+
 /// Publishes the active drawer command surface to descendant features.
 class SidebarDrawerControllerScope extends InheritedWidget {
   const SidebarDrawerControllerScope({
