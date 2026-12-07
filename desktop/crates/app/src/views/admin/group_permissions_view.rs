@@ -124,9 +124,12 @@ impl AdminWindow {
             crate::shell::sheet::beep(cx);
             return;
         }
-        self.leaving_switches(Leave::Window, window, cx, move |_, window, cx| {
-            window.remove_window();
-            closed(cx);
+        // An open import first (its own way out), then the switches.
+        self.leaving_import(window, cx, move |this, window, cx| {
+            this.leaving_switches(Leave::Window, window, cx, move |_, window, cx| {
+                window.remove_window();
+                closed(cx);
+            });
         });
     }
 

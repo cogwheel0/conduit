@@ -1446,6 +1446,22 @@ impl AdminWindow {
                             let _ = add.update(cx, |v, cx| v.open_picker(window, cx));
                         }))
                         .into_any_element(),
+                    {
+                        let import = cx.entity().downgrade();
+                        let group = self.groups.group().map(|g| g.id.clone());
+                        Button::new(
+                            "admin-import-members",
+                            l.desktop_admin_import_members_ellipsis(),
+                        )
+                        .disabled(busy || !self.groups.can(GroupAction::AddMembers))
+                        .on_click(Rc::new(move |_, _, cx| {
+                            let group = group.clone();
+                            let _ = import.update(cx, |v, cx| {
+                                v.open_import(conduit_protocol::AdminImportKind::Members, group, cx)
+                            });
+                        }))
+                        .into_any_element()
+                    },
                 ]))
             })
             .into_any_element()

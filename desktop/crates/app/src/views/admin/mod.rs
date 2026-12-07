@@ -15,6 +15,8 @@ mod defaults_view;
 mod group_permissions_view;
 pub mod groups;
 mod groups_view;
+mod import;
+mod import_view;
 mod permission_labels;
 pub mod permissions;
 pub mod state;
@@ -163,6 +165,10 @@ pub struct AdminWindow {
     _members: Option<Task<()>>,
     _permissions: Option<Task<()>>,
     _access: Option<Task<()>>,
+    /// The CSV import pane, while it is open (it holds the window's
+    /// content and its ways out: [`import_view`]).
+    import: Option<self::import::ImportState>,
+    _import: Option<Task<()>>,
     _defaults: Option<Task<()>>,
     _picker: Option<Task<()>>,
     search: Entity<InputState>,
@@ -393,6 +399,8 @@ impl AdminWindow {
             _members: None,
             _permissions: None,
             _access: None,
+            import: None,
+            _import: None,
             _defaults: None,
             _picker: None,
             search,
@@ -1005,6 +1013,8 @@ impl Render for AdminWindow {
         let server = self.server(cx);
         let content = if self.users.not_admin {
             message_pane(l.desktop_admin_not_admin(&server), None, &t).into_any_element()
+        } else if self.import.is_some() {
+            self.import_pane(&server, cx)
         } else if self.section == Section::Groups {
             div()
                 .flex_1()
@@ -1139,14 +1149,19 @@ impl AdminWindow {
             .on_click(move |_, window, cx| {
                 let _ = view.update(cx, |v, cx| {
                     window.focus(&v.sections_focus, cx);
-                    v.show_section(section, cx);
+                    v.choose_section(section, window, cx);
                 });
             })
     }
 
     /// The section tabs' own keys: ↑ and Home choose Users, ↓ and End
     /// Groups (as the Settings sidebar's).
-    fn section_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+    fn section_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if ev.keystroke.modifiers.modified() {
             return false;
         }
@@ -1154,7 +1169,7 @@ impl AdminWindow {
         let at = order.iter().position(|s| *s == self.section);
         match row_step(ev.keystroke.key.as_str(), at, order.len()) {
             Some(i) => {
-                self.show_section(order[i], cx);
+                self.choose_section(order[i], window, cx);
                 true
             }
             None => matches!(ev.keystroke.key.as_str(), "up" | "down" | "home" | "end"),
@@ -1251,8 +1266,8 @@ impl AdminWindow {
                         .role(Role::TabList)
                         .aria_label(SharedString::from(l.desktop_admin_panel())),
                     &self.sections_focus,
-                    move |ev, _, cx| {
-                        keys.update(cx, |v, cx| v.section_key(ev, cx))
+                    move |ev, window, cx| {
+                        keys.update(cx, |v, cx| v.section_key(ev, window, cx))
                             .unwrap_or(false)
                     },
                 )
@@ -1474,6 +1489,19 @@ impl AdminWindow {
                             .on_click(Rc::new(move |_, window, cx| {
                                 let _ = view.update(cx, |v, cx| v.begin_add(window, cx));
                             }))
+                    })
+                    .child({
+                        let view = cx.entity().downgrade();
+                        Button::new(
+                            "admin-import-users",
+                            l.desktop_admin_import_users_ellipsis(),
+                        )
+                        .disabled(!self.users.can_change(Action::Add))
+                        .on_click(Rc::new(move |_, _, cx| {
+                            let _ = view.update(cx, |v, cx| {
+                                v.open_import(conduit_protocol::AdminImportKind::Users, None, cx)
+                            });
+                        }))
                     }),
             )
             .child(
@@ -2363,6 +2391,83 @@ mod tests {
             vcx.run_until_parked();
         }
         assert_eq!(reads(), 4, "back on Access, one read");
+    }
+
+    /// An open import holds the window's ways out: while a row is out, ⌘W
+    /// and ⌘Q only beep; with rows unsent they ask, No keeps the import,
+    /// and Discard drops the daemon's rows and lets the close go on.
+    #[gpui_kit::test]
+    fn an_open_import_holds_the_windows_close_and_quit(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::admin::import::ImportState;
+        use conduit_protocol::methods::AdminImportCancel;
+        use conduit_protocol::{AdminImportKind, AdminImportPreview, AdminImportRow};
+
+        let (daemon, view, handle, _, vcx) = admin_in_front(cx, true);
+        let import = |out: bool| {
+            let mut s = ImportState::new("a".into(), AdminImportKind::Users, None);
+            s.preview_request(1, "/tmp/people.csv".into());
+            let row = |line: i64| AdminImportRow {
+                line,
+                name: format!("Person {line}"),
+                email: format!("person{line}@example.test"),
+                role: None,
+                has_password: true,
+                problem: None,
+            };
+            s.adopt_preview(
+                1,
+                AdminImportPreview {
+                    account_id: "a".into(),
+                    import_id: "i1".into(),
+                    kind: AdminImportKind::Users,
+                    group_id: None,
+                    rows: vec![row(2), row(3)],
+                    failure: None,
+                },
+            );
+            if out {
+                let asked = s.import_of(false).unwrap();
+                s.start(&asked, false);
+                s.next_request(2);
+            }
+            s
+        };
+        let questions = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.cx
+                .update(|cx| cx.global::<crate::shell::sheet::HeldAnswers>().0.len())
+        };
+        let answer = |yes: bool, vcx: &mut gpui_kit::VisualTestContext| {
+            let tx = vcx.cx.update(|cx| {
+                cx.global_mut::<crate::shell::sheet::HeldAnswers>()
+                    .0
+                    .remove(0)
+            });
+            let _ = tx.send(yes);
+            vcx.run_until_parked();
+        };
+        // A row out: refused, with a beep, asking nothing.
+        view.update(vcx, |v, _| v.import = Some(import(true)));
+        for (i, key) in ["cmd-w", "cmd-q"].into_iter().enumerate() {
+            vcx.simulate_keystrokes(key);
+            vcx.run_until_parked();
+            assert!(panel_open(handle, vcx), "{key} closed over a row out");
+            assert_eq!(questions(vcx), 0, "{key} asked over a row out");
+            assert_eq!(beeps(vcx), i as u32 + 1, "{key} did not beep");
+        }
+        // Rows unsent: asked; No keeps the import.
+        view.update(vcx, |v, _| v.import = Some(import(false)));
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        assert_eq!(questions(vcx), 1, "⌘W did not ask over rows unsent");
+        answer(false, vcx);
+        assert!(panel_open(handle, vcx));
+        assert!(view.read_with(vcx, |v, _| v.import.is_some()));
+        // Discard: the daemon's rows dropped, then the window closes.
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        answer(true, vcx);
+        assert!(!panel_open(handle, vcx), "Discard left the panel open");
+        assert_eq!(daemon.calls::<AdminImportCancel>().len(), 1);
     }
 
     /// While the panel asks, Quit and ⌘W beep and ask nothing more; its
