@@ -497,6 +497,11 @@ abstract class AdminGroupEdit with _$AdminGroupEdit {
     @Default(false) bool move,
     String? parentGroupId,
     AdminGroupShare? share,
+
+    /// Switches changed in the group's permissions: written into the group
+    /// as freshly read, everything else sent back as it was.
+    @Default(<AdminPermissionChange>[])
+    List<AdminPermissionChange> permissionChanges,
   }) = _AdminGroupEdit;
 
   factory AdminGroupEdit.fromJson(Map<String, dynamic> json) =>
@@ -504,6 +509,75 @@ abstract class AdminGroupEdit with _$AdminGroupEdit {
 
   @override
   String toString() => 'AdminGroupEdit(<redacted>)';
+}
+
+/// One switch changed in a group's permissions.
+@freezed
+@redactedOutsideDart
+abstract class AdminPermissionChange with _$AdminPermissionChange {
+  const AdminPermissionChange._();
+
+  const factory AdminPermissionChange({
+    /// `section.key`, as the server names it.
+    required String path,
+    required bool value,
+  }) = _AdminPermissionChange;
+
+  factory AdminPermissionChange.fromJson(Map<String, dynamic> json) =>
+      _$AdminPermissionChangeFromJson(json);
+
+  @override
+  String toString() => 'AdminPermissionChange(<redacted>)';
+}
+
+/// One switch of a group's permissions, as the server returns them.
+@freezed
+@redactedOutsideDart
+abstract class AdminPermission with _$AdminPermission {
+  const AdminPermission._();
+
+  const factory AdminPermission({
+    required String section,
+    required String key,
+
+    /// The group's own value; null when it doesn't set it (it grants
+    /// nothing here).
+    bool? own,
+
+    /// Its members get it anyway, from the defaults or a parent group.
+    @Default(false) bool granted,
+
+    /// Turning it on asks first.
+    @Default(false) bool sensitive,
+  }) = _AdminPermission;
+
+  factory AdminPermission.fromJson(Map<String, dynamic> json) =>
+      _$AdminPermissionFromJson(json);
+
+  @override
+  String toString() => 'AdminPermission(<redacted>)';
+}
+
+/// Reply to `admin.groups.permissions`: a group's switches in the editor's
+/// order, with the `updatedAt` they were read at; none with a [failure].
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupPermissions with _$AdminGroupPermissions {
+  const AdminGroupPermissions._();
+
+  const factory AdminGroupPermissions({
+    required String accountId,
+    required String groupId,
+    @Default(0) int updatedAt,
+    @Default(<AdminPermission>[]) List<AdminPermission> entries,
+    AdminReadFailure? failure,
+  }) = _AdminGroupPermissions;
+
+  factory AdminGroupPermissions.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupPermissionsFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupPermissions(<redacted>)';
 }
 
 /// Reply to a group change: its outcome by the one rule, then the group read back (after a refusal too). [droppedUserIds] are people an add asked for whom the group still lacks after it.

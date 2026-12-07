@@ -58,6 +58,15 @@ impl AdminWindow {
                     }
                 };
                 if this.groups.adopt_list(generation, list) {
+                    // A group just made, selected: its row brought into view
+                    // once the list that holds it is read.
+                    if this.groups.take_reveal()
+                        && let Some(i) = this.groups.tree().iter().position(|(g, _)| {
+                            this.groups.selected.as_deref() == Some(g.id.as_str())
+                        })
+                    {
+                        this.groups_scroll.scroll_to_item(i);
+                    }
                     cx.notify();
                 }
             });
@@ -293,7 +302,7 @@ impl AdminWindow {
 
     /// A group change's one completion path: its answer or its error ends
     /// the hold, the list and members are asked for again. Never retried.
-    fn finish_group_change(
+    pub(super) fn finish_group_change(
         &mut self,
         call: impl Future<Output = Result<AdminGroupChangeResult, RpcError>> + Send + 'static,
         method: &'static str,
@@ -324,6 +333,9 @@ impl AdminWindow {
                 if this.groups.take_refresh() {
                     this.read_groups(cx);
                     this.read_members(cx);
+                    if this.groups.permissions.is_some() {
+                        this.read_permissions(cx);
+                    }
                 }
                 this.tidy_group_forms(window, cx);
                 cx.notify();
@@ -580,6 +592,14 @@ impl AdminWindow {
             GroupListing::Groups(g) if g.is_empty() => {
                 Some(message_pane(l.desktop_admin_groups_empty(), None, &t).into_any_element())
             }
+            GroupListing::Groups(_) if count == 0 => Some(
+                message_pane(
+                    l.desktop_admin_no_groups_match(self.groups.query.trim()),
+                    None,
+                    &t,
+                )
+                .into_any_element(),
+            ),
             _ => None,
         };
         let list = div()
@@ -812,25 +832,34 @@ impl AdminWindow {
             group.name.clone(),
             vec![
                 Segment::new(l.desktop_admin_group_general()),
+                Segment::new(l.desktop_admin_group_permissions_tab()),
                 Segment::new(l.desktop_admin_group_members_tab()),
             ],
-            usize::from(self.group_tab == GroupTab::Members),
+            match self.group_tab {
+                GroupTab::General => 0,
+                GroupTab::Permissions => 1,
+                GroupTab::Members => 2,
+            },
         )
         .on_select(Rc::new({
             let view = view.clone();
             move |i, _, cx| {
                 let _ = view.update(cx, |v, cx| {
-                    v.group_tab = if i == 1 {
-                        GroupTab::Members
-                    } else {
-                        GroupTab::General
+                    v.group_tab = match i {
+                        1 => GroupTab::Permissions,
+                        2 => GroupTab::Members,
+                        _ => GroupTab::General,
                     };
+                    if v.group_tab == GroupTab::Permissions {
+                        v.read_permissions(cx);
+                    }
                     cx.notify();
                 });
             }
         }));
         let body = match self.group_tab {
             GroupTab::General => self.general_form(&group, busy, window, cx),
+            GroupTab::Permissions => self.permissions_form(server, busy, cx),
             GroupTab::Members => self.members_list(server, busy, window, cx),
         };
         div()
@@ -990,15 +1019,18 @@ impl AdminWindow {
                     }))
                     .into_any_element(),
             ]))
+            // Its own width, as every other button (the column would stretch it).
             .child(
-                Button::new(
-                    "admin-delete-group",
-                    l.desktop_admin_delete_group_ellipsis(),
-                )
-                .disabled(self.groups.ask_delete().is_none())
-                .on_click(Rc::new(move |_, window, cx| {
-                    let _ = delete.update(cx, |v, cx| v.ask_delete_group(window, cx));
-                })),
+                div().flex().child(
+                    Button::new(
+                        "admin-delete-group",
+                        l.desktop_admin_delete_group_ellipsis(),
+                    )
+                    .disabled(self.groups.ask_delete().is_none())
+                    .on_click(Rc::new(move |_, window, cx| {
+                        let _ = delete.update(cx, |v, cx| v.ask_delete_group(window, cx));
+                    })),
+                ),
             )
             .into_any_element()
     }
@@ -1514,7 +1546,7 @@ fn share_choices(l: &L10n) -> Vec<Choice> {
 
 /// A failed read in place of what it would have shown. Not-admin draws
 /// nothing here: the whole panel gives way to it.
-fn failed_pane(
+pub(super) fn failed_pane(
     failed: ReadFailed,
     server: &str,
     retry: conduit_components::views::kit::ClickHandler,
@@ -1543,6 +1575,7 @@ fn notice_text(notice: GroupNotice, l: &L10n) -> String {
         GroupNotice::ParentCycle => l.desktop_admin_group_parent_cycle(),
         GroupNotice::ParentGone => l.desktop_admin_group_parent_gone(),
         GroupNotice::ChangedElsewhere => l.desktop_admin_group_changed_elsewhere(),
+        GroupNotice::ChangedElsewhereKept => l.desktop_admin_group_changed_elsewhere_kept(),
         GroupNotice::ChangedElsewhereUnread => l.desktop_admin_group_changed_elsewhere_unread(),
         GroupNotice::NotSent => l.desktop_admin_group_not_sent(),
         GroupNotice::MadeUnread => l.desktop_admin_group_made_unread(),

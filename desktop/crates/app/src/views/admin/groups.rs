@@ -28,9 +28,11 @@ use std::collections::BTreeSet;
 use conduit_protocol::{
     AdminChangeOutcome, AdminGroup, AdminGroupChangeResult, AdminGroupDetail, AdminGroupEdit,
     AdminGroupKey, AdminGroupList, AdminGroupMemberChange, AdminGroupMembersPage,
-    AdminGroupMembersQuery, AdminGroupMembership, AdminGroupNew, AdminGroupShare, AdminReadFailure,
-    AdminRefusal, AdminUserPage, AdminUserQuery, AdminUserSort,
+    AdminGroupMembersQuery, AdminGroupMembership, AdminGroupNew, AdminGroupPermissions,
+    AdminGroupShare, AdminReadFailure, AdminRefusal, AdminUserPage, AdminUserQuery, AdminUserSort,
 };
+
+use super::permissions::PermissionsDraft;
 
 /// A notice beside a group after a change, true only while the group shown
 /// is the read that followed it.
@@ -50,6 +52,9 @@ pub enum GroupNotice {
     ParentGone,
     /// The group changed elsewhere since editing began: nothing was sent.
     ChangedElsewhere,
+    /// The same for a permissions save: the switches changed are kept,
+    /// over what the server has now, for another Save.
+    ChangedElsewhereKept,
     /// The same, and the group couldn't be read again: it shows as last
     /// read, with what was typed.
     ChangedElsewhereUnread,
@@ -87,6 +92,8 @@ impl GroupNotice {
 pub enum GroupAction {
     Create,
     Edit,
+    /// A save of the switches of the group's permissions.
+    Permissions,
     Delete,
     AddMembers,
     RemoveMembers,
@@ -199,6 +206,17 @@ impl ReadFailed {
     }
 }
 
+/// The question before a permissions save that turns sensitive switches
+/// on: good for the draft it asked about only.
+#[derive(Clone, PartialEq)]
+pub struct AskedPermissions {
+    pub group_id: String,
+    pub changes: std::collections::BTreeMap<String, bool>,
+    /// The sensitive switches turned on (`section.key`), for the sheet.
+    pub switches: Vec<String>,
+    ended: u64,
+}
+
 /// Where a deleted group's subgroups go, as the Delete sheet says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SubgroupsGo {
@@ -262,6 +280,8 @@ pub struct GroupsState {
     pub busy_elsewhere: bool,
     pub not_admin: bool,
     pub general: Option<GeneralDraft>,
+    /// The Permissions tab's draft, for the group shown.
+    pub permissions: Option<PermissionsDraft>,
     pub creating: Option<CreateDraft>,
     pub picker: Option<Picker>,
     /// The name of the group just deleted, for the pane to say so.
@@ -270,6 +290,9 @@ pub struct GroupsState {
     detail_generation: u64,
     members_generation: u64,
     people_generation: u64,
+    /// A group just made is selected: its row is to be brought into view
+    /// when the list that holds it is read.
+    reveal: bool,
     /// The group a change with no answer was made on: the first read of
     /// it adopted says the change isn't known ([`GroupNotice::OutcomeUnknown`]
     /// with the group read, [`GroupNotice::Unverified`] without).
@@ -295,6 +318,7 @@ impl GroupsState {
             busy_elsewhere: false,
             not_admin: false,
             general: None,
+            permissions: None,
             creating: None,
             picker: None,
             deleted: None,
@@ -302,6 +326,7 @@ impl GroupsState {
             detail_generation: 0,
             members_generation: 0,
             people_generation: 0,
+            reveal: false,
             unconfirmed: None,
             refresh: false,
             ended: 0,
@@ -673,6 +698,7 @@ impl GroupsState {
             r#move: moved,
             parent_group_id: if moved { parent } else { None },
             share,
+            permission_changes: vec![],
         })
     }
 
@@ -690,6 +716,88 @@ impl GroupsState {
 
     pub fn cancel_general(&mut self) {
         self.general = None;
+    }
+
+    // ---- the Permissions tab ----
+
+    /// A read of the shown group's permissions, starting its draft if it
+    /// has none (or another group's).
+    pub fn permissions_for_shown(&mut self) -> Option<(u64, AdminGroupKey)> {
+        if self.not_admin {
+            return None;
+        }
+        let id = self.group()?.id.clone();
+        if self.permissions.as_ref().is_none_or(|d| d.group_id != id) {
+            self.permissions = Some(PermissionsDraft::new(id));
+        }
+        let account = self.account_id.clone();
+        Some(self.permissions.as_mut()?.request(&account))
+    }
+
+    pub fn adopt_permissions(&mut self, generation: u64, reply: AdminGroupPermissions) -> bool {
+        if reply.account_id != self.account_id {
+            return false;
+        }
+        if reply.failure == Some(AdminReadFailure::NotAdmin) {
+            self.not_admin = true;
+        }
+        self.permissions
+            .as_mut()
+            .is_some_and(|d| d.adopt(generation, reply))
+    }
+
+    /// The permissions save as it would be sent now; Save is offered
+    /// exactly when this is some.
+    pub fn permissions_save_of(&self) -> Option<AdminGroupEdit> {
+        let draft = self.permissions.as_ref()?;
+        if self.selected.as_deref() != Some(draft.group_id.as_str())
+            || !self.can(GroupAction::Permissions)
+        {
+            return None;
+        }
+        draft.edit(&self.account_id)
+    }
+
+    /// Save pressed: sent at once unless it turns a sensitive switch on
+    /// (then [`Self::ask_permissions`] first).
+    pub fn permissions_save_request(&mut self) -> Option<AdminGroupEdit> {
+        let edit = self.permissions_save_of()?;
+        if !self.permissions.as_ref()?.sensitive_on().is_empty() {
+            return None;
+        }
+        self.start(GroupAction::Permissions, Some(edit.group_id.clone()));
+        Some(edit)
+    }
+
+    /// The question before a save that turns sensitive switches on.
+    pub fn ask_permissions(&self) -> Option<AskedPermissions> {
+        self.permissions_save_of()?;
+        let draft = self.permissions.as_ref()?;
+        let switches = draft.sensitive_on();
+        (!switches.is_empty()).then(|| AskedPermissions {
+            group_id: draft.group_id.clone(),
+            changes: draft.changes.clone(),
+            switches,
+            ended: self.ended,
+        })
+    }
+
+    /// The Yes is good only for the draft it asked about: the same group
+    /// and switches, while no change ended since.
+    pub fn permissions_asked_request(
+        &mut self,
+        asked: &AskedPermissions,
+    ) -> Option<AdminGroupEdit> {
+        let draft = self.permissions.as_ref()?;
+        if self.ended != asked.ended
+            || draft.group_id != asked.group_id
+            || draft.changes != asked.changes
+        {
+            return None;
+        }
+        let edit = self.permissions_save_of()?;
+        self.start(GroupAction::Permissions, Some(edit.group_id.clone()));
+        Some(edit)
     }
 
     // ---- New Group ----
@@ -968,6 +1076,7 @@ impl GroupsState {
                     return true;
                 }
                 if !result.group_id.is_empty() {
+                    self.reveal = true;
                     // Made, but not read yet: said, with Try Again beside it.
                     let unread = result.detail.as_ref().is_none_or(|d| d.group.is_none());
                     self.selected = Some(result.group_id.clone());
@@ -1067,8 +1176,26 @@ impl GroupsState {
             }
             GroupAction::AddMembers if made => self.picker = None,
             GroupAction::RemoveMembers if made => self.member = None,
+            // Made, or not known: the switches show what the server has
+            // (read again). Changed elsewhere: kept, over the next read.
+            // Refused otherwise: kept, to be corrected.
+            GroupAction::Permissions => {
+                if let Some(draft) = self.permissions.as_mut() {
+                    if result.outcome != AdminChangeOutcome::Refused {
+                        draft.revert();
+                    } else if result.refusal == Some(AdminRefusal::ChangedElsewhere) {
+                        draft.rebase_on_next_read();
+                    }
+                }
+            }
             _ => {}
         }
+        let notice = match (change.action, notice) {
+            (GroupAction::Permissions, Some(GroupNotice::ChangedElsewhere)) => {
+                Some(GroupNotice::ChangedElsewhereKept)
+            }
+            (_, n) => n,
+        };
         // A member change of ours that was made moves the group's
         // `updated_at`; its read is what the General form now stands
         // beside, so the form takes it, unless that read shows the General
@@ -1134,6 +1261,11 @@ impl GroupsState {
         request
     }
 
+    /// Whether the selected group is to be brought into view (once).
+    pub fn take_reveal(&mut self) -> bool {
+        std::mem::take(&mut self.reveal)
+    }
+
     pub fn take_refresh(&mut self) -> bool {
         std::mem::take(&mut self.refresh)
     }
@@ -1151,6 +1283,9 @@ impl GroupsState {
         }
         if self.picker.as_ref().map(|p| &p.group_id) != drawn.as_ref() {
             self.picker = None;
+        }
+        if self.permissions.as_ref().map(|p| &p.group_id) != drawn.as_ref() {
+            self.permissions = None;
         }
         if self.not_admin {
             self.creating = None;
@@ -1409,6 +1544,8 @@ mod tests {
         )));
         assert!(s.creating.is_none());
         assert_eq!(s.selected.as_deref(), Some("g-new"));
+        // Brought into view once the list holding it is read, once.
+        assert!(s.take_reveal() && !s.take_reveal());
     }
 
     #[test]
@@ -2305,6 +2442,155 @@ mod tests {
                 assert_eq!(s.selected.as_deref(), Some("g-new"), "{label}");
                 assert_eq!(s.shown.as_ref().unwrap().notice, notice, "{label}");
             }
+        }
+    }
+
+    /// `a` shown with its permissions read (Lamp Room's switches).
+    fn with_permissions() -> GroupsState {
+        use crate::views::admin::permissions::tests::{lamp_room, reply};
+        let mut s = showing(vec![group("a", None), group("b", None)], "a");
+        let (g, _) = s.permissions_for_shown().unwrap();
+        assert!(s.adopt_permissions(g, reply("a", 100, lamp_room())));
+        s
+    }
+
+    #[test]
+    fn a_permissions_save_asks_first_only_when_it_turns_a_sensitive_switch_on() {
+        // Not sensitive: sent at once, with only the change.
+        let mut s = with_permissions();
+        s.permissions.as_mut().unwrap().set("chat.edit", true);
+        assert!(s.ask_permissions().is_none());
+        let edit = s.permissions_save_request().unwrap();
+        assert_eq!(edit.permission_changes.len(), 1);
+        assert!(!s.can(GroupAction::Edit), "one change at a time");
+        // Sensitive on: not sent until asked and answered Yes.
+        let mut s = with_permissions();
+        s.permissions.as_mut().unwrap().set("workspace.tools", true);
+        assert!(s.permissions_save_request().is_none());
+        let asked = s.ask_permissions().unwrap();
+        assert_eq!(asked.switches, vec!["workspace.tools".to_string()]);
+        assert!(s.permissions_asked_request(&asked).is_some());
+        // Sensitive off: not asked.
+        let mut s = with_permissions();
+        s.permissions
+            .as_mut()
+            .unwrap()
+            .set("features.api_keys", false);
+        assert!(s.ask_permissions().is_none());
+        assert!(s.permissions_save_request().is_some());
+    }
+
+    #[test]
+    fn a_yes_is_good_only_for_the_draft_it_asked_about() {
+        type Meanwhile = fn(&mut GroupsState);
+        let ways: [(&str, Meanwhile, bool); 5] = [
+            ("nothing", |_| {}, true),
+            (
+                "another switch changed",
+                |s| {
+                    s.permissions.as_mut().unwrap().set("chat.edit", true);
+                },
+                false,
+            ),
+            (
+                "a change ended",
+                |s| {
+                    s.member = Some("u-wren".into());
+                    s.remove_request().unwrap();
+                    s.adopt_change(result(
+                        AdminChangeOutcome::Made,
+                        "a",
+                        Some(detail(group("a", None))),
+                    ));
+                },
+                false,
+            ),
+            (
+                "another group selected",
+                |s| {
+                    s.select("b".into());
+                },
+                false,
+            ),
+            ("the admin role lost", |s| s.not_admin = true, false),
+        ];
+        for (label, meanwhile, good) in ways {
+            let mut s = with_permissions();
+            s.permissions.as_mut().unwrap().set("workspace.tools", true);
+            let asked = s.ask_permissions().unwrap();
+            meanwhile(&mut s);
+            assert_eq!(
+                s.permissions_asked_request(&asked).is_some(),
+                good,
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_permissions_save_answered_keeps_or_clears_the_switches_as_true() {
+        // (outcome, refusal) → switches kept, notice
+        let rows = [
+            (AdminChangeOutcome::Made, None, false, None),
+            (
+                AdminChangeOutcome::Unknown,
+                None,
+                false,
+                Some(GroupNotice::OutcomeUnknown),
+            ),
+            (
+                AdminChangeOutcome::Refused,
+                Some(AdminRefusal::ChangedElsewhere),
+                true,
+                Some(GroupNotice::ChangedElsewhereKept),
+            ),
+            (
+                AdminChangeOutcome::Refused,
+                Some(AdminRefusal::Other),
+                true,
+                Some(GroupNotice::Refused),
+            ),
+        ];
+        for (outcome, refusal, kept, notice) in rows {
+            let mut s = with_permissions();
+            s.permissions.as_mut().unwrap().set("chat.edit", true);
+            s.permissions_save_request().unwrap();
+            let mut answer = result(outcome, "a", Some(detail(group("a", None))));
+            answer.refusal = refusal;
+            assert!(s.adopt_change(answer));
+            assert_eq!(
+                s.permissions.as_ref().unwrap().value("chat.edit"),
+                kept,
+                "{outcome:?} {refusal:?}"
+            );
+            assert_eq!(
+                s.shown.as_ref().unwrap().notice,
+                notice,
+                "{outcome:?} {refusal:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_permissions_draft_lives_only_while_its_group_is_shown() {
+        type Way = fn(&mut GroupsState);
+        let ways: [(&str, Way); 3] = [
+            ("another group", |s| {
+                s.select("b".into());
+            }),
+            ("New Group in its place", |s| {
+                s.begin_create();
+            }),
+            ("the admin role lost", |s| s.not_admin = true),
+        ];
+        for (label, way) in ways {
+            let mut s = with_permissions();
+            s.permissions.as_mut().unwrap().set("chat.edit", true);
+            s.settle_drafts();
+            assert!(s.permissions.is_some(), "{label}: drawn");
+            way(&mut s);
+            s.settle_drafts();
+            assert!(s.permissions.is_none(), "{label}");
         }
     }
 }

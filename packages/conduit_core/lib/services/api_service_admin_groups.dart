@@ -4,9 +4,10 @@ part of 'api_service.dart';
 ///
 /// Writes go through the user calls' change path: bound to the asking
 /// account's credentials, their outcome by `openWebUiChangeOutcome`, never
-/// retried, nothing about a group or a person logged. An update never sends
-/// `permissions`: the server keeps a field it isn't sent, so no permission
-/// is changed or dropped by an edit here.
+/// retried, nothing about a group or a person logged. An update sends
+/// `permissions` only when given (the whole object, merged by the caller
+/// into the group as just read): the server keeps a field it isn't sent,
+/// and replaces `permissions` whole when it is.
 mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
   static const String _groups = '/api/v1/groups';
 
@@ -52,6 +53,55 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
     }
     return OpenWebUiAdminGroup.fromServer(response.data) ??
         (throw _adminFailure('group', OpenWebUiAdminFailure.unreachable, 200));
+  }
+
+  /// The default permissions every user has, as stored and filled from
+  /// the server's built-in set (its six sections).
+  Future<Map<String, Object?>> getDefaultPermissions({
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.get(
+        '/api/v1/users/default/permissions',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
+    } on DioException catch (e) {
+      throw await _adminError('permissions', e, authSnapshot, changes: false);
+    }
+    final body = response.data;
+    if (body is! Map) {
+      throw _adminFailure('permissions', OpenWebUiAdminFailure.unreachable, 200);
+    }
+    return Map<String, Object?>.from(body);
+  }
+
+  /// What a group's members get before the group's own permissions: the
+  /// defaults and every ancestor's, as the server combines them (its
+  /// preview's `inherited_permissions`; 0.13.4 on fill in its built-in set).
+  Future<Map<String, Object?>> getAdminGroupInheritedPermissions(
+    String id, {
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.get(
+        '$_groups/id/${Uri.encodeComponent(id)}/preview',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 400 || status == 404) {
+        throw _adminFailure('inherited', OpenWebUiAdminFailure.notFound, status);
+      }
+      throw await _adminError('inherited', e, authSnapshot, changes: false);
+    }
+    final body = response.data;
+    final inherited = body is Map ? body['inherited_permissions'] : null;
+    if (inherited is! Map) {
+      throw _adminFailure('inherited', OpenWebUiAdminFailure.unreachable, 200);
+    }
+    return Map<String, Object?>.from(inherited);
   }
 
   /// The ids of a group's direct members (the server's export of it).
@@ -179,6 +229,7 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
     String? moveTo,
     OpenWebUiGroupShare? share,
     Map<String, Object?> data = const <String, Object?>{},
+    Map<String, Object?>? permissions,
     required ApiAuthSnapshot authSnapshot,
   }) => _adminChange(
     'group-update',
@@ -188,6 +239,7 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
         'name': name,
         'description': description,
         if (move) 'parent_group_id': moveTo,
+        'permissions': ?permissions,
         if (share != null)
           'data': <String, Object?>{
             ...data,

@@ -621,6 +621,29 @@ void main() {
                 },
               ),
               (
+                // The permissions merged in services, sent whole: the
+                // route replaces the column.
+                'permissions',
+                () => api.updateAdminGroup(
+                  'g1',
+                  name: 'Night Shift',
+                  description: '',
+                  permissions: const {
+                    'workspace': {'tools': true},
+                    'features': {'some_future_switch': 'beta'},
+                  },
+                  authSnapshot: snapshot,
+                ),
+                {
+                  'name': 'Night Shift',
+                  'description': '',
+                  'permissions': {
+                    'workspace': {'tools': true},
+                    'features': {'some_future_switch': 'beta'},
+                  },
+                },
+              ),
+              (
                 // Open WebUI 0.11 writes `data` whole: what else the group
                 // stores goes back as read, only the sharing changed.
                 'sharing, keeping the rest of data',
@@ -656,10 +679,61 @@ void main() {
           await call();
           final sent = server.bodies.single! as Map<String, Object?>;
           check(because: label, sent).deepEquals(body);
-          check(because: label, sent.containsKey('permissions')).isFalse();
+          check(
+            because: label,
+            sent.containsKey('permissions'),
+          ).equals(label == 'permissions');
         }
       },
     );
+
+    test('a group\'s permissions are read as stored, the defaults and what '
+        'it inherits as the server answers them', () async {
+      final snapshot = api.captureAuthSnapshot();
+      Object a1c2(String name) => _groupFixture('a1c2/$name');
+      server.answer('GET', '/api/v1/groups/id/g-lamp', 200, a1c2('group_sparse'));
+      final lamp = await api.getAdminGroup('g-lamp', authSnapshot: snapshot);
+      check(lamp.permissions).deepEquals({
+        'features': {'api_keys': true, 'some_future_switch': true},
+        'chat': {'temporary_enforced': true},
+      });
+      server.answer(
+        'GET',
+        '/api/v1/users/default/permissions',
+        200,
+        a1c2('default_permissions'),
+      );
+      final defaults = await api.getDefaultPermissions(authSnapshot: snapshot);
+      check(defaults.keys).deepEquals([
+        'workspace',
+        'sharing',
+        'access_grants',
+        'chat',
+        'features',
+        'settings',
+      ]);
+      server.answer(
+        'GET',
+        '/api/v1/groups/id/g-lamp/preview',
+        200,
+        a1c2('preview_child'),
+      );
+      final inherited = await api.getAdminGroupInheritedPermissions(
+        'g-lamp',
+        authSnapshot: snapshot,
+      );
+      check((inherited['workspace']! as Map)['tools']).equals(true);
+      server.answer('GET', '/api/v1/groups/id/gone/preview', 404, {
+        'detail': "We could not find what you're looking for :/",
+      });
+      final missing = await api
+          .getAdminGroupInheritedPermissions('gone', authSnapshot: snapshot)
+          .then<OpenWebUiAdminException?>(
+            (_) => null,
+            onError: (Object e) => e as OpenWebUiAdminException,
+          );
+      check(missing?.failure).equals(OpenWebUiAdminFailure.notFound);
+    });
 
     test('creating, deleting and changing members: what each sends, and '
         'a group refusal named from the server\'s fixed words', () async {

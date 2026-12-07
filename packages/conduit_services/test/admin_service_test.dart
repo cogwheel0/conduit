@@ -618,6 +618,29 @@ void main() {
     });
     check(sent.containsKey('permissions')).isFalse();
     check(sent.containsKey('parent_group_id')).isFalse();
+    // A switch changed: only it is written into the permissions as read; a
+    // key this app doesn't know goes back as it was, and nothing is filled
+    // in (a sparse group stays sparse).
+    owui.answer('GET', '/api/v1/groups/id/g-night', 200, group('g-night'));
+    owui.bodies.clear();
+    await admin.updateGroup(
+      const AdminGroupEdit(
+        accountId: _account,
+        groupId: 'g-night',
+        seenUpdatedAt: 100,
+        permissionChanges: [
+          AdminPermissionChange(path: 'workspace.tools', value: true),
+          AdminPermissionChange(path: 'chat.temporary_enforced', value: false),
+        ],
+      ),
+    );
+    final granted = jsonDecode(owui.bodies.single) as Map<String, Object?>;
+    check(granted['permissions']).isA<Map<String, Object?>>().deepEquals({
+      'chat': {'temporary_enforced': false},
+      'features': {'some_future_switch': true},
+      'workspace': {'tools': true},
+    });
+    check(granted['name']).equals('Night Shift');
     // Moved to the top level: the parent is sent, as null.
     owui.bodies.clear();
     await admin.updateGroup(
@@ -666,6 +689,55 @@ void main() {
     check(unread.refusal).equals(AdminRefusal.notSent);
     check(unread.detail?.failure).equals(AdminReadFailure.unreachable);
     check(owui.asked.where((r) => r.startsWith('POST'))).isEmpty();
+  });
+
+  test('a group\'s permissions are read as the editor draws them: its own '
+      'switches, what the defaults and its parents grant, at the updatedAt '
+      'read', () async {
+    owui.answer('GET', '/api/v1/groups/id/g-night', 200, group('g-night'));
+    owui.answer('GET', '/api/v1/groups/id/g-night/preview', 200, {
+      'inherited_permissions': {
+        'workspace': {'tools': true, 'models': false},
+        'features': {'notes': true},
+      },
+    });
+    owui.answer('GET', '/api/v1/users/default/permissions', 200, {
+      'workspace': {'tools': false, 'models': false},
+      'features': {'notes': true, 'api_keys': false},
+    });
+    final read = await admin.groupPermissions(
+      const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+    );
+    check(read.failure).isNull();
+    check(read.updatedAt).equals(100);
+    String row(AdminPermission p) =>
+        '${p.section}.${p.key} own=${p.own} granted=${p.granted} '
+        'sensitive=${p.sensitive}';
+    check(read.entries.map(row).toList()).deepEquals([
+      'workspace.tools own=null granted=true sensitive=true',
+      'workspace.models own=null granted=false sensitive=false',
+      'chat.temporary_enforced own=true granted=false sensitive=false',
+      'features.notes own=null granted=true sensitive=false',
+      'features.api_keys own=null granted=false sensitive=true',
+      'features.some_future_switch own=true granted=false sensitive=false',
+    ]);
+    // The group gone, or a read failing, is said, never drawn as nothing.
+    owui.answer('GET', '/api/v1/groups/id/g-night/preview', 404, {
+      'detail': "We could not find what you're looking for :/",
+    });
+    final gone = await admin.groupPermissions(
+      const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+    );
+    check(gone.failure).equals(AdminReadFailure.notFound);
+    check(gone.entries).isEmpty();
+    owui.lose('GET', '/api/v1/users/default/permissions');
+    owui.answer('GET', '/api/v1/groups/id/g-night/preview', 200, {
+      'inherited_permissions': <String, Object?>{},
+    });
+    final lost = await admin.groupPermissions(
+      const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+    );
+    check(lost.failure).equals(AdminReadFailure.unreachable);
   });
 
   test('a members page past the last, after members left, comes back as '
@@ -796,6 +868,9 @@ void main() {
     owui.asked.clear();
     for (final call in <Future<Object?> Function()>[
       () => admin.listGroups(const AdminGroupListQuery(accountId: _account)),
+      () => admin.groupPermissions(
+        const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+      ),
       () => admin.getGroup(
         const AdminGroupKey(accountId: _account, groupId: 'g-night'),
       ),

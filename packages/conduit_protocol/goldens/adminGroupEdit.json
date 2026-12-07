@@ -3,5 +3,11 @@
   "groupId": "group-2",
   "seenUpdatedAt": 1796452828,
   "name": "Night Crew",
-  "move": true
+  "move": true,
+  "permissionChanges": [
+    {
+      "path": "workspace.tools",
+      "value": true
+    }
+  ]
 }

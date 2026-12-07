@@ -22,9 +22,9 @@ enum OpenWebUiGroupShare {
   };
 }
 
-/// One group on an Open WebUI server, as the admin panel shows it. Its
-/// permissions are not carried: this panel never writes them, and an update
-/// leaves out the field so the server keeps them as stored.
+/// One group on an Open WebUI server, as the admin panel shows it, with its
+/// stored permissions as read (keys this app doesn't know included), so a
+/// save can write only what changed into them.
 final class OpenWebUiAdminGroup {
   const OpenWebUiAdminGroup({
     required this.id,
@@ -36,6 +36,7 @@ final class OpenWebUiAdminGroup {
     required this.updatedAt,
     required this.customPermissions,
     this.data = const <String, Object?>{},
+    this.permissions = const <String, Object?>{},
   });
 
   final String id;
@@ -59,6 +60,9 @@ final class OpenWebUiAdminGroup {
   /// Open WebUI 0.11 writes the column whole (0.12 on merge it).
   final Map<String, Object?> data;
 
+  /// The group's own permissions as stored (sparse: only what it grants).
+  final Map<String, Object?> permissions;
+
   static OpenWebUiAdminGroup? fromServer(Object? json) {
     if (json is! Map) return null;
     final id = json['id'];
@@ -77,6 +81,9 @@ final class OpenWebUiAdminGroup {
       updatedAt: _int(json['updated_at']),
       customPermissions: permissions is Map && permissions.isNotEmpty,
       data: data is Map ? Map<String, Object?>.from(data) : const {},
+      permissions: permissions is Map
+          ? Map<String, Object?>.from(permissions)
+          : const {},
     );
   }
 

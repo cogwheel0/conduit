@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
 import 'package:conduit_core/admin/openwebui_admin_groups.dart';
+import 'package:conduit_core/admin/openwebui_admin_permissions.dart';
 import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
@@ -334,6 +335,63 @@ final class AdminService {
     return _readGroup(key.accountId, key.groupId, session, api, snapshot);
   });
 
+  /// A group's permissions as the editor draws them: its own switches as
+  /// stored, what its members get anyway (the server's preview of what it
+  /// inherits, filled from the defaults read where the server doesn't fill
+  /// it), and which switches ask first, at the `updatedAt` read.
+  Future<AdminGroupPermissions> groupPermissions(AdminGroupKey key) =>
+      _guard(() async {
+        final (session, api, snapshot) = _begin(key.accountId);
+        _groupsHere();
+        await _afterChanges(key.accountId, session, api, snapshot);
+        _groupsHere();
+        AdminGroupPermissions failed(AdminReadFailure f) =>
+            AdminGroupPermissions(
+              accountId: key.accountId,
+              groupId: key.groupId,
+              failure: f,
+            );
+        if (!_offered()) return failed(AdminReadFailure.notAdmin);
+        try {
+          final group = await api.getAdminGroup(
+            key.groupId,
+            authSnapshot: snapshot,
+          );
+          _stillIn(key.accountId, session, api, snapshot);
+          final inherited = await api.getAdminGroupInheritedPermissions(
+            key.groupId,
+            authSnapshot: snapshot,
+          );
+          _stillIn(key.accountId, session, api, snapshot);
+          final defaults = await api.getDefaultPermissions(
+            authSnapshot: snapshot,
+          );
+          _stillIn(key.accountId, session, api, snapshot);
+          return AdminGroupPermissions(
+            accountId: key.accountId,
+            groupId: key.groupId,
+            updatedAt: group.updatedAt,
+            entries: [
+              for (final e in openWebUiPermissionEntries(
+                own: group.permissions,
+                inherited: inherited,
+                defaults: defaults,
+              ))
+                AdminPermission(
+                  section: e.section,
+                  key: e.key,
+                  own: e.own,
+                  granted: e.granted,
+                  sensitive: e.sensitive,
+                ),
+            ],
+          );
+        } on OpenWebUiAdminException catch (e) {
+          _stillIn(key.accountId, session, api, snapshot);
+          return failed(_readFailure(e, session));
+        }
+      });
+
   /// One page of a group's members.
   Future<AdminGroupMembersPage> groupMembers(AdminGroupMembersQuery q) =>
       _guard(() async {
@@ -466,6 +524,13 @@ final class AdminService {
         moveTo: e.parentGroupId,
         share: e.share == null ? null : _shares[e.share],
         data: now.data,
+        // Only the switches changed, written into the group as just read:
+        // the rest (unknown keys too) goes back as it was.
+        permissions: e.permissionChanges.isEmpty
+            ? null
+            : mergeOpenWebUiPermissions(now.permissions, {
+                for (final c in e.permissionChanges) c.path: c.value,
+              }),
         authSnapshot: snapshot,
       );
       return e.groupId;

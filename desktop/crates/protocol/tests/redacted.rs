@@ -6,8 +6,9 @@ use conduit_protocol::{
     AdminAddResult, AdminChangeResult, AdminGroup, AdminGroupChangeResult, AdminGroupDetail,
     AdminGroupEdit, AdminGroupKey, AdminGroupList, AdminGroupListQuery, AdminGroupMember,
     AdminGroupMemberChange, AdminGroupMembersPage, AdminGroupMembersQuery, AdminGroupNew,
-    AdminGroupRef, AdminPasswordChange, AdminRoleChange, AdminUserDetail, AdminUserEdit,
-    AdminUserNew, AdminUserPage, AdminUserQuery, AdminUserRef, AdminUserRow,
+    AdminGroupPermissions, AdminGroupRef, AdminPasswordChange, AdminPermission,
+    AdminPermissionChange, AdminRoleChange, AdminUserDetail, AdminUserEdit, AdminUserNew,
+    AdminUserPage, AdminUserQuery, AdminUserRef, AdminUserRow,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -128,6 +129,24 @@ fn every_admin_type_prints_its_name_and_nothing_else() {
             printed::<AdminGroupNew>(json!({"accountId": "a", "name": "Harbour Crew"})),
         ),
         (
+            "AdminPermissionChange",
+            printed::<AdminPermissionChange>(json!({"path": "workspace.tools", "value": true})),
+        ),
+        (
+            "AdminPermission",
+            printed::<AdminPermission>(
+                json!({"section": "workspace", "key": "tools", "own": true}),
+            ),
+        ),
+        (
+            "AdminGroupPermissions",
+            printed::<AdminGroupPermissions>(json!({
+                "accountId": "a",
+                "groupId": "g-harbour",
+                "entries": [{"section": "workspace", "key": "tools", "own": true}],
+            })),
+        ),
+        (
             "AdminGroupEdit",
             printed::<AdminGroupEdit>(json!({
                 "accountId": "a",
@@ -185,7 +204,7 @@ fn every_generated_admin_struct_is_redacted() {
         .filter_map(|l| l.strip_prefix("pub struct Admin"))
         .map(|rest| rest.trim_end_matches(" {"))
         .collect();
-    assert_eq!(structs.len(), 24, "{structs:?}");
+    assert_eq!(structs.len(), 27, "{structs:?}");
     for name in structs {
         assert!(
             source.contains(&format!("impl std::fmt::Debug for Admin{name} {{")),
