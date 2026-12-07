@@ -2443,5 +2443,14 @@
   "desktopAdminPermFeaturesAutomations": "Automazioni",
   "desktopAdminPermFeaturesCalendar": "Calendario",
   "desktopAdminPermFeaturesWebhooks": "Webhook",
-  "desktopAdminPermSettingsInterface": "Impostazioni dell’interfaccia"
+  "desktopAdminPermSettingsInterface": "Impostazioni dell’interfaccia",
+  "desktopAdminDefaultPermissions": "Autorizzazioni predefinite",
+  "desktopAdminDefaultsIntro": "Chiunque abbia il ruolo Utente parte da queste. Un gruppo può solo aggiungerne.",
+  "desktopAdminDefaultsAskTitle": "Cambiare ciò che ogni utente può fare?",
+  "desktopAdminDefaultsAskMessage": "Queste autorizzazioni valgono per chiunque abbia il ruolo Utente su {server}, in ogni gruppo.",
+  "desktopAdminDefaultsAskSave": "Cambia per tutti",
+  "desktopAdminDefaultsChangedElsewhereKept": "Le autorizzazioni predefinite sono state modificate altrove da quando hai iniziato, quindi le tue modifiche non sono state salvate. Ora mostrano ciò che ha il server, con le tue modifiche ancora qui da salvare.",
+  "desktopAdminDefaultsChangedElsewhereUnread": "Le autorizzazioni predefinite sono state modificate altrove da quando hai iniziato, quindi le tue modifiche non sono state salvate. Non è stato possibile rileggerle, quindi vengono ancora mostrate com’erano, con le tue modifiche.",
+  "desktopAdminDefaultsNotSent": "Non è stato possibile leggere le autorizzazioni predefinite prima del salvataggio, quindi non è stato inviato nulla. Le tue modifiche sono ancora qui.",
+  "desktopAdminDefaultsMadeUnread": "La modifica è stata fatta, ma non è stato possibile rileggere le autorizzazioni predefinite. Qui vedi ciò che è stato salvato."
 }

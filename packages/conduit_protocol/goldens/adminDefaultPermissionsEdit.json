@@ -1,0 +1,11 @@
+{
+  "accountId": "account-1",
+  "seenVersion": 4503599627370495,
+  "permissionChanges": [
+    {
+      "section": "chat",
+      "key": "edit",
+      "value": false
+    }
+  ]
+}

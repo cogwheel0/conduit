@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/admin/openwebui_admin_permissions.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:test/test.dart';
 
 /// A group's permissions as the admin panel edits them, read from what a
@@ -162,5 +163,108 @@ void main() {
         openWebUiSensitiveTurnedOn(changes),
       ).deepEquals(asked);
     }
+  });
+  Map<String, Object?> a1c3(String name) =>
+      jsonDecode(
+            File(
+              'test/fixtures/admin_groups/a1c3/$name.json',
+            ).readAsStringSync(),
+          )
+          as Map<String, Object?>;
+
+  test('the defaults are drawn from what the server returns, each switch '
+      'its stored value, none granted elsewhere, and only what it returns: '
+      'sharing.automations is not in its shape on 0.13.5', () {
+    final entries = openWebUiDefaultPermissionEntries(
+      fixture('default_permissions'),
+    );
+    final chatEdit = entries.singleWhere((e) => e.path == 'chat.edit');
+    check((chatEdit.own, chatEdit.granted)).equals((true, false));
+    check(entries.where((e) => e.granted)).isEmpty();
+    check(entries.map((e) => e.path)).not(
+      (it) => it.contains('sharing.automations'),
+    );
+    check(entries.where((e) => e.section == 'sharing').length).equals(16);
+  });
+
+  test('a defaults save writes only the switches changed into the defaults '
+      'as just read, keeps every section, and is checked against a version '
+      'that moves with any change to them', () {
+    final read = fixture('default_permissions');
+    final body = openWebUiDefaultPermissionsBody(read, {
+      ('chat', 'edit'): false,
+    });
+    check(body.keys).deepEquals(openWebUiPermissionSections);
+    check((body['chat']! as Map)['edit']).equals(false);
+    final unchanged = Map<String, Object?>.from(read)
+      ..['chat'] = {...(read['chat']! as Map), 'edit': false};
+    check(body).deepEquals(unchanged);
+    // A change to a key the read doesn't have (the server would drop it,
+    // or it was hidden) is never added.
+    final invented = openWebUiDefaultPermissionsBody(read, {
+      ('sharing', 'automations'): true,
+      ('custom', 'flag'): true,
+    });
+    check(invented).deepEquals(read);
+    // A section the read somehow lacks is still sent, empty: the server
+    // refuses a body without all six.
+    final short = Map<String, Object?>.from(read)..remove('settings');
+    check(
+      openWebUiDefaultPermissionsBody(short, const {})['settings']! as Map,
+    ).isEmpty();
+    // The version: the same for the same defaults whatever their key
+    // order, another for any change, and within what JSON carries exactly.
+    final reordered = {
+      for (final k in read.keys.toList().reversed) k: read[k],
+    };
+    final v = openWebUiPermissionsVersion(read);
+    check(openWebUiPermissionsVersion(reordered)).equals(v);
+    check(openWebUiPermissionsVersion(body)).not((it) => it.equals(v));
+    check(v).isGreaterOrEqual(0);
+    check(v).isLessOrEqual((1 << 53) - 1);
+    // What the server saved and reads back is what was asked, less the
+    // keys its model doesn't have.
+    check(openWebUiPermissionsVersion(a1c3('default_permissions_saved')))
+        .equals(
+          openWebUiPermissionsVersion(a1c3('default_permissions_after_save')),
+        );
+  });
+
+  test('a switch whose server feature is off is hidden, as the web hides '
+      'it; one the server did not say about, or said about for another '
+      'server, is shown', () {
+    const off = BackendConfig(
+      serverId: 'server-a',
+      enableWebSearch: false,
+      enableMessageRating: false,
+      enableUserWebhooks: false,
+      enableCodeInterpreter: false,
+      enableAutomations: false,
+      enableCalendar: false,
+    );
+    check(
+      openWebUiPermissionsHidden(config: off, activeServerId: 'server-a'),
+    ).deepEquals({
+      ('features', 'web_search'),
+      ('chat', 'rate_response'),
+      ('features', 'webhooks'),
+      ('features', 'code_interpreter'),
+      ('features', 'automations'),
+      ('sharing', 'automations'),
+      ('features', 'calendar'),
+      ('sharing', 'public_calendars'),
+    });
+    check(
+      openWebUiPermissionsHidden(config: off, activeServerId: 'server-b'),
+    ).isEmpty();
+    check(
+      openWebUiPermissionsHidden(
+        config: const BackendConfig(serverId: 'server-a'),
+        activeServerId: 'server-a',
+      ),
+    ).isEmpty();
+    check(
+      openWebUiPermissionsHidden(config: null, activeServerId: 'server-a'),
+    ).isEmpty();
   });
 }

@@ -2443,5 +2443,14 @@
   "desktopAdminPermFeaturesAutomations": "자동화",
   "desktopAdminPermFeaturesCalendar": "캘린더",
   "desktopAdminPermFeaturesWebhooks": "웹훅",
-  "desktopAdminPermSettingsInterface": "인터페이스 설정"
+  "desktopAdminPermSettingsInterface": "인터페이스 설정",
+  "desktopAdminDefaultPermissions": "기본 권한",
+  "desktopAdminDefaultsIntro": "사용자 역할이 있는 모든 사람은 이 권한으로 시작합니다. 그룹은 권한을 추가만 할 수 있습니다.",
+  "desktopAdminDefaultsAskTitle": "모든 사용자가 할 수 있는 일을 변경하시겠습니까?",
+  "desktopAdminDefaultsAskMessage": "이 권한은 {server}에서 사용자 역할이 있는 모든 사람에게 모든 그룹에서 적용됩니다.",
+  "desktopAdminDefaultsAskSave": "모두에게 적용",
+  "desktopAdminDefaultsChangedElsewhereKept": "편집을 시작한 후 기본 권한이 다른 곳에서 변경되어 변경 사항이 저장되지 않았습니다. 지금은 서버의 상태를 보여 주며, 변경 사항은 저장할 수 있도록 남아 있습니다.",
+  "desktopAdminDefaultsChangedElsewhereUnread": "편집을 시작한 후 기본 권한이 다른 곳에서 변경되어 변경 사항이 저장되지 않았습니다. 다시 읽을 수 없어 변경 사항과 함께 이전 상태로 표시합니다.",
+  "desktopAdminDefaultsNotSent": "저장하기 전에 기본 권한을 읽을 수 없어 아무것도 보내지 않았습니다. 변경 사항은 그대로 있습니다.",
+  "desktopAdminDefaultsMadeUnread": "변경은 완료되었지만 기본 권한을 다시 읽을 수 없었습니다. 저장한 내용을 보여 줍니다."
 }
