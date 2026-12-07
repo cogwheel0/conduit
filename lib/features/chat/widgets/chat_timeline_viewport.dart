@@ -441,9 +441,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   bool _geometryUnavailable = false;
   bool _geometryRecoveryCallbackScheduled = false;
 
-  // Lazily empty until _syncTimelineEntries assigns it: initState runs that
-  // sync, and the per-row extent invalidation reads the previous entries
-  // before the first one exists (issue #854).
+  // The initial sync has no previous entries.
   late List<({String id, int sourceIndex, Object? rebuildKey})>
   _timelineEntries = const [];
   late List<String> _messageIds;
@@ -546,10 +544,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         !identical(oldWidget.rowRebuildKeys, widget.rowRebuildKeys) ||
         rowBuilderChanged;
     if (rowBuilderChanged) _rowWidgetCache.clear();
-    // Row content changes ride through per-row rebuild keys: rows whose
-    // key is unchanged keep their measured extent across builder identity
-    // changes, and rows whose key changed are invalidated in
-    // _syncTimelineEntries (issue #854).
+    // Rebuild-key changes invalidate their extents in _syncTimelineEntries.
     if (oldWidget.horizontalPadding != widget.horizontalPadding) {
       _rowExtents.clear();
       _rowExtentIndex = null;
@@ -781,15 +776,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         final rebuildKey = widget.rowRebuildKeys.isEmpty
             ? widget.rowBuilder
             : widget.rowRebuildKeys[index];
-        // A changed row may lay out at a different height; forget the
-        // remembered extent so the estimate does not treat it as exact.
-        // Compare against the previous sync's keys: _rowWidgetCache is
-        // cleared on builder changes before this runs, and containsKey
-        // distinguishes a new row from one whose previous key was null.
-        // With explicit rebuild keys, a builder identity change alone
-        // leaves rows' content — and their measured extents — intact
-        // (issue #854); in the default mode the builder closure is the
-        // key, so a builder change still forgets every extent there.
+        // Forget a row's extent only when its rebuild key changed.
         final previousKey = previousKeyById[id];
         if (previousKeyById.containsKey(id) && previousKey != rebuildKey) {
           _rowExtents.remove(id);

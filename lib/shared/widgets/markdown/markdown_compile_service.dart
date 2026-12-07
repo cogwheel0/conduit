@@ -92,20 +92,7 @@ class MarkdownCompileService {
   final StreamingMarkdownPreparationEngine _fallbackPrepareEngine =
       StreamingMarkdownPreparationEngine();
   static const int _settledPreparedMemoMaxEntries = 128;
-  // Total raw+prepared character weight across memo entries.
-  //
-  // Settled preparation is deterministic per raw input, so remounting a row
-  // can skip the full-string normalization passes entirely and go straight
-  // to the compiled-document cache — but only if the memo still holds that
-  // row's prepared text. The earlier fixed per-entry length cap excluded
-  // exactly the largest bodies, so every remount of an over-cap row repeated
-  // the async prepare behind the loading skeleton and the row grew late
-  // mid-scroll while the timeline corrected around the moving extent
-  // (issue #854). Evict by weight like the compiled cache instead. The
-  // budget matches the worst-case footprint of the cap it replaces (128
-  // entries of 65,536 raw and prepared characters), so mid-size bodies keep
-  // their previous retention and the compiled document cache evicts before
-  // this one does. Entries larger than the whole budget are still refused.
+  // Weight-bounded LRU; an entry heavier than the whole budget is refused.
   static const int _settledPreparedMemoMaxWeight = 16777216;
   int _settledPreparedMemoWeight = 0;
   final LinkedHashMap<String, String> _settledPreparedMemo =
