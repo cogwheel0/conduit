@@ -10,6 +10,7 @@ final class HermesSessionSearchHit {
     required this.title,
     this.snippet,
     this.updatedAt,
+    this.archived = false,
   });
 
   /// The conversation's live session (the tip of its compression lineage),
@@ -18,6 +19,10 @@ final class HermesSessionSearchHit {
   final String title;
   final String? snippet;
   final DateTime? updatedAt;
+
+  /// Whether the conversation is archived, as the gateway says of a hit it
+  /// found the session row for.
+  final bool archived;
 
   /// One row of the search's `results`, or null without a usable id.
   static HermesSessionSearchHit? fromJson(Object? json) {
@@ -51,6 +56,9 @@ final class HermesSessionSearchHit {
       updatedAt: parseHermesTimestamp(
         json['last_active'] ?? json['session_started'] ?? json['started_at'],
       ),
+      // A JSON boolean, or the 0/1 SQLite keeps, as the session list sends
+      // its flags.
+      archived: json['archived'] == true || json['archived'] == 1,
     );
   }
 
@@ -60,10 +68,12 @@ final class HermesSessionSearchHit {
       other.sessionId == sessionId &&
       other.title == title &&
       other.snippet == snippet &&
-      other.updatedAt == updatedAt;
+      other.updatedAt == updatedAt &&
+      other.archived == archived;
 
   @override
-  int get hashCode => Object.hash(sessionId, title, snippet, updatedAt);
+  int get hashCode =>
+      Object.hash(sessionId, title, snippet, updatedAt, archived);
 
   @override
   String toString() => 'HermesSessionSearchHit($sessionId, $title)';

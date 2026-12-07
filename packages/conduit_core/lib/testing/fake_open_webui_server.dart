@@ -295,8 +295,8 @@ class FakeOpenWebUiServer {
   ///
   /// Throws [FakeOpenWebUiHttpException] (404) when [folderId] is non-null
   /// and not registered via [seedFolder], mirroring the route's
-  /// `Folders.get_folder_by_id_and_user_id` ownership check in
-  /// `routers/chats.py` (`create_new_chat`).
+  /// `has_folder_write_access` check in `routers/chats.py`
+  /// (`create_new_chat`).
   Map<String, dynamic> createChat(
     Map<String, dynamic> chatBlob, {
     String? folderId,

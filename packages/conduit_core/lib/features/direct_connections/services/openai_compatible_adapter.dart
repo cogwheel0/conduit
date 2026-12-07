@@ -41,6 +41,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     DirectDioFactory? dioFactory,
     DirectHttpClientPool? clientPool,
     this.closeClients = true,
+    this.streamFirstEventTimeout = kDirectStreamFirstEventTimeout,
     this.streamIdleTimeout = kDirectStreamIdleTimeout,
     this.streamMaxDuration = kDirectStreamMaxDuration,
     this.maxStreamBytes = kMaxDirectStreamBytes,
@@ -55,6 +56,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
        _clientPool = clientPool ?? DirectHttpClientPool(),
        _ownsClientPool = clientPool == null {
     validateDirectCompletionStreamLimits(
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxBytes: maxStreamBytes,
@@ -85,6 +87,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
   final DirectHttpClientPool _clientPool;
   final bool _ownsClientPool;
   final bool closeClients;
+  final Duration streamFirstEventTimeout;
   final Duration streamIdleTimeout;
   final Duration streamMaxDuration;
   final int maxStreamBytes;
@@ -412,7 +415,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
               data: requestBody,
               options: Options(
                 responseType: ResponseType.stream,
-                receiveTimeout: streamIdleTimeout,
+                receiveTimeout: streamFirstEventTimeout,
                 headers: {
                   'Accept': 'text/event-stream',
                   if (profile.isOpenRouter) 'X-OpenRouter-Metadata': 'enabled',
@@ -428,6 +431,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
             if (contentType.toLowerCase().contains('json')) {
               final payload = await decodeDirectJsonBody(
                 body,
+                firstEventTimeout: streamFirstEventTimeout,
                 idleTimeout: streamIdleTimeout,
                 maxDuration: streamMaxDuration,
                 maxTransferBytes: maxStreamBytes,
@@ -570,7 +574,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       },
       options: Options(
         responseType: ResponseType.stream,
-        receiveTimeout: streamIdleTimeout,
+        receiveTimeout: streamFirstEventTimeout,
         headers: const <String, String>{'Accept': 'application/json'},
       ),
     );
@@ -585,6 +589,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     final payload = await decodeDirectJsonBody(
       responseBody,
       maxBytes: maxImageResponseBytes,
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxTransferBytes: maxImageResponseBytes,
@@ -691,7 +696,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
             },
       options: Options(
         responseType: ResponseType.stream,
-        receiveTimeout: streamIdleTimeout,
+        receiveTimeout: streamFirstEventTimeout,
         headers: const <String, String>{'Accept': 'application/json'},
       ),
     );
@@ -702,6 +707,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     final payload = await decodeDirectJsonBody(
       body,
       maxBytes: _kMaxOpenRouterParentResponseBytes,
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxTransferBytes: maxStreamBytes,
@@ -745,6 +751,8 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     await for (final raw in _parseBoundedSse(
       directStreamingResponseBytes(
         body,
+        firstEventTimeout: streamFirstEventTimeout,
+        answering: emitter.answeringFromHere(),
         idleTimeout: streamIdleTimeout,
         maxDuration: streamMaxDuration,
         maxBytes: maxStreamBytes,
@@ -845,7 +853,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         },
         options: Options(
           responseType: ResponseType.stream,
-          receiveTimeout: streamIdleTimeout,
+          receiveTimeout: streamFirstEventTimeout,
           headers: {
             'Accept': 'text/event-stream',
             if (profile.isOpenRouter) 'X-OpenRouter-Metadata': 'enabled',
@@ -956,6 +964,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
   ) async {
     final payload = await decodeDirectJsonBody(
       body,
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxTransferBytes: maxStreamBytes,
@@ -980,6 +989,8 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       await for (final raw in _parseBoundedSse(
         directStreamingResponseBytes(
           body,
+          firstEventTimeout: streamFirstEventTimeout,
+          answering: emitter.answeringFromHere(),
           idleTimeout: streamIdleTimeout,
           maxDuration: streamMaxDuration,
           maxBytes: maxStreamBytes,
@@ -1124,7 +1135,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         },
         options: Options(
           responseType: ResponseType.stream,
-          receiveTimeout: streamIdleTimeout,
+          receiveTimeout: streamFirstEventTimeout,
           headers: {
             'Accept': 'text/event-stream',
             if (profile.isOpenRouter) 'X-OpenRouter-Metadata': 'enabled',
@@ -1240,6 +1251,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
   ) async {
     final payload = await decodeDirectJsonBody(
       body,
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxTransferBytes: maxStreamBytes,
@@ -1272,6 +1284,8 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       await for (final raw in _parseBoundedSse(
         directStreamingResponseBytes(
           body,
+          firstEventTimeout: streamFirstEventTimeout,
+          answering: emitter.answeringFromHere(),
           idleTimeout: streamIdleTimeout,
           maxDuration: streamMaxDuration,
           maxBytes: maxStreamBytes,
@@ -3115,6 +3129,20 @@ final class _DirectEmitter {
     _responseReasoningSummaryOutputIndexes.clear();
   }
 
+  int _answerEvents = 0;
+
+  void _add(DirectStreamEvent event) {
+    if (directEventStartsAnswer(event)) _answerEvents++;
+    controller.add(event);
+  }
+
+  /// Whether the provider has answered since this call: a request's byte
+  /// reader asks it, so each request waits for its own first answer.
+  bool Function() answeringFromHere() {
+    final before = _answerEvents;
+    return () => _answerEvents > before;
+  }
+
   void protocolEvent() => budget.addEvent();
 
   void extensionWork() => budget.addWork(1);
@@ -3127,7 +3155,7 @@ final class _DirectEmitter {
       _hasNonWhitespaceCompletion = true;
       _responseRoundHasCompletion = true;
     }
-    controller.add(DirectContentDelta(value));
+    _add(DirectContentDelta(value));
   }
 
   void reasoning(String value) {
@@ -3173,12 +3201,12 @@ final class _DirectEmitter {
       _hasNonWhitespaceCompletion = true;
       _responseRoundHasCompletion = true;
     }
-    controller.add(DirectReasoningDelta(value));
+    _add(DirectReasoningDelta(value));
   }
 
   void usage(Map<String, dynamic> value) {
     if (!terminalSent && !controller.isClosed) {
-      controller.add(DirectUsageUpdate(value));
+      _add(DirectUsageUpdate(value));
     }
   }
 
@@ -3189,7 +3217,7 @@ final class _DirectEmitter {
     final encoded = jsonEncode(value);
     budget.add(encoded);
     _hasEmittedProviderMetadata = true;
-    controller.add(DirectProviderMetadataUpdate(value));
+    _add(DirectProviderMetadataUpdate(value));
   }
 
   void fileAnnotations(Iterable<Map<String, dynamic>> value) {
@@ -3207,7 +3235,7 @@ final class _DirectEmitter {
     }
     if (novel.isEmpty) return;
     budget.add(jsonEncode(novel));
-    controller.add(DirectFileAnnotationsUpdate(novel));
+    _add(DirectFileAnnotationsUpdate(novel));
   }
 
   void source({required String url, String? title, String? snippet}) {
@@ -3234,7 +3262,7 @@ final class _DirectEmitter {
       title: enrichedTitle,
       snippet: enrichedSnippet,
     );
-    controller.add(
+    _add(
       DirectSourceFound(
         url: normalizedUrl,
         title: enrichedTitle,
@@ -3250,15 +3278,13 @@ final class _DirectEmitter {
     // event budget here.
     budget.add(mediaType);
     _hasNonWhitespaceCompletion = true;
-    controller.add(
-      DirectGeneratedImage(dataUrl: dataUrl, mediaType: mediaType),
-    );
+    _add(DirectGeneratedImage(dataUrl: dataUrl, mediaType: mediaType));
   }
 
   void approvalRequested(DirectToolApprovalRequest request) {
     if (terminalSent || controller.isClosed) return;
     budget.add(jsonEncode(request.toMetadata('pending')));
-    controller.add(DirectMcpApprovalRequested(request));
+    _add(DirectMcpApprovalRequested(request));
   }
 
   void approvalResolved(
@@ -3269,17 +3295,13 @@ final class _DirectEmitter {
     budget.add(
       jsonEncode(request.toMetadata(directToolApprovalState(decision))),
     );
-    controller.add(
-      DirectMcpApprovalResolved(request: request, decision: decision),
-    );
+    _add(DirectMcpApprovalResolved(request: request, decision: decision));
   }
 
   void toolStarted(String id, String name, Map<String, dynamic> arguments) {
     if (terminalSent || controller.isClosed) return;
     budget.add(jsonEncode(arguments));
-    controller.add(
-      DirectToolCallStarted(id: id, name: name, arguments: arguments),
-    );
+    _add(DirectToolCallStarted(id: id, name: name, arguments: arguments));
   }
 
   void toolCompleted(
@@ -3290,7 +3312,7 @@ final class _DirectEmitter {
   ) {
     if (terminalSent || controller.isClosed) return;
     budget.add(result.text);
-    controller.add(
+    _add(
       DirectToolCallCompleted(
         id: id,
         name: name,
@@ -3306,7 +3328,7 @@ final class _DirectEmitter {
       completedSuccessfully = true;
       terminalSent = true;
       _onSuccessfulTerminal();
-      controller.add(const DirectStreamDone());
+      _add(const DirectStreamDone());
     }
   }
 
@@ -3330,6 +3352,6 @@ final class _DirectEmitter {
   void _emitError(String message, {int? statusCode}) {
     if (terminalSent || controller.isClosed) return;
     terminalSent = true;
-    controller.add(DirectStreamError(message, statusCode: statusCode));
+    _add(DirectStreamError(message, statusCode: statusCode));
   }
 }

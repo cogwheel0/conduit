@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.113.0"
+public let protocolVersion = "1.115.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -2178,7 +2178,7 @@ public struct AdminGroupNew: Codable, Equatable, Sendable, CustomStringConvertib
   }
 }
 
-/// Params for `admin.groups.update`: only what changed, with the `updatedAt` seen when editing began. Never permissions.
+/// Params for `admin.groups.update`: only what changed, with the `updatedAt` seen when editing began. Permissions are sent only when [permissionChanges] has some, and then the server replaces the group's whole permissions object.
 public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public var description: String { "AdminGroupEdit(<redacted>)" }
   public var debugDescription: String { description }
@@ -2192,6 +2192,11 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
   public var move: Bool
   public var parentGroupId: String?
   public var share: AdminGroupShare?
+  /// Switches changed in the group's permissions: written into the
+  /// group's permissions as read just before the write, and the whole
+  /// object sent (the server replaces it), so a change made elsewhere
+  /// between that read and the write is put back.
+  public var permissionChanges: [AdminPermissionChange]
 
   public init(
     accountId: String,
@@ -2201,7 +2206,8 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     groupDescription: String? = nil,
     move: Bool = false,
     parentGroupId: String? = nil,
-    share: AdminGroupShare? = nil
+    share: AdminGroupShare? = nil,
+    permissionChanges: [AdminPermissionChange] = []
   ) {
     self.accountId = accountId
     self.groupId = groupId
@@ -2211,6 +2217,7 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     self.move = move
     self.parentGroupId = parentGroupId
     self.share = share
+    self.permissionChanges = permissionChanges
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -2222,6 +2229,7 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     case move
     case parentGroupId
     case share
+    case permissionChanges
   }
 
   public init(from decoder: Decoder) throws {
@@ -2234,6 +2242,7 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     self.move = try container.decodeIfPresent(Bool.self, forKey: .move) ?? false
     self.parentGroupId = try container.decodeIfPresent(String.self, forKey: .parentGroupId)
     self.share = try container.decodeIfPresent(AdminGroupShare.self, forKey: .share)
+    self.permissionChanges = try container.decodeIfPresent([AdminPermissionChange].self, forKey: .permissionChanges) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -2246,6 +2255,157 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     try container.encode(self.move, forKey: .move)
     try container.encodeIfPresent(self.parentGroupId, forKey: .parentGroupId)
     try container.encodeIfPresent(self.share, forKey: .share)
+    try container.encode(self.permissionChanges, forKey: .permissionChanges)
+  }
+}
+
+/// One switch changed in a group's permissions.
+public struct AdminPermissionChange: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminPermissionChange(<redacted>)" }
+  public var debugDescription: String { description }
+
+  /// As the server names them (either may hold a dot).
+  public var section: String
+  public var key: String
+  public var value: Bool
+
+  public init(
+    section: String,
+    key: String,
+    value: Bool
+  ) {
+    self.section = section
+    self.key = key
+    self.value = value
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case section
+    case key
+    case value
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.section = try container.decode(String.self, forKey: .section)
+    self.key = try container.decode(String.self, forKey: .key)
+    self.value = try container.decode(Bool.self, forKey: .value)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.section, forKey: .section)
+    try container.encode(self.key, forKey: .key)
+    try container.encode(self.value, forKey: .value)
+  }
+}
+
+/// One switch of a group's permissions, as the server returns them.
+public struct AdminPermission: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminPermission(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var section: String
+  public var key: String
+  /// The group's own value; null when it doesn't set it (it grants
+  /// nothing here).
+  public var own: Bool?
+  /// Its members get it anyway, from the defaults or a parent group.
+  public var granted: Bool
+  /// Turning it on asks first.
+  public var sensitive: Bool
+
+  public init(
+    section: String,
+    key: String,
+    own: Bool? = nil,
+    granted: Bool = false,
+    sensitive: Bool = false
+  ) {
+    self.section = section
+    self.key = key
+    self.own = own
+    self.granted = granted
+    self.sensitive = sensitive
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case section
+    case key
+    case own
+    case granted
+    case sensitive
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.section = try container.decode(String.self, forKey: .section)
+    self.key = try container.decode(String.self, forKey: .key)
+    self.own = try container.decodeIfPresent(Bool.self, forKey: .own)
+    self.granted = try container.decodeIfPresent(Bool.self, forKey: .granted) ?? false
+    self.sensitive = try container.decodeIfPresent(Bool.self, forKey: .sensitive) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.section, forKey: .section)
+    try container.encode(self.key, forKey: .key)
+    try container.encodeIfPresent(self.own, forKey: .own)
+    try container.encode(self.granted, forKey: .granted)
+    try container.encode(self.sensitive, forKey: .sensitive)
+  }
+}
+
+/// Reply to `admin.groups.permissions`: a group's switches in the editor's
+/// order, with the `updatedAt` they were read at; none with a [failure].
+public struct AdminGroupPermissions: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupPermissions(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var groupId: String
+  public var updatedAt: Int
+  public var entries: [AdminPermission]
+  public var failure: AdminReadFailure?
+
+  public init(
+    accountId: String,
+    groupId: String,
+    updatedAt: Int = 0,
+    entries: [AdminPermission] = [],
+    failure: AdminReadFailure? = nil
+  ) {
+    self.accountId = accountId
+    self.groupId = groupId
+    self.updatedAt = updatedAt
+    self.entries = entries
+    self.failure = failure
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case groupId
+    case updatedAt
+    case entries
+    case failure
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.groupId = try container.decode(String.self, forKey: .groupId)
+    self.updatedAt = try container.decodeIfPresent(Int.self, forKey: .updatedAt) ?? 0
+    self.entries = try container.decodeIfPresent([AdminPermission].self, forKey: .entries) ?? []
+    self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.groupId, forKey: .groupId)
+    try container.encode(self.updatedAt, forKey: .updatedAt)
+    try container.encode(self.entries, forKey: .entries)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
   }
 }
 
@@ -45873,6 +46033,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AdminGroupDetail
   }
 
+  /// A group's permissions: its own switches, what its members get anyway
+  /// (the defaults and its parents) and which switches ask first.
+  ///
+  /// `admin.groups.permissions`: AdminGroupKey -> AdminGroupPermissions.
+  public enum AdminGroupsPermissions: ConduitMethod {
+    public static let name = "admin.groups.permissions"
+    public typealias Params = ConduitProtocol.AdminGroupKey
+    public typealias Result = ConduitProtocol.AdminGroupPermissions
+  }
+
   /// Makes a group (it uses the default permissions).
   ///
   /// `admin.groups.create`: AdminGroupNew -> AdminGroupChangeResult.
@@ -45882,8 +46052,9 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AdminGroupChangeResult
   }
 
-  /// Changes a group's name, description, parent or sharing, never its
-  /// permissions; refused with nothing sent if it changed since editing began.
+  /// Changes a group's name, description, parent, sharing or the switches
+  /// of its permissions changed (written into the group as freshly read);
+  /// refused with nothing sent if it changed since editing began.
   ///
   /// `admin.groups.update`: AdminGroupEdit -> AdminGroupChangeResult.
   public enum AdminGroupsUpdate: ConduitMethod {
@@ -47998,6 +48169,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "admin.users.add", params: "AdminUserNew", result: "AdminAddResult"),
   MethodSpec(name: "admin.groups.list", params: "AdminGroupListQuery", result: "AdminGroupList"),
   MethodSpec(name: "admin.groups.get", params: "AdminGroupKey", result: "AdminGroupDetail"),
+  MethodSpec(name: "admin.groups.permissions", params: "AdminGroupKey", result: "AdminGroupPermissions"),
   MethodSpec(name: "admin.groups.create", params: "AdminGroupNew", result: "AdminGroupChangeResult"),
   MethodSpec(name: "admin.groups.update", params: "AdminGroupEdit", result: "AdminGroupChangeResult"),
   MethodSpec(name: "admin.groups.delete", params: "AdminGroupKey", result: "AdminGroupChangeResult"),
@@ -48929,8 +49101,11 @@ public enum Conformance {
     "AdminGroupMembersPage",
     "AdminGroupMembersQuery",
     "AdminGroupNew",
+    "AdminGroupPermissions",
     "AdminGroupRef",
     "AdminPasswordChange",
+    "AdminPermission",
+    "AdminPermissionChange",
     "AdminRoleChange",
     "AdminUserDetail",
     "AdminUserEdit",
@@ -49690,8 +49865,11 @@ public enum Conformance {
     case "AdminGroupMembersPage": return try json.roundTrip(AdminGroupMembersPage.self)
     case "AdminGroupMembersQuery": return try json.roundTrip(AdminGroupMembersQuery.self)
     case "AdminGroupNew": return try json.roundTrip(AdminGroupNew.self)
+    case "AdminGroupPermissions": return try json.roundTrip(AdminGroupPermissions.self)
     case "AdminGroupRef": return try json.roundTrip(AdminGroupRef.self)
     case "AdminPasswordChange": return try json.roundTrip(AdminPasswordChange.self)
+    case "AdminPermission": return try json.roundTrip(AdminPermission.self)
+    case "AdminPermissionChange": return try json.roundTrip(AdminPermissionChange.self)
     case "AdminRoleChange": return try json.roundTrip(AdminRoleChange.self)
     case "AdminUserDetail": return try json.roundTrip(AdminUserDetail.self)
     case "AdminUserEdit": return try json.roundTrip(AdminUserEdit.self)

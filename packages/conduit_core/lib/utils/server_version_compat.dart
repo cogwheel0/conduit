@@ -41,6 +41,12 @@ class ServerVersionCompat {
   /// can continue a stored answer (`assistant_message_id`) where it ended.
   static const String continueResponseVersion = '0.9.0';
 
+  /// The first Open WebUI release whose web client turns memory on for an
+  /// account with no Memory setting of its own when the server's
+  /// `features.enable_memories` is on. Servers from 0.7.0 send that flag
+  /// too, but their web client leaves such an account's memory off.
+  static const String memoryDefaultVersion = '0.10.0';
+
   /// The first Open WebUI release that can mark a chat unread.
   static const String markChatUnreadVersion = '0.11.0';
 

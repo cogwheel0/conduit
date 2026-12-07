@@ -273,6 +273,9 @@ mixin _ChatsRawApi on _ApiServiceBase {
       return _requireResponseMap(response.data, 'createChatRaw');
     } on DioException catch (e) {
       final code = e.response?.statusCode;
+      if (code == 404 && folderId != null) {
+        throw ChatFolderGoneException(folderId);
+      }
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
         throw SyncTerminalException(

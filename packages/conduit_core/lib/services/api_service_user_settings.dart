@@ -18,6 +18,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
   }
 
   // User Settings
+  @override
   Future<Map<String, dynamic>> getUserSettings({
     ApiAuthSnapshot? authSnapshot,
   }) async {
@@ -27,11 +28,20 @@ mixin _UserSettingsApi on _ApiServiceBase {
       options: _withAuthSnapshot(Options(), authSnapshot),
     );
     final data = response.data;
-    // Handle null response from server (happens for new users with no settings)
     if (data is Map<String, dynamic>) {
       return data;
     }
-    return <String, dynamic>{};
+    // Open WebUI answers null for an account that has saved nothing yet.
+    if (data == null || (data is String && data.trim().isEmpty)) {
+      return <String, dynamic>{};
+    }
+    // Anything else, such as a proxy's page, is not the account's settings,
+    // and read as none it would pass for the account's choices.
+    throw DioException.badResponse(
+      statusCode: response.statusCode ?? 200,
+      requestOptions: response.requestOptions,
+      response: response,
+    );
   }
 
   /// The account's own settings, without the server's Interface defaults
@@ -111,11 +121,21 @@ mixin _UserSettingsApi on _ApiServiceBase {
   }
 
   ServerUserSettings? _serverUserSettingsOrNull(Map<String, dynamic>? data) =>
-      data == null ? null : ServerUserSettings.fromJson(data);
+      data == null
+      ? null
+      : ServerUserSettings.fromJson(
+          data,
+          memoryDefault: _memoryDefault ?? false,
+        );
 
-  @override
+  /// The settings Settings shows. It can load before the config read each
+  /// client starts with has answered, so it reads the server's memory
+  /// default itself when the account has no Memory setting and the client
+  /// does not hold one yet.
   Future<ServerUserSettings> getServerUserSettingsModel() async {
-    return ServerUserSettings.fromJson(await getUserSettings());
+    final data = await getUserSettings();
+    if (memorySettingIn(data) == null) await _readMemoryDefaultIfUnknown();
+    return _serverUserSettingsOrNull(data)!;
   }
 
   /// Each of these writes returns the settings in effect after it, or null

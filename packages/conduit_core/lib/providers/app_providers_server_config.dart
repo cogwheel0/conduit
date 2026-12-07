@@ -334,9 +334,16 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     ref.watch(openWebUiDatabaseAccessProvider);
     ref.watch(openWebUiCertifiedDatabaseServerProvider);
     ref.watch(activeServerProvider);
-    ref.watch(apiServiceProvider);
+    final api = ref.watch(apiServiceProvider);
     final cached = await _storage.getLocalBackendConfig();
     if (ref.mounted) {
+      // The saved answer tells a send the server's memory default before
+      // the refresh below answers, or when it fails.
+      if (cached != null &&
+          api != null &&
+          cached.serverId == api.serverConfig.id) {
+        api.seedMemoryDefault(cached);
+      }
       // The cached config answers now; the refresh behind it may fail (a
       // server switch whose stored configs cannot be read, a storage write)
       // with nobody waiting on it, so it is logged rather than left to
@@ -508,6 +515,17 @@ final socketTransportOptionsProvider = Provider<SocketTransportAvailability>((
 /// from a still-unsanitized ServerConfig, reattach its Cookie header, or let
 /// bootstrap restore a surviving bearer/credential. The marker remains set
 /// until cleanup or a durable session commit establishes a new owner.
+///
+/// A sign-out of one account sets it and clears it inside the single hold of
+/// storage's auth lock in which it clears that account's session and waits
+/// for the WebView purge, before the server is told
+/// (`OptimizedStorageService.signOutSession`). The crash recovery below reads
+/// it only after taking that lock, so a refresh never sees it mid-sign-out.
+/// It is left set when a process died in that hold, or when the sign-out
+/// could not finish: then every saved sign-in is cleared (in the same hold,
+/// or by the next refresh or start), as a failed sign-out always has.
+/// Signing out of every account (Reset) sets it before asking the servers
+/// and wipes everything.
 @Riverpod(keepAlive: true)
 final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
   Future<void> _writeTail = Future<void>.value();

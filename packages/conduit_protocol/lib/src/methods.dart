@@ -1085,9 +1085,14 @@ abstract final class ConduitMethods {
   /// Makes a group (it uses the default permissions).
   static const String adminGroupsCreate = 'admin.groups.create';
 
-  /// Changes a group's name, description, parent or sharing, never its
-  /// permissions; refused with nothing sent if it changed since editing began.
+  /// Changes a group's name, description, parent, sharing or the switches
+  /// of its permissions changed (written into the group as freshly read);
+  /// refused with nothing sent if it changed since editing began.
   static const String adminGroupsUpdate = 'admin.groups.update';
+
+  /// A group's permissions: its own switches, what its members get anyway
+  /// (the defaults and its parents) and which switches ask first.
+  static const String adminGroupsPermissions = 'admin.groups.permissions';
 
   /// Deletes a group.
   static const String adminGroupsDelete = 'admin.groups.delete';

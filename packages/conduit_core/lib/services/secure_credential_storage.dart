@@ -340,12 +340,7 @@ class SecureCredentialStorage {
   /// resurrect a session the user believed they had ended.
   Future<void> deleteAllServerTokens() async {
     try {
-      final all = await _secureStorage.readAll();
-      for (final key in all.keys) {
-        if (key.startsWith(_serverTokenPrefix)) {
-          await _secureStorage.delete(key: key);
-        }
-      }
+      await _deleteAllWithPrefix(_serverTokenPrefix);
     } catch (e) {
       DebugLogger.error(
         'delete-server-tokens-failed',
@@ -404,12 +399,26 @@ class SecureCredentialStorage {
   Future<void> deleteServerCredentials(String serverId) =>
       _secureStorage.delete(key: _serverCredentialsKey(serverId));
 
-  Future<void> deleteAllServerCredentials() async {
+  Future<void> deleteAllServerCredentials() =>
+      _deleteAllWithPrefix(_serverCredentialsPrefix);
+
+  /// One key that cannot be deleted does not stop the others: the first
+  /// failure is thrown once all were tried.
+  Future<void> _deleteAllWithPrefix(String prefix) async {
     final all = await _secureStorage.readAll();
+    Object? firstError;
+    StackTrace? firstStackTrace;
     for (final key in all.keys) {
-      if (key.startsWith(_serverCredentialsPrefix)) {
+      if (!key.startsWith(prefix)) continue;
+      try {
         await _secureStorage.delete(key: key);
+      } catch (error, stackTrace) {
+        firstError ??= error;
+        firstStackTrace ??= stackTrace;
       }
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStackTrace!);
     }
   }
 

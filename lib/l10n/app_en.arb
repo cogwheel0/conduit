@@ -6523,6 +6523,14 @@
   "@hermesConversationsLoadError": {
     "description": "Error shown when Hermes conversations cannot be loaded."
   },
+  "hermesSearchTitlesOnlyNoServerSearch": "This Hermes connection can't search inside chats, so only chat titles are searched.",
+  "@hermesSearchTitlesOnlyNoServerSearch": {
+    "description": "Note above Hermes search results when the connection has no full-text chat search, so the search matched chat titles only."
+  },
+  "hermesSearchTitlesOnlyUnreachable": "Hermes search can't be reached right now, so only the titles of chats already listed are searched.",
+  "@hermesSearchTitlesOnlyUnreachable": {
+    "description": "Note above Hermes search results when the server search could not be reached (offline or failed), so the titles of already loaded chats were matched instead."
+  },
   "hermesSchedulesLoading": "Loading schedules…",
   "@hermesSchedulesLoading": {
     "description": "Status shown while Hermes schedules are loading."
@@ -6895,6 +6903,14 @@
   "hermesNativeSignIn": "Sign In with Hermes",
   "@hermesNativeSignIn": {
     "description": "Button that starts native Hermes sign-in."
+  },
+  "hermesSwitchToNativeSignIn": "Switch to Sign In with Hermes",
+  "@hermesSwitchToNativeSignIn": {
+    "description": "Button in a Hermes Desktop Gateway connection that signs in with native Hermes sign-in and then moves the connection off the dashboard sign-in."
+  },
+  "hermesNativeSignInOffer": "This server also offers Sign In with Hermes, which connects directly instead of through the dashboard page. You sign in once more; this connection's chats and settings stay.",
+  "@hermesNativeSignInOffer": {
+    "description": "Footer under the button that moves a Hermes connection from the dashboard sign-in to native Hermes sign-in, shown when the server supports it."
   },
   "hermesDashboardSignIn": "Open Dashboard Sign-In",
   "@hermesDashboardSignIn": {

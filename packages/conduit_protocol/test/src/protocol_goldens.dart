@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.113.0",
+  "protocolVersion": "1.115.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.113.0",
+  "protocolVersion": "1.115.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -11096,7 +11096,52 @@ const Map<String, String> protocolGoldens = <String, String>{
   "groupId": "group-2",
   "seenUpdatedAt": 1796452828,
   "name": "Night Crew",
-  "move": true
+  "move": true,
+  "permissionChanges": [
+    {
+      "section": "workspace",
+      "key": "tools",
+      "value": true
+    }
+  ]
+}''',
+
+  'adminPermissionChange': r'''
+{
+  "section": "features",
+  "key": "api_keys",
+  "value": false
+}''',
+
+  'adminPermission': r'''
+{
+  "section": "workspace",
+  "key": "tools",
+  "own": true,
+  "granted": false,
+  "sensitive": true
+}''',
+
+  'adminGroupPermissions': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-2",
+  "updatedAt": 1796452828,
+  "entries": [
+    {
+      "section": "features",
+      "key": "notes",
+      "granted": true,
+      "sensitive": false
+    },
+    {
+      "section": "features",
+      "key": "api_keys",
+      "own": true,
+      "granted": false,
+      "sensitive": true
+    }
+  ]
 }''',
 
   'adminGroupChangeResult': r'''

@@ -202,6 +202,15 @@ SavedCredentialAuthApiFactory savedCredentialAuthApiFactory(Ref ref) =>
       );
     };
 
+/// The client a sign-out's one server request goes out on when the client
+/// it began with was closed: built from the captured config, it sends that
+/// session's bearer and proxy cookie on that request only, whatever the
+/// incomplete-sign-out marker says for every other request.
+@Riverpod(keepAlive: true)
+SavedCredentialAuthApiFactory signOutRequestApiFactory(Ref ref) =>
+    ({required serverConfig, required workerManager}) =>
+        ApiService(serverConfig: serverConfig, workerManager: workerManager);
+
 /// Comprehensive auth state representation
 @immutable
 class AuthState {
@@ -1020,8 +1029,19 @@ class AuthStateManager extends _$AuthStateManager {
         clearInheritedTransactionalOwnership();
         _updateApiServiceToken(null);
         _setIncompleteLogoutFenceInMemory(true);
+        final bool clearedAfterCrash;
         try {
-          await storage.clearAuthData();
+          // Read again under the lock a sign-out holds while the marker is
+          // set: one that cleared it meanwhile finished, and this refresh
+          // restores as usual instead of clearing every saved sign-in.
+          clearedAfterCrash = await storage.clearAuthDataIf(
+            canClear: () =>
+                logoutFence.desiredSuppressed ||
+                PreferencesStore.getBool(
+                      PreferenceKeys.incompleteLogoutFence,
+                    ) ==
+                    true,
+          );
         } catch (error) {
           if (_authAttemptSuperseded(attemptRevision)) return;
           _logAuthenticationFailure('incomplete-logout-recovery-failed', error);
@@ -1035,33 +1055,38 @@ class AuthStateManager extends _$AuthStateManager {
           return;
         }
         if (_authAttemptSuperseded(attemptRevision)) return;
-        final webViewDataCleared = await ref
-            .read(cookieJarProvider)
-            .completePendingClear();
-        if (_authAttemptSuperseded(attemptRevision)) return;
-        if (!webViewDataCleared) {
-          _set(
-            const AuthState(
-              status: AuthStatus.unauthenticated,
-              isLoading: false,
-              error: 'Sign out did not finish. Please try again.',
-            ),
+        if (clearedAfterCrash) {
+          final webViewDataCleared = await ref
+              .read(cookieJarProvider)
+              .completePendingClear();
+          if (_authAttemptSuperseded(attemptRevision)) return;
+          if (!webViewDataCleared) {
+            _set(
+              const AuthState(
+                status: AuthStatus.unauthenticated,
+                isLoading: false,
+                error: 'Sign out did not finish. Please try again.',
+              ),
+            );
+            return;
+          }
+
+          const safeState = AuthState(
+            status: AuthStatus.unauthenticated,
+            isLoading: false,
           );
+          clearInheritedTransactionalOwnership();
+          _set(safeState);
+          _updateApiServiceToken(null);
+          _clearIncompleteLogoutFenceAfterTokenlessCleanup();
+          ref.invalidate(serverConfigsProvider);
+          ref.invalidate(activeServerProvider);
+          ref.invalidate(apiServiceProvider);
           return;
         }
-
-        const safeState = AuthState(
-          status: AuthStatus.unauthenticated,
-          isLoading: false,
-        );
-        clearInheritedTransactionalOwnership();
-        _set(safeState);
-        _updateApiServiceToken(null);
-        _clearIncompleteLogoutFenceAfterTokenlessCleanup();
-        ref.invalidate(serverConfigsProvider);
-        ref.invalidate(activeServerProvider);
-        ref.invalidate(apiServiceProvider);
-        return;
+        // A sign-out of this process cleared the marker while this waited:
+        // restore as usual.
+        _setIncompleteLogoutFenceInMemory(false);
       }
 
       // A confirmed missing token is the normal signed-out state and should
@@ -2635,6 +2660,31 @@ class AuthStateManager extends _$AuthStateManager {
       }
     } catch (error) {
       _logAuthenticationFailure('session-revoke-failed', error);
+    }
+  }
+
+  /// Ends a signed-out session at its server, on a client of its own built
+  /// from [config]: that one request, with the session's bearer and the
+  /// config's proxy cookie, whatever the incomplete-sign-out marker says for
+  /// every other request.
+  Future<void> _endSignedOutSessionAtServer({
+    required ServerConfig config,
+    required String token,
+  }) async {
+    _rememberRemotelyRevokedToken(token);
+    try {
+      final api = ref.read(signOutRequestApiFactoryProvider)(
+        serverConfig: config,
+        workerManager: ref.read(workerManagerProvider),
+      );
+      try {
+        api.updateAuthToken(token);
+        await api.logout();
+      } finally {
+        api.dispose();
+      }
+    } catch (error) {
+      _logAuthenticationFailure('server-logout-failed', error);
     }
   }
 
@@ -5147,8 +5197,14 @@ class AuthStateManager extends _$AuthStateManager {
   }
 
   /// Publishes a tokenless state after logout cleanup.
+  ///
+  /// With [markerRetired], storage has already cleared the persisted marker
+  /// in its hold: nothing more is written to it (a write in flight would read
+  /// as a crashed sign-out to a refresh), and only the live suppression is
+  /// released, unless a newer request owns the fence.
   void _publishTokenlessLogout({
     required bool durableAuthDataCleared,
+    bool markerRetired = false,
     String? error,
   }) {
     final safeState = AuthState(
@@ -5161,7 +5217,12 @@ class AuthStateManager extends _$AuthStateManager {
     _cacheManager.clearAuthCache();
     _set(safeState);
     _updateApiServiceToken(null);
-    if (durableAuthDataCleared) {
+    if (markerRetired) {
+      final fence = ref.read(incompleteLogoutFenceProvider.notifier);
+      if (!fence.desiredSuppressed && !_incompleteSignOutMarkerStored()) {
+        _setIncompleteLogoutFenceInMemory(false);
+      }
+    } else if (durableAuthDataCleared) {
       _clearIncompleteLogoutFenceAfterTokenlessCleanup();
     } else {
       _setIncompleteLogoutFenceInMemory(true);
@@ -5179,15 +5240,347 @@ class AuthStateManager extends _$AuthStateManager {
   Future<void> logout() async {
     // Read before anything is awaited, as the logout itself reads it.
     final accountId = _accountLeftByPlainLogout();
-    final outcome = await _runLogout(
-      clearAllAppData: false,
-      keepServerDetails: true,
+    // Revocation markers stay while this runs: see [_runLogout].
+    _activeLogoutOperations++;
+    final bool signedOut;
+    try {
+      signedOut = await _signOutSession(accountId);
+    } finally {
+      _activeLogoutOperations--;
+    }
+    if (accountId != null && signedOut) notifyHostSignedOut(ref, accountId);
+  }
+
+  /// Signs [accountId]'s session out: off this device first, then at its
+  /// server.
+  ///
+  /// What the server needs (the client's config, with its custom headers,
+  /// proxy cookie and client certificate, and the token) is captured before
+  /// anything is awaited. Storage then takes the session off the device in
+  /// one hold of the lock every change of the account in use takes, wherever
+  /// a switch, an add, a merge or a park has put it by then, and nothing of
+  /// any other account (see [OptimizedStorageService.signOutSession]). Only
+  /// then is the server asked to end it, once, from what was captured: its
+  /// answer, or none, changes nothing on the device. The state is published
+  /// signed out after that answer, as it always was.
+  ///
+  /// Returns false when nothing of the account was signed out here: it
+  /// yielded to a newer sign-in, as a sign-out always has, or the account
+  /// signed in again since and that session owns auth.
+  Future<bool> _signOutSession(String? accountId) async {
+    final logoutApi = ref.read(apiServiceProvider);
+    final logoutAuthSnapshot = logoutApi?.captureAuthSnapshot();
+    var serverConfig = logoutApi?.serverConfig;
+    final clientToken = logoutApi?.authToken;
+    var token = clientToken;
+    final storage = ref.read(optimizedStorageServiceProvider);
+    final fence = ref.read(incompleteLogoutFenceProvider.notifier);
+    // The bearer is being ended from here on, before anything is awaited: a
+    // sign-in that commits it again meanwhile (a server that issues the same
+    // token) is refused at publication, and is never a newer session that
+    // keeps this one stored.
+    _rememberRemotelyRevokedToken(token);
+    _dropRetryableBrowserGrant();
+    final attemptRevision = _beginAuthAttempt();
+    _update(
+      (current) =>
+          current.copyWith(status: AuthStatus.loading, isLoading: true),
     );
-    if (accountId != null &&
-        outcome != FullAppDataClearOutcome.ownershipYielded) {
-      notifyHostSignedOut(ref, accountId);
+    // Queued before any newer auth route can construct a WebView: entry
+    // points serialize behind it. A host without a WebView has nothing to
+    // purge: cleared.
+    final cookieJar = ref.read(cookieJarProvider);
+    final webViewDataClear = cookieJar.clearAll().then(
+      (cleared) => cleared || !cookieJar.isSupported,
+    );
+    // Awaited in the hold, unless the sign-out yields first: its failure is
+    // then the newer sign-in's to meet, never unhandled.
+    webViewDataClear.ignore();
+    // Renewals of the account wait until it is cleared: a renewal running
+    // has rotated its refresh token, and the clear must take the rotated one
+    // for it to be revoked.
+    final renewalsHeld = accountId == null
+        ? null
+        : _holdBrowserRenewals([accountId]);
+    // Waited on below, after other waits: a hold that fails meanwhile is
+    // handled there, not reported as unhandled.
+    renewalsHeld?.ignore();
+    // The session's server, read before anything else is awaited: a merge
+    // meanwhile can remove the account, not where its session is held.
+    String? serverId;
+    if (accountId != null) {
+      try {
+        serverId = (await storage.getOpenWebUiRegistryStrict())
+            .account(accountId)
+            ?.serverId;
+      } catch (error) {
+        _logAuthenticationFailure('sign-out-server-read-failed', error);
+      }
+      // With no client to read them from (the server reloading, or a switch
+      // that took the token off it), the account's config and saved token
+      // come from storage: the server request needs a destination, and the
+      // clear the token it began with. A read that fails leaves them unknown.
+      if (token == null || token.isEmpty || serverConfig == null) {
+        try {
+          final saved = await storage.savedSessionFor(accountId);
+          serverConfig ??= saved.config;
+          if (token == null || token.isEmpty) {
+            token = saved.token;
+            _rememberRemotelyRevokedToken(token);
+          }
+        } catch (error) {
+          _logAuthenticationFailure('sign-out-session-read-failed', error);
+        }
+      }
+    }
+
+    // Nothing before the clear can keep it from running: each wait here is
+    // guarded on its own.
+    try {
+      // While the session is still stored: the push subscription is removed
+      // from its server with the account's own token. Bounded.
+      final pushHook = ref.read(pushSignOutHookProvider);
+      if (serverConfig != null && pushHook.inUse) {
+        await pushHook.beforeOpenWebUiSignOut(serverConfig.id);
+      }
+    } catch (error) {
+      _logAuthenticationFailure('push-sign-out-failed', error);
+    }
+    try {
+      await renewalsHeld;
+    } catch (error) {
+      _logAuthenticationFailure('browser-renewal-hold-failed', error);
+    }
+    // As a sign-out always has: a sign-in begun meanwhile is given a moment
+    // to commit (bounded), so the hold below yields to it instead of clearing
+    // what it has staged.
+    await _waitForNewerAuthAttemptToSettle(
+      attemptRevision,
+      remotelyRevokedToken: token,
+    );
+    SignOutSessionResult cleared;
+    var yielded = false;
+    try {
+      cleared = await storage.signOutSession(
+        accountId: accountId,
+        serverId: serverId,
+        token: token,
+        // Asked once, as the hold begins: yielding, nothing here is
+        // touched, as a sign-out always yielded.
+        newerSessionCommitted: () =>
+            yielded = _newerCommittedSessionOwnsAuthData(
+              attemptRevision,
+              remotelyRevokedToken: token,
+            ),
+        markIncomplete: () => fence.persist(true, publishState: false),
+        retireMarker: () => fence.persist(false, publishState: false),
+        markerFound: _incompleteSignOutMarkerStored,
+        webViewPurge: webViewDataClear,
+      );
+    } catch (error) {
+      // Storage could not say what it cleared. Fail safe, as a sign-out
+      // always has: the marker kept, so a refresh or the next start clears
+      // every saved sign-in rather than restoring this one.
+      cleared = (inUse: true, token: null, error: error);
+      try {
+        await fence.persist(true, publishState: false);
+      } catch (persistError) {
+        _logAuthenticationFailure('logout-fence-persist-failed', persistError);
+      }
+    } finally {
+      if (renewalsHeld != null) {
+        unawaited(
+          renewalsHeld.then(
+            (release) => release(),
+            onError: (Object _, StackTrace _) {},
+          ),
+        );
+      }
+    }
+
+    // Only now is the server asked to end the session: once, never again.
+    // The live client makes the call while it still holds the session it
+    // held when this began, as it always has: bound to that session, it never
+    // ends a newer one (with no bearer, its interceptor refuses the request
+    // before sending it, as it always did). A move of the account in use
+    // closes that client, and a closed client sends nothing; then the token
+    // (read from storage as the sign-out began, or found by the clear, when
+    // there was no client or a switch had taken it off the client) goes
+    // through a client of its own built from that config: that one request,
+    // with that session's proxy cookie. Without a bearer there is nothing it
+    // could send.
+    final ended = token != null && token.isNotEmpty ? token : cleared.token;
+    final liveClientClosed = logoutApi?.isDisposed ?? false;
+    if (logoutApi != null &&
+        !liveClientClosed &&
+        logoutAuthSnapshot != null &&
+        logoutApi.authSnapshotIsCurrent(logoutAuthSnapshot) &&
+        (ended == null || ended == clientToken)) {
+      _rememberRemotelyRevokedToken(ended);
+      try {
+        await logoutApi.logout(authSnapshot: logoutAuthSnapshot);
+      } catch (error) {
+        _logAuthenticationFailure('server-logout-failed', error);
+      }
+    } else if (ended != null && serverConfig != null) {
+      await _endSignedOutSessionAtServer(config: serverConfig, token: ended);
+    }
+    // Memory holds the session this ended only with its token on its
+    // server: another server's account can hold the same token string. The
+    // saved servers are read first; the account in use and the bearer are
+    // read at the moment of each decision, nothing awaited in between.
+    var registry = await _registryForSignOut(storage);
+    bool holdsEnded(String? bearer) =>
+        ended != null &&
+        bearer == ended &&
+        _accountInUseIsOnServer(registry, serverId);
+
+    Object? revokedCopyError;
+    if (ref.mounted &&
+        _newerCommittedSessionReusesRevokedToken(attemptRevision, ended) &&
+        holdsEnded(_current.token)) {
+      // A server that issues the same token again may have handed it to a
+      // sign-in that committed meanwhile: the server has just ended it, so
+      // it goes from storage as well as from memory.
+      _sanitizeRevokedCommittedSession(ended);
+      try {
+        final again = await storage.signOutSession(
+          accountId: accountId,
+          serverId: serverId,
+          token: ended,
+          newerSessionCommitted: () => false,
+          byIdIfNotFound: false,
+          markIncomplete: () => fence.persist(true, publishState: false),
+          retireMarker: () => fence.persist(false, publishState: false),
+          markerFound: _incompleteSignOutMarkerStored,
+        );
+        revokedCopyError = again.error;
+      } catch (error) {
+        revokedCopyError = error;
+        try {
+          await fence.persist(true, publishState: false);
+        } catch (_) {}
+      }
+      if (revokedCopyError != null) {
+        _logAuthenticationFailure(
+          'revoked-session-clear-failed',
+          revokedCopyError,
+        );
+      }
+    }
+
+    final complete = cleared.error == null && revokedCopyError == null;
+    if (cleared.error case final error?) {
+      _logAuthenticationFailure('logout-clear-incomplete', error);
+    }
+
+    registry = await _registryForSignOut(storage);
+    final newerOwns = _newerCommittedSessionOwnsAuthData(
+      attemptRevision,
+      remotelyRevokedToken: holdsEnded(_current.token) ? ended : null,
+    );
+    if (!ref.mounted) {
+      // Nothing left to publish to.
+    } else if (newerOwns) {
+      // A sign-in since owns auth: its state and its client are its own.
+      // What this sign-out left undone, the marker holds.
+    } else if (!complete &&
+        (!_authAttemptSuperseded(attemptRevision) ||
+            _incompleteSignOutMarkerStored())) {
+      // As a sign-out that could not finish always has ended: signed out,
+      // the marker kept for the crash recovery, and told so. One a later
+      // attempt has superseded whose marker is gone (a later sign-out or
+      // refresh finished what it left) shows nothing over that; the live
+      // client is still dealt with below.
+      _publishTokenlessLogout(
+        durableAuthDataCleared: false,
+        error: 'Sign out did not finish. Please try again.',
+      );
+    } else if (!_authAttemptSuperseded(attemptRevision) && !cleared.inUse) {
+      // Another account was in use by then (a switch already under way when
+      // the sign-out began): show it as storage holds it.
+      await refresh();
+    } else if (!_authAttemptSuperseded(attemptRevision)) {
+      // Storage cleared the marker with the session; the live fence an
+      // earlier failure set is released with it, as a sign-out always did.
+      _publishTokenlessLogout(durableAuthDataCleared: true, markerRetired: true);
+    } else if ((cleared.inUse &&
+            identical(ref.read(apiServiceProvider), logoutApi)) ||
+        holdsEnded(_current.token) ||
+        holdsEnded(ref.read(apiAuthTokenMirrorProvider))) {
+      // A newer attempt that has not committed (one that failed, a switch
+      // back to this account, a client rebuilt for another route) keeps its
+      // state; memory still carries the session just cleared, in the client
+      // it began with or in whichever client now holds its token, until it
+      // is rebuilt. Another account's client holds neither.
+      _lastTransactionalSessionRevision = null;
+      _cacheManager.clearAuthCache();
+      _update(
+        (current) => current.copyWith(
+          status: current.isAuthenticated
+              ? AuthStatus.tokenExpired
+              : current.status == AuthStatus.loading ||
+                    current.status == AuthStatus.initial
+              ? AuthStatus.unauthenticated
+              : current.status,
+          error: current.isAuthenticated
+              ? 'Session expired - please sign in again'
+              : current.error,
+          clearToken: true,
+          clearUser: true,
+          isLoading: false,
+        ),
+      );
+      _updateApiServiceToken(null);
+      logoutApi?.setCookieCustomHeaderSuppressed(true);
+      ref.invalidate(serverConfigsProvider);
+      ref.invalidate(activeServerProvider);
+      ref.invalidate(apiServiceProvider);
+    }
+
+    // Signed out here, unless the sign-out yielded (nothing of it was
+    // cleared, as a sign-out always yielded) or the account has signed in
+    // again since and that session owns auth now: what the host shows for it
+    // is the new session's. Read now, as the caller tells the host at once.
+    final signedInAgain =
+        ref.mounted &&
+        _newerCommittedSessionOwnsAuthData(
+          attemptRevision,
+          remotelyRevokedToken: holdsEnded(_current.token) ? ended : null,
+        ) &&
+        PreferencesStore.getString(PreferenceKeys.activeServerId) == accountId;
+    return !yielded && !signedInAgain;
+  }
+
+  /// The saved servers, for telling which server the account in use is on;
+  /// null when they could not be read.
+  Future<OpenWebUiRegistry?> _registryForSignOut(
+    OptimizedStorageService storage,
+  ) async {
+    try {
+      return await storage.getOpenWebUiRegistryStrict();
+    } catch (_) {
+      return null;
     }
   }
+
+  /// Whether the account in use now is on [serverId], the signed-out
+  /// session's server, by [registry]. Unknown counts as on it: no server or
+  /// registry, no account in use, or an account the registry does not know.
+  /// One added since it was read cannot hold the signed-out token: a sign-in
+  /// committing that token is refused while the sign-out runs.
+  bool _accountInUseIsOnServer(OpenWebUiRegistry? registry, String? serverId) {
+    if (serverId == null || registry == null) return true;
+    final active = PreferencesStore.getString(PreferenceKeys.activeServerId);
+    if (active == null || active.isEmpty) return true;
+    final inUse = registry.account(active)?.serverId;
+    return inUse == null || inUse == serverId;
+  }
+
+
+  /// The marker of a sign-out that could not finish, as stored.
+  static bool _incompleteSignOutMarkerStored() =>
+      PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true;
 
   /// The account a plain logout leaves: the one in use, else the one stored
   /// as active while that is still loading. A refresh keeps the account it
@@ -5210,14 +5603,12 @@ class AuthStateManager extends _$AuthStateManager {
     required Future<void> Function() beforeClear,
   }) {
     return _runLogout(
-      clearAllAppData: true,
       keepServerDetails: keepServerDetails,
       beforeFullAppDataClear: beforeClear,
     );
   }
 
   Future<FullAppDataClearOutcome> _runLogout({
-    required bool clearAllAppData,
     required bool keepServerDetails,
     Future<void> Function()? beforeFullAppDataClear,
   }) async {
@@ -5228,7 +5619,6 @@ class AuthStateManager extends _$AuthStateManager {
     _activeLogoutOperations++;
     try {
       return await _logoutInternal(
-        clearAllAppData: clearAllAppData,
         keepServerDetails: keepServerDetails,
         beforeFullAppDataClear: beforeFullAppDataClear,
       );
@@ -5238,7 +5628,6 @@ class AuthStateManager extends _$AuthStateManager {
   }
 
   Future<FullAppDataClearOutcome> _logoutInternal({
-    required bool clearAllAppData,
     required bool keepServerDetails,
     Future<void> Function()? beforeFullAppDataClear,
   }) async {
@@ -5248,27 +5637,9 @@ class AuthStateManager extends _$AuthStateManager {
     final logoutApi = ref.read(apiServiceProvider);
     final logoutAuthSnapshot = logoutApi?.captureAuthSnapshot();
     final logoutToken = logoutApi?.authToken;
-    // The account the plain logout leaves. Read now, with nothing awaited.
-    final loggedOutAccountId = clearAllAppData
-        ? null
-        : _accountLeftByPlainLogout();
-    // A plain logout ends the account's browser sign-in session too: storage
-    // tells of the session its clear takes, which is revoked then. Signing
-    // out of every account revokes them all itself.
+    // Signing out of every account revokes every browser sign-in session
+    // itself.
     _dropRetryableBrowserGrant();
-    // Renewals of the account wait until the logout ends: one that rotated
-    // the refresh token as the clear took the session would leave the new one
-    // stored nowhere, and unrevoked. The clear waits for the hold.
-    final browserRenewalsHeld = clearAllAppData || loggedOutAccountId == null
-        ? null
-        : _holdBrowserRenewals([loggedOutAccountId]);
-    Future<void> browserRenewalsSettled() async {
-      try {
-        await browserRenewalsHeld;
-      } catch (_) {
-        // Nothing held, nothing to wait for.
-      }
-    }
 
     final attemptRevision = _beginAuthAttempt();
     _update(
@@ -5328,7 +5699,7 @@ class AuthStateManager extends _$AuthStateManager {
         _updateApiServiceToken(null);
         _setIncompleteLogoutFenceInMemory(true);
 
-        if (clearAllAppData && !fullAppDataClearPrepared) {
+        if (!fullAppDataClearPrepared) {
           await beforeFullAppDataClear!.call();
           fullAppDataClearPrepared = true;
           await _waitForNewerAuthAttemptToSettle(
@@ -5350,26 +5721,14 @@ class AuthStateManager extends _$AuthStateManager {
             )
             ? _authAttemptRevision
             : null;
-        final bool cleared;
-        if (clearAllAppData) {
-          fullAppDataClearAttempted = true;
-          cleared = await storage.clearAllIf(
-            canClear: () => !_newerCommittedSessionOwnsAuthData(
-              attemptRevision,
-              remotelyRevokedToken: revokedToken,
-            ),
-            preserveServerDetails: keepServerDetails,
-          );
-        } else {
-          // The plain logout signs the active account out and leaves every
-          // other saved account signed in.
-          cleared = await storage.clearActiveAccountAuthDataIf(
-            canClear: () => !_newerCommittedSessionOwnsAuthData(
-              attemptRevision,
-              remotelyRevokedToken: revokedToken,
-            ),
-          );
-        }
+        fullAppDataClearAttempted = true;
+        final cleared = await storage.clearAllIf(
+          canClear: () => !_newerCommittedSessionOwnsAuthData(
+            attemptRevision,
+            remotelyRevokedToken: revokedToken,
+          ),
+          preserveServerDetails: keepServerDetails,
+        );
         if (!cleared) return false;
 
         await _waitForNewerAuthAttemptToSettle(
@@ -5394,15 +5753,6 @@ class AuthStateManager extends _$AuthStateManager {
         // as another locked iteration before publishing any local result.
         DebugLogger.auth('Logout clearing a resurrected revoked session');
       }
-    }
-
-    // While the session still works, and before the restart fence below
-    // drops a proxy's cookies: the account's push subscription is removed
-    // from its server with its own token. Bounded; never throws. Signing out
-    // of everything did this already, and without push nothing waits.
-    final pushHook = ref.read(pushSignOutHookProvider);
-    if (!clearAllAppData && logoutApi != null && pushHook.inUse) {
-      await pushHook.beforeOpenWebUiSignOut(logoutApi.serverConfig.id);
     }
 
     try {
@@ -5441,7 +5791,6 @@ class AuthStateManager extends _$AuthStateManager {
         }
       }
 
-      await browserRenewalsSettled();
       durableAuthDataCleared = await clearAuthDataForCurrentOwnership();
       if (!durableAuthDataCleared) {
         DebugLogger.auth('Logout cleanup yielded to a committed newer session');
@@ -5449,15 +5798,13 @@ class AuthStateManager extends _$AuthStateManager {
       }
 
       DebugLogger.auth(
-        clearAllAppData
-            ? keepServerDetails
-                  ? 'Logout complete - all app data cleared, server details preserved'
-                  : 'Logout complete - all app data cleared'
-            : 'Logout complete - auth data cleared, server settings preserved',
+        keepServerDetails
+            ? 'Logout complete - all app data cleared, server details preserved'
+            : 'Logout complete - all app data cleared',
       );
     } catch (e) {
       _logAuthenticationFailure('logout-failed', e);
-      if (clearAllAppData && keepServerDetails && fullAppDataClearAttempted) {
+      if (keepServerDetails && fullAppDataClearAttempted) {
         // The broad wipe continues past individual storage failures. Repeating
         // it after a preservation failure would snapshot the already-cleared
         // server store and could falsely report that requested details survived.
@@ -5465,7 +5812,6 @@ class AuthStateManager extends _$AuthStateManager {
       } else {
         // Even if logout fails, clear local state where possible.
         try {
-          await browserRenewalsSettled();
           durableAuthDataCleared = await clearAuthDataForCurrentOwnership();
           if (!durableAuthDataCleared) {
             DebugLogger.auth(
@@ -5479,9 +5825,6 @@ class AuthStateManager extends _$AuthStateManager {
         }
       }
     } finally {
-      if (browserRenewalsHeld != null) {
-        unawaited(browserRenewalsHeld.then((release) => release()));
-      }
       // A host with no browser surface has nothing to clear, so it is
       // trivially clean; only a real surface can fail to purge.
       var webViewDataCleared = !cookieJar.isSupported;
@@ -5563,7 +5906,7 @@ class AuthStateManager extends _$AuthStateManager {
     }
     return classifyFullAppDataClearOutcome(
       completeLocalCleanup: completeLocalCleanup,
-      clearAllAppData: clearAllAppData,
+      clearAllAppData: true,
       durableAuthDataCleared: durableAuthDataCleared,
     );
   }

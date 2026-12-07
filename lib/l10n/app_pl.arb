@@ -6853,6 +6853,8 @@
   "@hermesConversationsLoadError": {
     "description": "Error shown when Hermes conversations cannot be loaded."
   },
+  "hermesSearchTitlesOnlyNoServerSearch": "To połączenie Hermes nie umie przeszukiwać treści czatów, więc przeszukiwane są tylko tytuły.",
+  "hermesSearchTitlesOnlyUnreachable": "Wyszukiwanie Hermes jest teraz niedostępne, więc przeszukiwane są tylko tytuły już wczytanych czatów.",
   "hermesSchedulesLoading": "Wczytywanie harmonogramów…",
   "@hermesSchedulesLoading": {
     "description": "Status shown while Hermes schedules are loading."
@@ -7073,6 +7075,8 @@
   "hermesAuthNative": "Natywne",
   "hermesAuthDashboard": "Panel",
   "hermesNativeSignIn": "Zaloguj się przez Hermes",
+  "hermesSwitchToNativeSignIn": "Przełącz na Zaloguj się przez Hermes",
+  "hermesNativeSignInOffer": "Ten serwer oferuje też Zaloguj się przez Hermes, które łączy się bezpośrednio, a nie przez stronę panelu. Zalogujesz się jeszcze raz; czaty i ustawienia tego połączenia pozostaną.",
   "hermesDashboardSignIn": "Otwórz logowanie do panelu",
   "hermesGatewayAccessHeaders": "Nagłówki i certyfikaty",
   "hermesGatewayAccessHeadersHelp": "Niestandardowe nagłówki żądań i zaufanie TLS dla chronionego serwera Hermes.",
