@@ -36,7 +36,7 @@ use gpui_kit::{App, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
-use crate::stores::hermes_agent_settings::AgentSettings;
+use crate::stores::hermes_agent_settings::{AgentSettings, keys};
 use crate::stores::hermes_default_model::{DefaultModel, Ended};
 use crate::stores::hermes_fallbacks::{FallbackEdit, FallbackModels};
 use crate::stores::navigation::{Area, AreaItem, NavigationEvent, NavigationStore, Selection};
@@ -704,6 +704,9 @@ impl HermesAdminStore {
         if !self.still_in_use(opened) || opened.agent_epoch != self.agent_epoch {
             return false;
         }
+        if !self.can_change_agent_setting(key) {
+            return false;
+        }
         let Some(rpc) = self.rpc() else { return false };
         let Some(ticket) = self.agent.begin_save(key, value, seen) else {
             return false;
@@ -768,9 +771,19 @@ impl HermesAdminStore {
     /// Whether a change the gateway didn't keep left the Model section
     /// read-only until it is read again: the default model and the
     /// fallback models each mark it from their own answer, and the mark of
-    /// either (or of the gateway settings) holds both.
+    /// either (or of the gateway settings) holds both, and the section's
+    /// gateway settings ([`Self::can_change_agent_setting`]).
     pub fn model_section_read_only(&self) -> bool {
         self.model.read_only() || self.fallbacks.read_only() || self.agent.read_only()
+    }
+
+    /// Whether gateway setting `key` can be changed now: by its own rule
+    /// ([`AgentSettings::can_change`]), and a setting of the Model section
+    /// also only while that section isn't read-only. The test for its
+    /// control's enabled state, and the one its send makes.
+    pub fn can_change_agent_setting(&self, key: &str) -> bool {
+        self.agent.can_change(key)
+            && !(keys::MODEL_SECTION.contains(&key) && self.model_section_read_only())
     }
 
     /// Whether `edit` of the fallback list would send a request now: the

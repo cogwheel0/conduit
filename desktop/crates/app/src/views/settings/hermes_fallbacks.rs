@@ -78,24 +78,20 @@ pub fn fallback_section(
     let epoch = drawn.agent_epoch();
     for (i, choice) in list.entries().iter().enumerate() {
         let label = names(choice);
-        let can = |edit: FallbackEdit| admin.can_edit_fallbacks(&edit).then_some(edit);
-        let edits: Vec<(String, FallbackEdit)> = [
-            (
-                l.desktop_move_up(),
-                can(FallbackEdit::MoveUp(i, choice.clone())),
-            ),
-            (
-                l.desktop_move_down(),
-                can(FallbackEdit::MoveDown(i, choice.clone())),
-            ),
-            (
-                l.desktop_workspace_remove(),
-                can(FallbackEdit::Remove(i, choice.clone())),
-            ),
-        ]
-        .into_iter()
-        .filter_map(|(name, edit)| edit.map(|e| (name, e)))
-        .collect();
+        let items: Vec<Option<(String, FallbackEdit)>> =
+            row_menu(i, choice, |edit| admin.can_edit_fallbacks(edit))
+                .into_iter()
+                .map(|item| {
+                    item.map(|edit| {
+                        let name = match edit {
+                            FallbackEdit::MoveUp(..) => l.desktop_move_up(),
+                            FallbackEdit::MoveDown(..) => l.desktop_move_down(),
+                            _ => l.desktop_workspace_remove(),
+                        };
+                        (name, edit)
+                    })
+                })
+                .collect();
         let menu = format!("{MENU_PREFIX}{epoch}");
         let menu_button = IconButton::new(
             ElementId::NamedInteger("hermes-fallback-menu".into(), i as u64),
@@ -103,15 +99,14 @@ pub fn fallback_section(
             l.desktop_more_actions_for(&label),
         )
         .tooltip(l.desktop_more_actions_for(&label))
-        .disabled(edits.is_empty())
+        .disabled(items.is_empty())
         .on_click(Rc::new(move |_, window, cx| {
             let mut native = NativeMenu::new();
-            for (name, edit) in &edits {
-                // Only what would be sent is offered: the first row has no
-                // Move Up, the last no Move Down.
-                if matches!(edit, FallbackEdit::Remove(..)) {
+            for item in &items {
+                let Some((name, edit)) = item else {
                     native = native.separator();
-                }
+                    continue;
+                };
                 native = native.menu(
                     name.clone(),
                     Box::new(SettingsChoice {
@@ -168,6 +163,31 @@ pub fn fallback_section(
         )
         .into_any_element(),
     )
+}
+
+/// Row `i`'s menu (`None` a separator): of Move Up, Move Down and Remove,
+/// only what `can` says would be sent, with a separator before Remove only
+/// when a move comes first.
+fn row_menu(
+    i: usize,
+    choice: &HermesGatewayModelChoiceDto,
+    can: impl Fn(&FallbackEdit) -> bool,
+) -> Vec<Option<FallbackEdit>> {
+    let mut items = vec![];
+    for edit in [
+        FallbackEdit::MoveUp(i, choice.clone()),
+        FallbackEdit::MoveDown(i, choice.clone()),
+        FallbackEdit::Remove(i, choice.clone()),
+    ] {
+        if !can(&edit) {
+            continue;
+        }
+        if matches!(edit, FallbackEdit::Remove(..)) && !items.is_empty() {
+            items.push(None);
+        }
+        items.push(Some(edit));
+    }
+    items
 }
 
 /// A line the section draws beside its rows.
@@ -427,37 +447,149 @@ mod tests {
         });
     }
 
-    /// A change the gateway didn't keep leaves the Model section read-only,
-    /// the default model too, until it is read again.
+    /// A change the gateway didn't keep, of the fallback list or of the
+    /// default model, holds every row of the Model section (the default,
+    /// context length, reasoning effort, speed, the list) until a read asked
+    /// after it lands; the other sections keep their own rule. Each control
+    /// is enabled exactly when its send would go.
     #[gpui_kit::test]
-    fn not_stored_leaves_the_model_section_read_only(cx: &mut TestAppContext) {
-        let (_daemon, stores) = setup(
-            cx,
-            "fallback-not-stored",
-            HermesGatewayFallbacksChange {
-                outcome: HermesSettingOutcome::Refused,
-                reason: Some(HermesSettingReason::NotStored),
-                current: Some(fallbacks(&["a", "b"])),
-            },
-        );
-        stores.hermes_admin.update(cx, |a, cx| {
-            let drawn = a.opened();
-            assert!(a.change_fallbacks(&drawn, &FallbackEdit::Remove(0, c("a")), cx));
-        });
-        cx.run_until_parked();
-        stores.hermes_admin.read_with(cx, |a, _| {
-            assert!(a.model_section_read_only());
-            assert!(!a.can_change_model());
-            assert!(!a.can_edit_fallbacks(&FallbackEdit::Add(c("d"))));
-        });
-        stores
-            .hermes_admin
-            .update(cx, |a, cx| a.refresh_agent_settings(cx));
-        cx.run_until_parked();
-        stores.hermes_admin.read_with(cx, |a, _| {
-            assert!(a.can_change_model());
-            assert!(a.can_edit_fallbacks(&FallbackEdit::Add(c("d"))));
-        });
+    fn not_stored_holds_every_row_of_the_model_section(cx: &mut TestAppContext) {
+        use crate::stores::hermes_agent_settings::{self as agent, keys};
+        let setting = |key: &str, value| conduit_protocol::HermesSettingDto {
+            key: key.into(),
+            value,
+            choices: vec![],
+        };
+        let settings = conduit_protocol::HermesSettingsDto {
+            available: true,
+            settings: vec![
+                setting(keys::CONTEXT_LENGTH, agent::number(0)),
+                setting(keys::REASONING_EFFORT, agent::text("medium")),
+                setting(keys::SERVICE_TIER, agent::text("")),
+                setting(keys::PERSONALITY, agent::text("helpful")),
+                setting(keys::APPROVAL_TIMEOUT, agent::number(60)),
+                setting(keys::AUTO_ARCHIVE, agent::flag(false)),
+            ],
+        };
+        let others = [
+            keys::PERSONALITY,
+            keys::APPROVAL_TIMEOUT,
+            keys::AUTO_ARCHIVE,
+        ];
+        let model_not_stored: conduit_protocol::HermesGatewayModelChange =
+            serde_json::from_value(json!({
+                "outcome": "refused", "reason": "notStored",
+                "current": {"provider": "harbor-labs", "model": "main"},
+            }))
+            .unwrap();
+        for by_default in [false, true] {
+            let (daemon, stores) = setup(
+                cx,
+                &format!("fallback-not-stored-{by_default}"),
+                HermesGatewayFallbacksChange {
+                    outcome: HermesSettingOutcome::Refused,
+                    reason: Some(HermesSettingReason::NotStored),
+                    current: Some(fallbacks(&["a", "b"])),
+                },
+            );
+            daemon.returns::<methods::HermesGatewaySettingsGet>(settings.clone());
+            daemon.returns::<methods::HermesGatewayModelSet>(model_not_stored.clone());
+            stores
+                .hermes_admin
+                .update(cx, |a, cx| a.refresh_agent_settings(cx));
+            cx.run_until_parked();
+            let all_free = |a: &crate::stores::hermes_admin::HermesAdminStore| {
+                a.can_change_model()
+                    && a.can_edit_fallbacks(&FallbackEdit::Add(c("d")))
+                    && keys::MODEL_SECTION
+                        .iter()
+                        .chain(&others)
+                        .all(|k| a.can_change_agent_setting(k))
+            };
+            assert!(stores.hermes_admin.read_with(cx, |a, _| all_free(a)));
+
+            stores.hermes_admin.update(cx, |a, cx| {
+                let drawn = a.opened();
+                if by_default {
+                    a.change_default_model(&drawn, c("d"), Some(c("main")), false, cx)
+                        .expect("sent")
+                        .detach();
+                } else {
+                    assert!(a.change_fallbacks(&drawn, &FallbackEdit::Remove(0, c("a")), cx));
+                }
+            });
+            cx.run_until_parked();
+            stores.hermes_admin.read_with(cx, |a, _| {
+                assert!(a.model_section_read_only(), "by default: {by_default}");
+                assert!(!a.can_change_model());
+                assert!(!a.can_edit_fallbacks(&FallbackEdit::Add(c("d"))));
+                for key in keys::MODEL_SECTION {
+                    assert!(
+                        !a.can_change_agent_setting(key),
+                        "{key}, by default: {by_default}"
+                    );
+                }
+                for key in others {
+                    assert!(
+                        a.can_change_agent_setting(key),
+                        "{key}, by default: {by_default}"
+                    );
+                }
+            });
+            // The send asks the same: nothing goes for a Model row.
+            assert!(!stores.hermes_admin.update(cx, |a, cx| {
+                let drawn = a.opened();
+                a.change_agent_setting(
+                    &drawn,
+                    keys::CONTEXT_LENGTH,
+                    agent::number(8192),
+                    agent::number(0),
+                    cx,
+                )
+            }));
+            cx.run_until_parked();
+            assert!(
+                daemon
+                    .calls::<methods::HermesGatewaySettingsSet>()
+                    .is_empty()
+            );
+
+            stores.hermes_admin.update(cx, |a, cx| a.refresh_shown(cx));
+            cx.run_until_parked();
+            assert!(stores.hermes_admin.read_with(cx, |a, _| all_free(a)));
+        }
+    }
+
+    /// A row's menu offers only the moves the row can make, then Remove,
+    /// with a separator between them only when there is a move.
+    #[test]
+    fn a_rows_menu_offers_its_moves_then_remove() {
+        use crate::stores::hermes_fallbacks::FallbackModels;
+        let read = |models: &[&str]| {
+            let mut s = FallbackModels::default();
+            let t = s.ask_read();
+            assert!(s.answer_read(t, Ok(fallbacks(models))));
+            s
+        };
+        let menu = |s: &FallbackModels, i: usize| -> Vec<&'static str> {
+            let choice = s.entries()[i].clone();
+            row_menu(i, &choice, |e| {
+                s.rows_for(e, Some(&c("main")), false, false).is_some()
+            })
+            .into_iter()
+            .map(|item| match item {
+                None => "—",
+                Some(FallbackEdit::MoveUp(..)) => "up",
+                Some(FallbackEdit::MoveDown(..)) => "down",
+                Some(_) => "remove",
+            })
+            .collect()
+        };
+        let three = read(&["a", "b", "c"]);
+        assert_eq!(menu(&three, 0), ["down", "—", "remove"]);
+        assert_eq!(menu(&three, 1), ["up", "down", "—", "remove"]);
+        assert_eq!(menu(&three, 2), ["up", "—", "remove"]);
+        assert_eq!(menu(&read(&["a"]), 0), ["remove"]);
     }
 
     /// Add Fallback Model… offers neither the default nor a model listed,

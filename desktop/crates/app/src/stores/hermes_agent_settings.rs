@@ -62,6 +62,9 @@ pub mod keys {
     /// Blank until set: Hermes then uses medium.
     pub const REASONING_EFFORT: &str = "agent.reasoning_effort";
     pub const SERVICE_TIER: &str = "agent.service_tier";
+    /// The settings drawn in the Model section, which follow its read-only
+    /// state ([`crate::stores::hermes_admin::HermesAdminStore::model_section_read_only`]).
+    pub const MODEL_SECTION: [&str; 3] = [CONTEXT_LENGTH, REASONING_EFFORT, SERVICE_TIER];
 }
 
 /// A number setting's bounds, as core checks them.

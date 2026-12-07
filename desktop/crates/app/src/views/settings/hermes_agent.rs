@@ -380,6 +380,7 @@ fn ready(
         chat.push(choice_row(
             &drawn,
             s,
+            editable(stores, &f.key, cx),
             f,
             l.desktop_hermes_personality(),
             Some(l.desktop_hermes_personality_help()),
@@ -405,6 +406,7 @@ fn ready(
         chat.push(choice_row(
             &drawn,
             s,
+            editable(stores, &f.key, cx),
             f,
             l.desktop_hermes_time_zone(),
             None,
@@ -442,6 +444,7 @@ fn ready(
         chat.push(choice_row(
             &drawn,
             s,
+            editable(stores, &f.key, cx),
             f,
             l.desktop_hermes_image_input(),
             None,
@@ -462,6 +465,7 @@ fn ready(
         safety.push(choice_row(
             &drawn,
             s,
+            editable(stores, &f.key, cx),
             f,
             l.desktop_hermes_approval_mode(),
             Some(l.desktop_hermes_approval_mode_help()),
@@ -479,6 +483,7 @@ fn ready(
         );
         safety.push(number_row(
             s,
+            editable(stores, &f.key, cx),
             f,
             l.desktop_hermes_approval_timeout(),
             Some(l.desktop_hermes_approval_timeout_help()),
@@ -533,6 +538,7 @@ fn ready(
         let unit = unit_of(&l.desktop_hermes_days_value(n), n);
         archiving.push(number_row(
             s,
+            editable(stores, &f.key, cx),
             f,
             l.desktop_hermes_auto_archive_after(),
             None,
@@ -596,6 +602,7 @@ fn model_rows(
         };
         rows.push(number_row(
             s,
+            editable(stores, &f.key, cx),
             f,
             title,
             Some(help),
@@ -622,6 +629,7 @@ fn model_rows(
         rows.push(choice_row(
             drawn,
             s,
+            editable(stores, &f.key, cx),
             &shown,
             l.desktop_reasoning_effort(),
             Some(l.desktop_hermes_reasoning_default_help()),
@@ -647,6 +655,7 @@ fn model_rows(
         rows.push(choice_row(
             drawn,
             s,
+            editable(stores, &f.key, cx),
             &shown,
             l.desktop_hermes_speed(),
             Some(l.desktop_hermes_speed_help()),
@@ -657,6 +666,14 @@ fn model_rows(
         ));
     }
     rows
+}
+
+/// Whether `key`'s control is enabled: what its send asks
+/// ([`HermesAdminStore::can_change_agent_setting`]).
+///
+/// [`HermesAdminStore::can_change_agent_setting`]: crate::stores::hermes_admin::HermesAdminStore::can_change_agent_setting
+fn editable(stores: &Stores, key: &str, cx: &App) -> bool {
+    stores.hermes_admin.read(cx).can_change_agent_setting(key)
 }
 
 /// Whether the default model takes a reasoning effort: yes unless the
@@ -725,6 +742,7 @@ fn note(text: String, cx: &App) -> AnyElement {
 fn choice_row(
     drawn: &Opened,
     s: &AgentSettings,
+    editable: bool,
     f: &Field,
     title: String,
     help: Option<String>,
@@ -742,7 +760,7 @@ fn choice_row(
         &title,
         choices,
         &selected,
-        !s.can_change(&f.key),
+        !editable,
         window,
         cx,
     );
@@ -811,6 +829,7 @@ fn toggle_row(
 #[allow(clippy::too_many_arguments)]
 fn number_row(
     s: &AgentSettings,
+    editable: bool,
     f: &Field,
     title: String,
     help: Option<String>,
@@ -820,7 +839,6 @@ fn number_row(
     cx: &mut App,
 ) -> AnyElement {
     let t = cx.conduit().clone();
-    let editable = s.can_change(&f.key);
     let shown_unreadable = f.value.unreadable.then(|| value(UNREADABLE, cx));
     let field = div()
         .id(SharedString::from(format!("hermes-setting-{}", f.key)))
