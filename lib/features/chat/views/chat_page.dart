@@ -1376,6 +1376,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           nextOffset: merged.nextOffset,
           nextCursor: merged.nextCursor,
           honoredLatest: page.honoredLatest,
+          byCursor: page.byCursor,
           isLoadingOlder: existingPaging?.isLoadingOlder ?? false,
           olderRequest: existingPaging?.olderRequest,
         ),
@@ -1421,6 +1422,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         sessionId,
         offset: paging.nextOffset ?? 0,
         cursor: paging.nextCursor,
+        before: paging.nextCursor == null
+            ? hermesOldestRowId(paging.loadedRaw)
+            : null,
       );
       if (!mounted ||
           !identical(ref.read(hermesApiServiceProvider), service) ||
@@ -1533,6 +1537,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           nextOffset: prepended.nextOffset,
           nextCursor: prepended.nextCursor,
           honoredLatest: latestPaging.honoredLatest,
+          byCursor: latestPaging.byCursor,
           isLoadingOlder: false,
         ),
       );

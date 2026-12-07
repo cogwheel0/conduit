@@ -3234,12 +3234,15 @@ void main() {
             62,
             ['0:50', '49:10', '58:50'],
           ),
+          // The undo lands after the page was read: the page keeps what it
+          // read, and the reads behind it find its first row where the undo
+          // moved it, so the next page starts where the chat now is.
           (
             'an undo',
             (rows) => rows.removeRange(68, 70),
-            68,
+            70,
             58,
-            ['0:50', '49:10', '0:50', '49:10'],
+            ['0:50', '49:10', '40:10', '49:50'],
           ),
         ]) {
       test('reads its newest rows from a question on, never a turn cut off '
@@ -3331,6 +3334,92 @@ void main() {
       check(older.hasOlder).isFalse();
     });
 
+    // An older page is read from the place last known for the oldest row
+    // the window holds (row 71 of 120 here, its offset 50), overlapping the
+    // window by that row: on a chat that did not move it is one request,
+    // and when rows were taken off or added since (by another client, say)
+    // the page still starts right behind row 71. When row 71 itself is gone
+    // the read fails rather than join a page it cannot place.
+    for (final (change, alter, ids, nextOffset, offsets)
+        in <
+          (
+            String,
+            void Function(List<Map<String, Object?>>),
+            List<int>?,
+            int?,
+            List<String>,
+          )
+        >[
+          (
+            'nothing moved',
+            (_) {},
+            [for (var i = 23; i <= 70; i++) i],
+            98,
+            ['49'],
+          ),
+          (
+            'rows taken off after the window',
+            (rows) => rows.removeRange(110, 120),
+            [for (var i = 61; i <= 70; i++) i],
+            50,
+            ['49', '0'],
+          ),
+          (
+            'rows added after the window',
+            (rows) => rows.addAll([
+              for (var i = 121; i <= 130; i++)
+                {
+                  'id': i,
+                  'role': i.isOdd ? 'user' : 'assistant',
+                  'content': 'row-$i',
+                },
+            ]),
+            [for (var i = 33; i <= 70; i++) i],
+            98,
+            ['49'],
+          ),
+          (
+            "the window's oldest row taken off",
+            (rows) => rows.removeRange(60, 80),
+            null,
+            null,
+            ['49', '0'],
+          ),
+        ]) {
+      test('an older page meets the rows held when $change', () async {
+        final queries = <Map<String, String>>[];
+        final totalRows = <Map<String, Object?>>[
+          for (var i = 1; i <= 120; i++)
+            {
+              'id': i,
+              'role': i.isOdd ? 'user' : 'assistant',
+              'content': 'row-$i',
+            },
+        ];
+        alter(totalRows);
+        final service = _service(
+          _Authority(),
+          rest: _newestFirst(totalRows, queries),
+        );
+
+        final read = service.getSessionMessagesPage(
+          'local-1',
+          offset: 50,
+          before: 71,
+        );
+
+        if (ids == null) {
+          await check(read).throws<StateError>();
+        } else {
+          final page = await read;
+          check(page.messages.map((row) => row['id'])).deepEquals(ids);
+          check(page.nextOffset).equals(nextOffset);
+        }
+        check(queries.take(offsets.length).map((query) => query['offset']))
+            .deepEquals(offsets);
+      });
+    }
+
     // A gateway that pages one row at a time: reading back for a question
     // from a page that holds none takes nothing new on each read, and stops
     // rather than read the same row without end.
@@ -3369,7 +3458,8 @@ void main() {
       final page = await service.getSessionMessagesPage('local-1');
 
       check(page.messages.map((row) => row['id'])).deepEquals([5]);
-      check(reads).isLessOrEqual(3);
+      // The open tries the read back three times, then shows what it read.
+      check(reads).isLessOrEqual(6);
     });
 
     // A chat whose loaded window ends at the last row of a long turn T gets
@@ -3567,6 +3657,46 @@ void main() {
       check(tail.nextCursor).equals('cur-2');
       check(gateway.calls('session.transcript').map((p) => p['limit']))
           .deepEquals([kHermesDesktopTranscriptTailPageSize, 10]);
+    });
+
+    // A Bot Chat page with no question reads back for one; a gateway that
+    // then hands out new cursors for empty pages is read a few times, and
+    // the page is shown as first read, its own cursor kept.
+    test('a Bot Chat page reading back for its question stops when empty '
+        'pages never end', () async {
+      final gateway = _Authority();
+      var reads = 0;
+      gateway.handler = (method, params) {
+        if (method == 'session.transcript' && params['order'] == 'latest') {
+          if (++reads > 100) throw const _Refusal(-32000, 'read too long');
+          return {
+            'session_id': params['session_id'],
+            'rows': params['cursor'] == null
+                ? [
+                    {
+                      'row_kind': 'message',
+                      'row_id': 21,
+                      'role': 'assistant',
+                      'text': 'Bot row 21',
+                    },
+                  ]
+                : const <Object?>[],
+            'next_cursor': 'cur-$reads',
+            'reset': false,
+          };
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+      final stored = await service.openBotChat(
+        const HermesBot(name: 'default', title: 'Synthetic bot'),
+      );
+
+      final tail = await service.getSessionMessagesPage(stored);
+
+      check(tail.messages.map((r) => r['row_id'])).deepEquals([21]);
+      check(tail.nextCursor).equals('cur-1');
+      check(reads).isLessOrEqual(21);
     });
 
     // A gateway that keeps handing out new cursors for empty pages: a read

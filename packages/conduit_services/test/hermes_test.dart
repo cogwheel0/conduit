@@ -1147,6 +1147,8 @@ void main() {
     // A settled turn drops what the service kept of the transcript, not the
     // window it paged: the chat still says older rows are there.
     hermes.forget('sess-1');
+    // Asked before a read refills what was forgotten.
+    expect(hermes.hasOlder('sess-1'), isTrue);
     expect((await chats.get(chatId))!.hasOlder, isTrue);
 
     // The page that uses up the older rows answers with the whole window: a
@@ -1233,11 +1235,12 @@ void main() {
     'content': 'Message $id',
   };
 
-  // A read paged by cursor (a Bot Chat) answers any offset with its newest
-  // rows: after a change, the older page that reads the window again ends
-  // instead of asking for the same rows without end.
-  test('an older page after a change ends when the reads stop reaching '
-      'back', () async {
+  // A gateway that answers any offset with its newest rows: the walk back
+  // after a change cannot meet the rows it holds, so the older page fails
+  // as one to try again, rather than read without end or report success.
+  // Once offsets are honoured again, the next ask brings the older rows.
+  test('an older page after a change fails when the reads stop reaching '
+      'back, and the next ask reads it', () async {
     await connect();
     final rows = [for (var i = 1; i <= 70; i++) messageRow(i)];
     var ignoring = false;
@@ -1255,16 +1258,20 @@ void main() {
     ignoring = true;
     hermes.forget('sess-1');
     final asked = queries.length;
+    await expectLater(
+      chats.loadOlder(chatId),
+      throwsA(isA<RpcError>().having((e) => e.retryable, 'retryable', isTrue)),
+    );
+    // The newest rows, then the bounded search for the row the walk holds.
+    expect(queries.length - asked, inInclusiveRange(2, 6));
+
+    ignoring = false;
     final older = await chats.loadOlder(chatId);
 
-    // The walk back read the newest rows, then the same rows again for the
-    // older offset, and stopped; the older page was asked once, and none of
-    // the newest rows it was answered with came back as older ones.
-    expect(queries.length - asked, 3);
-    expect(
-      older.messages.map((message) => message.content),
-      everyElement(isIn([for (var i = 21; i <= 70; i++) 'Message $i'])),
-    );
+    expect(older.hasOlder, isFalse);
+    expect(older.messages.map((message) => message.content), [
+      for (var i = 1; i <= 130; i++) 'Message $i',
+    ]);
   });
 
   // Rows arriving between two reads of the walk back move the offsets: the
@@ -1299,6 +1306,31 @@ void main() {
 
     expect(older.messages.map((message) => message.content), [
       for (var i = 1; i <= 120; i++) 'Message $i',
+    ]);
+  });
+
+  // Another client takes the newest rows off while the Mac holds the newest
+  // page, and this chat is not told: the next older page still starts right
+  // behind the rows the chat holds, none skipped.
+  test('an older page after another client takes rows off starts right '
+      'behind the window', () async {
+    await connect();
+    final rows = [for (var i = 1; i <= 120; i++) messageRow(i)];
+    await useTailGateway(rows);
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+    );
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId('sess-1');
+    expect((await chats.get(chatId))!.messages.first.content, 'Message 71');
+
+    rows.removeRange(110, 120);
+    final older = await chats.loadOlder(chatId);
+
+    expect(older.messages.map((message) => message.content), [
+      for (var i = 61; i <= 70; i++) 'Message $i',
     ]);
   });
 

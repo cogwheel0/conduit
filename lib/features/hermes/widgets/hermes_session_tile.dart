@@ -568,6 +568,7 @@ Future<void> openHermesSessionReading(
           nextOffset: tailPage.nextOffset,
           nextCursor: tailPage.nextCursor,
           honoredLatest: tailPage.honoredLatest,
+          byCursor: tailPage.byCursor,
         ),
       );
     } else {

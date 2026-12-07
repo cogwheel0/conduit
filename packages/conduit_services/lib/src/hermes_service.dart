@@ -1309,6 +1309,7 @@ final class HermesService {
         nextOffset: merged.nextOffset,
         nextCursor: merged.nextCursor,
         honoredLatest: page.honoredLatest,
+        byCursor: page.byCursor,
       );
     } else {
       // A REST copy opens with the earlier messages this device keeps for it.
@@ -1477,6 +1478,9 @@ final class HermesService {
         sessionId,
         offset: paging.nextOffset ?? 0,
         cursor: paging.nextCursor,
+        before: paging.nextCursor == null
+            ? hermesOldestRowId(paging.loadedRaw)
+            : null,
       ),
     );
     if (generation != _serverGeneration) {
@@ -1556,6 +1560,7 @@ final class HermesService {
       nextOffset: prepended.nextOffset,
       nextCursor: prepended.nextCursor,
       honoredLatest: latestPaging.honoredLatest,
+      byCursor: latestPaging.byCursor,
     );
     // A window that already used up the older rows is not walked back by a
     // page another window asked for earlier.
@@ -1582,68 +1587,36 @@ final class HermesService {
   /// oldest on, read again newest first. An undo or an edit took rows off
   /// the session's end, or a reply added some, so the offset of the next
   /// older page is the count of those rows, and only they may make up the
-  /// window an older page completes. A window paged by cursor (a Bot Chat)
-  /// is not moved by offsets and stays as it is. Reads that stop meeting
-  /// (rows were taken off between them) start over, a few times; past that
-  /// the window stays as it was.
+  /// window an older page completes. Each read behind the newest page must
+  /// meet the rows read before it ([readHermesRowsBefore]); one that cannot
+  /// fails the rebase, and the window stays as it was for the next ask to
+  /// try again. A window paged by cursor (a Bot Chat) is not moved by
+  /// offsets and stays as it is.
   Future<HermesTranscriptPagingState> _rebasedPaging(
     HermesDesktopApiService service,
     HermesTranscriptPagingState paging,
   ) async {
-    if (!paging.honoredLatest || paging.nextCursor != null) return paging;
-    int? oldest;
-    for (final row in paging.loadedRaw) {
-      final rowId = hermesTranscriptRowId(row);
-      if (rowId != null && (oldest == null || rowId < oldest)) oldest = rowId;
+    if (!paging.honoredLatest || paging.byCursor || paging.nextCursor != null) {
+      return paging;
     }
-    if (oldest == null) return paging;
-    for (var attempt = 0; attempt < 3; attempt++) {
-      final rebased = await _rebaseFrom(service, paging, oldest);
-      if (rebased != null) return rebased;
-    }
-    return paging;
-  }
-
-  /// One pass of [_rebasedPaging] back to row [from]; null when two reads
-  /// no longer meet. Each read after the first overlaps the window by a row
-  /// and joins it there by row id: rows a reply adds between reads move the
-  /// offsets, and would otherwise come twice.
-  Future<HermesTranscriptPagingState?> _rebaseFrom(
-    HermesDesktopApiService service,
-    HermesTranscriptPagingState paging,
-    int from,
-  ) async {
+    final from = hermesOldestRowId(paging.loadedRaw);
+    if (from == null) return paging;
     bool atOrAfter(Map<String, dynamic> row) =>
         (hermesTranscriptRowId(row) ?? from) >= from;
+    var page = await service.getSessionMessagesPage(paging.sessionId);
+    if (!page.honoredLatest || page.byCursor) return paging;
     final window = <Map<String, dynamic>>[];
-    while (true) {
-      final page = await service.getSessionMessagesPage(
-        paging.sessionId,
-        offset: window.isEmpty ? 0 : window.length - 1,
-      );
-      if (!page.honoredLatest || page.byCursor) return paging;
+    for (var reads = 1; ; reads++) {
       final rows = [...page.leading, ...page.messages];
-      var older = rows;
-      if (window.isNotEmpty) {
-        final edge = hermesTranscriptRowId(window.first);
-        final meet = edge == null
-            ? -1
-            : rows.lastIndexWhere((row) => hermesTranscriptRowId(row) == edge);
-        if (meet < 0) return null;
-        older = rows.sublist(0, meet);
-        // A read that brings nothing older while more is said to be there
-        // would be asked again without end: the window stays as it was.
-        if (older.isEmpty && page.hasOlder) return paging;
-      }
-      final reached = older.any(
+      final reached = rows.any(
         (row) => (hermesTranscriptRowId(row) ?? from) <= from,
       );
       window.insertAll(0, [
-        for (final row in older)
+        for (final row in rows)
           if (atOrAfter(row)) row,
       ]);
-      if (reached || !page.hasOlder || older.isEmpty) {
-        final hasOlder = page.hasOlder || older.any((row) => !atOrAfter(row));
+      if (reached || !page.hasOlder || rows.isEmpty) {
+        final hasOlder = page.hasOlder || rows.any((row) => !atOrAfter(row));
         return HermesTranscriptPagingState(
           sessionId: paging.sessionId,
           loadedRaw: window,
@@ -1652,6 +1625,20 @@ final class HermesService {
           honoredLatest: true,
         );
       }
+      final anchor = window.isEmpty
+          ? null
+          : hermesTranscriptRowId(window.first);
+      // As many pages as a chat's whole read takes.
+      if (anchor == null || reads >= 400) {
+        throw StateError(
+          'This Hermes chat could not be read again from here. Try again.',
+        );
+      }
+      page = await service.getSessionMessagesPage(
+        paging.sessionId,
+        offset: window.length,
+        before: anchor,
+      );
     }
   }
 

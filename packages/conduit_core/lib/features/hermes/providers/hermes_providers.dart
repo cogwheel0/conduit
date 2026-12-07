@@ -2702,6 +2702,7 @@ final class HermesTranscriptPagingState {
     this.nextOffset,
     this.nextCursor,
     this.honoredLatest = false,
+    this.byCursor = false,
     this.isLoadingOlder = false,
     this.olderRequest,
   });
@@ -2712,6 +2713,10 @@ final class HermesTranscriptPagingState {
   final int? nextOffset;
   final String? nextCursor;
   final bool honoredLatest;
+
+  /// Whether the window pages by cursor (a Bot Chat), even once no cursor
+  /// is left ([HermesTranscriptPage.byCursor]).
+  final bool byCursor;
   final bool isLoadingOlder;
 
   /// The older-page read the spinner belongs to: a read that started before
@@ -2736,6 +2741,7 @@ final class HermesTranscriptPagingState {
     nextOffset: clearNextOffset ? null : (nextOffset ?? this.nextOffset),
     nextCursor: clearNextCursor ? null : (nextCursor ?? this.nextCursor),
     honoredLatest: honoredLatest ?? this.honoredLatest,
+    byCursor: byCursor,
     isLoadingOlder: isLoadingOlder ?? this.isLoadingOlder,
     olderRequest: clearOlderRequest ? null : (olderRequest ?? this.olderRequest),
   );
@@ -2774,6 +2780,7 @@ HermesTranscriptPagingState? shiftHermesPagingAfterUndo(
         : (nextOffset - removedRowIds.length).clamp(0, nextOffset),
     nextCursor: paging.nextCursor,
     honoredLatest: paging.honoredLatest,
+    byCursor: paging.byCursor,
     isLoadingOlder: paging.isLoadingOlder,
     olderRequest: paging.olderRequest,
   );

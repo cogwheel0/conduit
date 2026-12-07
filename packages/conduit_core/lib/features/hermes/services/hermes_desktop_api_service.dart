@@ -249,6 +249,89 @@ loadHermesDesktopSingleTranscriptPage(
   }
 }
 
+/// The smallest row id among [rows]: the oldest row a window holds, which an
+/// older page must meet. Null when no row knows its id.
+int? hermesOldestRowId(Iterable<Map<String, dynamic>> rows) {
+  int? oldest;
+  for (final row in rows) {
+    final rowId = hermesTranscriptRowId(row);
+    if (rowId != null && (oldest == null || rowId < oldest)) oldest = rowId;
+  }
+  return oldest;
+}
+
+/// The rows of a session just older than row [anchor] (the oldest row a
+/// window holds), read newest first by offset, and where [anchor] now sits.
+///
+/// Every read of older rows by offset goes through here, so that no row is
+/// joined to a window without proof that it meets it. The read is asked at
+/// [guess], the newest-first index last known for [anchor], so that [anchor]
+/// is the newest row it returns while nothing moved: it overlaps what the
+/// window holds by that one row, and costs no extra request. Rows added or
+/// taken off since (here or by another client) move [anchor]; it is then
+/// looked for by row id, which only grows along a session, a few reads at
+/// most. Null when it cannot be found: the caller keeps what it holds and
+/// its position, and says the read failed.
+///
+/// [read] reads [limit] rows newest first from an offset, chronologically
+/// ordered, with the limit the server applied; null when the server did not
+/// read newest first.
+Future<({List<Map<String, dynamic>> older, int anchorIndex, bool more})?>
+readHermesRowsBefore({
+  required int anchor,
+  required int guess,
+  required int limit,
+  required Future<({List<Map<String, dynamic>> rows, int limit})?> Function(
+    int offset,
+    int limit,
+  )
+  read,
+  int maxReads = 4,
+}) async {
+  var at = max(0, guess);
+  for (var reads = 0; reads < maxReads; reads++) {
+    final page = await read(at, limit);
+    if (page == null) return null;
+    final rows = page.rows;
+    final full = rows.length >= page.limit;
+    final meet = rows.lastIndexWhere(
+      (row) => hermesTranscriptRowId(row) == anchor,
+    );
+    if (meet >= 0) {
+      final anchorIndex = at + rows.length - 1 - meet;
+      final older = rows.sublist(0, meet);
+      // The anchor closes the read and older rows are past it: read again
+      // with the anchor as the newest row.
+      if (older.isEmpty && full) {
+        if (anchorIndex == at) return null;
+        at = anchorIndex;
+        continue;
+      }
+      return (older: older, anchorIndex: anchorIndex, more: full);
+    }
+    if (rows.isEmpty) {
+      if (at == 0) return null;
+      at = max(0, at - (limit - 1));
+      continue;
+    }
+    final newest = hermesTranscriptRowId(rows.last);
+    final oldest = hermesTranscriptRowId(rows.first);
+    if (newest == null || oldest == null) return null;
+    if (newest < anchor) {
+      // Rows were taken off after the anchor: it sits nearer the newest.
+      if (at == 0) return null;
+      at = max(0, at - (limit - 1));
+    } else if (oldest > anchor && full) {
+      // Rows were added after the anchor: it sits further back.
+      at = at + rows.length - 1;
+    } else {
+      // The anchor would be in this read and is not: it was taken off.
+      return null;
+    }
+  }
+  return null;
+}
+
 /// Prepends an older page onto [existingRaw], deduplicating by durable
 /// `row_id` when new turns shifted an offset-paged window.
 ({
@@ -951,16 +1034,23 @@ final class HermesDesktopApiService
     String id, {
     CancelToken? cancelToken,
   }) => _runtimeGetSessionMessages(id, cancelToken: cancelToken);
+  /// A page of session [id]'s transcript, newest first from [offset] or
+  /// [cursor]. [before] is the row id of the oldest row the caller holds,
+  /// which an older page read by [offset] must meet
+  /// ([readHermesRowsBefore]); the read fails rather than return a page it
+  /// cannot join.
   Future<HermesTranscriptPage> getSessionMessagesPage(
     String id, {
     int offset = 0,
     String? cursor,
+    int? before,
     int limit = kHermesDesktopTranscriptTailPageSize,
     CancelToken? cancelToken,
   }) => _runtimeGetSessionMessagesPage(
     id,
     offset: offset,
     cursor: cursor,
+    before: before,
     limit: limit,
     cancelToken: cancelToken,
   );

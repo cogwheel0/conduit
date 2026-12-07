@@ -735,10 +735,14 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     var cursor = page.nextCursor;
     var limit = kHermesDesktopTranscriptLookBackSlice;
     final seen = <String>{};
+    // Empty pages with ever new cursors would be read without end: past a
+    // few reads the page is shown as first read, its own cursor kept.
+    var reads = 0;
     while (cursor != null &&
         rows.isNotEmpty &&
         !holdsQuestion(rows) &&
         seen.add(cursor)) {
+      if (++reads > 20) return page;
       final older = await _tryReadCanonicalBotChatTranscriptPage(
         storedId,
         cursor: cursor,
@@ -929,6 +933,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     String id, {
     int offset = 0,
     String? cursor,
+    int? before,
     int limit = kHermesDesktopTranscriptTailPageSize,
     CancelToken? cancelToken,
   }) async {
@@ -1052,80 +1057,121 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         return rawLimit is int && rawLimit > 0 ? rawLimit : read.usedLimit;
       }
 
-      // [read] as a page that opens at a question: a reply shown without its
-      // question can be neither retried nor branched from. Rows before the
-      // page's first question end an earlier turn, and are left to the older
-      // page, which then starts with them. A page that holds no question
-      // (one turn longer than a page) reads back for it, a slice first. Each
-      // read behind it overlaps it by a row and joins it by row id, as the
-      // session may have changed between them: rows a reply added since are
-      // the page's already, and a read that no longer meets it (rows were
-      // taken off) gives null.
-      Future<HermesTranscriptPage?> fromQuestion(
-        ({Map<String, dynamic> response, int usedLimit}) read, {
+      Future<({List<Map<String, dynamic>> rows, int limit})?> readRows(
+        int at,
+        int pageLimit,
+      ) async {
+        final read = await loadHermesDesktopSingleTranscriptPage(
+          (asked) => readNewestFirst(at, asked),
+          pageSize: pageLimit,
+        );
+        if (!hermesDesktopPageHonorsLatestOrder(read.response)) return null;
+        return (
+          rows: _objects(read.response, 'messages'),
+          limit: limitOf(read),
+        );
+      }
+
+      // [rows], newest first down to the row [nextOffset] counts to, as a
+      // page that opens at a question: a reply shown without its question
+      // can be neither retried nor branched from. Rows before the first
+      // question end an earlier turn, and are left to the older page, which
+      // then starts with them. Rows that hold no question (one turn longer
+      // than a page) read back for one, a slice first, each read checked
+      // against the rows held ([readHermesRowsBefore]); null when one cannot
+      // be.
+      Future<HermesTranscriptPage?> fromRows(
+        List<Map<String, dynamic>> rows, {
+        required int nextOffset,
+        required bool hasOlder,
+        required int pageLimit,
         bool lookBack = true,
       }) async {
-        final rows = _objects(read.response, 'messages');
-        final effectiveLimit = limitOf(read);
-        final rawOffset = _object(read.response['pagination'])['offset'];
-        final effectiveOffset = rawOffset is int && rawOffset >= 0
-            ? rawOffset
-            : offset;
         var pageRows = rows;
         var leading = const <Map<String, dynamic>>[];
-        var hasOlder = rows.length >= effectiveLimit;
-        var nextOffset = effectiveOffset + rows.length;
+        var olderRemain = hasOlder;
+        var reachedTo = nextOffset;
         final firstQuestion = rows.indexWhere(
           (row) => hermesTranscriptUserContent(row) != null,
         );
         if (firstQuestion > 0) {
           leading = rows.sublist(0, firstQuestion);
           pageRows = rows.sublist(firstQuestion);
-          nextOffset -= firstQuestion;
-          hasOlder = true;
+          reachedTo -= firstQuestion;
+          olderRemain = true;
         }
-        var readLimit = min(kHermesDesktopTranscriptLookBackSlice, limit);
+        var readLimit = min(kHermesDesktopTranscriptLookBackSlice, pageLimit);
         while (lookBack &&
             firstQuestion < 0 &&
-            hasOlder &&
+            olderRemain &&
             pageRows.isNotEmpty &&
             hermesTranscriptUserContent(pageRows.first) == null) {
           final firstRow = hermesTranscriptRowId(pageRows.first);
           if (firstRow == null) break;
-          final readFrom = nextOffset - 1;
           final asked = readLimit;
-          readLimit = effectiveLimit;
-          final older = await loadHermesDesktopSingleTranscriptPage(
-            (pageLimit) => readNewestFirst(readFrom, pageLimit),
-            pageSize: asked,
-          );
-          if (!hermesDesktopPageHonorsLatestOrder(older.response)) break;
-          final olderRows = _objects(older.response, 'messages');
-          final meet = olderRows.lastIndexWhere(
-            (row) => hermesTranscriptRowId(row) == firstRow,
-          );
-          if (meet < 0) return null;
-          final before = olderRows.sublist(0, meet);
+          readLimit = pageLimit;
+          final ({
+            List<Map<String, dynamic>> older,
+            int anchorIndex,
+            bool more,
+          })?
+          found;
+          try {
+            found = await readHermesRowsBefore(
+              anchor: firstRow,
+              guess: reachedTo - 1,
+              limit: asked,
+              read: readRows,
+            );
+          } on HermesResponseTooLargeException {
+            // On an open, the rows already read are shown as they are.
+            if (!isInitialTail) rethrow;
+            break;
+          }
+          if (found == null) return null;
+          final before = found.older;
           final question = before.lastIndexWhere(
             (row) => hermesTranscriptUserContent(row) != null,
           );
           final taken = question < 0 ? before : before.sublist(question);
-          final reachedTo = readFrom + olderRows.length - meet + taken.length;
-          // A read that takes nothing and moves no further back would be
-          // asked again without end.
-          if (taken.isEmpty && reachedTo <= nextOffset) break;
           if (question > 0) leading = before.sublist(0, question);
           pageRows = [...taken, ...pageRows];
-          nextOffset = reachedTo;
-          hasOlder = question > 0 || olderRows.length >= limitOf(older);
+          reachedTo = found.anchorIndex + 1 + taken.length;
+          olderRemain = question > 0 || found.more;
           if (question >= 0) break;
         }
         return HermesTranscriptPage(
           messages: pageRows,
-          hasOlder: hasOlder,
-          nextOffset: hasOlder ? nextOffset : null,
+          hasOlder: olderRemain,
+          nextOffset: olderRemain ? reachedTo : null,
           honoredLatest: true,
           leading: leading,
+        );
+      }
+
+      // An older page joins the rows the caller holds only where it meets
+      // them: read from [before]'s last known place, checked by row id, and
+      // failed rather than joined when it cannot be found.
+      if (before != null && !isInitialTail) {
+        for (var attempt = 0; attempt < 3; attempt++) {
+          final found = await readHermesRowsBefore(
+            anchor: before,
+            guess: offset - 1,
+            limit: limit,
+            read: readRows,
+          );
+          if (found == null) break;
+          final page = await fromRows(
+            found.older,
+            nextOffset: found.anchorIndex + 1 + found.older.length,
+            hasOlder: found.more,
+            pageLimit: limit,
+          );
+          if (page != null) return page;
+        }
+        throw StateError(
+          'This Hermes chat changed while its earlier messages were read. '
+          'Try again.',
         );
       }
 
@@ -1136,9 +1182,10 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       final response = fetched.response;
       final rows = _objects(response, 'messages');
       if (hermesDesktopPageHonorsLatestOrder(response)) {
-        // Reads that no longer meet start again from a fresh page, a few
-        // times; past that the page is shown as read.
+        // Reads behind the page that no longer meet it start again from a
+        // fresh page, a few times; past that the page is shown as read.
         var shown = fetched;
+        HermesTranscriptPage? asRead;
         for (var attempt = 0; attempt < 3; attempt++) {
           if (attempt > 0) {
             final again = await loadHermesDesktopSingleTranscriptPage(
@@ -1148,10 +1195,23 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
             if (!hermesDesktopPageHonorsLatestOrder(again.response)) break;
             shown = again;
           }
-          final page = await fromQuestion(shown);
+          final shownRows = _objects(shown.response, 'messages');
+          final shownLimit = limitOf(shown);
+          final rawOffset = _object(shown.response['pagination'])['offset'];
+          final from = rawOffset is int && rawOffset >= 0 ? rawOffset : offset;
+          Future<HermesTranscriptPage?> pageOf({bool lookBack = true}) =>
+              fromRows(
+                shownRows,
+                nextOffset: from + shownRows.length,
+                hasOlder: shownRows.length >= shownLimit,
+                pageLimit: shownLimit,
+                lookBack: lookBack,
+              );
+          final page = await pageOf();
           if (page != null) return page;
+          asRead = (await pageOf(lookBack: false))!;
         }
-        return (await fromQuestion(shown, lookBack: false))!;
+        return asRead!;
       }
       // Legacy gateway ignored `order=latest` and returned oldest-first rows.
       if (!isInitialTail) {
