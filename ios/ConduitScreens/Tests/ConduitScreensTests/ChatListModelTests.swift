@@ -365,18 +365,51 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertEqual(host.count(Methods.ChatsFolder.self), 3, "asked afresh as it opens")
   }
 
-  func testPullToRefreshPullsAndAsksOpenFoldersAgain() async {
+  func testPullToRefreshAsksOpenFoldersAgainOnceItHasPulled() async {
     let kites = FolderSummary(id: "f", name: "Kites", expanded: true)
-    host.answer(Methods.ChatsFolder.self, FolderContents(folder: kites))
+    // An older chat in the folder, past the listed page, was deleted
+    // elsewhere: the list's own chats do not change.
+    host.answer(
+      Methods.ChatsFolder.self,
+      FolderContents(folder: kites, chats: [chat("old", folderId: "f"), chat("gone", folderId: "f")]),
+      FolderContents(folder: kites, chats: [chat("old", folderId: "f")]))
     let model = await opened(list([chat("a")], folders: [kites]))
-    host.answer(Methods.ChatsRefresh.self, list([chat("a"), chat("b")], folders: [kites]))
+    XCTAssertEqual(
+      ids(model), ["header:folders", "folder:f", "chat:f/old", "chat:f/gone", "header:recent", "chat:a"])
+    host.hold(Methods.ChatsRefresh.self)
+    host.answer(Methods.ChatsRefresh.self, list([chat("a")], folders: [kites]))
+
+    let refreshing = Task { await model.refresh() }
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 1, "not while the pull runs")
+    host.release(Methods.ChatsRefresh.self)
+    await refreshing.value
+    await settle()
+
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
+    XCTAssertEqual(ids(model), ["header:folders", "folder:f", "chat:f/old", "header:recent", "chat:a"])
+  }
+
+  func testPullToRefreshAsksAgainForAFolderWhoseFirstAnswerIsStillOut() async {
+    let kites = FolderSummary(id: "f", name: "Kites", expanded: true)
+    host.hold(Methods.ChatsFolder.self)
+    host.answer(
+      Methods.ChatsFolder.self,
+      FolderContents(folder: kites, chats: [chat("gone", folderId: "f")]),
+      FolderContents(folder: kites))
+    let model = await opened(list([chat("a")], folders: [kites]))
+    host.answer(Methods.ChatsRefresh.self, list([chat("a")], folders: [kites]))
 
     await model.refresh()
     await settle()
-
-    XCTAssertEqual(host.count(Methods.ChatsRefresh.self), 1)
     XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
-    XCTAssertEqual(ids(model), ["header:folders", "folder:f", "header:recent", "chat:a", "chat:b"])
+    // The answer read before the pull comes last of all, and is not shown.
+    host.release(Methods.ChatsFolder.self, newest: true)
+    await settle()
+    host.release(Methods.ChatsFolder.self)
+    await settle()
+
+    XCTAssertEqual(ids(model), ["header:folders", "folder:f", "header:recent", "chat:a"])
   }
 
   func testPickingAChatSpinsItsRowUntilFlutterAnswers() async {

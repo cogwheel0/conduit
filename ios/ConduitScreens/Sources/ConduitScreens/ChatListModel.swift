@@ -369,9 +369,16 @@ public final class ChatListModel: ObservableObject {
     }
     sent += 1
     let request = sent
-    for id in folderContents.keys { loadContents(of: id) }
     guard let answer = try? await client.call(Methods.ChatsRefresh.self) else { return }
+    // Asked once the pull has removed what was deleted elsewhere: a read
+    // beside it could answer from the store as it was, and a chat past the
+    // listed page leaves the list's own chats unchanged to ask again by.
+    // A folder whose first answer is still out is asked again too; one the
+    // new list already asked again is not.
+    let open = Set(folderContents.keys).union(folderLoading)
+    let asked = folderRequests
     show(answer, answering: request)
+    for id in open where folderRequests[id] == asked[id] { loadContents(of: id) }
   }
 
   /// The next page, when a row near the end shows. A page whose chats
