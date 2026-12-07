@@ -124,6 +124,7 @@ final class HermesService {
     _opened.clear();
     _onPage.clear();
     _paging.clear();
+    _pagingMoved.clear();
   }
 
   ProviderSubscription<bool>? _scheduledWatch;
@@ -900,6 +901,7 @@ final class HermesService {
     _transcripts.remove(id);
     _previous.remove(id);
     _paging.remove(id);
+    _pagingMoved.remove(id);
     _titles.remove(id);
     _known.remove(id);
     _opened.remove(id);
@@ -1012,6 +1014,7 @@ final class HermesService {
     summary = _known[summary.id] = summary;
     _transcripts.remove(summary.id);
     _paging.remove(summary.id);
+    _pagingMoved.remove(summary.id);
     _container.invalidate(hermesSessionsProvider);
     _announce();
     return _sessionDto(summary);
@@ -1257,6 +1260,12 @@ final class HermesService {
   final Map<String, HermesTranscriptPagingState> _paging =
       <String, HermesTranscriptPagingState>{};
 
+  /// Sessions whose paged window the session may have moved under since it
+  /// was read: a [forget] (a settled turn, an undo, a restore) that no read
+  /// followed, as when the chat stays open. Their next older page starts
+  /// from the window read again ([_rebasedPaging]).
+  final Set<String> _pagingMoved = <String>{};
+
   bool hasOlder(String sessionId) => _paging[sessionId]?.hasOlder ?? false;
 
   Future<List<ChatMessage>> transcript(
@@ -1368,6 +1377,7 @@ final class HermesService {
       } else {
         _paging.remove(sessionId);
       }
+      _pagingMoved.remove(sessionId);
     }
     return List<ChatMessage>.of(messages);
   }
@@ -1385,14 +1395,30 @@ final class HermesService {
   Future<({List<ChatMessage> messages, bool hasOlder, bool reset})> loadOlder(
     String sessionId,
   ) async {
-    final paging = _paging[sessionId];
-    if (paging == null) {
+    final kept = _paging[sessionId];
+    if (kept == null) {
       return (messages: const <ChatMessage>[], hasOlder: false, reset: false);
     }
+    var paging = kept;
     final generation = _serverGeneration;
     final service = _container.read(hermesApiServiceProvider);
     if (service is! HermesDesktopApiService) {
       return (messages: const <ChatMessage>[], hasOlder: false, reset: false);
+    }
+    if (_pagingMoved.remove(sessionId)) {
+      try {
+        paging = await _guard(() => _rebasedPaging(service, kept));
+      } on Object {
+        _pagingMoved.add(sessionId);
+        rethrow;
+      }
+      if (generation != _serverGeneration) {
+        throw const RpcError(
+          code: ConduitErrorCodes.sessionExpired,
+          debugMessage: 'the Hermes connection changed during the read',
+        );
+      }
+      _paging[sessionId] = paging;
     }
     final identity = hermesSessionConnectionIdentity(
       service,
@@ -1533,6 +1559,57 @@ final class HermesService {
     );
   }
 
+  /// [paging]'s window as Hermes now holds it: its rows from the window's
+  /// oldest on, read again newest first. An undo or an edit took rows off
+  /// the session's end, or a reply added some, so the offset of the next
+  /// older page is the count of those rows, and only they may make up the
+  /// window an older page completes. A window paged by cursor (a Bot Chat)
+  /// is not moved by offsets and stays as it is.
+  Future<HermesTranscriptPagingState> _rebasedPaging(
+    HermesDesktopApiService service,
+    HermesTranscriptPagingState paging,
+  ) async {
+    if (!paging.honoredLatest || paging.nextCursor != null) return paging;
+    int? oldest;
+    for (final row in paging.loadedRaw) {
+      final rowId = hermesTranscriptRowId(row);
+      if (rowId != null && (oldest == null || rowId < oldest)) oldest = rowId;
+    }
+    if (oldest == null) return paging;
+    final from = oldest;
+    final window = <Map<String, dynamic>>[];
+    var hasOlder = false;
+    while (true) {
+      final page = await service.getSessionMessagesPage(
+        paging.sessionId,
+        offset: window.length,
+      );
+      if (!page.honoredLatest) return paging;
+      final reached = page.messages.any(
+        (row) => (hermesTranscriptRowId(row) ?? from) <= from,
+      );
+      window.insertAll(0, [
+        for (final row in page.messages)
+          if ((hermesTranscriptRowId(row) ?? from) >= from) row,
+      ]);
+      if (reached || !page.hasOlder || page.messages.isEmpty) {
+        hasOlder =
+            page.hasOlder ||
+            page.messages.any(
+              (row) => (hermesTranscriptRowId(row) ?? from) < from,
+            );
+        break;
+      }
+    }
+    return HermesTranscriptPagingState(
+      sessionId: paging.sessionId,
+      loadedRaw: window,
+      hasOlder: hasOlder,
+      nextOffset: hasOlder ? window.length : null,
+      honoredLatest: true,
+    );
+  }
+
   /// Each session's last read, whose ids a tool step's rows keep.
   final Map<String, List<ChatMessage>> _lastRead =
       <String, List<ChatMessage>>{};
@@ -1547,6 +1624,7 @@ final class HermesService {
   /// messages in that read.
   void forget(String sessionId, {List<ChatMessage>? latest}) {
     _forgets[sessionId] = (_forgets[sessionId] ?? 0) + 1;
+    if (_paging.containsKey(sessionId)) _pagingMoved.add(sessionId);
     final kept = latest ?? _transcripts[sessionId];
     _transcripts.remove(sessionId);
     if (kept != null) _previous[sessionId] = List<ChatMessage>.of(kept);

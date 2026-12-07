@@ -57,6 +57,121 @@ void main() {
     connected = true;
   }
 
+  /// A Desktop Gateway that pages [rows] as Hermes does, newest first when
+  /// asked, saved as the connection in use until the test ends. Rows the
+  /// test changes later are what it answers with. Returns the queries it
+  /// was sent.
+  Future<List<Map<String, String>>> useTailGateway(
+    List<Map<String, dynamic>> rows,
+  ) async {
+    final queries = <Map<String, String>>[];
+    final gatewayServer = await HttpServer.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+    );
+    addTearDown(() => gatewayServer.close(force: true));
+    gatewayServer.listen((request) async {
+      final path = request.uri.path;
+      if (path == '/api/ws') {
+        final ws = await WebSocketTransformer.upgrade(request);
+        ws.add(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'method': 'event',
+            'params': {
+              'type': 'gateway.ready',
+              'payload': {'session_authority': true},
+            },
+          }),
+        );
+        ws.listen((raw) {
+          final frame = jsonDecode(raw as String) as Map<String, dynamic>;
+          final id = frame['id'];
+          final method = frame['method'];
+          if (id == null) return;
+          if (method == 'session.resume') {
+            final sid =
+                (frame['params'] as Map)['session_id']?.toString() ?? 'sess-1';
+            ws.add(
+              jsonEncode({
+                'jsonrpc': '2.0',
+                'id': id,
+                'result': {
+                  'session_id': sid,
+                  'stored_session_id': sid,
+                  'running': false,
+                  'messages': const <Object?>[],
+                  'info': {'desktop_protocol': 2},
+                },
+              }),
+            );
+            return;
+          }
+          ws.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': const {}}));
+        });
+        return;
+      }
+      final response = request.response
+        ..statusCode = 200
+        ..headers.contentType = ContentType.json;
+      if (path == '/api/status') {
+        response.write(
+          jsonEncode({'auth_required': false, 'gateway_running': true}),
+        );
+      } else if (path == '/api/sessions/sess-1/messages') {
+        queries.add(Map<String, String>.from(request.uri.queryParameters));
+        final limit = int.parse(request.uri.queryParameters['limit'] ?? '50');
+        final offset = int.parse(request.uri.queryParameters['offset'] ?? '0');
+        // Both orders are honored, as a gateway's are: a client that asked
+        // for `oldest` would get the chat from its first row, not its tail.
+        final newestFirst = request.uri.queryParameters['order'] != 'oldest';
+        final List<Map<String, dynamic>> slice;
+        if (newestFirst) {
+          final end = (rows.length - offset).clamp(0, rows.length);
+          final start = (end - limit).clamp(0, end);
+          slice = rows.sublist(start, end);
+        } else {
+          final start = offset.clamp(0, rows.length);
+          final end = (start + limit).clamp(0, rows.length);
+          slice = rows.sublist(start, end);
+        }
+        response.write(
+          jsonEncode({
+            'session_id': 'sess-1',
+            'messages': slice,
+            'pagination': {
+              'limit': limit,
+              'offset': offset,
+              'order': 'latest',
+              'returned': slice.length,
+            },
+          }),
+        );
+      } else {
+        response.write('{}');
+      }
+      await response.close();
+    });
+
+    addTearDown(() async {
+      await hermes.saveSettings(
+        HermesSettingsEdit(
+          baseUrl: hermesServer.baseUrl,
+          apiKey: hermesServer.key,
+        ),
+      );
+    });
+    await hermes.saveSettings(
+      HermesSettingsEdit(
+        baseUrl: 'http://127.0.0.1:${gatewayServer.port}',
+        mode: 'desktop',
+        desktopAuthKind: 'legacyToken',
+        legacyToken: 'gateway-token',
+      ),
+    );
+    return queries;
+  }
+
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('hermes-test');
     runtime = await startTestCore(temporary);
@@ -975,106 +1090,7 @@ void main() {
           'content': 'Message $i',
         },
     ];
-    final queries = <Map<String, String>>[];
-    final gatewayServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => gatewayServer.close(force: true));
-    gatewayServer.listen((request) async {
-      final path = request.uri.path;
-      if (path == '/api/ws') {
-        final ws = await WebSocketTransformer.upgrade(request);
-        ws.add(
-          jsonEncode({
-            'jsonrpc': '2.0',
-            'method': 'event',
-            'params': {
-              'type': 'gateway.ready',
-              'payload': {'session_authority': true},
-            },
-          }),
-        );
-        ws.listen((raw) {
-          final frame = jsonDecode(raw as String) as Map<String, dynamic>;
-          final id = frame['id'];
-          final method = frame['method'];
-          if (id == null) return;
-          if (method == 'session.resume') {
-            final sid =
-                (frame['params'] as Map)['session_id']?.toString() ?? 'sess-1';
-            ws.add(
-              jsonEncode({
-                'jsonrpc': '2.0',
-                'id': id,
-                'result': {
-                  'session_id': sid,
-                  'stored_session_id': sid,
-                  'running': false,
-                  'messages': const <Object?>[],
-                  'info': {'desktop_protocol': 2},
-                },
-              }),
-            );
-            return;
-          }
-          ws.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': const {}}));
-        });
-        return;
-      }
-      final response = request.response
-        ..statusCode = 200
-        ..headers.contentType = ContentType.json;
-      if (path == '/api/status') {
-        response.write(jsonEncode({'auth_required': false, 'gateway_running': true}));
-      } else if (path == '/api/sessions/sess-1/messages') {
-        queries.add(Map<String, String>.from(request.uri.queryParameters));
-        final limit = int.parse(request.uri.queryParameters['limit'] ?? '50');
-        final offset = int.parse(request.uri.queryParameters['offset'] ?? '0');
-        // Both orders are honored, as a gateway's are: a client that asked
-        // for `oldest` would get the chat from its first row, not its tail.
-        final newestFirst = request.uri.queryParameters['order'] != 'oldest';
-        final List<Map<String, dynamic>> slice;
-        if (newestFirst) {
-          final end = (totalRows.length - offset).clamp(0, totalRows.length);
-          final start = (end - limit).clamp(0, end);
-          slice = totalRows.sublist(start, end);
-        } else {
-          final start = offset.clamp(0, totalRows.length);
-          final end = (start + limit).clamp(0, totalRows.length);
-          slice = totalRows.sublist(start, end);
-        }
-        response.write(
-          jsonEncode({
-            'session_id': 'sess-1',
-            'messages': slice,
-            'pagination': {
-              'limit': limit,
-              'offset': offset,
-              'order': 'latest',
-              'returned': slice.length,
-            },
-          }),
-        );
-      } else {
-        response.write('{}');
-      }
-      await response.close();
-    });
-
-    addTearDown(() async {
-      await hermes.saveSettings(
-        HermesSettingsEdit(
-          baseUrl: hermesServer.baseUrl,
-          apiKey: hermesServer.key,
-        ),
-      );
-    });
-    await hermes.saveSettings(
-      HermesSettingsEdit(
-        baseUrl: 'http://127.0.0.1:${gatewayServer.port}',
-        mode: 'desktop',
-        desktopAuthKind: 'legacyToken',
-        legacyToken: 'gateway-token',
-      ),
-    );
+    final queries = await useTailGateway(totalRows);
 
     final chats = ChatsService(
       runtime.container,
@@ -1124,4 +1140,55 @@ void main() {
     expect(forSecondWindow.messages.length, 70);
     expect(forSecondWindow.messages.first.content, 'Message 1');
   });
+
+  // An undo or an edit on the Mac takes rows off the session's end while the
+  // chat stays open, so nothing reads it again before an older page is asked
+  // for: that page starts where the chat now ends, and the window it
+  // completes holds what Hermes holds.
+  for (final (change, alter)
+      in <(String, void Function(List<Map<String, dynamic>>))>[
+        ('an undo', (rows) => rows.removeRange(68, 70)),
+        (
+          'an edit',
+          (rows) => rows
+            ..removeRange(58, 70)
+            ..addAll([
+              {'id': 71, 'role': 'user', 'content': 'Message 59 edited'},
+              {'id': 72, 'role': 'assistant', 'content': 'Message 59 answered'},
+            ]),
+        ),
+      ]) {
+    test('after $change on the Mac, the older page starts where the chat now '
+        'ends', () async {
+      await connect();
+      final rows = [
+        for (var i = 1; i <= 70; i++)
+          <String, dynamic>{
+            'id': i,
+            'role': i.isOdd ? 'user' : 'assistant',
+            'content': 'Message $i',
+          },
+      ];
+      await useTailGateway(rows);
+      final chats = ChatsService(
+        runtime.container,
+        events: EventBus(),
+        hermes: hermes,
+      );
+      addTearDown(chats.dispose);
+      final chatId = hermesChatId('sess-1');
+      final initial = await chats.get(chatId);
+      expect(initial!.messages.first.content, 'Message 21');
+
+      alter(rows);
+      // What TurnsService does once the change is made.
+      hermes.forget('sess-1');
+      final older = await chats.loadOlder(chatId);
+
+      expect(older.hasOlder, isFalse);
+      expect(older.messages.map((message) => message.content), [
+        for (final row in rows) row['content'],
+      ]);
+    });
+  }
 }
