@@ -612,8 +612,14 @@ final class ChatsService {
         reset: page.reset,
         wholeWindow: !page.hasOlder,
       );
+      // A reset replaces the window's messages: the scope's, which keep what
+      // only this chat holds (a prompt kept off a declined model switch, its
+      // note, the turn running here), not the server's rows alone.
+      final messages = page.reset
+          ? turns?.openMessages(id) ?? page.messages
+          : page.messages;
       return ChatOlderResult(
-        messages: _messages(page.messages),
+        messages: _messages(messages),
         hasOlder: page.hasOlder,
         reset: page.reset,
       );

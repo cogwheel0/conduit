@@ -1434,15 +1434,14 @@ final class HermesService {
       // Windows of one chat are indistinguishable here, since a request names
       // no window: while older pages remain, two windows can be handed pages
       // one behind each other, and only a chat read again fills the gap.
-      final whole = keepHermesMessageIds(
+      final whole = _namedWindow(
+        sessionId,
         hermesMessagesToChatMessages(
           paging.loadedRaw,
           modelId: kHermesDefaultModelId,
           trustedLocalDocumentKeys: trustedKeys,
           sensitiveValues: service.config.sensitiveValues,
         ),
-        _lastRead[sessionId],
-        earlier: _previous[sessionId],
       );
       return (
         messages: List<ChatMessage>.of(whole),
@@ -1500,11 +1499,7 @@ final class HermesService {
       // the whole window in its own order, so a window that missed pages
       // while another paged takes them now, and one whose rows were
       // forgotten gets the window rather than the page alone.
-      updated = keepHermesMessageIds(
-        mapped,
-        existing,
-        earlier: _lastRead[sessionId],
-      );
+      updated = _namedWindow(sessionId, mapped);
       returned = updated;
     } else {
       final named = keepHermesMessageIds(
@@ -1579,12 +1574,28 @@ final class HermesService {
     final from = oldest;
     final window = <Map<String, dynamic>>[];
     var hasOlder = false;
+    int? readBackTo;
     while (true) {
       final page = await service.getSessionMessagesPage(
         paging.sessionId,
         offset: window.length,
       );
-      if (!page.honoredLatest) return paging;
+      if (!page.honoredLatest || page.byCursor) return paging;
+      int? pageOldest;
+      for (final row in page.messages) {
+        final rowId = hermesTranscriptRowId(row);
+        if (rowId != null && (pageOldest == null || rowId < pageOldest)) {
+          pageOldest = rowId;
+        }
+      }
+      // A read that reaches no further back than the one before it would be
+      // asked again without end: the window stays as it was.
+      if (pageOldest != null &&
+          readBackTo != null &&
+          pageOldest >= readBackTo) {
+        return paging;
+      }
+      readBackTo = pageOldest ?? readBackTo;
       final reached = page.messages.any(
         (row) => (hermesTranscriptRowId(row) ?? from) <= from,
       );
@@ -1608,6 +1619,30 @@ final class HermesService {
       nextOffset: hasOlder ? window.length : null,
       honoredLatest: true,
     );
+  }
+
+  /// [window], [sessionId]'s whole loaded window mapped afresh, under the
+  /// ids the chat already knows its messages by. The chat's own copy (the
+  /// scope's, which [forget] keeps until a read) names the part from its
+  /// first row on, its turns lined up from there: a turn that settled here
+  /// has no row ids, so only its place names it. The last read names the
+  /// rest.
+  List<ChatMessage> _namedWindow(String sessionId, List<ChatMessage> window) {
+    final known = _transcripts[sessionId] ?? _previous[sessionId];
+    final earlier = _lastRead[sessionId];
+    final firstRow = known
+        ?.map(hermesChatMessageRowId)
+        .firstWhere((rowId) => rowId != null, orElse: () => null);
+    final at = firstRow == null
+        ? -1
+        : window.indexWhere(
+            (message) => hermesChatMessageRowId(message) == firstRow,
+          );
+    if (at <= 0) return keepHermesMessageIds(window, known, earlier: earlier);
+    return [
+      ...keepHermesMessageIds(window.sublist(0, at), earlier),
+      ...keepHermesMessageIds(window.sublist(at), known, earlier: earlier),
+    ];
   }
 
   /// Each session's last read, whose ids a tool step's rows keep.
