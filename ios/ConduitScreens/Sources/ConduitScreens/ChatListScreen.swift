@@ -340,16 +340,20 @@
     private lazy var hand = UIImageView(image: UIImage(systemName: "hand.raised.fill"))
     private lazy var pin = UIImageView(image: UIImage(systemName: "pin.fill"))
     private lazy var chevron = UIImageView()
+    private lazy var badge = BadgeLabel()
     private lazy var disclosure: UIButton = {
-      let button = UIButton(type: .system)
+      let button = DisclosureButton(type: .system)
       button.addAction(
         UIAction { [weak self] _ in
           guard let self, case .folder(let folder, _, _, _)? = self.row else { return }
           self.model?.toggleFolder(folder.id)
         }, for: .primaryActionTriggered)
-      button.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
       return button
     }()
+    /// What ends a row, in the Flutter sidebar's order: a badge, then the
+    /// pin, then the spinner or the raised hand, or a folder's chevron. One
+    /// accessory, so the order cannot change.
+    private lazy var marks = MarkRow()
     /// A folder row's own element for VoiceOver, beside its disclosure
     /// button: activating it opens the folder page, as a tap does.
     private lazy var folderElement = ActivatingElement(accessibilityContainer: self)
@@ -386,13 +390,23 @@
       var content = UIListContentConfiguration.cell()
       content.textProperties.color = colors.foreground
       content.textProperties.font = .preferredFont(forTextStyle: .body, compatibleWith: traits)
-      var accessories: [UICellAccessory] = []
+      // One line with the tail cut, as the Flutter sidebar's rows; the whole
+      // title is the row's accessibility label.
+      content.textProperties.numberOfLines = 1
+      content.textProperties.lineBreakMode = .byTruncatingTail
+      var trailing: [UIView] = []
+      var leading: [UIView] = []
+      var depth = 0
+      var leadingInset: CGFloat = 0
       var selected = false
-      indentationWidth = Self.indent
-      indentationLevel = 0
       spinner.stopAnimating()
+      badge.colors = colors
+      // The row speaks for itself; its symbols, badges and spinner are
+      // drawn for the eye only.
       isAccessibilityElement = true
       accessibilityElements = nil
+      contentView.accessibilityElementsHidden = true
+      marks.accessibilityElementsHidden = true
       accessibilityTraits = .button
       accessibilityValue = nil
       Self.setExpanded(nil, on: self)
@@ -400,10 +414,9 @@
       switch row {
       case .chat(let line):
         selected = line.selected
-        indentationLevel = line.depth
+        depth = line.depth
         let chat = line.chat
         content.text = chat.title.isEmpty ? strings.untitled : chat.title
-        content.textProperties.numberOfLines = 2
         if line.unread { content.textProperties.font = content.textProperties.font.bold() }
         // The dot leads the title, and keeps its place when read so titles
         // share an edge.
@@ -413,40 +426,39 @@
         content.imageProperties.reservedLayoutSize = CGSize(width: dot, height: dot)
         content.imageProperties.tintColor = line.unread ? colors.foreground : .clear
         if chat.onDevice {
-          accessories.append(.label(text: strings.onDevice, options: .init(tintColor: colors.secondary)))
+          badge.text = strings.onDevice
+          trailing.append(badge)
         }
         if line.showsPin {
           pin.tintColor = colors.secondary
-          accessories.append(.customView(configuration: .init(customView: pin, placement: .trailing())))
+          trailing.append(pin)
         }
         if chat.awaitingApproval, !line.opening {
           hand.tintColor = colors.warning
-          accessories.append(.customView(configuration: .init(customView: hand, placement: .trailing())))
+          trailing.append(hand)
         } else if chat.answering || line.opening {
           spinner.startAnimating()
-          accessories.append(.customView(configuration: .init(customView: spinner, placement: .trailing())))
+          trailing.append(spinner)
         }
         accessibilityLabel = spoken(line)
         if selected { accessibilityTraits.insert(.selected) }
 
-      case .folder(let folder, let depth, let open, let isShown):
+      case .folder(let folder, let folderDepth, let open, let isShown):
         selected = isShown
-        indentationLevel = depth
+        depth = folderDepth
         content.text = folder.name
-        content.textProperties.numberOfLines = 1
         content.textProperties.color = isShown ? colors.foreground : colors.secondary
         content.image = Self.folderImage(folder.icon, open: open)
         content.imageProperties.tintColor = isShown ? colors.foreground : colors.secondary
         if folder.shared {
-          accessories.append(
-            .label(text: strings.sharedBadge, options: .init(tintColor: colors.secondary)))
+          badge.text = strings.sharedBadge
+          trailing.append(badge)
         }
         disclosure.setImage(UIImage(systemName: open ? "chevron.down" : "chevron.forward"), for: .normal)
         disclosure.tintColor = colors.secondary
         disclosure.accessibilityLabel = folder.name
         Self.setExpanded(open, on: disclosure, strings: strings)
-        accessories.append(
-          .customView(configuration: .init(customView: disclosure, placement: .trailing())))
+        trailing.append(disclosure)
         folderElement.accessibilityLabel =
           folder.shared ? "\(folder.name), \(strings.sharedBadge)" : folder.name
         folderElement.accessibilityTraits = isShown ? [.button, .selected] : .button
@@ -457,11 +469,12 @@
         isAccessibilityElement = false
         accessibilityElements = [folderElement, disclosure]
 
-      case .folderLoading(_, let depth):
-        indentationLevel = depth
+      case .folderLoading(_, let loadingDepth):
+        // Indented as a chat in the folder would be; the spinner says it is
+        // in progress.
+        leadingInset = CGFloat(loadingDepth) * Self.indent
         spinner.startAnimating()
-        accessories.append(.customView(configuration: .init(customView: spinner, placement: .leading())))
-        // The spinner says it is in progress.
+        leading.append(spinner)
         isAccessibilityElement = false
 
       case .destination(let name, let isShown):
@@ -480,9 +493,10 @@
         }
         content.text = sectionTitle(kind)
         content.textProperties.color = colors.secondary
+        content.textProperties.numberOfLines = 1
         chevron.image = UIImage(systemName: open ? "chevron.down" : "chevron.forward")
         chevron.tintColor = colors.secondary
-        accessories.append(.customView(configuration: .init(customView: chevron, placement: .trailing())))
+        trailing.append(chevron)
         accessibilityLabel = content.text
         accessibilityTraits = [.header, .button]
         Self.setExpanded(open, on: self, strings: strings)
@@ -491,11 +505,28 @@
         content.text = strings.noConversationsYet
         content.textProperties.color = colors.secondary
         content.textProperties.alignment = .center
+        content.textProperties.numberOfLines = 0
         accessibilityLabel = content.text
         accessibilityTraits = .staticText
       }
 
+      // The tree's depth, as the Flutter sidebar indents children and their
+      // chats; the cell's own indentation level is not kept by the list.
+      content.directionalLayoutMargins.leading += CGFloat(depth) * Self.indent
       contentConfiguration = content
+      var accessories: [UICellAccessory] = []
+      if !leading.isEmpty {
+        let row = MarkRow()
+        row.items = leading
+        row.leadingInset = leadingInset
+        accessories.append(.customView(configuration: .init(customView: row, placement: .leading())))
+      }
+      marks.items = trailing
+      if !trailing.isEmpty {
+        // A folder's chevron is its own element for VoiceOver.
+        marks.accessibilityElementsHidden = !trailing.contains(disclosure)
+        accessories.append(.customView(configuration: .init(customView: marks, placement: .trailing())))
+      }
       self.accessories = accessories
 
       var background = UIBackgroundConfiguration.listPlainCell().updated(for: state)
@@ -580,6 +611,91 @@
     }
 
     private static var emoji: [String: UIImage] = [:]
+  }
+
+  /// Views laid side by side in their order, leading to trailing, sized to
+  /// what they show, for a cell's accessory.
+  private final class MarkRow: UIView {
+    var items: [UIView] = [] {
+      didSet {
+        for view in oldValue where !items.contains(view) { view.removeFromSuperview() }
+        for view in items where view.superview !== self { addSubview(view) }
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
+      }
+    }
+    /// Room left before the first item.
+    var leadingInset: CGFloat = 0 {
+      didSet { invalidateIntrinsicContentSize() }
+    }
+
+    static let spacing: CGFloat = 8
+
+    private func size(of view: UIView) -> CGSize {
+      let size = view.intrinsicContentSize
+      return CGSize(width: max(size.width, 0), height: max(size.height, 0))
+    }
+
+    override var intrinsicContentSize: CGSize {
+      let sizes = items.map(size(of:))
+      let width = sizes.map(\.width).reduce(0, +) + Self.spacing * CGFloat(max(sizes.count - 1, 0))
+      return CGSize(width: leadingInset + width, height: sizes.map(\.height).max() ?? 0)
+    }
+
+    override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      let rightToLeft = effectiveUserInterfaceLayoutDirection == .rightToLeft
+      var x = leadingInset
+      for view in items {
+        let size = size(of: view)
+        let origin = rightToLeft ? bounds.width - x - size.width : x
+        view.frame = CGRect(
+          x: origin, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+        x += size.width + Self.spacing
+      }
+    }
+  }
+
+  /// A small label on a tinted plate: "On device", "Shared", as the Flutter
+  /// sidebar's badges. Read as part of its row, not on its own.
+  private final class BadgeLabel: UILabel {
+    var colors: ChatListColors? {
+      didSet {
+        textColor = colors?.secondary
+        backgroundColor = colors?.muted
+      }
+    }
+
+    private static let insets = UIEdgeInsets(top: 2, left: 6, bottom: 2, right: 6)
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
+        for: .systemFont(ofSize: 10, weight: .semibold))
+      adjustsFontForContentSizeCategory = true
+      layer.cornerRadius = 4
+      layer.masksToBounds = true
+      isAccessibilityElement = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override var intrinsicContentSize: CGSize {
+      let size = super.intrinsicContentSize
+      return CGSize(
+        width: size.width + Self.insets.left + Self.insets.right,
+        height: size.height + Self.insets.top + Self.insets.bottom)
+    }
+
+    override func drawText(in rect: CGRect) { super.drawText(in: rect.inset(by: Self.insets)) }
+  }
+
+  /// A folder's disclosure button, with a full touch target.
+  private final class DisclosureButton: UIButton {
+    override var intrinsicContentSize: CGSize { CGSize(width: 44, height: 44) }
   }
 
   /// An element VoiceOver activates by calling `onActivate`.

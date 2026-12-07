@@ -138,7 +138,8 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertEqual(
       ids(model),
       [
-        "header:pinned", "chat:p", "header:folders", "folder:outer", "folder:in", "chat:f",
+        "header:pinned", "chat:p", "header:folders", "folder:outer", "folder:in",
+        "chat:outer/f",
         "header:recent", "chat:r",
       ])
     XCTAssertEqual(
@@ -146,14 +147,14 @@ final class ChatListModelTests: XCTestCase {
       .folder(
         FolderSummary(id: "in", name: "Inner", parentId: "outer"), depth: 1, open: false,
         selected: false))
-    XCTAssertEqual(line(model, "f")?.depth, 1)
+    XCTAssertEqual(line(model, "outer/f")?.depth, 1)
 
     model.toggleFolder("in")
     XCTAssertEqual(
       ids(model),
       [
-        "header:pinned", "chat:p", "header:folders", "folder:outer", "folder:in", "chat:g",
-        "chat:f", "header:recent", "chat:r",
+        "header:pinned", "chat:p", "header:folders", "folder:outer", "folder:in",
+        "chat:in/g", "chat:outer/f", "header:recent", "chat:r",
       ])
     model.toggleFolder("outer")
     XCTAssertEqual(
@@ -260,23 +261,28 @@ final class ChatListModelTests: XCTestCase {
       FolderContents(
         folder: kites,
         chats: [
-          // As the server has them: no marks, and one moved out since.
+          // As the server has them, in its order, without marks: one the
+          // list still has in no folder, one only the folder knows, and a
+          // pinned one.
           chat("listed", folderId: "f", updated: 5), chat("deep", folderId: "f", updated: 9),
-          chat("moved", folderId: "f", updated: 7),
+          chat("stale", folderId: "f", updated: 7), chat("pin", pinned: true, folderId: "f"),
         ]),
       FolderContents(
         folder: shared, chats: [chat("theirs", folderId: "s", readOnly: true, updated: 3)]))
     let model = await opened(
       list(
-        [chat("listed", folderId: "f", answering: true, updated: 5), chat("moved", updated: 7)],
+        [
+          chat("listed", folderId: "f", answering: true, updated: 5), chat("stale", updated: 7),
+          chat("pin", pinned: true, folderId: "f"),
+        ],
         folders: [kites, shared]))
 
     // While they come: the list's own chats, or a loading row without any.
     XCTAssertEqual(
       ids(model),
       [
-        "header:folders", "folder:f", "chat:listed", "folder:s", "loading:s", "header:recent",
-        "chat:moved",
+        "header:pinned", "chat:pin", "header:folders", "folder:f", "chat:f/listed", "folder:s",
+        "loading:s", "header:recent", "chat:stale",
       ])
     XCTAssertEqual(host.params(Methods.ChatsFolder.self).map(\.folderId), ["f", "s"])
 
@@ -284,15 +290,20 @@ final class ChatListModelTests: XCTestCase {
     host.release(Methods.ChatsFolder.self)
     await settle()
 
+    // As the Flutter sidebar: the folder's own answer, whatever the list
+    // files elsewhere, while the list's sections stay as they are.
     XCTAssertEqual(
       ids(model),
       [
-        "header:folders", "folder:f", "chat:deep", "chat:listed", "folder:s", "chat:theirs",
-        "header:recent", "chat:moved",
+        "header:pinned", "chat:pin", "header:folders", "folder:f", "chat:f/listed",
+        "chat:f/deep", "chat:f/stale", "chat:f/pin", "folder:s", "chat:s/theirs",
+        "header:recent", "chat:stale",
       ])
-    XCTAssertEqual(line(model, "listed")?.chat.answering, true, "drawn as the list has it")
-    XCTAssertEqual(line(model, "theirs")?.chat.readOnly, true)
-    XCTAssertEqual(line(model, "deep")?.depth, 1)
+    XCTAssertEqual(line(model, "f/listed")?.chat.answering, true, "drawn as the list has it")
+    XCTAssertEqual(line(model, "f/pin")?.showsPin, true)
+    XCTAssertEqual(line(model, "pin")?.showsPin, false)
+    XCTAssertEqual(line(model, "s/theirs")?.chat.readOnly, true)
+    XCTAssertEqual(line(model, "f/deep")?.depth, 1)
   }
 
   func testAFolderAsksAgainWhenItOpensAgainOrItsListedChatsChange() async {

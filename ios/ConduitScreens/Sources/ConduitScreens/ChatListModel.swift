@@ -17,6 +17,9 @@ public struct ChatLine: Equatable, Sendable {
   public let opening: Bool
   /// Pinned, in a section other than Pinned.
   public let showsPin: Bool
+  /// The open folder it is listed under, or nil in Pinned or Recent: a
+  /// chat may show in both, as in the Flutter sidebar.
+  public let folderId: String?
 
   /// The dot and the bold title: as the host lists it, but never on the
   /// chat Flutter shows or one answering (the core's `isConversationUnread`).
@@ -44,7 +47,7 @@ public enum ChatListRow: Equatable, Identifiable, Sendable {
     case .header(let kind, _): "header:\(kind.rawValue)"
     case .folder(let folder, _, _, _): "folder:\(folder.id)"
     case .folderLoading(let id, _): "loading:\(id)"
-    case .chat(let line): "chat:\(line.chat.id)"
+    case .chat(let line): line.folderId.map { "chat:\($0)/\(line.chat.id)" } ?? "chat:\(line.chat.id)"
     case .empty: "empty"
     }
   }
@@ -490,11 +493,13 @@ public final class ChatListModel: ObservableObject {
       chats: answer.chats, folders: answer.folders, foldersEnabled: answer.foldersEnabled)
     var seen: Set<String> = []
     var openFolders: [String] = []
-    func line(_ chat: ChatSummary, depth: Int, inPinned: Bool = false) -> ChatListRow? {
+    func line(
+      _ chat: ChatSummary, depth: Int, inPinned: Bool = false, folderId: String? = nil
+    ) -> ChatListRow? {
       let row = ChatListRow.chat(
         ChatLine(
           chat: chat, depth: depth, selected: chat.id == shown.chatId, opening: chat.id == opening,
-          showsPin: chat.pinned && !inPinned))
+          showsPin: chat.pinned && !inPinned, folderId: folderId))
       return seen.insert(row.id).inserted ? row : nil
     }
     func isOpen(_ kind: ChatListSection.Kind) -> Bool { sectionOpen[kind] ?? true }
@@ -514,7 +519,7 @@ public final class ChatListModel: ObservableObject {
       sections.append(section(.pinned, rows))
     }
     if !sorted.folders.isEmpty {
-      let listedIDs = Set(answer.chats.map(\.id))
+      let listed = Dictionary(answer.chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
       var tree: [ChatListRow] = []
       func add(_ node: SidebarFolderNode, depth: Int) {
         let id = node.folder.id
@@ -523,13 +528,11 @@ public final class ChatListModel: ObservableObject {
         guard open else { return }
         openFolders.append(id)
         for child in node.children { add(child, depth: depth + 1) }
-        let chats = folderChats(
-          listed: node.chats, contents: folderContents[id],
-          listedElsewhere: listedIDs.subtracting(node.chats.map(\.id)))
+        let chats = folderChats(filed: node.chats, answered: folderContents[id], listed: listed)
         if chats.isEmpty, folderLoading.contains(id) {
           tree.append(.folderLoading(folderId: id, depth: depth + 1))
         }
-        tree += chats.compactMap { line($0, depth: depth + 1) }
+        tree += chats.compactMap { line($0, depth: depth + 1, folderId: id) }
       }
       if isOpen(.folders) {
         for node in sorted.folders { add(node, depth: 0) }
@@ -547,28 +550,21 @@ public final class ChatListModel: ObservableObject {
   }
 }
 
-/// An open folder's chats: those `chats.folder` answered, merged with
-/// those the list has filed in it, newest first. A chat the list holds is
-/// drawn as the list has it, whose marks (answering, unread) stay current;
-/// one the list files elsewhere (moved, pinned, archived since) is left
-/// out. Until the folder has answered, the list's alone.
+/// An open folder's chats, by the Flutter sidebar's rule
+/// (`chats_drawer.dart`, over `folderConversationSummariesProvider`): the
+/// folder's own answer (`chats.folder`, this device's rows in it and the
+/// server's) whenever it has any, in its order, whatever the list files
+/// elsewhere; until it answers, or when it answers none, the chats the list
+/// files in it. A chat the list holds is drawn as the list has it, whose
+/// marks (answering, unread) stay current.
 func folderChats(
-  listed: [ChatSummary],
-  contents: [ChatSummary]?,
-  listedElsewhere: Set<String>
+  filed: [ChatSummary],
+  answered: [ChatSummary]?,
+  listed: [String: ChatSummary]
 ) -> [ChatSummary] {
-  guard let contents else { return listed }
-  let byID = Dictionary(listed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-  var merged: [ChatSummary] = []
+  guard let answered, !answered.isEmpty else { return filed }
   var seen: Set<String> = []
-  for chat in contents where !listedElsewhere.contains(chat.id) && seen.insert(chat.id).inserted {
-    merged.append(byID[chat.id] ?? chat)
+  return answered.compactMap { chat in
+    seen.insert(chat.id).inserted ? listed[chat.id] ?? chat : nil
   }
-  for chat in listed where seen.insert(chat.id).inserted { merged.append(chat) }
-  return merged.enumerated()
-    .sorted { a, b in
-      a.element.updatedAtMs != b.element.updatedAtMs
-        ? a.element.updatedAtMs > b.element.updatedAtMs : a.offset < b.offset
-    }
-    .map(\.element)
 }

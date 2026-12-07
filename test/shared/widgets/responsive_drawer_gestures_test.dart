@@ -712,6 +712,42 @@ void main() {
       }
     });
 
+    testWidgets('choosing the other drawer while one is out puts it away', (
+      tester,
+    ) async {
+      final external = DrawerTestExternalDrawer();
+      final layoutKey = GlobalKey<ResponsiveDrawerLayoutState>();
+      Future<void> build(DrawerTestExternalDrawer? drawer) => tester.pumpWidget(
+        drawerTestBuildHarness(
+          size: drawerTestMobileSize,
+          layoutKey: layoutKey,
+          externalDrawer: drawer,
+        ),
+      );
+      double flutterDrawerLeft() =>
+          tester.getTopLeft(find.byKey(const ValueKey('drawer'))).dx;
+
+      // Flutter's drawer is out (Labs is reached from it) when the native
+      // one becomes the choice.
+      await build(null);
+      await drawerTestOpenDrawer(tester, layoutKey);
+      expect(flutterDrawerLeft(), 0);
+      await build(external);
+      await tester.pumpAndSettle();
+      expect(flutterDrawerLeft(), lessThan(0));
+      expect(layoutKey.currentState!.isOpen, isFalse);
+
+      // And back: the native drawer is out when Flutter's becomes the
+      // choice again.
+      layoutKey.currentState!.open();
+      expect(external.calls, ['open']);
+      await build(null);
+      await tester.pumpAndSettle();
+      expect(external.calls, ['open', 'close']);
+      expect(flutterDrawerLeft(), lessThan(0));
+      expect(layoutKey.currentState!.isOpen, isFalse);
+    });
+
     testWidgets('the bar button opens and closes it', (tester) async {
       final external = DrawerTestExternalDrawer();
       final layoutKey = GlobalKey<ResponsiveDrawerLayoutState>();

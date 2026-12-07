@@ -293,6 +293,14 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
   @override
   void didUpdateWidget(covariant ResponsiveDrawerLayout oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // The drawer that is no longer the choice does not stay out: Labs, where
+    // the choice is made, is reached from Flutter's open sidebar, and once
+    // the external drawer is chosen close() goes to it alone.
+    final previous = oldWidget.externalDrawer;
+    if (!identical(previous, widget.externalDrawer)) {
+      if (previous != null && previous.isOpen) previous.close();
+      if (widget.externalDrawer != null) _closeOwnPanel();
+    }
     if (!widget.tabletDismissible) {
       final compositionChanged = !_composeTabletDrawerChrome;
       if (!_isTabletDocked || compositionChanged) {
@@ -447,6 +455,10 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
       external.close();
       return;
     }
+    _closeOwnPanel(velocity: velocity);
+  }
+
+  void _closeOwnPanel({double velocity = 0.0}) {
     if (_controller.isDismissed) {
       _setComposeMobileDrawerChrome(false);
       return;
