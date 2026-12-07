@@ -1493,7 +1493,8 @@ mod tests {
 
         use crate::stores::rpc::fake::FakeDaemon;
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-dmoved-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1519,7 +1520,8 @@ mod tests {
 
         use crate::stores::rpc::fake::FakeDaemon;
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-dpane-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1555,8 +1557,7 @@ mod tests {
         &'a mut gpui_kit::VisualTestContext,
     ) {
         use conduit_protocol::methods;
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-dpane-apple-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1682,7 +1683,8 @@ mod tests {
 
         use crate::stores::rpc::fake::FakeDaemon;
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-dhist-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

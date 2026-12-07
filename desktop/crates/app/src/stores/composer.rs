@@ -4801,9 +4801,9 @@ mod tests {
     fn checked_files_go_in_without_a_look_at_the_disk(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         let store = store(&daemon, Arc::new(Mutex::new(vec![])), cx);
-        let gone = std::env::temp_dir()
-            .join(format!("conduit-gone-{}", std::process::id()))
-            .join("Packing list.txt");
+        // A file in a folder that is not there.
+        let temp = crate::temp_dir_for_test();
+        let gone = temp.path().join("gone").join("Packing list.txt");
         store.update(cx, |s, cx| s.add_checked_files(&[(gone, 12)], cx));
         store.read_with(cx, |s, _| {
             assert_eq!(s.attachments.len(), 1);
@@ -4923,7 +4923,8 @@ mod tests {
         ]);
         let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)));
         models_answered(&daemon, &store, cx);
-        let dir = std::env::temp_dir().join(format!("p7-attach-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         std::fs::create_dir_all(&dir).unwrap();
         let (a, b) = (dir.join("notes.md"), dir.join("big.pdf"));
         std::fs::write(&a, b"# Notes").unwrap();
@@ -4978,7 +4979,8 @@ mod tests {
         models_answered(&daemon, &store, cx);
         let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG".to_vec());
         store.update(cx, |s, cx| s.add_image(&png, cx));
-        let dir = std::env::temp_dir().join(format!("q3r-park-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         std::fs::create_dir_all(&dir).unwrap();
         let notes = dir.join("notes.md");
         std::fs::write(&notes, b"# Notes").unwrap();
@@ -5034,10 +5036,9 @@ mod tests {
         })
     }
 
-    fn a_file(tag: &str, name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("{tag}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(name);
+    /// A file in a folder of the test's own, kept until the test ends.
+    fn a_file(name: &str) -> PathBuf {
+        let path = crate::temp_dir_kept_for_test().join(name);
         std::fs::write(&path, b"Low tide at 06:12").unwrap();
         path
     }
@@ -5072,8 +5073,8 @@ mod tests {
             s.refresh_models(cx);
         });
         cx.run_until_parked();
-        let tides = a_file("hermes-files", "Tide table.txt");
-        let chart = a_file("hermes-files", "Harbour chart.txt");
+        let tides = a_file("Tide table.txt");
+        let chart = a_file("Harbour chart.txt");
         let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG\r\n\x1a\nxxxx".to_vec());
         store.update(cx, |s, cx| {
             s.add_paths(&[tides.clone(), chart.clone()], cx);
@@ -5177,7 +5178,7 @@ mod tests {
             s.refresh_models(cx);
         });
         cx.run_until_parked();
-        let tides = a_file("hermes-wait", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         assert_eq!(refused(&seen), 1, "c1 sends to a Hermes agent");
         store.read_with(cx, |s, _| assert!(s.attachments.is_empty()));
@@ -5221,7 +5222,7 @@ mod tests {
         let held = daemon.hold::<methods::ModelsList>();
         store.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
-        let tides = a_file("hermes-loading", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG\r\n\x1a\nxxxx".to_vec());
         store.update(cx, |s, cx| {
             s.add_paths(std::slice::from_ref(&tides), cx);
@@ -5274,7 +5275,7 @@ mod tests {
         let held = daemon.hold::<methods::ModelsList>();
         store.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
-        let tides = a_file("hermes-mention", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         store.update(cx, |s, cx| {
@@ -5341,7 +5342,7 @@ mod tests {
             s.refresh_models(cx);
             s.select_model("hermes:agent:default", cx);
         });
-        let tides = a_file("hermes-pick", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         (store, list, pick)
@@ -5450,7 +5451,7 @@ mod tests {
         };
         store.update(cx, |s, cx| s.switch_draft(Some(folder), "", cx));
         cx.run_until_parked();
-        let tides = a_file("hermes-folder", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
@@ -7278,7 +7279,8 @@ mod tests {
         let rpc = daemon.rpc();
         let store = cx.new(|_| ComposerStore::new(rpc, Some(upload)).with_converter(Some(convert)));
         models_answered(&daemon, &store, cx);
-        let dir = std::env::temp_dir().join(format!("c1-heic-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         std::fs::create_dir_all(&dir).unwrap();
         let heic = dir.join("Garden.HEIC");
         std::fs::write(&heic, b"heic bytes").unwrap();
@@ -7781,8 +7783,8 @@ mod tests {
         let seen = events(&store, cx);
         cx.run_until_parked();
         store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Gateway));
-        let tides = a_file("hermes-gateway", "Tide table.txt");
-        let chart = a_file("hermes-gateway", "Harbour chart.txt");
+        let tides = a_file("Tide table.txt");
+        let chart = a_file("Harbour chart.txt");
         let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG\r\n\x1a\nxxxx".to_vec());
         let long = "Buoy 7 reads calm. ".repeat(200);
         store.update(cx, |s, cx| {
@@ -7832,7 +7834,7 @@ mod tests {
         let seen = events(&store, cx);
         cx.run_until_parked();
         store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Unknown));
-        let tides = a_file("hermes-gateway-wait", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         assert!(asked.lock().unwrap().is_empty());
@@ -7861,7 +7863,7 @@ mod tests {
             let seen = events(&store, cx);
             cx.run_until_parked();
             store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Hermes));
-            let tides = a_file("hermes-old-gateway", "Tide table.txt");
+            let tides = a_file("Tide table.txt");
             let long = "Buoy 7 reads calm. ".repeat(200);
             store.update(cx, |s, cx| {
                 s.add_paths(std::slice::from_ref(&tides), cx);
@@ -7902,7 +7904,7 @@ mod tests {
                 .cloned()
         });
         store.update(cx, |s, cx| s.set_mention(agent.clone(), cx));
-        let tides = a_file("hermes-mention", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         assert_eq!(sent_to(&asked, UploadTo::HermesGateway), ["Tide table.txt"]);
@@ -7954,7 +7956,7 @@ mod tests {
         let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
         let store = hermes_chat(&daemon, asked.clone(), cx);
         cx.run_until_parked();
-        let tides = a_file("hermes-again", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 1);
@@ -8043,8 +8045,8 @@ mod tests {
         let convert: Converter = Arc::new(|_| Ok(b"\xff\xd8\xffjpeg".to_vec()));
         let (store, agent) =
             mentioned_agent(&daemon, routed_uploader(asked.clone()), Some(convert), cx);
-        let tides = a_file("hermes-accepted", "Tide table.txt");
-        let photo = a_file("hermes-accepted", "Harbour.heic");
+        let tides = a_file("Tide table.txt");
+        let photo = a_file("Harbour.heic");
         store.update(cx, |s, cx| {
             s.add_paths(&[tides.clone(), photo.clone()], cx);
             assert!(matches!(s.attachments[1].state, UploadState::Converting));
@@ -8094,7 +8096,7 @@ mod tests {
             None,
             cx,
         );
-        let tides = a_file("hermes-late", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         assert_eq!(sent_to(&asked, UploadTo::HermesGateway), ["Tide table.txt"]);
@@ -8127,7 +8129,7 @@ mod tests {
             })
         });
         let (store, _) = mentioned_agent(&daemon, upload, None, cx);
-        let tides = a_file("hermes-retry", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         store.read_with(cx, |s, _| {
@@ -8175,7 +8177,7 @@ mod tests {
             s.refresh_models(cx);
         });
         cx.run_until_parked();
-        let tides = a_file("hermes-pick-out", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         assert_eq!(sent_to(&asked, UploadTo::HermesGateway), ["Tide table.txt"]);
@@ -8220,7 +8222,7 @@ mod tests {
             s.refresh_models(cx);
         });
         cx.run_until_parked();
-        let tides = a_file("hermes-retry-switch", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         let tried = || tries.load(std::sync::atomic::Ordering::SeqCst);
@@ -8262,7 +8264,7 @@ mod tests {
             s.refresh_models(cx);
         });
         cx.run_until_parked();
-        let tides = a_file("hermes-parked", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         let parked = store.update(cx, |s, cx| {
             s.add_paths(std::slice::from_ref(&tides), cx);
             let parked = s.take_draft(cx);
@@ -8303,7 +8305,7 @@ mod tests {
             s.refresh_models(cx);
         });
         cx.run_until_parked();
-        let tides = a_file("hermes-switch", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         store.update(cx, |s, cx| s.hermes_connection_changed(cx));
@@ -8351,7 +8353,7 @@ mod tests {
                 .find(|m| m.id == "hermes:agent:default")
                 .cloned()
         });
-        let tides = a_file("hermes-ask-again", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| {
             s.set_mention(agent, cx);
             assert_eq!(s.files(), Files::Unknown);
@@ -8403,7 +8405,7 @@ mod tests {
         store.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
         let agent = agent_of(&store, cx);
-        let tides = a_file("hermes-own-model", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| {
             s.set_mention(agent, cx);
             s.add_paths(std::slice::from_ref(&tides), cx);
@@ -8435,7 +8437,7 @@ mod tests {
         store.update(cx, |s, cx| s.hermes_connection_changed(cx));
         cx.run_until_parked();
         store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Gateway));
-        let tides = a_file("hermes-other-connection", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         assert_eq!(sent_to(&asked, UploadTo::HermesGateway), ["Tide table.txt"]);
@@ -8463,7 +8465,7 @@ mod tests {
         let store = hermes_chat(&daemon, asked.clone(), cx);
         let seen = events(&store, cx);
         cx.run_until_parked();
-        let tides = a_file("hermes-failed-read", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| {
             assert_eq!(s.files(), Files::Unknown);
             s.add_paths(std::slice::from_ref(&tides), cx);
@@ -8496,7 +8498,7 @@ mod tests {
         store.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
         let agent = agent_of(&store, cx);
-        let tides = a_file("hermes-pending-agent", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| {
             s.set_mention(agent, cx);
             assert_eq!(s.files(), Files::Unknown);
@@ -8523,7 +8525,7 @@ mod tests {
         let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
         let store = hermes_chat(&daemon, asked.clone(), cx);
         cx.run_until_parked();
-        let tides = a_file("hermes-parked-done", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 1);
@@ -8561,7 +8563,7 @@ mod tests {
             s.refresh_models(cx);
         });
         cx.run_until_parked();
-        let tides = a_file("hermes-replaces", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         store.update(cx, |s, cx| s.reconnected(cx));
@@ -8611,7 +8613,7 @@ mod tests {
             s.refresh_models(cx);
         });
         cx.run_until_parked();
-        let tides = a_file("hermes-replace-fails", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         fail_next.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -8661,7 +8663,7 @@ mod tests {
             s.refresh_models(cx);
         });
         cx.run_until_parked();
-        let tides = a_file("hermes-new-chat", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| {
             assert_eq!(
                 s.selected_model().map(|m| m.id.clone()).as_deref(),
@@ -8699,7 +8701,7 @@ mod tests {
         cx.run_until_parked();
         let agent = agent_of(&store, cx);
         let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG\r\n\x1a\nxxxx".to_vec());
-        let tides = a_file("hermes-stored-chat", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| {
             s.set_mention(agent, cx);
             s.add_paths(std::slice::from_ref(&tides), cx);
@@ -8738,7 +8740,7 @@ mod tests {
         let store = hermes_chat(&daemon, asked.clone(), cx);
         let seen = events(&store, cx);
         cx.run_until_parked();
-        let tides = a_file("hermes-could-not-say", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| {
             assert_eq!(s.files(), Files::Unknown);
             s.add_paths(std::slice::from_ref(&tides), cx);
@@ -8763,7 +8765,7 @@ mod tests {
         let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
         let quick = hermes_chat(&daemon, asked.clone(), cx);
         cx.run_until_parked();
-        let tides = a_file("hermes-adopted", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         quick.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         let taken = quick.update(cx, |s, cx| s.take_uploaded(cx));
@@ -8810,7 +8812,7 @@ mod tests {
             s.refresh_models(cx);
         });
         cx.run_until_parked();
-        let tides = a_file("hermes-late-answer", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         store.update(cx, |s, cx| s.reconnected(cx));
@@ -8850,7 +8852,7 @@ mod tests {
             s.refresh_models(cx);
         });
         cx.run_until_parked();
-        let tides = a_file("hermes-progress", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         store.update(cx, |s, cx| s.hermes_connection_changed(cx));
@@ -8893,7 +8895,7 @@ mod tests {
             s.refresh_models(cx);
         });
         cx.run_until_parked();
-        let tides = a_file("owui-into-hermes", "Tide table.txt");
+        let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         store.update(cx, |s, cx| {

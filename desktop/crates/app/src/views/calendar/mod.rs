@@ -1631,8 +1631,8 @@ mod tests {
             }],
             ..Default::default()
         });
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-agenda-keys-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -1708,8 +1708,8 @@ mod tests {
             }],
             ..Default::default()
         });
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-agenda-say-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             AnnouncementLog::install(cx);
@@ -1837,8 +1837,8 @@ mod tests {
             ],
             ..Default::default()
         });
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-agenda-times-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             AnnouncementLog::install(cx);

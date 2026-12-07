@@ -154,7 +154,8 @@ mod tests {
 
     #[gpui_kit::test]
     fn each_account_keeps_its_own_sections_across_launches(cx: &mut TestAppContext) {
-        let dir = std::env::temp_dir().join(format!("conduit-sections-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         let path = dir.join("sidebar-sections.json");
         let store = cx.new(|_| SectionsStore::load(Some(path.clone())));
         store.update(cx, |s, cx| {

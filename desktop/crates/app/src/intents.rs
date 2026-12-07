@@ -1237,7 +1237,8 @@ mod tests {
 
     #[test]
     fn send_image_takes_only_an_image_staged_where_images_are_staged() {
-        let root = std::env::temp_dir().join(format!("x4-staged-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let root = temp.path().to_path_buf();
         let folder = root.join("staged");
         let one = folder.join("one");
         std::fs::create_dir_all(&one).unwrap();

@@ -121,7 +121,8 @@ mod tests {
 
     #[test]
     fn writes_a_report_without_clobbering() {
-        let dir = std::env::temp_dir().join(format!("conduit-crash-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_794_141_296);
         let a = write_report(&dir, "0.0.0", "boom", "src/x.rs:1:2", "bt", now).unwrap();
         let b = write_report(&dir, "0.0.0", "again", "src/x.rs:1:2", "bt", now).unwrap();
@@ -139,7 +140,8 @@ mod tests {
 
     #[test]
     fn threads_crashing_together_each_keep_their_report() {
-        let dir = std::env::temp_dir().join(format!("conduit-crash-race-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_794_141_296);
         let paths: Vec<PathBuf> = (0..8)
             .map(|i| {
@@ -169,7 +171,8 @@ mod tests {
 
     #[test]
     fn only_the_newest_reports_are_kept() {
-        let dir = std::env::temp_dir().join(format!("conduit-crash-keep-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_794_141_296);
         for i in 0..(KEEP_REPORTS + 3) {
             write_report(&dir, "0.0.0", &format!("n{i}"), "x", "bt", now).unwrap();

@@ -1921,7 +1921,8 @@ mod tests {
     #[test]
     fn a_security_cli_that_hangs_is_reported() {
         use std::os::unix::fs::PermissionsExt as _;
-        let dir = std::env::temp_dir().join(format!("conduit-seccli-hang-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let dir = temp.path().to_path_buf();
         std::fs::create_dir_all(&dir).unwrap();
         let tool = dir.join("security");
         std::fs::write(&tool, "#!/bin/sh\nexec sleep 30\n").unwrap();

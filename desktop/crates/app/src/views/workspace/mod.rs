@@ -1934,7 +1934,8 @@ mod tests {
         let (daemon, stores, vcx) = bench(cx);
         // Questions answer "yes" (Delete).
         vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
-        let file = std::env::temp_dir().join(format!("conduit-import-{}.json", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let file = temp.path().join("import.json");
         std::fs::write(&file, "[]").unwrap();
         vcx.update(|_, cx| {
             cx.set_global(transfer::TransferHook {
@@ -2004,8 +2005,8 @@ mod tests {
     fn nothing_answered_for_one_account_shows_in_the_next(cx: &mut gpui_kit::TestAppContext) {
         use crate::views::sheet::bench::{bench, switch_account};
         let (daemon, stores, vcx) = bench(cx);
-        let file =
-            std::env::temp_dir().join(format!("conduit-import-r2-{}.json", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let file = temp.path().join("import-r2.json");
         std::fs::write(&file, "[]").unwrap();
         vcx.update(|_, cx| {
             cx.set_global(transfer::TransferHook {

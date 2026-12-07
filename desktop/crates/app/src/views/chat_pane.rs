@@ -5163,7 +5163,7 @@ mod tests {
                 selected_id: Some("k".into()),
                 ..Default::default()
             });
-            let scratch = std::env::temp_dir().join(format!("conduit-pane-{}", std::process::id()));
+            let scratch = crate::temp_dir_kept_for_test();
             let stores = cx.update(|cx| {
                 crate::views::test_globals(cx);
                 Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -5468,11 +5468,9 @@ mod tests {
             ticket
         }
 
+        /// A file in a folder of the test's own, kept until the test ends.
         fn late_files(name: &str) -> crate::views::chat_pane::NewChatContent {
-            let dir =
-                std::env::temp_dir().join(format!("conduit-open-with-{}", std::process::id()));
-            let _ = std::fs::create_dir_all(&dir);
-            let file = dir.join(name);
+            let file = crate::temp_dir_kept_for_test().join(name);
             let _ = std::fs::write(&file, b"Packing list");
             crate::views::chat_pane::NewChatContent {
                 paths: vec![(file, 12)],
@@ -5793,7 +5791,8 @@ mod tests {
         #[gpui_kit::test]
         fn a_continuity_photo_lands_only_in_the_composition_that_asked(cx: &mut TestAppContext) {
             let (_daemon, stores, pane, vcx) = bench(cx);
-            let dir = std::env::temp_dir().join(format!("conduit-import-{}", std::process::id()));
+            let temp = crate::temp_dir_for_test();
+            let dir = temp.path().to_path_buf();
             let _ = std::fs::create_dir_all(&dir);
             let photo = dir.join("Photo.jpeg");
             let _ = std::fs::write(&photo, [0xFF, 0xD8, 0xFF, 0xD9]);

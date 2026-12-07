@@ -386,7 +386,8 @@ mod tests {
     #[gpui_kit::test]
     fn the_settings_and_the_alerts_keep_their_own_subscriptions(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-notify-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -468,7 +469,8 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::NotificationsGet>(desktop_defaults());
         daemon.returns::<methods::NotificationsSet>(desktop_defaults());
-        let scratch = std::env::temp_dir().join(format!("conduit-notify-s-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             let stores = Stores::for_test(daemon.rpc(), &scratch, cx);

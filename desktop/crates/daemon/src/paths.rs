@@ -1231,7 +1231,8 @@ pub(crate) mod tests {
 
     #[test]
     fn move_aside_keeps_the_folder() {
-        let root = std::env::temp_dir().join(format!("conduit-paths-test-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let root = temp.path().to_path_buf();
         let dir = root.join("Conduit Dev");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("secure_store.bin"), b"old").unwrap();
