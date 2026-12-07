@@ -71,7 +71,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _announceQueuesOnConnect();
     _stateSubscription ??= _rpc.events.listen((event) {
       if (_rpc.sessionAuthority) _observeCanonicalEvent(event);
-      final startedBuffering = _eventBuffer.add(event);
+      _eventBuffer.add(event);
       // Buffered: no turn shows this session's events, so a restored chat
       // re-reads its cards once the saved decisions changed. Only a change
       // counts: reading the chat resumes it, which replays its open requests,
@@ -147,7 +147,10 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
           _resolvePendingDecisionEvent(event).then(refreshRestoredCards),
         );
       }
-      if (startedBuffering &&
+      // A reply no turn here shows (another client's) ends: the open chat
+      // reads it again, however many of its events came before, or a chat
+      // opened while it ran keeps showing it as running.
+      if (buffered &&
           (event.type == 'message.complete' ||
               (event.type == 'session.info' &&
                   event.payload['running'] == false))) {

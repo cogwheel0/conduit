@@ -2299,25 +2299,38 @@ void main() {
     test('names the open chat, but not a Bot Chat or an Open WebUI '
         'chat', () async {
       final gateway = _Authority();
-      final service = _service(gateway);
-      await service.pendingDecisionsForSession('local-1');
-      final follow = Provider<void>(
-        (ref) => followHermesSessionTitles(ref, service),
+      var listReads = 0;
+      final service = _service(
+        gateway,
+        rest: _Rest({
+          'GET /api/sessions': (_) {
+            listReads++;
+            return (200, {'sessions': <Object?>[]});
+          },
+        }),
       );
+      await service.pendingDecisionsForSession('local-1');
       ProviderContainer open(ActiveConversationNotifier Function() chat) {
         final container = ProviderContainer(
           overrides: [
-            hermesApiServiceProvider.overrideWithValue(service),
+            // As the app builds it: the service's own provider follows its
+            // titles, and the session list depends on that provider.
+            hermesApiServiceProvider.overrideWith((ref) {
+              followHermesSessionTitles(ref, service);
+              return service;
+            }),
             activeConversationProvider.overrideWith(chat),
             chatMessagesProvider.overrideWith(_MixedMessages.new),
           ],
         );
         addTearDown(container.dispose);
-        container.listen(follow, (_, _) {});
+        container.listen(hermesSessionsProvider, (_, _) {});
         return container;
       }
 
       final native = open(_NativeHermesChat.new);
+      await native.read(hermesSessionsProvider.future);
+      final listedBefore = listReads;
       final retitled = Completer<void>();
       native.listen(activeConversationProvider, (_, chat) {
         if (chat?.title == 'Tide pool survey' && !retitled.isCompleted) {
@@ -2329,6 +2342,9 @@ void main() {
         'title': 'Tide pool survey',
       });
       await retitled.future;
+      // The session list is read again for the new title.
+      await native.read(hermesSessionsProvider.future);
+      check(listReads).equals(listedBefore + 1);
       // A Bot Chat and an Open WebUI chat are offered the same title, as the
       // listener offers it, and keep theirs.
       final offer = Provider<void>(
