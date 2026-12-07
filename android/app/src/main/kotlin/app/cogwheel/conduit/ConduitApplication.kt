@@ -8,27 +8,33 @@ import android.content.Context
 import android.os.Build
 import app.cogwheel.conduit.push.FcmTransport
 import app.cogwheel.conduit.push.PushNotifier
+import java.util.concurrent.Executors
 
 /**
  * Custom Application class to perform early initialization tasks.
  *
- * Most importantly, this creates notification channels at app startup
- * to avoid ForegroundServiceDidNotStartInTimeException. Android requires
- * foreground services to call startForeground() within 5-10 seconds,
- * and having the notification channel ready beforehand prevents delays.
+ * Pre-warms notification channels and (when opted in) FCM off the main thread
+ * so cold launches reach Flutter's first frame without blocking on Binder,
+ * SharedPreferences, or Firebase initialization. Background entry points
+ * (`BackgroundStreamingService`, `PushNotifier`, `ConduitFirebaseMessagingService`)
+ * also ensure their own channels/Firebase synchronously on demand.
  */
 class ConduitApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Create notification channels immediately at app startup
-        // This ensures channels exist before any service tries to use them
-        createNotificationChannels()
-        // A push can start the process before the app ever ran: the message
-        // channel must exist, and Firebase must be up (only once the user
-        // turned push on) for the FCM service to deliver.
-        PushNotifier.ensureChannel(this)
-        FcmTransport.initializeIfOptedIn(this)
+        val appContext = applicationContext
+        startupExecutor.execute {
+            createNotificationChannels()
+            PushNotifier.ensureChannel(appContext)
+            FcmTransport.initializeIfOptedIn(appContext)
+        }
+    }
+
+    companion object {
+        private val startupExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "conduit-app-startup").apply { isDaemon = true }
+        }
     }
 
     private fun createNotificationChannels() {

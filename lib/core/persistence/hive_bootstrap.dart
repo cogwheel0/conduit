@@ -9,13 +9,20 @@ class HiveBootstrap {
   static final HiveBootstrap instance = HiveBootstrap._();
 
   HiveBoxes? _boxes;
+  Future<HiveBoxes>? _opening;
 
   /// Ensures Hive is initialized and all required boxes are open.
-  Future<HiveBoxes> ensureInitialized() async {
+  Future<HiveBoxes> ensureInitialized() {
     if (_boxes != null) {
-      return _boxes!;
+      return Future<HiveBoxes>.value(_boxes!);
     }
+    return _opening ??= _open().catchError((Object error, StackTrace stack) {
+      _opening = null;
+      Error.throwWithStackTrace(error, stack);
+    });
+  }
 
+  Future<HiveBoxes> _open() async {
     await Hive.initFlutter('conduit_hive');
 
     final opened = await Future.wait<Box<dynamic>>([

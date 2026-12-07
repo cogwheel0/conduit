@@ -534,7 +534,14 @@ class MainActivity : FlutterFragmentActivity() {
     private val browserAuthBridge = BrowserAuthBridge(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        reconcileInterruptedShareImportIfNeeded()
+        val action = intent?.action
+        if (action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE) {
+            reconcileInterruptedShareImportIfNeeded()
+        } else {
+            PendingShareImportRuntime.executor.execute {
+                reconcileInterruptedShareImportIfNeeded()
+            }
+        }
         sanitizeLaunchIntent(intent)?.let { setIntent(it) }
         PushBridge.captureLaunchIntent(this, intent, isRecreated = savedInstanceState != null)
         enableEdgeToEdge()

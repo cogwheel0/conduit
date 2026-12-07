@@ -14,8 +14,8 @@ final class RecordingActivityBridge: NSObject, ConduitBridge {
     private var currentId: String?
 
     static func endInterruptedActivities() {
-        let interrupted = Activity<ConduitRecordingAttributes>.activities
-        Task {
+        Task.detached(priority: .utility) {
+            let interrupted = Activity<ConduitRecordingAttributes>.activities
             for activity in interrupted {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }

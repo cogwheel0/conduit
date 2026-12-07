@@ -322,11 +322,11 @@ class HermesConfigController extends Notifier<HermesConfig> {
   }
 
   Future<_HermesCredentialSnapshot> _readSecrets(String connectionId) async {
-    final apiKey = await _secure.getHermesApiKey(connectionId);
-    final sessionKey = await _secure.getHermesSessionKey(connectionId);
-    final desktopPayload = await _secure.getHermesDesktopCredentials(
-      connectionId,
-    );
+    final (apiKey, sessionKey, desktopPayload) = await (
+      _secure.getHermesApiKey(connectionId),
+      _secure.getHermesSessionKey(connectionId),
+      _secure.getHermesDesktopCredentials(connectionId),
+    ).wait;
     HermesDesktopCredentials? desktopCredentials;
     if (desktopPayload != null) {
       try {
@@ -1194,9 +1194,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
             // As on the way in, the endpoint goes before the credentials
             // change, so neither a restart nor a concurrent read pairs the
             // replacement server with the restored credentials.
-            await _writeProfiles(
-              _replacing(nextProfile.copyWith(baseUrl: '')),
-            );
+            await _writeProfiles(_replacing(nextProfile.copyWith(baseUrl: '')));
             await _persistSecretsAtomically(
               connectionId: connectionId,
               previous: nextCredentials,
@@ -1357,129 +1355,130 @@ class HermesConfigController extends Notifier<HermesConfig> {
     }
   }
 
-  Future<void> _deleteConnection(String connectionId) =>
-      _serializeMutation(() async {
-        await _secretsHydration;
-        _throwIfSecretsUnavailable();
-        final target = _profile(connectionId);
-        if (target == null) return;
-        final remaining = [
-          for (final profile in _profiles)
-            if (profile.id != connectionId) profile,
-        ];
-        final wasActive = state.connectionId == connectionId;
+  Future<void> _deleteConnection(String connectionId) => _serializeMutation(
+    () async {
+      await _secretsHydration;
+      _throwIfSecretsUnavailable();
+      final target = _profile(connectionId);
+      if (target == null) return;
+      final remaining = [
+        for (final profile in _profiles)
+          if (profile.id != connectionId) profile,
+      ];
+      final wasActive = state.connectionId == connectionId;
 
-        Future<void> commit() async {
-          // Reads that can fail come first, so such a failure changes
-          // nothing.
-          HermesConnectionProfile? replacement;
-          var replacementSecrets = const _HermesCredentialSnapshot();
-          if (wasActive) {
-            replacement = _mostRecentlyUsed(remaining);
-            if (replacement != null) {
-              replacementSecrets = await _readSecrets(replacement.id);
-            }
+      Future<void> commit() async {
+        // Reads that can fail come first, so such a failure changes
+        // nothing.
+        HermesConnectionProfile? replacement;
+        var replacementSecrets = const _HermesCredentialSnapshot();
+        if (wasActive) {
+          replacement = _mostRecentlyUsed(remaining);
+          if (replacement != null) {
+            replacementSecrets = await _readSecrets(replacement.id);
           }
-          final kept = _profiles;
-          // The connection survives, so keep it the active one as well.
-          Future<void> keepActive() async {
-            if (!wasActive) return;
+        }
+        final kept = _profiles;
+        // The connection survives, so keep it the active one as well.
+        Future<void> keepActive() async {
+          if (!wasActive) return;
+          try {
+            await HermesConnectionStore.writeActiveId(connectionId);
+          } catch (error) {
+            DebugLogger.warning(
+              'active-connection-restore-failed',
+              scope: 'hermes/connections',
+              data: {'errorType': error.runtimeType.toString()},
+            );
+          }
+        }
+
+        // Moves the runtime off the deleted connection.
+        void leaveDeleted() {
+          if (!wasActive) return;
+          if (replacement == null) {
+            state = HermesConfig(enabled: state.enabled);
+            _releaseRuntimeSession();
+            ref.read(hermesConnectionGenerationProvider.notifier).bump();
+          } else {
+            _activateRuntime(replacement, replacementSecrets);
+          }
+        }
+
+        if (wasActive) {
+          // Repoint the runtime first: an active id must never name a
+          // profile that is gone, and if the document write below fails the
+          // deleted connection is simply no longer active.
+          await HermesConnectionStore.writeActiveId(replacement?.id);
+        }
+        try {
+          await _writeProfiles(remaining);
+        } catch (_) {
+          await keepActive();
+          rethrow;
+        }
+        // Cleared once the connection is gone from the list, so a write that
+        // fails above leaves it signed in to its dashboard. A clear that
+        // fails puts the connection back, still signed in, rather than
+        // report a deletion that left its dashboard session behind. A
+        // connection sharing the origin still uses that session.
+        if (connectionOrigin(target.baseUrl) != null &&
+            !_originSharedByAnotherConnection(target.baseUrl, connectionId)) {
+          Object? clearError;
+          StackTrace? clearStackTrace;
+          var cleared = false;
+          try {
+            cleared = await _clearDashboardCookies(
+              target.baseUrl,
+              () async =>
+                  (await _readSecrets(target.id)).desktop?.accessHeaders ??
+                  const {},
+            );
+          } catch (error, stackTrace) {
+            clearError = error;
+            clearStackTrace = stackTrace;
+          }
+          if (!cleared) {
+            var restored = false;
             try {
-              await HermesConnectionStore.writeActiveId(connectionId);
+              await _writeProfiles(kept);
+              restored = true;
             } catch (error) {
               DebugLogger.warning(
-                'active-connection-restore-failed',
+                'deleted-connection-restore-failed',
                 scope: 'hermes/connections',
                 data: {'errorType': error.runtimeType.toString()},
               );
             }
-          }
-
-          // Moves the runtime off the deleted connection.
-          void leaveDeleted() {
-            if (!wasActive) return;
-            if (replacement == null) {
-              state = HermesConfig(enabled: state.enabled);
-              _releaseRuntimeSession();
-              ref.read(hermesConnectionGenerationProvider.notifier).bump();
+            if (restored) {
+              await keepActive();
             } else {
-              _activateRuntime(replacement, replacementSecrets);
+              // It stays deleted, so nothing may go on using it: the active
+              // id already names its replacement.
+              leaveDeleted();
+              await _discardConnectionData(target);
             }
-          }
-
-          if (wasActive) {
-            // Repoint the runtime first: an active id must never name a
-            // profile that is gone, and if the document write below fails the
-            // deleted connection is simply no longer active.
-            await HermesConnectionStore.writeActiveId(replacement?.id);
-          }
-          try {
-            await _writeProfiles(remaining);
-          } catch (_) {
-            await keepActive();
-            rethrow;
-          }
-          // Cleared once the connection is gone from the list, so a write that
-          // fails above leaves it signed in to its dashboard. A clear that
-          // fails puts the connection back, still signed in, rather than
-          // report a deletion that left its dashboard session behind. A
-          // connection sharing the origin still uses that session.
-          if (connectionOrigin(target.baseUrl) != null &&
-              !_originSharedByAnotherConnection(target.baseUrl, connectionId)) {
-            Object? clearError;
-            StackTrace? clearStackTrace;
-            var cleared = false;
-            try {
-              cleared = await _clearDashboardCookies(
-                target.baseUrl,
-                () async =>
-                    (await _readSecrets(target.id)).desktop?.accessHeaders ??
-                    const {},
-              );
-            } catch (error, stackTrace) {
-              clearError = error;
-              clearStackTrace = stackTrace;
+            if (clearError != null) {
+              Error.throwWithStackTrace(clearError, clearStackTrace!);
             }
-            if (!cleared) {
-              var restored = false;
-              try {
-                await _writeProfiles(kept);
-                restored = true;
-              } catch (error) {
-                DebugLogger.warning(
-                  'deleted-connection-restore-failed',
-                  scope: 'hermes/connections',
-                  data: {'errorType': error.runtimeType.toString()},
-                );
-              }
-              if (restored) {
-                await keepActive();
-              } else {
-                // It stays deleted, so nothing may go on using it: the active
-                // id already names its replacement.
-                leaveDeleted();
-                await _discardConnectionData(target);
-              }
-              if (clearError != null) {
-                Error.throwWithStackTrace(clearError, clearStackTrace!);
-              }
-              throw StateError('Hermes dashboard cookies could not be cleared.');
-            }
+            throw StateError('Hermes dashboard cookies could not be cleared.');
           }
-          leaveDeleted();
-          DebugLogger.log('connection-deleted', scope: 'hermes/connections');
-          await _discardConnectionData(target);
         }
+        leaveDeleted();
+        DebugLogger.log('connection-deleted', scope: 'hermes/connections');
+        await _discardConnectionData(target);
+      }
 
-        if (wasActive) {
-          await _withRunAdmissionBlocked(() async {
-            await _cancelActiveRuns();
-            await commit();
-          });
-        } else {
+      if (wasActive) {
+        await _withRunAdmissionBlocked(() async {
+          await _cancelActiveRuns();
           await commit();
-        }
-      });
+        });
+      } else {
+        await commit();
+      }
+    },
+  );
 
   /// Best-effort cleanup once a deleted profile is gone from the document.
   /// Leftovers are unreachable: ids are never reused and a full sign-out wipes
@@ -1509,10 +1508,9 @@ class HermesConfigController extends Notifier<HermesConfig> {
       );
       await attempt(
         'deleted-connection-session-binding-cleanup-failed',
-        () =>
-            HermesMixedSessionBindingTrustStore.forgetConnectionIdentity(
-              identity,
-            ),
+        () => HermesMixedSessionBindingTrustStore.forgetConnectionIdentity(
+          identity,
+        ),
       );
       await attempt(
         'deleted-connection-copied-history-cleanup-failed',
@@ -1549,7 +1547,11 @@ class HermesConfigController extends Notifier<HermesConfig> {
     _releaseRuntimeSession();
     // The selected model follows through its own listener on the active
     // connection (see SelectedModel.build); reading it here would be circular.
-    state = _configForProfile(profile, enabled: state.enabled, secrets: secrets);
+    state = _configForProfile(
+      profile,
+      enabled: state.enabled,
+      secrets: secrets,
+    );
     ref.read(hermesConnectionGenerationProvider.notifier).bump();
   }
 
@@ -1568,7 +1570,8 @@ class HermesConfigController extends Notifier<HermesConfig> {
     for (final profile in profiles) {
       final used = profile.lastUsedAt;
       final bestUsed = best?.lastUsedAt;
-      if (best == null || (used != null && (bestUsed == null || used.isAfter(bestUsed)))) {
+      if (best == null ||
+          (used != null && (bestUsed == null || used.isAfter(bestUsed)))) {
         best = profile;
       }
     }
@@ -1674,7 +1677,9 @@ class HermesConfigController extends Notifier<HermesConfig> {
   }
 
   void _publishConnections() {
-    if (ref.mounted) ref.read(hermesConnectionsRevisionProvider.notifier).bump();
+    if (ref.mounted) {
+      ref.read(hermesConnectionsRevisionProvider.notifier).bump();
+    }
   }
 
   /// Rejects new config writes, drains already-queued writes, and revokes
@@ -2184,29 +2189,32 @@ final hostHermesDashboardBridgeFactoryProvider =
 /// The host's WebView-backed dashboard sign-out, if it has one. It signs a
 /// session out from the gateway's own page, so Hermes deletes exactly its
 /// own cookies; [CookieJarPort] can delete only the cookies on record.
-final hostHermesDashboardSignOutProvider =
-    Provider<HermesDashboardSignOut?>((ref) => null);
+final hostHermesDashboardSignOutProvider = Provider<HermesDashboardSignOut?>(
+  (ref) => null,
+);
 
 /// Asks the user whether to switch to the saved Hermes connection named
 /// [connectionName]. Resolves false when declined or when nobody can be asked.
-typedef HermesConnectionSwitchPrompt =
-    Future<bool> Function(String connectionName);
+typedef HermesConnectionSwitchPrompt = Future<bool> Function(
+  String connectionName,
+);
 
 /// Offered before continuing a mixed chat whose Hermes session belongs to an
 /// inactive saved connection. The core cannot localize the question, so the
 /// host binds it (through its UI request port); the default declines, which
 /// keeps starting a new session on the active connection.
 final hermesConnectionSwitchPromptProvider =
-    Provider<HermesConnectionSwitchPrompt>((ref) => (_) async => false);
+    Provider<HermesConnectionSwitchPrompt>(
+      (ref) =>
+          (_) async => false,
+    );
 
 /// Called before a saved Hermes connection is deleted, while its address
 /// and secrets still work. The host removes what the core cannot name, such
 /// as the notifications posted for it. Bounded by the caller, which goes on
 /// with the deletion whatever this does.
 final hostHermesConnectionRemovingProvider =
-    Provider<Future<void> Function(String connectionId)>(
-      (ref) => (_) async {},
-    );
+    Provider<Future<void> Function(String connectionId)>((ref) => (_) async {});
 
 /// Asked when Hermes holds a model switch for the user's confirmation (a
 /// pricier, data-sharing or smaller-context model). The core cannot
@@ -2247,7 +2255,8 @@ final hermesConnectionsProvider = Provider<List<HermesConnectionProfile>>((
 
 /// Id of the active saved connection, or null when none is saved.
 final hermesActiveConnectionIdProvider = Provider<String?>(
-  (ref) => ref.watch(hermesConfigProvider.select((config) => config.connectionId)),
+  (ref) =>
+      ref.watch(hermesConfigProvider.select((config) => config.connectionId)),
 );
 
 /// Display name of the active saved connection, or null when none is saved.
@@ -2829,9 +2838,8 @@ List<HermesSessionSummary> _hermesSessionSummaries(
 
 List<HermesSessionSummary> _newestFirst(List<HermesSessionSummary> sessions) {
   final epoch = DateTime.fromMillisecondsSinceEpoch(0);
-  return sessions..sort(
-    (a, b) => (b.updatedAt ?? epoch).compareTo(a.updatedAt ?? epoch),
-  );
+  return sessions
+    ..sort((a, b) => (b.updatedAt ?? epoch).compareTo(a.updatedAt ?? epoch));
 }
 
 /// The user's Hermes sessions (server-side transcripts), newest first.
@@ -3741,9 +3749,8 @@ Future<List<HermesSessionSummary>> _hermesSetAsideSessions(
     start += _kHermesSetAsideLookupConcurrency
   ) {
     final batch = await Future.wait([
-      for (final record in records.skip(start).take(
-        _kHermesSetAsideLookupConcurrency,
-      ))
+      for (final record
+          in records.skip(start).take(_kHermesSetAsideLookupConcurrency))
         lookUp(record),
     ]);
     sessions.addAll(batch.nonNulls);

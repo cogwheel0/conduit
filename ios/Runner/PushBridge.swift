@@ -40,18 +40,23 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
 
   /// Call from `application(_:didFinishLaunchingWithOptions:)`.
   func applicationDidFinishLaunching(launchOptions: [UIApplication.LaunchOptionsKey: Any]?) {
-    #if DEBUG
-      seedDebugSubscription()
-    #endif
     if let userInfo = launchOptions?[.remoteNotification] as? [AnyHashable: Any],
       let tap = verifiedTap(userInfo)
     {
       launchTap = Self.platformTap(tap)
     }
     // Apple asks apps to register on every launch so a rotated token is
-    // noticed. Only when push is set up: registering alone shows no prompt.
-    if !subscriptions().isEmpty {
-      UIApplication.shared.registerForRemoteNotifications()
+    // noticed. Run the Keychain check off the main thread so cold launch
+    // does not stall on securityd XPC before Flutter starts.
+    DispatchQueue.global(qos: .utility).async { [weak self] in
+      guard let self else { return }
+      #if DEBUG
+        self.seedDebugSubscription()
+      #endif
+      guard self.hasRegisteredSubscriptions() else { return }
+      DispatchQueue.main.async {
+        UIApplication.shared.registerForRemoteNotifications()
+      }
     }
   }
 
@@ -323,6 +328,10 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
     tokenRequest += 1
     defer { tokenWaiters = [] }
     return tokenWaiters
+  }
+
+  private func hasRegisteredSubscriptions() -> Bool {
+    ((try? keys.sids()) ?? []).contains { !Self.isDebugSubscription($0) }
   }
 
   private func subscriptions() -> [PushKeyRecord] {

@@ -571,8 +571,6 @@ class BackgroundStreamingHandler(private val activity: MainActivity) : Backgroun
         context = activity.applicationContext
         isActivityForeground = !activity.isFinishing
 
-        createNotificationChannel()
-        setupBroadcastReceiver()
         if (!lifecycleObserverRegistered) {
             activity.lifecycle.addObserver(activityLifecycleObserver)
             lifecycleObserverRegistered = true
@@ -770,6 +768,7 @@ class BackgroundStreamingHandler(private val activity: MainActivity) : Backgroun
 
     private fun startForegroundService(): Boolean {
         try {
+            setupBroadcastReceiver()
             val serviceIntent = Intent(context, BackgroundStreamingService::class.java)
             putLeases(serviceIntent)
             serviceIntent.action = BackgroundStreamingService.ACTION_START
