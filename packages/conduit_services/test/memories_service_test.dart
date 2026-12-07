@@ -33,9 +33,14 @@ const _ava = User(
 /// `memories.list` for one signed-in account, as the Mac's Personalization
 /// pane asks for it each time it opens.
 void main() {
-  test('a list that could not be read is read again on the next ask', () async {
-    final api = _Api();
-    addTearDown(api.dispose);
+  late _Api api;
+  setUp(() => api = _Api());
+  tearDown(() {
+    api.dispose();
+    _MemoryOn.failure = null;
+  });
+
+  MemoriesService service() {
     final container = ProviderContainer(
       retry: daemonProviderRetry,
       overrides: [
@@ -48,7 +53,11 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    final memories = MemoriesService(container);
+    return MemoriesService(container);
+  }
+
+  test('a list that could not be read is read again on the next ask', () async {
+    final memories = service();
 
     api.listFailure = DioException.connectionError(
       requestOptions: RequestOptions(path: '/api/v1/memories/'),
@@ -62,12 +71,40 @@ void main() {
       'Prefers metric units',
     ]);
   });
+
+  test(
+    'settings that could not be read are read again on the next ask',
+    () async {
+      final memories = service();
+      // A refusal, which the daemon does not retry.
+      _MemoryOn.failure = DioException.badResponse(
+        statusCode: 400,
+        requestOptions: RequestOptions(path: '/api/v1/users/user/settings'),
+        response: Response(
+          requestOptions: RequestOptions(path: '/api/v1/users/user/settings'),
+          statusCode: 400,
+        ),
+      );
+      await expectLater(memories.list(), throwsA(isA<DioException>()));
+
+      final list = await memories.list();
+      expect(list.enabled, isTrue);
+    },
+  );
 }
 
 class _MemoryOn extends PersonalizationSettings {
+  /// What the next read throws, once, when set.
+  static Object? failure;
+
   @override
-  Future<ServerUserSettings> build() async =>
-      const ServerUserSettings(memoryEnabled: true);
+  Future<ServerUserSettings> build() async {
+    if (failure case final error?) {
+      failure = null;
+      throw error;
+    }
+    return const ServerUserSettings(memoryEnabled: true);
+  }
 }
 
 final class _Api extends ApiService {

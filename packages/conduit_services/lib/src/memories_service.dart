@@ -32,14 +32,19 @@ final class MemoriesService {
 
   Future<MemoryList> list() async {
     if (!await _available()) return const MemoryList();
+    // A read that failed for good (a refusal, or once its retries ran out;
+    // core never retries the list) is read again here, as the phone's
+    // Memory page does.
+    if (_container.read(personalizationSettingsProvider).hasError) {
+      _container.invalidate(personalizationSettingsProvider);
+    }
+    if (_container.read(userMemoriesProvider).hasError) {
+      _container.invalidate(userMemoriesProvider);
+    }
     final settings = await readSettled(
       _container,
       personalizationSettingsProvider.future,
     );
-    // Core does not retry a failed read of the list; it is read again here.
-    if (_container.read(userMemoriesProvider).hasError) {
-      _container.invalidate(userMemoriesProvider);
-    }
     final items = await readSettled(_container, userMemoriesProvider.future);
     return MemoryList(
       available: true,
