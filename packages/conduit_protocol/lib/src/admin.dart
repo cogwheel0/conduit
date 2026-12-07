@@ -1007,3 +1007,177 @@ abstract class AdminImportKey with _$AdminImportKey {
   @override
   String toString() => 'AdminImportKey(<redacted>)';
 }
+
+/// How a save of the admin settings ended (`admin.settings.save`), from
+/// the server's answer and a read of the settings made after it.
+enum AdminSettingsOutcome {
+  /// The read after holds every change as sent.
+  made,
+
+  /// The server answered, but the read after doesn't hold the settings in
+  /// [AdminSettingsResult.notStored] as sent (it skips a value it doesn't
+  /// take); the other changes were made.
+  notStored,
+
+  /// It isn't known whether the settings in [AdminSettingsResult.notKnown]
+  /// were saved: the answer never came (or was a 5xx) and the read after
+  /// doesn't show them, or the read after failed.
+  unknown,
+
+  /// Nothing was changed: [AdminSettingsResult.refusal] says why.
+  refused,
+}
+
+/// An admin setting's value: a switch's [flag], or [text] (`''` for none).
+@freezed
+@redactedOutsideDart
+abstract class AdminSettingValue with _$AdminSettingValue {
+  const AdminSettingValue._();
+
+  const factory AdminSettingValue({bool? flag, String? text}) =
+      _AdminSettingValue;
+
+  factory AdminSettingValue.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingValueFromJson(json);
+
+  @override
+  String toString() => 'AdminSettingValue(<redacted>)';
+}
+
+/// One admin setting Conduit edits, by the server's own field name (such
+/// as `ENABLE_SIGNUP`), as stored.
+@freezed
+@redactedOutsideDart
+abstract class AdminSetting with _$AdminSetting {
+  const AdminSetting._();
+
+  const factory AdminSetting({
+    required String key,
+    required AdminSettingValue value,
+
+    /// The value that, when a save turns the setting to it, asks first;
+    /// null when no value does.
+    AdminSettingValue? asksWhen,
+  }) = _AdminSetting;
+
+  factory AdminSetting.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingFromJson(json);
+
+  @override
+  String toString() => 'AdminSetting(<redacted>)';
+}
+
+/// Params for `admin.settings.get`.
+@freezed
+@redactedOutsideDart
+abstract class AdminSettingsQuery with _$AdminSettingsQuery {
+  const AdminSettingsQuery._();
+
+  const factory AdminSettingsQuery({required String accountId}) =
+      _AdminSettingsQuery;
+
+  factory AdminSettingsQuery.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingsQueryFromJson(json);
+
+  @override
+  String toString() => 'AdminSettingsQuery(<redacted>)';
+}
+
+/// Reply to `admin.settings.get`: the settings Conduit edits that the
+/// server holds, in the order they are shown, and the groups a default
+/// group can be picked from, by name.
+@freezed
+@redactedOutsideDart
+abstract class AdminSettings with _$AdminSettings {
+  const AdminSettings._();
+
+  const factory AdminSettings({
+    required String accountId,
+    @Default(<AdminSetting>[]) List<AdminSetting> settings,
+    @Default(<AdminGroupRef>[]) List<AdminGroupRef> groups,
+
+    /// The settings were read but the groups weren't: [groups] is empty and
+    /// says nothing about which groups the server has.
+    @Default(false) bool groupsUnread,
+    AdminReadFailure? failure,
+  }) = _AdminSettings;
+
+  factory AdminSettings.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingsFromJson(json);
+
+  @override
+  String toString() => 'AdminSettings(<redacted>)';
+}
+
+/// A setting changed in a save: its [value], and the value [seen] when it
+/// was changed. [seen] is checked against a read of the server made just
+/// before the write: if that read holds another value, nothing is sent. The
+/// server keeps no version, so a change made elsewhere between that read
+/// and the write is overwritten, and reads back as made.
+@freezed
+@redactedOutsideDart
+abstract class AdminSettingChange with _$AdminSettingChange {
+  const AdminSettingChange._();
+
+  const factory AdminSettingChange({
+    required String key,
+    required AdminSettingValue value,
+    required AdminSettingValue seen,
+  }) = _AdminSettingChange;
+
+  factory AdminSettingChange.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingChangeFromJson(json);
+
+  @override
+  String toString() => 'AdminSettingChange(<redacted>)';
+}
+
+/// Params for `admin.settings.save`: only the settings changed.
+@freezed
+@redactedOutsideDart
+abstract class AdminSettingsEdit with _$AdminSettingsEdit {
+  const AdminSettingsEdit._();
+
+  const factory AdminSettingsEdit({
+    required String accountId,
+    @Default(<AdminSettingChange>[]) List<AdminSettingChange> changes,
+  }) = _AdminSettingsEdit;
+
+  factory AdminSettingsEdit.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingsEditFromJson(json);
+
+  @override
+  String toString() => 'AdminSettingsEdit(<redacted>)';
+}
+
+/// Reply to `admin.settings.save`.
+@freezed
+@redactedOutsideDart
+abstract class AdminSettingsResult with _$AdminSettingsResult {
+  const AdminSettingsResult._();
+
+  const factory AdminSettingsResult({
+    required String accountId,
+    required AdminSettingsOutcome outcome,
+
+    /// Why, for [AdminSettingsOutcome.refused].
+    AdminRefusal? refusal,
+    @Default(false) bool notAdmin,
+
+    /// With [AdminRefusal.changedElsewhere]: the changed settings the
+    /// server held another value for than the one seen.
+    @Default(<String>[]) List<String> changedElsewhere,
+    @Default(<String>[]) List<String> notStored,
+    @Default(<String>[]) List<String> notKnown,
+
+    /// The settings as read after the save, or, when it was refused as
+    /// changed elsewhere, as read just before; null when not read.
+    AdminSettings? read,
+  }) = _AdminSettingsResult;
+
+  factory AdminSettingsResult.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingsResultFromJson(json);
+
+  @override
+  String toString() => 'AdminSettingsResult(<redacted>)';
+}

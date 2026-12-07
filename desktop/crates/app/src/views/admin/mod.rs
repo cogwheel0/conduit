@@ -1,6 +1,7 @@
 //! The Admin Panel: its own window, offered to an admin of the Open WebUI
-//! account in use (`Capabilities.admin_panel`). A sidebar (Users, for now)
-//! with the account and its server at its foot; the Users pane is a table
+//! account in use (`Capabilities.admin_panel`). A sidebar (Users; from Open
+//! WebUI 0.12 Groups and, under Settings, Authentication) with the account
+//! and its server at its foot; the Users pane is a table
 //! of the server's people, a page at a time, with the selected person in
 //! an inspector beside it.
 //!
@@ -19,6 +20,8 @@ mod import;
 mod import_view;
 mod permission_labels;
 pub mod permissions;
+pub mod settings;
+mod settings_view;
 pub mod state;
 
 use std::rc::Rc;
@@ -45,6 +48,7 @@ use gpui_kit::{
 };
 
 use self::groups::GroupsState;
+use self::settings::SettingsState;
 use self::state::{Action, AskedChange, Listing, Notice, UsersState};
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -73,6 +77,8 @@ const ACTIVE_NOW_SECS: i64 = 180;
 enum Section {
     Users,
     Groups,
+    /// Settings › Authentication: the server's admin config.
+    Authentication,
 }
 
 /// One rule for the window: a change that ended, in either section, makes
@@ -84,12 +90,13 @@ enum Section {
 struct Freshness {
     users_behind: bool,
     groups_behind: bool,
+    settings_behind: bool,
 }
 
 /// The sections the sidebar offers, in order.
 fn sections(groups: bool) -> &'static [Section] {
     if groups {
-        &[Section::Users, Section::Groups]
+        &[Section::Users, Section::Groups, Section::Authentication]
     } else {
         &[Section::Users]
     }
@@ -109,14 +116,12 @@ impl Freshness {
     /// `shown` must read again now (the change was made while the other
     /// section was shown); otherwise the other section is behind.
     fn change_ended(&mut self, made_in: Section, shown: Section) -> bool {
-        if shown != made_in {
-            return true;
+        for section in [Section::Users, Section::Groups, Section::Authentication] {
+            if section != made_in && section != shown {
+                self.mark_behind(section);
+            }
         }
-        match made_in {
-            Section::Users => self.groups_behind = true,
-            Section::Groups => self.users_behind = true,
-        }
-        false
+        shown != made_in
     }
 
     /// `section`'s reads were dropped while it was hidden: it reads again
@@ -125,6 +130,7 @@ impl Freshness {
         match section {
             Section::Users => self.users_behind = true,
             Section::Groups => self.groups_behind = true,
+            Section::Authentication => self.settings_behind = true,
         }
     }
 
@@ -133,6 +139,7 @@ impl Freshness {
         std::mem::take(match shown {
             Section::Users => &mut self.users_behind,
             Section::Groups => &mut self.groups_behind,
+            Section::Authentication => &mut self.settings_behind,
         })
     }
 }
@@ -151,6 +158,14 @@ pub struct AdminWindow {
     users: UsersState,
     section: Section,
     groups: GroupsState,
+    /// Settings › Authentication: the admin config and the draft over it.
+    settings: SettingsState,
+    _settings: Option<Task<()>>,
+    /// The page's text fields, mirrored into [`SettingsState`] as typed.
+    pending_title: Entity<InputState>,
+    pending_message: Entity<InputState>,
+    contact_email: Entity<InputState>,
+    settings_scroll: gpui_kit::ScrollHandle,
     group_tab: GroupTab,
     group_search: Entity<InputState>,
     group_name: Entity<InputState>,
@@ -266,12 +281,15 @@ impl AdminWindow {
                     this.read_list(cx);
                     this.read_detail(request, cx);
                     this.groups.admin_back();
-                    // Every Groups read out was dropped: read again now if
-                    // shown, else when next shown.
-                    if this.section == Section::Groups {
-                        this.refresh_section(Section::Groups, cx);
-                    } else {
-                        this.fresh.mark_behind(Section::Groups);
+                    this.settings.admin_back();
+                    // Every Groups and Settings read out was dropped: read
+                    // again now if shown, else when next shown.
+                    for section in [Section::Groups, Section::Authentication] {
+                        if this.section == section {
+                            this.refresh_section(section, cx);
+                        } else {
+                            this.fresh.mark_behind(section);
+                        }
                     }
                 }
                 // The server's version, read later or changed, shows or
@@ -348,6 +366,27 @@ impl AdminWindow {
             forms::input(l.desktop_admin_group_description(), false, window, cx);
         let member_search = forms::input(l.desktop_search(), false, window, cx);
         let picker_search = forms::input(l.desktop_search(), false, window, cx);
+        let pending_title = forms::input(String::new(), false, window, cx);
+        let pending_message = forms::input(String::new(), false, window, cx);
+        let contact_email = forms::input(String::new(), false, window, cx);
+        for (input, key) in [
+            (&pending_title, settings_view::PENDING_TITLE),
+            (&pending_message, settings_view::PENDING_MESSAGE),
+            (&contact_email, settings_view::CONTACT_EMAIL),
+        ] {
+            subscriptions.push(cx.subscribe_in(
+                input,
+                window,
+                move |this: &mut Self, input, e: &InputEvent, window, cx| match e {
+                    InputEvent::Change => {
+                        let text = input.read(cx).value().to_string();
+                        this.settings_typed(key, text, cx);
+                    }
+                    InputEvent::PressEnter { .. } => this.save_settings(window, cx),
+                    _ => {}
+                },
+            ));
+        }
         subscriptions.push(
             cx.subscribe(&group_search, |this, input, e: &InputEvent, cx| {
                 if let InputEvent::Change = e {
@@ -402,7 +441,13 @@ impl AdminWindow {
             stores,
             users: UsersState::new(account_id.clone()),
             section: Section::Users,
-            groups: GroupsState::new(account_id),
+            groups: GroupsState::new(account_id.clone()),
+            settings: SettingsState::new(account_id),
+            _settings: None,
+            pending_title,
+            pending_message,
+            contact_email,
+            settings_scroll: gpui_kit::ScrollHandle::new(),
             group_tab: GroupTab::General,
             group_search,
             group_name,
@@ -570,6 +615,7 @@ impl AdminWindow {
         // One change at a time in the window, from this moment, not from
         // the next draw.
         self.groups.busy_elsewhere = true;
+        self.settings.busy_elsewhere = true;
         self._change = Some(cx.spawn(async move |this, cx| {
             let result = call.await;
             let _ = this.update(cx, |this, cx| {
@@ -585,7 +631,7 @@ impl AdminWindow {
                     // Deleted: no longer chosen in Add Members.
                     this.groups.forget_person(id);
                 }
-                if this.fresh.change_ended(Section::Users, this.section) {
+                if this.ended_in(Section::Users) {
                     let shown = this.section;
                     this.refresh_section(shown, cx);
                 }
@@ -817,10 +863,11 @@ impl AdminWindow {
         clear(&self.add_password, window, cx);
         let call = cx.background_spawn(self.rpc(cx).call::<methods::AdminUsersAdd>(&person));
         self.groups.busy_elsewhere = true;
+        self.settings.busy_elsewhere = true;
         self._change = Some(cx.spawn_in(window, async move |this, cx| {
             let result: Result<AdminAddResult, RpcError> = call.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if this.fresh.change_ended(Section::Users, this.section) {
+                if this.ended_in(Section::Users) {
                     let shown = this.section;
                     this.refresh_section(shown, cx);
                 }
@@ -846,7 +893,7 @@ impl AdminWindow {
 
     /// A pick in one of the panel's pop-up buttons.
     fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
-        if self.choose_group(choice, cx) {
+        if self.choose_setting(choice, cx) || self.choose_group(choice, cx) {
             return;
         }
         let role = match choice.value.as_str() {
@@ -1010,13 +1057,18 @@ impl Render for AdminWindow {
         // drawing, whatever took the form away; then its fields are emptied.
         // One change at a time in the window, the Users pane's or the
         // Groups pane's; either learning the admin role is gone ends both.
-        self.users.busy_elsewhere = self.groups.changing.is_some();
-        self.groups.busy_elsewhere = self.users.changing.is_some();
-        if self.groups.not_admin {
+        self.users.busy_elsewhere = self.groups.changing.is_some() || self.settings.saving;
+        self.groups.busy_elsewhere = self.users.changing.is_some() || self.settings.saving;
+        // An import's run counts too: its rows are changes.
+        self.settings.busy_elsewhere = self.users.changing.is_some()
+            || self.groups.changing.is_some()
+            || self.import.as_ref().is_some_and(|i| i.running().is_some());
+        if self.groups.not_admin || self.settings.not_admin {
             self.users.not_admin = true;
         }
         if self.users.not_admin {
             self.groups.not_admin = true;
+            self.settings.not_admin = true;
         }
         self.tidy_group_forms(window, cx);
         self.users.settle_drafts();
@@ -1040,6 +1092,8 @@ impl Render for AdminWindow {
                 .flex()
                 .child(self.groups_pane(&server, window, cx))
                 .into_any_element()
+        } else if self.section == Section::Authentication {
+            self.settings_pane(&server, window, cx)
         } else {
             // The space under the toolbar, and no more: the table scrolls
             // inside it and the pager stays in view.
@@ -1094,6 +1148,7 @@ impl Render for AdminWindow {
                                 match self.section {
                                     Section::Users => l.desktop_admin_users(),
                                     Section::Groups => l.desktop_admin_groups(),
+                                    Section::Authentication => l.desktop_admin_authentication(),
                                 },
                                 1,
                                 t.metrics.body + 2.,
@@ -1205,6 +1260,9 @@ impl AdminWindow {
             if section == Section::Groups && self.groups.groups().is_empty() {
                 self.read_groups(cx);
             }
+            if section == Section::Authentication && self.settings.reads_on_entry() {
+                self.read_settings(cx);
+            }
             // Back on Access: an entry to it.
             self.read_access(cx);
         }
@@ -1245,7 +1303,17 @@ impl AdminWindow {
                 let request = self.users.detail_request();
                 self.read_detail(request, cx);
             }
+            Section::Authentication => self.read_settings(cx),
         }
+    }
+
+    /// A change made in `made_in` ended: a question asked before it is no
+    /// longer good, and the sections it may have changed read again (the
+    /// one shown now, the others when next shown). True when the section
+    /// shown must read again now.
+    fn ended_in(&mut self, made_in: Section) -> bool {
+        self.settings.change_ended();
+        self.fresh.change_ended(made_in, self.section)
     }
 
     fn sidebar(
@@ -1307,6 +1375,26 @@ impl AdminWindow {
                         conduit_components::assets::IconName::Network,
                         Section::Groups,
                         2,
+                        key,
+                        view.clone(),
+                        t,
+                    ))
+                    .child(
+                        div()
+                            .pt(px(14.))
+                            .pb(px(4.))
+                            .px(px(8.))
+                            .text_size(px(m.small))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(r.sidebar_text_subtle)
+                            .child(l.desktop_settings_title()),
+                    )
+                    .child(self.section_tab(
+                        "admin-section-authentication",
+                        l.desktop_admin_authentication(),
+                        conduit_components::assets::IconName::Lock,
+                        Section::Authentication,
+                        3,
                         key,
                         view,
                         t,
@@ -2273,6 +2361,38 @@ mod tests {
         assert!(view.read_with(vcx, |v, _| v.groups.unsaved_switches()));
     }
 
+    /// Settings › Authentication read, with sign-ups turned on and not
+    /// saved.
+    fn unsaved_settings(view: &Entity<AdminWindow>, vcx: &mut gpui_kit::VisualTestContext) {
+        use conduit_protocol::{AdminSetting, AdminSettingValue, AdminSettings};
+        view.update(vcx, |v, _| {
+            let (g, _) = v.settings.request(v.groups.next_read()).unwrap();
+            let off = AdminSettingValue {
+                flag: Some(false),
+                text: None,
+            };
+            let read = AdminSettings {
+                account_id: "a".into(),
+                settings: vec![AdminSetting {
+                    key: "ENABLE_SIGNUP".into(),
+                    value: off,
+                    asks_when: None,
+                }],
+                groups: vec![],
+                groups_unread: false,
+                failure: None,
+            };
+            assert!(v.settings.adopt(g, read));
+            let on = AdminSettingValue {
+                flag: Some(true),
+                text: None,
+            };
+            assert!(v.settings.set("ENABLE_SIGNUP", on));
+        });
+        vcx.run_until_parked();
+        assert!(view.read_with(vcx, |v, _| v.settings.unsaved()));
+    }
+
     /// ⌘Q and ⌘W with the Admin Panel in front: a key runs inside the
     /// window's own update, where it can't be updated again, and the panel
     /// still closes only by its rule (No to the question keeps it; a change
@@ -2309,9 +2429,27 @@ mod tests {
             assert!(open(vcx), "{key} closed the panel with a change out");
             assert_eq!(beeps(vcx), i as u32 + 1, "{key} did not beep");
         }
+        // No switches left; a settings draft not saved holds the panel the
+        // same way, and a settings save out keeps it with a beep.
+        view.update(vcx, |v, _| v.groups.end_change());
+        unsaved_settings(&view, vcx);
+        for key in ["cmd-q", "cmd-w"] {
+            vcx.simulate_keystrokes(key);
+            vcx.run_until_parked();
+            assert!(open(vcx), "{key} closed the panel over unsaved settings");
+        }
+        view.update(vcx, |v, _| {
+            assert!(v.settings.start_save(None).is_some());
+        });
+        for (i, key) in ["cmd-q", "cmd-w"].into_iter().enumerate() {
+            vcx.simulate_keystrokes(key);
+            vcx.run_until_parked();
+            assert!(open(vcx), "{key} closed the panel with a settings save out");
+            assert_eq!(beeps(vcx), i as u32 + 3, "{key} did not beep");
+        }
         // Nothing to lose: ⌘Q closes the panel (then quits).
         view.update(vcx, |v, _| {
-            v.groups.end_change();
+            v.settings = super::settings::SettingsState::new("a".into());
         });
         vcx.simulate_keystrokes("cmd-q");
         vcx.run_until_parked();
@@ -2614,9 +2752,9 @@ mod tests {
         use conduit_protocol::AdminImportKind;
 
         let (_daemon, view, _, _, vcx) = admin_in_front(cx, false);
-        for (kind, shown) in [
-            (AdminImportKind::Members, Section::Groups),
-            (AdminImportKind::Users, Section::Users),
+        for (kind, shown, other) in [
+            (AdminImportKind::Members, Section::Groups, Section::Users),
+            (AdminImportKind::Users, Section::Users, Section::Groups),
         ] {
             view.update(vcx, |v, cx| {
                 v.fresh = Freshness::default();
@@ -2625,10 +2763,6 @@ mod tests {
                 s.outcomes.insert(2, import::RowOutcome::Added);
                 v.import = Some(s);
                 v.import_ended(cx);
-                let other = match shown {
-                    Section::Users => Section::Groups,
-                    Section::Groups => Section::Users,
-                };
                 assert!(
                     v.fresh.take_behind(other),
                     "{kind:?}: the other section isn't behind"
@@ -2708,6 +2842,110 @@ mod tests {
             calls,
             "a click sent a check"
         );
+    }
+
+    /// The settings draft and an import meet: one change at a time in the
+    /// window (no import starts while a save is out, no save while a row
+    /// is out), and the window's close asks the import's question first,
+    /// then the drafts', each once.
+    #[gpui_kit::test]
+    fn a_settings_draft_and_an_import_hold_each_other_and_close_asks_each_once(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use conduit_protocol::methods::AdminImportCancel;
+        use conduit_protocol::{AdminImportKind, AdminImportPreview, AdminImportRow};
+
+        let (daemon, view, handle, _, vcx) = admin_in_front(cx, true);
+        unsaved_settings(&view, vcx);
+        let import = || {
+            let mut s = import::ImportState::new("a".into(), AdminImportKind::Users, None);
+            s.preview_request(1, "/tmp/people.csv".into());
+            let row = |line: i64| AdminImportRow {
+                line,
+                name: format!("Person {line}"),
+                email: format!("person{line}@example.test"),
+                role: None,
+                has_password: true,
+                problem: None,
+            };
+            s.adopt_preview(
+                1,
+                AdminImportPreview {
+                    account_id: "a".into(),
+                    import_id: "i8".into(),
+                    kind: AdminImportKind::Users,
+                    group_id: None,
+                    rows: vec![row(2), row(3)],
+                    failure: None,
+                },
+            );
+            s
+        };
+        let questions = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.cx
+                .update(|cx| cx.global::<crate::shell::sheet::HeldAnswers>().0.len())
+        };
+        let answer = |yes: bool, vcx: &mut gpui_kit::VisualTestContext| {
+            let tx = vcx.cx.update(|cx| {
+                cx.global_mut::<crate::shell::sheet::HeldAnswers>()
+                    .0
+                    .remove(0)
+            });
+            let _ = tx.send(yes);
+            vcx.run_until_parked();
+        };
+        // A settings save out: no import starts.
+        view.update(vcx, |v, cx| {
+            v.import = Some(import());
+            v.settings.saving = true;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            let busy = v.import_window_busy();
+            assert!(
+                v.import.as_ref().unwrap().import_of(busy).is_none(),
+                "an import over a save"
+            );
+        });
+        // A row out: no save starts.
+        view.update(vcx, |v, cx| {
+            v.settings.saving = false;
+            let i = v.import.as_mut().unwrap();
+            let asked = i.import_of(false).unwrap();
+            assert!(i.start(&asked, false));
+            i.next_request(90);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(
+            !view.read_with(vcx, |v, _| v.settings.save_offered()),
+            "a save over a row out"
+        );
+        // The close: a row out only beeps.
+        let before = beeps(vcx);
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        assert_eq!((questions(vcx), beeps(vcx)), (0, before + 1));
+        // Rows unsent and settings unsaved: the import's question, then the
+        // drafts'. Keeping the settings keeps the window.
+        view.update(vcx, |v, _| v.import = Some(import()));
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        assert_eq!(questions(vcx), 1, "the import's question");
+        answer(true, vcx);
+        assert!(view.read_with(vcx, |v, _| v.import.is_none()));
+        assert_eq!(daemon.calls::<AdminImportCancel>().len(), 1);
+        assert_eq!(questions(vcx), 1, "the drafts' question");
+        answer(false, vcx);
+        assert!(panel_open(handle, vcx));
+        assert!(view.read_with(vcx, |v, _| v.settings.unsaved()));
+        // Once more: only the drafts are left to ask about.
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        assert_eq!(questions(vcx), 1);
+        answer(true, vcx);
+        assert!(!panel_open(handle, vcx));
     }
 
     /// An open import holds the window's ways out: while a row is out, ⌘W
@@ -2847,6 +3085,35 @@ mod tests {
         assert_eq!(asks.get(), 1, "Quit did not start over and ask the sheet");
     }
 
+    /// An unsaved settings draft asks on ⌘W and ⌘Q with the panel in front:
+    /// Cancel keeps the draft and the panel, Discard closes it.
+    #[gpui_kit::test]
+    fn an_unsaved_settings_draft_asks_on_close_window_and_quit(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, view, handle, _, vcx) = admin_in_front(cx, true);
+        let answer = |vcx: &mut gpui_kit::VisualTestContext, yes: bool| {
+            let held = vcx.cx.update(|cx| {
+                let held = &mut cx.global_mut::<crate::shell::sheet::HeldAnswers>().0;
+                assert_eq!(held.len(), 1, "no question, or more than one");
+                held.remove(0)
+            });
+            let _ = held.send(yes);
+            vcx.run_until_parked();
+        };
+        unsaved_settings(&view, vcx);
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        answer(vcx, false);
+        assert!(panel_open(handle, vcx), "Cancel closed the panel");
+        assert!(
+            view.read_with(vcx, |v, _| v.settings.unsaved()),
+            "Cancel dropped the draft"
+        );
+        vcx.simulate_keystrokes("cmd-q");
+        vcx.run_until_parked();
+        answer(vcx, true);
+        assert!(!panel_open(handle, vcx), "Discard left the panel open");
+    }
+
     use crate::stores::accounts::AccountsStore;
     use crate::stores::accounts::tests::{account, list};
     use conduit_protocol::PrimaryAccount;
@@ -2858,13 +3125,13 @@ mod tests {
     }
 
     #[test]
-    fn a_change_that_ended_makes_every_older_read_stale_in_both_sections() {
-        use Section::{Groups, Users};
+    fn a_change_that_ended_makes_every_older_read_stale_in_every_section() {
+        use Section::{Authentication, Groups, Users};
         // (changes ended, each with where it was made and what was on
         // screen then; section shown next) → read now at the end, read
         // again when shown
         type Ended = (Section, Section);
-        let rows: [(&[Ended], Section, bool, bool); 6] = [
+        let rows: [(&[Ended], Section, bool, bool); 10] = [
             (&[], Users, false, false),
             (&[(Groups, Groups)], Users, false, true),
             (&[(Groups, Groups)], Groups, false, false),
@@ -2873,6 +3140,12 @@ mod tests {
             // once, and isn't behind afterwards.
             (&[(Groups, Users)], Users, true, false),
             (&[(Users, Groups)], Groups, true, false),
+            // Settings › Authentication is a section like the others: a
+            // group deleted elsewhere may have been the default group.
+            (&[(Groups, Groups)], Authentication, false, true),
+            (&[(Authentication, Authentication)], Users, false, true),
+            (&[(Authentication, Users)], Users, true, false),
+            (&[(Users, Groups)], Authentication, true, true),
         ];
         for (ended, shown, now, again) in rows {
             let mut f = Freshness::default();
@@ -2892,14 +3165,16 @@ mod tests {
     }
 
     #[test]
-    fn groups_is_offered_only_while_the_server_is_not_known_to_be_too_old() {
-        use Section::{Groups, Users};
+    fn groups_and_settings_are_offered_only_while_the_server_is_not_known_to_be_too_old() {
+        use Section::{Authentication, Groups, Users};
         // (groups offered, asked for) → shown, the tabs
         let rows = [
-            (true, Groups, Groups, 2),
-            (true, Users, Users, 2),
+            (true, Groups, Groups, 3),
+            (true, Users, Users, 3),
+            (true, Authentication, Authentication, 3),
             (false, Groups, Users, 1),
             (false, Users, Users, 1),
+            (false, Authentication, Users, 1),
         ];
         for (offered, asked, shown, tabs) in rows {
             assert_eq!(shown_section(asked, offered), shown, "{offered} {asked:?}");

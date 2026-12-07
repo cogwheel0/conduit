@@ -26,8 +26,8 @@ type PaneAction = Rc<dyn Fn(&mut AdminWindow, &mut Window, &mut Context<AdminWin
 
 impl AdminWindow {
     /// A change of the window's is out: nothing of the import starts.
-    fn import_window_busy(&self) -> bool {
-        self.users.changing.is_some() || self.groups.changing.is_some()
+    pub(super) fn import_window_busy(&self) -> bool {
+        self.users.changing.is_some() || self.groups.changing.is_some() || self.settings.saving
     }
 
     /// Import Users… or Import Members…: the pane opens, empty. Import

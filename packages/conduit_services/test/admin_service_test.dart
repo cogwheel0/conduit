@@ -981,6 +981,400 @@ void main() {
     check(demoted.entries).isEmpty();
   });
 
+  const settingsPath = '/api/v1/auths/admin/config';
+  // The admin config as 0.13.5 answers it (`routers/auths.py`
+  // `ADMIN_CONFIG_KEYS`), invented values.
+  Map<String, Object?> adminConfig({
+    bool signup = false,
+    String role = 'pending',
+    Object? email,
+    String jwt = '4w',
+  }) => {
+    'ENABLE_MFA': true,
+    'MFA_ALLOW_OAUTH_BYPASS': false,
+    'MFA_ALLOW_TRUSTED_HEADER_BYPASS': false,
+    'SHOW_ADMIN_DETAILS': false,
+    'ADMIN_EMAIL': email,
+    'WEBUI_URL': 'https://owui.example.test',
+    'ENABLE_LOGIN_FORM': true,
+    'ENABLE_SIGNUP': signup,
+    'DEFAULT_USER_ROLE': role,
+    'DEFAULT_GROUP_ID': '',
+    'DEFAULT_INTERFACE_SETTINGS': {'theme': 'dark'},
+    'I18N': <String, Object?>{},
+    'JWT_EXPIRES_IN': jwt,
+    'PENDING_USER_OVERLAY_TITLE': null,
+    'PENDING_USER_OVERLAY_CONTENT': null,
+  };
+  void answerSettingsGroups() {
+    owui.answer('GET', '/api/v1/groups/', 200, [
+      group('g-night'),
+      {...group('g-anchor'), 'name': 'anchor watch'},
+    ]);
+  }
+
+  AdminSettingsEdit settingsEdit(Map<String, (Object, Object)> changes) =>
+      AdminSettingsEdit(
+        accountId: _account,
+        changes: [
+          for (final MapEntry(:key, value: (value, seen)) in changes.entries)
+            AdminSettingChange(
+              key: key,
+              value: value is bool
+                  ? AdminSettingValue(flag: value)
+                  : AdminSettingValue(text: value as String),
+              seen: seen is bool
+                  ? AdminSettingValue(flag: seen)
+                  : AdminSettingValue(text: seen as String),
+            ),
+        ],
+      );
+  List<String> postedSettings() => [
+    for (final b in owui.bodies)
+      if (b.contains('ENABLE_SIGNUP')) b,
+  ];
+
+  test('the settings are read as the page draws them, with the value that '
+      'asks first and the groups by name; refused from a server older '
+      'than 0.12, as groups are', () async {
+    answerSettingsGroups();
+    owui.answer(
+      'GET',
+      settingsPath,
+      200,
+      adminConfig(email: 'office@example.test'),
+    );
+    final read = await admin.settings(
+      const AdminSettingsQuery(accountId: _account),
+    );
+    check(read.failure).isNull();
+    check(read.settings.map((s) => s.key)).deepEquals([
+      'ENABLE_SIGNUP',
+      'DEFAULT_USER_ROLE',
+      'DEFAULT_GROUP_ID',
+      'PENDING_USER_OVERLAY_TITLE',
+      'PENDING_USER_OVERLAY_CONTENT',
+      'SHOW_ADMIN_DETAILS',
+      'ADMIN_EMAIL',
+    ]);
+    check(read.settings.first).equals(
+      const AdminSetting(
+        key: 'ENABLE_SIGNUP',
+        value: AdminSettingValue(flag: false),
+        asksWhen: AdminSettingValue(flag: true),
+      ),
+    );
+    check(read.settings[1].asksWhen)
+        .equals(const AdminSettingValue(text: 'admin'));
+    check(read.settings[3].value).equals(const AdminSettingValue(text: ''));
+    check(read.groups.map((g) => g.name))
+        .deepEquals(['anchor watch', 'Night Shift']);
+    groupsOffered = false;
+    container.invalidate(openWebUiAdminGroupsOfferedProvider);
+    owui.asked.clear();
+    await check(
+      admin.settings(const AdminSettingsQuery(accountId: _account)),
+    ).throws<RpcError>(
+      (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
+    );
+    check(owui.asked).isEmpty();
+  });
+
+  test('a save carries every field of a read made just before it, as read, '
+      'with only the changes, and never the two-step policy or the '
+      'translations; the read after tells it was made; the log names the '
+      'settings, never a value', () async {
+    answerSettingsGroups();
+    // Changed elsewhere since the page was read: the token lifetime, which
+    // this save didn't touch. It goes back as the server now holds it.
+    final fresh = adminConfig(jwt: '1d');
+    owui.answer('GET', settingsPath, 200, fresh);
+    owui.answer('POST', settingsPath, 200, {
+      ...fresh,
+      'sessions_revoked': false,
+    });
+    final after = adminConfig(
+      signup: true,
+      role: 'user',
+      email: 'office@example.test',
+      jwt: '1d',
+    );
+    owui.answerAfter('POST $settingsPath', 'GET', settingsPath, 200, after);
+    owui.bodies.clear();
+    final result = await admin.saveSettings(
+      settingsEdit({
+        'ENABLE_SIGNUP': (true, false),
+        'DEFAULT_USER_ROLE': ('user', 'pending'),
+        'ADMIN_EMAIL': ('office@example.test', ''),
+      }),
+    );
+    check(result.outcome).equals(AdminSettingsOutcome.made);
+    check(result.notStored).isEmpty();
+    check(result.notKnown).isEmpty();
+    final sent = jsonDecode(postedSettings().single) as Map<String, Object?>;
+    check(sent).deepEquals({
+      for (final MapEntry(:key, :value) in fresh.entries)
+        if (!{
+          'ENABLE_MFA',
+          'MFA_ALLOW_OAUTH_BYPASS',
+          'MFA_ALLOW_TRUSTED_HEADER_BYPASS',
+          'I18N',
+        }.contains(key))
+          key: value,
+      'ENABLE_SIGNUP': true,
+      'DEFAULT_USER_ROLE': 'user',
+      'ADMIN_EMAIL': 'office@example.test',
+    });
+    check(
+      result.read?.settings.singleWhere((s) => s.key == 'ENABLE_SIGNUP').value,
+    ).equals(const AdminSettingValue(flag: true));
+    final logged = records.lines.join('\n');
+    check(logged).contains('ADMIN_EMAIL');
+    check(logged).not((it) => it.contains('office@example.test'));
+  });
+
+  test('a changed setting the server holds another value for refuses the '
+      'save with nothing sent, naming it, with the settings as read', () async {
+    answerSettingsGroups();
+    owui.answer('GET', settingsPath, 200, adminConfig(signup: true));
+    owui.asked.clear();
+    final result = await admin.saveSettings(
+      settingsEdit({
+        'ENABLE_SIGNUP': (false, false),
+        'DEFAULT_USER_ROLE': ('user', 'pending'),
+      }),
+    );
+    check(result.outcome).equals(AdminSettingsOutcome.refused);
+    check(result.refusal).equals(AdminRefusal.changedElsewhere);
+    check(result.changedElsewhere).deepEquals(['ENABLE_SIGNUP']);
+    check(owui.asked).not((it) => it.contains('POST $settingsPath'));
+    check(result.read?.settings.first.value)
+        .equals(const AdminSettingValue(flag: true));
+  });
+
+  test(
+    'a value the server answered for but did not keep is not stored; '
+    'one whose answer never came is made if the read after shows it, '
+    'else not known; with no read after, every change is not known',
+    () async {
+      answerSettingsGroups();
+      // The server skips a default role it doesn't take, answering 200.
+      owui.answer('GET', settingsPath, 200, adminConfig());
+      owui.answer('POST', settingsPath, 200, adminConfig());
+      final skipped = await admin.saveSettings(
+        settingsEdit({
+          'DEFAULT_USER_ROLE': ('user', 'pending'),
+          'SHOW_ADMIN_DETAILS': (true, false),
+        }),
+      );
+      check(skipped.outcome).equals(AdminSettingsOutcome.notStored);
+      check(skipped.notStored)
+          .deepEquals(['DEFAULT_USER_ROLE', 'SHOW_ADMIN_DETAILS']);
+      // Cut off, and the read after shows it: made.
+      owui.lose('POST', settingsPath);
+      owui.answerAfter(
+        'GET $settingsPath',
+        'GET',
+        settingsPath,
+        200,
+        adminConfig(role: 'user'),
+      );
+      final landed = await admin.saveSettings(
+        settingsEdit({'DEFAULT_USER_ROLE': ('user', 'pending')}),
+      );
+      check(landed.outcome).equals(AdminSettingsOutcome.made);
+      // Cut off, and the read after doesn't show it: not known, never
+      // refused.
+      owui.answer('GET', settingsPath, 200, adminConfig());
+      owui.lose('POST', settingsPath);
+      final cut = await admin.saveSettings(
+        settingsEdit({'DEFAULT_USER_ROLE': ('user', 'pending')}),
+      );
+      check(cut.outcome).equals(AdminSettingsOutcome.unknown);
+      check(cut.notKnown).deepEquals(['DEFAULT_USER_ROLE']);
+      check(cut.refusal).isNull();
+      // Answered, but the read after fails: not known either.
+      owui.answer('GET', settingsPath, 200, adminConfig());
+      owui.answer('POST', settingsPath, 200, adminConfig(role: 'user'));
+      owui.answerAfter('POST $settingsPath', 'GET', settingsPath, 500, {
+        'detail': 'busy',
+      });
+      final unread = await admin.saveSettings(
+        settingsEdit({'DEFAULT_USER_ROLE': ('user', 'pending')}),
+      );
+      check(unread.outcome).equals(AdminSettingsOutcome.unknown);
+      check(unread.notKnown).deepEquals(['DEFAULT_USER_ROLE']);
+      check(unread.read).isNull();
+    },
+  );
+
+  test(
+    'a groups read that fails never throws away a config that was read: '
+    'the page and a made save carry the config, the groups said unread',
+    () async {
+      owui.answer('GET', '/api/v1/groups/', 500, {'detail': 'busy'});
+      owui.answer('GET', settingsPath, 200, adminConfig());
+      final read = await admin.settings(
+        const AdminSettingsQuery(accountId: _account),
+      );
+      check(read.failure).isNull();
+      check(
+        read.settings.first.value,
+      ).equals(const AdminSettingValue(flag: false));
+      check(read.groups).isEmpty();
+      check(read.groupsUnread).isTrue();
+      // The write and the config read after it succeed; the groups read
+      // after that fails: made, with the values the server now holds.
+      owui.answer('POST', settingsPath, 200, adminConfig(signup: true));
+      owui.answerAfter(
+        'POST $settingsPath',
+        'GET',
+        settingsPath,
+        200,
+        adminConfig(signup: true),
+      );
+      final saved = await admin.saveSettings(
+        settingsEdit({'ENABLE_SIGNUP': (true, false)}),
+      );
+      check(saved.outcome).equals(AdminSettingsOutcome.made);
+      check(saved.read?.failure).isNull();
+      check(
+        saved.read?.settings.first.value,
+      ).equals(const AdminSettingValue(flag: true));
+      check(saved.read?.groupsUnread).equals(true);
+      // The admin role gone under the groups read: the whole answer says so.
+      owui.answer('GET', '/api/v1/groups/', 401, {'detail': 'not permitted'});
+      owui.answer('GET', '/api/v1/auths/', 200, {
+        'id': 'u-avery',
+        'role': 'user',
+      });
+      final demoted = await admin.settings(
+        const AdminSettingsQuery(accountId: _account),
+      );
+      check(demoted.failure).equals(AdminReadFailure.notAdmin);
+      check(demoted.settings).isEmpty();
+    },
+  );
+
+  test(
+    'no groups request goes to a server that became known to be older than '
+    '0.12 during the config read; a save made there stays made',
+    () async {
+      answerSettingsGroups();
+      var held = owui.hold('GET', settingsPath, 200, adminConfig());
+      final reading = admin.settings(
+        const AdminSettingsQuery(accountId: _account),
+      );
+      await held.arrived;
+      groupsOffered = false;
+      container.invalidate(openWebUiAdminGroupsOfferedProvider);
+      owui.asked.clear();
+      held.release();
+      final read = await reading;
+      check(owui.asked).not((it) => it.contains('GET /api/v1/groups/'));
+      check(read.groupsUnread).isTrue();
+      check(read.settings).isNotEmpty();
+      // A save: the version becomes known while the write is out; the
+      // groups aren't asked after it, and the outcome stays made.
+      groupsOffered = true;
+      container.invalidate(openWebUiAdminGroupsOfferedProvider);
+      owui.answer('GET', settingsPath, 200, adminConfig());
+      held = owui.hold('POST', settingsPath, 200, adminConfig(signup: true));
+      owui.answerAfter(
+        'POST $settingsPath',
+        'GET',
+        settingsPath,
+        200,
+        adminConfig(signup: true),
+      );
+      final saving = admin.saveSettings(
+        settingsEdit({'ENABLE_SIGNUP': (true, false)}),
+      );
+      await held.arrived;
+      groupsOffered = false;
+      container.invalidate(openWebUiAdminGroupsOfferedProvider);
+      owui.asked.clear();
+      held.release();
+      final saved = await saving;
+      check(saved.outcome).equals(AdminSettingsOutcome.made);
+      check(owui.asked).not((it) => it.contains('GET /api/v1/groups/'));
+      check(
+        saved.read?.settings.first.value,
+      ).equals(const AdminSettingValue(flag: true));
+    },
+  );
+
+  test(
+    'Check Again reads the config and answers by core\'s rule, setting by '
+    'setting, writing nothing: an email stored trimmed is as sent, a title '
+    'held without its outer spaces is not',
+    () async {
+      answerSettingsGroups();
+      owui.answer('GET', settingsPath, 200, {
+        ...adminConfig(email: 'office@example.test'),
+        'PENDING_USER_OVERLAY_TITLE': 'Welcome',
+      });
+      owui.asked.clear();
+      final checked = await admin.checkSettings(
+        settingsEdit({
+          'ADMIN_EMAIL': (' office@example.test ', ''),
+          'PENDING_USER_OVERLAY_TITLE': (' Welcome ', ''),
+        }),
+      );
+      check(checked.outcome).equals(AdminSettingsOutcome.notStored);
+      check(checked.notStored).deepEquals(['PENDING_USER_OVERLAY_TITLE']);
+      check(checked.read?.failure).isNull();
+      check(owui.asked).not((it) => it.contains('POST $settingsPath'));
+      // All as sent: made.
+      final all = await admin.checkSettings(
+        settingsEdit({'ADMIN_EMAIL': (' office@example.test ', '')}),
+      );
+      check(all.outcome).equals(AdminSettingsOutcome.made);
+      // Not read: nothing is known.
+      owui.answer('GET', settingsPath, 500, {'detail': 'busy'});
+      final unread = await admin.checkSettings(
+        settingsEdit({'ADMIN_EMAIL': (' office@example.test ', '')}),
+      );
+      check(unread.outcome).equals(AdminSettingsOutcome.refused);
+      check(unread.refusal).equals(AdminRefusal.notSent);
+    },
+  );
+
+  test('nothing is sent when the read before fails, when a value is not '
+      'one the server takes, or when another account comes in during the '
+      'read before', () async {
+    answerSettingsGroups();
+    owui.answer('GET', settingsPath, 500, {'detail': 'busy'});
+    owui.asked.clear();
+    final unread = await admin.saveSettings(
+      settingsEdit({'ENABLE_SIGNUP': (true, false)}),
+    );
+    check(unread.refusal).equals(AdminRefusal.notSent);
+    owui.answer('GET', settingsPath, 200, adminConfig());
+    final bad = await admin.saveSettings(
+      settingsEdit({'DEFAULT_USER_ROLE': ('owner', 'pending')}),
+    );
+    check(bad.refusal).equals(AdminRefusal.other);
+    final email = await admin.saveSettings(
+      settingsEdit({'ADMIN_EMAIL': ('harbour office', '')}),
+    );
+    check(email.refusal).equals(AdminRefusal.invalidEmail);
+    final mfa = await admin.saveSettings(
+      settingsEdit({'ENABLE_MFA': (false, true)}),
+    );
+    check(mfa.refusal).equals(AdminRefusal.other);
+    check(owui.asked).not((it) => it.contains('POST $settingsPath'));
+    final held = owui.hold('GET', settingsPath, 200, adminConfig());
+    final saving = admin.saveSettings(
+      settingsEdit({'ENABLE_SIGNUP': (true, false)}),
+    );
+    await held.arrived;
+    switchAccount();
+    held.release();
+    await expired(saving);
+    check(owui.asked).not((it) => it.contains('POST $settingsPath'));
+  });
+
   test('a members page past the last, after members left, comes back as '
       'the last page there is', () async {
     const path = '/api/v1/groups/id/g-night/members';

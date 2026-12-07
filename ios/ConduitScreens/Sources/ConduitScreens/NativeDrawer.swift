@@ -251,6 +251,8 @@ public enum DrawerHandOff: Equatable, Sendable {
   case openFolder(String)
   /// `hermes`, `notes`, `terminal` or `channels`.
   case openDestination(String)
+  /// The app's share sheet for the chat with this id.
+  case shareChat(String)
 }
 
 /// How the app took a hand-off.

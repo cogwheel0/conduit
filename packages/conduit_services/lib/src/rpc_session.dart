@@ -760,6 +760,15 @@ class RpcSession {
       ConduitMethodSpecs.adminPermissionsSaveDefaults,
       (p) => _need(_admin).saveDefaultPermissions(p),
     );
+    _on(ConduitMethodSpecs.adminSettingsGet, (p) => _need(_admin).settings(p));
+    _on(
+      ConduitMethodSpecs.adminSettingsSave,
+      (p) => _need(_admin).saveSettings(p),
+    );
+    _on(
+      ConduitMethodSpecs.adminSettingsCheck,
+      (p) => _need(_admin).checkSettings(p),
+    );
     _on(
       ConduitMethodSpecs.adminGroupsCreate,
       (p) => _need(_admin).createGroup(p),

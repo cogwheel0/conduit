@@ -85,6 +85,32 @@ final class RedactedTests: XCTestCase {
         "AdminGroupMemberChange",
         AdminGroupMemberChange(accountId: "a", groupId: "g-harbour", userIds: ["u-nell"])
       ),
+      (
+        "AdminSettings",
+        AdminSettings(
+          accountId: "a",
+          settings: [
+            AdminSetting(
+              key: "ADMIN_EMAIL",
+              value: AdminSettingValue(text: "nell.brightwater@example.test")
+            )
+          ],
+          groups: [AdminGroupRef(id: "harbour-lantern", name: "Harbour Crew")]
+        )
+      ),
+      (
+        "AdminSettingsEdit",
+        AdminSettingsEdit(
+          accountId: "a",
+          changes: [
+            AdminSettingChange(
+              key: "ADMIN_EMAIL",
+              value: AdminSettingValue(text: "nell.brightwater@example.test"),
+              seen: AdminSettingValue(text: "")
+            )
+          ]
+        )
+      ),
     ]
     for (name, value) in all {
       for text in [String(describing: value), String(reflecting: value)] {

@@ -1658,6 +1658,24 @@ abstract final class ConduitMethodSpecs {
         params: AdminDefaultPermissionsEdit.fromJson,
         result: AdminDefaultPermissionsResult.fromJson,
       );
+  static const adminSettingsGet =
+      ConduitMethodSpec<AdminSettingsQuery, AdminSettings>(
+        ConduitMethods.adminSettingsGet,
+        params: AdminSettingsQuery.fromJson,
+        result: AdminSettings.fromJson,
+      );
+  static const adminSettingsSave =
+      ConduitMethodSpec<AdminSettingsEdit, AdminSettingsResult>(
+        ConduitMethods.adminSettingsSave,
+        params: AdminSettingsEdit.fromJson,
+        result: AdminSettingsResult.fromJson,
+      );
+  static const adminSettingsCheck =
+      ConduitMethodSpec<AdminSettingsEdit, AdminSettingsResult>(
+        ConduitMethods.adminSettingsCheck,
+        params: AdminSettingsEdit.fromJson,
+        result: AdminSettingsResult.fromJson,
+      );
   static const adminGroupsCreate =
       ConduitMethodSpec<AdminGroupNew, AdminGroupChangeResult>(
         ConduitMethods.adminGroupsCreate,
@@ -3185,6 +3203,9 @@ abstract final class ConduitMethodSpecs {
         adminGroupsAccess,
         adminPermissionsDefaults,
         adminPermissionsSaveDefaults,
+        adminSettingsGet,
+        adminSettingsSave,
+        adminSettingsCheck,
         adminGroupsCreate,
         adminGroupsUpdate,
         adminGroupsDelete,
