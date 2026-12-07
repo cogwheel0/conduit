@@ -704,7 +704,34 @@ List<MessageBlock> plainMarkdownContentBlocks(
 /// Falls back to a whole parse each frame when the text was replaced rather
 /// than extended, when the sources' numbers changed, and when it holds a
 /// link reference definition (whose removal reflows the whole message).
+/// Immutable snapshot of [StreamingContentBlocks]'s closed prefix, so a final
+/// synchronous parse on another isolate can reuse the closed stretch without
+/// re-parsing it.
+final class StreamingContentPrefix {
+  const StreamingContentPrefix({
+    required this.prefix,
+    required this.blocks,
+    required this.sourceNumbers,
+  });
+
+  final String prefix;
+  final List<MessageBlock> blocks;
+  final List<int> sourceNumbers;
+
+  StreamingContentBlocks toStreamingBlocks() =>
+      StreamingContentBlocks.fromClosedPrefix(this);
+}
+
 final class StreamingContentBlocks {
+  StreamingContentBlocks();
+
+  /// Restores a previously closed prefix snapshot (used for finalizing a turn
+  /// with `streaming: false` without re-parsing what is already closed).
+  StreamingContentBlocks.fromClosedPrefix(StreamingContentPrefix snapshot)
+    : _prefix = snapshot.prefix,
+      _prefixBlocks = snapshot.blocks,
+      _sourceNumbers = snapshot.sourceNumbers;
+
   /// The closed stretch: the answer's first [_prefix.length] characters.
   String _prefix = '';
   List<MessageBlock> _prefixBlocks = const <MessageBlock>[];
@@ -715,6 +742,15 @@ final class StreamingContentBlocks {
   /// diagnostics.
   @visibleForTesting
   int get closedLength => _prefix.length;
+
+  /// Snapshot of the closed prefix, or null while nothing is closed yet.
+  StreamingContentPrefix? get closedPrefix => _prefix.isEmpty
+      ? null
+      : StreamingContentPrefix(
+          prefix: _prefix,
+          blocks: _prefixBlocks,
+          sourceNumbers: _sourceNumbers,
+        );
 
   /// The answer's output cut at its compactions, and the blocks of the
   /// stretch before its last one: kept while the output stays the same, so

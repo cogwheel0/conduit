@@ -355,4 +355,186 @@ void main() {
     expect(last.blocks.last.kind, MessageBlockKind.error);
     expect(last.blocks.last.error, contains('scripted refusal'));
   });
+
+  test('in-flight streaming parse coalesces and never emits after completion or dispose', () async {
+    final gated = _GatedBlockParser();
+    final isolatedEvents = EventBus();
+    final isolatedUi = UiRequestsService(isolatedEvents);
+    final isolatedTurns = TurnsService(
+      runtime.container,
+      isolatedEvents,
+      uiRequests: isolatedUi,
+      blockParser: gated,
+    );
+    final seen = <EventEnvelope>[];
+    final completed = Completer<void>();
+    isolatedEvents.attach('w1', (envelope) {
+      seen.add(envelope);
+      if (envelope.event == ConduitEvents.uiRequest) {
+        final request = UiRequest.fromJson(envelope.payload);
+        isolatedUi.respond(
+          UiResponse(requestId: request.requestId, choice: 'allow'),
+        );
+      }
+      if (envelope.event == ConduitEvents.turnCompleted &&
+          !completed.isCompleted) {
+        completed.complete();
+      }
+    });
+
+    final toolCall = provider.toolCallGate = Completer<void>();
+    final answer = provider.answerGate = Completer<void>();
+    addTearDown(() async {
+      provider
+        ..toolCallGate = null
+        ..answerGate = null;
+      if (!toolCall.isCompleted) toolCall.complete();
+      if (!answer.isCompleted) answer.complete();
+      gated.releaseAll();
+      await isolatedTurns.dispose();
+      await gated.dispose();
+    });
+
+    final accepted = await isolatedTurns.send(
+      SendTurn(model: model, text: 'When is high water?', toolIds: [toolId]),
+    );
+    subscribeWindow(isolatedEvents, isolatedTurns, 'w1', <String>[
+      accepted.chatId,
+    ]);
+
+    // Hold the first intermediate streaming parse while the turn runs to
+    // completion: no second intermediate parse should queue concurrently, and
+    // releasing the stale parse after completion must emit nothing.
+    final firstStream = await gated.firstStreamingStarted.future;
+    expect(gated.maxConcurrentStreaming, 1);
+
+    toolCall.complete();
+    answer.complete();
+    await completed.future;
+
+    final countAtCompletion = seen.length;
+    final eventsAtCompletion = seen.map((e) => e.event).toList();
+    expect(
+      eventsAtCompletion.lastIndexOf(ConduitEvents.turnBlocks),
+      lessThan(eventsAtCompletion.indexOf(ConduitEvents.turnCompleted)),
+    );
+
+    // Release the held intermediate parse now that the turn has completed.
+    firstStream.complete();
+    await Future<void>.microtask(() {});
+    expect(seen.length, countAtCompletion);
+    expect(gated.maxConcurrentStreaming, 1);
+    expect(gated.releasedStreams, isNotEmpty);
+
+    // Second turn: hold an intermediate parse across dispose() and verify
+    // releasing it afterward emits nothing.
+    final gated2 = _GatedBlockParser();
+    final disposeEvents = EventBus();
+    final disposeUi = UiRequestsService(disposeEvents);
+    final disposeTurns = TurnsService(
+      runtime.container,
+      disposeEvents,
+      uiRequests: disposeUi,
+      blockParser: gated2,
+    );
+    final seen2 = <EventEnvelope>[];
+    disposeEvents.attach('w2', (envelope) {
+      seen2.add(envelope);
+      if (envelope.event == ConduitEvents.uiRequest) {
+        final request = UiRequest.fromJson(envelope.payload);
+        disposeUi.respond(
+          UiResponse(requestId: request.requestId, choice: 'allow'),
+        );
+      }
+    });
+    final holdTool = provider.toolCallGate = Completer<void>();
+    final holdAnswer = provider.answerGate = Completer<void>();
+    addTearDown(() async {
+      if (!holdTool.isCompleted) holdTool.complete();
+      if (!holdAnswer.isCompleted) holdAnswer.complete();
+      gated2.releaseAll();
+      await disposeTurns.dispose();
+      await gated2.dispose();
+    });
+
+    final accepted2 = await disposeTurns.send(
+      SendTurn(model: model, text: 'Hold across dispose', toolIds: [toolId]),
+    );
+    subscribeWindow(disposeEvents, disposeTurns, 'w2', <String>[
+      accepted2.chatId,
+    ]);
+    final heldDuringDispose = await gated2.firstStreamingStarted.future;
+
+    await disposeTurns.dispose();
+    final countAfterDispose = seen2.length;
+    heldDuringDispose.complete();
+    await Future<void>.microtask(() {});
+    expect(seen2.length, countAfterDispose);
+  });
+}
+
+/// A deterministic [BlockParser] that holds the first intermediate streaming
+/// parse on a [Completer] while letting final (`release: true`) parses pass.
+final class _GatedBlockParser implements BlockParser {
+  final InlineBlockParser _inner = InlineBlockParser();
+  final Completer<Completer<void>> firstStreamingStarted =
+      Completer<Completer<void>>();
+  final List<Completer<void>> _gates = <Completer<void>>[];
+  final List<int> releasedStreams = <int>[];
+  int _inFlightStreaming = 0;
+  int maxConcurrentStreaming = 0;
+
+  void releaseAll() {
+    for (final gate in _gates) {
+      if (!gate.isCompleted) gate.complete();
+    }
+  }
+
+  @override
+  bool get isClosed => _inner.isClosed;
+
+  @override
+  Future<List<ParsedBlocks>> parseBatch(List<BatchBlockItem> items) =>
+      _inner.parseBatch(items);
+
+  @override
+  Future<ParsedBlocks> parseStream(StreamBlockRequest request) async {
+    if (request.release) {
+      releasedStreams.add(request.streamId);
+      return _inner.parseStream(request);
+    }
+    _inFlightStreaming++;
+    if (_inFlightStreaming > maxConcurrentStreaming) {
+      maxConcurrentStreaming = _inFlightStreaming;
+    }
+    try {
+      if (!firstStreamingStarted.isCompleted) {
+        final gate = Completer<void>();
+        _gates.add(gate);
+        firstStreamingStarted.complete(gate);
+        await gate.future;
+      }
+      return await _inner.parseStream(request);
+    } finally {
+      _inFlightStreaming--;
+    }
+  }
+
+  @override
+  void releaseStream(int streamId) {
+    releasedStreams.add(streamId);
+    _inner.releaseStream(streamId);
+  }
+
+  @override
+  void close() {
+    releaseAll();
+    _inner.close();
+  }
+
+  @override
+  Future<void> dispose() async {
+    releaseAll();
+    await _inner.dispose();
+  }
 }

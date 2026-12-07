@@ -122,6 +122,7 @@ import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
+import 'block_parser_worker.dart';
 import 'chat_settings_service.dart';
 import 'event_bus.dart';
 import 'message_blocks.dart';
@@ -273,11 +274,14 @@ final class ChatsService {
     TemporaryChats? temporary,
     HermesService? hermes,
     MessageBlocks? blocks,
+    BlockParser? blockParser,
     QueuedCompletionsService? queued,
   }) : _events = events,
        _hermes = hermes,
        _queued = queued,
        blocks = blocks ?? MessageBlocks(),
+       _blockParser = blockParser ?? BlockParserWorker(),
+       _ownsBlockParser = blockParser == null,
        _now = now ?? DateTime.now,
        _pause = pause ?? Future<void>.delayed,
        _temporary = temporary ?? TemporaryChats() {
@@ -300,6 +304,8 @@ final class ChatsService {
 
   /// Each assistant message's display blocks, kept between `chats.get`s.
   final MessageBlocks blocks;
+  final BlockParser _blockParser;
+  final bool _ownsBlockParser;
 
   /// Whether this computer has a network at all, as the port last said.
   bool _online = true;
@@ -335,6 +341,7 @@ final class ChatsService {
   void dispose() {
     unawaited(_connectivity?.cancel());
     unawaited(_remaps?.cancel());
+    if (_ownsBlockParser) _blockParser.close();
   }
 
   StreamSubscription<RemapEvent>? _remaps;
@@ -634,7 +641,10 @@ final class ChatsService {
           updatedAtMs: conversation.updatedAt.millisecondsSinceEpoch,
           readOnly: true,
         ),
-        messages: _messages(conversation.messages, conversation: conversation),
+        messages: await _messages(
+          conversation.messages,
+          conversation: conversation,
+        ),
         readOnly: true,
         // Open WebUI's shared page offers Run as a chat does.
         abilities: ChatAbilities(runCode: _runsCode(conversation)),
@@ -704,7 +714,7 @@ final class ChatsService {
                   : messages.first.content.split('\n').first),
           updatedAtMs: DateTime.now().millisecondsSinceEpoch,
         ),
-        messages: _messages(messages),
+        messages: await _messages(messages),
         // Its history's actions, its agent's work, and its context
         // window and usage.
         abilities: hermes.abilities(sessionId),
@@ -734,7 +744,7 @@ final class ChatsService {
           title: title,
           updatedAtMs: now.millisecondsSinceEpoch,
         ),
-        messages: _messages(messages, conversation: conversation),
+        messages: await _messages(messages, conversation: conversation),
         temporary: true,
         abilities: await _abilities(conversation, temporary: true),
       );
@@ -790,7 +800,7 @@ final class ChatsService {
         await _queued?.forChat(id) ?? const <String, QueuedCompletionDto>{};
     return ChatDetail(
       summary: opened,
-      messages: _messages(
+      messages: await _messages(
         conversation.messages,
         conversation: conversation,
         queued: queued,
@@ -904,10 +914,7 @@ final class ChatsService {
       stale: (offered) => !offered,
     );
     account.require('running the code');
-    if (api == null ||
-        auth == null ||
-        !offered ||
-        !_runsCode(conversation)) {
+    if (api == null || auth == null || !offered || !_runsCode(conversation)) {
       throw const RpcError(
         code: ConduitErrorCodes.unsupported,
         debugMessage: 'this chat\'s server does not run code',
@@ -1618,9 +1625,7 @@ final class ChatsService {
       }
       if (!account.isCurrent) return;
       try {
-        await _container
-            .read(syncEngineProvider.notifier)
-            .pullChatNow(current);
+        await _container.read(syncEngineProvider.notifier).pullChatNow(current);
       } on Object catch (error) {
         DebugLogger.error('pull-failed', scope: 'daemon/chats', error: error);
       }
@@ -2369,11 +2374,7 @@ final class ChatsService {
               .read(syncEngineProvider.notifier)
               .pullChatNow(current);
         } on Object catch (error) {
-          DebugLogger.error(
-            'pull-failed',
-            scope: 'daemon/chats',
-            error: error,
-          );
+          DebugLogger.error('pull-failed', scope: 'daemon/chats', error: error);
         }
         if (account.isCurrent) {
           turns?.forgetIdle(current);
@@ -2944,26 +2945,81 @@ final class ChatsService {
   /// chat they belong to, which decides whether a failed answer offers Retry
   /// Without Reasoning Effort. [queued] holds the answers waiting to go out,
   /// by id.
-  List<ChatMessageDto> _messages(
+  Future<List<ChatMessageDto>> _messages(
     List<core.ChatMessage> messages, {
     Conversation? conversation,
     Map<String, QueuedCompletionDto> queued =
         const <String, QueuedCompletionDto>{},
-  }) {
+  }) async {
     final byId = <String, core.ChatMessage>{
       for (final message in messages) message.id: message,
     };
     final models = _modelsById();
     final citations = ConversationCitations(messages);
+
+    final carriedByMessage = <List<core.ChatSourceReference>>[];
+    final versionCarriedByMessage = <List<List<core.ChatSourceReference>>>[];
+    final entries = <PreparedBlockEntry>[];
+    final messageEntryIndex = List<int>.filled(messages.length, -1);
+    final versionEntryIndices = <List<int>>[];
+
+    for (var i = 0; i < messages.length; i++) {
+      final message = messages[i];
+      final assistant = message.role == 'assistant';
+      final carriedHere = assistant
+          ? citations.carriedSources(message)
+          : const <core.ChatSourceReference>[];
+      carriedByMessage.add(carriedHere);
+      final vCarried = <List<core.ChatSourceReference>>[
+        for (final version in message.versions)
+          assistant
+              ? citations.carriedSources(
+                  message,
+                  content: version.content,
+                  sources: version.sources,
+                )
+              : const <core.ChatSourceReference>[],
+      ];
+      versionCarriedByMessage.add(vCarried);
+      final vIndices = List<int>.filled(message.versions.length, -1);
+      if (assistant) {
+        for (var v = 0; v < message.versions.length; v++) {
+          vIndices[v] = entries.length;
+          entries.add(
+            MessageBlocks.entryForVersion(
+              message,
+              message.versions[v],
+              carried: vCarried[v],
+            ),
+          );
+        }
+        messageEntryIndex[i] = entries.length;
+        entries.add(
+          MessageBlocks.entryForMessage(message, carried: carriedHere),
+        );
+      }
+      versionEntryIndices.add(vIndices);
+    }
+
+    final prepared = await blocks.prepare(entries, _blockParser);
+
     return <ChatMessageDto>[
-      for (final message in messages)
+      for (var i = 0; i < messages.length; i++)
         _message(
-          message,
-          parent: byId[message.metadata?['parentId']?.toString()],
+          messages[i],
+          parent: byId[messages[i].metadata?['parentId']?.toString()],
           conversation: conversation,
           models: models,
-          queued: queued[message.id],
-          citations: citations,
+          queued: queued[messages[i].id],
+          carriedHere: carriedByMessage[i],
+          versionsCarried: versionCarriedByMessage[i],
+          parsedMessage: messageEntryIndex[i] >= 0
+              ? prepared[messageEntryIndex[i]]
+              : null,
+          parsedVersions: <ParsedBlocks?>[
+            for (final idx in versionEntryIndices[i])
+              idx >= 0 ? prepared[idx] : null,
+          ],
         ),
     ];
   }
@@ -2997,20 +3053,12 @@ final class ChatsService {
     Conversation? conversation,
     Map<String, Model> models = const <String, Model>{},
     QueuedCompletionDto? queued,
-    required ConversationCitations citations,
+    required List<core.ChatSourceReference> carriedHere,
+    required List<List<core.ChatSourceReference>> versionsCarried,
+    required ParsedBlocks? parsedMessage,
+    required List<ParsedBlocks?> parsedVersions,
   }) {
     final assistant = message.role == 'assistant';
-    List<core.ChatSourceReference> carried({
-      String? content,
-      List<core.ChatSourceReference>? sources,
-    }) => assistant
-        ? citations.carriedSources(message, content: content, sources: sources)
-        : const <core.ChatSourceReference>[];
-    final carriedHere = carried();
-    final versionsCarried = [
-      for (final version in message.versions)
-        carried(content: version.content, sources: version.sources),
-    ];
     // A question more than one model answered: its answers, by column.
     final group = assistant && message.versions.isNotEmpty
         ? ChatComparisonGroup.fromMessage(message)
@@ -3048,16 +3096,9 @@ final class ChatsService {
               version.usage,
               contextLength: _contextLength(version.model, models),
             ),
-            blocks: assistant
-                ? blocks.forVersion(
-                    message,
-                    version,
-                    carried: versionsCarried[index],
-                  )
-                : const <MessageBlockDto>[],
-            artifacts: assistant
-                ? MessageBlocks.artifacts(version.content)
-                : const <ArtifactDto>[],
+            blocks: parsedVersions[index]?.blocks ?? const <MessageBlockDto>[],
+            artifacts:
+                parsedVersions[index]?.artifacts ?? const <ArtifactDto>[],
             slot: compared ? (version.modelIdx ?? 0) : null,
             merged: _mergedText(version.merged),
             streaming: unfinished.contains(version.id),
@@ -3076,10 +3117,8 @@ final class ChatsService {
         _ => null,
       },
       files: chatFileDtos(message.files),
-      blocks: blocks.forMessage(message, carried: carriedHere),
-      artifacts: assistant
-          ? MessageBlocks.artifacts(message.content)
-          : const <ArtifactDto>[],
+      blocks: parsedMessage?.blocks ?? const <MessageBlockDto>[],
+      artifacts: parsedMessage?.artifacts ?? const <ArtifactDto>[],
       parentId: message.metadata?['parentId']?.toString(),
       slot: compared ? message.modelSlot : null,
       merged: merged == null || merged.isEmpty ? null : merged,

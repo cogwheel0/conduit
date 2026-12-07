@@ -8,6 +8,7 @@ import 'access_service.dart';
 import 'accounts_service.dart';
 import 'apple_models_service.dart';
 import 'auth_service.dart';
+import 'block_parser_worker.dart';
 import 'automations_service.dart';
 import 'calendar_service.dart';
 import 'calls_service.dart';
@@ -168,6 +169,7 @@ final class ProtocolServices {
       events: events,
       temporary: temporary,
       hermes: hermes,
+      blockParser: _blockParser,
       queued: queuedCompletions,
     );
     _files = FilesService(container);
@@ -187,6 +189,7 @@ final class ProtocolServices {
       hermesFiles: hermesFiles,
       chatPrompts: chatPrompts,
       queued: queuedCompletions,
+      blockParser: _blockParser,
       scopeOverrides: ports.chatScopeOverrides,
     );
     // A Hermes model switch is asked as the question of the chat holding
@@ -306,9 +309,7 @@ final class ProtocolServices {
     _capabilities = CapabilitiesService(
       container,
       events: events,
-      notOffered: shared
-          ? sharedContainerNotOffered
-          : const <HostNamespace>[],
+      notOffered: shared ? sharedContainerNotOffered : const <HostNamespace>[],
       // Not from inside the constructor: a host that refuses the first
       // answer must find the watcher already held, so [dispose] stops it.
       onChange: (capabilities) {
@@ -434,6 +435,7 @@ final class ProtocolServices {
   bool _speechStopped = false;
   bool _callsStopped = false;
   bool _disposed = false;
+  final BlockParser _blockParser = BlockParserWorker();
 
   /// Null once [closeTransports] has begun.
   TerminalsService? get terminals => _transportsClosed ? null : _terminals;
@@ -595,6 +597,7 @@ final class ProtocolServices {
     // Waits for the recordings' writers: nothing writes once the database
     // closes.
     await _notes?.close();
+    await _blockParser.dispose();
     // Last, so what the services said while stopping still reached the
     // windows; work still in flight after this says nothing.
     events.close();

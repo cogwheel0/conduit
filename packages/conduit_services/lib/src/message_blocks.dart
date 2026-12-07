@@ -24,6 +24,7 @@ import 'package:conduit_core/features/tether/tether_relay_failure.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 
 import 'apple_models_service.dart' show appleErrorType;
+import 'block_parser_worker.dart';
 
 /// Assistant messages as wire blocks: the core's display blocks
 /// ([assistantMessageBlocks]) put into [MessageBlockDto]s, with the blocks
@@ -76,6 +77,102 @@ final class MessageBlocks {
     version.content,
     _withCarried(_versionInputsHash(version), carried),
     () => toDtos(assistantVersionBlocks(version, carriedSources: carried)),
+  );
+
+  /// Resolves blocks and artifacts for every entry in [entries], answering
+  /// cache hits synchronously and sending cache misses to [parser] in one
+  /// batch.
+  Future<List<ParsedBlocks>> prepare(
+    List<PreparedBlockEntry> entries,
+    BlockParser parser,
+  ) async {
+    if (entries.isEmpty) return const <ParsedBlocks>[];
+    final results = List<ParsedBlocks?>.filled(entries.length, null);
+    final missIndices = <int>[];
+    final missItems = <BatchBlockItem>[];
+    final missMeta = <({String key, String content, int inputs})>[];
+
+    for (var i = 0; i < entries.length; i++) {
+      final entry = entries[i];
+      final cached = _cache.remove(entry.key);
+      if (cached != null &&
+          cached.inputs == entry.inputs &&
+          cached.content == entry.content) {
+        final resolvedArtifacts =
+            cached.artifacts ?? MessageBlocks.artifacts(entry.content);
+        final updated = cached.artifacts != null
+            ? cached
+            : _Cached(
+                cached.content,
+                cached.inputs,
+                cached.blocks,
+                artifacts: resolvedArtifacts,
+              );
+        _cache[entry.key] = updated;
+        hits++;
+        results[i] = ParsedBlocks(
+          blocks: updated.blocks,
+          artifacts: resolvedArtifacts,
+        );
+      } else {
+        missIndices.add(i);
+        missItems.add(entry.item);
+        missMeta.add((
+          key: entry.key,
+          content: entry.content,
+          inputs: entry.inputs,
+        ));
+      }
+    }
+
+    if (missItems.isNotEmpty) {
+      final parsed = await parser.parseBatch(missItems);
+      for (var j = 0; j < missIndices.length; j++) {
+        final result = parsed[j];
+        final meta = missMeta[j];
+        misses++;
+        _cache.remove(meta.key);
+        _cache[meta.key] = _Cached(
+          meta.content,
+          meta.inputs,
+          result.blocks,
+          artifacts: result.artifacts,
+        );
+        while (_cache.length > capacity) {
+          _cache.remove(_cache.keys.first);
+        }
+        results[missIndices[j]] = result;
+      }
+    }
+
+    return List<ParsedBlocks>.generate(
+      results.length,
+      (i) => results[i]!,
+      growable: false,
+    );
+  }
+
+  /// Builds a [PreparedBlockEntry] for a current assistant [message].
+  static PreparedBlockEntry entryForMessage(
+    core.ChatMessage message, {
+    List<core.ChatSourceReference> carried = const <core.ChatSourceReference>[],
+  }) => PreparedBlockEntry._(
+    key: message.id,
+    content: message.content,
+    inputs: _withCarried(messageBlockInputsHash(message), carried),
+    item: MessageBlockItem(message: message, carriedSources: carried),
+  );
+
+  /// Builds a [PreparedBlockEntry] for an earlier [version] on [message].
+  static PreparedBlockEntry entryForVersion(
+    core.ChatMessage message,
+    core.ChatMessageVersion version, {
+    List<core.ChatSourceReference> carried = const <core.ChatSourceReference>[],
+  }) => PreparedBlockEntry._(
+    key: '${message.id}#${version.id}',
+    content: version.content,
+    inputs: _withCarried(_versionInputsHash(version), carried),
+    item: VersionBlockItem(version: version, carriedSources: carried),
   );
 
   static int _withCarried(int inputs, List<core.ChatSourceReference> carried) =>
@@ -321,12 +418,29 @@ final class MessageBlocks {
       url.startsWith('https://') || url.startsWith('http://');
 }
 
+/// One cache-keyed assistant message or version queued for
+/// [MessageBlocks.prepare].
+final class PreparedBlockEntry {
+  const PreparedBlockEntry._({
+    required this.key,
+    required this.content,
+    required this.inputs,
+    required this.item,
+  });
+
+  final String key;
+  final String content;
+  final int inputs;
+  final BatchBlockItem item;
+}
+
 final class _Cached {
-  _Cached(this.content, this.inputs, this.blocks);
+  _Cached(this.content, this.inputs, this.blocks, {this.artifacts});
 
   final String content;
   final int inputs;
   final List<MessageBlockDto> blocks;
+  final List<ArtifactDto>? artifacts;
 }
 
 const DeepCollectionEquality _deep = DeepCollectionEquality();
@@ -403,26 +517,27 @@ List<ChatSourceDto> chatSourceDtos(List<core.ChatSourceReference> sources) =>
 
 /// A server-written message's rows ([serverWrittenRows]), as the wire
 /// carries them; empty for null.
-List<ServerWrittenRowDto> serverRowDtos(List<core_rows.ServerWrittenRow>? rows) =>
-    <ServerWrittenRowDto>[
-      for (final row in rows ?? const <core_rows.ServerWrittenRow>[])
-        ServerWrittenRowDto(
-          kind: switch (row.kind) {
-            core_rows.ServerWrittenKind.subagent => ServerWrittenKind.subagent,
-            core_rows.ServerWrittenKind.timer => ServerWrittenKind.timer,
-            core_rows.ServerWrittenKind.message => ServerWrittenKind.message,
-          },
-          outcome: switch (row.outcome) {
-            null => null,
-            core_rows.SubAgentOutcome.finished => SubAgentOutcome.finished,
-            core_rows.SubAgentOutcome.stopped => SubAgentOutcome.stopped,
-            core_rows.SubAgentOutcome.failed => SubAgentOutcome.failed,
-          },
-          title: row.title,
-          duration: row.duration,
-          body: row.body,
-        ),
-    ];
+List<ServerWrittenRowDto> serverRowDtos(
+  List<core_rows.ServerWrittenRow>? rows,
+) => <ServerWrittenRowDto>[
+  for (final row in rows ?? const <core_rows.ServerWrittenRow>[])
+    ServerWrittenRowDto(
+      kind: switch (row.kind) {
+        core_rows.ServerWrittenKind.subagent => ServerWrittenKind.subagent,
+        core_rows.ServerWrittenKind.timer => ServerWrittenKind.timer,
+        core_rows.ServerWrittenKind.message => ServerWrittenKind.message,
+      },
+      outcome: switch (row.outcome) {
+        null => null,
+        core_rows.SubAgentOutcome.finished => SubAgentOutcome.finished,
+        core_rows.SubAgentOutcome.stopped => SubAgentOutcome.stopped,
+        core_rows.SubAgentOutcome.failed => SubAgentOutcome.failed,
+      },
+      title: row.title,
+      duration: row.duration,
+      body: row.body,
+    ),
+];
 
 /// The core's embeds, as the wire carries them.
 List<EmbedDto> embedDtos(List<AssistantEmbed> embeds) => <EmbedDto>[

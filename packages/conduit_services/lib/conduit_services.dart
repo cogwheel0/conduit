@@ -8,6 +8,7 @@ export 'src/access_service.dart';
 export 'src/admin_service.dart';
 export 'src/accounts_service.dart';
 export 'src/auth_service.dart';
+export 'src/block_parser_worker.dart';
 export 'src/byte_frames.dart';
 export 'src/byte_routes.dart';
 export 'src/capabilities_service.dart';
