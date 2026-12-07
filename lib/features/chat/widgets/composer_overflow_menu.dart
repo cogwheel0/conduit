@@ -579,12 +579,16 @@ class _ComposerAttachmentKeyboardState
         child: LayoutBuilder(
           builder: (context, constraints) {
             // The same grid as the native iOS panel: equal columns that all
-            // fit, balanced rows (3 + 2 rather than 4 + 1).
+            // fit, balanced rows (3 + 2 rather than 4 + 1), and at least
+            // three columns.
             final rows = composerAttachmentGridRows(
               count: attachments.length,
               availableWidth: constraints.maxWidth,
             );
-            final columns = rows.isEmpty ? 0 : rows.first;
+            final columns = composerAttachmentGridColumns(
+              count: attachments.length,
+              availableWidth: constraints.maxWidth,
+            );
             var index = 0;
             final rowWidgets = <Widget>[];
             for (final count in rows) {
@@ -672,10 +676,11 @@ class _ComposerAttachmentKeyboardState
     return Material(
       key: const ValueKey('composer-attachment-keyboard'),
       color: theme.surfaceBackground,
-      // As tall as its rows, up to the keyboard height it stands in for; a
-      // host that reserves the keyboard's space still gets it filled.
+      // As tall as the keyboard it stands in for, whatever its rows, so a
+      // swap between them leaves the composer where it was; rows past that
+      // height scroll.
       child: Container(
-        constraints: BoxConstraints(maxHeight: widget.height),
+        height: widget.height,
         decoration: BoxDecoration(
           border: Border(
             top: BorderSide(color: theme.dividerColor, width: BorderWidth.thin),
@@ -1160,4 +1165,29 @@ List<int> composerAttachmentGridRows({
     remaining -= take;
   }
   return rows;
+}
+
+/// How many columns the attach panel's grid draws: its widest row, except
+/// that one or two tiles take three columns while three fit, so they keep the
+/// width they would have beside a third and the rest of their row stays
+/// blank. Mirrors `attachmentGridColumns` in the native iOS panel.
+@visibleForTesting
+int composerAttachmentGridColumns({
+  required int count,
+  required double availableWidth,
+  double spacing = Spacing.sm,
+  double minimumTileWidth = 62,
+}) {
+  final rows = composerAttachmentGridRows(
+    count: count,
+    availableWidth: availableWidth,
+    spacing: spacing,
+    minimumTileWidth: minimumTileWidth,
+  );
+  if (rows.isEmpty) return 0;
+  if (count >= 3) return rows.first;
+  final fitting = ((availableWidth + spacing) / (minimumTileWidth + spacing))
+      .floor();
+  final fewest = fitting < 1 ? 1 : (fitting < 3 ? fitting : 3);
+  return rows.first > fewest ? rows.first : fewest;
 }
