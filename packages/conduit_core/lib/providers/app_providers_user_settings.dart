@@ -101,13 +101,10 @@ class PersonalizationSettings extends _$PersonalizationSettings {
       if (api == null) return;
       void follow() {
         final serverId = api.serverConfig.id;
-        final memoryDefault = api.serverMemoryDefault;
         if (state case AsyncData(:final value)
-            when value.memorySetting == null &&
-                value.memoryEnabled != memoryDefault &&
-                serverId == _settingsServerId &&
-                _isCurrentServer(serverId)) {
-          final followed = value.copyWith(memoryEnabled: memoryDefault);
+            when serverId == _settingsServerId && _isCurrentServer(serverId)) {
+          final followed = _withMemoryDefault(value);
+          if (followed.memoryEnabled == value.memoryEnabled) return;
           _settingsSnapshot = followed;
           state = AsyncData(followed);
         }
@@ -117,6 +114,28 @@ class PersonalizationSettings extends _$PersonalizationSettings {
       // The first call comes during build, which loads the settings itself.
       if (previous != null) follow();
     }, fireImmediately: true);
+  }
+
+  /// [settings] with an unset Memory resolved as sends through the client in
+  /// use resolve it: a read may have gone through one since replaced.
+  ServerUserSettings _withMemoryDefault(ServerUserSettings settings) {
+    final api = ref.read(apiServiceProvider);
+    if (settings.memorySetting != null || api == null) return settings;
+    return settings.copyWith(memoryEnabled: api.serverMemoryDefault);
+  }
+
+  /// Shows the settings a write returned, for [serverId] still in use.
+  ServerUserSettings _commitWrite(
+    String? serverId,
+    ServerUserSettings written,
+  ) {
+    final shown = _withMemoryDefault(written);
+    _settingsServerId = serverId;
+    _settingsSnapshot = shown;
+    state = AsyncData(shown);
+    ref.invalidate(rawUserSettingsProvider);
+    ref.invalidate(userSettingsProvider);
+    return shown;
   }
 
   Future<void> refresh() async {
@@ -142,13 +161,7 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     if (!_isCurrentServer(serverId)) {
       return _currentSettingsForActiveServerOrDefault();
     }
-
-    _settingsServerId = serverId;
-    _settingsSnapshot = updated;
-    state = AsyncData(updated);
-    ref.invalidate(rawUserSettingsProvider);
-    ref.invalidate(userSettingsProvider);
-    return updated;
+    return _commitWrite(serverId, updated);
   }
 
   Future<ServerUserSettings> setMemoryEnabled(bool enabled) async {
@@ -169,13 +182,7 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     if (!_isCurrentServer(serverId)) {
       return _currentSettingsForActiveServerOrDefault();
     }
-
-    _settingsServerId = serverId;
-    _settingsSnapshot = updated;
-    state = AsyncData(updated);
-    ref.invalidate(rawUserSettingsProvider);
-    ref.invalidate(userSettingsProvider);
-    return updated;
+    return _commitWrite(serverId, updated);
   }
 
   Future<ServerUserSettings> setReasoningEffort(String? effort) async {
@@ -194,13 +201,7 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     if (!_isCurrentServer(serverId)) {
       return _currentSettingsForActiveServerOrDefault();
     }
-
-    _settingsServerId = serverId;
-    _settingsSnapshot = updated;
-    state = AsyncData(updated);
-    ref.invalidate(rawUserSettingsProvider);
-    ref.invalidate(userSettingsProvider);
-    return updated;
+    return _commitWrite(serverId, updated);
   }
 
   Future<ServerUserSettings> setPinnedModels(List<String> modelIds) async {
@@ -239,13 +240,8 @@ class PersonalizationSettings extends _$PersonalizationSettings {
         return state.asData?.value ?? updated;
       }
 
-      _settingsServerId = serverId;
-      _settingsSnapshot = updated;
-      state = AsyncData(updated);
       _cachePinnedModelsLocally(updated.pinnedModelIds, accountId: serverId);
-      ref.invalidate(rawUserSettingsProvider);
-      ref.invalidate(userSettingsProvider);
-      return updated;
+      return _commitWrite(serverId, updated);
     } catch (error, stackTrace) {
       if (!_isCurrentServer(serverId)) {
         return _currentSettingsForActiveServerOrDefault();
@@ -295,13 +291,14 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
     final serverId = api.serverConfig.id;
     final readGeneration = _pinnedModelsWriteGeneration;
-    final settings = await api.getServerUserSettingsModel();
+    final loaded = await api.getServerUserSettingsModel();
     if (!ref.mounted) {
-      return settings;
+      return loaded;
     }
     if (!_isCurrentServer(serverId)) {
       return _currentSettingsForActiveServerOrDefault();
     }
+    final settings = _withMemoryDefault(loaded);
     // Server is authoritative for the Open WebUI-aligned notification prefs;
     // mirror them into local settings for cross-device parity (no-ops nulls).
     // Only once per server so a fresh local toggle isn't overwritten by a

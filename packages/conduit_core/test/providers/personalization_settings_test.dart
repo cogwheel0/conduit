@@ -12,6 +12,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -184,6 +185,53 @@ void main() {
             .equals(shown);
       });
     }
+
+    test('a load that finishes after a new client took over shows that '
+        "client's memory default", () async {
+      ApiService client(bool memoryDefault, FakeUserSettingsServer server) =>
+          ApiService(
+              serverConfig: _serverConfig,
+              workerManager: WorkerManager(),
+              authToken: 'account-a',
+            )
+            ..dio.httpClientAdapter = _ConfigRoute(<String, dynamic>{
+              'version': '0.13.5',
+              'features': <String, dynamic>{'enable_memories': memoryDefault},
+            }, server);
+      final first = FakeUserSettingsServer(<String, dynamic>{});
+      final a = client(false, first);
+      addTearDown(a.dispose);
+      final b = client(true, FakeUserSettingsServer(<String, dynamic>{}));
+      addTearDown(b.dispose);
+      await b.getBackendConfig();
+      final container = _container(
+        api: a,
+        appSettings: const AppSettings(),
+        activeServer: _serverConfig,
+      );
+      addTearDown(container.dispose);
+      await container.read(personalizationSettingsProvider.future);
+
+      first.gateFirstGet();
+      final refreshing = container
+          .read(personalizationSettingsProvider.notifier)
+          .refresh();
+      await first.firstGetEntered.future;
+      container.updateOverrides(
+        _overrides(
+          api: b,
+          appSettings: const AppSettings(),
+          activeServer: _serverConfig,
+        ),
+      );
+      check(container.read(apiServiceProvider)).identicalTo(b);
+      first.releaseFirstGet.complete();
+      await refreshing;
+
+      check(container.read(personalizationSettingsProvider).requireValue)
+          .has((s) => s.memoryEnabled, 'memoryEnabled')
+          .isTrue();
+    });
   });
 }
 
@@ -222,14 +270,22 @@ ProviderContainer _container({
   required AppSettings appSettings,
   required ServerConfig activeServer,
 }) => ProviderContainer(
-  overrides: [
-    apiServiceProvider.overrideWithValue(api),
-    appSettingsProvider.overrideWith(
-      () => _TestAppSettingsNotifier(appSettings),
-    ),
-    activeServerProvider.overrideWith((ref) => activeServer),
-  ],
+  overrides: _overrides(
+    api: api,
+    appSettings: appSettings,
+    activeServer: activeServer,
+  ),
 );
+
+List<Override> _overrides({
+  required ApiService api,
+  required AppSettings appSettings,
+  required ServerConfig activeServer,
+}) => [
+  apiServiceProvider.overrideWithValue(api),
+  appSettingsProvider.overrideWith(() => _TestAppSettingsNotifier(appSettings)),
+  activeServerProvider.overrideWith((ref) => activeServer),
+];
 
 class _TestAppSettingsNotifier extends AppSettingsNotifier {
   _TestAppSettingsNotifier(this._initial);
