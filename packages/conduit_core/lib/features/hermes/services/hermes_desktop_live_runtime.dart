@@ -719,6 +719,48 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     }
   }
 
+  /// [page], a Bot Chat's page read by cursor, with the rows before it read
+  /// back to a question when it holds none (one turn longer than a page): a
+  /// reply shown without its question can be neither retried nor branched
+  /// from. A cursor moves past whole reads, so each read back is kept whole,
+  /// a slice first. One that answers as a reset leaves the page as read.
+  Future<HermesTranscriptPage> _botChatPageFromQuestion(
+    String storedId,
+    HermesTranscriptPage page, {
+    CancelToken? cancelToken,
+  }) async {
+    bool holdsQuestion(List<Map<String, dynamic>> rows) =>
+        rows.any((row) => hermesTranscriptUserContent(row) != null);
+    var rows = page.messages;
+    var cursor = page.nextCursor;
+    var limit = kHermesDesktopTranscriptLookBackSlice;
+    final seen = <String>{};
+    while (cursor != null &&
+        rows.isNotEmpty &&
+        !holdsQuestion(rows) &&
+        seen.add(cursor)) {
+      final older = await _tryReadCanonicalBotChatTranscriptPage(
+        storedId,
+        cursor: cursor,
+        limit: limit,
+        cancelToken: cancelToken,
+      );
+      if (older == null || older.reset) return page;
+      rows = [...older.messages, ...rows];
+      cursor = older.nextCursor;
+      limit = kHermesDesktopTranscriptTailPageSize;
+    }
+    if (identical(rows, page.messages)) return page;
+    return HermesTranscriptPage(
+      messages: rows,
+      hasOlder: cursor != null,
+      nextCursor: cursor,
+      honoredLatest: true,
+      reset: page.reset,
+      byCursor: true,
+    );
+  }
+
   Future<HermesTranscriptPage?> _readCanonicalBotChatTranscriptPage(
     String storedId, {
     String? cursor,
@@ -940,7 +982,13 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
             limit: limit,
             cancelToken: cancelToken,
           );
-          if (canonicalPage != null) return canonicalPage;
+          if (canonicalPage != null) {
+            return _botChatPageFromQuestion(
+              storedId,
+              canonicalPage,
+              cancelToken: cancelToken,
+            );
+          }
         }
         if (!isInitialTail) {
           return const HermesTranscriptPage(

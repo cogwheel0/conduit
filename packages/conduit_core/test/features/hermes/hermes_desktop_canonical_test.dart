@@ -3427,6 +3427,52 @@ void main() {
       check(queries.skip(1).every((q) => q['limit'] == '$cap')).isTrue();
     });
 
+    // A Bot Chat turn longer than a page: its newest page holds no question,
+    // so it reads back for one, a slice first. The cursor moves past whole
+    // reads, so the slice is kept whole.
+    test('a canonical Bot Chat page with no question reads back to one, a '
+        'slice first', () async {
+      final gateway = _Authority();
+      Map<String, Object?> row(int id, String role) => {
+        'row_kind': 'message',
+        'row_id': id,
+        'role': role,
+        'text': 'Bot row $id',
+      };
+      gateway.handler = (method, params) {
+        if (method == 'session.transcript' && params['order'] == 'latest') {
+          final (rows, next) = switch (params['cursor']) {
+            null => ([row(21, 'assistant'), row(22, 'assistant')], 'cur-1'),
+            'cur-1' => (
+              [row(18, 'assistant'), row(19, 'user'), row(20, 'assistant')],
+              'cur-2',
+            ),
+            _ => (<Map<String, Object?>>[], null),
+          };
+          return {
+            'session_id': params['session_id'],
+            'rows': rows,
+            'next_cursor': next,
+            'reset': false,
+          };
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+      final stored = await service.openBotChat(
+        const HermesBot(name: 'default', title: 'Synthetic bot'),
+      );
+
+      final tail = await service.getSessionMessagesPage(stored);
+
+      check(tail.messages.map((r) => r['row_id']))
+          .deepEquals([18, 19, 20, 21, 22]);
+      check(tail.hasOlder).isTrue();
+      check(tail.nextCursor).equals('cur-2');
+      check(gateway.calls('session.transcript').map((p) => p['limit']))
+          .deepEquals([kHermesDesktopTranscriptTailPageSize, 10]);
+    });
+
     test('canonical Bot Chat pages via session.transcript and falls back to session.history on legacy', () async {
       final gateway = _Authority();
       gateway.handler = (method, params) {
@@ -3487,6 +3533,8 @@ void main() {
       check(tail.nextCursor).equals('cur-1');
       check(tail.byCursor).isTrue();
       check(tail.messages.map((r) => r['row_id'])).deepEquals([11, 12]);
+      // A page that holds a question is one read.
+      check(gateway.calls('session.transcript')).length.equals(1);
       check(gateway.calls('session.history')).isEmpty();
 
       final older = await service.getSessionMessagesPage(
