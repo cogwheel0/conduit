@@ -408,8 +408,10 @@ async fn a_version_mismatch_is_fatal() {
     let later = client.call_value("chats.list", Value::Null).await;
     assert_eq!(code(later), codes::PROTOCOL_VERSION_MISMATCH);
     // Well past any reconnect delay, then everything the client said until
-    // it stopped: it never tried again.
-    tokio::time::advance(Duration::from_secs(10)).await;
+    // it stopped: it never tried again. Slept, not advanced: the paused
+    // clock then runs every timer that falls due on the way, so a reconnect
+    // scheduled for later would start before the shutdown below.
+    tokio::time::sleep(Duration::from_secs(10)).await;
     client.shutdown();
     let mut after = vec![];
     while let Some(e) = next_event(&mut rx).await {
