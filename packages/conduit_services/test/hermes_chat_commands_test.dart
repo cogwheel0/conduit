@@ -307,6 +307,84 @@ void main() {
     );
   });
 
+  test('the default model carries no endpoint or key of the gateway\'s '
+      'replies, and a change goes to the connection in use', () async {
+    const endpoint = 'http://10.9.8.7:8491/v1';
+    const secret = 'synthetic-aux-key-41c9';
+    var main = {'provider': 'custom', 'model': 'demo-model'};
+    gateway.rest['GET /api/model/auxiliary'] = (_, _) => (
+      200,
+      {
+        'tasks': [
+          {'task': 'vision', 'base_url': endpoint, 'api_key': secret},
+        ],
+        'main': main,
+      },
+    );
+    gateway.rest['GET /api/model/info'] = (_, _) =>
+        (200, {...main, 'auto_context_length': 131072});
+    gateway.answers['model.options'] = (_) => {
+      'providers': [
+        {
+          'slug': 'custom',
+          'api_url': endpoint,
+          'models': ['demo-model', 'demo-model-2'],
+        },
+      ],
+    };
+    gateway.rest['POST /api/model/set'] = (_, body) {
+      final sent = body! as Map;
+      main = {
+        'provider': sent['provider'] as String,
+        'model': sent['model'] as String,
+      };
+      return (200, {'ok': true, ...main, 'base_url': endpoint});
+    };
+
+    final read = await admin.gatewayModel();
+    expect(read.available, isTrue);
+    expect(read.options, hasLength(2));
+    expect(read.detectedContextLength, 131072);
+    expect(
+      jsonEncode(read.toJson()),
+      allOf(isNot(contains(endpoint)), isNot(contains(secret))),
+    );
+
+    final connection = (await admin.connections()).connection;
+    final change = await admin.setGatewayModel(
+      HermesGatewayModelSet(
+        choice: const HermesGatewayModelChoiceDto(
+          provider: 'custom',
+          model: 'demo-model-2',
+        ),
+        seen: read.current,
+        connection: connection,
+      ),
+    );
+    expect(change.outcome, HermesModelChangeOutcome.made);
+    expect(jsonEncode(change.toJson()), isNot(contains(endpoint)));
+    // The endpoint goes to the gateway, from core.
+    expect(
+      (gateway.restCalls.singleWhere((c) => c.$1 == 'POST').$3!
+          as Map)['base_url'],
+      endpoint,
+    );
+
+    // A read that fails says nothing of what the gateway answered.
+    gateway.rest['GET /api/model/auxiliary'] = (_, _) =>
+        (500, {'detail': 'holds $secret'});
+    await expectLater(
+      admin.gatewayModel(),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => '${e.args} ${e.debugMessage}',
+          'text',
+          isNot(contains(secret)),
+        ),
+      ),
+    );
+  });
+
   test('a catalog entry says what adding it runs on Hermes\'s computer', () async {
     gateway.rest['GET /api/mcp/catalog'] = (_, _) => (
       200,

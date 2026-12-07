@@ -1972,6 +1972,16 @@
       "result": "HermesSettingChange"
     },
     {
+      "name": "hermes.gatewayModel.get",
+      "params": null,
+      "result": "HermesGatewayModelDto"
+    },
+    {
+      "name": "hermes.gatewayModel.set",
+      "params": "HermesGatewayModelSet",
+      "result": "HermesGatewayModelChange"
+    },
+    {
       "name": "hermes.jobs.runs",
       "params": "HermesJobRef",
       "result": "HermesSessions"

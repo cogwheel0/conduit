@@ -24,6 +24,7 @@ import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_context_usage.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
+import 'package:conduit_core/features/hermes/models/hermes_gateway_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_gateway_settings.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
@@ -59,6 +60,7 @@ part 'hermes_desktop_background_work.dart';
 part 'hermes_desktop_canonical.dart';
 part 'hermes_desktop_context.dart';
 part 'hermes_desktop_event_projection.dart';
+part 'hermes_desktop_gateway_model.dart';
 part 'hermes_desktop_gateway_settings.dart';
 part 'hermes_desktop_live_runtime.dart';
 part 'hermes_desktop_queue.dart';
@@ -997,6 +999,7 @@ final class HermesDesktopApiService
   bool _isProfileScopedRestPath(String path) =>
       path.startsWith('/api/sessions') ||
       path.startsWith('/api/config') ||
+      path.startsWith('/api/model/') ||
       path.startsWith('/api/cron') ||
       path.startsWith('/api/mcp') ||
       path.startsWith('/api/audio');

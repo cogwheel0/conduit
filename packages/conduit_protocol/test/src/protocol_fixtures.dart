@@ -2018,6 +2018,73 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     outcome: HermesSettingOutcome.unknown,
     reason: HermesSettingReason.unverified,
   ),
+  'hermesGatewayModelDto': const HermesGatewayModelDto(
+    available: true,
+    current: HermesGatewayModelChoiceDto(
+      provider: 'custom',
+      model: 'demo-model',
+    ),
+    options: <HermesGatewayModelOptionDto>[
+      HermesGatewayModelOptionDto(
+        choice: HermesGatewayModelChoiceDto(
+          provider: 'custom',
+          model: 'demo-model',
+        ),
+        name: 'Demo Model',
+        providerName: 'Demo Lab',
+      ),
+      HermesGatewayModelOptionDto(
+        choice: HermesGatewayModelChoiceDto(
+          provider: 'custom',
+          model: 'demo-fast',
+        ),
+        name: 'demo-fast',
+        providerName: 'Demo Lab',
+        reasoning: true,
+        fast: true,
+      ),
+    ],
+    detectedContextLength: 131072,
+  ),
+  'hermesGatewayModelUnavailable': const HermesGatewayModelDto(),
+  'hermesGatewayModelChoiceDto': const HermesGatewayModelChoiceDto(
+    provider: 'openrouter',
+    model: 'vendor/demo-model',
+  ),
+  'hermesGatewayModelOptionDto': const HermesGatewayModelOptionDto(
+    choice: HermesGatewayModelChoiceDto(
+      provider: 'custom',
+      model: 'demo-model',
+    ),
+    name: 'Demo Model',
+    providerName: 'custom',
+    reasoning: false,
+  ),
+  'hermesGatewayModelSet': const HermesGatewayModelSet(
+    choice: HermesGatewayModelChoiceDto(provider: 'custom', model: 'demo-fast'),
+    seen: HermesGatewayModelChoiceDto(provider: 'custom', model: 'demo-model'),
+    confirmed: true,
+    connection: '0a1b2c3d:2',
+  ),
+  'hermesGatewayModelChange': const HermesGatewayModelChange(
+    outcome: HermesModelChangeOutcome.made,
+    current: HermesGatewayModelChoiceDto(provider: 'nous', model: 'demo-model'),
+    staleTasks: <String>['vision'],
+    routedTools: <String>['web'],
+    notice: 'A larger window costs more.',
+  ),
+  'hermesGatewayModelChangeConfirm': const HermesGatewayModelChange(
+    outcome: HermesModelChangeOutcome.confirm,
+    current: HermesGatewayModelChoiceDto(
+      provider: 'custom',
+      model: 'demo-model',
+    ),
+    warning: 'demo-fast has known pricing above the threshold.',
+  ),
+  'hermesGatewayModelChangeRefused': const HermesGatewayModelChange(
+    outcome: HermesModelChangeOutcome.refused,
+    reason: HermesModelChangeReason.restartRequired,
+  ),
   'hermesJobDtoScheduled': const HermesJobDto(
     id: 'j3',
     name: 'Standup',
@@ -6201,6 +6268,14 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesSettingSet': HermesSettingSet.fromJson,
       'hermesSettingChange': HermesSettingChange.fromJson,
       'hermesSettingChangeUnverified': HermesSettingChange.fromJson,
+      'hermesGatewayModelDto': HermesGatewayModelDto.fromJson,
+      'hermesGatewayModelUnavailable': HermesGatewayModelDto.fromJson,
+      'hermesGatewayModelChoiceDto': HermesGatewayModelChoiceDto.fromJson,
+      'hermesGatewayModelOptionDto': HermesGatewayModelOptionDto.fromJson,
+      'hermesGatewayModelSet': HermesGatewayModelSet.fromJson,
+      'hermesGatewayModelChange': HermesGatewayModelChange.fromJson,
+      'hermesGatewayModelChangeConfirm': HermesGatewayModelChange.fromJson,
+      'hermesGatewayModelChangeRefused': HermesGatewayModelChange.fromJson,
       'hermesApprovalModeSet': HermesApprovalModeSet.fromJson,
       'hermesJobDtoScheduled': HermesJobDto.fromJson,
       'hermesJobsScheduling': HermesJobs.fromJson,

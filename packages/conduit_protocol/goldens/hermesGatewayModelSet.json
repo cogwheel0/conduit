@@ -1,0 +1,12 @@
+{
+  "choice": {
+    "provider": "custom",
+    "model": "demo-fast"
+  },
+  "seen": {
+    "provider": "custom",
+    "model": "demo-model"
+  },
+  "confirmed": true,
+  "connection": "0a1b2c3d:2"
+}

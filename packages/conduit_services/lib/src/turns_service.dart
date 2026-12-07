@@ -104,6 +104,7 @@ import 'hermes_cards_service.dart';
 import 'hermes_connection.dart' show HermesConnectionKey;
 import 'hermes_files_service.dart';
 import 'hermes_service.dart';
+import 'block_parser_worker.dart';
 import 'librechat_pauses.dart';
 import 'message_blocks.dart';
 import 'models_service.dart';
@@ -156,6 +157,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     HermesFilesService? hermesFiles,
     ChatPromptsService? chatPrompts,
     QueuedCompletionsService? queued,
+    BlockParser? blockParser,
     List<Override> Function()? scopeOverrides,
     DateTime Function()? now,
     Future<void> Function(Duration)? pause,
@@ -169,6 +171,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
        _hermesFiles = hermesFiles,
        _chatPrompts = chatPrompts,
        _queuedCompletions = queued,
+       _blockParser = blockParser ?? BlockParserWorker(),
+       _ownsBlockParser = blockParser == null,
        _scopeOverrides = scopeOverrides {
     // A chat keeps its scope while it has answers waiting to go out, so one
     // that goes out streams there; once none wait it may go.
@@ -267,6 +271,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// Answers waiting in the outbox (sent while offline, or failed).
   final QueuedCompletionsService? _queuedCompletions;
+
+  final BlockParser _blockParser;
+  final bool _ownsBlockParser;
+  int _nextStreamId = 1;
 
   /// What the host adds to every chat's scope, such as its schedulers
   /// ([ProtocolHostPorts.chatScopeOverrides] says what it may not).
@@ -697,7 +705,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return null;
     }
     _refreshText(session, turn);
-    return _blocks(session, turn);
+    final answer = _answerOf(session, turn);
+    final inputs = answer == null ? null : messageBlockInputsHash(answer);
+    if (turn.hasParsedBlocks &&
+        turn.parsedText == turn.text &&
+        (answer == null || turn.parsedBlockInputs == inputs)) {
+      return TurnBlocks(
+        chatId: turn.chatId,
+        messageId: turn.messageId,
+        blocks: turn.lastBlocks,
+        artifacts: turn.lastArtifacts,
+        tasks: _tasksOf(session),
+      );
+    }
+    return _blocksSync(session, turn);
   }
 
   /// Sends [sessionId] what it missed in the chats [subscription] names.
@@ -778,7 +799,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
               _events.emitTo(
                 sessionId,
                 ConduitEventSpecs.turnBlocks,
-                _companionBlocks(
+                _companionProgressBlocks(
                   session,
                   turn,
                   entry.key,
@@ -3169,6 +3190,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       _close(session);
     }
     await Future.wait(<Future<void>>[..._closing, ..._syncing]);
+    if (_ownsBlockParser) await _blockParser.dispose();
   }
 
   // ---------------------------------------------------------------------------
@@ -3466,9 +3488,34 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
-  /// [turn]'s companion [id] (another column of a comparison), parsed: as it
-  /// streams, or whole once it has finished.
-  TurnBlocks _companionBlocks(
+  TurnBlocks _companionProgressBlocks(
+    _ChatSession session,
+    _Turn turn,
+    String id, {
+    bool finished = false,
+  }) {
+    final companion = turn.companions[id]!;
+    final answer = session.scope.isDisposed
+        ? null
+        : session.scope.messages.where((m) => m.id == id).lastOrNull;
+    final inputs = answer == null ? null : messageBlockInputsHash(answer);
+    if (companion.hasParsedBlocks &&
+        companion.parsedText == companion.text &&
+        (answer == null || companion.parsedBlockInputs == inputs) &&
+        companion.parsedFinished == finished) {
+      return TurnBlocks(
+        chatId: turn.chatId,
+        messageId: id,
+        blocks: companion.lastBlocks,
+        artifacts: companion.lastArtifacts,
+      );
+    }
+    return _companionBlocksSync(session, turn, id, finished: finished);
+  }
+
+  /// Synchronous parse for a companion's final snapshot (reusing the worker's
+  /// closed prefix) or a catch-up before any background parse has completed.
+  TurnBlocks _companionBlocksSync(
     _ChatSession session,
     _Turn turn,
     String id, {
@@ -3479,24 +3526,33 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ? null
         : session.scope.messages.where((m) => m.id == id).lastOrNull;
     if (answer != null) {
+      companion.blocksEpoch++;
+      if (!finished && companion.blocksInFlight) {
+        companion.blocksReschedule = true;
+      }
       companion.lastBlocks = MessageBlocks.toDtos(
         assistantMessageBlocks(
           answer,
           content: companion.text,
           streaming: finished ? false : null,
-          live: companion.live,
+          live: companion.closedPrefix?.toStreamingBlocks(),
           carriedSources: _citations(
             session,
             turn,
           ).carriedSources(answer, content: companion.text),
         ),
       );
+      companion.lastArtifacts = MessageBlocks.artifacts(companion.text);
+      companion.parsedText = companion.text;
+      companion.parsedBlockInputs = messageBlockInputsHash(answer);
+      companion.parsedFinished = finished;
+      companion.hasParsedBlocks = true;
     }
     return TurnBlocks(
       chatId: turn.chatId,
       messageId: id,
       blocks: companion.lastBlocks,
-      artifacts: MessageBlocks.artifacts(companion.text),
+      artifacts: companion.lastArtifacts,
     );
   }
 
@@ -3511,8 +3567,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) {
     final companion = turn.companions[id];
     if (companion == null || companion.finished) return;
+    companion.blocksEpoch++;
+    _blockParser.releaseStream(companion.streamId);
     if (answer != null) companion.text = answer.content;
-    final blocks = _companionBlocks(session, turn, id, finished: true);
+    final blocks = _companionBlocksSync(session, turn, id, finished: true);
     companion.finished = true;
     _events.emit(ConduitEventSpecs.turnBlocks, blocks, scope: turn.chatId);
     final error = failure ?? answer?.error?.content;
@@ -3591,6 +3649,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             .id;
     final turn =
         _Turn(
+            streamId: _nextStreamId++,
             chatId: chatId,
             messageId: answer.id,
             model: answer.model ?? pending.model,
@@ -3607,7 +3666,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
             other.id != answer.id &&
             other.metadata?['parentId']?.toString() == question &&
             other.metadata?[kMessageModelIdxMetadataKey] is int) {
-          turn.companions[other.id] = _Companion()..text = other.content;
+          turn.companions[other.id] = _Companion(streamId: _nextStreamId++)
+            ..text = other.content;
         }
       }
     }
@@ -3659,6 +3719,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         .where((m) => m.role == 'user')
         .lastOrNull;
     final turn = _Turn(
+      streamId: _nextStreamId++,
       chatId: chatId,
       messageId: answer.id,
       model: answer.model ?? '',
@@ -3709,6 +3770,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return;
     }
     turn.finished = true;
+    _releaseTurnStreams(turn);
     if (!turn.ended.isCompleted) turn.ended.complete();
     turn.ticker?.cancel();
     session.ended = null;
@@ -3763,6 +3825,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       _events.emit(ConduitEventSpecs.turnFinished, finished);
     }
     turn.finished = true;
+    _releaseTurnStreams(turn);
     if (!turn.ended.isCompleted) turn.ended.complete();
     turn.ticker?.cancel();
     final pending = session.pending;
@@ -3812,6 +3875,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (!pending.started.isCompleted) {
       pending.started.complete(
         _Turn(
+          streamId: _nextStreamId++,
           chatId: chatId,
           messageId: answerId,
           model: pending.model,
@@ -3930,11 +3994,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     turn.dirty = false;
     turn.blocksDirty = false;
-    _events.emit(
-      ConduitEventSpecs.turnBlocks,
-      _blocks(session, turn),
-      scope: turn.chatId,
-    );
+    _scheduleBlocks(session, turn);
   }
 
   /// A frame for each companion still answering whose text or blocks moved.
@@ -3965,48 +4025,311 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       companion.dirty = false;
       companion.blocksDirty = false;
-      _events.emit(
-        ConduitEventSpecs.turnBlocks,
-        _companionBlocks(session, turn, entry.key),
-        scope: turn.chatId,
-      );
+      _scheduleCompanionBlocks(session, turn, entry.key);
     }
   }
 
-  /// [turn]'s answer, parsed: frame by frame while it streams, and whole
-  /// once [finished], the snapshot a window settles on.
-  TurnBlocks _blocks(
+  List<ChatTaskDto>? _tasksOf(_ChatSession session) {
+    final metadata = session.scope.isDisposed
+        ? null
+        : session.scope.conversation?.metadata;
+    return metadata?.containsKey(kOpenWebUiTasksMetadataKey) ?? false
+        ? chatTaskDtos(metadata)
+        : null;
+  }
+
+  void _scheduleBlocks(_ChatSession session, _Turn turn) {
+    if (_disposed || turn.finished || turn.expiring) return;
+    if (turn.blocksInFlight) {
+      turn.blocksReschedule = true;
+      return;
+    }
+    final answer = _answerOf(session, turn);
+    final text = turn.text;
+    if (answer == null) {
+      turn.lastArtifacts = MessageBlocks.artifacts(text);
+      _events.emit(
+        ConduitEventSpecs.turnBlocks,
+        TurnBlocks(
+          chatId: turn.chatId,
+          messageId: turn.messageId,
+          blocks: turn.lastBlocks,
+          artifacts: turn.lastArtifacts,
+          tasks: _tasksOf(session),
+        ),
+        scope: turn.chatId,
+      );
+      return;
+    }
+    final carried = _citations(
+      session,
+      turn,
+    ).carriedSources(answer, content: text);
+    final blockInputs = messageBlockInputsHash(answer);
+    final epoch = ++turn.blocksEpoch;
+    turn.blocksInFlight = true;
+    turn.blocksReschedule = false;
+    unawaited(
+      _parseStreamingTurn(
+        session,
+        turn,
+        epoch: epoch,
+        answer: answer,
+        text: text,
+        blockInputs: blockInputs,
+        carried: carried,
+      ),
+    );
+  }
+
+  Future<void> _parseStreamingTurn(
+    _ChatSession session,
+    _Turn turn, {
+    required int epoch,
+    required ChatMessage answer,
+    required String text,
+    required int blockInputs,
+    required List<ChatSourceReference> carried,
+  }) async {
+    final ParsedBlocks parsed;
+    try {
+      parsed = await _blockParser.parseStream(
+        StreamBlockRequest(
+          streamId: turn.streamId,
+          answer: answer,
+          content: text,
+          carriedSources: carried,
+        ),
+      );
+    } on Object catch (error, stackTrace) {
+      turn.blocksInFlight = false;
+      if (!_disposed && !_blockParser.isClosed) {
+        DebugLogger.error(
+          'turn-blocks-parse-failed',
+          scope: 'daemon/turns',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        if (!turn.finished &&
+            !turn.expiring &&
+            !session.scope.isDisposed &&
+            turn.blocksReschedule) {
+          turn.blocksReschedule = false;
+          _scheduleBlocks(session, turn);
+        }
+      }
+      return;
+    }
+    turn.blocksInFlight = false;
+    if (_disposed ||
+        turn.finished ||
+        turn.expiring ||
+        session.scope.isDisposed) {
+      return;
+    }
+    if (parsed.closedPrefix case final prefix?) {
+      turn.closedPrefix = prefix;
+    }
+    if (turn.blocksEpoch != epoch) {
+      if (turn.blocksReschedule) {
+        turn.blocksReschedule = false;
+        _scheduleBlocks(session, turn);
+      }
+      return;
+    }
+    turn.lastBlocks = parsed.blocks;
+    turn.lastArtifacts = parsed.artifacts;
+    turn.parsedText = text;
+    turn.parsedBlockInputs = blockInputs;
+    turn.hasParsedBlocks = true;
+    _events.emit(
+      ConduitEventSpecs.turnBlocks,
+      TurnBlocks(
+        chatId: turn.chatId,
+        messageId: turn.messageId,
+        blocks: parsed.blocks,
+        artifacts: parsed.artifacts,
+        tasks: _tasksOf(session),
+      ),
+      scope: turn.chatId,
+    );
+    if (turn.blocksReschedule) {
+      turn.blocksReschedule = false;
+      _scheduleBlocks(session, turn);
+    }
+  }
+
+  void _scheduleCompanionBlocks(_ChatSession session, _Turn turn, String id) {
+    final companion = turn.companions[id];
+    if (companion == null ||
+        _disposed ||
+        companion.finished ||
+        turn.finished ||
+        turn.expiring) {
+      return;
+    }
+    if (companion.blocksInFlight) {
+      companion.blocksReschedule = true;
+      return;
+    }
+    final answer = session.scope.isDisposed
+        ? null
+        : session.scope.messages.where((m) => m.id == id).lastOrNull;
+    final text = companion.text;
+    if (answer == null) {
+      companion.lastArtifacts = MessageBlocks.artifacts(text);
+      _events.emit(
+        ConduitEventSpecs.turnBlocks,
+        TurnBlocks(
+          chatId: turn.chatId,
+          messageId: id,
+          blocks: companion.lastBlocks,
+          artifacts: companion.lastArtifacts,
+        ),
+        scope: turn.chatId,
+      );
+      return;
+    }
+    final carried = _citations(
+      session,
+      turn,
+    ).carriedSources(answer, content: text);
+    final blockInputs = messageBlockInputsHash(answer);
+    final epoch = ++companion.blocksEpoch;
+    companion.blocksInFlight = true;
+    companion.blocksReschedule = false;
+    unawaited(
+      _parseStreamingCompanion(
+        session,
+        turn,
+        id,
+        companion,
+        epoch: epoch,
+        answer: answer,
+        text: text,
+        blockInputs: blockInputs,
+        carried: carried,
+      ),
+    );
+  }
+
+  Future<void> _parseStreamingCompanion(
+    _ChatSession session,
+    _Turn turn,
+    String id,
+    _Companion companion, {
+    required int epoch,
+    required ChatMessage answer,
+    required String text,
+    required int blockInputs,
+    required List<ChatSourceReference> carried,
+  }) async {
+    final ParsedBlocks parsed;
+    try {
+      parsed = await _blockParser.parseStream(
+        StreamBlockRequest(
+          streamId: companion.streamId,
+          answer: answer,
+          content: text,
+          carriedSources: carried,
+        ),
+      );
+    } on Object catch (error, stackTrace) {
+      companion.blocksInFlight = false;
+      if (!_disposed && !_blockParser.isClosed) {
+        DebugLogger.error(
+          'turn-companion-blocks-parse-failed',
+          scope: 'daemon/turns',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        if (!companion.finished &&
+            !turn.finished &&
+            !turn.expiring &&
+            !session.scope.isDisposed &&
+            companion.blocksReschedule) {
+          companion.blocksReschedule = false;
+          _scheduleCompanionBlocks(session, turn, id);
+        }
+      }
+      return;
+    }
+    companion.blocksInFlight = false;
+    if (_disposed ||
+        companion.finished ||
+        turn.finished ||
+        turn.expiring ||
+        session.scope.isDisposed) {
+      return;
+    }
+    if (parsed.closedPrefix case final prefix?) {
+      companion.closedPrefix = prefix;
+    }
+    if (companion.blocksEpoch != epoch) {
+      if (companion.blocksReschedule) {
+        companion.blocksReschedule = false;
+        _scheduleCompanionBlocks(session, turn, id);
+      }
+      return;
+    }
+    companion.lastBlocks = parsed.blocks;
+    companion.lastArtifacts = parsed.artifacts;
+    companion.parsedText = text;
+    companion.parsedBlockInputs = blockInputs;
+    companion.parsedFinished = false;
+    companion.hasParsedBlocks = true;
+    _events.emit(
+      ConduitEventSpecs.turnBlocks,
+      TurnBlocks(
+        chatId: turn.chatId,
+        messageId: id,
+        blocks: parsed.blocks,
+        artifacts: parsed.artifacts,
+      ),
+      scope: turn.chatId,
+    );
+    if (companion.blocksReschedule) {
+      companion.blocksReschedule = false;
+      _scheduleCompanionBlocks(session, turn, id);
+    }
+  }
+
+  /// Synchronous parse for a turn's final snapshot (reusing the worker's
+  /// closed prefix) or a catch-up before any background parse has completed.
+  TurnBlocks _blocksSync(
     _ChatSession session,
     _Turn turn, {
     bool finished = false,
   }) {
     final answer = _answerOf(session, turn);
     if (answer != null) {
+      turn.blocksEpoch++;
+      if (!finished && turn.blocksInFlight) {
+        turn.blocksReschedule = true;
+      }
       turn.lastBlocks = MessageBlocks.toDtos(
         assistantMessageBlocks(
           answer,
           content: turn.text,
           streaming: finished ? false : null,
-          live: turn.live,
+          live: turn.closedPrefix?.toStreamingBlocks(),
           carriedSources: _citations(
             session,
             turn,
           ).carriedSources(answer, content: turn.text),
         ),
       );
+      turn.lastArtifacts = MessageBlocks.artifacts(turn.text);
+      turn.parsedText = turn.text;
+      turn.parsedBlockInputs = messageBlockInputsHash(answer);
+      turn.hasParsedBlocks = true;
     }
-    final metadata = session.scope.isDisposed
-        ? null
-        : session.scope.conversation?.metadata;
     return TurnBlocks(
       chatId: turn.chatId,
       messageId: turn.messageId,
       blocks: turn.lastBlocks,
-      artifacts: MessageBlocks.artifacts(turn.text),
-      // The checklist as the turn left it, once it has one.
-      tasks: metadata?.containsKey(kOpenWebUiTasksMetadataKey) ?? false
-          ? chatTaskDtos(metadata)
-          : null,
+      artifacts: turn.lastArtifacts,
+      tasks: _tasksOf(session),
     );
   }
 
@@ -4031,9 +4354,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
         failure: failure ?? (other?.isStreaming ?? true ? 'stopped' : null),
       );
     }
+    turn.blocksEpoch++;
+    _blockParser.releaseStream(turn.streamId);
     if (answer != null) turn.text = answer.content;
-    // The whole answer, parsed whole: what the windows settle on.
-    final blocks = _blocks(session, turn, finished: true);
+    // The whole answer, parsed reusing the worker's closed prefix.
+    final blocks = _blocksSync(session, turn, finished: true);
     turn.finished = true;
     if (!turn.ended.isCompleted) turn.ended.complete();
     turn.ticker?.cancel();
@@ -5005,7 +5330,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// now, and only the scope's container waits for that read to finish.
   void _close(_ChatSession session, {bool afterRead = false}) {
     session.linger?.cancel();
-    session.turn?.ticker?.cancel();
+    final turn = session.turn;
+    if (turn != null) {
+      turn.ticker?.cancel();
+      turn.blocksEpoch++;
+      _blockParser.releaseStream(turn.streamId);
+      for (final companion in turn.companions.values) {
+        companion.blocksEpoch++;
+        _blockParser.releaseStream(companion.streamId);
+      }
+    }
     for (final subscription in session.subscriptions) {
       subscription.close();
     }
@@ -5156,11 +5490,24 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _close(session, afterRead: true);
   }
 
+  void _releaseTurnStreams(_Turn turn) {
+    turn.blocksEpoch++;
+    _blockParser.releaseStream(turn.streamId);
+    for (final companion in turn.companions.values) {
+      companion.blocksEpoch++;
+      _blockParser.releaseStream(companion.streamId);
+    }
+  }
+
   /// Tells the windows [turn] ended because its account's session did, with
   /// the words it had.
   void _endExpired(_ChatSession session, _Turn turn) {
     if (turn.finished) return;
     turn.finished = true;
+    for (final companion in turn.companions.values) {
+      companion.finished = true;
+    }
+    _releaseTurnStreams(turn);
     if (!turn.ended.isCompleted) turn.ended.complete();
     turn.ticker?.cancel();
     if (hermesSessionOf(turn.chatId) case final sessionId?) {
@@ -6067,12 +6414,23 @@ final class _PendingTurn {
 /// Another column's answer of a Compare Models turn, streamed beside the
 /// turn's own.
 final class _Companion {
+  _Companion({required this.streamId});
+
+  final int streamId;
   String text = '';
   bool dirty = false;
-  final StreamingContentBlocks live = StreamingContentBlocks();
   int? blockInputs;
   bool blocksDirty = false;
+  bool blocksInFlight = false;
+  bool blocksReschedule = false;
+  int blocksEpoch = 0;
+  bool hasParsedBlocks = false;
+  String? parsedText;
+  int? parsedBlockInputs;
+  bool parsedFinished = false;
+  StreamingContentPrefix? closedPrefix;
   List<MessageBlockDto> lastBlocks = const <MessageBlockDto>[];
+  List<ArtifactDto> lastArtifacts = const <ArtifactDto>[];
   bool finished = false;
 
   /// How it ended, for a window that subscribes while the turn's own
@@ -6084,6 +6442,7 @@ final class _Companion {
 /// One answer being streamed.
 final class _Turn {
   _Turn({
+    required this.streamId,
     required this.chatId,
     required this.messageId,
     required this.model,
@@ -6091,6 +6450,8 @@ final class _Turn {
     required this.clientOwned,
     this.transport,
   });
+
+  final int streamId;
 
   /// Not final: a chat's `local:` id can be replaced by the server's while
   /// the answer streams.
@@ -6118,18 +6479,35 @@ final class _Turn {
   String text = '';
   bool dirty = false;
 
-  /// Parses the answer frame by frame without re-reading what is closed.
-  final StreamingContentBlocks live = StreamingContentBlocks();
-
   /// [messageBlockInputsHash] of the answer as last seen.
   int? blockInputs;
 
   /// The blocks need publishing though the text may not have changed.
   bool blocksDirty = false;
 
+  /// Whether a background block parse is currently running for this turn.
+  bool blocksInFlight = false;
+
+  /// Whether another snapshot arrived while [blocksInFlight] was true.
+  bool blocksReschedule = false;
+
+  /// Invalidates in-flight intermediate parses when superseded or finished.
+  int blocksEpoch = 0;
+
+  /// Whether at least one parse has populated [lastBlocks] and [lastArtifacts].
+  bool hasParsedBlocks = false;
+
+  /// The text and block-input hash that [lastBlocks] were built for.
+  String? parsedText;
+  int? parsedBlockInputs;
+
+  /// Closed prefix checkpoint from the background worker, reused on finish.
+  StreamingContentPrefix? closedPrefix;
+
   /// The blocks last built, for a frame where the answer is gone from the
-  /// transcript.
+  /// transcript or a catch-up snapshot.
   List<MessageBlockDto> lastBlocks = const <MessageBlockDto>[];
+  List<ArtifactDto> lastArtifacts = const <ArtifactDto>[];
 
   /// [TurnsService._citations].
   ConversationCitations? citations;
