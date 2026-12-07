@@ -72,6 +72,7 @@ fn merged_search(
                 title: hit.title.clone(),
                 snippet: hit.snippet.clone(),
                 updated_at_ms: hit.updated_at_ms.unwrap_or(0),
+                summary: None,
             })
             .collect(),
         _ => vec![],
@@ -1838,6 +1839,7 @@ mod tests {
                     title: "sta".into(),
                     snippet: None,
                     updated_at_ms: 5,
+                    summary: None,
                 }]
             );
         });

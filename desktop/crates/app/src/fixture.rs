@@ -253,6 +253,7 @@ impl Daemon for CannedDaemon {
                             q.split_whitespace().next().unwrap_or_default()
                         )),
                         updated_at_ms: c.updated_at_ms,
+                        summary: Some(c.clone()),
                     })
                     .collect();
                 Ok(serde_json::to_value(ChatSearchResults {
