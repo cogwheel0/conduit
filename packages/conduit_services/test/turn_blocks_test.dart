@@ -470,6 +470,63 @@ void main() {
     heldDuringDispose.complete();
     await Future<void>.microtask(() {});
     expect(seen2.length, countAfterDispose);
+
+    // Third turn: a catch-up sync parse via progressBlocks() supersedes an
+    // older in-flight worker parse so shown blocks never move backward.
+    final gated3 = _GatedBlockParser();
+    final catchUpEvents = EventBus();
+    final catchUpUi = UiRequestsService(catchUpEvents);
+    final catchUpTurns = TurnsService(
+      runtime.container,
+      catchUpEvents,
+      uiRequests: catchUpUi,
+      blockParser: gated3,
+    );
+    final seenCatchUp = <EventEnvelope>[];
+    catchUpEvents.attach('w3', (envelope) {
+      if (envelope.event == ConduitEvents.uiRequest) {
+        final request = UiRequest.fromJson(envelope.payload);
+        catchUpUi.respond(
+          UiResponse(requestId: request.requestId, choice: 'allow'),
+        );
+      }
+    });
+    catchUpEvents.attach('w3-late', seenCatchUp.add);
+    final holdTool3 = provider.toolCallGate = Completer<void>();
+    final holdAnswer3 = provider.answerGate = Completer<void>();
+    addTearDown(() async {
+      if (!holdTool3.isCompleted) holdTool3.complete();
+      if (!holdAnswer3.isCompleted) holdAnswer3.complete();
+      gated3.releaseAll();
+      await catchUpTurns.dispose();
+      await gated3.dispose();
+    });
+
+    final accepted3 = await catchUpTurns.send(
+      SendTurn(model: model, text: 'Catch-up epoch', toolIds: [toolId]),
+    );
+    subscribeWindow(catchUpEvents, catchUpTurns, 'w3', <String>[
+      accepted3.chatId,
+    ]);
+    final supersededParse = await gated3.firstStreamingStarted.future;
+
+    // Subscribe late before the first worker result returns: progressBlocks()
+    // parses synchronously and bumps blocksEpoch.
+    subscribeWindow(catchUpEvents, catchUpTurns, 'w3-late', <String>[
+      accepted3.chatId,
+    ]);
+    final blocksAtCatchUp = seenCatchUp
+        .where((e) => e.event == ConduitEvents.turnBlocks)
+        .length;
+    expect(blocksAtCatchUp, 1);
+
+    // Releasing the older worker parse must not emit an older snapshot.
+    supersededParse.complete();
+    await Future<void>.microtask(() {});
+    expect(
+      seenCatchUp.where((e) => e.event == ConduitEvents.turnBlocks),
+      hasLength(blocksAtCatchUp),
+    );
   });
 }
 

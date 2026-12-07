@@ -631,9 +631,15 @@ final class ChatsService {
   Future<ChatDetail?> get(String id) async {
     // A shared chat opened from its link: what was read then, read-only.
     if (mutations.isSharedLinkChatId(id)) {
+      final account = captureAccount();
       final shared = _sharedLinks.read(id);
       if (shared == null) return null;
       final conversation = shared.conversation;
+      final parsedMessages = await _messages(
+        conversation.messages,
+        conversation: conversation,
+      );
+      if (!account.isCurrent || _sharedLinks.read(id) == null) return null;
       return ChatDetail(
         summary: ChatSummary(
           id: id,
@@ -641,10 +647,7 @@ final class ChatsService {
           updatedAtMs: conversation.updatedAt.millisecondsSinceEpoch,
           readOnly: true,
         ),
-        messages: await _messages(
-          conversation.messages,
-          conversation: conversation,
-        ),
+        messages: parsedMessages,
         readOnly: true,
         // Open WebUI's shared page offers Run as a chat does.
         abilities: ChatAbilities(runCode: _runsCode(conversation)),

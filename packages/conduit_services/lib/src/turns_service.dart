@@ -3465,6 +3465,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ? null
         : session.scope.messages.where((m) => m.id == id).lastOrNull;
     if (answer != null) {
+      companion.blocksEpoch++;
       companion.lastBlocks = MessageBlocks.toDtos(
         assistantMessageBlocks(
           answer,
@@ -4031,16 +4032,30 @@ final class TurnsService implements ChatTurns, AddressReplies {
           carriedSources: carried,
         ),
       );
-    } on Object {
+    } on Object catch (error, stackTrace) {
       turn.blocksInFlight = false;
+      if (!_disposed && !_blockParser.isClosed) {
+        DebugLogger.error(
+          'turn-blocks-parse-failed',
+          scope: 'daemon/turns',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
       return;
     }
     turn.blocksInFlight = false;
     if (_disposed ||
         turn.finished ||
         turn.expiring ||
-        session.scope.isDisposed ||
-        turn.blocksEpoch != epoch) {
+        session.scope.isDisposed) {
+      return;
+    }
+    if (turn.blocksEpoch != epoch) {
+      if (turn.blocksReschedule) {
+        turn.blocksReschedule = false;
+        _scheduleBlocks(session, turn);
+      }
       return;
     }
     if (parsed.closedPrefix case final prefix?) {
@@ -4138,8 +4153,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
           carriedSources: carried,
         ),
       );
-    } on Object {
+    } on Object catch (error, stackTrace) {
       companion.blocksInFlight = false;
+      if (!_disposed && !_blockParser.isClosed) {
+        DebugLogger.error(
+          'turn-companion-blocks-parse-failed',
+          scope: 'daemon/turns',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
       return;
     }
     companion.blocksInFlight = false;
@@ -4147,8 +4170,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
         companion.finished ||
         turn.finished ||
         turn.expiring ||
-        session.scope.isDisposed ||
-        companion.blocksEpoch != epoch) {
+        session.scope.isDisposed) {
+      return;
+    }
+    if (companion.blocksEpoch != epoch) {
+      if (companion.blocksReschedule) {
+        companion.blocksReschedule = false;
+        _scheduleCompanionBlocks(session, turn, id);
+      }
       return;
     }
     if (parsed.closedPrefix case final prefix?) {
@@ -4182,6 +4211,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) {
     final answer = _answerOf(session, turn);
     if (answer != null) {
+      turn.blocksEpoch++;
       turn.lastBlocks = MessageBlocks.toDtos(
         assistantMessageBlocks(
           answer,
