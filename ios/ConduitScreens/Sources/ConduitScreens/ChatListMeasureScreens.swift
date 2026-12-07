@@ -42,6 +42,10 @@
       return controller
     }
 
+    /// Said where Retry could not help: no client, or a host of another
+    /// protocol version.
+    static let cannotReach = "Cannot reach the app"
+
     static func title(_ kind: ChatListSection.Kind) -> String? {
       switch kind {
       case .pinned: "Pinned"
@@ -143,8 +147,12 @@
       switch model.content {
       case .loading:
         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-      case .failed, .unreachable:
+      case .failed, .unreachable(canRetry: true):
         Button(strings.retry) { model.retry() }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      case .unreachable(canRetry: false):
+        Text(ChatListMeasureScreen.cannotReach)
+          .foregroundStyle(palette.color(.textSecondaryTone))
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       case .rows:
         rows
@@ -275,6 +283,7 @@
     private var shownKinds: [ChatListSection.Kind] = []
     private let status = UIActivityIndicatorView(style: .medium)
     private let retry = UIButton(configuration: .bordered())
+    private let cannotReach = UILabel()
 
     private let relist = RelistControl()
 
@@ -338,13 +347,19 @@
       retry.translatesAutoresizingMaskIntoConstraints = false
       retry.setTitle(strings.retry, for: .normal)
       retry.addAction(UIAction { [weak model] _ in model?.retry() }, for: .primaryActionTriggered)
+      cannotReach.translatesAutoresizingMaskIntoConstraints = false
+      cannotReach.text = ChatListMeasureScreen.cannotReach
+      cannotReach.textColor = palette.uiColor(.textSecondaryTone)
       view.addSubview(status)
       view.addSubview(retry)
+      view.addSubview(cannotReach)
       NSLayoutConstraint.activate([
         status.centerXAnchor.constraint(equalTo: view.centerXAnchor),
         status.centerYAnchor.constraint(equalTo: view.centerYAnchor),
         retry.centerXAnchor.constraint(equalTo: view.centerXAnchor),
         retry.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        cannotReach.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+        cannotReach.centerYAnchor.constraint(equalTo: view.centerYAnchor),
       ])
 
       // `$sections` tells the new rows before they are set, with the
@@ -363,10 +378,13 @@
       let content = model.content
       collectionView.isHidden = content != .rows
       if content == .loading { status.startAnimating() } else { status.stopAnimating() }
-      switch content {
-      case .failed, .unreachable: retry.isHidden = false
-      default: retry.isHidden = true
-      }
+      retry.isHidden = !(content == .unreachable(canRetry: true) || Self.failed(content))
+      cannotReach.isHidden = content != .unreachable(canRetry: false)
+    }
+
+    private static func failed(_ content: ChatListModel.Content) -> Bool {
+      if case .failed = content { return true }
+      return false
     }
 
     private func apply(_ sections: [ChatListSection]) {
