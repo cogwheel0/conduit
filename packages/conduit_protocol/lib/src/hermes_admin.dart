@@ -984,3 +984,103 @@ abstract class HermesGatewayFallbacksChange
   factory HermesGatewayFallbacksChange.fromJson(Map<String, dynamic> json) =>
       _$HermesGatewayFallbacksChangeFromJson(json);
 }
+
+/// What a background task of a Hermes gateway uses, as shown: a model
+/// ([choice]; null is the main model) and an effort ([effort]; null is the
+/// main model's). Only a provider, a model and an effort: what else the
+/// task's slot holds (its key, endpoint, wire) never leaves core.
+@freezed
+abstract class HermesTaskRouteDto with _$HermesTaskRouteDto {
+  const factory HermesTaskRouteDto({
+    HermesGatewayModelChoiceDto? choice,
+    String? effort,
+  }) = _HermesTaskRouteDto;
+
+  factory HermesTaskRouteDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesTaskRouteDtoFromJson(json);
+}
+
+/// A background task of a Hermes gateway: Hermes's name for it ([task]),
+/// a plugin's label for its own task (cleaned; null for a built-in, which
+/// the app names), and the task a plugin's task follows while it uses the
+/// main model ([inheritsFrom]).
+@freezed
+abstract class HermesGatewayTaskDto with _$HermesGatewayTaskDto {
+  const factory HermesGatewayTaskDto({
+    required String task,
+    String? label,
+    @Default(false) bool plugin,
+    String? inheritsFrom,
+    @Default(HermesTaskRouteDto()) HermesTaskRouteDto route,
+  }) = _HermesGatewayTaskDto;
+
+  factory HermesGatewayTaskDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesGatewayTaskDtoFromJson(json);
+}
+
+/// Reply to `hermes.gatewayTasks.get`: the gateway's background tasks, in
+/// its order. Unavailable on an API server.
+@freezed
+abstract class HermesGatewayTasksDto with _$HermesGatewayTasksDto {
+  const factory HermesGatewayTasksDto({
+    @Default(false) bool available,
+    @Default(<HermesGatewayTaskDto>[]) List<HermesGatewayTaskDto> tasks,
+  }) = _HermesGatewayTasksDto;
+
+  factory HermesGatewayTasksDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesGatewayTasksDtoFromJson(json);
+}
+
+/// Params for `hermes.gatewayTasks.set`: make [task] use [target] where it
+/// showed [seen] ([confirmed]: after the gateway asked, and Yes was said),
+/// for the connection named [connection] (refused when none or another is
+/// in use).
+@freezed
+abstract class HermesGatewayTaskSet with _$HermesGatewayTaskSet {
+  const factory HermesGatewayTaskSet({
+    required String task,
+    @Default(HermesTaskRouteDto()) HermesTaskRouteDto target,
+    @Default(HermesTaskRouteDto()) HermesTaskRouteDto seen,
+    @Default(false) bool confirmed,
+    String? connection,
+  }) = _HermesGatewayTaskSet;
+
+  factory HermesGatewayTaskSet.fromJson(Map<String, dynamic> json) =>
+      _$HermesGatewayTaskSetFromJson(json);
+}
+
+/// Params for `hermes.gatewayTasks.useMainForAll`: make every task use
+/// the main model, if the tasks are still the ones shown ([seen], each
+/// with its route), for the connection named [connection].
+@freezed
+abstract class HermesGatewayTasksReset with _$HermesGatewayTasksReset {
+  const factory HermesGatewayTasksReset({
+    @Default(<HermesGatewayTaskDto>[]) List<HermesGatewayTaskDto> seen,
+    String? connection,
+  }) = _HermesGatewayTasksReset;
+
+  factory HermesGatewayTasksReset.fromJson(Map<String, dynamic> json) =>
+      _$HermesGatewayTasksResetFromJson(json);
+}
+
+/// How a change of the background tasks ended, decided from a read made
+/// after it ([HermesModelChangeOutcome] and [HermesModelChangeReason] as
+/// for the default model).
+@freezed
+abstract class HermesGatewayTasksChange with _$HermesGatewayTasksChange {
+  const factory HermesGatewayTasksChange({
+    required HermesModelChangeOutcome outcome,
+    HermesModelChangeReason? reason,
+
+    /// The tasks as read after the change (or before it, when refused
+    /// unsent after a read); null when none came.
+    HermesGatewayTasksDto? current,
+
+    /// With `HermesModelChangeOutcome.confirm`: the gateway's own words,
+    /// cleaned and bounded, shown as plain text.
+    String? warning,
+  }) = _HermesGatewayTasksChange;
+
+  factory HermesGatewayTasksChange.fromJson(Map<String, dynamic> json) =>
+      _$HermesGatewayTasksChangeFromJson(json);
+}

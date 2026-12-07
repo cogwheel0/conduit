@@ -1482,6 +1482,13 @@ abstract final class ConduitMethods {
   static const String hermesGatewayFallbacksGet = 'hermes.gatewayFallbacks.get';
   static const String hermesGatewayFallbacksSet = 'hermes.gatewayFallbacks.set';
 
+  /// The models the gateway's background tasks use, a change of one task,
+  /// and every task back on the main model.
+  static const String hermesGatewayTasksGet = 'hermes.gatewayTasks.get';
+  static const String hermesGatewayTasksSet = 'hermes.gatewayTasks.set';
+  static const String hermesGatewayTasksUseMainForAll =
+      'hermes.gatewayTasks.useMainForAll';
+
   /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
   /// Gateway's).
   static const String hermesJobsRuns = 'hermes.jobs.runs';
