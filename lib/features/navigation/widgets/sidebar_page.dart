@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:conduit_core/sync/sync_engine.dart';
 
 import '../../../core/services/haptic_service.dart';
+import '../../../platform/native_drawer.dart' show nativeDrawerChosenProvider;
 import '../../../platform/native_screen_launch.dart';
 import '../../../platform/native_screens.dart';
 import '../../../shared/services/navigation_service.dart';
@@ -594,10 +595,17 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
       selectSidebarTab(context, ref, index);
     }
 
+    // Under the native drawer this sidebar is built but never shown, and
+    // the drawer opens the destinations as full pages: a destination tab
+    // left selected here would keep a second list of it at work.
+    final chatsIndex = navigation.tabs.indexOf(SidebarTabId.chats);
+    final stackIndex = ref.watch(nativeDrawerChosenProvider) && chatsIndex >= 0
+        ? chatsIndex
+        : activeIndex;
     final sidebarTabStack = _withHistoryHeader(
       _SidebarTabStack(
         tabs: tabs,
-        activeIndex: activeIndex,
+        activeIndex: stackIndex,
         showBottomNavigation: hasBottomNavigationBar,
       ),
     );

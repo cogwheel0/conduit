@@ -115,53 +115,65 @@ void main() {
     );
   });
 
-  testWidgets('with the native chat list chosen, the tabbed layout keeps a '
-      'destination page, and the drawer opens one and a folder page', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      sidebarTestBuildHarness(
-        controllers: SidebarTestSidebarHarnessControllers(),
-        shellChat: _chat(),
-        slidingSidebarEnabled: false,
-        initialLocation: Routes.terminal,
-        extraOverrides: [nativeDrawerChosenProvider.overrideWithValue(true)],
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(NavigationService.currentRoute, Routes.terminal);
+  for (final hiddenTab in [SidebarTabId.chats, SidebarTabId.terminal]) {
+    testWidgets('with the native chat list chosen, the tabbed layout keeps a '
+        'destination page, and the drawer opens one and a folder page '
+        '(Flutter\'s sidebar left on ${hiddenTab.name})', (tester) async {
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(
+            initialTab: hiddenTab,
+          ),
+          shellChat: _chat(),
+          slidingSidebarEnabled: false,
+          initialLocation: Routes.terminal,
+          extraOverrides: [nativeDrawerChosenProvider.overrideWithValue(true)],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(NavigationService.currentRoute, Routes.terminal);
 
-    NavigationService.router.go(Routes.chat);
-    await tester.pumpAndSettle();
-    final page = tester.element(find.byType(SidebarPage));
-    final drawer = NativeDrawer()
-      ..handOffs = nativeDrawerHandOffs(page, page as WidgetRef);
-    Future<PlatformNativeDrawerHandOffOutcome> handOff(
-      PlatformNativeDrawerHandOffKind kind,
-      String id,
-    ) => drawer.handOff(PlatformNativeDrawerHandOff(kind: kind, id: id));
+      NavigationService.router.go(Routes.chat);
+      await tester.pumpAndSettle();
+      final page = tester.element(find.byType(SidebarPage));
+      final drawer = NativeDrawer()
+        ..handOffs = nativeDrawerHandOffs(page, page as WidgetRef);
+      Future<PlatformNativeDrawerHandOffOutcome> handOff(
+        PlatformNativeDrawerHandOffKind kind,
+        String id,
+      ) => drawer.handOff(PlatformNativeDrawerHandOff(kind: kind, id: id));
 
-    expect(
-      await handOff(
-        PlatformNativeDrawerHandOffKind.openDestination,
-        'terminal',
-      ),
-      PlatformNativeDrawerHandOffOutcome.committed,
-    );
-    await tester.pumpAndSettle();
-    expect(NavigationService.currentRoute, Routes.terminal);
-    expect(
-      find.byWidgetPredicate((w) => w is TerminalTab && w.isActive),
-      findsOneWidget,
-    );
+      expect(
+        await handOff(
+          PlatformNativeDrawerHandOffKind.openDestination,
+          'terminal',
+        ),
+        PlatformNativeDrawerHandOffOutcome.committed,
+      );
+      await tester.pumpAndSettle();
+      expect(NavigationService.currentRoute, Routes.terminal);
+      expect(
+        find.byWidgetPredicate((w) => w is TerminalTab && w.isActive),
+        findsOneWidget,
+      );
 
-    expect(
-      await handOff(PlatformNativeDrawerHandOffKind.openFolder, 'folder-kites'),
-      PlatformNativeDrawerHandOffOutcome.committed,
-    );
-    await tester.pumpAndSettle();
-    expect(NavigationService.currentFolderId, 'folder-kites');
-  });
+      expect(
+        await handOff(
+          PlatformNativeDrawerHandOffKind.openFolder,
+          'folder-kites',
+        ),
+        PlatformNativeDrawerHandOffOutcome.committed,
+      );
+      await tester.pumpAndSettle();
+      expect(NavigationService.currentFolderId, 'folder-kites');
+      // Flutter's sidebar, built under the native drawer, keeps no list of
+      // its own at work, whichever tab it was left on.
+      expect(
+        find.byWidgetPredicate((w) => w is TerminalTab && w.isActive),
+        findsNothing,
+      );
+    });
+  }
 
   testWidgets('legacy Notes links select the Notes tab', (tester) async {
     final controllers = SidebarTestSidebarHarnessControllers();
