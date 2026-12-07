@@ -84,6 +84,16 @@ final class SidebarSectionsFixtureTests: XCTestCase {
   }
 }
 
+extension ChatListModelTests {
+  static let handshake = HandshakeResponse(
+    protocolVersion: protocolVersion,
+    daemonVersion: "0.0.0",
+    sessionId: "s",
+    capabilities: Capabilities(),
+    paths: DaemonPaths(userData: "", database: "", cache: "", logs: "", staging: ""),
+    platform: "ios")
+}
+
 final class TreeGuidesTests: XCTestCase {
   func testTheLinesAreTheCoreRules() {
     // As folder_tree_guides_test.dart in the core: a chat two levels down,
@@ -388,6 +398,12 @@ final class ChatListModelTests: XCTestCase {
 
     XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
     XCTAssertEqual(ids(model), ["header:folders", "folder:f", "chat:f/old", "header:recent", "chat:a"])
+
+    // A pull that fails still asks the folders again after it.
+    host.fail(Methods.ChatsRefresh.self, .daemonUnavailable)
+    await model.refresh()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 3)
   }
 
   func testPullToRefreshAsksAgainForAFolderWhoseFirstAnswerIsStillOut() async {
@@ -431,6 +447,73 @@ final class ChatListModelTests: XCTestCase {
     model.toggleSection(.folders)
     await settle()
     XCTAssertEqual(host.count(Methods.ChatsFolder.self), 6)
+
+    // And when another client closes the child and opens it again.
+    var closedInner = inner
+    closedInner.expanded = false
+    for folders in [[outer, closedInner], [outer, inner]] {
+      host.answer(Methods.ChatsList.self, list([chat("a")], folders: folders))
+      changed()
+      await model.settled()
+      await settle()
+    }
+    XCTAssertEqual(host.params(Methods.ChatsFolder.self).last?.folderId, "in")
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 7)
+  }
+
+  func testAReplyToAnOlderAskNeverPutsAMovedChatBack() async {
+    let kites = FolderSummary(id: "f", name: "Kites", expanded: true)
+    host.hold(Methods.ChatsFolder.self)
+    host.answer(
+      Methods.ChatsFolder.self,
+      FolderContents(folder: kites, chats: [chat("moved", folderId: "f")]),
+      FolderContents(folder: kites))
+    let model = await opened(list([chat("moved", folderId: "f")], folders: [kites]))
+
+    // The chat moves out while the folder's first read is still out.
+    host.answer(Methods.ChatsList.self, list([chat("moved")], folders: [kites]))
+    changed()
+    await model.settled()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2, "asked again")
+    host.release(Methods.ChatsFolder.self)
+    await settle()
+    host.release(Methods.ChatsFolder.self)
+    await settle()
+
+    XCTAssertEqual(ids(model), ["header:folders", "folder:f", "header:recent", "chat:moved"])
+  }
+
+  func testAFailedReadIsNotAnAnswerAndIsAskedAgainInANewSession() async {
+    let kites = FolderSummary(id: "f", name: "Kites", expanded: true)
+    host.answers[Methods.ChatsFolder.name] = [
+      .success(FolderContents(folder: kites, chats: [chat("a", folderId: "f")])),
+      .failure(RpcError(code: .daemonUnavailable, debugMessage: "reconnecting")),
+      .success(FolderContents(folder: kites, chats: [chat("b", folderId: "f")])),
+    ]
+    let model = await opened(list([chat("a", folderId: "f")], folders: [kites]))
+    XCTAssertEqual(ids(model), ["header:folders", "folder:f", "chat:f/a"])
+
+    // The list now files another chat there, and the read that follows fails:
+    // the list's own chats show, not the old answer.
+    host.answer(Methods.ChatsList.self, list([chat("b", folderId: "f")], folders: [kites]))
+    changed()
+    await model.settled()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
+    XCTAssertEqual(ids(model), ["header:folders", "folder:f", "chat:f/b"])
+
+    // Not asked again on every list...
+    changed()
+    await model.settled()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 2)
+    // ...but once a new session opens.
+    host.emit(.connected(Self.handshake))
+    await settle()
+    await model.settled()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsFolder.self), 3)
   }
 
   func testPickingAChatSpinsItsRowUntilFlutterAnswers() async {

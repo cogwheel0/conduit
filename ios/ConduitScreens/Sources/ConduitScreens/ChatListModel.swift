@@ -200,15 +200,19 @@ public final class ChatListModel: ObservableObject {
   private var folderOpen: [String: Bool] = [:]
   /// Pinned, Folders and Recent, open or closed (`AppPreferences`).
   private var sectionOpen: [ChatListSection.Kind: Bool] = [:]
-  /// An open folder's chats as `chats.folder` answered them since it
-  /// opened; none until the first answer.
-  private var folderContents: [String: [ChatSummary]] = [:]
-  /// Numbers each folder's requests: only the newest answer counts, and
-  /// none once the folder closed.
-  private var folderRequests: [String: Int] = [:]
-  private var folderLoading: Set<String> = []
-  /// The listed chats filed in each folder, by the last list: a change asks
-  /// an open folder for its chats again.
+  /// What `chats.folder` answered for each folder in view, and where its
+  /// read stands. One rule keeps them (`settleFolders`, as the rows are
+  /// built): an answer holds only while its folder stays in view and
+  /// nothing has made it stale; a folder in view without a current answer
+  /// is asked, once no pull is running; only the newest ask's reply counts;
+  /// and a failed read is not an answer.
+  private var reads: [String: FolderRead] = [:]
+  /// Numbers every folder ask, so a reply to an older one is dropped.
+  private var asks = 0
+  /// A pull to refresh is running: folders are asked once it has finished.
+  private var pulling = false
+  /// The listed chats filed in each folder, by the last list: a change
+  /// makes that folder's answer stale.
   private var filed: [String: Set<String>] = [:]
   /// The chat picked here that Flutter is opening.
   private var opening: String?
@@ -260,8 +264,10 @@ public final class ChatListModel: ObservableObject {
     guard let client else { return }
     if connection != client.state { connection = client.state }
     switch event {
-    // A new session numbers its events afresh: everything is read again.
+    // A new session numbers its events afresh: everything is read again,
+    // and a folder whose read failed meanwhile is asked again.
     case .connected:
+      for (id, read) in reads where read.failed { makeStale(id) }
       load()
     case .event(_, .success(.chatsChanged)):
       signposter.emitEvent("chats.changed")
@@ -369,16 +375,14 @@ public final class ChatListModel: ObservableObject {
     }
     sent += 1
     let request = sent
-    guard let answer = try? await client.call(Methods.ChatsRefresh.self) else { return }
-    // Asked once the pull has removed what was deleted elsewhere: a read
-    // beside it could answer from the store as it was, and a chat past the
-    // listed page leaves the list's own chats unchanged to ask again by.
-    // A folder whose first answer is still out is asked again too; one the
-    // new list already asked again is not.
-    let open = Set(folderContents.keys).union(folderLoading)
-    let asked = folderRequests
-    show(answer, answering: request)
-    for id in open where folderRequests[id] == asked[id] { loadContents(of: id) }
+    // Folders are asked once the pull has removed what was deleted
+    // elsewhere: a read beside it could answer from the store as it was.
+    pulling = true
+    let answer = try? await client.call(Methods.ChatsRefresh.self)
+    pulling = false
+    for id in reads.keys { makeStale(id) }
+    if let answer, show(answer, answering: request) { return }
+    republish()
   }
 
   /// The next page, when a row near the end shows. A page whose chats
@@ -435,7 +439,6 @@ public final class ChatListModel: ObservableObject {
     guard let list, let folder = list.folders.first(where: { $0.id == id }) else { return }
     let open = !(folderOpen[id] ?? folder.expanded)
     folderOpen[id] = open
-    if !open { forgetContents(of: id) }
     republish()
     guard let client else { return }
     sent += 1
@@ -449,29 +452,52 @@ public final class ChatListModel: ObservableObject {
     }
   }
 
-  /// Asks for an open folder's chats; the newest answer counts.
-  private func loadContents(of id: String) {
-    guard let client else { return }
-    let request = (folderRequests[id] ?? 0) + 1
-    folderRequests[id] = request
-    folderLoading.insert(id)
-    Task {
-      let answer = try? await client.call(Methods.ChatsFolder.self, FolderRef(folderId: id))
-      guard folderRequests[id] == request else { return }
-      folderLoading.remove(id)
-      // A failed answer leaves the chats the list has filed in it, as the
-      // Flutter sidebar does: an owned folder's from this device, a shared
-      // folder's none.
-      folderContents[id] = answer?.chats ?? folderContents[id] ?? []
-      republish()
-    }
+  /// Something changed that a folder's answer may not show (a pull, a
+  /// change in its listed chats, a new session after a failed read): it is
+  /// asked again, and a reply to the ask on its way is dropped. The answer
+  /// stays shown meanwhile.
+  private func makeStale(_ id: String) {
+    reads[id]?.current = false
+    reads[id]?.failed = false
+    reads[id]?.ask = 0
   }
 
-  /// A closed folder asks afresh when it opens again.
-  private func forgetContents(of id: String) {
-    folderContents[id] = nil
-    folderLoading.remove(id)
-    folderRequests[id] = (folderRequests[id] ?? 0) + 1
+  /// The rule, applied each time the rows are built from `visible`, the
+  /// open folders they show. A folder out of view (closed here or by the
+  /// host, or under a closed folder or section) forgets its read, and a
+  /// reply on its way with it; a folder in view without a current answer
+  /// is asked, unless a read is out, the last one failed, or a pull runs.
+  /// Says whether it asked.
+  private func settleFolders(visible: [String]) -> Bool {
+    let inView = Set(visible)
+    for id in reads.keys where !inView.contains(id) { reads[id] = nil }
+    guard let client, !pulling else { return false }
+    var asked = false
+    for id in visible {
+      var read = reads[id] ?? FolderRead()
+      guard !read.current, read.ask == 0, !read.failed else { continue }
+      asks += 1
+      read.ask = asks
+      reads[id] = read
+      asked = true
+      let ask = asks
+      Task {
+        let answer = try? await client.call(Methods.ChatsFolder.self, FolderRef(folderId: id))
+        guard reads[id]?.ask == ask else { return }
+        reads[id]?.ask = 0
+        if let answer {
+          reads[id]?.answer = answer.chats
+          reads[id]?.current = true
+        } else {
+          // Not an answer: the list's own chats show, as the Flutter
+          // sidebar's do, until something changes (a new session included).
+          reads[id]?.answer = nil
+          reads[id]?.failed = true
+        }
+        republish()
+      }
+    }
+    return asked
   }
 
   // MARK: Hand-offs
@@ -517,10 +543,9 @@ public final class ChatListModel: ObservableObject {
       guard let folderId = chat.folderId, known.contains(folderId) else { continue }
       nowFiled[folderId, default: []].insert(chat.id)
     }
-    let refiled = folderContents.keys.filter { (filed[$0] ?? []) != (nowFiled[$0] ?? []) }
+    for id in reads.keys where (filed[id] ?? []) != (nowFiled[id] ?? []) { makeStale(id) }
     filed = nowFiled
     publish(answer)
-    for id in refiled { loadContents(of: id) }
     return true
   }
 
@@ -533,18 +558,9 @@ public final class ChatListModel: ObservableObject {
   private func publish(_ answer: ChatList) {
     let state = signposter.beginInterval("model.apply", id: signposter.makeSignpostID())
     var (next, openFolders) = rows(of: answer)
-    // A folder out of sight (its parent or the Folders section closed)
-    // forgets its answer, and asks again when it shows again, as one that
-    // reopens does: a shared folder's new chats come by no other way.
-    let visible = Set(openFolders)
-    for id in Set(folderContents.keys).union(folderLoading) where !visible.contains(id) {
-      forgetContents(of: id)
-    }
-    // An open folder shown without its chats asks for them, and shows that
-    // they are on their way.
-    let unasked = openFolders.filter { folderContents[$0] == nil && !folderLoading.contains($0) }
-    if !unasked.isEmpty {
-      unasked.forEach(loadContents(of:))
+    // Asks the folders in view that need it; drawn again to show the ones
+    // on their way.
+    if settleFolders(visible: openFolders) {
       (next, openFolders) = rows(of: answer)
     }
     var byID: [String: ChatListRow] = [:]
@@ -615,8 +631,8 @@ public final class ChatListModel: ObservableObject {
         guard open else { return }
         openFolders.append(id)
         let inside = ancestors + [continues]
-        let chats = folderChats(filed: node.chats, answered: folderContents[id], listed: listed)
-        let loading = chats.isEmpty && folderLoading.contains(id)
+        let chats = folderChats(filed: node.chats, answered: reads[id]?.answer, listed: listed)
+        let loading = chats.isEmpty && (reads[id]?.ask ?? 0) != 0
         for (index, child) in node.children.enumerated() {
           let more = index < node.children.count - 1 || !chats.isEmpty || loading
           add(child, ancestors: inside, continues: more)
@@ -645,6 +661,15 @@ public final class ChatListModel: ObservableObject {
     }
     return (sections, openFolders)
   }
+}
+
+/// A folder's read: its last answer, whether it still holds, and the ask
+/// on its way (0 for none).
+private struct FolderRead {
+  var answer: [ChatSummary]?
+  var current = false
+  var ask = 0
+  var failed = false
 }
 
 /// An open folder's chats, by the Flutter sidebar's rule
