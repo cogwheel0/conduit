@@ -32,7 +32,7 @@ use crate::stores::hermes_agent_settings::{
     self as agent, AgentSettings, Field, Notice, Section, keys,
 };
 
-use super::controls::{Choice, buttons, popup, value};
+use super::controls::{Choice, popup, value};
 
 /// The `SettingsChoice` menus of the settings' pop-ups: `hermes-setting:<key>`.
 pub const MENU_PREFIX: &str = "hermes-setting:";
@@ -933,6 +933,7 @@ fn command_rows(
     };
     rows.push(
         div()
+            .debug_selector(|| "hermes-command-add-row".into())
             .px(px(12.))
             .py(px(8.))
             .flex()
@@ -940,6 +941,7 @@ fn command_rows(
             .gap(px(8.))
             .child(
                 field_frame(false, t.metrics.control_height, cx)
+                    .debug_selector(|| "hermes-command-field".into())
                     .flex_1()
                     .when(!editable, |d| d.opacity(0.45))
                     .child(
@@ -947,7 +949,7 @@ fn command_rows(
                             .disabled(!editable),
                     ),
             )
-            .child(buttons(vec![add.into_any_element()]))
+            .child(add)
             .into_any_element(),
     );
     rows
@@ -1486,6 +1488,65 @@ mod tests {
             sent[0]["value"]["items"],
             serde_json::json!(["ls", "git status"])
         );
+    }
+
+    /// The pane's sections drawn `width` wide.
+    struct Drawn {
+        stores: Stores,
+        fields: Entity<AgentFields>,
+        width: f32,
+    }
+
+    impl Render for Drawn {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let l = cx.l10n().clone();
+            div().w(px(self.width)).flex().flex_col().children(sections(
+                &self.stores,
+                &self.fields,
+                &l,
+                window,
+                cx,
+            ))
+        }
+    }
+
+    /// The field a command is typed into takes the add row's width beside
+    /// its button, at a narrow and a wide pane.
+    #[gpui_kit::test]
+    fn the_command_field_takes_the_rows_width(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx);
+        daemon.returns::<methods::HermesGatewaySettingsGet>(with_commands(&["ls"]));
+        stores
+            .hermes_admin
+            .update(cx, |a, cx| a.refresh_agent_settings(cx));
+        cx.run_until_parked();
+        for width in [480., 650.] {
+            let stores_ = stores.clone();
+            let (_, vcx) = cx.add_window_view(|window, cx| {
+                let fields = cx.new(|cx| AgentFields::new(stores_.clone(), window, cx));
+                Drawn {
+                    stores: stores_,
+                    fields,
+                    width,
+                }
+            });
+            vcx.run_until_parked();
+            let row = vcx
+                .debug_bounds("hermes-command-add-row")
+                .expect("add row drawn");
+            let field = vcx
+                .debug_bounds("hermes-command-field")
+                .expect("field drawn");
+            // Inside the row's padding (12 each side) and gap (8), the field
+            // gets what the button leaves, at least half the row.
+            let inner = row.size.width - px(32.);
+            assert!(
+                field.size.width >= inner / 2.,
+                "at {width}: field {:?} of row {:?}",
+                field.size.width,
+                row.size.width
+            );
+        }
     }
 
     /// The connection in use as `list` names it, on another profile.
