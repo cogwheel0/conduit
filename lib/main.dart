@@ -671,7 +671,8 @@ class ConduitApp extends ConsumerStatefulWidget {
 
 class _ConduitAppState extends ConsumerState<ConduitApp> {
   Brightness? _lastAppliedOverlayBrightness;
-  String? _lastSyncedSheetThemeKey;
+  NativeSheetThemeConfig? _pendingSheetTheme;
+  bool _sheetThemeSyncScheduled = false;
   StreamSubscription<NativeSheetEvent>? _nativeSheetSubscription;
   VoidCallback? _unregisterSettingsOpener;
 
@@ -799,14 +800,15 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
             onAccentArgb: nativeTheme.buttonPrimaryText.toARGB32(),
             destructiveArgb: nativeTheme.error.toARGB32(),
           );
-          final themeKey =
-              '${sheetConfig.isDark}|${sheetConfig.backgroundArgb}|'
-              '${sheetConfig.surfaceArgb}|${sheetConfig.accentArgb}';
-          if (_lastSyncedSheetThemeKey != themeKey) {
-            _lastSyncedSheetThemeKey = themeKey;
+          _pendingSheetTheme = sheetConfig;
+          if (!_sheetThemeSyncScheduled) {
+            _sheetThemeSyncScheduled = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              unawaited(NativeSheetBridge.instance.syncTheme(sheetConfig));
+              _sheetThemeSyncScheduled = false;
+              final pending = _pendingSheetTheme;
+              _pendingSheetTheme = null;
+              if (!mounted || pending == null) return;
+              unawaited(NativeSheetBridge.instance.syncTheme(pending));
             });
           }
         }

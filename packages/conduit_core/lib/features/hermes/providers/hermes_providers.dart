@@ -322,11 +322,14 @@ class HermesConfigController extends Notifier<HermesConfig> {
   }
 
   Future<_HermesCredentialSnapshot> _readSecrets(String connectionId) async {
-    final (apiKey, sessionKey, desktopPayload) = await (
+    final values = await Future.wait<String?>(<Future<String?>>[
       _secure.getHermesApiKey(connectionId),
       _secure.getHermesSessionKey(connectionId),
       _secure.getHermesDesktopCredentials(connectionId),
-    ).wait;
+    ]);
+    final apiKey = values[0];
+    final sessionKey = values[1];
+    final desktopPayload = values[2];
     HermesDesktopCredentials? desktopCredentials;
     if (desktopPayload != null) {
       try {

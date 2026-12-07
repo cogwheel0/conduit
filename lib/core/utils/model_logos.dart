@@ -4,7 +4,9 @@ import 'dart:ui' as ui;
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 export 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart'
@@ -15,6 +17,10 @@ const String _kModelLogoDirectory = 'assets/model_logos';
 /// The bundled models.dev logo catalog, loaded once at startup.
 abstract final class ModelLogos {
   static Future<void>? _loading;
+
+  /// Incremented whenever the installed catalog changes so widgets that build
+  /// before [load] finishes can rebuild with resolved logos and display names.
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   /// Loads `catalog.json`. Safe to call more than once; failures leave
   /// Direct models on the lettered avatar.
@@ -28,6 +34,7 @@ abstract final class ModelLogos {
       installedModelLogoCatalog = ModelLogoCatalog.fromJson(
         jsonDecode(json) as Map<String, dynamic>,
       );
+      revision.value++;
     } catch (error) {
       DebugLogger.warning(
         'model-logo-catalog-load-failed',
@@ -46,6 +53,27 @@ abstract final class ModelLogos {
   static void debugSetCatalog(ModelLogoCatalog? catalog) {
     installedModelLogoCatalog = catalog;
     _loading = catalog == null ? null : Future.value();
+    revision.value++;
+  }
+}
+
+/// Emits a new revision once [ModelLogos.load] installs the bundled catalog
+/// (or a test swaps it via [ModelLogos.debugSetCatalog]).
+final modelLogoCatalogRevisionProvider =
+    NotifierProvider<ModelLogoCatalogRevisionNotifier, int>(
+      ModelLogoCatalogRevisionNotifier.new,
+    );
+
+class ModelLogoCatalogRevisionNotifier extends Notifier<int> {
+  @override
+  int build() {
+    void onChange() {
+      state = ModelLogos.revision.value;
+    }
+
+    ModelLogos.revision.addListener(onChange);
+    ref.onDispose(() => ModelLogos.revision.removeListener(onChange));
+    return ModelLogos.revision.value;
   }
 }
 

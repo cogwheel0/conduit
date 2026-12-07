@@ -646,6 +646,9 @@ class NativeSheetHydrationService {
 
       // The native sheet can't draw SVG, so bundled model logos go over as
       // PNG bytes, rendered once per logo in the current theme's ink.
+      // Ensure the bundled catalog finished loading before resolving logo ids.
+      await ModelLogos.load();
+      if (!context.mounted) return null;
       // Rendered in parallel and cached across openings, so only the first
       // opening with a new logo waits for it.
       final logoInk = context.conduitTheme.textPrimary;
