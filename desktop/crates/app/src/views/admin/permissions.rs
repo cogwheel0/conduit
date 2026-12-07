@@ -250,7 +250,13 @@ impl PermissionsDraft {
             }
             match updated_at {
                 Some(at) => read.updated_at = at,
-                None => self.unbased = true,
+                // The next read is the base, as after any change of ours:
+                // unless it shows a switch changed here meanwhile was
+                // changed elsewhere too.
+                None => {
+                    self.unbased = true;
+                    self.ours = true;
+                }
             }
         }
         self.revert();
@@ -593,6 +599,29 @@ pub(crate) mod tests {
             .map(|c| (c.section, c.key))
             .collect();
         assert_eq!(sent, vec![("chat".into(), "edit".into())]);
+        // A save made but not read back: a switch changed before the next
+        // read is saved against that read, unless the read shows it was
+        // changed elsewhere too (then the old base stays, and the save is
+        // refused as it should be).
+        for (elsewhere, base) in [(false, 105), (true, 100)] {
+            let mut d = read(100);
+            d.set(&sw("workspace.tools"), true);
+            d.saved(None);
+            d.set(&sw("chat.edit"), true);
+            assert!(d.edit("a").is_none(), "nothing to save against yet");
+            let (g, _) = d.request("a");
+            let mut now = lamp_room();
+            now[0].own = Some(true);
+            if elsewhere {
+                now[3].own = Some(false);
+            }
+            d.adopt(g, reply("g-lamp", 105, now));
+            assert_eq!(
+                d.edit("a").unwrap().seen_updated_at,
+                base,
+                "changed elsewhere: {elsewhere}"
+            );
+        }
     }
 
     #[test]
