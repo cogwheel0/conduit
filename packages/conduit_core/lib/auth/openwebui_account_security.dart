@@ -143,6 +143,11 @@ enum OpenWebUiTwoStepChangeFailure {
   /// The session itself was refused (any other 401).
   sessionExpired,
 
+  /// The step a replacement began with expired or no longer applies (401
+  /// "This authentication step expired. Please start again."): start again
+  /// with a current code.
+  expired,
+
   /// No answer, or a 5xx, after the request left: the change may have been
   /// made. Never retried by itself.
   outcomeUnknown,
@@ -170,6 +175,8 @@ OpenWebUiTwoStepChangeFailure classifyOpenWebUiTwoStepChangeError(
   final text = detail is String ? detail.toLowerCase() : '';
   return switch (statusCode) {
     429 => OpenWebUiTwoStepChangeFailure.tooManyAttempts,
+    401 when text.contains('step expired') =>
+      OpenWebUiTwoStepChangeFailure.expired,
     401 when text.contains('code') => OpenWebUiTwoStepChangeFailure.invalidCode,
     401 => OpenWebUiTwoStepChangeFailure.sessionExpired,
     403 when text == 'reauthentication_required' =>

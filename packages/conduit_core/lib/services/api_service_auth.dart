@@ -385,32 +385,84 @@ mixin _AuthApi on _ApiServiceBase {
   /// current [code] (or one of its recovery codes). Made, the server signs
   /// out every session of the account, this one included. The codes come
   /// back only here, once; an answer this app cannot read is made all the
-  /// same, with none (empty). The body is taken as bytes and read here, so
-  /// one that is not JSON cannot turn an answered change into one with no
-  /// answer. The code and the codes are never logged.
+  /// same, with none (empty). The code and the codes are never logged.
   Future<List<String>> regenerateTwoStepRecoveryCodes(
     String code, {
     bool recovery = false,
+  }) async => _recoveryCodesIn(
+    await _twoStepChange('recovery/codes', {
+      'code': code,
+      'recovery': recovery,
+    }),
+  );
+
+  /// Starts replacing the account's authenticator, checked with a current
+  /// [code] (or one of its recovery codes): the step for the new one
+  /// ([startTwoStepEnrollment], then [confirmTwoStepReplacement]). Nothing
+  /// is revoked until it is confirmed. An answer without an enrol step this
+  /// app can read is [OpenWebUiTwoStepChangeFailure.outcomeUnknown]: there
+  /// is no step to go on with.
+  Future<OpenWebUiTwoStepChallenge> startTwoStepReplacement(
+    String code, {
+    bool recovery = false,
   }) async {
+    final data = await _twoStepChange('replace', {
+      'code': code,
+      'recovery': recovery,
+    });
+    final challenge = data is Map
+        ? OpenWebUiTwoStepChallenge.fromJson(Map<String, dynamic>.from(data))
+        : null;
+    if (challenge == null || challenge.kind != OpenWebUiTwoStepKind.enroll) {
+      throw const OpenWebUiTwoStepChangeException(
+        OpenWebUiTwoStepChangeFailure.outcomeUnknown,
+      );
+    }
+    return challenge;
+  }
+
+  /// Confirms the new authenticator of a replacement with a [code] from it.
+  /// Made, it replaces the old one, the server signs out every session of
+  /// the account, this one included, and the new recovery codes come back
+  /// only here, once (none, empty, when the answer cannot be read).
+  Future<List<String>> confirmTwoStepReplacement(
+    String challengeToken,
+    String code,
+  ) async => _recoveryCodesIn(
+    await _twoStepChange('enroll/confirm', {
+      'challenge_token': challengeToken,
+      'code': code,
+    }),
+  );
+
+  /// All the recovery codes in a made change's answer, or none: a code that
+  /// is not a non-empty string could not sign in, and the sign-in then says
+  /// the codes could not be shown.
+  static List<String> _recoveryCodesIn(Object? data) {
+    final codes = data is Map ? data['recovery_codes'] : null;
+    if (codes is! List ||
+        codes.any((code) => code is! String || code.isEmpty)) {
+      return const <String>[];
+    }
+    return List<String>.unmodifiable(codes);
+  }
+
+  /// A two-step change, answered with its decoded body (null when it cannot
+  /// be read: made all the same). The body is taken as bytes and read here,
+  /// so one that is not JSON cannot turn an answered change into one with
+  /// no answer. Only the step, the status and the failure are logged.
+  Future<Object?> _twoStepChange(String step, Map<String, Object?> body) async {
     try {
       final response = await _dio.post(
-        '/api/v1/auths/mfa/recovery/codes',
-        data: {'code': code, 'recovery': recovery},
+        '/api/v1/auths/mfa/$step',
+        data: body,
         options: Options(
           responseType: ResponseType.bytes,
           // A wrong code is a 401 too: it must not end the session here.
           extra: const {'suppressAuthFailureNotification': true},
         ),
       );
-      final data = _jsonInBytes(response.data);
-      final codes = data is Map ? data['recovery_codes'] : null;
-      // All of them, or none: a code that is not a non-empty string could
-      // not sign in, and the sign-in then says the codes could not be shown.
-      if (codes is! List ||
-          codes.any((code) => code is! String || code.isEmpty)) {
-        return const <String>[];
-      }
-      return List<String>.unmodifiable(codes);
+      return _jsonInBytes(response.data);
     } on DioException catch (e) {
       final data = _jsonInBytes(e.response?.data);
       final failure = classifyOpenWebUiTwoStepChangeError(
@@ -421,7 +473,7 @@ mixin _AuthApi on _ApiServiceBase {
         'two-step-change-refused',
         scope: 'auth/mfa',
         data: {
-          'step': 'recovery/codes',
+          'step': step,
           'status': e.response?.statusCode,
           'failure': failure.name,
         },

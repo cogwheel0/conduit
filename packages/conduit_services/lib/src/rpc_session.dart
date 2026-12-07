@@ -683,6 +683,22 @@ class RpcSession {
       (p) => _need(_profile).regenerateTwoStep(p),
     );
     _on(
+      ConduitMethodSpecs.profileTwoStepReplace,
+      (p) => _need(_profile).replaceTwoStep(p),
+    );
+    _on(
+      ConduitMethodSpecs.profileTwoStepSetup,
+      (p) => _need(_profile).twoStepSetup(p),
+    );
+    _on(
+      ConduitMethodSpecs.profileTwoStepConfirm,
+      (p) => _need(_profile).confirmTwoStep(p),
+    );
+    _on(
+      ConduitMethodSpecs.profileTwoStepCancel,
+      (p) => _need(_profile).cancelTwoStep(p),
+    );
+    _on(
       ConduitMethodSpecs.profileSignInAgain,
       (p) => _need(_profile).signInAgain(p),
     );

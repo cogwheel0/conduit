@@ -855,6 +855,27 @@ abstract final class ConduitMethods {
   /// the codes may have been replaced.
   static const String profileTwoStepRegenerate = 'profile.twoStep.regenerate';
 
+  /// Starts replacing the account's authenticator, checked with a current
+  /// code ([AccountTwoStepCode]), as the web's Replace. Nothing changes on
+  /// the server until it is confirmed; a refusal or a lost answer leaves
+  /// the authenticator as it was.
+  static const String profileTwoStepReplace = 'profile.twoStep.replace';
+
+  /// What to add to the new authenticator app ([TwoStepSetup]), for the
+  /// replacement [AccountChangeRef]'s account started. Refused
+  /// (`auth.twoStepExpired`) when none is under way for it.
+  static const String profileTwoStepSetup = 'profile.twoStep.setup';
+
+  /// Confirms the new authenticator with a code from it
+  /// ([AccountTwoStepCode]). Made, the server signs out every session of
+  /// the account, so this one ends too, and the sign-in shows the new
+  /// recovery codes once, as after Generate Recovery Codes.
+  static const String profileTwoStepConfirm = 'profile.twoStep.confirm';
+
+  /// Abandons the replacement [AccountChangeRef]'s account has under way,
+  /// started or still starting. Nothing is sent to the server.
+  static const String profileTwoStepCancel = 'profile.twoStep.cancel';
+
   /// Ends the account's session so it can sign in again, as two-step
   /// changes need a recent sign-in ([AccountChangeRef]). Nothing stored on
   /// this computer for it is removed.
