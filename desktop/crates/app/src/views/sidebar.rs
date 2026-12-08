@@ -1513,7 +1513,13 @@ impl SidebarView {
             }
             History::Hermes => {
                 let areas = self.stores.areas.read(cx);
-                let sessions = areas.hermes.iter().flat_map(|h| h.sessions.iter());
+                // The archived sessions are rows only while Archived is open.
+                let archived_shown = self.hermes_archived;
+                let sessions = areas.hermes.iter().flat_map(|h| {
+                    h.sessions
+                        .iter()
+                        .chain(h.archived.iter().filter(move |_| archived_shown))
+                });
                 let rooms: Vec<(bool, bool)> = self
                     .stores
                     .hermes_rooms
@@ -7308,6 +7314,39 @@ mod selection_tests {
             assert_eq!(dot(History::Hermes, vcx).as_deref(), want, "{case}");
             assert_eq!(dot(History::Chats, vcx), None, "{case}: the side shown");
         }
+        // An archived session is a row only while Archived is open.
+        let archived: conduit_protocol::HermesSessions =
+            serde_json::from_value(serde_json::json!({
+                "sessions": [
+                    {"id": "s1", "chatId": "local:hermes_s1", "title": "Ferry times"},
+                ],
+                "archived": [
+                    {"id": "s9", "chatId": "local:hermes_s9", "title": "Old ferry notes",
+                     "unread": true},
+                ],
+            }))
+            .unwrap();
+        stores
+            .areas
+            .update(vcx, |a, cx| a.adopt_hermes(archived, cx));
+        stores.hermes_rooms.update(vcx, |r, cx| {
+            r.rooms = rooms(false, false, false);
+            cx.notify();
+        });
+        assert_eq!(dot(History::Hermes, vcx), None, "Archived closed");
+        view.update(vcx, |s, cx| {
+            s.hermes_archived = true;
+            cx.notify();
+        });
+        assert_eq!(
+            dot(History::Hermes, vcx).as_deref(),
+            Some("Unread"),
+            "an archived session unread, Archived open"
+        );
+        view.update(vcx, |s, cx| {
+            s.hermes_archived = false;
+            cx.notify();
+        });
         // The account's side, while Hermes's shows: chats on the page and
         // in an open folder past it, and channels.
         let now = Local::now().timestamp_millis();
