@@ -395,6 +395,37 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "Nouveautés",
+      "intro": "Bonjour ! Open WebUI 0.14.0 est pris en charge. Supprimer un dossier garde désormais les chats et les notes qu'il contient, et se déconnecter d'un compte ne déconnecte plus les autres. Les longs chats Hermes s'ouvrent sur leurs messages les plus récents, les appels vocaux ont un bouton Arrêter de parler, et l'app démarre plus vite.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0 : l'app fonctionne sans avertissement de compatibilité. Les réponses, Arrêter, les titres, les tags et les listes de tâches fonctionnent avec les nouvelles routes du serveur, les tâches planifiées peuvent de nouveau être créées et modifiées, et la réponse d'un modèle dans un canal s'affiche au fur et à mesure qu'elle s'écrit. Les notifications de réponse nécessitent la dernière fonction Conduit Push, que les réglages push proposent en mise à jour à votre admin. Les calendriers abonnés sont en lecture seule, comme le veut le serveur.",
+          "icon": "direct"
+        },
+        {
+          "text": "Dossiers et partage : supprimer un dossier depuis la barre latérale garde maintenant les chats et les notes qu'il contient, alors qu'avant ils étaient aussi supprimés sur le serveur. Un chat écrit dans un dossier supprimé avant son envoi arrive sur le serveur hors de tout dossier. Ouverte depuis la barre latérale, la feuille de partage affiche le lien existant d'un chat, et Copier le lien ne le met plus à jour sans le dire. Les chats Open WebUI ont Dupliquer la discussion dans leurs menus.",
+          "icon": "direct"
+        },
+        {
+          "text": "Comptes et mémoire : la déconnexion efface d'abord le compte de cet appareil, si bien que changer de compte ou ajouter un serveur pendant ce temps ne déconnecte plus vos autres comptes, et le compte quitté reste déconnecté. La mémoire suit le réglage par défaut du serveur tant que vous n'avez pas choisi, et la page Mémoire indique quand le serveur a désactivé les mémoires au lieu de charger sans fin. Un compte LibreChat garde son onglet Discussions quand Hermes est aussi configuré.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes : les longs chats s'ouvrent sur leurs messages les plus récents, avec Afficher les précédents pour les plus anciens, et un chat de bot dont le dernier échange est long s'ouvre sans longue attente. La recherche dans l'onglet Hermes trouve maintenant les chats et indique quand seuls les titres peuvent être recherchés. Une réponse qui se termine pendant l'ouverture de son chat s'affiche au lieu de Réflexion… avec Arrêter, et une passerelle injoignable est signalée tout de suite. Une connexion qui se connecte via le tableau de bord peut Passer à Se connecter avec Hermes sans être supprimée.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Voix : les appels ont un bouton Arrêter de parler pendant que l'assistant parle, et sur Android, les appels avec la reconnaissance vocale du serveur continuent d'écouter après le premier échange. Interruption est désactivée avec la reconnaissance vocale du serveur et indique qu'elle nécessite la reconnaissance sur l'appareil. Android marque chaque voix de l'appareil Sur l'appareil ou Nécessite le réseau, et un appel indique quand le mode Économie d'énergie peut bloquer la reconnaissance vocale.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats : l'app démarre plus vite, et les longues réponses demandent moins de calcul pendant leur diffusion et à la fin. Un prompt que vous partagez ou envoyez depuis Raccourcis va dans le nouveau chat au lieu de remplacer le brouillon d'un autre chat. Les connexions directes attendent jusqu'à 30 minutes qu'un modèle local lent commence à répondre. Le texte de la feuille de raisonnement (A réfléchi pendant …) peut être sélectionné et copié. Sur iPhone, le panneau de pièces jointes est aussi haut que le clavier et ses lignes restent lisibles, et sur certains iPhone comme le 13 mini, la barre latérale ne laisse plus d'espace vide à côté de votre avatar. Sur Android, le bouton de profil continue d'ouvrir les Réglages.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

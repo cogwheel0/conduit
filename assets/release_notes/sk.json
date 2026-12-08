@@ -395,6 +395,37 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "Novinky",
+      "intro": "Ahoj! Open WebUI 0.14.0 je podporované. Odstránenie priečinka teraz zachová chaty a poznámky v ňom a odhlásenie z jedného účtu už neodhlási ostatné. Dlhé chaty Hermes sa otvárajú na najnovších správach, hlasové hovory majú tlačidlo Zastaviť hovorenie a aplikácia sa spúšťa rýchlejšie.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0: aplikácia funguje bez upozornenia na kompatibilitu. Odpovede, Zastaviť, názvy, štítky a zoznamy úloh fungujú s novými cestami servera, naplánované úlohy sa dajú znova vytvárať a upravovať a odpoveď modelu v kanáli rastie, ako sa píše. Upozornenia na odpovede potrebujú najnovšiu funkciu Conduit Push, ktorú nastavenia push ponúknu tvojmu správcovi ako aktualizáciu. Odoberané kalendáre sú len na čítanie, ako určuje server.",
+          "icon": "direct"
+        },
+        {
+          "text": "Priečinky a zdieľanie: odstránenie priečinka z bočného panela teraz zachová chaty a poznámky v ňom, predtým sa odstránili aj na serveri. Chat napísaný v priečinku, ktorý bol odstránený pred odoslaním, dorazí na server mimo akéhokoľvek priečinka. Panel zdieľania otvorený z bočného panela ukáže existujúci odkaz chatu, takže Kopírovať odkaz ho už potichu neaktualizuje. Chaty Open WebUI majú v ponukách Duplikovať chat.",
+          "icon": "direct"
+        },
+        {
+          "text": "Účty a pamäť: odhlásenie najprv odstráni účet z tohto zariadenia, takže prepnutie účtu alebo pridanie servera medzitým už neodhlási tvoje ostatné účty a opustený účet zostane odhlásený. Pamäť sa riadi predvoleným nastavením servera, kým si nevyberieš sám, a stránka Pamäť povie, keď má server spomienky vypnuté, namiesto nekonečného načítavania. Účet LibreChat si nechá kartu Chaty, aj keď je nastavený aj Hermes.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: dlhé chaty sa otvárajú na najnovších správach, staršie načítaš cez Zobraziť staršie a chat s botom s dlhým posledným kolom sa otvorí bez dlhého čakania. Vyhľadávanie na karte Hermes teraz nájde chaty a povie, keď sa dajú prehľadávať len názvy. Odpoveď, ktorá skončí počas otvárania chatu, sa ukáže namiesto Premýšľam… so Zastaviť a nedostupná brána sa ohlási hneď. Pripojenie, ktoré sa prihlasuje cez dashboard, môže Prepnúť na Prihlásiť sa cez Hermes bez toho, aby sa muselo odstrániť.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Hlas: hovory majú tlačidlo Zastaviť hovorenie, keď asistent hovorí, a na Androide hovory s rozpoznávaním reči na serveri počúvajú aj po prvom kole. Skákať do reči je s rozpoznávaním reči na serveri vypnuté a vysvetľuje, že potrebuje rozpoznávanie v zariadení. Android pri každom hlase zariadenia ukáže V zariadení alebo Vyžaduje sieť a hovor povie, keď môže rozpoznávanie reči blokovať režim šetrenia energie.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chaty: aplikácia sa spúšťa rýchlejšie a dlhé odpovede potrebujú menej výpočtov počas streamovania aj na konci. Prompt, ktorý zdieľaš alebo pošleš zo Skratiek, sa dostane do nového chatu a neprepíše koncept iného chatu. Priame pripojenia čakajú až 30 minút, kým pomalý lokálny model začne odpovedať. Text v paneli uvažovania (Premýšľanie trvalo …) sa dá označiť a skopírovať. Na iPhone je panel príloh rovnako vysoký ako klávesnica a jeho riadky zostávajú čitateľné a na niektorých iPhonoch, napríklad 13 mini, už bočný panel nenecháva medzeru vedľa tvojho avatara. Na Androide tlačidlo profilu ďalej otvára Nastavenia.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

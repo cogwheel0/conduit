@@ -5,5 +5,9 @@
   "share": "members",
   "memberCount": 3,
   "updatedAt": 1796452828,
-  "customPermissions": true
+  "customPermissions": true,
+  "defaultModels": [
+    "model-lark",
+    "model-wren"
+  ]
 }

@@ -18,6 +18,7 @@ use gpui_kit::{AnyElement, Context, FontWeight, Role, SharedString, Window, div,
 use super::defaults::Leave;
 use super::group_permissions_view::SwitchesPane;
 use super::groups::{GroupAction, GroupListing, GroupNotice, GroupRead, ReadFailed, SubgroupsGo};
+use super::model_list_view;
 use super::{AdminWindow, GroupTab, Section, clear, edit_field, message_pane, note, set};
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -304,6 +305,7 @@ impl AdminWindow {
         match tab {
             GroupTab::Permissions => self.read_permissions(cx),
             GroupTab::Access => self.read_access(cx),
+            GroupTab::General => self.ask_catalog(cx),
             _ => {}
         }
         cx.notify();
@@ -317,6 +319,7 @@ impl AdminWindow {
             self.group_tab = GroupTab::General;
             self.detail_to_top();
             self.read_members(cx);
+            self.ask_catalog(cx);
         }
         self.read_group(request, cx);
         cx.notify();
@@ -516,6 +519,9 @@ impl AdminWindow {
                 if let (Some(d), Some(s)) = (self.groups.general.as_mut(), share()) {
                     d.share_now = Some(s);
                 }
+            }
+            ADD_GROUP_MODEL_MENU => {
+                self.groups.add_model(&choice.value);
             }
             "admin-new-group-parent" => {
                 if let Some(d) = self.groups.creating.as_mut() {
@@ -1072,6 +1078,7 @@ impl AdminWindow {
                 ),
                 &t,
             ))
+            .child(self.group_models(busy, cx))
             .child(note(
                 "admin-group-permissions",
                 if group.custom_permissions {
@@ -1651,6 +1658,99 @@ fn page_bar(
             .disabled(!p.has_next)
             .on_click(next),
         )
+}
+
+/// A group's Default Models' Add Model… menu.
+const ADD_GROUP_MODEL_MENU: &str = "admin-group-add-model";
+
+impl AdminWindow {
+    /// The General form's Default Models: the list editor ("None" while it
+    /// is empty), Add Model… and the help.
+    fn group_models(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+        let l = cx.l10n().clone();
+        let t = cx.conduit().clone();
+        let ids = self
+            .groups
+            .general
+            .as_ref()
+            .map(|d| d.models_now.clone())
+            .unwrap_or_default();
+        let locked = busy || !self.groups.models_editable();
+        let (moves, removes) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let actions = model_list_view::RowActions {
+            on_move: Rc::new(move |id, by, cx| {
+                let _ = moves.update(cx, |v, cx| {
+                    if v.groups.move_model(id, by) {
+                        cx.notify();
+                    }
+                });
+            }),
+            on_remove: Rc::new(move |id, cx| {
+                let _ = removes.update(cx, |v, cx| {
+                    if v.groups.remove_model(id) {
+                        cx.notify();
+                    }
+                });
+            }),
+        };
+        let models = self.settings.catalog();
+        // One group named for the list, as on the Models page.
+        let mut list = div()
+            .id("admin-group-models-list")
+            .role(Role::Group)
+            .aria_label(SharedString::from(l.server_default_models_label()))
+            .flex()
+            .flex_col();
+        if ids.is_empty() {
+            list = list.child(
+                div()
+                    .py(px(4.))
+                    .text_size(px(t.metrics.control))
+                    .text_color(t.roles.text_subtle)
+                    .child(l.desktop_admin_models_none()),
+            );
+        }
+        list = list.children(model_list_view::rows(
+            "admin-group-models",
+            &ids,
+            models,
+            locked,
+            &actions,
+            &l,
+            cx,
+        ));
+        labelled(
+            l.server_default_models_label(),
+            list.child(div().pt(px(4.)).flex().child(model_list_view::add_button(
+                ADD_GROUP_MODEL_MENU,
+                &ids,
+                models,
+                locked,
+                &l,
+            )))
+            .children({
+                let again = cx.entity().downgrade();
+                model_list_view::unread_line(
+                    "admin-group-models",
+                    models,
+                    self.settings.saving,
+                    Rc::new(move |cx| {
+                        let _ = again.update(cx, |v, cx| {
+                            v.read_settings(conduit_protocol::AdminSettingsObject::Models, cx)
+                        });
+                    }),
+                    cx,
+                )
+            })
+            .child(note(
+                "admin-group-models-help",
+                l.desktop_admin_group_default_models_help(),
+                &t,
+            )),
+            &t,
+        )
+        .into_any_element()
+    }
 }
 
 fn labelled(

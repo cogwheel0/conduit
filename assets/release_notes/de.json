@@ -395,6 +395,37 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "Neuigkeiten",
+      "intro": "Hallo! Open WebUI 0.14.0 wird unterstützt. Beim Löschen eines Ordners bleiben die Chats und Notizen darin jetzt erhalten, und die Abmeldung von einem Konto meldet die anderen nicht mehr ab. Lange Hermes-Chats öffnen bei den neuesten Nachrichten, Sprachanrufe bekommen eine Taste „Sprechen beenden“, und die App startet schneller.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0: Die App funktioniert ohne Kompatibilitätswarnung. Antworten, Stoppen, Titel, Tags und Checklisten funktionieren mit den neuen Routen des Servers, geplante Aufgaben lassen sich wieder anlegen und bearbeiten, und die Antwort eines Modells in einem Kanal wächst, während sie geschrieben wird. Benachrichtigungen über Antworten brauchen die neueste Funktion Conduit Push, die die Push-Einstellungen deinem Admin als Update anbieten. Abonnierte Kalender sind schreibgeschützt, wie es der Server vorgibt.",
+          "icon": "direct"
+        },
+        {
+          "text": "Ordner und Teilen: Wenn du einen Ordner in der Seitenleiste löschst, bleiben die Chats und Notizen darin jetzt erhalten; vorher wurden sie auch auf dem Server gelöscht. Ein Chat, den du in einem Ordner geschrieben hast, der vor dem Senden gelöscht wurde, kommt außerhalb jedes Ordners auf dem Server an. Aus der Seitenleiste geöffnet, zeigt das Teilen-Fenster den vorhandenen Link eines Chats, sodass „Link kopieren“ ihn nicht mehr unbemerkt aktualisiert. Open-WebUI-Chats haben „Chat duplizieren“ in ihren Menüs.",
+          "icon": "direct"
+        },
+        {
+          "text": "Konten und Erinnerung: Beim Abmelden wird das Konto zuerst von diesem Gerät entfernt, sodass ein Kontowechsel oder ein neu hinzugefügter Server währenddessen deine anderen Konten nicht mehr abmeldet und das verlassene Konto abgemeldet bleibt. Die Erinnerung folgt der Voreinstellung des Servers, bis du selbst wählst, und die Seite „Erinnerung“ sagt, wenn der Server Erinnerungen ausgeschaltet hat, statt endlos zu laden. Ein LibreChat-Konto behält seinen Tab „Chats“, wenn auch Hermes eingerichtet ist.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: Lange Chats öffnen bei den neuesten Nachrichten, ältere holst du mit „Frühere anzeigen“, und ein Bot-Chat mit einem langen letzten Austausch öffnet ohne lange Wartezeit. Die Suche im Hermes-Tab findet jetzt Chats und sagt, wenn nur Titel durchsucht werden können. Eine Antwort, die fertig wird, während ihr Chat öffnet, erscheint statt „Denkt…“ mit Stoppen, und ein nicht erreichbares Gateway wird sofort gemeldet. Eine Verbindung, die sich über das Dashboard anmeldet, kann zu „Mit Hermes anmelden“ wechseln, ohne gelöscht zu werden.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Stimme: Anrufe haben eine Taste „Sprechen beenden“, während der Assistent spricht, und unter Android hören Anrufe mit Spracherkennung auf dem Server nach dem ersten Austausch weiter zu. „Dazwischenreden“ ist bei Spracherkennung auf dem Server aus und erklärt, dass es Erkennung auf dem Gerät braucht. Android kennzeichnet jede Gerätestimme mit „Auf dem Gerät“ oder „Erfordert Netzwerk“, und ein Anruf sagt, wenn der Energiesparmodus die Spracherkennung blockieren könnte.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats: Die App startet schneller, und lange Antworten brauchen weniger Rechenarbeit, während sie streamen und wenn sie fertig sind. Ein Prompt, den du teilst oder aus der App Kurzbefehle sendest, landet im neuen Chat, statt den Entwurf eines anderen Chats zu ersetzen. Direktverbindungen warten bis zu 30 Minuten, bis ein langsames lokales Modell zu antworten beginnt. Der Text im Denkprozess-Fenster („Gedacht für …“) lässt sich markieren und kopieren. Auf dem iPhone ist das Anhängen-Feld so hoch wie die Tastatur und seine Zeilen bleiben lesbar, und auf manchen iPhones wie dem 13 mini lässt die Seitenleiste keine Lücke mehr neben deinem Avatar. Unter Android öffnet die Profiltaste weiterhin die Einstellungen.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

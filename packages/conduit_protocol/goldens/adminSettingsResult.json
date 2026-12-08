@@ -9,8 +9,16 @@
   "notKnown": [],
   "read": {
     "accountId": "account-1",
+    "object": "models",
     "settings": [],
     "groups": [],
-    "groupsUnread": true
+    "groupsUnread": false,
+    "serverModels": [
+      {
+        "id": "model-lark",
+        "name": "Lark"
+      }
+    ],
+    "serverModelsUnread": false
   }
 }

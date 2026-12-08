@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.127.0";
+pub const PROTOCOL_VERSION: &str = "1.128.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -667,6 +667,21 @@ impl std::fmt::Debug for AdminUserRef {
     }
 }
 
+/// A model the Open WebUI server lists: its id and name.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminModelRef {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+impl std::fmt::Debug for AdminModelRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminModelRef(<redacted>)")
+    }
+}
+
 /// A group a person is in.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -873,6 +888,10 @@ pub struct AdminGroup {
     /// The group has permissions of its own (else it uses the defaults).
     #[serde(default)]
     pub custom_permissions: bool,
+    /// The models its members start new chats with, in order; empty: the
+    /// server's default models.
+    #[serde(default)]
+    pub default_models: Vec<String>,
 }
 
 impl std::fmt::Debug for AdminGroup {
@@ -991,6 +1010,10 @@ pub struct AdminGroupEdit {
     /// between that read and the write is put back.
     #[serde(default)]
     pub permission_changes: Vec<AdminPermissionChange>,
+    /// The group's default models, in order, when changed (`[]`: none, the
+    /// server's own); null leaves them as stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_models: Option<Vec<String>>,
 }
 
 impl std::fmt::Debug for AdminGroupEdit {
@@ -1556,7 +1579,22 @@ pub enum AdminSettingsOutcome {
     Unknown,
 }
 
-/// An admin setting's value: a switch's `flag`, or `text` (`''` for none).
+/// Where admin settings come from: the admin config, or the models config
+/// (default and pinned models). A read, a save or a check is about one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminSettingsObject {
+    #[serde(rename = "config")]
+    Config,
+    #[serde(rename = "models")]
+    Models,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// An admin setting's value: a switch's `flag`, `text` (`''` for none), or
+/// model `ids` in order.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminSettingValue {
@@ -1564,6 +1602,8 @@ pub struct AdminSettingValue {
     pub flag: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ids: Option<Vec<String>>,
 }
 
 impl std::fmt::Debug for AdminSettingValue {
@@ -1596,12 +1636,18 @@ impl std::fmt::Debug for AdminSetting {
 #[serde(rename_all = "camelCase")]
 pub struct AdminSettingsQuery {
     pub account_id: String,
+    #[serde(default = "default_admin_settings_query_object")]
+    pub object: AdminSettingsObject,
 }
 
 impl std::fmt::Debug for AdminSettingsQuery {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("AdminSettingsQuery(<redacted>)")
     }
+}
+
+fn default_admin_settings_query_object() -> AdminSettingsObject {
+    AdminSettingsObject::Config
 }
 
 /// Reply to `admin.settings.get`: the settings Conduit edits that the
@@ -1611,6 +1657,8 @@ impl std::fmt::Debug for AdminSettingsQuery {
 #[serde(rename_all = "camelCase")]
 pub struct AdminSettings {
     pub account_id: String,
+    #[serde(default = "default_admin_settings_object")]
+    pub object: AdminSettingsObject,
     #[serde(default)]
     pub settings: Vec<AdminSetting>,
     #[serde(default)]
@@ -1619,6 +1667,15 @@ pub struct AdminSettings {
     /// says nothing about which groups the server has.
     #[serde(default)]
     pub groups_unread: bool,
+    /// With the models config: the models the Open WebUI server itself
+    /// lists for this account (never the app's own: Direct connections,
+    /// Hermes, coding agents, a device's), the ones a model list may hold.
+    #[serde(default)]
+    pub server_models: Vec<AdminModelRef>,
+    /// The models config was read but the server's models weren't:
+    /// `serverModels` is empty and says nothing about them.
+    #[serde(default)]
+    pub server_models_unread: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<AdminReadFailure>,
 }
@@ -1627,6 +1684,10 @@ impl std::fmt::Debug for AdminSettings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("AdminSettings(<redacted>)")
     }
+}
+
+fn default_admin_settings_object() -> AdminSettingsObject {
+    AdminSettingsObject::Config
 }
 
 /// A setting changed in a save: its `value`, and the value `seen` when it
@@ -1653,6 +1714,8 @@ impl std::fmt::Debug for AdminSettingChange {
 #[serde(rename_all = "camelCase")]
 pub struct AdminSettingsEdit {
     pub account_id: String,
+    #[serde(default = "default_admin_settings_edit_object")]
+    pub object: AdminSettingsObject,
     #[serde(default)]
     pub changes: Vec<AdminSettingChange>,
 }
@@ -1661,6 +1724,10 @@ impl std::fmt::Debug for AdminSettingsEdit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("AdminSettingsEdit(<redacted>)")
     }
+}
+
+fn default_admin_settings_edit_object() -> AdminSettingsObject {
+    AdminSettingsObject::Config
 }
 
 /// Reply to `admin.settings.save`.
@@ -28536,6 +28603,7 @@ pub mod conformance {
         "AdminImportRow",
         "AdminImportRowKey",
         "AdminImportRowResult",
+        "AdminModelRef",
         "AdminPasswordChange",
         "AdminPermission",
         "AdminPermissionChange",
@@ -29350,6 +29418,7 @@ pub mod conformance {
             "AdminImportRow" => roundtrip::<super::AdminImportRow>(json),
             "AdminImportRowKey" => roundtrip::<super::AdminImportRowKey>(json),
             "AdminImportRowResult" => roundtrip::<super::AdminImportRowResult>(json),
+            "AdminModelRef" => roundtrip::<super::AdminModelRef>(json),
             "AdminPasswordChange" => roundtrip::<super::AdminPasswordChange>(json),
             "AdminPermission" => roundtrip::<super::AdminPermission>(json),
             "AdminPermissionChange" => roundtrip::<super::AdminPermissionChange>(json),

@@ -5710,6 +5710,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     memberCount: 3,
     updatedAt: 1796452828,
     customPermissions: true,
+    defaultModels: ['model-lark', 'model-wren'],
   ),
   'adminGroupListQuery': const AdminGroupListQuery(accountId: 'account-1'),
   'adminGroupList': const AdminGroupList(
@@ -5747,6 +5748,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     permissionChanges: [
       AdminPermissionChange(section: 'workspace', key: 'tools', value: true),
     ],
+    defaultModels: ['model-heron'],
   ),
   'adminPermissionChange': const AdminPermissionChange(
     section: 'features',
@@ -5869,13 +5871,19 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     refusal: AdminRefusal.changedElsewhere,
     read: AdminDefaultPermissions(accountId: 'account-1', version: 7),
   ),
-  'adminSettingValue': const AdminSettingValue(text: 'user'),
+  'adminSettingValue': const AdminSettingValue(
+    ids: ['model-lark', 'model-wren'],
+  ),
   'adminSetting': const AdminSetting(
     key: 'ENABLE_SIGNUP',
     value: AdminSettingValue(flag: false),
     asksWhen: AdminSettingValue(flag: true),
   ),
-  'adminSettingsQuery': const AdminSettingsQuery(accountId: 'account-1'),
+  'adminSettingsQuery': const AdminSettingsQuery(
+    accountId: 'account-1',
+    object: AdminSettingsObject.models,
+  ),
+  'adminModelRef': const AdminModelRef(id: 'model-lark', name: 'Lark'),
   'adminSettings': const AdminSettings(
     accountId: 'account-1',
     settings: [
@@ -5898,6 +5906,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'adminSettingsEdit': const AdminSettingsEdit(
     accountId: 'account-1',
+    object: AdminSettingsObject.config,
     changes: [
       AdminSettingChange(
         key: 'ADMIN_EMAIL',
@@ -5910,7 +5919,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     accountId: 'account-1',
     outcome: AdminSettingsOutcome.notStored,
     notStored: ['DEFAULT_USER_ROLE'],
-    read: AdminSettings(accountId: 'account-1', groupsUnread: true),
+    read: AdminSettings(
+      accountId: 'account-1',
+      object: AdminSettingsObject.models,
+      serverModels: [AdminModelRef(id: 'model-lark', name: 'Lark')],
+    ),
   ),
   'adminGroupChangeResult': const AdminGroupChangeResult(
     accountId: 'account-1',
@@ -7150,6 +7163,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'adminSettingValue': AdminSettingValue.fromJson,
       'adminSetting': AdminSetting.fromJson,
       'adminSettingsQuery': AdminSettingsQuery.fromJson,
+      'adminModelRef': AdminModelRef.fromJson,
       'adminSettings': AdminSettings.fromJson,
       'adminSettingChange': AdminSettingChange.fromJson,
       'adminSettingsEdit': AdminSettingsEdit.fromJson,

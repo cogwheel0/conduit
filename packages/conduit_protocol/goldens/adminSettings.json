@@ -1,5 +1,6 @@
 {
   "accountId": "account-1",
+  "object": "config",
   "settings": [
     {
       "key": "DEFAULT_USER_ROLE",
@@ -23,5 +24,7 @@
       "name": "Harbour Crew"
     }
   ],
-  "groupsUnread": false
+  "groupsUnread": false,
+  "serverModels": [],
+  "serverModelsUnread": false
 }

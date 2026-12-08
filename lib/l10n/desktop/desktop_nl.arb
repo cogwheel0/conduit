@@ -2649,5 +2649,11 @@
   "desktopAdminServerDefault": "Standaard van de server",
   "desktopAdminLimitInvalid": "Voer een geheel getal boven 0 in of laat het veld leeg.",
   "desktopAdminSettingsAskEncryptedTitle": "Versleutelde gesprekken van iedereen beëindigen?",
-  "desktopAdminSettingsAskEncrypted": "Elk versleuteld gesprek dat bezig is, eindigt voor iedereen. De server bewaart niets van de inhoud."
+  "desktopAdminSettingsAskEncrypted": "Elk versleuteld gesprek dat bezig is, eindigt voor iedereen. De server bewaart niets van de inhoud.",
+  "desktopAdminAddModelEllipsis": "Model toevoegen…",
+  "desktopAdminModelNotAvailable": "{id} (niet beschikbaar)",
+  "desktopAdminDefaultModelsHelp": "Nieuwe chats beginnen met deze modellen. De standaardmodellen van een groep vervangen ze voor de leden, en iemands eigen standaardmodel vervangt beide.",
+  "desktopAdminPinnedModelsHelp": "De webapp van Open WebUI zet deze vast in de zijbalk van iedereen die zelf geen modellen heeft vastgezet.",
+  "desktopAdminModelsNone": "Geen",
+  "desktopAdminGroupDefaultModelsHelp": "Leden zonder eigen standaardmodel beginnen nieuwe chats met deze. Voor een lid van meerdere groepen met standaardmodellen, bovenliggende groepen inbegrepen, gelden die van de diepste groep; zonder zulke groepen die van de server. Een wijziging bewaren verbreekt de verbinding van de geopende apps van elk lid."
 }
