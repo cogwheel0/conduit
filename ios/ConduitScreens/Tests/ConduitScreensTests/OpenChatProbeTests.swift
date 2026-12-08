@@ -1,0 +1,121 @@
+#if DEBUG
+  import ConduitProtocol
+  import XCTest
+
+  @testable import ConduitScreens
+
+  @MainActor
+  final class OpenChatProbeTests: XCTestCase {
+    private var host: FakeHost!
+    private var logged: [String] = []
+
+    override func setUp() async throws {
+      host = FakeHost()
+      logged = []
+      host.answer(Methods.EventsSubscribe.self, EventSubscription())
+    }
+
+    /// Lets the probe's own tasks run to where they wait.
+    private func settle() async {
+      for _ in 0..<50 { await Task.yield() }
+    }
+
+    private func started(_ open: OpenChat) async -> OpenChatProbe {
+      host.answer(Methods.ChatsOpen.self, open)
+      let probe = OpenChatProbe(client: host) { [weak self] in self?.logged.append($0) }
+      await probe.start()
+      await settle()
+      return probe
+    }
+
+    private func subscribed() -> [[String]] {
+      host.params(Methods.EventsSubscribe.self).map(\.scopes)
+    }
+
+    func testFollowsTheAppsOpenChatAndRecordsEachEventNewestLast() async {
+      let probe = await started(OpenChat(chatId: "chat-kettle"))
+      XCTAssertEqual(subscribed(), [["chat-kettle"]])
+
+      host.send(
+        .turnStarted(TurnStarted(chatId: "chat-kettle", messageId: "answer-1", model: "m")),
+        named: "turn.started")
+      host.send(
+        .turnDelta(TurnDelta(chatId: "chat-kettle", messageId: "answer-1", text: "The kettle")),
+        named: "turn.delta")
+      host.send(
+        .turnBlocks(
+          TurnBlocks(
+            chatId: "chat-kettle", messageId: "answer-1",
+            blocks: [MessageBlockDto(kind: .text, markdown: "The kettle")], artifacts: [])),
+        named: "turn.blocks")
+      host.send(
+        .turnCompleted(
+          TurnCompleted(chatId: "chat-kettle", messageId: "answer-1", text: "The kettle is on.")),
+        named: "turn.completed")
+      host.send(
+        .turnFinished(TurnFinished(chatId: "chat-kettle", messageId: "answer-1", ok: true)),
+        named: "turn.finished")
+
+      XCTAssertEqual(
+        probe.rows.map(\.event),
+        [
+          "chats.open", "turn.started", "turn.delta", "turn.blocks", "turn.completed",
+          "turn.finished",
+        ])
+      XCTAssertEqual(probe.rows.map(\.turn), [nil] + Array(repeating: "answer-1", count: 5))
+      XCTAssertEqual(probe.rows.map(\.textLength), [nil, nil, 10, nil, 17, nil])
+      XCTAssertEqual(probe.rows[3].blocks, 1)
+      // The log names the turn by its order, and carries no words or ids.
+      XCTAssertEqual(logged[2], "turn.delta turn 1 length 10")
+      XCTAssertFalse(logged.joined().contains("kettle"))
+      XCTAssertFalse(logged.joined().contains("answer-1"))
+    }
+
+    func testAnotherOpenChatIsFollowedInsteadAndOthersAnswersAreLeftOut() async {
+      let probe = await started(OpenChat(chatId: "chat-kettle"))
+
+      host.send(.chatsOpenChanged(OpenChat(chatId: "chat-garden")), named: "chats.openChanged")
+      await settle()
+      host.send(
+        .turnFinished(TurnFinished(chatId: "chat-kettle", messageId: "answer-1", ok: true)),
+        named: "turn.finished")
+      host.send(.chatsOpenChanged(OpenChat()), named: "chats.openChanged")
+      await settle()
+
+      XCTAssertEqual(subscribed(), [["chat-kettle"], ["chat-garden"], []])
+      XCTAssertEqual(probe.rows.map(\.event), ["chats.open", "chats.openChanged", "chats.openChanged"])
+      XCTAssertEqual(probe.rows.map(\.chatId), ["chat-kettle", "chat-garden", nil])
+      XCTAssertEqual(logged.last, "chats.openChanged new chat")
+    }
+
+    func testANewSessionFollowsAgainAndClearEmptiesTheRows() async {
+      let probe = await started(OpenChat(chatId: "chat-kettle"))
+      host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-garden"))
+
+      host.emit(
+        .connected(
+          HandshakeResponse(
+            protocolVersion: protocolVersion, daemonVersion: "0.0.0", sessionId: "s2",
+            capabilities: Capabilities(),
+            paths: DaemonPaths(userData: "", database: "", cache: "", logs: "", staging: ""),
+            platform: "ios")))
+      await settle()
+
+      XCTAssertEqual(subscribed(), [["chat-kettle"], ["chat-garden"]])
+      XCTAssertEqual(probe.rows.map(\.chatId), ["chat-kettle", "chat-garden"])
+      probe.clear()
+      XCTAssertEqual(probe.rows, [])
+    }
+
+    func testAHostWithNoOpenChatIsRecordedAndNothingIsSubscribed() async {
+      host.fail(Methods.ChatsOpen.self, .unsupported)
+      let probe = OpenChatProbe(client: host) { [weak self] in self?.logged.append($0) }
+      await probe.start()
+      await settle()
+
+      XCTAssertEqual(subscribed(), [])
+      XCTAssertEqual(probe.rows.map(\.event), ["chats.open"])
+      XCTAssertEqual(probe.rows.first?.failure, "capability.unsupported")
+    }
+  }
+#endif

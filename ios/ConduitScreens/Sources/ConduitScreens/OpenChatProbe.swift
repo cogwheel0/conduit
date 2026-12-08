@@ -1,0 +1,154 @@
+// Debug builds only: no App Store or TestFlight build compiles it.
+#if DEBUG
+  import ConduitProtocol
+  import Foundation
+
+  /// Follows the chat the app has open (`chats.open`) and records what the
+  /// host sends for it, newest last: a check that a native screen hears
+  /// every answer in the app's chat, whoever started it.
+  ///
+  /// Each row is also handed to `log`, naming a turn by its order and giving
+  /// lengths and codes only: never words, ids or titles.
+  @MainActor
+  public final class OpenChatProbe {
+    public struct Row: Equatable, Sendable {
+      public var event: String
+      /// The answer the event is about.
+      public var turn: String?
+      /// Characters of the answer so far, as the host counts them (UTF-16).
+      public var textLength: Int?
+      /// Blocks of the answer so far (`turn.blocks`).
+      public var blocks: Int?
+      /// The open chat (`chats.open`, `chats.openChanged`); nil for a new
+      /// chat.
+      public var chatId: String?
+      /// An error code or how an answer ended.
+      public var failure: String?
+    }
+
+    public private(set) var rows: [Row] = []
+    /// The chat followed now; nil for a new chat or before `start`.
+    public private(set) var chatId: String?
+    public private(set) var following = false
+    /// Told after each change of `rows`.
+    public var onChange: (() -> Void)?
+
+    private let client: ScreenHostClient
+    private let log: (String) -> Void
+    private var token: AnyObject?
+    private var ordinals: [String: Int] = [:]
+    private static let limit = 500
+
+    public init(client: ScreenHostClient, log: @escaping (String) -> Void) {
+      self.client = client
+      self.log = log
+    }
+
+    /// Follows the app's open chat from now on, across new sessions.
+    public func start() async {
+      if token == nil {
+        token = client.watch { [weak self] event in self?.take(event) }
+      }
+      following = true
+      await follow()
+    }
+
+    public func clear() {
+      rows = []
+      onChange?()
+    }
+
+    private func follow() async {
+      do {
+        let open = try await client.call(Methods.ChatsOpen.self)
+        record(Row(event: "chats.open", chatId: open.chatId))
+        await subscribe(to: open.chatId)
+      } catch {
+        record(Row(event: "chats.open", failure: Self.code(error)))
+      }
+    }
+
+    /// A session has one interest set: the followed chat's scope, and the
+    /// session-wide events every session gets anyway.
+    private func subscribe(to chatId: String?) async {
+      self.chatId = chatId
+      do {
+        _ = try await client.call(
+          Methods.EventsSubscribe.self,
+          EventSubscription(scopes: chatId.map { [$0] } ?? []))
+      } catch {
+        record(Row(event: "events.subscribe", failure: Self.code(error)))
+      }
+    }
+
+    private func take(_ event: HostConnectionEvent) {
+      switch event {
+      // A new session holds no subscription.
+      case .connected:
+        Task { await self.follow() }
+      case .event(_, .success(let event)):
+        take(event)
+      default:
+        break
+      }
+    }
+
+    private func take(_ event: ConduitEvent) {
+      switch event {
+      case .turnStarted(let e):
+        record(Row(event: "turn.started", turn: e.messageId))
+      case .turnDelta(let e):
+        record(Row(event: "turn.delta", turn: e.messageId, textLength: e.text.utf16.count))
+      case .turnBlocks(let e):
+        record(Row(event: "turn.blocks", turn: e.messageId, blocks: e.blocks.count))
+      case .turnCompleted(let e):
+        record(Row(event: "turn.completed", turn: e.messageId, textLength: e.text.utf16.count))
+      case .turnFailed(let e):
+        record(
+          Row(
+            event: "turn.failed", turn: e.messageId, textLength: e.partialText.utf16.count,
+            failure: e.code))
+      // Unscoped: every chat's end reaches every session.
+      case .turnFinished(let e) where e.chatId == chatId:
+        record(
+          Row(
+            event: "turn.finished", turn: e.messageId,
+            failure: e.code ?? (e.queued ? "queued" : e.held ? "held" : nil)))
+      case .chatsOpenChanged(let open):
+        record(Row(event: "chats.openChanged", chatId: open.chatId))
+        Task { await self.subscribe(to: open.chatId) }
+      default:
+        break
+      }
+    }
+
+    private func record(_ row: Row) {
+      rows.append(row)
+      if rows.count > Self.limit { rows.removeFirst(rows.count - Self.limit) }
+      log(line(row))
+      onChange?()
+    }
+
+    private func line(_ row: Row) -> String {
+      var parts = [row.event]
+      if let turn = row.turn {
+        let ordinal = ordinals[turn] ?? (ordinals.count + 1)
+        ordinals[turn] = ordinal
+        parts.append("turn \(ordinal)")
+      }
+      if let length = row.textLength { parts.append("length \(length)") }
+      if let blocks = row.blocks { parts.append("blocks \(blocks)") }
+      if row.event.hasPrefix("chats."), row.failure == nil {
+        parts.append(row.chatId == nil ? "new chat" : "a chat")
+      }
+      if let failure = row.failure { parts.append(failure) }
+      return parts.joined(separator: " ")
+    }
+
+    private static func code(_ error: Error) -> String {
+      guard let code = (error as? RpcError)?.code else { return "other" }
+      if case .other = code { return "other" }
+      return code.rawValue
+    }
+  }
+#endif

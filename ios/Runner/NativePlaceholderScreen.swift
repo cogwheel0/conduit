@@ -1,8 +1,10 @@
 // Debug builds with native screens only: a placeholder that proves the way
-// into a native screen and back to Flutter. Its English labels are debug
-// text, not app strings, and chat titles are shown, never logged.
+// into a native screen and back to Flutter, and follows the app's open chat
+// (`OpenChatProbe`). Its English labels are debug text, not app strings, and
+// chat titles are shown, never logged.
 #if DEBUG && CONDUIT_NATIVE_SCREENS
   import ConduitProtocol
+  import ConduitScreens
   import ConduitStrings
   import ConduitTheme
   import SwiftUI
@@ -29,9 +31,28 @@
     }
   }
 
+  /// One open-chat probe per client of the host: it outlives the screen, so
+  /// it goes on following while Flutter's page sends, and writes each row to
+  /// the debug log as `[open-chat-probe] …`.
+  @MainActor
+  private enum OpenChatProbes {
+    private static var current: (connection: HostConnection, probe: OpenChatProbe)?
+
+    static func probe(for connection: HostConnection?) -> OpenChatProbe? {
+      guard let connection else { return nil }
+      if let current, current.connection === connection { return current.probe }
+      let probe = OpenChatProbe(client: connection) { NSLog("[open-chat-probe] %@", $0) }
+      current = (connection, probe)
+      return probe
+    }
+  }
+
   @MainActor
   private final class NativePlaceholderModel: ObservableObject {
     let connection: HostConnection?
+    let probe: OpenChatProbe?
+    @Published private(set) var probeRows: [OpenChatProbe.Row] = []
+    @Published private(set) var probeFollowing = false
     @Published private(set) var state: HostConnectionState
     /// Nil until a list has loaded.
     @Published private(set) var chats: [ChatSummary]?
@@ -53,9 +74,17 @@
 
     init(connection: HostConnection?) {
       self.connection = connection
+      probe = OpenChatProbes.probe(for: connection)
+      probeRows = probe?.rows ?? []
+      probeFollowing = probe?.following ?? false
       state = connection?.state ?? .idle
       observation = connection?.observe { [weak self] event in self?.take(event) }
       if state == .connected { Task { await self.load() } }
+      probe?.onChange = { [weak self] in
+        guard let self, let probe = self.probe else { return }
+        self.probeRows = probe.rows
+        self.probeFollowing = probe.following
+      }
     }
 
     private func take(_ event: HostConnectionEvent) {
@@ -102,6 +131,24 @@
         guard load == loads else { return }
         failure = (error as? RpcError)?.code ?? .internal
       }
+    }
+
+    func followOpenChat() async {
+      await probe?.start()
+      probeFollowing = probe?.following ?? false
+    }
+
+    /// A probe row as the screen lists it: the answer's id shortened.
+    static func describe(_ row: OpenChatProbe.Row) -> String {
+      var parts = [row.event]
+      if let turn = row.turn { parts.append("…" + turn.suffix(8)) }
+      if let length = row.textLength { parts.append("length \(length)") }
+      if let blocks = row.blocks { parts.append("blocks \(blocks)") }
+      if row.event.hasPrefix("chats."), row.failure == nil {
+        parts.append(row.chatId.map { "…" + $0.suffix(8) } ?? "new chat")
+      }
+      if let failure = row.failure { parts.append(failure) }
+      return parts.joined(separator: " ")
     }
 
     var stateLabel: String {
@@ -153,6 +200,27 @@
           if model.canReconnect {
             Button("Reconnect") { model.connection?.reconnect() }
           }
+        }
+        .listRowBackground(model.palette.color(.card))
+        Section {
+          Button(
+            model.probeFollowing ? "Following the app's open chat" : "Follow the app's open chat"
+          ) {
+            Task { await model.followOpenChat() }
+          }
+          .disabled(model.probe == nil || model.probeFollowing)
+          Button("Clear") { model.probe?.clear() }
+          ForEach(Array(model.probeRows.enumerated()), id: \.offset) { _, row in
+            Text(NativePlaceholderModel.describe(row))
+              .font(.caption.monospaced())
+          }
+        } header: {
+          Text("Open chat probe")
+        } footer: {
+          Text(
+            "Keeps following after you go back. Each row is also in the debug log as [open-chat-probe]."
+          )
+          .foregroundStyle(model.palette.color(.textSecondaryTone))
         }
         .listRowBackground(model.palette.color(.card))
         Section {
