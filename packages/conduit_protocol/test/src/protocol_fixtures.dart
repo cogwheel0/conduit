@@ -5691,6 +5691,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     memberCount: 3,
     updatedAt: 1796452828,
     customPermissions: true,
+    defaultModels: ['model-lark', 'model-wren'],
   ),
   'adminGroupListQuery': const AdminGroupListQuery(accountId: 'account-1'),
   'adminGroupList': const AdminGroupList(
@@ -5728,6 +5729,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     permissionChanges: [
       AdminPermissionChange(section: 'workspace', key: 'tools', value: true),
     ],
+    defaultModels: ['model-heron'],
   ),
   'adminPermissionChange': const AdminPermissionChange(
     section: 'features',
@@ -5850,13 +5852,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     refusal: AdminRefusal.changedElsewhere,
     read: AdminDefaultPermissions(accountId: 'account-1', version: 7),
   ),
-  'adminSettingValue': const AdminSettingValue(text: 'user'),
+  'adminSettingValue': const AdminSettingValue(
+    ids: ['model-lark', 'model-wren'],
+  ),
   'adminSetting': const AdminSetting(
     key: 'ENABLE_SIGNUP',
     value: AdminSettingValue(flag: false),
     asksWhen: AdminSettingValue(flag: true),
   ),
-  'adminSettingsQuery': const AdminSettingsQuery(accountId: 'account-1'),
+  'adminSettingsQuery': const AdminSettingsQuery(
+    accountId: 'account-1',
+    object: AdminSettingsObject.models,
+  ),
   'adminSettings': const AdminSettings(
     accountId: 'account-1',
     settings: [
@@ -5879,6 +5886,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'adminSettingsEdit': const AdminSettingsEdit(
     accountId: 'account-1',
+    object: AdminSettingsObject.config,
     changes: [
       AdminSettingChange(
         key: 'ADMIN_EMAIL',

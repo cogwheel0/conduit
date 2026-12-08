@@ -380,6 +380,10 @@ abstract class AdminGroup with _$AdminGroup {
 
     /// The group has permissions of its own (else it uses the defaults).
     @Default(false) bool customPermissions,
+
+    /// The models its members start new chats with, in order; empty: the
+    /// server's default models.
+    @Default(<String>[]) List<String> defaultModels,
   }) = _AdminGroup;
 
   factory AdminGroup.fromJson(Map<String, dynamic> json) =>
@@ -507,6 +511,10 @@ abstract class AdminGroupEdit with _$AdminGroupEdit {
     /// between that read and the write is put back.
     @Default(<AdminPermissionChange>[])
     List<AdminPermissionChange> permissionChanges,
+
+    /// The group's default models, in order, when changed (`[]`: none, the
+    /// server's own); null leaves them as stored.
+    List<String>? defaultModels,
   }) = _AdminGroupEdit;
 
   factory AdminGroupEdit.fromJson(Map<String, dynamic> json) =>
@@ -1041,14 +1049,22 @@ enum AdminSettingsOutcome {
   refused,
 }
 
-/// An admin setting's value: a switch's [flag], or [text] (`''` for none).
+/// Where admin settings come from: the admin config, or the models config
+/// (default and pinned models). A read, a save or a check is about one.
+enum AdminSettingsObject { config, models }
+
+/// An admin setting's value: a switch's [flag], [text] (`''` for none), or
+/// model [ids] in order.
 @freezed
 @redactedOutsideDart
 abstract class AdminSettingValue with _$AdminSettingValue {
   const AdminSettingValue._();
 
-  const factory AdminSettingValue({bool? flag, String? text}) =
-      _AdminSettingValue;
+  const factory AdminSettingValue({
+    bool? flag,
+    String? text,
+    List<String>? ids,
+  }) = _AdminSettingValue;
 
   factory AdminSettingValue.fromJson(Map<String, dynamic> json) =>
       _$AdminSettingValueFromJson(json);
@@ -1086,8 +1102,10 @@ abstract class AdminSetting with _$AdminSetting {
 abstract class AdminSettingsQuery with _$AdminSettingsQuery {
   const AdminSettingsQuery._();
 
-  const factory AdminSettingsQuery({required String accountId}) =
-      _AdminSettingsQuery;
+  const factory AdminSettingsQuery({
+    required String accountId,
+    @Default(AdminSettingsObject.config) AdminSettingsObject object,
+  }) = _AdminSettingsQuery;
 
   factory AdminSettingsQuery.fromJson(Map<String, dynamic> json) =>
       _$AdminSettingsQueryFromJson(json);
@@ -1106,6 +1124,7 @@ abstract class AdminSettings with _$AdminSettings {
 
   const factory AdminSettings({
     required String accountId,
+    @Default(AdminSettingsObject.config) AdminSettingsObject object,
     @Default(<AdminSetting>[]) List<AdminSetting> settings,
     @Default(<AdminGroupRef>[]) List<AdminGroupRef> groups,
 
@@ -1153,6 +1172,7 @@ abstract class AdminSettingsEdit with _$AdminSettingsEdit {
 
   const factory AdminSettingsEdit({
     required String accountId,
+    @Default(AdminSettingsObject.config) AdminSettingsObject object,
     @Default(<AdminSettingChange>[]) List<AdminSettingChange> changes,
   }) = _AdminSettingsEdit;
 

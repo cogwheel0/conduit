@@ -626,6 +626,9 @@ void main() {
     );
     check(made.outcome).equals(AdminChangeOutcome.made);
     check(made.detail?.group?.share).equals(AdminGroupShare.noOne);
+    check(made.detail?.group?.defaultModels).isNotNull().deepEquals([
+      'model-lark',
+    ]);
     final sent = jsonDecode(owui.bodies.single) as Map<String, Object?>;
     // The group's other data goes back as read (Open WebUI 0.11 writes the
     // column whole).
@@ -683,6 +686,29 @@ void main() {
     final moved = jsonDecode(owui.bodies.single) as Map<String, Object?>;
     check(moved.containsKey('parent_group_id')).isTrue();
     check(moved['parent_group_id']).isNull();
+    // Default models changed: the list goes into the group's config as read
+    // (the server merges it), nothing else of it changed, no permissions.
+    owui.bodies.clear();
+    await admin.updateGroup(
+      const AdminGroupEdit(
+        accountId: _account,
+        groupId: 'g-night',
+        seenUpdatedAt: 100,
+        defaultModels: ['model-heron', 'model-lark'],
+      ),
+    );
+    final models = jsonDecode(owui.bodies.single) as Map<String, Object?>;
+    check(models).deepEquals({
+      'name': 'Night Shift',
+      'description': 'Overnight crew',
+      'data': {
+        'config': {
+          'share': 'members',
+          'default_models': ['model-heron', 'model-lark'],
+        },
+        'badge': 'harbour',
+      },
+    });
     // Changed elsewhere since editing began: refused, nothing sent.
     owui.answer(
       'GET',
@@ -1159,6 +1185,110 @@ void main() {
     final logged = records.lines.join('\n');
     check(logged).contains('ADMIN_EMAIL');
     check(logged).not((it) => it.contains('office@example.test'));
+  });
+
+  test('the models config is read and saved on its own route, never '
+      '/api/config: its two lists as ids, a save carrying the rest as read, '
+      'changed elsewhere and Check Again told against it, and an edit '
+      'that mixes in an admin config setting refused with nothing sent', () async {
+    const modelsPath = '/api/v1/configs/models';
+    Map<String, Object?> models({String defaults = 'model-lark,model-wren'}) =>
+        {
+          'DEFAULT_MODELS': defaults,
+          'DEFAULT_PINNED_MODELS': null,
+          'MODEL_ORDER_LIST': ['model-wren'],
+          'DEFAULT_MODEL_METADATA': null,
+          'DEFAULT_MODEL_PARAMS': {'temperature': 0.4},
+        };
+    AdminSettingsEdit edit(String key, List<String> value, List<String> seen) =>
+        AdminSettingsEdit(
+          accountId: _account,
+          object: AdminSettingsObject.models,
+          changes: [
+            AdminSettingChange(
+              key: key,
+              value: AdminSettingValue(ids: value),
+              seen: AdminSettingValue(ids: seen),
+            ),
+          ],
+        );
+    owui.answer('GET', modelsPath, 200, models());
+    owui.asked.clear();
+    final read = await admin.settings(
+      const AdminSettingsQuery(
+        accountId: _account,
+        object: AdminSettingsObject.models,
+      ),
+    );
+    check(read.object).equals(AdminSettingsObject.models);
+    check(read.settings).deepEquals(const [
+      AdminSetting(
+        key: 'DEFAULT_MODELS',
+        value: AdminSettingValue(ids: ['model-lark', 'model-wren']),
+      ),
+      AdminSetting(
+        key: 'DEFAULT_PINNED_MODELS',
+        value: AdminSettingValue(ids: []),
+      ),
+    ]);
+    // Only the models config is asked: no groups, never /api/config.
+    check(owui.asked).deepEquals(['GET $modelsPath']);
+    // A save: every key of the read just before, the changed list joined.
+    owui.answer('POST', modelsPath, 200, models(defaults: 'model-heron'));
+    owui.answerAfter(
+      'POST $modelsPath',
+      'GET',
+      modelsPath,
+      200,
+      models(defaults: 'model-heron'),
+    );
+    owui.bodies.clear();
+    final made = await admin.saveSettings(
+      edit('DEFAULT_MODELS', ['model-heron'], ['model-lark', 'model-wren']),
+    );
+    check(made.outcome).equals(AdminSettingsOutcome.made);
+    check(made.read?.object).equals(AdminSettingsObject.models);
+    check(jsonDecode(owui.bodies.single) as Map<String, Object?>).deepEquals({
+      'DEFAULT_MODELS': 'model-heron',
+      'DEFAULT_PINNED_MODELS': null,
+      'MODEL_ORDER_LIST': ['model-wren'],
+      'DEFAULT_MODEL_METADATA': null,
+      'DEFAULT_MODEL_PARAMS': {'temperature': 0.4},
+    });
+    // Changed elsewhere since it was seen: refused, nothing sent.
+    owui.answer('GET', modelsPath, 200, models(defaults: 'model-wren'));
+    owui.asked.clear();
+    final stale = await admin.saveSettings(
+      edit('DEFAULT_MODELS', ['model-heron'], ['model-lark', 'model-wren']),
+    );
+    check(stale.refusal).equals(AdminRefusal.changedElsewhere);
+    check(stale.changedElsewhere).deepEquals(['DEFAULT_MODELS']);
+    check(owui.asked.where((r) => r.startsWith('POST'))).isEmpty();
+    // Check Again reads the models config, writing nothing.
+    owui.asked.clear();
+    final checked = await admin.checkSettings(
+      edit('DEFAULT_MODELS', ['model-wren'], ['model-lark']),
+    );
+    check(checked.outcome).equals(AdminSettingsOutcome.made);
+    check(owui.asked).deepEquals(['GET $modelsPath']);
+    // An admin config setting in a models edit: refused, nothing read or
+    // sent.
+    owui.asked.clear();
+    final mixed = await admin.saveSettings(
+      AdminSettingsEdit(
+        accountId: _account,
+        object: AdminSettingsObject.models,
+        changes: const [
+          AdminSettingChange(
+            key: 'ENABLE_SIGNUP',
+            value: AdminSettingValue(flag: true),
+            seen: AdminSettingValue(flag: false),
+          ),
+        ],
+      ),
+    );
+    check(mixed.refusal).equals(AdminRefusal.other);
+    check(owui.asked).isEmpty();
   });
 
   test('a changed setting the server holds another value for refuses the '

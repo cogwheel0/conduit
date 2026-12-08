@@ -9,6 +9,7 @@
   "notKnown": [],
   "read": {
     "accountId": "account-1",
+    "object": "config",
     "settings": [],
     "groups": [],
     "groupsUnread": true

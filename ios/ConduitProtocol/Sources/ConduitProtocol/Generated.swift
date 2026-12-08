@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.124.0"
+public let protocolVersion = "1.126.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -1928,6 +1928,9 @@ public struct AdminGroup: Codable, Equatable, Sendable, CustomStringConvertible,
   public var updatedAt: Int
   /// The group has permissions of its own (else it uses the defaults).
   public var customPermissions: Bool
+  /// The models its members start new chats with, in order; empty: the
+  /// server's default models.
+  public var defaultModels: [String]
 
   public init(
     id: String,
@@ -1937,7 +1940,8 @@ public struct AdminGroup: Codable, Equatable, Sendable, CustomStringConvertible,
     share: AdminGroupShare? = nil,
     memberCount: Int = 0,
     updatedAt: Int = 0,
-    customPermissions: Bool = false
+    customPermissions: Bool = false,
+    defaultModels: [String] = []
   ) {
     self.id = id
     self.name = name
@@ -1947,6 +1951,7 @@ public struct AdminGroup: Codable, Equatable, Sendable, CustomStringConvertible,
     self.memberCount = memberCount
     self.updatedAt = updatedAt
     self.customPermissions = customPermissions
+    self.defaultModels = defaultModels
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -1958,6 +1963,7 @@ public struct AdminGroup: Codable, Equatable, Sendable, CustomStringConvertible,
     case memberCount
     case updatedAt
     case customPermissions
+    case defaultModels
   }
 
   public init(from decoder: Decoder) throws {
@@ -1970,6 +1976,7 @@ public struct AdminGroup: Codable, Equatable, Sendable, CustomStringConvertible,
     self.memberCount = try container.decodeIfPresent(Int.self, forKey: .memberCount) ?? 0
     self.updatedAt = try container.decodeIfPresent(Int.self, forKey: .updatedAt) ?? 0
     self.customPermissions = try container.decodeIfPresent(Bool.self, forKey: .customPermissions) ?? false
+    self.defaultModels = try container.decodeIfPresent([String].self, forKey: .defaultModels) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -1982,6 +1989,7 @@ public struct AdminGroup: Codable, Equatable, Sendable, CustomStringConvertible,
     try container.encode(self.memberCount, forKey: .memberCount)
     try container.encode(self.updatedAt, forKey: .updatedAt)
     try container.encode(self.customPermissions, forKey: .customPermissions)
+    try container.encode(self.defaultModels, forKey: .defaultModels)
   }
 }
 
@@ -2204,6 +2212,9 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
   /// object sent (the server replaces it), so a change made elsewhere
   /// between that read and the write is put back.
   public var permissionChanges: [AdminPermissionChange]
+  /// The group's default models, in order, when changed (`[]`: none, the
+  /// server's own); null leaves them as stored.
+  public var defaultModels: [String]?
 
   public init(
     accountId: String,
@@ -2214,7 +2225,8 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     move: Bool = false,
     parentGroupId: String? = nil,
     share: AdminGroupShare? = nil,
-    permissionChanges: [AdminPermissionChange] = []
+    permissionChanges: [AdminPermissionChange] = [],
+    defaultModels: [String]? = nil
   ) {
     self.accountId = accountId
     self.groupId = groupId
@@ -2225,6 +2237,7 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     self.parentGroupId = parentGroupId
     self.share = share
     self.permissionChanges = permissionChanges
+    self.defaultModels = defaultModels
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -2237,6 +2250,7 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     case parentGroupId
     case share
     case permissionChanges
+    case defaultModels
   }
 
   public init(from decoder: Decoder) throws {
@@ -2250,6 +2264,7 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     self.parentGroupId = try container.decodeIfPresent(String.self, forKey: .parentGroupId)
     self.share = try container.decodeIfPresent(AdminGroupShare.self, forKey: .share)
     self.permissionChanges = try container.decodeIfPresent([AdminPermissionChange].self, forKey: .permissionChanges) ?? []
+    self.defaultModels = try container.decodeIfPresent([String].self, forKey: .defaultModels)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -2263,6 +2278,7 @@ public struct AdminGroupEdit: Codable, Equatable, Sendable, CustomStringConverti
     try container.encodeIfPresent(self.parentGroupId, forKey: .parentGroupId)
     try container.encodeIfPresent(self.share, forKey: .share)
     try container.encode(self.permissionChanges, forKey: .permissionChanges)
+    try container.encodeIfPresent(self.defaultModels, forKey: .defaultModels)
   }
 }
 
@@ -3529,37 +3545,79 @@ public enum AdminSettingsOutcome: Codable, Hashable, Sendable {
   }
 }
 
-/// An admin setting's value: a switch's [flag], or [text] (`''` for none).
+/// Where admin settings come from: the admin config, or the models config
+/// (default and pinned models). A read, a save or a check is about one.
+public enum AdminSettingsObject: Codable, Hashable, Sendable {
+  case config
+  case models
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "config": self = .config
+    case "models": self = .models
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .config: return "config"
+    case .models: return "models"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// An admin setting's value: a switch's [flag], [text] (`''` for none), or
+/// model [ids] in order.
 public struct AdminSettingValue: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public var description: String { "AdminSettingValue(<redacted>)" }
   public var debugDescription: String { description }
 
   public var flag: Bool?
   public var text: String?
+  public var ids: [String]?
 
   public init(
     flag: Bool? = nil,
-    text: String? = nil
+    text: String? = nil,
+    ids: [String]? = nil
   ) {
     self.flag = flag
     self.text = text
+    self.ids = ids
   }
 
   private enum CodingKeys: String, CodingKey {
     case flag
     case text
+    case ids
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.flag = try container.decodeIfPresent(Bool.self, forKey: .flag)
     self.text = try container.decodeIfPresent(String.self, forKey: .text)
+    self.ids = try container.decodeIfPresent([String].self, forKey: .ids)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.flag, forKey: .flag)
     try container.encodeIfPresent(self.text, forKey: .text)
+    try container.encodeIfPresent(self.ids, forKey: .ids)
   }
 }
 
@@ -3612,25 +3670,31 @@ public struct AdminSettingsQuery: Codable, Equatable, Sendable, CustomStringConv
   public var debugDescription: String { description }
 
   public var accountId: String
+  public var object: AdminSettingsObject
 
   public init(
-    accountId: String
+    accountId: String,
+    object: AdminSettingsObject = .config
   ) {
     self.accountId = accountId
+    self.object = object
   }
 
   private enum CodingKeys: String, CodingKey {
     case accountId
+    case object
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.object = try container.decodeIfPresent(AdminSettingsObject.self, forKey: .object) ?? .config
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.object, forKey: .object)
   }
 }
 
@@ -3642,6 +3706,7 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
   public var debugDescription: String { description }
 
   public var accountId: String
+  public var object: AdminSettingsObject
   public var settings: [AdminSetting]
   public var groups: [AdminGroupRef]
   /// The settings were read but the groups weren't: [groups] is empty and
@@ -3651,12 +3716,14 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
 
   public init(
     accountId: String,
+    object: AdminSettingsObject = .config,
     settings: [AdminSetting] = [],
     groups: [AdminGroupRef] = [],
     groupsUnread: Bool = false,
     failure: AdminReadFailure? = nil
   ) {
     self.accountId = accountId
+    self.object = object
     self.settings = settings
     self.groups = groups
     self.groupsUnread = groupsUnread
@@ -3665,6 +3732,7 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
 
   private enum CodingKeys: String, CodingKey {
     case accountId
+    case object
     case settings
     case groups
     case groupsUnread
@@ -3674,6 +3742,7 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.object = try container.decodeIfPresent(AdminSettingsObject.self, forKey: .object) ?? .config
     self.settings = try container.decodeIfPresent([AdminSetting].self, forKey: .settings) ?? []
     self.groups = try container.decodeIfPresent([AdminGroupRef].self, forKey: .groups) ?? []
     self.groupsUnread = try container.decodeIfPresent(Bool.self, forKey: .groupsUnread) ?? false
@@ -3683,6 +3752,7 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.object, forKey: .object)
     try container.encode(self.settings, forKey: .settings)
     try container.encode(self.groups, forKey: .groups)
     try container.encode(self.groupsUnread, forKey: .groupsUnread)
@@ -3740,30 +3810,36 @@ public struct AdminSettingsEdit: Codable, Equatable, Sendable, CustomStringConve
   public var debugDescription: String { description }
 
   public var accountId: String
+  public var object: AdminSettingsObject
   public var changes: [AdminSettingChange]
 
   public init(
     accountId: String,
+    object: AdminSettingsObject = .config,
     changes: [AdminSettingChange] = []
   ) {
     self.accountId = accountId
+    self.object = object
     self.changes = changes
   }
 
   private enum CodingKeys: String, CodingKey {
     case accountId
+    case object
     case changes
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.object = try container.decodeIfPresent(AdminSettingsObject.self, forKey: .object) ?? .config
     self.changes = try container.decodeIfPresent([AdminSettingChange].self, forKey: .changes) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.object, forKey: .object)
     try container.encode(self.changes, forKey: .changes)
   }
 }

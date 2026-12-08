@@ -90,6 +90,16 @@ final class OpenWebUiAdminGroup {
     );
   }
 
+  /// The models the group's members start new chats with, in order: the
+  /// ids `data.config.default_models` holds (empty: the server's own).
+  List<String> get defaultModels => switch (data['config']) {
+    {'default_models': final List<Object?> ids} => [
+      for (final id in ids)
+        if (id is String && id.isNotEmpty) id,
+    ],
+    _ => const <String>[],
+  };
+
   @override
   String toString() => 'OpenWebUiAdminGroup(<redacted>)';
 }
