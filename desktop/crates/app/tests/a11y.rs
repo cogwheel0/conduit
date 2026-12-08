@@ -57,10 +57,12 @@ fn the_sidebar_and_palette_are_voiceover_operable() {
         )
     };
 
-    // The sidebar: search, header and footer controls, folders and rows.
+    // The sidebar: the top rows (New Chat first, in a named group ahead of
+    // the list), search, header and footer controls, folders and rows.
     for (role, label) in [
+        ("Tree", "Quick Access"),
+        ("TreeItem", "New Chat"),
         ("TextInput", "Search chats"),
-        ("Button", "New Chat"),
         ("Button", "Hide Sidebar"),
         ("Button", "Settings"),
         ("Button", "Sync Now"),
