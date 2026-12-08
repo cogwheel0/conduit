@@ -321,7 +321,37 @@ impl Stores {
             }
             ConnectionEvent::LocalDataReset { .. } => {}
             ConnectionEvent::Daemon(event) => self.on_event(event, cx),
+            ConnectionEvent::Reachable => self.read_failed_again(cx),
         }
+    }
+
+    /// The network came back, or the machine woke: every list whose last
+    /// read failed is read once more, and nothing else. Each store decides
+    /// what of its own failed (and is not being read already); a store
+    /// with a failed state of its own adds its `read_failed_again` here.
+    /// The Workspace pane's lists follow [`ConnectionEvent::Reachable`]
+    /// themselves (they are the pane's).
+    pub fn read_failed_again(&self, cx: &mut App) {
+        self.session.update(cx, |s, cx| s.read_failed_again(cx));
+        self.areas.update(cx, |a, cx| a.read_failed_again(cx));
+        self.hermes_rooms
+            .update(cx, |h, cx| h.read_failed_again(cx));
+        self.hermes_admin
+            .update(cx, |h, cx| h.read_failed_again(cx));
+        if self.session.read(cx).route(cx) == session::Route::Main {
+            self.chat_list.update(cx, |c, cx| c.read_failed_again(cx));
+        }
+    }
+
+    /// A chat's id moved (`route.remap`): what shows it follows, the page
+    /// noted as the Hermes connection's with it, and the reads on their way.
+    pub(crate) fn on_route_remap(&self, from: String, to: String, cx: &mut App) {
+        self.navigation
+            .update(cx, |n, cx| n.on_remap(&from, &to, cx));
+        let shown = self.navigation.read(cx).selection().clone();
+        self.hermes_admin
+            .update(cx, |a, _| a.on_remap(&from, &to, &shown));
+        self.router.update(cx, |r, cx| r.on_remap(from, to, cx));
     }
 
     fn on_event(&self, event: &Event, cx: &mut App) {
@@ -346,10 +376,7 @@ impl Stores {
                 self.toasts.update(cx, |t, cx| t.show(level, message, cx));
             }
             Event::RouteRemap(remap) => {
-                let (from, to) = (remap.from_id.clone(), remap.to_id.clone());
-                self.navigation
-                    .update(cx, |n, cx| n.on_remap(&from, &to, cx));
-                self.router.update(cx, |r, cx| r.on_remap(from, to, cx));
+                self.on_route_remap(remap.from_id.clone(), remap.to_id.clone(), cx);
             }
             Event::HermesChanged(_) => self.session.update(cx, |s, cx| s.refresh(cx)),
             // A second step, or a kept session turned away by its server:
@@ -388,7 +415,7 @@ impl Stores {
 }
 
 #[cfg(test)]
-mod event_tests {
+pub(crate) mod event_tests {
     use conduit_protocol::{AccountsChanged, methods};
     use gpui_kit::TestAppContext;
 
@@ -483,5 +510,40 @@ mod event_tests {
             .accounts
             .read_with(cx, |a, _| a.active().map(|a| a.id.clone()));
         assert_eq!(active.as_deref(), Some("b"));
+    }
+
+    /// Stores over `daemon` that hear the connection's events, as
+    /// [`Stores::install`] wires them, and the scratch folder they keep.
+    pub(crate) fn over_network(
+        daemon: &crate::stores::rpc::fake::FakeDaemon,
+        cx: &mut TestAppContext,
+    ) -> (Stores, tempfile::TempDir) {
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+            let s = stores.clone();
+            cx.subscribe(&stores.connection, move |_, event, cx| {
+                s.on_connection(event, cx)
+            })
+            .detach();
+            stores
+        });
+        (stores, temp)
+    }
+
+    /// The system's network monitor says offline, then online.
+    pub(crate) fn offline_then_online(stores: &Stores, cx: &mut TestAppContext) {
+        stores
+            .connection
+            .update(cx, |c, cx| c.set_online(false, cx));
+        cx.run_until_parked();
+        stores.connection.update(cx, |c, cx| c.set_online(true, cx));
+        cx.run_until_parked();
+    }
+
+    /// A read the gateway could not answer.
+    pub(crate) fn unreachable() -> conduit_daemon::RpcError {
+        conduit_daemon::protocol::error("hermes.unreachable", "gateway unreachable")
     }
 }

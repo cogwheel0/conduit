@@ -32,7 +32,7 @@ use gpui_kit::{
     Pixels, Role, ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, div, px,
 };
 
-use crate::actions::{AllowRequest, DenyRequest};
+use crate::actions::{AllowRequest, DenyRequest, SettingsChoice};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::Status;
@@ -600,6 +600,13 @@ impl Render for SetupWindow {
             .on_action(cx.listener(|this, _: &DenyRequest, _, cx| {
                 this.approvals.update(cx, |a, cx| a.deny(cx));
             }))
+            // A pop-up's native menu sends its pick from the window's focus,
+            // and a click on a pop-up leaves focus on the window itself,
+            // outside the form that drew it.
+            .on_action(cx.listener(|this, a: &SettingsChoice, window, cx| {
+                this.onboarding
+                    .update(cx, |o, cx| o.on_choice(a, window, cx));
+            }))
             .relative()
             .size_full()
             .child(content)
@@ -781,5 +788,75 @@ mod fit_tests {
         let apple = fit.requested.get().expect("measured again");
         // Its section title and its row.
         assert!(apple > plain + 60., "{plain} → {apple}");
+    }
+}
+
+#[cfg(test)]
+mod choice_tests {
+    use conduit_protocol::{Capabilities, DirectApiMode, methods};
+    use gpui_kit::{TestAppContext, VisualTestContext};
+
+    use super::*;
+    use crate::stores::rpc::fake::FakeDaemon;
+    use crate::views::direct::DirectView;
+    use crate::views::direct::form::{
+        Auth, LOCAL_OLLAMA_URL, MENU_API, MENU_AUTH, MENU_PRESET, Preset,
+    };
+    use crate::views::forms;
+
+    /// The setup window on Connect Directly, focus where the window put it.
+    fn connect_directly(cx: &mut TestAppContext) -> (Entity<DirectView>, &mut VisualTestContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::SystemCapabilities>(Capabilities::default());
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        stores
+            .session
+            .update(cx, |s, cx| s.preview_route(Some(Route::Onboarding), cx));
+        let (view, vcx) = cx.add_window_view(|window, cx| SetupWindow::new(stores, window, cx));
+        vcx.update(|window, _| window.activate_window());
+        let onboarding = view.read_with(vcx, |v, _| v.onboarding.clone());
+        onboarding.update_in(vcx, |o, window, cx| o.go(Step::Direct, window, cx));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        let direct = onboarding
+            .read_with(vcx, |o, _| o.direct_view())
+            .expect("Connect Directly shows its form");
+        (direct, vcx)
+    }
+
+    /// As a pop-up's native menu sends its pick: from the window's focus,
+    /// which a click on the pop-up leaves on the window itself, outside the
+    /// form.
+    fn pick(menu: &str, value: &str, vcx: &mut VisualTestContext) {
+        let choice = SettingsChoice {
+            menu: menu.into(),
+            value: value.into(),
+        };
+        vcx.update(|window, cx| window.dispatch_action(Box::new(choice), cx));
+        vcx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn a_pop_up_pick_with_focus_outside_the_form_changes_the_form(cx: &mut TestAppContext) {
+        let (direct, vcx) = connect_directly(cx);
+        assert_eq!(direct.read_with(vcx, |d, _| d.preset), Preset::OpenAi);
+
+        pick(MENU_API, "responses", vcx);
+        assert_eq!(
+            direct.read_with(vcx, |d, _| d.api_mode),
+            DirectApiMode::Responses
+        );
+
+        pick(MENU_PRESET, Preset::Ollama.value(), vcx);
+        let (preset, url) = direct.read_with(vcx, |d, cx| (d.preset, forms::text(&d.base_url, cx)));
+        assert_eq!(preset, Preset::Ollama, "the Provider Type pick was dropped");
+        assert_eq!(url, LOCAL_OLLAMA_URL, "the address follows the type");
+
+        pick(MENU_AUTH, Auth::None.value(), vcx);
+        assert_eq!(direct.read_with(vcx, |d, _| d.auth), Auth::None);
     }
 }

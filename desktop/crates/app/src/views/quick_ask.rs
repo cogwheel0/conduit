@@ -474,7 +474,7 @@ impl QuickAskView {
                     chat.store.update(cx, |s, cx| s.on_event(event, cx));
                 }
             }
-            ConnectionEvent::LocalDataReset { .. } => {}
+            ConnectionEvent::LocalDataReset { .. } | ConnectionEvent::Reachable => {}
         }
     }
 
