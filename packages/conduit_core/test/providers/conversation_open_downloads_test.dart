@@ -429,8 +429,9 @@ void main() {
         final session = await container.read(
           loadConversationProvider('local:hermes_sess_tide').future,
         );
-        await settle();
 
+        // The open asks the engine for its refresh before it answers, so
+        // there is nothing to wait for.
         check(session.messages.single.content).equals('hello');
         check(pulls).deepEquals(['small']);
         check(cycles).isEmpty();
