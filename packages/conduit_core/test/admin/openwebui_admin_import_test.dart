@@ -30,13 +30,12 @@ void main() {
       'Isolde Kettering,isolde@example.test,,user\n'
       ',nameless@example.test,tide-lamp-0006,user\n'
       'Nell Again,NELL@example.test,tide-lamp-0007,user\n'
-      '"Unclosed,quote@example.test,tide-lamp-0008,user\n'
       '  Caspian Thorne , caspian@example.test , tide-lamp-0009 , user  \n'
       // After a closing quote: only spaces, then a comma or the line's end.
       'Fern Ashby,fern@example.test,"tide-lamp-0010"extra,user\n'
       '"Gale" Marsh,gale@example.test,tide-lamp-0011,user\n'
       'Hale Dunmore,hale@example.test,"tide-lamp-0012"  ,"user"  \n'
-      // A repeat is of a ready row: line 9 isn't one, so line 17 is ready.
+      // A repeat is of a ready row: line 9 isn't one, so line 16 is ready.
       'Isolde Again,ISOLDE@example.test,tide-lamp-0013,user\n'
       'Isolde Third,isolde@example.test,tide-lamp-0014,user\n',
     );
@@ -52,13 +51,12 @@ void main() {
       '9 Isolde Kettering|isolde@example.test|user|none|noPassword',
       '10 |nameless@example.test|user|set|noName',
       '11 Nell Again|NELL@example.test|user|set|duplicateInFile',
-      '12 ||null|none|format',
-      '13 Caspian Thorne|caspian@example.test|user|set|null',
+      '12 Caspian Thorne|caspian@example.test|user|set|null',
+      '13 ||null|none|format',
       '14 ||null|none|format',
-      '15 ||null|none|format',
-      '16 Hale Dunmore|hale@example.test|user|set|null',
-      '17 Isolde Again|ISOLDE@example.test|user|set|null',
-      '18 Isolde Third|isolde@example.test|user|set|duplicateInFile',
+      '15 Hale Dunmore|hale@example.test|user|set|null',
+      '16 Isolde Again|ISOLDE@example.test|user|set|null',
+      '17 Isolde Third|isolde@example.test|user|set|duplicateInFile',
     ]);
     // A row prints neither its password nor its email.
     for (final r in parsed.rows) {
@@ -125,6 +123,37 @@ void main() {
     }
   });
 
+  test('a quote left open at a line\'s end takes the lines after it into '
+      'one row with a format problem, by its first line, so nothing inside '
+      'it is read as a row', () {
+    final parsed = users(
+      'Name,Email,Password,Role\n'
+      // An inner line that is a whole record by itself.
+      '"Nell, the first,nell@example.test,tide-lamp-0301,user\n'
+      'Quill Ashdown,quill@example.test,tide-lamp-0302,user\n'
+      'still Nell",nell2@example.test,tide-lamp-0303,user\n'
+      // Closed two lines later, then a good row.
+      'Wren,"wren@\n'
+      '\n'
+      'example.test",tide-lamp-0304,user\n'
+      'Odile Marsh,odile@example.test,tide-lamp-0305,user\n'
+      // Left open to the file's end.
+      '"Pax Holloway,pax@example.test,tide-lamp-0306,user\n'
+      'Caspian Thorne,caspian@example.test,tide-lamp-0307,user\n',
+    );
+    check(parsed.failure).isNull();
+    check(parsed.rows.map(row).toList()).deepEquals([
+      '2 ||null|none|format',
+      '5 ||null|none|format',
+      '8 Odile Marsh|odile@example.test|user|set|null',
+      '9 ||null|none|format',
+    ]);
+    // Rows after a record that runs on count once toward the limit, and a
+    // file of nothing but one such record is not empty.
+    final one = users('Name,Email,Password,Role\n"a\nb\nc\n');
+    check(one.rows.map(row).toList()).deepEquals(['2 ||null|none|format']);
+  });
+
   test('a members file takes a name and an email; the same rules for the '
       'email and repeats', () {
     final parsed = parseOpenWebUiImport(
@@ -188,6 +217,55 @@ void main() {
       final parsed = parseOpenWebUiImport(bytes, OpenWebUiImportKind.users);
       check(because: label, parsed.failure).equals(failure);
       if (failure != null) check(because: label, parsed.rows).isEmpty();
+    }
+    check(
+      because: 'every row of 1,000',
+      parseOpenWebUiImport(
+        utf8.encode(header + one * 1000),
+        OpenWebUiImportKind.users,
+      ).rows,
+    ).length.equals(1000);
+  });
+
+  test('the first row must name the kind\'s columns, in order; any other '
+      'header refuses the whole file, holding no row', () {
+    const users = OpenWebUiImportKind.users;
+    const members = OpenWebUiImportKind.members;
+    const row4 = 'Nell,nell@example.test,tide-lamp-0401,user\n';
+    const row2 = 'Nell,nell@example.test\n';
+    final cases = <(String, OpenWebUiImportKind, String, bool)>[
+      ('the web\'s template', users, 'Name,Email,Password,Role\n$row4', true),
+      (
+        'other case, spaces, quotes',
+        users,
+        ' name , "EMAIL", password ,ROLE \r\n$row4',
+        true,
+      ),
+      ('a BOM', users, '\uFEFFName,Email,Password,Role\n$row4', true),
+      ('members', members, 'Name,Email\n$row2', true),
+      (
+        'Password before Email',
+        users,
+        'Name,Password,Email,Role\n$row4',
+        false,
+      ),
+      ('three names', users, 'Name,Email,Password\n$row4', false),
+      ('a members header on a users import', users, 'Name,Email\n$row4', false),
+      (
+        'a users header on a members import',
+        members,
+        'Name,Email,Password,Role\n$row2',
+        false,
+      ),
+      ('no header at all', users, row4 + row4, false),
+    ];
+    for (final (label, kind, text, ok) in cases) {
+      final parsed = parseOpenWebUiImport(utf8.encode(text), kind);
+      check(
+        because: label,
+        parsed.failure,
+      ).equals(ok ? null : OpenWebUiImportFailure.header);
+      check(because: label, parsed.rows).length.equals(ok ? 1 : 0);
     }
   });
 

@@ -1451,6 +1451,7 @@ final class AdminService {
         OpenWebUiImportFailure.empty => AdminImportFailure.empty,
         OpenWebUiImportFailure.tooLarge => AdminImportFailure.tooLarge,
         OpenWebUiImportFailure.tooManyRows => AdminImportFailure.tooManyRows,
+        OpenWebUiImportFailure.header => AdminImportFailure.header,
       });
     }
     final ready = {

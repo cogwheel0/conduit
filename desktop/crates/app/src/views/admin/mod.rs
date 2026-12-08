@@ -306,9 +306,7 @@ impl AdminWindow {
                     {
                         // Someone added: the group is read again when next
                         // shown.
-                        if this.import.as_ref().is_some_and(|i| {
-                            i.outcomes.values().any(|o| *o == import::RowOutcome::Added)
-                        }) {
+                        if this.import.as_ref().is_some_and(|i| i.may_have_written()) {
                             this.fresh.mark_behind(Section::Groups);
                         }
                         this.drop_import(cx);
@@ -2704,42 +2702,63 @@ mod tests {
             });
             vcx.run_until_parked();
         };
-        offer(true, vcx);
-        view.update(vcx, |v, _| {
-            let mut s =
-                import::ImportState::new("a".into(), AdminImportKind::Members, Some("g1".into()));
-            s.preview_request(1, "/tmp/members.csv".into());
-            s.adopt_preview(
-                1,
-                AdminImportPreview {
-                    account_id: "a".into(),
-                    import_id: "i7".into(),
-                    kind: AdminImportKind::Members,
-                    group_id: Some("g1".into()),
-                    rows: vec![AdminImportRow {
-                        line: 2,
-                        name: "Linden Marsh".into(),
-                        email: "linden@example.test".into(),
-                        role: None,
-                        has_password: false,
-                        problem: None,
-                    }],
-                    failure: None,
-                },
+        // Something may have reached the server: a row added, one not
+        // known, or one out when Groups went.
+        for (n, case) in ["added", "not known", "out"].into_iter().enumerate() {
+            offer(true, vcx);
+            view.update(vcx, |v, _| {
+                let mut s = import::ImportState::new(
+                    "a".into(),
+                    AdminImportKind::Members,
+                    Some("g1".into()),
+                );
+                s.preview_request(1, "/tmp/members.csv".into());
+                s.adopt_preview(
+                    1,
+                    AdminImportPreview {
+                        account_id: "a".into(),
+                        import_id: "i7".into(),
+                        kind: AdminImportKind::Members,
+                        group_id: Some("g1".into()),
+                        rows: vec![AdminImportRow {
+                            line: 2,
+                            name: "Linden Marsh".into(),
+                            email: "linden@example.test".into(),
+                            role: None,
+                            has_password: false,
+                            problem: None,
+                        }],
+                        failure: None,
+                    },
+                );
+                match case {
+                    "added" => {
+                        s.outcomes.insert(2, import::RowOutcome::Added);
+                    }
+                    "not known" => {
+                        s.outcomes.insert(2, import::RowOutcome::NotKnown);
+                    }
+                    _ => {
+                        let asked = s.import_of(false).unwrap();
+                        s.start(&asked, false);
+                        s.next_request(5);
+                    }
+                }
+                v.import = Some(s);
+                v.section = Section::Groups;
+                v.fresh = Freshness::default();
+            });
+            offer(false, vcx);
+            assert!(view.read_with(vcx, |v, _| v.import.is_none()), "{case}");
+            // The group is read again when Groups is next shown.
+            assert!(
+                view.update(vcx, |v, _| v.fresh.take_behind(Section::Groups)),
+                "{case}: Groups not behind"
             );
-            // One row already added before Groups went, shown in Groups.
-            s.outcomes.insert(2, import::RowOutcome::Added);
-            v.import = Some(s);
-            v.section = Section::Groups;
-            v.fresh = Freshness::default();
-        });
-        offer(false, vcx);
-        assert!(view.read_with(vcx, |v, _| v.import.is_none()));
-        // The group it added to is read again when Groups is next shown.
-        assert!(view.update(vcx, |v, _| v.fresh.take_behind(Section::Groups)));
-        let cancels = daemon.calls::<AdminImportCancel>();
-        assert_eq!(cancels.len(), 1);
-        assert_eq!(cancels[0]["importId"], "i7");
+            let cancels = daemon.calls::<AdminImportCancel>();
+            assert_eq!(cancels.len(), n + 1, "{case}");
+            assert_eq!(cancels[n]["importId"], "i7");
+        }
     }
 
     /// Someone added: the section the import was made in reads again, and
@@ -2827,8 +2846,20 @@ mod tests {
                 "no answer ended the import"
             );
         });
+        let lists = daemon
+            .calls::<conduit_protocol::methods::AdminUsersList>()
+            .len();
         daemon.once::<AdminImportCheck>(Err(RpcError::new(ErrorCode::NotFound)));
         check(vcx);
+        // A row not known may be a person made: Users, where the pane sends
+        // the administrator to look, is read again.
+        assert!(
+            daemon
+                .calls::<conduit_protocol::methods::AdminUsersList>()
+                .len()
+                > lists,
+            "Users not read again after the import ended with a row not known"
+        );
         view.read_with(vcx, |v, _| {
             let import = v.import.as_ref().unwrap();
             assert!(import.gone);
@@ -2841,6 +2872,21 @@ mod tests {
             daemon.calls::<AdminImportCheck>().len(),
             calls,
             "a click sent a check"
+        );
+        // Closing the pane over a row not known reads Users again too.
+        let lists = daemon
+            .calls::<conduit_protocol::methods::AdminUsersList>()
+            .len();
+        vcx.update(|window, cx| {
+            view.update(cx, |v, cx| v.leaving_import(window, cx, |_, _, _| {}))
+        });
+        vcx.run_until_parked();
+        assert!(view.read_with(vcx, |v, _| v.import.is_none()));
+        assert!(
+            daemon
+                .calls::<conduit_protocol::methods::AdminUsersList>()
+                .len()
+                > lists
         );
     }
 
@@ -2946,6 +2992,95 @@ mod tests {
         assert_eq!(questions(vcx), 1);
         answer(true, vcx);
         assert!(!panel_open(handle, vcx));
+    }
+
+    /// A preview that times out after a newer one was asked sends no cancel:
+    /// the newer preview already made it install nothing, and a cancel with
+    /// no id would end the newer import.
+    #[gpui_kit::test]
+    fn an_older_preview_timing_out_leaves_the_newer_import_alone(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use conduit_daemon::RpcError;
+        use conduit_protocol::methods::{AdminImportCancel, AdminImportPreview as Preview};
+        use conduit_protocol::{AdminImportKind, AdminImportPreview, AdminImportRow, ErrorCode};
+
+        let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        // A: held, then answered as timed out.
+        daemon.once::<Preview>(Err(RpcError::new(ErrorCode::Timeout)));
+        daemon.returns::<Preview>(AdminImportPreview {
+            account_id: "a".into(),
+            import_id: "b1".into(),
+            kind: AdminImportKind::Users,
+            group_id: None,
+            rows: vec![AdminImportRow {
+                line: 2,
+                name: "Nell Brightwater".into(),
+                email: "nell@example.test".into(),
+                role: None,
+                has_password: true,
+                problem: None,
+            }],
+            failure: None,
+        });
+        let held = daemon.hold_one::<Preview>(0);
+        let fresh = || import::ImportState::new("a".into(), AdminImportKind::Users, None);
+        view.update(vcx, |v, cx| {
+            v.import = Some(fresh());
+            v.read_import("/tmp/a.csv".into(), cx);
+        });
+        vcx.run_until_parked();
+        // The pane closed and opened again; B read and answered.
+        view.update(vcx, |v, cx| {
+            v.import = Some(fresh());
+            v.read_import("/tmp/b.csv".into(), cx);
+        });
+        vcx.run_until_parked();
+        drop(held);
+        vcx.run_until_parked();
+        assert!(
+            daemon.calls::<AdminImportCancel>().is_empty(),
+            "A's timeout ended B"
+        );
+        view.read_with(vcx, |v, _| {
+            let import = v.import.as_ref().unwrap();
+            assert!(import.import_of(false).is_some() && !import.gone);
+        });
+    }
+
+    /// Each row state says only what its answer said: a refusal only for a
+    /// refused row; a row Check Again found missing, or one whose lookup
+    /// couldn't be made, says that instead.
+    #[gpui_kit::test]
+    fn a_row_says_a_refusal_only_when_the_server_refused(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_protocol::{AdminImportKind, AdminRefusal};
+        use import::RowOutcome;
+
+        let (_daemon, _view, _, _, vcx) = admin_in_front(cx, false);
+        let l = vcx.update(|_, cx| cx.l10n().clone());
+        let import = import::ImportState::new("a".into(), AdminImportKind::Users, None);
+        let state = |o: RowOutcome| import_view::row_state(None, Some(o), false, &import, &l);
+        let rows = [
+            (
+                RowOutcome::Retry(None),
+                l.desktop_admin_import_not_found_when_checked(),
+            ),
+            (
+                RowOutcome::Retry(Some(AdminRefusal::NotSent)),
+                l.desktop_admin_import_not_added(&l.desktop_admin_import_nothing_sent()),
+            ),
+            (
+                RowOutcome::NotAdded(None),
+                l.desktop_admin_import_not_added(&l.desktop_admin_change_refused()),
+            ),
+            (
+                RowOutcome::NotAdded(Some(AdminRefusal::EmailTaken)),
+                l.desktop_admin_import_not_added(&l.desktop_admin_email_taken()),
+            ),
+        ];
+        for (outcome, said) in rows {
+            assert_eq!(state(outcome), said, "{outcome:?}");
+        }
     }
 
     /// An open import holds the window's ways out: while a row is out, ⌘W

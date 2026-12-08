@@ -191,11 +191,12 @@ impl ImportState {
             && !self.reading()
     }
 
-    /// Import: the rows still unsent; offered exactly when its question
-    /// would be asked.
+    /// Import: the rows still unsent, once no row is not known (those are
+    /// looked up first); offered exactly when its question would be asked.
     pub fn import_of(&self, window_busy: bool) -> Option<AskedImport> {
         let lines = self.unsent();
-        (self.idle(window_busy) && !lines.is_empty()).then(|| AskedImport {
+        let unknown = !self.lines_where(|o| *o == RowOutcome::NotKnown).is_empty();
+        (self.idle(window_busy) && !unknown && !lines.is_empty()).then(|| AskedImport {
             import_id: self.import_id().unwrap_or_default().to_string(),
             lines,
         })
@@ -306,8 +307,13 @@ impl ImportState {
             AdminChangeOutcome::Refused => RowOutcome::NotAdded(result.refusal),
         };
         self.outcomes.insert(line, outcome);
-        // Stopped, or nothing left: the run is over now.
-        if self.stopping || self.run.as_ref().is_some_and(|(_, q)| q.is_empty()) {
+        // Stopped, nothing left, or a row not known (the server didn't
+        // answer in time, so the next would likely wait as long): the run
+        // is over now.
+        if self.stopping
+            || outcome == RowOutcome::NotKnown
+            || self.run.as_ref().is_some_and(|(_, q)| q.is_empty())
+        {
             self.run = None;
             self.stopping = false;
         }
@@ -376,6 +382,27 @@ impl ImportState {
             account_id: self.account_id.clone(),
             import_id: self.import_id()?.to_string(),
         })
+    }
+
+    /// Something of this import may have reached the server: a row added,
+    /// not known, or out now.
+    pub fn may_have_written(&self) -> bool {
+        self.out.is_some()
+            || self
+                .outcomes
+                .values()
+                .any(|o| matches!(o, RowOutcome::Added | RowOutcome::NotKnown))
+    }
+
+    /// The preview's (ready, total), while it is one: none once the import
+    /// is gone, as its rows are then not sent.
+    pub fn ready_count(&self) -> Option<(usize, usize)> {
+        let preview = self.preview.as_ref()?;
+        if self.gone || preview.failure.is_some() {
+            return None;
+        }
+        let ready = preview.rows.iter().filter(|r| r.problem.is_none()).count();
+        Some((ready, preview.rows.len()))
     }
 
     /// (added, not added, not known, still unsent).
@@ -462,7 +489,7 @@ mod tests {
         type Step = fn() -> ImportState;
         // (Import, Retry, Check Again, Stop)
         type Offered = (bool, bool, bool, bool);
-        let rows: [(&str, Step, bool, Offered); 13] = [
+        let rows: [(&str, Step, bool, Offered); 15] = [
             (
                 "reading",
                 || {
@@ -569,7 +596,33 @@ mod tests {
                     s
                 },
                 false,
-                (true, false, true, false),
+                (false, false, true, false),
+            ),
+            (
+                "a send answered not known, rows after it",
+                || {
+                    let mut s = previewed("i1", &[None, None, None]);
+                    let asked = s.import_of(false).unwrap();
+                    s.start(&asked, false);
+                    send(&mut s, 2, AdminChangeOutcome::Unknown, false);
+                    s
+                },
+                false,
+                (false, false, true, false),
+            ),
+            (
+                "the not-known row found not there, rows after it",
+                || {
+                    let mut s = previewed("i1", &[None, None, None]);
+                    let asked = s.import_of(false).unwrap();
+                    s.start(&asked, false);
+                    send(&mut s, 2, AdminChangeOutcome::Unknown, false);
+                    assert!(s.start_check(false));
+                    send(&mut s, 3, AdminChangeOutcome::Refused, true);
+                    s
+                },
+                false,
+                (true, true, false, false),
             ),
             (
                 "a send answered no such import",
@@ -730,8 +783,10 @@ mod tests {
         let asked = s.import_of(false).unwrap();
         s.start(&asked, false);
         send(&mut s, 2, AdminChangeOutcome::Unknown, false);
-        send(&mut s, 3, AdminChangeOutcome::Unknown, false);
+        // The run ended there; a second row not known (its call got no
+        // answer, say) is set directly.
         assert!(s.next_request(4).is_none());
+        s.outcomes.insert(3, RowOutcome::NotKnown);
         assert!(s.start_check(false));
         assert_eq!(s.running(), Some(RunKind::Check));
         // Found: added. Not there: offered to send again, once all are known.
@@ -844,5 +899,43 @@ mod tests {
         // Choosing the file again starts over.
         s.preview_request(3, "/tmp/people.csv".into()).unwrap();
         assert!(!s.gone);
+    }
+
+    #[test]
+    fn a_row_answered_not_known_ends_the_run_and_a_check_that_cant_tell_ends_its_run() {
+        let mut s = previewed("i1", &[None, None, None]);
+        let asked = s.import_of(false).unwrap();
+        s.start(&asked, false);
+        send(&mut s, 2, AdminChangeOutcome::Unknown, false);
+        assert_eq!(s.running(), None, "the run went on past a not-known row");
+        assert!(s.next_request(3).is_none());
+        assert_eq!(s.summary(), (0, 0, 1, 2));
+        assert!(s.may_have_written());
+        // The check couldn't tell either: it ends too, the row still not
+        // known.
+        assert!(s.start_check(false));
+        send(&mut s, 4, AdminChangeOutcome::Unknown, false);
+        assert_eq!(s.running(), None);
+        assert_eq!(s.outcomes.get(&2), Some(&RowOutcome::NotKnown));
+        assert_eq!(s.leaving(), Leaving::Ask);
+    }
+
+    #[test]
+    fn the_ready_count_is_said_only_while_the_preview_is_one_and_a_write_may_have_happened_only_once_a_row_went()
+     {
+        let mut s = previewed("i1", &[None, Some(AdminImportProblem::Role)]);
+        assert_eq!(s.ready_count(), Some((1, 2)));
+        assert!(!s.may_have_written());
+        let asked = s.import_of(false).unwrap();
+        s.start(&asked, false);
+        s.next_request(2);
+        assert!(s.may_have_written(), "a row out");
+        s.call_gone(2);
+        assert_eq!(s.ready_count(), None, "rows not sent, said as ready");
+        assert!(!s.may_have_written());
+        let mut refused = previewed("", &[]);
+        refused.preview.as_mut().unwrap().failure =
+            Some(conduit_protocol::AdminImportFailure::Header);
+        assert_eq!(refused.ready_count(), None);
     }
 }

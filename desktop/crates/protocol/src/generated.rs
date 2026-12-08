@@ -1367,7 +1367,9 @@ pub enum AdminImportProblem {
     Unknown,
 }
 
-/// Why a whole import file is refused, holding no row.
+/// Why a whole import file is refused, holding no row. `header`: its first
+/// row doesn't name the kind's columns in order (Name, Email, Password,
+/// Role; or Name, Email).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AdminImportFailure {
     #[serde(rename = "unreadable")]
@@ -1380,6 +1382,8 @@ pub enum AdminImportFailure {
     TooManyRows,
     #[serde(rename = "notAdmin")]
     NotAdmin,
+    #[serde(rename = "header")]
+    Header,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]

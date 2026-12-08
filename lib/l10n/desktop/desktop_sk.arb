@@ -2499,6 +2499,7 @@
   "desktopAdminImportUnreadable": "Tento súbor sa nepodarilo prečítať.",
   "desktopAdminImportNoPreview": "Conduit nevrátil náhľad. Skúste to znova tlačidlom Vybrať súbor CSV…",
   "desktopAdminImportGone": "Tento import sa v Conduite skončil, takže z neho tu už nemožno nič odoslať ani overiť. Ak chcete pokračovať, pozrite sa v sekcii Používatelia alebo Členovia skupiny na ľudí z riadkov s neznámym výsledkom a potom súbor načítajte znova tlačidlom Vybrať súbor CSV…",
+  "desktopAdminImportHeader": "Prvý riadok súboru musí byť hlavička {header}, v tomto poradí.",
   "desktopAdminImportNotFoundWhenChecked": "Pri kontrole nenájdené",
   "desktopAdminImportEmpty": "Tento súbor nemá žiadne riadky na import.",
   "desktopAdminImportTooLarge": "Tento súbor má viac ako 1 MB.",

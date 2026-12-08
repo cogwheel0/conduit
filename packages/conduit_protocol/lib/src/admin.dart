@@ -864,8 +864,17 @@ enum AdminImportProblem {
   duplicateInFile,
 }
 
-/// Why a whole import file is refused, holding no row.
-enum AdminImportFailure { unreadable, empty, tooLarge, tooManyRows, notAdmin }
+/// Why a whole import file is refused, holding no row. [header]: its first
+/// row doesn't name the kind's columns in order (Name, Email, Password,
+/// Role; or Name, Email).
+enum AdminImportFailure {
+  unreadable,
+  empty,
+  tooLarge,
+  tooManyRows,
+  notAdmin,
+  header,
+}
 
 /// Params for `admin.import.preview`: the file the daemon reads, by its
 /// path (its bytes, passwords included, never cross the protocol).

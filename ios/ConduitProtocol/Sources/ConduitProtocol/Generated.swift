@@ -3111,13 +3111,16 @@ public enum AdminImportProblem: Codable, Hashable, Sendable {
   }
 }
 
-/// Why a whole import file is refused, holding no row.
+/// Why a whole import file is refused, holding no row. [header]: its first
+/// row doesn't name the kind's columns in order (Name, Email, Password,
+/// Role; or Name, Email).
 public enum AdminImportFailure: Codable, Hashable, Sendable {
   case unreadable
   case empty
   case tooLarge
   case tooManyRows
   case notAdmin
+  case header
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -3128,6 +3131,7 @@ public enum AdminImportFailure: Codable, Hashable, Sendable {
     case "tooLarge": self = .tooLarge
     case "tooManyRows": self = .tooManyRows
     case "notAdmin": self = .notAdmin
+    case "header": self = .header
     default: self = .unknown(rawValue)
     }
   }
@@ -3140,6 +3144,7 @@ public enum AdminImportFailure: Codable, Hashable, Sendable {
     case .tooLarge: return "tooLarge"
     case .tooManyRows: return "tooManyRows"
     case .notAdmin: return "notAdmin"
+    case .header: return "header"
     case .unknown(let raw): return raw
     }
   }

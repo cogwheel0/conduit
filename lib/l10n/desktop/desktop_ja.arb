@@ -2499,6 +2499,7 @@
   "desktopAdminImportUnreadable": "このファイルを読み込めませんでした。",
   "desktopAdminImportNoPreview": "Conduit からプレビューが返されませんでした。「CSVファイルを選択…」でもう一度お試しください。",
   "desktopAdminImportGone": "このインポートは Conduit で終了したため、ここからはもう送信も確認もできません。続けるには、結果が不明な行の人を「ユーザー」またはグループの「メンバー」で確認してから、「CSVファイルを選択…」でファイルをもう一度読み込んでください。",
+  "desktopAdminImportHeader": "このファイルの最初の行は、この順序の見出し {header} である必要があります。",
   "desktopAdminImportNotFoundWhenChecked": "確認時に見つかりません",
   "desktopAdminImportEmpty": "このファイルには読み込む行がありません。",
   "desktopAdminImportTooLarge": "このファイルは1 MBを超えています。",

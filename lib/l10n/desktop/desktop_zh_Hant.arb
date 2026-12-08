@@ -2499,6 +2499,7 @@
   "desktopAdminImportUnreadable": "無法讀取此檔案。",
   "desktopAdminImportNoPreview": "Conduit 未傳回預覽。請用「選擇 CSV 檔案…」重試。",
   "desktopAdminImportGone": "此匯入已在 Conduit 中結束，因此這裡無法再傳送或檢查其中的任何內容。要繼續，請在「使用者」或群組的「成員」中查看結果不明的列所對應的人，然後用「選擇 CSV 檔案…」重新讀取檔案。",
+  "desktopAdminImportHeader": "此檔案的第一列必須是依此順序排列的標題 {header}。",
   "desktopAdminImportNotFoundWhenChecked": "檢查時未找到",
   "desktopAdminImportEmpty": "此檔案沒有可匯入的列。",
   "desktopAdminImportTooLarge": "此檔案超過 1 MB。",

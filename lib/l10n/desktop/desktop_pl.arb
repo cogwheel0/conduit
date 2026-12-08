@@ -2499,6 +2499,7 @@
   "desktopAdminImportUnreadable": "Nie udało się odczytać tego pliku.",
   "desktopAdminImportNoPreview": "Conduit nie zwrócił podglądu. Spróbuj ponownie przyciskiem Wybierz plik CSV…",
   "desktopAdminImportGone": "Ten import zakończył się w Conduit, więc nie można tu już niczego z niego wysłać ani sprawdzić. Aby kontynuować, sprawdź w sekcji Użytkownicy lub Członkowie grupy osoby z wierszy o nieznanym wyniku, a potem wczytaj plik ponownie przyciskiem Wybierz plik CSV…",
+  "desktopAdminImportHeader": "Pierwszy wiersz pliku musi być nagłówkiem {header}, w tej kolejności.",
   "desktopAdminImportNotFoundWhenChecked": "Nie znaleziono podczas sprawdzania",
   "desktopAdminImportEmpty": "Ten plik nie ma wierszy do zaimportowania.",
   "desktopAdminImportTooLarge": "Ten plik ma ponad 1 MB.",

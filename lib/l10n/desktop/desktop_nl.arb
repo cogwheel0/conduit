@@ -2499,6 +2499,7 @@
   "desktopAdminImportUnreadable": "Dit bestand kon niet worden gelezen.",
   "desktopAdminImportNoPreview": "Conduit gaf geen voorbeeld terug. Probeer het opnieuw met Kies een CSV-bestand…",
   "desktopAdminImportGone": "Deze import is in Conduit beëindigd, dus hier kan er niets meer van worden verzonden of gecontroleerd. Kijk om verder te gaan bij Gebruikers, of bij Leden van de groep, naar de mensen uit rijen met een onbekende uitkomst en lees het bestand daarna opnieuw met Kies een CSV-bestand…",
+  "desktopAdminImportHeader": "De eerste rij van het bestand moet de kopregel {header} zijn, in die volgorde.",
   "desktopAdminImportNotFoundWhenChecked": "Niet gevonden bij controle",
   "desktopAdminImportEmpty": "Dit bestand heeft geen rijen om te importeren.",
   "desktopAdminImportTooLarge": "Dit bestand is groter dan 1 MB.",

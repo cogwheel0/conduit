@@ -2499,6 +2499,7 @@
   "desktopAdminImportUnreadable": "No se pudo leer este archivo.",
   "desktopAdminImportNoPreview": "Conduit no devolvió una vista previa. Vuelve a intentarlo con Elegir un archivo CSV…",
   "desktopAdminImportGone": "Esta importación ha terminado en Conduit, así que aquí ya no se puede enviar ni comprobar nada de ella. Para continuar, busca en Usuarios, o en Miembros del grupo, a las personas de las filas con resultado desconocido y vuelve a leer el archivo con Elegir un archivo CSV…",
+  "desktopAdminImportHeader": "La primera fila del archivo debe ser el encabezado {header}, en ese orden.",
   "desktopAdminImportNotFoundWhenChecked": "No encontrado al comprobar",
   "desktopAdminImportEmpty": "Este archivo no tiene filas para importar.",
   "desktopAdminImportTooLarge": "Este archivo supera 1 MB.",

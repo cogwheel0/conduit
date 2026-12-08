@@ -2499,6 +2499,7 @@
   "desktopAdminImportUnreadable": "Ce fichier n’a pas pu être lu.",
   "desktopAdminImportNoPreview": "Conduit n’a pas renvoyé d’aperçu. Réessayez avec Choisir un fichier CSV…",
   "desktopAdminImportGone": "Cette importation est terminée dans Conduit : plus rien ne peut en être envoyé ni vérifié ici. Pour continuer, cherchez dans Utilisateurs, ou dans Membres du groupe, les personnes des lignes au résultat inconnu, puis relisez le fichier avec Choisir un fichier CSV…",
+  "desktopAdminImportHeader": "La première ligne du fichier doit être l’en-tête {header}, dans cet ordre.",
   "desktopAdminImportNotFoundWhenChecked": "Introuvable lors de la vérification",
   "desktopAdminImportEmpty": "Ce fichier n’a aucune ligne à importer.",
   "desktopAdminImportTooLarge": "Ce fichier dépasse 1 Mo.",

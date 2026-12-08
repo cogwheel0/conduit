@@ -9,8 +9,10 @@ enum OpenWebUiImportKind { users, members }
 
 /// What is wrong with one row; such a row is never sent.
 enum OpenWebUiImportProblem {
-  /// Not the kind's number of columns, a quote left open, or anything but
-  /// spaces after a closing quote. Such a row keeps nothing of its columns.
+  /// Not the kind's number of columns, a quote left open, anything but
+  /// spaces after a closing quote, or a quoted field running over a line
+  /// break (taking the lines after it with it). Such a row keeps nothing of
+  /// its columns.
   format,
 
   /// Not admin, user or pending.
@@ -42,7 +44,20 @@ enum OpenWebUiImportFailure {
 
   /// More rows than [openWebUiImportMaxRows].
   tooManyRows,
+
+  /// The first row isn't the kind's header ([openWebUiImportHeader]), so
+  /// no column can be trusted to be what its place says.
+  header,
 }
+
+/// The header an import file must start with, in this order (compared
+/// without case, trimmed; a field may be quoted, and a BOM is ignored).
+/// The web ignores the header; here a file whose columns are named in
+/// another order is refused rather than read by position.
+List<String> openWebUiImportHeader(OpenWebUiImportKind kind) => switch (kind) {
+  OpenWebUiImportKind.users => const ['Name', 'Email', 'Password', 'Role'],
+  OpenWebUiImportKind.members => const ['Name', 'Email'],
+};
 
 const openWebUiImportMaxRows = 1000;
 const openWebUiImportMaxBytes = 1024 * 1024;
@@ -86,8 +101,13 @@ final class OpenWebUiImportParse {
 /// Reads an import file as the web does: the first line is the header, a
 /// blank line is skipped, `\r\n` or `\n` ends a line, and each column is
 /// trimmed. Also: a field may be in double quotes (`""` inside is a
-/// quote), so a name may hold a comma. The bytes
-/// are only read here; nothing of them is kept but the rows.
+/// quote), so a name may hold a comma; the header must name the kind's
+/// columns ([openWebUiImportHeader]). A field with a line break in it isn't
+/// supported (the web splits on lines too): a quote still open at a line's
+/// end takes the lines after it, up to its closing quote or the file's end,
+/// into one row with a format problem, by its first line, so no line
+/// inside it is read as a row of its own. The bytes are only read here;
+/// nothing of them is kept but the rows.
 OpenWebUiImportParse parseOpenWebUiImport(
   List<int> bytes,
   OpenWebUiImportKind kind,
@@ -103,15 +123,35 @@ OpenWebUiImportParse parseOpenWebUiImport(
       OpenWebUiImportFailure.unreadable,
     );
   }
-  // A leading BOM sits in the header, which is skipped.
-  final lines = text.split('\n');
-  final taken = <(int, String)>[];
+  final lines = [
+    for (final l in text.split('\n'))
+      l.endsWith('\r') ? l.substring(0, l.length - 1) : l,
+  ];
+  if (lines.every((l) => l.trim().isEmpty || l.trim() == '\uFEFF')) {
+    return const OpenWebUiImportParse.failed(OpenWebUiImportFailure.empty);
+  }
+  final header = _fields(lines.first.replaceFirst('\uFEFF', ''));
+  final wanted = openWebUiImportHeader(kind);
+  if (header == null ||
+      header.length != wanted.length ||
+      [
+        for (var i = 0; i < wanted.length; i++)
+          header[i].toLowerCase() == wanted[i].toLowerCase(),
+      ].contains(false)) {
+    return const OpenWebUiImportParse.failed(OpenWebUiImportFailure.header);
+  }
+  // Each record by its first line; a record whose quote is still open at a
+  // line's end runs on (null text: it has a line break in a field).
+  final taken = <(int, String?)>[];
   for (var i = 1; i < lines.length; i++) {
-    final line = lines[i].endsWith('\r')
-        ? lines[i].substring(0, lines[i].length - 1)
-        : lines[i];
-    if (line.trim().isEmpty) continue;
-    taken.add((i + 1, line));
+    if (lines[i].trim().isEmpty) continue;
+    final first = i;
+    var open = _quoteOpen(lines[i], false);
+    while (open && i + 1 < lines.length) {
+      i++;
+      open = _quoteOpen(lines[i], true);
+    }
+    taken.add((first + 1, i == first ? lines[first] : null));
   }
   if (taken.isEmpty) {
     return const OpenWebUiImportParse.failed(OpenWebUiImportFailure.empty);
@@ -125,7 +165,7 @@ OpenWebUiImportParse parseOpenWebUiImport(
   final seen = <String>{};
   final rows = <OpenWebUiImportRow>[];
   for (final (line, text) in taken) {
-    final fields = _fields(text);
+    final fields = text == null ? null : _fields(text);
     // Without the file's exact columns, no column can be told from another
     // (a password may sit where the email should): nothing of it is kept.
     if (fields == null || fields.length != columns) {
@@ -176,6 +216,33 @@ OpenWebUiImportParse parseOpenWebUiImport(
     );
   }
   return OpenWebUiImportParse.rows(List.unmodifiable(rows));
+}
+
+/// Whether a quote is still open at the end of [line], read as [_fields]
+/// reads quotes, starting [quoted] when the line before ended inside one.
+bool _quoteOpen(String line, bool quoted) {
+  // A quote opens only at a field's start, before anything but spaces.
+  var canOpen = !quoted;
+  for (var i = 0; i < line.length; i++) {
+    final c = line[i];
+    if (quoted) {
+      if (c == '"') {
+        if (i + 1 < line.length && line[i + 1] == '"') {
+          i++;
+          continue;
+        }
+        quoted = false;
+        canOpen = false;
+      }
+    } else if (c == ',') {
+      canOpen = true;
+    } else if (c == '"' && canOpen) {
+      quoted = true;
+    } else if (c.trim().isNotEmpty) {
+      canOpen = false;
+    }
+  }
+  return quoted;
 }
 
 /// A line's fields, each trimmed; null for a quote left open, or for

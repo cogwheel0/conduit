@@ -24,6 +24,15 @@ use crate::shell::sheet::SheetSpec;
 /// What one of the pane's buttons does.
 type PaneAction = Rc<dyn Fn(&mut AdminWindow, &mut Window, &mut Context<AdminWindow>)>;
 
+/// The app's latest preview, by number: a preview that times out after a
+/// newer one was asked needs no cancel (the newer one made it install
+/// nothing), and one with no id would end the newer import. App-wide, as
+/// the daemon's rule is per connection and a closed window can't say.
+#[derive(Default)]
+struct LatestPreview(u64);
+
+impl gpui_kit::Global for LatestPreview {}
+
 impl AdminWindow {
     /// A change of the window's is out: nothing of the import starts.
     pub(super) fn import_window_busy(&self) -> bool {
@@ -81,8 +90,10 @@ impl AdminWindow {
     /// The daemon reads the file. The read outlives the pane and the window:
     /// an answer no import takes (the pane closed, another file chosen, the
     /// window gone) has its rows dropped at once, and a call that gave up
-    /// (the daemon may still be reading) cancels whatever the window holds
-    /// or reads there, so none stay held.
+    /// while still the app's latest preview (the daemon may still be
+    /// reading) cancels whatever the app holds or reads there, so none stay
+    /// held. An older one needs nothing: the newer preview, sent first on
+    /// the same connection, already made it install nothing.
     pub(super) fn read_import(&mut self, path: String, cx: &mut Context<Self>) {
         let generation = self.groups.next_read();
         let Some(request) = self
@@ -94,6 +105,11 @@ impl AdminWindow {
         };
         let rpc = self.rpc(cx);
         let account_id = request.account_id.clone();
+        let mine = {
+            let latest = cx.default_global::<LatestPreview>();
+            latest.0 += 1;
+            latest.0
+        };
         let call = cx.background_spawn(rpc.call::<methods::AdminImportPreview>(&request));
         cx.spawn(async move |this, cx| {
             let result = call.await;
@@ -114,6 +130,8 @@ impl AdminWindow {
                     taken
                 })
                 .unwrap_or(false);
+            let latest =
+                cx.update(|cx| cx.try_global::<LatestPreview>().map(|l| l.0)) == Some(mine);
             let key = match &result {
                 Ok(preview) if !taken && !preview.import_id.is_empty() => {
                     Some(conduit_protocol::AdminImportKey {
@@ -122,7 +140,7 @@ impl AdminWindow {
                     })
                 }
                 // No import id ever came: whatever the window has there.
-                Err(e) if e.code == conduit_protocol::ErrorCode::Timeout => {
+                Err(e) if latest && e.code == conduit_protocol::ErrorCode::Timeout => {
                     Some(conduit_protocol::AdminImportKey {
                         account_id,
                         import_id: String::new(),
@@ -227,18 +245,7 @@ impl AdminWindow {
     /// again now, and the other when next shown (a members import changes
     /// people's groups; a users import, Add Members' people).
     pub(super) fn import_ended(&mut self, cx: &mut Context<Self>) {
-        let Some(import) = self.import.as_ref() else {
-            return;
-        };
-        if import.outcomes.values().any(|o| *o == RowOutcome::Added) {
-            let made_in = match import.kind {
-                AdminImportKind::Members => Section::Groups,
-                _ => Section::Users,
-            };
-            let shown = self.section;
-            self.fresh.change_ended(made_in, shown);
-            self.refresh_section(shown, cx);
-        }
+        self.import_may_have_written(cx);
         cx.notify();
     }
 
@@ -303,7 +310,27 @@ impl AdminWindow {
         .detach();
     }
 
+    /// Something of the import may have reached the server (a row added,
+    /// not known, or out): the section shown reads again now, and the others
+    /// when next shown. A row stays not known until a check settles it.
+    fn import_may_have_written(&mut self, cx: &mut Context<Self>) {
+        let Some(import) = self.import.as_ref() else {
+            return;
+        };
+        if !import.may_have_written() {
+            return;
+        }
+        let made_in = match import.kind {
+            AdminImportKind::Members => Section::Groups,
+            _ => Section::Users,
+        };
+        let shown = self.section;
+        self.fresh.change_ended(made_in, shown);
+        self.refresh_section(shown, cx);
+    }
+
     pub(super) fn drop_import(&mut self, cx: &mut Context<Self>) {
+        self.import_may_have_written(cx);
         if let Some(cancel) = self.import.take().and_then(|i| i.cancel_of()) {
             let call = self.rpc(cx).call::<methods::AdminImportCancel>(&cancel);
             cx.background_spawn(async move {
@@ -364,10 +391,17 @@ impl AdminWindow {
                     AdminImportFailure::TooLarge => l.desktop_admin_import_too_large(),
                     AdminImportFailure::TooManyRows => l.desktop_admin_import_too_many_rows(1000),
                     AdminImportFailure::NotAdmin => l.desktop_admin_not_admin(server),
+                    // The column names are the file's own words, in every
+                    // language.
+                    AdminImportFailure::Header => {
+                        l.desktop_admin_import_header(match import.kind {
+                            AdminImportKind::Members => "Name, Email",
+                            _ => "Name, Email, Password, Role",
+                        })
+                    }
                 })
             });
         let rows = preview.as_ref().map(|p| p.rows.clone()).unwrap_or_default();
-        let ready = rows.iter().filter(|r| r.problem.is_none()).count();
         let (added, not_added, not_known, _) = import.summary();
         let status = match import.progress() {
             Some((RunKind::Send, done, total)) => {
@@ -381,10 +415,9 @@ impl AdminWindow {
                 not_added as i64,
                 not_known as i64,
             )),
-            None if preview.is_some() && failure.is_none() => {
-                Some(l.desktop_admin_import_ready_count(ready as i64, rows.len() as i64))
-            }
-            None => None,
+            None => import.ready_count().map(|(ready, total)| {
+                l.desktop_admin_import_ready_count(ready as i64, total as i64)
+            }),
         };
         let button =
             |id: &'static str, label: String, enabled: bool, primary: bool, act: PaneAction| {
@@ -589,7 +622,7 @@ impl AdminWindow {
 
 /// What a row says: its problem, or its outcome, or that it is ready (or
 /// wasn't sent, once a run has ended without it).
-fn row_state(
+pub(super) fn row_state(
     problem: Option<AdminImportProblem>,
     outcome: Option<RowOutcome>,
     running: bool,

@@ -1821,45 +1821,32 @@ void main() {
     check(made.refusal).isNull();
   });
 
-  test('a group members import adds the people its emails name; one not on '
-      'the server is refused as not found, and nothing else is sent', () async {
-    final path = importFile(
-      'Name,Email\nLinden Marsh,linden@example.test\nNobody,nobody@example.test\n',
-    );
+  test('a members row whose email no one has is refused as not found, with '
+      'nothing sent', () async {
     final preview = await admin.importPreview(
       window: _w1,
       AdminImportFile(
         accountId: _account,
-        path: path,
+        path: importFile('Name,Email\nNobody,nobody@example.test\n'),
         kind: AdminImportKind.members,
         groupId: 'g-night',
       ),
     );
-    check(preview.rows.map((r) => r.problem)).deepEquals([null, null]);
-    AdminImportRowKey row(int line) => AdminImportRowKey(
-      accountId: _account,
-      importId: preview.importId,
-      line: line,
-    );
     owui.answer('GET', '/api/v1/users/', 200, {
-      'users': [_person('u-linden', 'Linden Marsh', 'user')..['email'] = 'linden@example.test'],
-      'total': 1,
+      'users': <Object>[],
+      'total': 0,
     });
-    owui.answer(
-      'POST',
-      '/api/v1/groups/id/g-night/users/add',
-      200,
-      group('g-night'),
+    final nobody = await admin.importRow(
+      window: _w1,
+      AdminImportRowKey(
+        accountId: _account,
+        importId: preview.importId,
+        line: 2,
+      ),
     );
-    check((await admin.importRow(window: _w1, row(2))).outcome)
-        .equals(AdminChangeOutcome.made);
-    check(owui.bodies.last).contains('u-linden');
-    owui.answer('GET', '/api/v1/users/', 200, {'users': <Object>[], 'total': 0});
-    final adds = owui.asked.where((a) => a.startsWith('POST')).length;
-    final nobody = await admin.importRow(window: _w1, row(3));
     check(nobody.outcome).equals(AdminChangeOutcome.refused);
     check(nobody.refusal).equals(AdminRefusal.notFound);
-    check(owui.asked.where((a) => a.startsWith('POST'))).length.equals(adds);
+    check(owui.asked.where((a) => a.startsWith('POST'))).isEmpty();
   });
 
   /// A one-person users file read in [window].

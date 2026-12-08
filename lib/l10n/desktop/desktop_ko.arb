@@ -2499,6 +2499,7 @@
   "desktopAdminImportUnreadable": "이 파일을 읽을 수 없습니다.",
   "desktopAdminImportNoPreview": "Conduit에서 미리 보기를 받지 못했습니다. 'CSV 파일 선택…'으로 다시 시도하세요.",
   "desktopAdminImportGone": "이 가져오기는 Conduit에서 끝나서 여기서는 더 이상 보내거나 확인할 수 없습니다. 계속하려면 결과를 알 수 없는 행의 사람을 '사용자' 또는 그룹의 '멤버'에서 확인한 다음 'CSV 파일 선택…'으로 파일을 다시 읽으세요.",
+  "desktopAdminImportHeader": "이 파일의 첫 행은 이 순서의 머리글 {header}여야 합니다.",
   "desktopAdminImportNotFoundWhenChecked": "확인 시 찾을 수 없음",
   "desktopAdminImportEmpty": "이 파일에 가져올 행이 없습니다.",
   "desktopAdminImportTooLarge": "이 파일이 1MB를 넘습니다.",
