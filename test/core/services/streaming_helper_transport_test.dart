@@ -1674,7 +1674,8 @@ void main() {
       );
     }
 
-    for (final terminal in ['cancel', 'json']) {
+    // Open WebUI 0.14.0 names the cancel `chat:runs:cancel`.
+    for (final terminal in ['cancel', 'runs cancel', 'json']) {
       for (final empty in [false, true]) {
         test(
           '$terminal applies ${empty ? 'empty' : 'final'} output before ending',
@@ -1723,8 +1724,9 @@ void main() {
             );
             addTearDown(active.disposeWatchdog);
             await pumpMicrotasks();
-            if (terminal == 'cancel') {
-              registrar.emitChatEvent('chat:tasks:cancel', {
+            if (terminal != 'json') {
+              final named = terminal == 'cancel' ? 'tasks' : 'runs';
+              registrar.emitChatEvent('chat:$named:cancel', {
                 'output': output,
               }, messageId: 'msg-1');
               await pumpMicrotasks();

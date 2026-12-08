@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.124.0";
+pub const PROTOCOL_VERSION: &str = "1.126.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14096,7 +14096,7 @@ pub struct SignOutAll {
 /// The Open WebUI account's API key and two-step verification status, as
 /// Settings › Profile shows them. Reply to `profile.security`. Carries no
 /// secret: the key's value comes only from `profile.apiKey.get`, when it is
-/// shown or copied.
+/// shown or copied, and from `profile.apiKey.create`, when it is made.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountSecurityDto {
@@ -14107,6 +14107,12 @@ pub struct AccountSecurityDto {
     /// The account has an API key.
     #[serde(default)]
     pub has_api_key: bool,
+    /// The server shows a key once, when it is made (Open WebUI from
+    /// 0.14.0): `profile.apiKey.get` then answers a hint of the key, which
+    /// is never offered to copy. For a server whose version could not be
+    /// read, whether the key it holds reads as a hint.
+    #[serde(default)]
+    pub api_key_shown_once: bool,
     /// Two-step verification, or null when there is none to show: the
     /// server could not say for this session (one signed in with an API
     /// key), or `twoStepUnread`.
@@ -14164,10 +14170,43 @@ impl std::fmt::Debug for AccountTwoStepCode {
 
 /// Reply to `profile.apiKey.get`: the key. The window keeps it only while
 /// it shows or copies it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiKeyValue {
     pub key: String,
+    /// `key` is only a hint of the key (`sk-…abcd`), from a server that
+    /// shows a key once: shown as a hint and never copied. For a server
+    /// whose version could not be read, the value's own shape says which it
+    /// is. It is kept as secret as a key all the same.
+    #[serde(default)]
+    pub hint: bool,
+}
+
+impl std::fmt::Debug for ApiKeyValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ApiKeyValue(<redacted>)")
+    }
+}
+
+/// Reply to `profile.apiKey.create`: the key was made.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiKeyCreated {
+    /// The new key, from the answer that made it, or null when that answer
+    /// carried none that could be read: the window then reads the key back
+    /// (`profile.apiKey.get`), as far as the server shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// The server shows a key once, or may be such a server: `key` cannot
+    /// be read again.
+    #[serde(default)]
+    pub shown_once: bool,
+}
+
+impl std::fmt::Debug for ApiKeyCreated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ApiKeyCreated(<redacted>)")
+    }
 }
 
 /// One of the Open WebUI account's user variables: a name, and the value
@@ -19604,7 +19643,8 @@ pub mod methods {
         type Result = super::AccountSecurityDto;
     }
 
-    /// The account's API key, to show or copy it.
+    /// The account's API key, to show or copy it, or only a hint of it from
+    /// a server that shows a key once (`ApiKeyValue`).
     ///
     /// `profile.apiKey.get`: no params -> ApiKeyValue.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -19616,17 +19656,18 @@ pub mod methods {
         type Result = super::ApiKeyValue;
     }
 
-    /// A new API key, in place of any the account had. Its value is never
-    /// in the reply: `profile.security` and `profile.apiKey.get` read it back.
+    /// A new API key, in place of any the account had, with its value
+    /// (`ApiKeyCreated`): a server that shows a key once shows it nowhere
+    /// else.
     ///
-    /// `profile.apiKey.create`: AccountChangeRef -> OkResult.
+    /// `profile.apiKey.create`: AccountChangeRef -> ApiKeyCreated.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct ProfileApiKeyCreate;
 
     impl RpcMethod for ProfileApiKeyCreate {
         const NAME: &'static str = "profile.apiKey.create";
         type Params = super::AccountChangeRef;
-        type Result = super::OkResult;
+        type Result = super::ApiKeyCreated;
     }
 
     /// Deletes the account's API key.
@@ -25278,7 +25319,7 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "profile.apiKey.create",
         params: Some("AccountChangeRef"),
-        result: Some("OkResult"),
+        result: Some("ApiKeyCreated"),
     },
     MethodSpec {
         name: "profile.apiKey.delete",
@@ -28481,6 +28522,7 @@ pub mod conformance {
         "AnswerNotice",
         "AnswerRef",
         "AnswerText",
+        "ApiKeyCreated",
         "ApiKeyLogin",
         "ApiKeyValue",
         "AppPreferences",
@@ -29294,6 +29336,7 @@ pub mod conformance {
             "AnswerNotice" => roundtrip::<super::AnswerNotice>(json),
             "AnswerRef" => roundtrip::<super::AnswerRef>(json),
             "AnswerText" => roundtrip::<super::AnswerText>(json),
+            "ApiKeyCreated" => roundtrip::<super::ApiKeyCreated>(json),
             "ApiKeyLogin" => roundtrip::<super::ApiKeyLogin>(json),
             "ApiKeyValue" => roundtrip::<super::ApiKeyValue>(json),
             "AppPreferences" => roundtrip::<super::AppPreferences>(json),

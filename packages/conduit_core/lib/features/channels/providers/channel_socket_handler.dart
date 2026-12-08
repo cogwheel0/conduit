@@ -1,13 +1,17 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:clock/clock.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/models/channel_message.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
 
+import 'package:conduit_core/services/openwebui_response_stream.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/persisted_message_content.dart';
 
 import 'channel_providers.dart';
 
@@ -42,6 +46,28 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
   Object? _subscriptionAuthSessionEpoch;
   final Map<String, Timer> _typingTimers = {};
   int _subscriptionGeneration = 0;
+
+  /// The replies a model is writing in the channel, by message id. Open
+  /// WebUI 0.14.0 sends each as `message:response:completion` events, one
+  /// per piece of text, and a `message:update` once it has all of it.
+  final Map<String, _ReplyStream> _replyStreams = {};
+
+  /// The thread of each reply that arrived while subscribed. A reply's
+  /// stream events name the reply alone.
+  final Map<String, String> _replyThreads = {};
+
+  /// The replies whose text so far is being read (null), or could not be
+  /// (when): a list holds a reply without its output items, and stream
+  /// events add to them.
+  final Map<String, DateTime?> _replyReads = {};
+
+  /// How long after a read of a reply failed the next event asks again.
+  static const _replyReadRetry = Duration(seconds: 2);
+
+  /// Shows what [_replyStreams] have added up to: one change of the list
+  /// for the events of [_replyStreamInterval], not one each.
+  Timer? _replyStreamFlush;
+  static const _replyStreamInterval = Duration(milliseconds: 100);
 
   @override
   void build() {
@@ -125,6 +151,12 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
       timer.cancel();
     }
     _typingTimers.clear();
+
+    _replyStreamFlush?.cancel();
+    _replyStreamFlush = null;
+    _replyStreams.clear();
+    _replyThreads.clear();
+    _replyReads.clear();
   }
 
   /// Emits a read-status update to the server via socket.
@@ -196,16 +228,31 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
       switch (type) {
         case 'message':
           if (data is Map<String, dynamic>) {
+            final id = data['id'];
+            final parentId = data['parent_id'];
+            if (id is String && parentId is String && parentId.isNotEmpty) {
+              _replyThreads[id] = parentId;
+            }
             unawaited(_prependHydratedMessage(channelId, data, generation));
           }
         case 'message:update':
           if (data is Map<String, dynamic>) {
+            // The message as the server holds it: what its stream events
+            // added up to here gives way to it.
+            _replyStreams.remove(data['id']);
+            _replyReads.remove(data['id']);
             unawaited(_updateHydratedMessage(channelId, data, generation));
+          }
+        case 'message:response:completion':
+          if (data is Map<String, dynamic>) {
+            _applyReplyStreamEvent(channelId, data, generation);
           }
         case 'message:delete':
           final messageId = data is Map
               ? data['id'] as String?
               : data as String?;
+          _replyStreams.remove(messageId);
+          _replyReads.remove(messageId);
           if (messageId != null) {
             final parentId = data is Map ? data['parent_id'] as String? : null;
             _applyToOwner(
@@ -255,6 +302,145 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
         stackTrace: st,
       );
     }
+  }
+
+  /// Adds one event of a model's reply to what the reply has so far.
+  void _applyReplyStreamEvent(
+    String channelId,
+    Map<String, dynamic> data,
+    int generation,
+  ) {
+    final id = data['id'];
+    final event = data['event'];
+    if (id is! String || event is! Map) return;
+    var stream = _replyStreams[id];
+    if (stream == null) {
+      final message = _loadedMessage(channelId, _replyThreads[id], id);
+      // Not in a list that is loaded: the reply is read whole with its list.
+      if (message == null) return;
+      final held = message.data;
+      if (held == null) {
+        // As the web client: events are left out until the reply's text so
+        // far is read, which they then add to.
+        final failedAt = _replyReads[id];
+        if (!_replyReads.containsKey(id) ||
+            (failedAt != null &&
+                clock.now().difference(failedAt) >= _replyReadRetry)) {
+          _replyReads[id] = null;
+          unawaited(_readReplySoFar(channelId, id, generation));
+        }
+        return;
+      }
+      stream = _replyStreams[id] = _ReplyStream(
+        _replyThreads[id],
+        _outputItems(held),
+      );
+    }
+    stream.output = applyOpenWebUIResponseStreamEvent(stream.output, event);
+    stream.shown = false;
+    _replyStreamFlush ??= Timer(
+      _replyStreamInterval,
+      () => _showReplyStreams(channelId, generation),
+    );
+  }
+
+  /// Reads the reply [id] as the server has it now, its stream included, so
+  /// that the events after it have the text before them to add to.
+  Future<void> _readReplySoFar(
+    String channelId,
+    String id,
+    int generation,
+  ) async {
+    final api = ref.read(apiServiceProvider);
+    Map<String, dynamic>? data;
+    try {
+      data = await api?.getMessageData(channelId, id);
+    } catch (e, st) {
+      DebugLogger.error(
+        'reply-read-failed',
+        scope: 'channels/socket',
+        error: e,
+        stackTrace: st,
+      );
+    }
+    // A `message:update` meanwhile is the whole reply: nothing to add to.
+    if (!_replyReads.containsKey(id) ||
+        !_ownsSubscription(channelId, generation) ||
+        !identical(ref.read(apiServiceProvider), api)) {
+      return;
+    }
+    final message = _loadedMessage(channelId, _replyThreads[id], id);
+    if (data == null || message == null) {
+      // Asked again by an event after a pause, not by each one.
+      _replyReads[id] = clock.now();
+      return;
+    }
+    final output = _outputItems(data);
+    _replyStreams[id] = _ReplyStream(_replyThreads[id], output);
+    final text = outputItemsMessageText(output);
+    _applyUpdate(
+      channelId,
+      message.copyWith(
+        content: text.isEmpty ? message.content : text,
+        data: {...data, 'output': output},
+      ),
+    );
+  }
+
+  static List<Map<String, dynamic>> _outputItems(Map<String, dynamic> data) {
+    final output = data['output'];
+    return [
+      if (output is List)
+        for (final item in output)
+          if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
+  void _showReplyStreams(String channelId, int generation) {
+    _replyStreamFlush = null;
+    if (!_ownsSubscription(channelId, generation)) return;
+    for (final MapEntry(key: id, value: stream) in _replyStreams.entries) {
+      if (stream.shown) continue;
+      stream.shown = true;
+      final message = _loadedMessage(channelId, stream.parentId, id);
+      if (message == null) continue;
+      _applyUpdate(
+        channelId,
+        message.copyWith(
+          content: outputItemsMessageText(stream.output),
+          data: {...?message.data, 'output': stream.output},
+        ),
+      );
+    }
+  }
+
+  /// The message [id] as its list holds it: the channel's, or the thread
+  /// [parentId]'s when that thread is loaded. With no [parentId] known, as
+  /// for a reply begun before the channel was opened, the channel's loaded
+  /// threads are looked through too, and the reply's thread remembered.
+  ChannelMessage? _loadedMessage(
+    String channelId,
+    String? parentId,
+    String id,
+  ) {
+    ChannelMessage? among(List<ChannelMessage>? messages) =>
+        messages?.where((message) => message.id == id).firstOrNull;
+    ChannelMessage? inThread(String rootId) {
+      final thread = threadMessagesProvider(channelId, rootId);
+      return ref.read(thread.exists) ? among(ref.read(thread).value) : null;
+    }
+
+    if (parentId != null) return inThread(parentId);
+    final found = among(ref.read(channelMessagesProvider(channelId)).value);
+    if (found != null) return found;
+    final roots = ref.read(loadedThreadRootsProvider)[channelId];
+    for (final rootId in roots ?? const <String>{}) {
+      final reply = inThread(rootId);
+      if (reply == null) continue;
+      _replyThreads[id] = rootId;
+      return reply;
+    }
+    return null;
   }
 
   Future<void> _prependHydratedMessage(
@@ -436,4 +622,16 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
       _typingTimers.remove(userId);
     }
   }
+}
+
+/// A model's reply as its stream events have built it so far.
+final class _ReplyStream {
+  _ReplyStream(this.parentId, this.output);
+
+  /// The thread the reply is in, or null for one in the channel itself.
+  final String? parentId;
+  List<Map<String, dynamic>> output;
+
+  /// Whether the list shows [output] as it is now.
+  bool shown = true;
 }

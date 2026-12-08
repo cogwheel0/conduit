@@ -140,7 +140,7 @@ abstract class SignOutAll with _$SignOutAll {
 /// The Open WebUI account's API key and two-step verification status, as
 /// Settings › Profile shows them. Reply to `profile.security`. Carries no
 /// secret: the key's value comes only from `profile.apiKey.get`, when it is
-/// shown or copied.
+/// shown or copied, and from `profile.apiKey.create`, when it is made.
 @freezed
 abstract class AccountSecurityDto with _$AccountSecurityDto {
   const factory AccountSecurityDto({
@@ -150,6 +150,12 @@ abstract class AccountSecurityDto with _$AccountSecurityDto {
 
     /// The account has an API key.
     @Default(false) bool hasApiKey,
+
+    /// The server shows a key once, when it is made (Open WebUI from
+    /// 0.14.0): `profile.apiKey.get` then answers a hint of the key, which
+    /// is never offered to copy. For a server whose version could not be
+    /// read, whether the key it holds reads as a hint.
+    @Default(false) bool apiKeyShownOnce,
 
     /// Two-step verification, or null when there is none to show: the
     /// server could not say for this session (one signed in with an API
@@ -221,16 +227,49 @@ abstract class AccountTwoStepCode with _$AccountTwoStepCode {
 /// Reply to `profile.apiKey.get`: the key. The window keeps it only while
 /// it shows or copies it.
 @freezed
+@redactedOutsideDart
 abstract class ApiKeyValue with _$ApiKeyValue {
   const ApiKeyValue._();
 
-  const factory ApiKeyValue({required String key}) = _ApiKeyValue;
+  const factory ApiKeyValue({
+    required String key,
+
+    /// [key] is only a hint of the key (`sk-…abcd`), from a server that
+    /// shows a key once: shown as a hint and never copied. For a server
+    /// whose version could not be read, the value's own shape says which it
+    /// is. It is kept as secret as a key all the same.
+    @Default(false) bool hint,
+  }) = _ApiKeyValue;
 
   factory ApiKeyValue.fromJson(Map<String, dynamic> json) =>
       _$ApiKeyValueFromJson(json);
 
   @override
   String toString() => 'ApiKeyValue(<redacted>)';
+}
+
+/// Reply to `profile.apiKey.create`: the key was made.
+@freezed
+@redactedOutsideDart
+abstract class ApiKeyCreated with _$ApiKeyCreated {
+  const ApiKeyCreated._();
+
+  const factory ApiKeyCreated({
+    /// The new key, from the answer that made it, or null when that answer
+    /// carried none that could be read: the window then reads the key back
+    /// (`profile.apiKey.get`), as far as the server shows it.
+    String? key,
+
+    /// The server shows a key once, or may be such a server: [key] cannot
+    /// be read again.
+    @Default(false) bool shownOnce,
+  }) = _ApiKeyCreated;
+
+  factory ApiKeyCreated.fromJson(Map<String, dynamic> json) =>
+      _$ApiKeyCreatedFromJson(json);
+
+  @override
+  String toString() => 'ApiKeyCreated(<redacted>)';
 }
 
 /// One of the Open WebUI account's user variables: a name, and the value
