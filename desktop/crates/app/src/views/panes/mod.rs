@@ -42,6 +42,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::AreaItem;
+use crate::stores::session::CapabilitiesRead;
 use crate::views::main_window::SidebarReveal;
 use crate::views::notes::area::NotesArea;
 use crate::views::sidebar::{area_label, item_icon, item_title};
@@ -447,11 +448,25 @@ impl Render for AreaPane {
             },
             // Waiting for the sections the account may manage; or there
             // are none after all (the row has gone too).
+            // Says it is loading only while the read is out: a failed read
+            // says so, and Try Again asks again.
             AreaItem::WorkspaceSections => {
-                if self.stores.session.read(cx).capabilities().workspace {
-                    state_page("workspace-loading", l.loading_short(), None, &t, &l)
-                } else {
+                let session = self.stores.session.read(cx);
+                if !session.capabilities().workspace {
                     state_page("workspace-none", l.workspace_denied(), None, &t, &l)
+                } else if session.capabilities_read() == CapabilitiesRead::Failed {
+                    let session = self.stores.session.downgrade();
+                    state_page(
+                        "workspace-failed",
+                        l.desktop_action_failed(),
+                        Some(Rc::new(move |_, _, cx| {
+                            let _ = session.update(cx, |s, cx| s.refresh_capabilities(cx));
+                        })),
+                        &t,
+                        &l,
+                    )
+                } else {
+                    state_page("workspace-loading", l.loading_short(), None, &t, &l)
                 }
             }
             AreaItem::TerminalServers => terminal::servers_state(&self.stores, &t, &l, cx),

@@ -1077,15 +1077,6 @@ impl Render for MainWindow {
                     .on_action(cx.listener(|this, a: &GoToSection, window, cx| {
                         this.go_to_section(a.index, window, cx)
                     }))
-                    // The workspace switcher's pop-up form (a narrow window).
-                    .on_action(cx.listener(
-                        |this, a: &crate::views::panes::workspace::ShowWorkspaceSection, _, cx| {
-                            let item = crate::stores::navigation::AreaItem::Workspace(a.0);
-                            this.stores
-                                .navigation
-                                .update(cx, |n, cx| n.open_item(item, cx));
-                        },
-                    ))
                     .on_action(cx.listener(|this, _: &FindChats, window, cx| this.find(window, cx)))
                     // A Hermes session is no stored chat (no Chat menu
                     // gate): the pane checks it has a context window.
@@ -1757,6 +1748,32 @@ mod chat_menu_tests {
         assert_eq!(
             shown(vcx),
             Selection::Area(AreaItem::Terminal("box".into()))
+        );
+    }
+
+    /// The workspace switcher's pop-up form sends its choice from a native
+    /// menu, from wherever focus is: often nowhere in the main window (the
+    /// sidebar's rows take none), where the window's own handlers are never
+    /// reached. The choice opens the section all the same.
+    #[gpui_kit::test]
+    fn a_section_picked_from_the_pop_up_opens_wherever_focus_is(cx: &mut TestAppContext) {
+        use crate::stores::navigation::{AreaItem, Selection, WorkspaceSection::*};
+        use crate::views::panes::workspace::ShowWorkspaceSection;
+        let daemon = chats();
+        let (stores, settings, view, vcx) = bench_with_settings(&daemon, cx);
+        crate::install_main_for_test(stores.clone(), settings, view, vcx);
+        vcx.update(|_, cx| crate::register_actions(cx));
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open_item(AreaItem::Workspace(Tools), cx));
+        vcx.run_until_parked();
+        vcx.update(|_, cx| cx.dispatch_action(&ShowWorkspaceSection(Knowledge)));
+        vcx.run_until_parked();
+        assert_eq!(
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selection().clone()),
+            Selection::Area(AreaItem::Workspace(Knowledge))
         );
     }
 

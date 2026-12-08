@@ -27,6 +27,22 @@ use crate::views::workspace::WorkspacePane;
 #[action(namespace = conduit_workspace, no_json)]
 pub struct ShowWorkspaceSection(pub WorkspaceSection);
 
+/// The pop-up's choice, handled app-wide: a native menu sends it from
+/// wherever focus is, often nowhere in the main window (the sidebar's rows
+/// take none), where the window's own handlers are never reached.
+pub fn register(cx: &mut App) {
+    cx.on_action(|a: &ShowWorkspaceSection, cx| {
+        let Some(navigation) = cx
+            .try_global::<crate::AppState>()
+            .map(|s| s.stores.navigation.clone())
+        else {
+            return;
+        };
+        let item = AreaItem::Workspace(a.0);
+        navigation.update(cx, |n, cx| n.open_item(item, cx));
+    });
+}
+
 /// How far the toolbar's centred title keeps from each end of the
 /// toolbar: past the leading controls (the traffic lights and the sidebar
 /// toggle while the sidebar hides; on GNOME, `leading_end`, where its
