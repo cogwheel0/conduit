@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -120,6 +121,35 @@ void main() {
       );
       expect(found.offered, isFalse);
       expect(found.hits, isEmpty);
+    });
+
+    test('asked as the phone does, leaves out the sessions hidden here; '
+        'asked as the Mac does, lists them', () async {
+      gateway.rest['GET /api/sessions/search'] = (uri, _) => (
+        200,
+        {
+          'results': [
+            {'session_id': 'tip-2', 'title': 'Ferry times'},
+            {'session_id': 'tip-3', 'title': 'Ferry fares'},
+          ],
+        },
+      );
+      await HermesSetAsideSessionStore.remember(
+        HermesSetAsideSession(
+          scope: hermesSetAsideScope(current.config),
+          sessionId: 'tip-2',
+          title: 'Ferry times',
+          kind: HermesSetAsideKind.hidden,
+        ),
+      );
+
+      final phone = await hermes.search(
+        const HermesSessionSearch(query: 'ferry', matchTitles: true),
+      );
+      final mac = await hermes.search(const HermesSessionSearch(query: 'ferry'));
+
+      expect(phone.hits.map((hit) => hit.sessionId), ['tip-3']);
+      expect(mac.hits.map((hit) => hit.sessionId), ['tip-2', 'tip-3']);
     });
 
     test('matches the listed titles where the gateway has no search, when '

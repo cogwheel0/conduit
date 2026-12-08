@@ -411,7 +411,7 @@ public final class HermesSessionsModel: ObservableObject {
 
   /// Out of every list; Hermes settings' Hidden Chats has it.
   public func hide(_ id: String) async {
-    let hidden = await change(id, failing: .update, leaves: true) {
+    let hidden = await change(id, failing: .update, leaves: true, offHits: true) {
       try await $0.call(Methods.HermesSessionsUpdate.self, HermesSessionUpdate(id: id, hidden: true))
     }
     if hidden { notice = .hidden }
@@ -427,7 +427,7 @@ public final class HermesSessionsModel: ObservableObject {
 
   /// Asked once the person has confirmed it.
   public func delete(_ id: String) async {
-    await change(id, failing: .delete, leaves: true) {
+    await change(id, failing: .delete, leaves: true, offHits: true) {
       try await $0.call(Methods.HermesDeleteSession.self, HermesRef(id: id))
     }
   }
@@ -448,12 +448,15 @@ public final class HermesSessionsModel: ObservableObject {
 
   /// Runs an action on session `id` and shows the lists it answers with. A
   /// session that `leaves` is off at once, and back if refused. A search
-  /// showing is asked again. Says whether it happened.
+  /// showing is asked again; a session gone from every list (`offHits`) is
+  /// off the hits too, as a change may overtake that search. Says whether
+  /// it happened.
   @discardableResult
   private func change(
     _ id: String,
     failing: HermesActionFailure,
     leaves: Bool = false,
+    offHits: Bool = false,
     _ call: (ScreenHostClient) async throws -> HermesSessions
   ) async -> Bool {
     guard let client else { return false }
@@ -476,6 +479,10 @@ public final class HermesSessionsModel: ObservableObject {
     }
     if !show(answer, answering: request) { republish() }
     if !query.isEmpty { await searchNow() }
+    if offHits {
+      results.hits.removeAll { $0.sessionId == id }
+      if searchState == .results, results.hits.isEmpty { searchState = .empty }
+    }
     if leaves {
       departing.remove(id)
       republish()

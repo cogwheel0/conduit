@@ -281,9 +281,10 @@ abstract class HermesSessionSearch with _$HermesSessionSearch {
     required String query,
     @Default(20) int limit,
 
-    /// Where the gateway cannot search (no search, or unreachable), answer
-    /// with the listed sessions whose titles hold [query], as the phone's
-    /// list does, and say so in [HermesSessionSearchResults.titlesOnly].
+    /// Search as the phone's list does: where the gateway cannot search (no
+    /// search, or unreachable), answer with the listed sessions whose titles
+    /// hold [query] and say so in [HermesSessionSearchResults.titlesOnly];
+    /// and leave out the sessions this device hid.
     @Default(false) bool matchTitles,
   }) = _HermesSessionSearch;
 

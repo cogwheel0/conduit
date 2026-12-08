@@ -8740,9 +8740,10 @@ pub struct HermesSessionSearch {
     pub query: String,
     #[serde(default = "default_hermes_session_search_limit")]
     pub limit: i64,
-    /// Where the gateway cannot search (no search, or unreachable), answer
-    /// with the listed sessions whose titles hold `query`, as the phone's
-    /// list does, and say so in `HermesSessionSearchResults.titlesOnly`.
+    /// Search as the phone's list does: where the gateway cannot search (no
+    /// search, or unreachable), answer with the listed sessions whose titles
+    /// hold `query` and say so in `HermesSessionSearchResults.titlesOnly`;
+    /// and leave out the sessions this device hid.
     #[serde(default)]
     pub match_titles: bool,
 }

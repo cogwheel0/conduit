@@ -1109,17 +1109,23 @@ final class HermesService {
             !identical(_container.read(hermesApiServiceProvider), service)) {
           return const HermesSessionSearchResults();
         }
+        // The phone's list leaves out what this device hid, which Hermes's
+        // search still finds.
+        final hiddenHere = request.matchTitles
+            ? hermesSessionsHiddenHere(service)
+            : const <String>{};
         return HermesSessionSearchResults(
           offered: true,
           hits: [
             for (final hit in hits)
-              HermesSessionSearchHitDto(
-                sessionId: hit.sessionId,
-                chatId: hermesChatId(hit.sessionId),
-                title: hit.title,
-                snippet: hit.snippet,
-                updatedAtMs: hit.updatedAt?.millisecondsSinceEpoch,
-              ),
+              if (!hiddenHere.contains(hit.sessionId))
+                HermesSessionSearchHitDto(
+                  sessionId: hit.sessionId,
+                  chatId: hermesChatId(hit.sessionId),
+                  title: hit.title,
+                  snippet: hit.snippet,
+                  updatedAtMs: hit.updatedAt?.millisecondsSinceEpoch,
+                ),
           ],
         );
       });

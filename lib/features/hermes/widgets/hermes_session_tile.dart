@@ -273,12 +273,15 @@ enum HermesSessionOpenOutcome {
 
 /// Opens Hermes session [sessionId] as its row in the sidebar's Hermes list
 /// does, for the native drawer, which names it by id: from the summary the
-/// lists hold, or by its id alone, as a tapped notification opens one.
+/// lists hold, or by its id alone, as a tapped notification opens one. Once
+/// it is read, it opens only while [stillWanted] says so: the person may
+/// have gone somewhere else meanwhile.
 Future<HermesSessionOpenOutcome> openHermesSessionById(
   BuildContext context,
   WidgetRef ref,
-  String sessionId,
-) async {
+  String sessionId, {
+  bool Function()? stillWanted,
+}) async {
   final listed = [
     ...?ref.read(hermesSessionsProvider).value,
     ...?ref.read(hermesArchivedSessionsProvider).value,
@@ -288,8 +291,20 @@ Future<HermesSessionOpenOutcome> openHermesSessionById(
       HermesSessionSummary(id: sessionId, title: '');
   // The open counts itself in the epoch: one more after it was newer.
   final ownEpoch = ref.read(hermesSessionNavigationEpochProvider) + 1;
-  await openHermesSession(context, ref, session);
-  if (!context.mounted) return HermesSessionOpenOutcome.overtaken;
+  var unwanted = false;
+  await openHermesSessionReading(
+    context,
+    ref.read,
+    session,
+    invalidate: ref.invalidate,
+    stillWanted: stillWanted == null
+        ? null
+        : () {
+            unwanted = !stillWanted();
+            return !unwanted;
+          },
+  );
+  if (!context.mounted || unwanted) return HermesSessionOpenOutcome.overtaken;
   if (ref.read(activeConversationProvider)?.id == 'local:hermes_$sessionId') {
     return HermesSessionOpenOutcome.opened;
   }
@@ -358,6 +373,7 @@ Future<void> openHermesSessionReading(
   HermesBot? bot,
   String? botAvatar,
   List<Map<String, dynamic>>? transcript,
+  bool Function()? stillWanted,
 }) async {
   // Held rather than read again: the tile that started this can leave the
   // tree while the read is pending, and its `ref` cannot be used after.
@@ -493,6 +509,7 @@ Future<void> openHermesSessionReading(
     // with an old endpoint or principal into the newly configured account.
     if (!context.mounted ||
         cancelToken.isCancelled ||
+        stillWanted?.call() == false ||
         openEpoch != read(hermesSessionNavigationEpochProvider) ||
         !configController.sessionActionAdmissionIsCurrent(admission) ||
         !identical(read(hermesApiServiceProvider), service) ||

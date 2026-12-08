@@ -460,6 +460,11 @@
       UIFontMetrics(forTextStyle: style).scaledFont(for: .systemFont(ofSize: size, weight: weight))
     }
 
+    /// A section header's title and count (`labelLargeStyle` and
+    /// `labelMediumStyle` in the app's Apple type scale).
+    static let headerTitleSize: CGFloat = 16
+    static let headerCountSize: CGFloat = 13
+
     // swiftlint:disable:next function_body_length
     private func configure(first: Bool, turning previous: HermesListRow?) {
       guard let row, let colors else { return }
@@ -473,6 +478,8 @@
       title.font = Self.font(SidebarMetrics.titleSize, .regular, .body)
       title.setContentHuggingPriority(.defaultLow, for: .horizontal)
       title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      count.setContentHuggingPriority(.required, for: .horizontal)
+      count.textAlignment = .natural
       var leading = SidebarMetrics.contentInset
       var trailing = SidebarMetrics.contentInset
       var least = SidebarMetrics.rowHeight + 2 * SidebarMetrics.rowGap
@@ -514,17 +521,23 @@
         trailing = SidebarMetrics.headerInset
         least = 0
         lineTop.constant = first ? SidebarMetrics.firstHeaderTop : SidebarMetrics.headerTop
+        // As the Flutter Hermes tab's `_SectionHeader`: the title in
+        // labelLarge, bold, and the count 8 pt after it in labelMedium,
+        // semibold, both in the secondary text colour.
         title.text = sectionTitle(kind)
-        title.textColor = colors.header
-        title.font = Self.font(SidebarMetrics.headerSize, .semibold, .subheadline)
+        title.textColor = colors.secondary
+        title.font = Self.font(Self.headerTitleSize, .bold, .subheadline)
         if let total {
-          // The count beside the title, as the Flutter header has it.
+          // The count takes the rest of the line, its digits drawn from its
+          // leading edge, so they sit right after the title.
           count.isHidden = false
           count.text = NumberFormatter.localizedString(from: NSNumber(value: total), number: .decimal)
-          count.font = Self.font(SidebarMetrics.headerSize, .regular, .subheadline)
-          count.textColor = colors.header
+          count.font = Self.font(Self.headerCountSize, .semibold, .subheadline)
+          count.textColor = colors.secondary
+          count.setContentHuggingPriority(.defaultLow, for: .horizontal)
           title.setContentHuggingPriority(.required, for: .horizontal)
           title.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+          line.setCustomSpacing(SidebarMetrics.gap, after: title)
         }
         accessibilityLabel = [title.text, count.isHidden ? nil : count.text].compactMap { $0 }
           .joined(separator: ", ")
@@ -533,7 +546,7 @@
           // The chevron before the title, pointing down while open and
           // toward the trailing edge while closed, turning as it changes.
           glyph.isHidden = false
-          glyph.tintColor = colors.header
+          glyph.tintColor = colors.secondary
           glyph.preferredSymbolConfiguration = .init(font: title.font, scale: .small)
           glyphWidth.constant = UIFontMetrics(forTextStyle: .subheadline).scaledValue(
             for: SidebarMetrics.headerChevronColumn)

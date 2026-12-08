@@ -20765,9 +20765,10 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
 public struct HermesSessionSearch: Codable, Equatable, Sendable {
   public var query: String
   public var limit: Int
-  /// Where the gateway cannot search (no search, or unreachable), answer
-  /// with the listed sessions whose titles hold [query], as the phone's
-  /// list does, and say so in [HermesSessionSearchResults.titlesOnly].
+  /// Search as the phone's list does: where the gateway cannot search (no
+  /// search, or unreachable), answer with the listed sessions whose titles
+  /// hold [query] and say so in [HermesSessionSearchResults.titlesOnly];
+  /// and leave out the sessions this device hid.
   public var matchTitles: Bool
 
   public init(

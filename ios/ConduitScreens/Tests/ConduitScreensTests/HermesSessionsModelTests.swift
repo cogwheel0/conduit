@@ -351,6 +351,44 @@ final class HermesSessionsModelTests: XCTestCase {
 
     XCTAssertEqual(host.count(Methods.HermesSessionsSearch.self), 2)
   }
+
+  /// A hit deleted or hidden from here stays off the hits, even when a
+  /// change overtakes the search asked after it; an archived one still
+  /// matches, and stays.
+  func testADeletedOrHiddenHitStaysOffWhenAChangeOvertakesTheSearchAfterIt() async {
+    let model = await opened(HermesSessions(sessions: [session("a"), session("b"), session("c")]))
+    host.answer(
+      Methods.HermesSessionsSearch.self,
+      HermesSessionSearchResults(hits: [hit("a"), hit("b"), hit("c")], offered: true))
+    model.search("ferry")
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(ids(model), ["hit:a", "hit:b", "hit:c"])
+
+    for (act, id) in [("delete", "a"), ("hide", "b"), ("archive", "c")] {
+      host.hold(Methods.HermesSessionsSearch.self)
+      let answer = HermesSessions(sessions: [session("a"), session("b"), session("c")])
+      host.answer(Methods.HermesDeleteSession.self, answer)
+      host.answer(Methods.HermesSessionsUpdate.self, answer)
+      let acting = Task {
+        switch act {
+        case "delete": await model.delete(id)
+        case "hide": await model.hide(id)
+        default: await model.setArchived(id, true)
+        }
+      }
+      await settle()
+      // The search asked after the action is overtaken by a change.
+      host.send(.hermesChanged(HermesChanged()), named: "hermes.changed")
+      await settle()
+      host.release(Methods.HermesSessionsSearch.self)
+      await acting.value
+      await model.settled()
+    }
+    XCTAssertEqual(ids(model), ["hit:c"])
+    model.notice = nil
+  }
 }
 
 @MainActor

@@ -12226,9 +12226,9 @@
   "@labsChatList": {
     "description": "Switch on the Labs page in Settings that makes the sidebar's chat list a native iPhone list in the same drawer. 'Native' means built with the iPhone's own controls."
   },
-  "labsChatListFooter": "This chat list is new. While Hermes is your only backend, the sidebar stays as it is.",
+  "labsChatListFooter": "This chat list is new. Its Hermes history doesn't have Scheduled Agents, Bots, Rooms or Switch Connection yet: turn this off to get them back. While Hermes is your only backend, the sidebar stays as it is.",
   "@labsChatListFooter": {
-    "description": "Footer under the Labs page's Native Chat List switch: the native chat list is new, and with Hermes as the only backend the app's own sidebar is kept. 'Hermes' is a product name; keep it."
+    "description": "Footer under the Labs page's Native Chat List switch: the native chat list is new; its Hermes history does not yet have the Scheduled Agents tile, the Bots and Rooms sections or the connection switcher (named by their own labels: hermesScheduledAgentsTitle, hermesBotsTitle, hermesRoomsTitle, hermesSwitchConnectionTitle), which turning the switch off brings back; and with Hermes as the only backend the app's own sidebar is kept. 'Hermes' is a product name; keep it."
   },
   "chatListSectionExpanded": "Expanded",
   "@chatListSectionExpanded": {

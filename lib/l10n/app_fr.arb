@@ -5399,7 +5399,7 @@
   "labsArchivedChats": "Discussions archivées natives",
   "labsFooter": "Essayez les versions natives de certains écrans. Elles peuvent changer ou disparaître. Les sessions Hermes conservent leur propre liste Archivé.",
   "labsChatList": "Liste des discussions native",
-  "labsChatListFooter": "Cette liste des discussions est nouvelle. Tant que Hermes est votre seul backend, la barre latérale reste telle quelle.",
+  "labsChatListFooter": "Cette liste des discussions est nouvelle. Son historique Hermes n’a pas encore « Agents planifiés », « Bots », « Salons » ni « Changer de connexion » ; désactivez-la pour les retrouver. Tant que Hermes est votre seul backend, la barre latérale reste telle quelle.",
   "chatListSectionExpanded": "Développé",
   "chatListSectionCollapsed": "Réduit",
   "archivedChatsEmpty": "Aucune discussion archivée",

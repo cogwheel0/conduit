@@ -1274,6 +1274,26 @@ void main() {
       check(await first).equals(HermesSessionOpenOutcome.overtaken);
       check(await second).equals(HermesSessionOpenOutcome.opened);
       await tester.pumpAndSettle();
+
+      // The person went somewhere else while the session was read: it does
+      // not open over that.
+      final waiting = Completer<void>();
+      final slow = _FakeHermesApiService(messagesGate: waiting);
+      (context, ref, container) = await pump(slow);
+      var wanted = true;
+      final late = openHermesSessionById(
+        context,
+        ref,
+        'session-1',
+        stillWanted: () => wanted,
+      );
+      await slow.messagesStarted.future;
+      wanted = false;
+      waiting.complete();
+      check(await late).equals(HermesSessionOpenOutcome.overtaken);
+      check(container.read(activeConversationProvider)).isNull();
+      check(container.read(hermesActiveSessionProvider)).isNull();
+      await tester.pumpAndSettle();
     });
 
     test('server-provided detail is bounded and stripped of control text', () {

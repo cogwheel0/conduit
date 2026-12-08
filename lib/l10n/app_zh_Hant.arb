@@ -5399,7 +5399,7 @@
   "labsArchivedChats": "原生已存檔聊天",
   "labsFooter": "試用部分畫面的原生版本。它們可能會變更或移除。Hermes 工作階段有自己的「已存檔」清單。",
   "labsChatList": "原生聊天清單",
-  "labsChatListFooter": "這個聊天清單是新功能。當 Hermes 是你唯一的後端時，側邊欄保持不變。",
+  "labsChatListFooter": "這個聊天清單是新功能。它的 Hermes 歷史還沒有「排程代理程式」「機器人」「房間」和「切換連線」；關閉它即可恢復。當 Hermes 是你唯一的後端時，側邊欄保持不變。",
   "chatListSectionExpanded": "已展開",
   "chatListSectionCollapsed": "已收合",
   "archivedChatsEmpty": "沒有已存檔的聊天",

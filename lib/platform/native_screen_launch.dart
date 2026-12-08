@@ -140,7 +140,15 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
   },
   openHermesSession: (sessionId) async {
     if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
-    return switch (await openHermesSessionById(context, ref, sessionId)) {
+    // As a chat's lookup: dropped when the person went elsewhere meanwhile.
+    final shownAsked = _whereShown(context, ref);
+    final opened = await openHermesSessionById(
+      context,
+      ref,
+      sessionId,
+      stillWanted: () => _whereShown(context, ref) == shownAsked,
+    );
+    return switch (opened) {
       HermesSessionOpenOutcome.opened =>
         PlatformNativeDrawerHandOffOutcome.committed,
       HermesSessionOpenOutcome.overtaken =>
