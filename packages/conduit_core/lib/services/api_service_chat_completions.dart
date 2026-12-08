@@ -896,10 +896,12 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
             _ApiServiceBase._temporaryChatResumeRecheck) {
       return null;
     }
+    final path = await _chatRunsPath(Uri.encodeComponent(chatId), '/resume');
+    final askedRuns = _servesRuns == true;
     final Response<dynamic> resp;
     try {
       resp = await _dio.post(
-        await _chatRunsPath(Uri.encodeComponent(chatId), '/resume'),
+        path,
         data: <String, dynamic>{'session_id': sessionId},
       );
     } on DioException catch (e) {
@@ -915,7 +917,11 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       // Any other unknown route: a server, or a proxy before it, without
       // the endpoint (older servers match the GET route and answer 405).
       if (status == 404 || status == 405) {
-        _temporaryChatResumeUnsupportedAt = DateTime.now();
+        // Not when the server was found to have run routes while the older
+        // one was out: the next resume asks those.
+        if (askedRuns == (_servesRuns == true)) {
+          _temporaryChatResumeUnsupportedAt = DateTime.now();
+        }
         return null;
       }
       rethrow;

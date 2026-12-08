@@ -100,6 +100,30 @@ void main() {
     ]);
   });
 
+  // A resume the older route refuses is not asked again for a while, unless
+  // the server turned out to have run routes while that request was out.
+  test('a resume refused on the older route does not hold back the run '
+      'route learned meanwhile', () async {
+    late final ApiService api;
+    final adapter = _ResumeAdapter(
+      // The version is learned while the older route's refusal is on its
+      // way.
+      whileOlderResumeIsOut: () => api.servesMachines(),
+    );
+    api = _api(adapter);
+
+    check(
+      await api.resumeTemporaryChat('local:1', sessionId: 'session-1'),
+    ).isNull();
+    check(
+      await api.resumeTemporaryChat('local:1', sessionId: 'session-1'),
+    ).isNotNull();
+    check(adapter.asked).deepEquals([
+      'POST /api/tasks/chat/local%3A1/resume',
+      'POST /api/v1/chats/local%3A1/runs/resume',
+    ]);
+  });
+
   // The same reading, for the task checks of the chat on screen.
   test('getTaskIdsByChat takes an answer with no list for no answer, not for '
       'no task', () async {
@@ -185,6 +209,43 @@ final class _TaskListAdapter implements HttpClientAdapter {
         'content-type': [contentType],
       },
     );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// A 0.14.0 server whose first answer to `/api/config` carries no version.
+final class _ResumeAdapter implements HttpClientAdapter {
+  _ResumeAdapter({required this.whileOlderResumeIsOut});
+
+  final Future<void> Function() whileOlderResumeIsOut;
+  final List<String> asked = [];
+  var _configReads = 0;
+
+  ResponseBody _json(Object body, [int status = 200]) => ResponseBody(
+    Stream.value(utf8.encode(jsonEncode(body))),
+    status,
+    headers: {
+      'content-type': ['application/json'],
+    },
+  );
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.path == '/api/config') {
+      return _json(_configReads++ == 0 ? {} : {'version': '0.14.0'});
+    }
+    asked.add('${options.method} ${options.path}');
+    if (options.path.startsWith('/api/tasks/')) {
+      await whileOlderResumeIsOut();
+      return _json({'detail': 'Method Not Allowed'}, 405);
+    }
+    return _json({'run_ids': <String>[], 'streams': <Object>[]});
   }
 
   @override
