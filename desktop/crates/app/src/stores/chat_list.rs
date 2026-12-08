@@ -270,6 +270,12 @@ pub struct ChatListStore {
     /// The models pinned in the picker, in its order.
     pub pinned_models: Vec<ModelSummary>,
     _pinned_models: Option<Task<()>>,
+    /// The last pinned-models read failed (what shows is kept): it is read
+    /// again when the network comes back.
+    pinned_failed: bool,
+    /// The generation of the `chats.list` read out, if any: while it is the
+    /// current one, a failed list is not asked twice.
+    list_out: Option<u64>,
 }
 
 impl EventEmitter<ChatListEvent> for ChatListStore {}
@@ -309,6 +315,20 @@ impl ChatListStore {
             folder_fetches: HashMap::new(),
             pinned_models: vec![],
             _pinned_models: None,
+            pinned_failed: false,
+            list_out: None,
+        }
+    }
+
+    /// The network came back, or the machine woke: the list and the pinned
+    /// models are read once more if their last read failed (and none is
+    /// out).
+    pub fn read_failed_again(&mut self, cx: &mut Context<Self>) {
+        if self.load_error.is_some() && self.list_out != Some(self.generation) {
+            self.refresh(cx);
+        }
+        if self.pinned_failed {
+            self.refresh_pinned_models(cx);
         }
     }
 
@@ -320,6 +340,7 @@ impl ChatListStore {
             temporary: false,
         });
         let account = self.account;
+        self.pinned_failed = false;
         self._pinned_models = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
@@ -335,7 +356,10 @@ impl ChatListStore {
                                 s.changed(cx);
                             }
                         }
-                        Err(e) => log::warn!("models.list (pinned): {e}"),
+                        Err(e) => {
+                            log::warn!("models.list (pinned): {e}");
+                            s.pinned_failed = true;
+                        }
                     }
                 })
                 .ok();
@@ -382,6 +406,8 @@ impl ChatListStore {
         self._search = None;
         self.pinned_models.clear();
         self._pinned_models = None;
+        self.pinned_failed = false;
+        self.list_out = None;
         self.changed(cx);
     }
 
@@ -393,6 +419,7 @@ impl ChatListStore {
         // No page starts under it: a page would drop this answer, and one
         // that then failed would leave the list as it was before both.
         let out = ChangeOut::begin(&self.changes_out);
+        self.list_out = Some(generation);
         self._fetch = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
@@ -404,6 +431,7 @@ impl ChatListStore {
                     if s.generation != generation {
                         return;
                     }
+                    s.list_out = None;
                     match result {
                         Ok(list) => s.adopt(list, cx),
                         Err(e) => {
@@ -2910,5 +2938,58 @@ mod tests {
                 refresh: false
             }
         );
+    }
+
+    /// The chats and the pinned models could not be read: when the network
+    /// comes back each is read once more and shows. Again with no offline
+    /// between reads nothing.
+    #[gpui_kit::test]
+    fn a_failed_chat_list_is_read_again_when_the_network_returns(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{account, list as accounts};
+        use crate::stores::event_tests::{offline_then_online, over_network, unreachable};
+        use crate::stores::session::tests::{auth, handshake, request};
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::AccountsList>(accounts(vec![account("a", "Avery", true, true)]));
+        daemon
+            .returns::<methods::AuthStatus>(auth(conduit_protocol::AuthPhase::Authenticated, true));
+        daemon.on::<methods::SystemHandshake>(|_| Ok(json!({"needsOnboarding": false})));
+        daemon.returns::<methods::SystemCapabilities>(conduit_protocol::Capabilities::default());
+        daemon.once::<methods::ChatsList>(Err(unreachable()));
+        daemon.returns::<methods::ChatsList>(list(vec![chat("c1", None)], vec![]));
+        daemon.once::<methods::ModelsList>(Err(unreachable()));
+        daemon.on::<methods::ModelsList>(|_| {
+            Ok(json!({"models": [{"id": "heron", "name": "heron", "pinned": true}]}))
+        });
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores
+            .session
+            .update(cx, |s, cx| s.on_connected(&handshake(None), request(), cx));
+        cx.run_until_parked();
+        stores
+            .session
+            .read_with(cx, |s, cx| assert_eq!(s.route(cx), Route::Main));
+        stores.chat_list.update(cx, |c, cx| {
+            c.refresh(cx);
+            c.refresh_pinned_models(cx);
+        });
+        cx.run_until_parked();
+        stores.chat_list.read_with(cx, |c, _| {
+            assert!(c.load_error.is_some());
+            assert!(c.pinned_models.is_empty());
+        });
+
+        offline_then_online(&stores, cx);
+        assert_eq!(daemon.calls::<methods::ChatsList>().len(), 2);
+        assert_eq!(daemon.calls::<methods::ModelsList>().len(), 2);
+        stores.chat_list.read_with(cx, |c, _| {
+            assert!(c.load_error.is_none());
+            assert_eq!(c.list.as_ref().map(|l| l.chats.len()), Some(1));
+            let pinned: Vec<&str> = c.pinned_models.iter().map(|m| m.id.as_str()).collect();
+            assert_eq!(pinned, ["heron"]);
+        });
+
+        stores.connection.update(cx, |c, cx| c.set_online(true, cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChatsList>().len(), 2);
     }
 }
