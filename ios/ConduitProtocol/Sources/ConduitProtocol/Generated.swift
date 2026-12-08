@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.131.0"
+public let protocolVersion = "1.132.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -20085,6 +20085,9 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
   /// window knows it. The daemon tells the signed-in Open WebUI account's
   /// server, as Open WebUI's web app does.
   public var timeZone: String?
+  /// [ConduitFeatures] this client asks for. A name the host does not know
+  /// is ignored; [HandshakeResponse.features] says which it honours.
+  public var features: [String]?
 
   public init(
     protocolVersion: String,
@@ -20092,7 +20095,8 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     clientVersion: String,
     windowKind: WindowKind,
     locale: String,
-    timeZone: String? = nil
+    timeZone: String? = nil,
+    features: [String]? = nil
   ) {
     self.protocolVersion = protocolVersion
     self.clientName = clientName
@@ -20100,6 +20104,7 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     self.windowKind = windowKind
     self.locale = locale
     self.timeZone = timeZone
+    self.features = features
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -20109,6 +20114,7 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     case windowKind
     case locale
     case timeZone
+    case features
   }
 
   public init(from decoder: Decoder) throws {
@@ -20119,6 +20125,7 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     self.windowKind = try container.decode(WindowKind.self, forKey: .windowKind)
     self.locale = try container.decode(String.self, forKey: .locale)
     self.timeZone = try container.decodeIfPresent(String.self, forKey: .timeZone)
+    self.features = try container.decodeIfPresent([String].self, forKey: .features)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -20129,6 +20136,7 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     try container.encode(self.windowKind, forKey: .windowKind)
     try container.encode(self.locale, forKey: .locale)
     try container.encodeIfPresent(self.timeZone, forKey: .timeZone)
+    try container.encodeIfPresent(self.features, forKey: .features)
   }
 }
 
@@ -20200,6 +20208,9 @@ public struct HandshakeResponse: Codable, Equatable, Sendable {
   /// True when this daemon was started fresh and has no server configured
   /// yet, so the UI can route straight to onboarding without a round trip.
   public var needsOnboarding: Bool
+  /// The [HandshakeRequest.features] this host honours for the session;
+  /// absent when the client asked for none.
+  public var features: [String]?
 
   public init(
     protocolVersion: String,
@@ -20208,7 +20219,8 @@ public struct HandshakeResponse: Codable, Equatable, Sendable {
     capabilities: Capabilities,
     paths: DaemonPaths,
     platform: String,
-    needsOnboarding: Bool = false
+    needsOnboarding: Bool = false,
+    features: [String]? = nil
   ) {
     self.protocolVersion = protocolVersion
     self.daemonVersion = daemonVersion
@@ -20217,6 +20229,7 @@ public struct HandshakeResponse: Codable, Equatable, Sendable {
     self.paths = paths
     self.platform = platform
     self.needsOnboarding = needsOnboarding
+    self.features = features
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -20227,6 +20240,7 @@ public struct HandshakeResponse: Codable, Equatable, Sendable {
     case paths
     case platform
     case needsOnboarding
+    case features
   }
 
   public init(from decoder: Decoder) throws {
@@ -20238,6 +20252,7 @@ public struct HandshakeResponse: Codable, Equatable, Sendable {
     self.paths = try container.decode(DaemonPaths.self, forKey: .paths)
     self.platform = try container.decode(String.self, forKey: .platform)
     self.needsOnboarding = try container.decodeIfPresent(Bool.self, forKey: .needsOnboarding) ?? false
+    self.features = try container.decodeIfPresent([String].self, forKey: .features)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -20249,6 +20264,7 @@ public struct HandshakeResponse: Codable, Equatable, Sendable {
     try container.encode(self.paths, forKey: .paths)
     try container.encode(self.platform, forKey: .platform)
     try container.encode(self.needsOnboarding, forKey: .needsOnboarding)
+    try container.encodeIfPresent(self.features, forKey: .features)
   }
 }
 
@@ -41273,29 +41289,125 @@ public struct TurnStarted: Codable, Equatable, Sendable {
   }
 }
 
+/// What a session that asked for [ConduitFeatures.turnDeltaAppend] is sent
+/// in place of a whole text: the text continues at [offset] with [text].
+///
+/// Offsets count UTF-16 code units (Dart's `String.length`, Swift's `utf16`).
+/// Without [held], [offset] is exactly what the client holds for that
+/// answer, or 0, which replaces everything held. A cut never falls inside a
+/// surrogate pair.
+public struct TextAppend: Codable, Equatable, Sendable {
+  public var offset: Int
+  public var text: String
+  /// Set when what follows [offset] changed (a parser closing a code fence
+  /// it has not seen closed yet, a rewritten tail): exactly what the client
+  /// holds, of which it keeps the first [offset].
+  public var held: Int?
+
+  public init(
+    offset: Int,
+    text: String,
+    held: Int? = nil
+  ) {
+    self.offset = offset
+    self.text = text
+    self.held = held
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case offset
+    case text
+    case held
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.offset = try container.decode(Int.self, forKey: .offset)
+    self.text = try container.decode(String.self, forKey: .text)
+    self.held = try container.decodeIfPresent(Int.self, forKey: .held)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.offset, forKey: .offset)
+    try container.encode(self.text, forKey: .text)
+    try container.encodeIfPresent(self.held, forKey: .held)
+  }
+}
+
+/// What a session that asked for [ConduitFeatures.turnDeltaAppend] is sent
+/// in place of a whole block list ([TurnBlocks.change]).
+///
+/// The client keeps the first [from] blocks it holds and drops the rest.
+/// With [grow], block [from] is the `text` block it held there, its
+/// `markdown` continued as [TextAppend] says. Then [blocks] follow. [from]
+/// 0 without [grow] replaces everything held.
+public struct BlocksChange: Codable, Equatable, Sendable {
+  public var from: Int
+  public var grow: TextAppend?
+  public var blocks: [MessageBlockDto]
+
+  public init(
+    from: Int,
+    grow: TextAppend? = nil,
+    blocks: [MessageBlockDto] = []
+  ) {
+    self.from = from
+    self.grow = grow
+    self.blocks = blocks
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case from
+    case grow
+    case blocks
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.from = try container.decode(Int.self, forKey: .from)
+    self.grow = try container.decodeIfPresent(TextAppend.self, forKey: .grow)
+    self.blocks = try container.decodeIfPresent([MessageBlockDto].self, forKey: .blocks) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.from, forKey: .from)
+    try container.encodeIfPresent(self.grow, forKey: .grow)
+    try container.encode(self.blocks, forKey: .blocks)
+  }
+}
+
 /// Payload of `turn.delta`.
 ///
 /// Coalesced by the daemon to at most 60 Hz. [text] is the *whole* content so
 /// far rather than the increment: a renderer that missed a frame would
 /// otherwise have to ask for a resync, and the string is cheap next to the
 /// markdown parse that follows it.
+///
+/// A session that asked for [ConduitFeatures.turnDeltaAppend] gets [append]
+/// on every frame instead, and [text] empty.
 public struct TurnDelta: Codable, Equatable, Sendable {
   public var chatId: String
   public var messageId: String
   public var text: String
   /// Reasoning content, when the model emits it separately.
   public var reasoning: String?
+  /// Only for a session that asked for [ConduitFeatures.turnDeltaAppend].
+  public var append: TextAppend?
 
   public init(
     chatId: String,
     messageId: String,
     text: String,
-    reasoning: String? = nil
+    reasoning: String? = nil,
+    append: TextAppend? = nil
   ) {
     self.chatId = chatId
     self.messageId = messageId
     self.text = text
     self.reasoning = reasoning
+    self.append = append
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -41303,6 +41415,7 @@ public struct TurnDelta: Codable, Equatable, Sendable {
     case messageId
     case text
     case reasoning
+    case append
   }
 
   public init(from decoder: Decoder) throws {
@@ -41311,6 +41424,7 @@ public struct TurnDelta: Codable, Equatable, Sendable {
     self.messageId = try container.decode(String.self, forKey: .messageId)
     self.text = try container.decode(String.self, forKey: .text)
     self.reasoning = try container.decodeIfPresent(String.self, forKey: .reasoning)
+    self.append = try container.decodeIfPresent(TextAppend.self, forKey: .append)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -41319,6 +41433,7 @@ public struct TurnDelta: Codable, Equatable, Sendable {
     try container.encode(self.messageId, forKey: .messageId)
     try container.encode(self.text, forKey: .text)
     try container.encodeIfPresent(self.reasoning, forKey: .reasoning)
+    try container.encodeIfPresent(self.append, forKey: .append)
   }
 }
 
@@ -41341,19 +41456,25 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
   /// The chat's task checklist as the turn left it ([ChatDetail.tasks]);
   /// null when the turn has not touched it.
   public var tasks: [ChatTaskDto]?
+  /// Only for a session that asked for [ConduitFeatures.turnDeltaAppend],
+  /// on every frame, with [blocks] empty. [artifacts] and [tasks] stay
+  /// whole.
+  public var change: BlocksChange?
 
   public init(
     chatId: String,
     messageId: String,
     blocks: [MessageBlockDto] = [],
     artifacts: [ArtifactDto] = [],
-    tasks: [ChatTaskDto]? = nil
+    tasks: [ChatTaskDto]? = nil,
+    change: BlocksChange? = nil
   ) {
     self.chatId = chatId
     self.messageId = messageId
     self.blocks = blocks
     self.artifacts = artifacts
     self.tasks = tasks
+    self.change = change
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -41362,6 +41483,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     case blocks
     case artifacts
     case tasks
+    case change
   }
 
   public init(from decoder: Decoder) throws {
@@ -41371,6 +41493,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     self.blocks = try container.decodeIfPresent([MessageBlockDto].self, forKey: .blocks) ?? []
     self.artifacts = try container.decodeIfPresent([ArtifactDto].self, forKey: .artifacts) ?? []
     self.tasks = try container.decodeIfPresent([ChatTaskDto].self, forKey: .tasks)
+    self.change = try container.decodeIfPresent(BlocksChange.self, forKey: .change)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -41380,6 +41503,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     try container.encode(self.blocks, forKey: .blocks)
     try container.encode(self.artifacts, forKey: .artifacts)
     try container.encodeIfPresent(self.tasks, forKey: .tasks)
+    try container.encodeIfPresent(self.change, forKey: .change)
   }
 }
 
@@ -51704,6 +51828,7 @@ public enum Conformance {
     "AutomationSummary",
     "AutomationTerminals",
     "AutomationToggle",
+    "BlocksChange",
     "BulkChats",
     "BulkChatsResult",
     "CalendarAgenda",
@@ -52292,6 +52417,7 @@ public enum Conformance {
     "TerminalServers",
     "TerminalWatch",
     "TerminalWatching",
+    "TextAppend",
     "ToolCallDto",
     "ToolSummary",
     "TurnBlocks",
@@ -52506,6 +52632,7 @@ public enum Conformance {
     case "AutomationSummary": return try json.roundTrip(AutomationSummary.self)
     case "AutomationTerminals": return try json.roundTrip(AutomationTerminals.self)
     case "AutomationToggle": return try json.roundTrip(AutomationToggle.self)
+    case "BlocksChange": return try json.roundTrip(BlocksChange.self)
     case "BulkChats": return try json.roundTrip(BulkChats.self)
     case "BulkChatsResult": return try json.roundTrip(BulkChatsResult.self)
     case "CalendarAgenda": return try json.roundTrip(CalendarAgenda.self)
@@ -53094,6 +53221,7 @@ public enum Conformance {
     case "TerminalServers": return try json.roundTrip(TerminalServers.self)
     case "TerminalWatch": return try json.roundTrip(TerminalWatch.self)
     case "TerminalWatching": return try json.roundTrip(TerminalWatching.self)
+    case "TextAppend": return try json.roundTrip(TextAppend.self)
     case "ToolCallDto": return try json.roundTrip(ToolCallDto.self)
     case "ToolSummary": return try json.roundTrip(ToolSummary.self)
     case "TurnBlocks": return try json.roundTrip(TurnBlocks.self)

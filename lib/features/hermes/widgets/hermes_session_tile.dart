@@ -311,11 +311,7 @@ Future<HermesSessionOpenOutcome> openHermesSessionSaying(
   String? botAvatar,
   ({int epoch, CancelToken cancelToken})? begun,
 }) async {
-  final sessionId = session.id;
-  // The open counts itself in the epoch: one more after it was newer.
-  final ownEpoch = ref.read(hermesSessionNavigationEpochProvider) + 1;
-  var unwanted = false;
-  await openHermesSessionReading(
+  final outcome = await openHermesSessionReading(
     context,
     ref.read,
     session,
@@ -323,27 +319,9 @@ Future<HermesSessionOpenOutcome> openHermesSessionSaying(
     bot: bot,
     botAvatar: botAvatar,
     begun: begun,
-    stillWanted: stillWanted == null
-        ? null
-        : () {
-            unwanted = !stillWanted();
-            return !unwanted;
-          },
+    stillWanted: stillWanted,
   );
-  if (!context.mounted || unwanted) return HermesSessionOpenOutcome.overtaken;
-  if (ref.read(activeConversationProvider)?.id == 'local:hermes_$sessionId') {
-    return HermesSessionOpenOutcome.opened;
-  }
-  // An open the caller began is overtaken exactly when a newer one
-  // cancelled it.
-  if (begun != null) {
-    return begun.cancelToken.isCancelled
-        ? HermesSessionOpenOutcome.overtaken
-        : HermesSessionOpenOutcome.failed;
-  }
-  return ref.read(hermesSessionNavigationEpochProvider) > ownEpoch
-      ? HermesSessionOpenOutcome.overtaken
-      : HermesSessionOpenOutcome.failed;
+  return context.mounted ? outcome : HermesSessionOpenOutcome.overtaken;
 }
 
 /// Picks the user-facing message for a failed session open.
@@ -396,6 +374,19 @@ Future<void> openHermesSession(
   transcript: transcript,
 );
 
+/// Claims an open before anything is waited on, as a bot's open must (its
+/// chat resolves first): a newer pick meanwhile cancels it, and the claim
+/// owns the opening mark, so a session read it cancelled leaves no row
+/// spinning while the bot resolves. The read that follows marks its own.
+({int epoch, CancelToken cancelToken}) beginHermesClaimedOpen(
+  HermesSessionNavigationEpoch navigation,
+  HermesOpeningSessionId opening,
+) {
+  final open = navigation.beginOpen();
+  opening.set(null);
+  return open;
+}
+
 /// Ends an open that never reached its transcript read (a bot's that gave
 /// way or failed, one begun and already cancelled, or one not admitted). An older session it
 /// cancelled may have left its row's spinner on, since that read ended
@@ -411,8 +402,11 @@ void endHermesOpenUnread(
 }
 
 /// [openHermesSession] for a caller that reads providers without a widget
-/// ref, such as a tapped notification.
-Future<void> openHermesSessionReading(
+/// ref, such as a tapped notification. Says how its own attempt went: opened
+/// only when it committed this session; overtaken when a newer open, the
+/// person going elsewhere ([stillWanted]) or a connection edit came first;
+/// failed otherwise.
+Future<HermesSessionOpenOutcome> openHermesSessionReading(
   BuildContext context,
   T Function<T>(ProviderListenable<T> provider) read,
   HermesSessionSummary session, {
@@ -434,18 +428,18 @@ Future<void> openHermesSessionReading(
   final cancelToken = open.cancelToken;
   if (cancelToken.isCancelled) {
     endHermesOpenUnread(navigation, opening, cancelToken);
-    return;
+    return HermesSessionOpenOutcome.overtaken;
   }
   final configController = read(hermesConfigProvider.notifier);
   final admission = configController.captureSessionActionAdmission();
   if (admission == null) {
     endHermesOpenUnread(navigation, opening, cancelToken);
-    return;
+    return HermesSessionOpenOutcome.failed;
   }
   final service = read(hermesApiServiceProvider);
   if (service == null) {
     endHermesOpenUnread(navigation, opening, cancelToken);
-    return;
+    return HermesSessionOpenOutcome.failed;
   }
   opening.set(session.id);
   try {
@@ -488,7 +482,7 @@ Future<void> openHermesSessionReading(
       if (error is DioException &&
           (CancelToken.isCancel(error) ||
               error.type == DioExceptionType.cancel)) {
-        return;
+        return HermesSessionOpenOutcome.overtaken;
       }
       // Don't silently open an existing session with an empty transcript — that
       // reads as data loss. Surface the failure and abort the open.
@@ -508,7 +502,7 @@ Future<void> openHermesSessionReading(
           isError: true,
         );
       }
-      return;
+      return HermesSessionOpenOutcome.failed;
     }
     if (transcript != null && copiedHistory != null) {
       // Saved even if this open is superseded: the session exists either way.
@@ -531,7 +525,7 @@ Future<void> openHermesSessionReading(
             isError: true,
           );
         }
-        return;
+        return HermesSessionOpenOutcome.failed;
       }
     }
     if (service is HermesDesktopApiService) {
@@ -563,7 +557,7 @@ Future<void> openHermesSessionReading(
         !configController.sessionActionAdmissionIsCurrent(admission) ||
         !identical(read(hermesApiServiceProvider), service) ||
         configController.documentTrustPrincipalId() != trustPrincipalId) {
-      return;
+      return HermesSessionOpenOutcome.overtaken;
     }
 
     final trustedDocuments = connectionIdentity == null
@@ -648,6 +642,7 @@ Future<void> openHermesSessionReading(
       NavigationService.router.go(Routes.chat);
       closeSidebarDrawerIfOverlay(context);
     }
+    return HermesSessionOpenOutcome.opened;
   } finally {
     navigation.finishOpen(cancelToken);
     if (!navigation.openInFlight) opening.set(null);

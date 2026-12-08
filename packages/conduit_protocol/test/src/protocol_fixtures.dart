@@ -16,6 +16,29 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     locale: 'zh-Hant',
     timeZone: 'America/Argentina/Buenos_Aires',
   ),
+  'handshakeRequestFeatures': const HandshakeRequest(
+    protocolVersion: kConduitProtocolVersion,
+    clientName: 'protocol-probe',
+    clientVersion: '1',
+    windowKind: WindowKind.main,
+    locale: 'en_GB',
+    features: <String>[ConduitFeatures.turnDeltaAppend, 'some.future.feature'],
+  ),
+  'handshakeResponseFeatures': const HandshakeResponse(
+    protocolVersion: kConduitProtocolVersion,
+    daemonVersion: '0.0.0',
+    sessionId: 'phone-1',
+    capabilities: Capabilities(),
+    paths: DaemonPaths(
+      userData: '/phone/u',
+      database: '/phone/db',
+      cache: '/phone/cache',
+      logs: '/phone/logs',
+      staging: '/phone/staging',
+    ),
+    platform: 'ios',
+    features: <String>[ConduitFeatures.turnDeltaAppend],
+  ),
   'handshakeResponse': const HandshakeResponse(
     protocolVersion: kConduitProtocolVersion,
     daemonVersion: '0.1.0',
@@ -506,6 +529,37 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     messageId: 'msg-assistant-1',
     text: 'The outbox drains',
     reasoning: 'Checking the DAO.',
+  ),
+  'turnDeltaAppend': const TurnDelta(
+    chatId: 'chat-7c1f0b2a',
+    messageId: 'msg-assistant-1',
+    text: '',
+    append: TextAppend(offset: 17, text: ' oldest-first.'),
+  ),
+  'textAppend': const TextAppend(
+    offset: 15,
+    text: 'ns oldest-first.',
+    held: 17,
+  ),
+  'blocksChange': const BlocksChange(
+    from: 1,
+    grow: TextAppend(offset: 17, text: ' oldest'),
+    blocks: <MessageBlockDto>[
+      MessageBlockDto(kind: MessageBlockKind.text, markdown: '-first.'),
+    ],
+  ),
+  'turnBlocksChange': const TurnBlocks(
+    chatId: 'chat-7c1f0b2a',
+    messageId: 'msg-assistant-1',
+    change: BlocksChange(
+      from: 0,
+      blocks: <MessageBlockDto>[
+        MessageBlockDto(
+          kind: MessageBlockKind.text,
+          markdown: 'The outbox drains',
+        ),
+      ],
+    ),
   ),
   'turnCompleted': const TurnCompleted(
     chatId: 'chat-7c1f0b2a',
@@ -6223,6 +6277,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
     <String, Object Function(Map<String, dynamic>)>{
       'handshakeRequest': HandshakeRequest.fromJson,
       'handshakeResponse': HandshakeResponse.fromJson,
+      'handshakeRequestFeatures': HandshakeRequest.fromJson,
+      'handshakeResponseFeatures': HandshakeResponse.fromJson,
       'capabilitiesNone': Capabilities.fromJson,
       'capabilitiesOpenWebUi': Capabilities.fromJson,
       'capabilitiesHermesOnly': Capabilities.fromJson,
@@ -6298,6 +6354,10 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'turnCompleted': TurnCompleted.fromJson,
       'turnFailed': TurnFailed.fromJson,
       'turnBlocks': TurnBlocks.fromJson,
+      'turnBlocksChange': TurnBlocks.fromJson,
+      'turnDeltaAppend': TurnDelta.fromJson,
+      'textAppend': TextAppend.fromJson,
+      'blocksChange': BlocksChange.fromJson,
       'artifactDto': ArtifactDto.fromJson,
       'turnFinished': TurnFinished.fromJson,
       'turnFinishedFailed': TurnFinished.fromJson,

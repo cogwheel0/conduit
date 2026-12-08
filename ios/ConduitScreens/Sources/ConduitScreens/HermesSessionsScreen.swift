@@ -267,13 +267,14 @@
       return line
     }
 
-    /// Sessions open, Scheduled Agents opens its sheet, and the Archived
-    /// header opens and closes; the other rows take no tap (their buttons
-    /// do). A row refused the highlight is never selected either.
+    /// Sessions and bots open, Scheduled Agents opens its sheet, and the
+    /// Bots and Archived headers open and close; the other rows take no tap
+    /// (their buttons do). A row refused the highlight is never selected
+    /// either.
     private func takesTap(_ indexPath: IndexPath) -> Bool {
       guard let id = dataSource.itemIdentifier(for: indexPath) else { return false }
       switch model.row(id) {
-      case .session?, .scheduledAgents?, .header(_, _, _?)?: return true
+      case .session?, .bot?, .scheduledAgents?, .header(_, _, _?)?: return true
       default: return false
       }
     }
@@ -292,7 +293,9 @@
       let model = model
       switch model.row(id) {
       case .session(let line)?: Task { await model.open(line.session.id) }
+      case .bot(let line)?: Task { await model.openBot(line.bot.name) }
       case .scheduledAgents?: Task { await model.openScheduledAgents() }
+      case .header(.bots, _, _?)?: model.toggleBots()
       case .header(_, _, _?)?: model.toggleArchived()
       default: break
       }
@@ -340,6 +343,7 @@
     private let highlight = UIView()
     private let line = UIStackView()
     private let glyph = UIImageView(image: UIImage(systemName: "chevron.down"))
+    private let face = HermesBotFaceView()
     private let title = UILabel()
     private let count = UILabel()
     private let pin = UIImageView(image: UIImage(systemName: "pin.fill"))
@@ -385,7 +389,7 @@
       line.axis = .horizontal
       line.alignment = .center
       line.spacing = SidebarMetrics.gap
-      for view in [glyph, title, count, pin, spinner, button] as [UIView] {
+      for view in [glyph, face, title, count, pin, spinner, button] as [UIView] {
         line.addArrangedSubview(view)
       }
       lineLeading = line.leadingAnchor.constraint(equalTo: contentView.leadingAnchor)
@@ -483,7 +487,7 @@
     // swiftlint:disable:next function_body_length
     private func configure(first: Bool, turning previous: HermesListRow?) {
       guard let row, let colors else { return }
-      for view in [glyph, count, pin, spinner, button] as [UIView] { view.isHidden = true }
+      for view in [glyph, face, count, pin, spinner, button] as [UIView] { view.isHidden = true }
       spinner.stopAnimating()
       glyph.transform = .identity
       title.isHidden = false
@@ -527,6 +531,26 @@
         if sessionLine.showsPin { spoken.append(strings.pinned) }
         if sessionLine.session.running { spoken.append(strings.chatComparisonSlotResponding) }
         accessibilityLabel = spoken.joined(separator: ", ")
+        if selectedRow { accessibilityTraits.insert(.selected) }
+
+      case .bot(let botLine):
+        // As Flutter's `HermesBotTile`: the face, 16 pt before the title,
+        // which is semibold while the bot's chat shows, and the spinner
+        // while it opens. No menu: Flutter's row has none.
+        selectedRow = botLine.selected
+        face.isHidden = false
+        face.show(botLine, picture: model?.picture(botLine.bot.name))
+        line.setCustomSpacing(HermesBotFaceView.gap, after: face)
+        title.text = botLine.title
+        title.font = Self.font(
+          SidebarMetrics.titleSize, botLine.selected ? .semibold : .regular, .body)
+        if botLine.opening {
+          spinner.isHidden = false
+          spinner.color = colors.primary
+          spinner.startAnimating()
+          accessibilityValue = strings.loadingShort
+        }
+        accessibilityLabel = botLine.title
         if selectedRow { accessibilityTraits.insert(.selected) }
 
       case .header(let kind, let total, let open):
@@ -678,10 +702,79 @@
 
     private func sectionTitle(_ kind: HermesListSection.Kind) -> String {
       switch kind {
+      case .bots: strings.hermesBotsTitle
       case .pinned: strings.pinned
       case .archived: strings.archived
       default: strings.hermesConversationsTitle
       }
+    }
+  }
+
+  /// A bot's face, as Flutter's `HermesBotAvatar` draws it in a sidebar row:
+  /// 32 pt, whatever the text size, its picture with 6 pt corners when it
+  /// has one, else its shape in its colour with two eyes. Drawn for the eye
+  /// only: the row speaks for it.
+  final class HermesBotFaceView: UIView {
+    static let side: CGFloat = 32
+    /// Between the face and the title (`Spacing.md`).
+    static let gap: CGFloat = 16
+
+    private let body = CAShapeLayer()
+    private let eyes = CAShapeLayer()
+    private let shines = CAShapeLayer()
+    private let picture = UIImageView()
+    private var drawn: (HermesBotFaceShape, UInt32)?
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      for shape in [body, eyes, shines] { layer.addSublayer(shape) }
+      picture.contentMode = .scaleAspectFill
+      picture.clipsToBounds = true
+      picture.layer.cornerRadius = 6
+      picture.layer.cornerCurve = .continuous
+      picture.frame = CGRect(x: 0, y: 0, width: Self.side, height: Self.side)
+      addSubview(picture)
+      isAccessibilityElement = false
+      setContentHuggingPriority(.required, for: .horizontal)
+      setContentCompressionResistancePriority(.required, for: .horizontal)
+      // Below required: hidden in a row's stack (a session's row, a
+      // header), the stack holds its width at zero.
+      let width = widthAnchor.constraint(equalToConstant: Self.side)
+      width.priority = .init(999)
+      NSLayoutConstraint.activate([
+        width,
+        heightAnchor.constraint(equalToConstant: Self.side),
+      ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ line: HermesBotLine, picture image: CGImage?) {
+      picture.isHidden = image == nil
+      for shape in [body, eyes, shines] { shape.isHidden = image != nil }
+      picture.image = image.map { UIImage(cgImage: $0) }
+      guard image == nil else { return }
+      let face = (line.face, line.color)
+      guard drawn.map({ $0 != face }) ?? true else { return }
+      drawn = face
+      body.path = hermesBotFaceBody(line.face, size: Self.side)
+      let (eyePaths, shinePaths) = hermesBotFaceEyes(line.face, size: Self.side)
+      eyes.path = eyePaths
+      shines.path = shinePaths
+      let dark = hermesBotFaceIsDark(line.color)
+      body.fillColor = Self.color(line.color, alpha: 1)
+      eyes.fillColor = dark ? Self.color(0xe8dcc3, alpha: 1) : Self.color(0, alpha: 0xd9 / 255)
+      shines.fillColor =
+        dark ? Self.color(0, alpha: 0x99 / 255) : Self.color(0xffffff, alpha: 0xd9 / 255)
+    }
+
+    /// The bot's own colours, the same in light and dark, like a model's
+    /// logo.
+    private static func color(_ rgb: UInt32, alpha: CGFloat) -> CGColor {
+      CGColor(
+        srgbRed: CGFloat((rgb >> 16) & 0xff) / 255, green: CGFloat((rgb >> 8) & 0xff) / 255,
+        blue: CGFloat(rgb & 0xff) / 255, alpha: alpha)
     }
   }
 

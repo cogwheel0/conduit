@@ -720,6 +720,7 @@ mod tests {
                             ..empty_block(MessageBlockKind::Text)
                         }],
                         tasks: None,
+                        change: None,
                     }),
                     cx,
                 )

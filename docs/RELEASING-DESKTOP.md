@@ -264,7 +264,7 @@ package and install-smoke jobs run on the same paths, whatever the base.
 | `SPARKLE_KEY_ROTATION_TAG` | variable | the bridge release's tag (`desktop-vX.Y.Z`) | key rotation only, with `SPARKLE_NEXT_PUBLIC_ED_KEY` |
 | `MACOS_APP_PROVISIONING_PROFILE` | secret | base64 of the app's Developer ID provisioning profile | optional (widget listed) |
 | `MACOS_WIDGET_PROVISIONING_PROFILE` | secret | base64 of the widget extension's | optional (widget listed) |
-| `DESKTOP_MACOS_RUNNER` | variable | another runner image for the macOS jobs (default `macos-26`) | optional |
+| `DESKTOP_MACOS_RUNNER` | variable | another runner image for the macOS jobs (default `xcode-27`) | optional |
 | `WINDOWS_ED_PRIVATE_KEY` | secret | the Windows feed's private EdDSA key ([Windows and Linux updates](#windows-and-linux-updates)) | Windows releases |
 | `WINDOWS_PUBLIC_ED_KEY` | variable | its public key, built into every Windows app | Windows releases |
 | `LINUX_ED_PRIVATE_KEY` | secret | the Linux feed's private EdDSA key | Linux releases |
@@ -581,11 +581,10 @@ flag. Such a bundle is never published.
   token usage and macOS 27's model errors read as a generic failure.
   `apple_models.sh sdk-gaps` lists what the active Xcode leaves out; the
   build prints it as cargo warnings, and both workflows put it on the run
-  as a warning annotation and in the job summary. The workflows keep the
-  runner's active Xcode when it is 26 or later (they switch only from an
-  older one, to the newest installed): for the complete macOS 27 support,
-  use a runner image whose active Xcode is 27 (`DESKTOP_MACOS_RUNNER`), or
-  select it on the runner.
+  as a warning annotation and in the job summary. The workflows default to
+  `xcode-27` (macOS 27 / Xcode 27) and keep the runner's active Xcode when
+  it is 26 or later (they switch only from an older one, to the newest
+  installed); `DESKTOP_MACOS_RUNNER` overrides the runner image if needed.
 
 ## Stripping and dSYMs
 

@@ -38,6 +38,14 @@ final class ProtocolProbeBridge: ConduitBridge {
       .disabled
     #endif
   }()
+  /// Frames that carry only what is new: asked for in debug builds only,
+  /// where the open-chat probe (`OpenChatProbe`) is their one reader.
+  #if DEBUG
+    private static let features: [String]? = [TurnFrames.feature]
+  #else
+    private static let features: [String]? = nil
+  #endif
+
   #if DEBUG
     /// The starts of the Dart side the probe last said it opens for, and
     /// listed the chats of.
@@ -53,7 +61,8 @@ final class ProtocolProbeBridge: ConduitBridge {
       identity: .init(
         clientName: "protocol-probe",
         clientVersion: "1",
-        locale: Locale.current.identifier
+        locale: Locale.current.identifier,
+        features: Self.features
       ),
       signposter: Self.signposter
     )

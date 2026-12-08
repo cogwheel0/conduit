@@ -9,7 +9,8 @@ import 'package:conduit_core/features/navigation/models/sidebar_navigation_model
 import 'package:conduit_core/models/conversation.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
-import 'package:flutter/widgets.dart' show RouteInformation, TextDirection;
+import 'package:flutter/widgets.dart'
+    show Color, RouteInformation, SizedBox, TextDirection, WidgetsApp;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
@@ -505,6 +506,37 @@ void main() {
     drawer.closed();
     routes.value = RouteInformation(uri: Uri.parse('/notes'));
     verifyNever(() => api.close());
+  });
+
+  testWidgets('the router refreshing after it showed a page leaves it up '
+      '(a Hermes connection switched under a Hermes chat), and going '
+      'somewhere still closes it', (tester) async {
+    final router = GoRouter(
+      initialLocation: '/notes',
+      routes: [
+        for (final path in ['/chat', '/notes'])
+          GoRoute(path: path, builder: (_, _) => const SizedBox()),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      WidgetsApp.router(routerConfig: router, color: const Color(0xFF000000)),
+    );
+    drawer.followRoutes(router.routeInformationProvider);
+
+    // A Hermes chat opens from the drawer, which has gone, and the router
+    // reports the page it now shows.
+    router.go('/chat');
+    await tester.pump();
+
+    drawer.open(TextDirection.ltr);
+    // The connection changes: the router checks its redirects again.
+    router.refresh();
+    await tester.pump();
+    verifyNever(() => api.close());
+
+    router.go('/notes');
+    verify(() => api.close()).called(1);
   });
 }
 

@@ -40,7 +40,9 @@ use crate::stores::hermes_agent_settings::{AgentSettings, keys};
 use crate::stores::hermes_default_model::{DefaultModel, Ended};
 use crate::stores::hermes_fallbacks::{FallbackEdit, FallbackModels};
 use crate::stores::hermes_tasks::{BackgroundTasks, TaskEdit, TasksEnded};
-use crate::stores::navigation::{Area, AreaItem, NavigationEvent, NavigationStore, Selection};
+use crate::stores::navigation::{
+    Area, AreaItem, NavigationEvent, NavigationStore, Selection, hermes_session_of,
+};
 use crate::stores::rpc::Rpc;
 
 /// How often the jobs are read while a run is going or being stopped: a
@@ -442,6 +444,21 @@ impl HermesAdminStore {
             }
             _ => self.shown_page = None,
         }
+    }
+
+    /// A chat's id moved (`route.remap`) and the navigation now shows
+    /// `selection`. A Hermes session's page that Hermes moved to another
+    /// session is the same page: it keeps the connection it opened under.
+    /// A chat that became a Hermes session's (a new chat's first answer) is
+    /// noted as newly shown.
+    pub fn on_remap(&mut self, from: &str, to: &str, selection: &Selection) {
+        if let (Some(from), Some(to)) = (hermes_session_of(from), hermes_session_of(to))
+            && let Some((shown, _)) = &mut self.shown_page
+            && *shown == AreaItem::HermesSession(from.to_string())
+        {
+            *shown = AreaItem::HermesSession(to.to_string());
+        }
+        self.note_page(selection);
     }
 
     /// Whether `selection` is a Hermes page that opened under another

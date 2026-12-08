@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -35,7 +36,7 @@ class _FakeVadInference implements VadInference {
   _FakeVadInference(this.model);
 
   @override
-  final _FakeVadModel model;
+  final VadModel model;
 
   int releaseCount = 0;
 
@@ -261,4 +262,82 @@ void main() {
       check(model.releaseCount).equals(1);
     },
   );
+
+  test(
+    'serializes overlapping processAudioData calls and waits before release',
+    () async {
+      final gate1 = Completer<SpeechProbabilities>();
+      final gate2 = Completer<SpeechProbabilities>();
+      final gates = [gate1, gate2];
+      var inFlight = 0;
+      var maxConcurrent = 0;
+      final seenOrder = <double>[];
+      var released = false;
+      var inferenceReleasedWhileInFlight = false;
+
+      final model = _GatedVadModel(
+        onProcess: (frame) async {
+          inFlight++;
+          if (inFlight > maxConcurrent) maxConcurrent = inFlight;
+          seenOrder.add(frame.first);
+          final result = await gates[seenOrder.length - 1].future;
+          inFlight--;
+          return result;
+        },
+        onRelease: () {
+          if (inFlight > 0) inferenceReleasedWhileInFlight = true;
+          released = true;
+        },
+      );
+      final iterator = _createIterator(
+        _FakeVadInference(model),
+        frameSamples: 4,
+      );
+
+      final call1 = iterator.processAudioData(
+        _pcm16Bytes([8192, 8192, 8192, 8192]),
+      );
+      final call2 = iterator.processAudioData(
+        _pcm16Bytes([16384, 16384, 16384, 16384]),
+      );
+
+      await pumpEventQueue();
+      // Frame 2 must wait until frame 1 completes.
+      check(seenOrder).deepEquals([8192 / 32768.0]);
+      check(maxConcurrent).equals(1);
+
+      gate1.complete(SpeechProbabilities(isSpeech: 0.1, notSpeech: 0.9));
+      await pumpEventQueue();
+      check(seenOrder).deepEquals([8192 / 32768.0, 16384 / 32768.0]);
+      check(maxConcurrent).equals(1);
+
+      // Start release while frame 2 is still in flight; it must wait.
+      final releaseFuture = iterator.release();
+      await pumpEventQueue();
+      check(released).isFalse();
+
+      gate2.complete(SpeechProbabilities(isSpeech: 0.2, notSpeech: 0.8));
+      await Future.wait([call1, call2, releaseFuture]);
+
+      check(maxConcurrent).equals(1);
+      check(inferenceReleasedWhileInFlight).isFalse();
+      check(released).isTrue();
+    },
+  );
+}
+
+class _GatedVadModel implements VadModel {
+  _GatedVadModel({required this.onProcess, required this.onRelease});
+
+  final Future<SpeechProbabilities> Function(Float32List frame) onProcess;
+  final void Function() onRelease;
+
+  @override
+  Future<SpeechProbabilities> process(Float32List frame) => onProcess(frame);
+
+  @override
+  void resetState() {}
+
+  @override
+  Future<void> release() async => onRelease();
 }
