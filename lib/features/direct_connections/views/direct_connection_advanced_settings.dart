@@ -166,6 +166,14 @@ final class _NativeAdvancedSettingsContent extends StatelessWidget {
         ],
         _NativeCustomHeadersGroup(form: form),
         const SizedBox(height: Spacing.md),
+        InsetGroupedSection(
+          useNativeSurface: true,
+          child: TailscaleServerRoutingSelector(
+            value: form.tailscaleRouting,
+            onChanged: form.setTailscaleRouting,
+          ),
+        ),
+        const SizedBox(height: Spacing.md),
         InsetGroupedList(
           useNativeSurface: true,
           footer:
@@ -335,6 +343,13 @@ final class _AdvancedSettingsContent extends StatelessWidget {
           Divider(height: BorderWidth.thin, color: theme.dividerColor),
           const SizedBox(height: Spacing.lg),
         ],
+        TailscaleServerRoutingSelector(
+          value: form.tailscaleRouting,
+          onChanged: form.setTailscaleRouting,
+        ),
+        const SizedBox(height: Spacing.lg),
+        Divider(height: BorderWidth.thin, color: theme.dividerColor),
+        const SizedBox(height: Spacing.lg),
         Row(
           children: [
             Expanded(

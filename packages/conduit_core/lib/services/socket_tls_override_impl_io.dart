@@ -33,7 +33,9 @@ io.Socket createSocketWithOptionalBadCertOverride(
   }
 
   final target = _tryParseUri(base);
-  if (target == null || !(target.scheme == 'https' || target.scheme == 'wss')) {
+  final isSecure =
+      target != null && (target.scheme == 'https' || target.scheme == 'wss');
+  if (!isSecure && !serverConfig.hasTailscaleRoutingOverride) {
     return io.io(base, builder.build());
   }
 

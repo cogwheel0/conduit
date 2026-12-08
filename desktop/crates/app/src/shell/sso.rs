@@ -428,6 +428,122 @@ mod macos {
 
     use super::*;
 
+    /// Configures `WKWebsiteDataStore.proxyConfigurations` (macOS 14+) to route
+    /// matching traffic through Conduit's authenticated loopback Tailscale
+    /// HTTP CONNECT proxy.
+    mod tailscale_proxy {
+        use std::ffi::{CString, c_char, c_void};
+
+        use conduit_protocol::{TailscaleWebViewProxyDto, TailscaleWebViewProxyRequest, methods};
+        use gpui_kit::{App, Task};
+        use objc2::msg_send;
+        use objc2::rc::Retained;
+        use objc2::runtime::AnyObject;
+        use objc2_foundation::NSArray;
+        use wry::WebViewExtMacOS as _;
+
+        #[link(name = "Network", kind = "framework")]
+        unsafe extern "C" {
+            fn nw_endpoint_create_host(hostname: *const c_char, port: *const c_char)
+            -> *mut c_void;
+            fn nw_proxy_config_create_http_connect(
+                proxy_endpoint: *mut c_void,
+                proxy_tls_options: *mut c_void,
+            ) -> *mut c_void;
+            fn nw_proxy_config_set_username_and_password(
+                proxy_config: *mut c_void,
+                username: *const c_char,
+                password: *const c_char,
+            );
+            fn nw_proxy_config_add_match_domain(config: *mut c_void, match_domain: *const c_char);
+            fn nw_proxy_config_add_excluded_domain(
+                config: *mut c_void,
+                excluded_domain: *const c_char,
+            );
+            fn nw_release(obj: *mut c_void);
+        }
+
+        /// Queries `conduitd` for loopback Tailscale WebView proxy settings for
+        /// `target_url`. Returns `None` synchronously when Tailscale is not
+        /// connected.
+        pub fn fetch(
+            target_url: String,
+            cx: &App,
+        ) -> Option<Task<Option<TailscaleWebViewProxyDto>>> {
+            let state = cx.try_global::<crate::AppState>()?;
+            if state.stores.tailscale.read(cx).snapshot.status.state != "connected" {
+                return None;
+            }
+            let rpc = state.stores.connection.read(cx).rpc();
+            let call = rpc.call::<methods::TailscaleWebviewProxy>(&TailscaleWebViewProxyRequest {
+                target_url: Some(target_url),
+            });
+            Some(cx.background_executor().spawn(async move {
+                match call.await {
+                    Ok(cfg) if cfg.enabled && cfg.port > 0 => Some(cfg),
+                    Ok(_) => None,
+                    Err(e) => {
+                        log::warn!("tailscale.webviewProxy: {e}");
+                        None
+                    }
+                }
+            }))
+        }
+
+        /// Attaches `cfg` to `webview`'s non-persistent `WKWebsiteDataStore`
+        /// via `setProxyConfigurations:` (macOS 14+).
+        pub fn apply(webview: &wry::WebView, cfg: &TailscaleWebViewProxyDto) {
+            if !cfg.enabled || cfg.port <= 0 {
+                return;
+            }
+            let Ok(host) = CString::new(cfg.host.as_str()) else {
+                return;
+            };
+            let Ok(port) = CString::new(cfg.port.to_string()) else {
+                return;
+            };
+            unsafe {
+                let endpoint = nw_endpoint_create_host(host.as_ptr(), port.as_ptr());
+                if endpoint.is_null() {
+                    return;
+                }
+                let proxy = nw_proxy_config_create_http_connect(endpoint, std::ptr::null_mut());
+                nw_release(endpoint);
+                if proxy.is_null() {
+                    return;
+                }
+                if !cfg.username.is_empty()
+                    && let (Ok(user), Ok(pass)) = (
+                        CString::new(cfg.username.as_str()),
+                        CString::new(cfg.password.as_str()),
+                    )
+                {
+                    nw_proxy_config_set_username_and_password(proxy, user.as_ptr(), pass.as_ptr());
+                }
+                if cfg.routing_mode == "smart_auto" {
+                    for domain in &cfg.match_domains {
+                        if let Ok(c) = CString::new(domain.as_str()) {
+                            nw_proxy_config_add_match_domain(proxy, c.as_ptr());
+                        }
+                    }
+                }
+                for domain in &cfg.excluded_domains {
+                    if let Ok(c) = CString::new(domain.as_str()) {
+                        nw_proxy_config_add_excluded_domain(proxy, c.as_ptr());
+                    }
+                }
+
+                let wk = webview.webview();
+                let configuration: Retained<AnyObject> = msg_send![&*wk, configuration];
+                let data_store: Retained<AnyObject> = msg_send![&*configuration, websiteDataStore];
+                let array: Retained<NSArray<AnyObject>> =
+                    msg_send![objc2::class!(NSArray), arrayWithObject: proxy as *const AnyObject];
+                let _: () = msg_send![&*data_store, setProxyConfigurations: &*array];
+                nw_release(proxy);
+            }
+        }
+    }
+
     struct SsoWindow {
         title: SharedString,
         webview: Entity<WebView>,
@@ -468,6 +584,28 @@ mod macos {
         proxy: bool,
         cx: &mut App,
     ) -> Task<SsoOutcome> {
+        let proxy_task = tailscale_proxy::fetch(start.clone(), cx);
+        if let Some(proxy_task) = proxy_task {
+            return cx.spawn(async move |cx: &mut AsyncApp| {
+                let proxy_cfg = proxy_task.await;
+                let inner = cx.update(|cx| {
+                    run_with_proxy(origin, start, server_url, title, proxy, proxy_cfg, cx)
+                });
+                inner.await
+            });
+        }
+        run_with_proxy(origin, start, server_url, title, proxy, None, cx)
+    }
+
+    fn run_with_proxy(
+        origin: String,
+        start: String,
+        server_url: String,
+        title: String,
+        proxy: bool,
+        tailscale_proxy_cfg: Option<conduit_protocol::TailscaleWebViewProxyDto>,
+        cx: &mut App,
+    ) -> Task<SsoOutcome> {
         let (loads_tx, mut loads) = mpsc::unbounded::<String>();
         // Set by any navigation away from the server, redirects included:
         // a flow that goes through a provider only by redirects never
@@ -480,11 +618,10 @@ mod macos {
         options.window_bounds = Some(WindowBounds::Windowed(bounds));
         options.window_min_size = Some(size(px(420.), px(480.)));
         let opened = open_window_clear_root(options, cx, |window, cx| {
-            let builder = wry::WebViewBuilder::new()
+            let mut builder = wry::WebViewBuilder::new()
                 // A fresh, non-persistent WKWebsiteDataStore: only cookies
                 // this flow sets can be read, and none outlive the window.
                 .with_incognito(true)
-                .with_url(&start)
                 .with_navigation_handler(move |url: String| {
                     if super::origin_of(&url).as_deref() != Some(nav_origin.as_str()) {
                         left_seen.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -496,10 +633,17 @@ mod macos {
                         let _ = loads_tx.unbounded_send(url);
                     }
                 });
+            if tailscale_proxy_cfg.is_none() {
+                builder = builder.with_url(&start);
+            }
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
                 crate::shell::web_media::guard(webview.raw());
+                if let Some(cfg) = tailscale_proxy_cfg.as_ref() {
+                    tailscale_proxy::apply(webview.raw(), cfg);
+                    let _ = webview.raw().load_url(&start);
+                }
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -635,6 +779,22 @@ mod macos {
         title: String,
         cx: &mut App,
     ) -> Task<SsoOutcome> {
+        if let Some(proxy_task) = tailscale_proxy::fetch(plan.start_url.clone(), cx) {
+            return cx.spawn(async move |cx: &mut AsyncApp| {
+                let proxy_cfg = proxy_task.await;
+                let inner = cx.update(|cx| run_librechat_with_proxy(plan, title, proxy_cfg, cx));
+                inner.await
+            });
+        }
+        run_librechat_with_proxy(plan, title, None, cx)
+    }
+
+    fn run_librechat_with_proxy(
+        plan: conduit_protocol::LibreChatSsoPlan,
+        title: String,
+        tailscale_proxy_cfg: Option<conduit_protocol::TailscaleWebViewProxyDto>,
+        cx: &mut App,
+    ) -> Task<SsoOutcome> {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -652,11 +812,10 @@ mod macos {
             let nav_tx = signals_tx.clone();
             let load_tx = signals_tx.clone();
             let returned = returned.clone();
-            let builder = wry::WebViewBuilder::new()
+            let mut builder = wry::WebViewBuilder::new()
                 // A fresh, non-persistent store: no earlier sign-in's cookies
                 // can sign this one in, and none outlive the window.
                 .with_incognito(true)
-                .with_url(&start)
                 .with_navigation_handler(move |url: String| {
                     if !url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
                     {
@@ -687,10 +846,17 @@ mod macos {
                         let _ = (url, load_tx.unbounded_send(LibreChatSignal::Loaded));
                     }
                 });
+            if tailscale_proxy_cfg.is_none() {
+                builder = builder.with_url(&start);
+            }
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
                 crate::shell::web_media::guard(webview.raw());
+                if let Some(cfg) = tailscale_proxy_cfg.as_ref() {
+                    tailscale_proxy::apply(webview.raw(), cfg);
+                    let _ = webview.raw().load_url(&start);
+                }
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -795,6 +961,35 @@ mod macos {
         rpc: crate::stores::rpc::Rpc,
         cx: &mut App,
     ) -> Task<DashboardOutcome> {
+        if let Some(proxy_task) = tailscale_proxy::fetch(plan.login_url.clone(), cx) {
+            return cx.spawn(async move |cx: &mut AsyncApp| {
+                let proxy_cfg = proxy_task.await;
+                let inner = cx.update(|cx| {
+                    run_hermes_dashboard_with_proxy(
+                        plan,
+                        connection_id,
+                        connection,
+                        title,
+                        rpc,
+                        proxy_cfg,
+                        cx,
+                    )
+                });
+                inner.await
+            });
+        }
+        run_hermes_dashboard_with_proxy(plan, connection_id, connection, title, rpc, None, cx)
+    }
+
+    fn run_hermes_dashboard_with_proxy(
+        plan: conduit_protocol::HermesDashboardPlan,
+        connection_id: String,
+        connection: Option<String>,
+        title: String,
+        rpc: crate::stores::rpc::Rpc,
+        tailscale_proxy_cfg: Option<conduit_protocol::TailscaleWebViewProxyDto>,
+        cx: &mut App,
+    ) -> Task<DashboardOutcome> {
         use std::sync::{Arc, Mutex};
 
         use conduit_protocol::{
@@ -816,12 +1011,11 @@ mod macos {
         let nav = Arc::new(Mutex::new(DashboardNav::default()));
         let opened = open_window_clear_root(options, cx, |window, cx| {
             let nav_origin = origin.clone();
-            let builder = wry::WebViewBuilder::new()
+            let mut builder = wry::WebViewBuilder::new()
                 // A fresh, non-persistent store: no earlier sign-in's
                 // cookies can sign this one in, and none outlive the window
                 // (the daemon keeps the session it is handed).
                 .with_incognito(true)
-                .with_url(&plan.login_url)
                 .with_navigation_handler(move |url: String| {
                     if !url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
                     {
@@ -839,10 +1033,17 @@ mod macos {
                         let _ = loads_tx.unbounded_send(url);
                     }
                 });
+            if tailscale_proxy_cfg.is_none() {
+                builder = builder.with_url(&plan.login_url);
+            }
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
                 crate::shell::web_media::guard(webview.raw());
+                if let Some(cfg) = tailscale_proxy_cfg.as_ref() {
+                    tailscale_proxy::apply(webview.raw(), cfg);
+                    let _ = webview.raw().load_url(&plan.login_url);
+                }
                 webview
             });
             cx.new(|_| SsoWindow {

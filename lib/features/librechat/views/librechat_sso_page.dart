@@ -12,6 +12,8 @@ import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../../../platform/tailscale_webview_proxy.dart';
+
 import '../../../core/auth/native_cookie_manager.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../platform/webview_cookie_helper.dart';
@@ -230,6 +232,8 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
                     useShouldOverrideUrlLoading: true,
                     userAgent: _userAgent,
                   ),
+                  onReceivedHttpAuthRequest: (_, challenge) async =>
+                      handleTailscaleWebViewProxyAuth(challenge),
                   shouldOverrideUrlLoading: _onNavigation,
                   onLoadStart: _onLoadStart,
                   onLoadStop: (_, _) {

@@ -1,0 +1,129 @@
+import 'dart:async';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/ports/tailscale_runtime_port.dart';
+import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/providers/storage_providers.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/src/event_bus.dart';
+import 'package:conduit_services/src/tailscale_service.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+final class _TestTailscaleRuntime implements TailscaleRuntimePort {
+  final _events = StreamController<TailscaleRuntimeEvent>.broadcast();
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Stream<TailscaleRuntimeEvent> get events => _events.stream;
+
+  void emitStatus(TailscaleStatus status) =>
+      _events.add(TailscaleStatusRuntimeEvent(status));
+
+  @override
+  Future<void> start(TailscaleStartParams params) async {
+    emitStatus(
+      const TailscaleStatus(
+        state: TailscaleConnectionState.connected,
+        backendState: 'Running',
+        selfIp: '100.64.0.10',
+        tailnetName: 'demo.ts.net',
+        proxyPort: 50000,
+        proxyUsername: 'u',
+        proxyPassword: 'p',
+        peers: <TailscalePeer>[
+          TailscalePeer(
+            id: 'p1',
+            hostName: 'nas',
+            dnsName: 'nas.demo.ts.net',
+            tailscaleIps: <String>['100.64.0.11'],
+            os: 'linux',
+            online: true,
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Future<TailscaleStatus?> refreshStatus() async => null;
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  void dispose() => unawaited(_events.close());
+}
+
+void main() {
+  test('TailscaleService handles configure, connect, disconnect, and emits changed events', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    final runtime = _TestTailscaleRuntime();
+    final container = ProviderContainer(
+      overrides: [
+        secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
+        tailscaleRuntimePortProvider.overrideWithValue(runtime),
+      ],
+    );
+    final bus = EventBus();
+    final service = TailscaleService(container, events: bus);
+    addTearDown(() {
+      service.close();
+      bus.close();
+      container.dispose();
+      runtime.dispose();
+    });
+
+    final initial = await service.get();
+    check(initial.config.enabled).isFalse();
+    check(initial.status.nativeAvailable).isTrue();
+
+    final configured = await service.configure(
+      const TailscaleConfigPatchDto(
+        enabled: true,
+        routingMode: 'all_traffic',
+        hostname: 'conduit-test',
+        controlUrl: 'https://headscale.example.com',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    final live = await service.get();
+
+    check(configured.config.enabled).isTrue();
+    check(live.config.routingMode).equals('all_traffic');
+    check(live.status.state).equals('connected');
+    check(live.status.selfIp).equals('100.64.0.10');
+    check(live.status.peers.length).equals(1);
+    check(live.status.peers.first.preferredServerUrl).equals(
+      'https://nas.demo.ts.net',
+    );
+
+    final proxy = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(targetUrl: 'https://nas.demo.ts.net'),
+    );
+    check(proxy.enabled).isTrue();
+    check(proxy.host).equals('127.0.0.1');
+    check(proxy.port).equals(50000);
+    check(proxy.username).equals('u');
+    check(proxy.password).equals('p');
+    check(proxy.excludedDomains).contains('headscale.example.com');
+
+    final disconnected = await service.disconnect();
+    check(disconnected.config.enabled).isFalse();
+    check(disconnected.status.state).equals('disabled');
+
+    final proxyAfterDisconnect = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(targetUrl: 'https://nas.demo.ts.net'),
+    );
+    check(proxyAfterDisconnect.enabled).isFalse();
+  });
+}

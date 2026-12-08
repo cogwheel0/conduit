@@ -53,6 +53,7 @@ import 'servers_service.dart';
 import 'settings_service.dart';
 import 'speech_service.dart';
 import 'system_service.dart';
+import 'tailscale_service.dart';
 import 'time_zone_sync.dart';
 import 'temporary_chats.dart';
 import 'terminals_service.dart';
@@ -230,6 +231,7 @@ final class ProtocolServices {
     _direct = DirectService(container);
     _mcp = McpService(container);
     _webSearch = WebSearchService(container);
+    _tailscale = TailscaleService(container, events: events);
     _notes = NotesService(container, events: events, paths: ports.paths);
     _channels = ChannelsService(
       container,
@@ -376,6 +378,8 @@ final class ProtocolServices {
   McpService get mcp => _mcp!;
   WebSearchService? _webSearch;
   WebSearchService get webSearch => _webSearch!;
+  TailscaleService? _tailscale;
+  TailscaleService get tailscale => _tailscale!;
   NotesService? _notes;
   NotesService get notes => _notes!;
   ChannelsService? _channels;
@@ -464,6 +468,7 @@ final class ProtocolServices {
     direct: _direct,
     mcp: _mcp,
     webSearch: _webSearch,
+    tailscale: _tailscale,
     notes: _notes,
     channels: _channels,
     workspace: _workspace,
@@ -590,6 +595,7 @@ final class ProtocolServices {
     _automations?.dispose();
     _timeZone?.dispose();
     _capabilities?.dispose();
+    _tailscale?.close();
     // What windows still open were recording is kept for the next launch,
     // as their closing would have kept it: they no longer reach the
     // recordings service.

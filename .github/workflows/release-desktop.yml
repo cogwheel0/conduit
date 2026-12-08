@@ -373,6 +373,11 @@ jobs:
       # missing one would only show half an hour in.
       - name: Make sure CMake is installed
         run: command -v cmake >/dev/null || brew install cmake; cmake --version | head -1
+      # bundle.sh builds libconduit_tailscale.dylib with Go.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
 
       # The dry run's Sparkle key pair, made for this run only.
       - name: Make a throwaway Sparkle key (dry run)

@@ -21,6 +21,8 @@ import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import '../../tailscale/widgets/tailscale_peer_picker.dart';
 import 'package:conduit_core/models/user.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
@@ -154,6 +156,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   bool _isConnecting = false;
   bool _showAdvancedSettings = false;
   bool _allowSelfSignedCertificates = false;
+  ServerTailscaleRouting _tailscaleRouting = ServerTailscaleRouting.auto;
 
   /// Whether the server's accounts sign in through the system browser, set
   /// before the first sign-in so that one can already use a passkey.
@@ -510,6 +513,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           config.customHeaders.isNotEmpty ||
           (!kIsWeb && config.hasMutualTlsCredentials);
       _allowSelfSignedCertificates = config.allowSelfSignedCertificates;
+      _tailscaleRouting = config.tailscaleRouting;
       _mtlsCertificateChainPem = kIsWeb ? null : config.mtlsCertificateChainPem;
       _mtlsCertificateLabel = kIsWeb ? null : config.mtlsCertificateLabel;
       _mtlsPrivateKeyPem = kIsWeb ? null : config.mtlsPrivateKeyPem;
@@ -619,6 +623,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
         customHeaders: Map<String, String>.from(_customHeaders),
         isActive: true,
         allowSelfSignedCertificates: _allowSelfSignedCertificates,
+        tailscaleRouting: _tailscaleRouting,
         mtlsCertificateChainPem: _mtlsCertificateChainPem,
         mtlsCertificateLabel: _mtlsCertificateLabel,
         mtlsPrivateKeyPem: _mtlsPrivateKeyPem,
@@ -848,6 +853,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       customHeaders: updatedHeaders,
       isActive: tempConfig.isActive,
       allowSelfSignedCertificates: tempConfig.allowSelfSignedCertificates,
+      tailscaleRouting: tempConfig.tailscaleRouting,
       mtlsCertificateChainPem: tempConfig.mtlsCertificateChainPem,
       mtlsCertificateLabel: tempConfig.mtlsCertificateLabel,
       mtlsPrivateKeyPem: tempConfig.mtlsPrivateKeyPem,
@@ -1486,6 +1492,16 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
             autofillHints: const [AutofillHints.url],
           ),
         ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TailscalePeerPickerButton(
+            onPeerUrlSelected: (url) {
+              _urlController.text = url;
+              _urlFocusNode.requestFocus();
+              setState(() => _connectionError = null);
+            },
+          ),
+        ),
 
         if (_attemptState.isVisible) ...[
           const SizedBox(height: Spacing.md),
@@ -1561,6 +1577,16 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
             ),
           ],
         ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TailscalePeerPickerButton(
+            onPeerUrlSelected: (url) {
+              _urlController.text = url;
+              _urlFocusNode.requestFocus();
+              setState(() => _connectionError = null);
+            },
+          ),
+        ),
         _buildCupertinoAdvancedReveal(),
       ],
     );
@@ -1605,6 +1631,14 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
               }),
             ),
           ],
+        ),
+        gap,
+        TailscaleServerRoutingSelector(
+          value: _tailscaleRouting,
+          onChanged: (value) => setState(() {
+            _tailscaleRouting = value;
+            _connectionError = null;
+          }),
         ),
         if (_offersBrowserSignIn) ...[
           gap,
@@ -1834,6 +1868,21 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
                 activeColor: theme.buttonPrimary,
               ),
             ],
+          ),
+        ),
+        Divider(
+          height: BorderWidth.thin,
+          thickness: BorderWidth.thin,
+          color: theme.cardBorder,
+        ),
+        Padding(
+          padding: const EdgeInsets.all(Spacing.md),
+          child: TailscaleServerRoutingSelector(
+            value: _tailscaleRouting,
+            onChanged: (value) => setState(() {
+              _tailscaleRouting = value;
+              _connectionError = null;
+            }),
           ),
         ),
 

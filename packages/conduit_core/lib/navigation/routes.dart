@@ -31,6 +31,7 @@ class Routes {
   static const String appearanceSettings = '/profile/appearance';
   static const String chatSettings = '/profile/chat';
   static const String dataConnectionSettings = '/profile/data-connection';
+  static const String tailscale = '/profile/tailscale';
   static const String personalConnections = '/profile/personal-connections';
   static const String personalConnectionEditor =
       '/profile/personal-connections/:kind/:identity';
@@ -109,6 +110,7 @@ class RouteNames {
   static const String appearanceSettings = 'appearance-settings';
   static const String chatSettings = 'chat-settings';
   static const String dataConnectionSettings = 'data-connection-settings';
+  static const String tailscale = 'tailscale';
   static const String personalConnections = 'personal-connections';
   static const String chatDataControls = 'chat-data-controls';
   static const String scheduledTasks = 'scheduled-tasks';

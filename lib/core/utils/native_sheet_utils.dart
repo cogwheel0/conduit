@@ -402,6 +402,11 @@ List<NativeSheetSectionConfig> buildNativeProfileRootSections(
       title: l10n.voice,
       sfSymbol: 'waveform',
     ),
+    NativeSheetItemConfig(
+      id: NativeSheetRoutes.tailscale,
+      title: l10n.tailscaleTitle,
+      sfSymbol: 'network',
+    ),
     // Device-level notifications, as the Flutter Settings page lists them
     // without an account.
     if (!hasAccount && visibility.showNotificationsWithoutAccount)

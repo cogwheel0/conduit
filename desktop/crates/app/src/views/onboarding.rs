@@ -74,6 +74,7 @@ impl OnboardingView {
         let subscriptions = vec![
             // The Apple row comes and goes with this Mac's model.
             cx.observe(&stores.session, |_, _, cx| cx.notify()),
+            cx.observe(&stores.tailscale, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &librechat,
                 window,
@@ -366,6 +367,51 @@ impl Render for OnboardingView {
                         ),
                     }
                 });
+                let tailscale_link = self
+                    .stores
+                    .tailscale
+                    .read(cx)
+                    .snapshot
+                    .status
+                    .native_available
+                    .then(|| {
+                        let connected =
+                            self.stores.tailscale.read(cx).snapshot.status.state == "connected";
+                        let label = if connected {
+                            format!(
+                                "{}: {}",
+                                l10n.tailscale_title(),
+                                l10n.tailscale_status_connected()
+                            )
+                        } else {
+                            l10n.tailscale_configure_button()
+                        };
+                        link(
+                            "onboarding-tailscale",
+                            SharedString::from(label),
+                            Some(Rc::new(|_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                                crate::open_settings(
+                                    Some(crate::views::settings::Tab::Tailscale),
+                                    cx,
+                                );
+                            })),
+                            cx,
+                        )
+                    });
+                let mut footer_links = div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(16.))
+                    .child(link(
+                        "try-demo",
+                        SharedString::from(l10n.desktop_try_demo()),
+                        Some(demo),
+                        cx,
+                    ));
+                if let Some(ts_link) = tailscale_link {
+                    footer_links = footer_links.child(ts_link);
+                }
                 div()
                     .flex()
                     .flex_col()
@@ -377,12 +423,7 @@ impl Render for OnboardingView {
                             .apple(apple)
                             .busy(self.busy),
                     )
-                    .child(div().flex().justify_center().child(link(
-                        "try-demo",
-                        SharedString::from(l10n.desktop_try_demo()),
-                        Some(demo),
-                        cx,
-                    )))
+                    .child(footer_links)
                     .into_any_element()
             }
             Step::Server => self.server.clone().into_any_element(),

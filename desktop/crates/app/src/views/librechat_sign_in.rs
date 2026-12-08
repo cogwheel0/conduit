@@ -746,20 +746,40 @@ impl Render for LibreChatSignInView {
         };
         match self.step {
             Step::Server => {
-                body = body.child(form_group(
-                    vec![
-                        field(
-                            l10n.desktop_server_address(),
-                            &self.address,
-                            Some(l10n.desktop_server_url_help().into()),
-                            None,
-                            window,
-                            cx,
-                        )
-                        .into_any_element(),
-                    ],
+                let mut rows = vec![
+                    field(
+                        l10n.desktop_server_address(),
+                        &self.address,
+                        Some(l10n.desktop_server_url_help().into()),
+                        None,
+                        window,
+                        cx,
+                    )
+                    .into_any_element(),
+                ];
+                if let Some(picker) = crate::views::settings::tailscale::peer_picker_bar(
+                    &self.stores,
+                    {
+                        let address = self.address.clone();
+                        Rc::new(move |url, window, cx| {
+                            address.update(cx, |i, cx| {
+                                i.set_value(url, window, cx);
+                                let handle = gpui_kit::Focusable::focus_handle(i, cx);
+                                window.focus(&handle, cx);
+                            });
+                        })
+                    },
                     cx,
-                ));
+                ) {
+                    rows.push(
+                        div()
+                            .px(px(12.))
+                            .py(px(6.))
+                            .child(picker)
+                            .into_any_element(),
+                    );
+                }
+                body = body.child(form_group(rows, cx));
             }
             Step::Methods => {
                 let server = self.server.clone().unwrap_or(LibreChatServerDto {

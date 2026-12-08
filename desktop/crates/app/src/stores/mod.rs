@@ -69,6 +69,7 @@ pub mod session;
 pub mod settings;
 pub mod shell;
 pub mod speech;
+pub mod tailscale;
 pub mod tasks;
 pub mod toasts;
 pub mod ui_requests;
@@ -124,6 +125,8 @@ pub struct Stores {
     pub apple: Entity<apple_models::AppleModelsStore>,
     /// The Mac's location services, for `{{USER_LOCATION}}`.
     pub location: Entity<location::LocationStore>,
+    /// Embedded userspace Tailscale (`tailscale.*`).
+    pub tailscale: Entity<tailscale::TailscaleStore>,
 }
 
 /// The session-wide events the stores follow (the views add their own scopes
@@ -193,7 +196,8 @@ impl Stores {
             hermes_admin: cx.new(|_| hermes_admin::HermesAdminStore::new(rpc.clone())),
             apple: cx.new(|_| apple_models::AppleModelsStore::for_test(rpc.clone())),
             notifications: cx.new(|_| notifications::NotificationsStore::new(rpc.clone())),
-            location: cx.new(|_| location::LocationStore::new(rpc)),
+            location: cx.new(|_| location::LocationStore::new(rpc.clone())),
+            tailscale: cx.new(|_| tailscale::TailscaleStore::new(rpc)),
         }
     }
 
@@ -241,6 +245,7 @@ impl Stores {
             cx.new(|cx| apple_models::AppleModelsStore::new(rpc, cx))
         };
         let location = cx.new(|_| location::LocationStore::new(rpc.clone()));
+        let tailscale = cx.new(|_| tailscale::TailscaleStore::new(rpc.clone()));
         let stores = Self {
             connection: connection.clone(),
             accounts,
@@ -264,6 +269,7 @@ impl Stores {
             hermes_rooms,
             apple,
             location,
+            tailscale,
         };
         connection.update(cx, |c, _| c.subscribe("session", SESSION_EVENTS, vec![]));
         chat_list::wire(&stores, cx);
@@ -279,6 +285,7 @@ impl Stores {
         hermes_rooms::wire(&stores, cx);
         apple_models::wire(&stores, cx);
         location::wire(&stores, cx);
+        tailscale::wire(&stores, cx);
         crate::views::account_menu::wire(&stores, cx);
         {
             // The server answers again after the window opened without it:

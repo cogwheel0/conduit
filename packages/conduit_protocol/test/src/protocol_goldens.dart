@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.130.0",
+  "protocolVersion": "1.132.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.130.0",
+  "protocolVersion": "1.132.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -376,6 +376,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "url": "https://chat.example.com",
   "isActive": false,
   "allowSelfSignedCertificates": false,
+  "tailscaleRouting": "auto",
   "hasMutualTlsCredentials": false,
   "customHeaderNames": [],
   "hasStoredSession": false
@@ -389,6 +390,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "isActive": true,
   "lastConnectedMs": 1758412800000,
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "hasMutualTlsCredentials": true,
   "mtlsCertificateLabel": "corp-client.pem",
   "mtlsPrivateKeyLabel": "corp-client-key.pem",
@@ -405,6 +407,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "name": "Work",
   "url": "https://openwebui.corp.example.com",
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "clearMutualTls": false,
   "customHeaders": {
     "X-Conduit-Tenant": "acme"
@@ -587,6 +590,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "url": "https://chat.example.com",
     "isActive": true,
     "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
     "hasMutualTlsCredentials": false,
     "customHeaderNames": [],
     "hasStoredSession": true
@@ -612,6 +616,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "url": "https://chat.example.com",
         "isActive": true,
         "allowSelfSignedCertificates": false,
+        "tailscaleRouting": "auto",
         "hasMutualTlsCredentials": false,
         "customHeaderNames": [],
         "hasStoredSession": false
@@ -631,6 +636,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "url": "https://chat.example.com",
         "isActive": false,
         "allowSelfSignedCertificates": false,
+        "tailscaleRouting": "auto",
         "hasMutualTlsCredentials": false,
         "customHeaderNames": [],
         "hasStoredSession": false
@@ -652,6 +658,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "name": "Work",
     "url": "https://openwebui.corp.example.com",
     "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
     "clearMutualTls": false
   },
   "force": true
@@ -663,6 +670,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "name": "Home",
     "url": "https://chat.example.com",
     "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
     "clearMutualTls": false
   },
   "serverId": "b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d",
@@ -1180,6 +1188,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "manualModelIds": [],
   "allowSelfSignedCertificates": false,
+  "tailscaleRouting": "auto",
   "openRouter": true,
   "ollamaCloud": false,
   "openWebUi": false,
@@ -1206,6 +1215,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "customHeaderNames": [],
       "manualModelIds": [],
       "allowSelfSignedCertificates": false,
+      "tailscaleRouting": "auto",
       "openRouter": false,
       "ollamaCloud": false,
       "openWebUi": false,
@@ -1224,6 +1234,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "customHeaderNames": [],
       "manualModelIds": [],
       "allowSelfSignedCertificates": false,
+      "tailscaleRouting": "auto",
       "openRouter": false,
       "ollamaCloud": false,
       "openWebUi": true,
@@ -1262,6 +1273,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "gpt-4o"
   ],
   "allowSelfSignedCertificates": false,
+  "tailscaleRouting": "auto",
   "tags": [
     "work"
   ],
@@ -1408,6 +1420,115 @@ const Map<String, String> protocolGoldens = <String, String>{
   'webSearchSettingsPatch': r'''
 {
   "region": "auto"
+}''',
+
+  'tailscalePeerDto': r'''
+{
+  "id": "nodekey:sample",
+  "hostName": "homelab",
+  "dnsName": "homelab.tail1234.ts.net",
+  "tailscaleIps": [
+    "100.64.0.2"
+  ],
+  "os": "linux",
+  "online": true,
+  "active": true,
+  "tags": [
+    "tag:server"
+  ],
+  "preferredServerUrl": "https://homelab.tail1234.ts.net"
+}''',
+
+  'tailscaleConfigDto': r'''
+{
+  "enabled": true,
+  "routingMode": "smart_auto",
+  "controlUrl": "https://headscale.example.com",
+  "hostname": "conduit-mac",
+  "hasAuthKey": true
+}''',
+
+  'tailscaleStatusDto': r'''
+{
+  "state": "connected",
+  "backendState": "Running",
+  "selfIp": "100.64.0.1",
+  "selfIps": [
+    "100.64.0.1"
+  ],
+  "selfDnsName": "conduit-mac.tail1234.ts.net",
+  "selfHostName": "conduit-mac",
+  "tailnetName": "example.ts.net",
+  "magicDnsSuffix": "tail1234.ts.net",
+  "peers": [
+    {
+      "id": "nodekey:sample",
+      "hostName": "homelab",
+      "dnsName": "homelab.tail1234.ts.net",
+      "tailscaleIps": [
+        "100.64.0.2"
+      ],
+      "os": "linux",
+      "online": true,
+      "active": false,
+      "tags": [],
+      "preferredServerUrl": "https://homelab.tail1234.ts.net"
+    }
+  ],
+  "nativeAvailable": true
+}''',
+
+  'tailscaleSnapshotDto': r'''
+{
+  "config": {
+    "enabled": true,
+    "routingMode": "smart_auto",
+    "controlUrl": "",
+    "hostname": "conduit-mac",
+    "hasAuthKey": false
+  },
+  "status": {
+    "state": "needs_login",
+    "backendState": "NeedsLogin",
+    "selfIps": [],
+    "authUrl": "https://login.tailscale.com/a/sample",
+    "peers": [],
+    "nativeAvailable": true
+  }
+}''',
+
+  'tailscaleConfigPatchDto': r'''
+{
+  "enabled": true,
+  "routingMode": "all_traffic",
+  "controlUrl": "https://headscale.example.com",
+  "hostname": "conduit-mac",
+  "authKey": "tskey-auth-sample",
+  "clearAuthKey": false
+}''',
+
+  'tailscaleWebViewProxyRequest': r'''
+{
+  "targetUrl": "https://homelab.tailnet.ts.net"
+}''',
+
+  'tailscaleWebViewProxyDto': r'''
+{
+  "enabled": true,
+  "host": "127.0.0.1",
+  "port": 49152,
+  "username": "conduit",
+  "password": "sample-proxy-password",
+  "routingMode": "smart_auto",
+  "matchDomains": [
+    ".ts.net",
+    "homelab.tailnet.ts.net"
+  ],
+  "excludedDomains": [
+    "localhost",
+    "127.0.0.1",
+    "::1"
+  ]
 }''',
 
   'mcpApprovalSummary': r'''
@@ -3012,6 +3133,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "desktopAuthKind": "nativePkce",
   "desktopSignedIn": true,
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "usable": true
 }''',
 
@@ -3025,6 +3147,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "desktopProfile": "work",
   "desktopAuthKind": "dashboardCookie",
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "onboarding": true
 }''',
 
@@ -4487,6 +4610,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "desktopAuthKind": "nativePkce",
   "desktopProfile": "writer",
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "active": true,
   "plainHttp": true,
   "hasApiKey": true,
@@ -4513,6 +4637,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "desktopAuthKind": "legacyToken",
       "desktopProfile": "default",
       "allowSelfSignedCertificates": false,
+      "tailscaleRouting": "auto",
       "active": false,
       "plainHttp": false,
       "hasApiKey": false,
@@ -4539,6 +4664,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "apiKey": "sk-demo",
   "legacyToken": "demo-token",
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "allowPlainHttp": true,
   "accessHeaders": [
     {

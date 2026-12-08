@@ -68,4 +68,5 @@ export 'src/webhooks.dart';
 export 'src/workspace.dart';
 export 'src/subprotocol.dart';
 export 'src/system.dart';
+export 'src/tailscale.dart';
 export 'src/terminal.dart';

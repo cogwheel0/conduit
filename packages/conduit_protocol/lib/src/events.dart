@@ -208,6 +208,10 @@ abstract final class ConduitEvents {
   /// Payload [ComposerInsertText], scoped to the chat.
   static const String composerInsertText = 'composer.insertText';
 
+  /// Embedded Tailscale config, connection state, auth URL, or peer list
+  /// changed. Payload [TailscaleSnapshotDto], session-wide.
+  static const String tailscaleChanged = 'tailscale.changed';
+
   /// Every event name, for subscription validation and tests.
   static const Set<String> all = {
     turnStarted,
@@ -263,6 +267,7 @@ abstract final class ConduitEvents {
     appleCommand,
     locationCommand,
     composerInsertText,
+    tailscaleChanged,
   };
 }
 

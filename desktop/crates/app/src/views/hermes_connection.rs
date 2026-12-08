@@ -143,6 +143,7 @@ struct Form {
     profile: String,
     headers: Vec<(String, String)>,
     self_signed: bool,
+    tailscale_routing: String,
 }
 
 impl Form {
@@ -170,6 +171,11 @@ impl Form {
             profile: pick(&sent.profile, &before.profile, now.profile),
             headers: pick(&sent.headers, &before.headers, now.headers),
             self_signed: pick(&sent.self_signed, &before.self_signed, now.self_signed),
+            tailscale_routing: pick(
+                &sent.tailscale_routing,
+                &before.tailscale_routing,
+                now.tailscale_routing,
+            ),
         }
     }
 }
@@ -221,6 +227,7 @@ pub struct HermesConnectionSheet {
     pub header_error: Option<String>,
     header_error_row: Option<usize>,
     pub self_signed: bool,
+    pub tailscale_routing: String,
     /// The user agreed to send this URL's credentials unencrypted.
     plain_http_ok: Option<String>,
     initial: Form,
@@ -264,6 +271,7 @@ impl HermesConnectionSheet {
             header_error: None,
             header_error_row: None,
             self_signed: false,
+            tailscale_routing: "auto".into(),
             plain_http_ok: None,
             initial: Form::default(),
             busy: false,
@@ -284,6 +292,7 @@ impl HermesConnectionSheet {
             this.desktop = c.mode == "desktop";
             this.auth = Auth::from_kind(&c.desktop_auth_kind);
             this.self_signed = c.allow_self_signed_certificates;
+            this.tailscale_routing = c.tailscale_routing.clone();
             this.profile = c.desktop_profile.clone();
             let (n, u) = (c.name.clone(), c.base_url.clone());
             this.name.update(cx, |i, cx| i.set_value(n, window, cx));
@@ -376,6 +385,7 @@ impl HermesConnectionSheet {
                 .map(|r| (forms::raw(&r.name, cx), forms::raw(&r.value, cx)))
                 .collect(),
             self_signed: self.self_signed,
+            tailscale_routing: self.tailscale_routing.clone(),
         }
     }
 
@@ -496,6 +506,7 @@ impl HermesConnectionSheet {
             legacy_token: (self.desktop && self.auth == Auth::Token && !token.trim().is_empty())
                 .then_some(token),
             allow_self_signed_certificates: self.self_signed,
+            tailscale_routing: self.tailscale_routing.clone(),
             access_headers,
         })
     }
@@ -1534,7 +1545,7 @@ impl Render for HermesConnectionSheet {
         } else {
             derived
         };
-        let details = vec![
+        let mut details = vec![
             forms::field_hinted(
                 l.name(),
                 &self.name,
@@ -1554,8 +1565,30 @@ impl Render for HermesConnectionSheet {
                 cx,
             )
             .into_any_element(),
-            forms::form_row(l.desktop_hermes_mode(), mode, cx).into_any_element(),
         ];
+        if let Some(picker) = crate::views::settings::tailscale::peer_picker_bar(
+            &self.stores,
+            {
+                let url_input = self.url.clone();
+                Rc::new(move |url, window, cx| {
+                    url_input.update(cx, |i, cx| {
+                        i.set_value(url, window, cx);
+                        let handle = gpui_kit::Focusable::focus_handle(i, cx);
+                        window.focus(&handle, cx);
+                    });
+                })
+            },
+            cx,
+        ) {
+            details.push(
+                div()
+                    .px(px(12.))
+                    .py(px(6.))
+                    .child(picker)
+                    .into_any_element(),
+            );
+        }
+        details.push(forms::form_row(l.desktop_hermes_mode(), mode, cx).into_any_element());
         let mut auth: Vec<AnyElement> = vec![];
         let has_headers = self.has_headers(cx);
         if self.desktop {
@@ -1846,6 +1879,20 @@ impl Render for HermesConnectionSheet {
                         cx,
                     )
                     .into_any_element(),
+                    crate::views::settings::tailscale::server_routing_row(
+                        "hermes-tailscale-routing",
+                        &self.tailscale_routing,
+                        {
+                            let this = cx.entity().downgrade();
+                            Rc::new(move |mode: String, _: &mut Window, cx: &mut App| {
+                                let _ = this.update(cx, |s, cx| {
+                                    s.tailscale_routing = mode;
+                                    cx.notify();
+                                });
+                            })
+                        },
+                        cx,
+                    ),
                 ],
                 Some(l.hermes_gateway_access_headers_help().into()),
                 cx,

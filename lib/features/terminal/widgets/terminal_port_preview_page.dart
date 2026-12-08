@@ -9,6 +9,8 @@ import 'package:conduit_core/features/terminal/services/terminal_port_preview.da
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+
+import '../../../platform/tailscale_webview_proxy.dart';
 import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart' show LaunchMode;
 
@@ -603,6 +605,8 @@ Widget buildTerminalPreviewWebView(
             historyUrl: WebUri.uri(seed.url),
           ),
     initialSettings: settings,
+    onReceivedHttpAuthRequest: (_, challenge) async =>
+        handleTailscaleWebViewProxyAuth(challenge),
     initialUserScripts: UnmodifiableListView([
       for (final source in terminalPreviewUserScripts(host.preview.navigator))
         UserScript(

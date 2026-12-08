@@ -30,6 +30,9 @@ abstract class ServerSummary with _$ServerSummary {
     int? lastConnectedMs,
     @Default(false) bool allowSelfSignedCertificates,
 
+    /// Per-server inbuilt Tailscale routing: `auto`, `always`, or `never`.
+    @Default('auto') String tailscaleRouting,
+
     /// Whether a client certificate *and* key are both present. The UI shows
     /// this as a state, and the labels below as the filenames the user
     /// picked; neither reveals key material.
@@ -76,6 +79,7 @@ abstract class ServerDraft with _$ServerDraft {
     required String name,
     required String url,
     @Default(false) bool allowSelfSignedCertificates,
+    @Default('auto') String tailscaleRouting,
     String? mtlsCertificateChainPem,
     String? mtlsCertificateLabel,
     String? mtlsPrivateKeyPem,

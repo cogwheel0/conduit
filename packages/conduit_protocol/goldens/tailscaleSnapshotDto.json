@@ -1,0 +1,17 @@
+{
+  "config": {
+    "enabled": true,
+    "routingMode": "smart_auto",
+    "controlUrl": "",
+    "hostname": "conduit-mac",
+    "hasAuthKey": false
+  },
+  "status": {
+    "state": "needs_login",
+    "backendState": "NeedsLogin",
+    "selfIps": [],
+    "authUrl": "https://login.tailscale.com/a/sample",
+    "peers": [],
+    "nativeAvailable": true
+  }
+}

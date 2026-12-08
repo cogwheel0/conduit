@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "routingMode": "all_traffic",
+  "controlUrl": "https://headscale.example.com",
+  "hostname": "conduit-mac",
+  "authKey": "tskey-auth-sample",
+  "clearAuthKey": false
+}

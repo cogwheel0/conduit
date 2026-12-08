@@ -8,6 +8,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/native_cookie_manager.dart';
+import '../../../platform/tailscale_webview_proxy.dart';
 import '../../../platform/webview_cookie_helper.dart';
 
 import 'package:conduit_core/auth/webview_origin.dart';
@@ -1606,6 +1607,8 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
             useShouldOverrideUrlLoading: true,
             sharedCookiesEnabled: true,
           ),
+          onReceivedHttpAuthRequest: (_, challenge) async =>
+              handleTailscaleWebViewProxyAuth(challenge),
           onWebViewCreated: (controller) {
             if (mounted) {
               setState(() {

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduitd/conduitd.dart';
@@ -41,6 +42,7 @@ DaemonLog? _log;
 
 /// Runs the daemon and answers the process exit code.
 Future<int> _run(List<String> args) async {
+  TailscaleHttpOverrides.install();
   final parser = ArgParser()
     ..addOption(
       'user-data',

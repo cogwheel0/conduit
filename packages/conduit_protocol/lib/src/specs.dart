@@ -40,6 +40,7 @@ import 'recordings.dart';
 import 'servers.dart';
 import 'settings.dart';
 import 'system.dart';
+import 'tailscale.dart';
 import 'terminal.dart';
 import 'turns.dart';
 import 'valves.dart';
@@ -1283,6 +1284,45 @@ abstract final class ConduitMethodSpecs {
         ConduitMethods.webSearchSet,
         params: WebSearchSettingsPatch.fromJson,
         result: WebSearchSettings.fromJson,
+      );
+
+  // tailscale.*
+
+  static const tailscaleGet = ConduitMethodSpec<void, TailscaleSnapshotDto>(
+    ConduitMethods.tailscaleGet,
+    result: TailscaleSnapshotDto.fromJson,
+  );
+  static const tailscaleConfigure =
+      ConduitMethodSpec<TailscaleConfigPatchDto, TailscaleSnapshotDto>(
+        ConduitMethods.tailscaleConfigure,
+        params: TailscaleConfigPatchDto.fromJson,
+        result: TailscaleSnapshotDto.fromJson,
+      );
+  static const tailscaleConnect =
+      ConduitMethodSpec<void, TailscaleSnapshotDto>(
+        ConduitMethods.tailscaleConnect,
+        result: TailscaleSnapshotDto.fromJson,
+      );
+  static const tailscaleDisconnect =
+      ConduitMethodSpec<void, TailscaleSnapshotDto>(
+        ConduitMethods.tailscaleDisconnect,
+        result: TailscaleSnapshotDto.fromJson,
+      );
+  static const tailscaleLogout =
+      ConduitMethodSpec<void, TailscaleSnapshotDto>(
+        ConduitMethods.tailscaleLogout,
+        result: TailscaleSnapshotDto.fromJson,
+      );
+  static const tailscaleRefresh =
+      ConduitMethodSpec<void, TailscaleSnapshotDto>(
+        ConduitMethods.tailscaleRefresh,
+        result: TailscaleSnapshotDto.fromJson,
+      );
+  static const tailscaleWebviewProxy =
+      ConduitMethodSpec<TailscaleWebViewProxyRequest, TailscaleWebViewProxyDto>(
+        ConduitMethods.tailscaleWebviewProxy,
+        params: TailscaleWebViewProxyRequest.fromJson,
+        result: TailscaleWebViewProxyDto.fromJson,
       );
 
   // turns.*
@@ -3162,6 +3202,13 @@ abstract final class ConduitMethodSpecs {
         mcpReadResource,
         webSearchGet,
         webSearchSet,
+        tailscaleGet,
+        tailscaleConfigure,
+        tailscaleConnect,
+        tailscaleDisconnect,
+        tailscaleLogout,
+        tailscaleRefresh,
+        tailscaleWebviewProxy,
         turnsSend,
         turnsStop,
         turnsRegenerate,
@@ -3735,6 +3782,11 @@ abstract final class ConduitEventSpecs {
     payload: HermesRooms.fromJson,
     scoped: false,
   );
+  static const tailscaleChanged = ConduitEventSpec<TailscaleSnapshotDto>(
+    ConduitEvents.tailscaleChanged,
+    payload: TailscaleSnapshotDto.fromJson,
+    scoped: false,
+  );
 
   /// Every event, once.
   static const List<ConduitEventSpec<Object?>> all =
@@ -3792,6 +3844,7 @@ abstract final class ConduitEventSpecs {
         appleCommand,
         locationCommand,
         composerInsertText,
+        tailscaleChanged,
       ];
 
   static final Map<String, ConduitEventSpec<Object?>> _byName =

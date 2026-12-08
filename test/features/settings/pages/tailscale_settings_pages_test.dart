@@ -1,0 +1,129 @@
+import 'dart:async';
+
+import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/features/settings/pages/tailscale_settings_pages.dart';
+import 'package:conduit/features/settings/settings_pages.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/ports/tailscale_runtime_port.dart';
+import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/providers/storage_providers.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final class _FakeTailscaleRuntime implements TailscaleRuntimePort {
+  final _events = StreamController<TailscaleRuntimeEvent>.broadcast();
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Stream<TailscaleRuntimeEvent> get events => _events.stream;
+
+  @override
+  Future<void> start(TailscaleStartParams params) async {
+    _events.add(
+      const TailscaleStatusRuntimeEvent(
+        TailscaleStatus(
+          state: TailscaleConnectionState.connected,
+          backendState: 'Running',
+          selfIp: '100.64.0.9',
+          tailnetName: 'example.ts.net',
+          proxyPort: 51234,
+          proxyUsername: 'u',
+          proxyPassword: 'p',
+          peers: <TailscalePeer>[
+            TailscalePeer(
+              id: 'p1',
+              hostName: 'homelab',
+              dnsName: 'homelab.example.ts.net',
+              tailscaleIps: <String>['100.64.0.2'],
+              os: 'linux',
+              online: true,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<TailscaleStatus?> refreshStatus() async => null;
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  void dispose() => unawaited(_events.close());
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('TailscaleSettingsPages hydrates, toggles, updates routing, and signs out', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    final previousIosOverride = NativeSheetBridge.instance.debugIsIOSOverride;
+    NativeSheetBridge.instance.debugIsIOSOverride = false;
+    final runtime = _FakeTailscaleRuntime();
+    final container = ProviderContainer(
+      overrides: [
+        secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
+        tailscaleRuntimePortProvider.overrideWithValue(runtime),
+      ],
+    );
+    addTearDown(() {
+      NativeSheetBridge.instance.debugIsIOSOverride = previousIosOverride;
+      container.dispose();
+      runtime.dispose();
+    });
+
+    final l10n = AppLocalizationsEn();
+    container.read(settingsPagesProvider.notifier).register([
+      NativeSheetDetailConfig(
+        id: NativeSheetRoutes.tailscale,
+        title: l10n.tailscaleTitle,
+      ),
+    ]);
+    final module = container.read(
+      Provider((ref) => TailscaleSettingsPages(ref)),
+    );
+    expect(module.ownsPage(NativeSheetRoutes.tailscale), isTrue);
+
+    await module.hydrate(NativeSheetRoutes.tailscale, l10n);
+    var page = container.read(settingsPagesProvider)[NativeSheetRoutes.tailscale]!;
+    expect(page.title, l10n.tailscaleTitle);
+    expect(
+      page.sections.expand((s) => s.items).any((i) => i.id == tailscaleEnabledRowId),
+      isTrue,
+    );
+
+    await module.handleChange(tailscaleEnabledRowId, true, l10n);
+    await Future<void>.delayed(Duration.zero);
+    page = container.read(settingsPagesProvider)[NativeSheetRoutes.tailscale]!;
+    final items = page.sections.expand((s) => s.items).toList();
+    expect(items.any((i) => i.id == 'tailscale.info.ip' && i.subtitle == '100.64.0.9'), isTrue);
+    expect(items.any((i) => i.id == '${tailscalePeerRowPrefix}p1'), isTrue);
+
+    await module.handleChange(tailscaleRoutingModeRowId, 'all_traffic', l10n);
+    page = container.read(settingsPagesProvider)[NativeSheetRoutes.tailscale]!;
+    final routingRow = page.sections
+        .expand((s) => s.items)
+        .firstWhere((i) => i.id == tailscaleRoutingModeRowId);
+    expect(routingRow.value, 'all_traffic');
+
+    await module.handleChange(tailscaleSignOutRowId, true, l10n);
+    page = container.read(settingsPagesProvider)[NativeSheetRoutes.tailscale]!;
+    final enabledRow = page.sections
+        .expand((s) => s.items)
+        .firstWhere((i) => i.id == tailscaleEnabledRowId);
+    expect(enabledRow.value, isFalse);
+
+    module.pageLeft(NativeSheetRoutes.tailscale);
+  });
+}

@@ -352,6 +352,7 @@ pub(super) async fn reply_across_sign_in(
                 name: "Lab server".into(),
                 url,
                 allow_self_signed_certificates: false,
+                tailscale_routing: "auto".into(),
                 mtls_certificate_chain_pem: None,
                 mtls_certificate_label: None,
                 mtls_private_key_pem: None,

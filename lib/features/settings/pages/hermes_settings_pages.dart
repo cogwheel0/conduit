@@ -11,6 +11,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_coordinator.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/connection_attempt.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -31,6 +32,7 @@ import '../../hermes/widgets/hermes_session_tile.dart'
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'hermes_page_ids.dart';
+import 'tailscale_settings_pages.dart' show tailscaleServerRoutingOptions;
 
 export 'hermes_page_ids.dart';
 
@@ -869,6 +871,7 @@ NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
   required HermesBackendMode mode,
   required Map<String, String> headers,
   required bool allowSelfSigned,
+  ServerTailscaleRouting tailscaleRouting = ServerTailscaleRouting.auto,
   required bool sessionKeyConfigured,
   bool disabled = false,
 }) {
@@ -917,6 +920,15 @@ NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
             sfSymbol: 'lock.open',
             kind: NativeSheetItemKind.toggle,
             value: allowSelfSigned,
+            disabled: disabled,
+          ),
+          NativeSheetItemConfig(
+            id: row('tailscale-routing'),
+            title: l10n.tailscaleServerRoutingLabel,
+            sfSymbol: 'network',
+            kind: NativeSheetItemKind.segment,
+            value: tailscaleRouting.storageValue,
+            options: tailscaleServerRoutingOptions(l10n),
             disabled: disabled,
           ),
         ],
@@ -1699,6 +1711,7 @@ class HermesSettingsPages extends SettingsPageModule {
       mode: controller.mode,
       headers: controller.accessHeaders,
       allowSelfSigned: controller.allowSelfSignedCertificates,
+      tailscaleRouting: controller.tailscaleRouting,
       sessionKeyConfigured: _saved(editor).sessionKey?.isNotEmpty == true,
       disabled: controller.operation.isBusy,
     );
@@ -2808,6 +2821,13 @@ class HermesSettingsPages extends SettingsPageModule {
         await _loadProfiles(key, editor);
       case 'self-signed' when value is bool:
         controller.setAllowSelfSignedCertificates(value);
+        await _draftChanged(key, editor);
+        await _applyAdvanced(l10n, key, editor);
+        await _showEdited(l10n, key, editor);
+      case 'tailscale-routing' when value is String:
+        controller.setTailscaleRouting(
+          ServerTailscaleRouting.fromStorage(value),
+        );
         await _draftChanged(key, editor);
         await _applyAdvanced(l10n, key, editor);
         await _showEdited(l10n, key, editor);

@@ -80,6 +80,8 @@ android {
         getByName("main") {
             // FCM, ML Kit, or the stand-ins that report them unavailable.
             kotlin.srcDir("src/$conduitPushVariant/kotlin")
+            // Embedded Go tsnet shared libraries (when built from native/tailscale/).
+            jniLibs.srcDir(layout.buildDirectory.dir("tailscale/jniLibs"))
         }
         getByName("test") {
             // The shared push test vectors (docs/push/PROTOCOL.md).
@@ -189,4 +191,30 @@ dependencies {
 
 flutter {
     source = "../.."
+}
+
+// Build embedded userspace Tailscale (libconduit_tailscale.so) from source
+// when Go and the Android NDK are present (works for both play and foss builds).
+val conduitTailscaleProp = providers.gradleProperty("conduitTailscale").orNull?.lowercase()
+val tailscaleNativeOutDir = layout.buildDirectory.dir("tailscale/jniLibs")
+val buildTailscaleNative = tasks.register<Exec>("buildTailscaleNative") {
+    val script = rootProject.file("../native/tailscale/build.sh")
+    val goOnPath = System.getenv("PATH")?.split(File.pathSeparator)
+        ?.any { File(it, "go").canExecute() } == true
+    val goEnv = System.getenv("GO")?.takeIf { File(it).canExecute() } != null
+    onlyIf {
+        conduitTailscaleProp != "false" &&
+            script.exists() &&
+            (goOnPath || goEnv)
+    }
+    inputs.files(fileTree(rootProject.file("../native/tailscale")) {
+        include("*.go", "go.mod", "go.sum", "build.sh")
+    })
+    outputs.dir(tailscaleNativeOutDir)
+    environment("ANDROID_NDK_HOME", android.ndkDirectory.absolutePath)
+    commandLine("bash", script.absolutePath, "android", tailscaleNativeOutDir.get().asFile.absolutePath)
+}
+
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
+    dependsOn(buildTailscaleNative)
 }

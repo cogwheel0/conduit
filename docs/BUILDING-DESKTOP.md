@@ -38,7 +38,8 @@ Conduit.app/Contents/
         ├── bin/conduitd        `dart build cli` of apps/daemon (Dart AOT)
         └── lib/
             ├── libsqlite3.dylib         from the sqlite3 package's build hook
-            └── libconduit_whisper.dylib whisper.cpp (apps/daemon/native/whisper)
+            ├── libconduit_whisper.dylib whisper.cpp (apps/daemon/native/whisper)
+            └── libconduit_tailscale.dylib inbuilt Tailscale tsnet (native/tailscale)
 ```
 
 The app finds `Resources/conduitd/bin/conduitd` next to its own executable
@@ -55,6 +56,7 @@ and the master key in the Keychain item `app.cogwheel.conduit.desktop`.
 | Rust | rustup; `desktop/rust-toolchain.toml` pins 1.99.1 |
 | Flutter / Dart | as in [BUILDING.md](BUILDING.md); `dart build cli` builds conduitd |
 | CMake | 3.16 or newer, for the whisper library (`CMAKE=/path/to/cmake` if it is not on `PATH`; `WHISPER_SOURCE_DIR` builds from a whisper.cpp checkout instead of fetching the pinned tag) |
+| Go (optional) | Go 1.27.4+ (matching `native/tailscale/go.mod`) for the inbuilt Tailscale library (`native/tailscale/build.sh macos`; skip with `--skip-tailscale` in `bundle.sh`) |
 | Python 3 | the notices generator, the native strings and the appcast summary |
 | cargo-about 0.9 | for the bundle's third-party notices: `cargo install cargo-about --locked --features cli --version 0.9.3` |
 | llvm-tools (optional) | `rustup component add llvm-tools`: `bundle.sh` strips with its `rust-objcopy`, and with Apple's `strip` without it ([RELEASING-DESKTOP.md](RELEASING-DESKTOP.md#stripping-and-dsyms)) |

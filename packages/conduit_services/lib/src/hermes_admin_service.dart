@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_gateway_fallbacks.dart'
@@ -276,6 +277,7 @@ final class HermesAdminService {
     desktopAuthKind: profile.desktopAuthKind.name,
     desktopProfile: profile.desktopProfile,
     allowSelfSignedCertificates: profile.allowSelfSignedCertificates,
+    tailscaleRouting: profile.tailscaleRouting.storageValue,
     active: active,
     plainHttp: HermesConfig.plainHttpOrigin(profile.baseUrl) != null,
     hasApiKey: config?.apiKey?.trim().isNotEmpty ?? false,
@@ -333,6 +335,9 @@ final class HermesAdminService {
           ? edit.desktopProfile.trim()
           : 'default',
       allowSelfSignedCertificates: edit.allowSelfSignedCertificates,
+      tailscaleRouting: ServerTailscaleRouting.fromStorage(
+        edit.tailscaleRouting,
+      ),
       plainHttpConsentOrigin: edit.allowPlainHttp
           ? HermesConfig.plainHttpOrigin(edit.baseUrl)
           : null,

@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.130.0";
+pub const PROTOCOL_VERSION: &str = "1.132.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8002,6 +8002,8 @@ pub struct DirectConnectionSummary {
     pub manual_model_ids: Vec<String>,
     #[serde(default)]
     pub allow_self_signed_certificates: bool,
+    #[serde(default = "default_direct_connection_summary_tailscale_routing")]
+    pub tailscale_routing: String,
     #[serde(default)]
     pub open_router: bool,
     #[serde(default)]
@@ -8032,6 +8034,10 @@ fn default_direct_connection_summary_api_mode() -> DirectApiMode {
 
 fn default_direct_connection_summary_enabled() -> bool {
     true
+}
+
+fn default_direct_connection_summary_tailscale_routing() -> String {
+    "auto".to_owned()
 }
 
 fn default_direct_connection_summary_compatible() -> bool {
@@ -8109,6 +8115,8 @@ pub struct DirectConnectionEdit {
     pub manual_model_ids: Vec<String>,
     #[serde(default)]
     pub allow_self_signed_certificates: bool,
+    #[serde(default = "default_direct_connection_edit_tailscale_routing")]
+    pub tailscale_routing: String,
     #[serde(default)]
     pub tags: Vec<String>,
     /// Mutual TLS: a PEM client certificate chain and its private key, with
@@ -8132,6 +8140,10 @@ fn default_direct_connection_edit_api_mode() -> DirectApiMode {
 
 fn default_direct_connection_edit_enabled() -> bool {
     true
+}
+
+fn default_direct_connection_edit_tailscale_routing() -> String {
+    "auto".to_owned()
 }
 
 /// Reply to `direct.test`.
@@ -8518,6 +8530,8 @@ pub struct HermesSettings {
     pub desktop_signed_in: bool,
     #[serde(default)]
     pub allow_self_signed_certificates: bool,
+    #[serde(default = "default_hermes_settings_tailscale_routing")]
+    pub tailscale_routing: String,
     /// Whether it is on and has what it needs to be used.
     #[serde(default)]
     pub usable: bool,
@@ -8535,6 +8549,7 @@ impl Default for HermesSettings {
             desktop_auth_kind: default_hermes_settings_desktop_auth_kind(),
             desktop_signed_in: Default::default(),
             allow_self_signed_certificates: Default::default(),
+            tailscale_routing: default_hermes_settings_tailscale_routing(),
             usable: Default::default(),
         }
     }
@@ -8550,6 +8565,10 @@ fn default_hermes_settings_desktop_profile() -> String {
 
 fn default_hermes_settings_desktop_auth_kind() -> String {
     "legacyToken".to_owned()
+}
+
+fn default_hermes_settings_tailscale_routing() -> String {
+    "auto".to_owned()
 }
 
 /// Params for `hermes.saveSettings` and `hermes.test`. A null secret keeps
@@ -8577,6 +8596,8 @@ pub struct HermesSettingsEdit {
     pub legacy_token: Option<String>,
     #[serde(default)]
     pub allow_self_signed_certificates: bool,
+    #[serde(default = "default_hermes_settings_edit_tailscale_routing")]
+    pub tailscale_routing: String,
     /// Saved by onboarding's Hermes choice: Hermes becomes the backend the
     /// app is used through, as the phone's chooser makes it on "Finish
     /// setup" (saved, turned on and chosen together, or none of them).
@@ -8599,6 +8620,10 @@ fn default_hermes_settings_edit_desktop_profile() -> String {
 
 fn default_hermes_settings_edit_desktop_auth_kind() -> String {
     "legacyToken".to_owned()
+}
+
+fn default_hermes_settings_edit_tailscale_routing() -> String {
+    "auto".to_owned()
 }
 
 /// Reply to `hermes.test`.
@@ -9451,6 +9476,8 @@ pub struct HermesConnectionDto {
     pub desktop_profile: String,
     #[serde(default)]
     pub allow_self_signed_certificates: bool,
+    #[serde(default = "default_hermes_connection_dto_tailscale_routing")]
+    pub tailscale_routing: String,
     /// The one Hermes is used through now.
     #[serde(default)]
     pub active: bool,
@@ -9489,6 +9516,10 @@ fn default_hermes_connection_dto_desktop_auth_kind() -> String {
 
 fn default_hermes_connection_dto_desktop_profile() -> String {
     "default".to_owned()
+}
+
+fn default_hermes_connection_dto_tailscale_routing() -> String {
+    "auto".to_owned()
 }
 
 /// Reply to `hermes.connections.*`: Hermes's switch and its saved
@@ -9559,6 +9590,8 @@ pub struct HermesConnectionEdit {
     pub legacy_token: Option<String>,
     #[serde(default)]
     pub allow_self_signed_certificates: bool,
+    #[serde(default = "default_hermes_connection_edit_tailscale_routing")]
+    pub tailscale_routing: String,
     /// The user agreed to send this connection's credentials unencrypted
     /// (asked when the daemon refuses with `hermes.plainHttpConsent`).
     #[serde(default)]
@@ -9585,6 +9618,10 @@ fn default_hermes_connection_edit_desktop_auth_kind() -> String {
 
 fn default_hermes_connection_edit_desktop_profile() -> String {
     "default".to_owned()
+}
+
+fn default_hermes_connection_edit_tailscale_routing() -> String {
+    "auto".to_owned()
 }
 
 /// One access header in a connection's form. A saved header's value is
@@ -14822,6 +14859,9 @@ pub struct ServerSummary {
     pub last_connected_ms: Option<i64>,
     #[serde(default)]
     pub allow_self_signed_certificates: bool,
+    /// Per-server inbuilt Tailscale routing: `auto`, `always`, or `never`.
+    #[serde(default = "default_server_summary_tailscale_routing")]
+    pub tailscale_routing: String,
     /// Whether a client certificate *and* key are both present. The UI shows
     /// this as a state, and the labels below as the filenames the user
     /// picked; neither reveals key material.
@@ -14847,6 +14887,10 @@ pub struct ServerSummary {
     pub has_stored_session: bool,
 }
 
+fn default_server_summary_tailscale_routing() -> String {
+    "auto".to_owned()
+}
+
 /// Params for `servers.update`, and the server half of `accounts.add`.
 ///
 /// Every secret field is nullable and "null means leave alone", so the setup
@@ -14869,6 +14913,8 @@ pub struct ServerDraft {
     pub url: String,
     #[serde(default)]
     pub allow_self_signed_certificates: bool,
+    #[serde(default = "default_server_draft_tailscale_routing")]
+    pub tailscale_routing: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mtls_certificate_chain_pem: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -14884,6 +14930,10 @@ pub struct ServerDraft {
     /// Replaces the whole header map when present, leaves it alone when null.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_headers: Option<BTreeMap<String, String>>,
+}
+
+fn default_server_draft_tailscale_routing() -> String {
+    "auto".to_owned()
 }
 
 /// How the daemon's last attempt to reach the active server went.
@@ -16706,6 +16756,222 @@ pub struct Notice {
     pub level: NoticeLevel,
     /// Prose the core or the server wrote, not a localization key.
     pub message: String,
+}
+
+/// A machine visible on the user's tailnet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TailscalePeerDto {
+    pub id: String,
+    #[serde(default)]
+    pub host_name: String,
+    #[serde(default)]
+    pub dns_name: String,
+    #[serde(default)]
+    pub tailscale_ips: Vec<String>,
+    #[serde(default)]
+    pub os: String,
+    #[serde(default)]
+    pub online: bool,
+    #[serde(default)]
+    pub active: bool,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Pre-filled server address (`https://<MagicDNS-FQDN>`, falling back to
+    /// `http://<Tailscale-IP>`), or null when the peer has neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_server_url: Option<String>,
+}
+
+/// Persisted (non-secret) settings for Conduit's inbuilt Tailscale node.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TailscaleConfigDto {
+    #[serde(default)]
+    pub enabled: bool,
+    /// `smart_auto` or `all_traffic`.
+    #[serde(default = "default_tailscale_config_dto_routing_mode")]
+    pub routing_mode: String,
+    #[serde(default)]
+    pub control_url: String,
+    #[serde(default)]
+    pub hostname: String,
+    #[serde(default)]
+    pub has_auth_key: bool,
+}
+
+impl Default for TailscaleConfigDto {
+    fn default() -> Self {
+        Self {
+            enabled: Default::default(),
+            routing_mode: default_tailscale_config_dto_routing_mode(),
+            control_url: Default::default(),
+            hostname: Default::default(),
+            has_auth_key: Default::default(),
+        }
+    }
+}
+
+fn default_tailscale_config_dto_routing_mode() -> String {
+    "smart_auto".to_owned()
+}
+
+/// Live runtime status of Conduit's embedded Tailscale (`tsnet`) node.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TailscaleStatusDto {
+    /// `disabled`, `starting`, `needs_login`, `connecting`, `connected`,
+    /// `stopping`, `error`, or `unavailable`.
+    #[serde(default = "default_tailscale_status_dto_state")]
+    pub state: String,
+    #[serde(default = "default_tailscale_status_dto_backend_state")]
+    pub backend_state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub self_ip: Option<String>,
+    #[serde(default)]
+    pub self_ips: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub self_dns_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub self_host_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailnet_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub magic_dns_suffix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_url: Option<String>,
+    #[serde(default)]
+    pub peers: Vec<TailscalePeerDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_message: Option<String>,
+    #[serde(default = "default_tailscale_status_dto_native_available")]
+    pub native_available: bool,
+}
+
+impl Default for TailscaleStatusDto {
+    fn default() -> Self {
+        Self {
+            state: default_tailscale_status_dto_state(),
+            backend_state: default_tailscale_status_dto_backend_state(),
+            self_ip: None,
+            self_ips: Default::default(),
+            self_dns_name: None,
+            self_host_name: None,
+            tailnet_name: None,
+            magic_dns_suffix: None,
+            auth_url: None,
+            peers: Default::default(),
+            error_message: None,
+            native_available: default_tailscale_status_dto_native_available(),
+        }
+    }
+}
+
+fn default_tailscale_status_dto_state() -> String {
+    "disabled".to_owned()
+}
+
+fn default_tailscale_status_dto_backend_state() -> String {
+    "Stopped".to_owned()
+}
+
+fn default_tailscale_status_dto_native_available() -> bool {
+    true
+}
+
+/// Reply to `tailscale.*` methods and payload for `tailscale.changed`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TailscaleSnapshotDto {
+    pub config: TailscaleConfigDto,
+    pub status: TailscaleStatusDto,
+}
+
+/// Params for `tailscale.configure`. Null fields leave existing values alone.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TailscaleConfigPatchDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// `smart_auto` or `all_traffic`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hostname: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_key: Option<String>,
+    #[serde(default)]
+    pub clear_auth_key: bool,
+}
+
+impl std::fmt::Debug for TailscaleConfigPatchDto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TailscaleConfigPatchDto(<redacted>)")
+    }
+}
+
+/// Params for `tailscale.webviewProxy`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TailscaleWebViewProxyRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_url: Option<String>,
+}
+
+/// Loopback HTTP CONNECT proxy settings for an in-app WebView (such as
+/// Desktop's macOS 14+ WKWebView SSO window). Redacted outside Dart so
+/// per-launch loopback credentials never appear in logs or diagnostics.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TailscaleWebViewProxyDto {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_tailscale_web_view_proxy_dto_host")]
+    pub host: String,
+    #[serde(default)]
+    pub port: i64,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+    /// `smart_auto` or `all_traffic`.
+    #[serde(default = "default_tailscale_web_view_proxy_dto_routing_mode")]
+    pub routing_mode: String,
+    #[serde(default)]
+    pub match_domains: Vec<String>,
+    #[serde(default)]
+    pub excluded_domains: Vec<String>,
+}
+
+impl std::fmt::Debug for TailscaleWebViewProxyDto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TailscaleWebViewProxyDto(<redacted>)")
+    }
+}
+
+impl Default for TailscaleWebViewProxyDto {
+    fn default() -> Self {
+        Self {
+            enabled: Default::default(),
+            host: default_tailscale_web_view_proxy_dto_host(),
+            port: Default::default(),
+            username: Default::default(),
+            password: Default::default(),
+            routing_mode: default_tailscale_web_view_proxy_dto_routing_mode(),
+            match_domains: Default::default(),
+            excluded_domains: Default::default(),
+        }
+    }
+}
+
+fn default_tailscale_web_view_proxy_dto_host() -> String {
+    "127.0.0.1".to_owned()
+}
+
+fn default_tailscale_web_view_proxy_dto_routing_mode() -> String {
+    "smart_auto".to_owned()
 }
 
 /// A terminal server the account can use: one of Open WebUI's own
@@ -21731,6 +21997,90 @@ pub mod methods {
         type Result = super::WebSearchSettings;
     }
 
+    /// Current Tailscale configuration, status, and discovered peers.
+    ///
+    /// `tailscale.get`: no params -> TailscaleSnapshotDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TailscaleGet;
+
+    impl RpcMethod for TailscaleGet {
+        const NAME: &'static str = "tailscale.get";
+        type Params = NoParams;
+        type Result = super::TailscaleSnapshotDto;
+    }
+
+    /// Updates persisted settings and restarts the node when needed.
+    ///
+    /// `tailscale.configure`: TailscaleConfigPatchDto -> TailscaleSnapshotDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TailscaleConfigure;
+
+    impl RpcMethod for TailscaleConfigure {
+        const NAME: &'static str = "tailscale.configure";
+        type Params = super::TailscaleConfigPatchDto;
+        type Result = super::TailscaleSnapshotDto;
+    }
+
+    /// Enables and starts the embedded Tailscale node.
+    ///
+    /// `tailscale.connect`: no params -> TailscaleSnapshotDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TailscaleConnect;
+
+    impl RpcMethod for TailscaleConnect {
+        const NAME: &'static str = "tailscale.connect";
+        type Params = NoParams;
+        type Result = super::TailscaleSnapshotDto;
+    }
+
+    /// Stops and disables the embedded Tailscale node.
+    ///
+    /// `tailscale.disconnect`: no params -> TailscaleSnapshotDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TailscaleDisconnect;
+
+    impl RpcMethod for TailscaleDisconnect {
+        const NAME: &'static str = "tailscale.disconnect";
+        type Params = NoParams;
+        type Result = super::TailscaleSnapshotDto;
+    }
+
+    /// Signs out of the tailnet and clears stored node identity/keys.
+    ///
+    /// `tailscale.logout`: no params -> TailscaleSnapshotDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TailscaleLogout;
+
+    impl RpcMethod for TailscaleLogout {
+        const NAME: &'static str = "tailscale.logout";
+        type Params = NoParams;
+        type Result = super::TailscaleSnapshotDto;
+    }
+
+    /// Requests an immediate status and peer refresh from `tsnet`.
+    ///
+    /// `tailscale.refresh`: no params -> TailscaleSnapshotDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TailscaleRefresh;
+
+    impl RpcMethod for TailscaleRefresh {
+        const NAME: &'static str = "tailscale.refresh";
+        type Params = NoParams;
+        type Result = super::TailscaleSnapshotDto;
+    }
+
+    /// Returns loopback proxy settings for an in-app WebView targeting a server.
+    ///
+    /// `tailscale.webviewProxy`: TailscaleWebViewProxyRequest -> TailscaleWebViewProxyDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TailscaleWebviewProxy;
+
+    impl RpcMethod for TailscaleWebviewProxy {
+        const NAME: &'static str = "tailscale.webviewProxy";
+        type Params = super::TailscaleWebViewProxyRequest;
+        type Result = super::TailscaleWebViewProxyDto;
+    }
+
     /// Sends a message and starts generation.
     ///
     /// Returns once the server has accepted the request. The answer arrives as
@@ -26252,6 +26602,41 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("WebSearchSettings"),
     },
     MethodSpec {
+        name: "tailscale.get",
+        params: None,
+        result: Some("TailscaleSnapshotDto"),
+    },
+    MethodSpec {
+        name: "tailscale.configure",
+        params: Some("TailscaleConfigPatchDto"),
+        result: Some("TailscaleSnapshotDto"),
+    },
+    MethodSpec {
+        name: "tailscale.connect",
+        params: None,
+        result: Some("TailscaleSnapshotDto"),
+    },
+    MethodSpec {
+        name: "tailscale.disconnect",
+        params: None,
+        result: Some("TailscaleSnapshotDto"),
+    },
+    MethodSpec {
+        name: "tailscale.logout",
+        params: None,
+        result: Some("TailscaleSnapshotDto"),
+    },
+    MethodSpec {
+        name: "tailscale.refresh",
+        params: None,
+        result: Some("TailscaleSnapshotDto"),
+    },
+    MethodSpec {
+        name: "tailscale.webviewProxy",
+        params: Some("TailscaleWebViewProxyRequest"),
+        result: Some("TailscaleWebViewProxyDto"),
+    },
+    MethodSpec {
         name: "turns.send",
         params: Some("SendTurn"),
         result: Some("SendTurnAccepted"),
@@ -27848,6 +28233,9 @@ pub mod events {
     /// The core gives a chat's composer words to insert at the caret.
     /// Payload `ComposerInsertText`, scoped to the chat.
     pub const COMPOSER_INSERT_TEXT: &str = "composer.insertText";
+    /// Embedded Tailscale config, connection state, auth URL, or peer list
+    /// changed. Payload `TailscaleSnapshotDto`, session-wide.
+    pub const TAILSCALE_CHANGED: &str = "tailscale.changed";
 }
 
 /// Every event, with its payload DTO by name and whether it is scoped.
@@ -28117,6 +28505,11 @@ pub const EVENTS: &[EventSpec] = &[
         payload: Some("ComposerInsertText"),
         scoped: true,
     },
+    EventSpec {
+        name: "tailscale.changed",
+        payload: Some("TailscaleSnapshotDto"),
+        scoped: false,
+    },
 ];
 
 /// An event the daemon pushed, decoded from its envelope by name.
@@ -28381,6 +28774,11 @@ pub enum Event {
     ///
     /// `composer.insertText`, scoped.
     ComposerInsertText(ComposerInsertText),
+    /// Embedded Tailscale config, connection state, auth URL, or peer list
+    /// changed. Payload `TailscaleSnapshotDto`, session-wide.
+    ///
+    /// `tailscale.changed`.
+    TailscaleChanged(TailscaleSnapshotDto),
     /// An event this build does not know, from a newer daemon, kept as it came.
     Unknown {
         name: String,
@@ -28465,6 +28863,7 @@ impl Event {
             events::COMPOSER_INSERT_TEXT => {
                 Self::ComposerInsertText(serde_json::from_value(payload)?)
             }
+            events::TAILSCALE_CHANGED => Self::TailscaleChanged(serde_json::from_value(payload)?),
             _ => Self::Unknown {
                 name: name.to_owned(),
                 payload,
@@ -28528,6 +28927,7 @@ impl Event {
             Self::AppleCommand(_) => events::APPLE_COMMAND,
             Self::LocationCommand(_) => events::LOCATION_COMMAND,
             Self::ComposerInsertText(_) => events::COMPOSER_INSERT_TEXT,
+            Self::TailscaleChanged(_) => events::TAILSCALE_CHANGED,
             Self::Unknown { name, .. } => name,
         }
     }
@@ -28578,6 +28978,7 @@ impl Event {
             Self::AppleCommand(payload) => serde_json::to_value(payload),
             Self::LocationCommand(payload) => serde_json::to_value(payload),
             Self::ComposerInsertText(payload) => serde_json::to_value(payload),
+            Self::TailscaleChanged(payload) => serde_json::to_value(payload),
             Self::ChannelsChanged
             | Self::SocketHealth
             | Self::CapabilitiesChanged
@@ -29282,6 +29683,13 @@ pub mod conformance {
         "SyncState",
         "TagDto",
         "TagList",
+        "TailscaleConfigDto",
+        "TailscaleConfigPatchDto",
+        "TailscalePeerDto",
+        "TailscaleSnapshotDto",
+        "TailscaleStatusDto",
+        "TailscaleWebViewProxyDto",
+        "TailscaleWebViewProxyRequest",
         "TerminalAgentDto",
         "TerminalAttach",
         "TerminalAttached",
@@ -30103,6 +30511,15 @@ pub mod conformance {
             "SyncState" => roundtrip::<super::SyncState>(json),
             "TagDto" => roundtrip::<super::TagDto>(json),
             "TagList" => roundtrip::<super::TagList>(json),
+            "TailscaleConfigDto" => roundtrip::<super::TailscaleConfigDto>(json),
+            "TailscaleConfigPatchDto" => roundtrip::<super::TailscaleConfigPatchDto>(json),
+            "TailscalePeerDto" => roundtrip::<super::TailscalePeerDto>(json),
+            "TailscaleSnapshotDto" => roundtrip::<super::TailscaleSnapshotDto>(json),
+            "TailscaleStatusDto" => roundtrip::<super::TailscaleStatusDto>(json),
+            "TailscaleWebViewProxyDto" => roundtrip::<super::TailscaleWebViewProxyDto>(json),
+            "TailscaleWebViewProxyRequest" => {
+                roundtrip::<super::TailscaleWebViewProxyRequest>(json)
+            }
             "TerminalAgentDto" => roundtrip::<super::TerminalAgentDto>(json),
             "TerminalAttach" => roundtrip::<super::TerminalAttach>(json),
             "TerminalAttached" => roundtrip::<super::TerminalAttached>(json),

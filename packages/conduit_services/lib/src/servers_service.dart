@@ -6,6 +6,7 @@ import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/proxy_session.dart'
     show mergeCapturedProxyCookiesIntoHeaders;
 import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
@@ -116,6 +117,9 @@ final class ServersService {
         name: name,
         url: url,
         allowSelfSignedCertificates: draft.allowSelfSignedCertificates,
+        tailscaleRouting: ServerTailscaleRouting.fromStorage(
+          draft.tailscaleRouting,
+        ),
         customHeaders: draft.customHeaders ?? existing.customHeaders,
         mtlsCertificateChainPem: draft.clearMutualTls
             ? null
@@ -964,6 +968,7 @@ final class ServersService {
     isActive: activeId == null ? config.isActive : config.id == activeId,
     lastConnectedMs: config.lastConnected?.millisecondsSinceEpoch,
     allowSelfSignedCertificates: config.allowSelfSignedCertificates,
+    tailscaleRouting: config.tailscaleRouting.storageValue,
     hasMutualTlsCredentials: config.hasMutualTlsCredentials,
     mtlsCertificateLabel: config.mtlsCertificateLabel,
     mtlsPrivateKeyLabel: config.mtlsPrivateKeyLabel,

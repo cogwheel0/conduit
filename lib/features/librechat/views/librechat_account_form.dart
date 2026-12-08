@@ -14,6 +14,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../auth/widgets/auth_grouped_form.dart';
+import '../../tailscale/widgets/tailscale_peer_picker.dart';
 import '../controllers/librechat_sign_in_controller.dart';
 import 'librechat_sso_page.dart';
 
@@ -327,6 +328,15 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
           ),
         ],
       ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TailscalePeerPickerButton(
+          onPeerUrlSelected: (url) {
+            _controller.address.text = url;
+            _serverFocus.requestFocus();
+          },
+        ),
+      ),
     ],
     action: AuthPrimaryButton(
       key: const Key('librechat-continue'),
@@ -575,6 +585,15 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
           isRequired: true,
         ),
       ]),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TailscalePeerPickerButton(
+          onPeerUrlSelected: (url) {
+            _controller.address.text = url;
+            _serverFocus.requestFocus();
+          },
+        ),
+      ),
     ],
     action: ConduitButton(
       key: const Key('librechat-continue'),

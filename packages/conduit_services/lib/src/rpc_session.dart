@@ -24,6 +24,7 @@ import 'models_service.dart';
 import 'servers_service.dart';
 import 'settings_service.dart';
 import 'system_service.dart';
+import 'tailscale_service.dart';
 import 'turns_service.dart';
 import 'valves_service.dart';
 import 'ui_requests_service.dart';
@@ -78,6 +79,7 @@ final class CoreServices {
     this.direct,
     this.mcp,
     this.webSearch,
+    this.tailscale,
     this.notes,
     this.channels,
     this.workspace,
@@ -131,6 +133,7 @@ final class CoreServices {
   final DirectService? direct;
   final McpService? mcp;
   final WebSearchService? webSearch;
+  final TailscaleService? tailscale;
   final NotesService? notes;
   final ChannelsService? channels;
   final WorkspaceService? workspace;
@@ -266,6 +269,7 @@ class RpcSession {
   DirectService? get _direct => _services().direct;
   McpService? get _mcp => _services().mcp;
   WebSearchService? get _webSearch => _services().webSearch;
+  TailscaleService? get _tailscale => _services().tailscale;
   NotesService? get _notes => _services().notes;
   ChannelsService? get _channels => _services().channels;
   WorkspaceService? get _workspace => _services().workspace;
@@ -1374,6 +1378,33 @@ class RpcSession {
     );
     _on(ConduitMethodSpecs.webSearchSet, (p) => _requireWebSearch().set(p));
 
+    // tailscale.*.
+    _on(ConduitMethodSpecs.tailscaleGet, (_) => _requireTailscale().get());
+    _on(
+      ConduitMethodSpecs.tailscaleConfigure,
+      (p) => _requireTailscale().configure(p),
+    );
+    _on(
+      ConduitMethodSpecs.tailscaleConnect,
+      (_) => _requireTailscale().connect(),
+    );
+    _on(
+      ConduitMethodSpecs.tailscaleDisconnect,
+      (_) => _requireTailscale().disconnect(),
+    );
+    _on(
+      ConduitMethodSpecs.tailscaleLogout,
+      (_) => _requireTailscale().logout(),
+    );
+    _on(
+      ConduitMethodSpecs.tailscaleRefresh,
+      (_) => _requireTailscale().refresh(),
+    );
+    _on(
+      ConduitMethodSpecs.tailscaleWebviewProxy,
+      (p) => _requireTailscale().webviewProxy(p),
+    );
+
     // channels.*.
     const ok = OkResult(ok: true);
     _on(ConduitMethodSpecs.channelsList, (_) => _requireChannels().list());
@@ -2211,6 +2242,13 @@ class RpcSession {
 
   WebSearchService _requireWebSearch() =>
       _webSearch ??
+      (throw const RpcError(
+        code: ConduitErrorCodes.daemonUnavailable,
+        debugMessage: 'the core is not up yet',
+      ));
+
+  TailscaleService _requireTailscale() =>
+      _tailscale ??
       (throw const RpcError(
         code: ConduitErrorCodes.daemonUnavailable,
         debugMessage: 'the core is not up yet',

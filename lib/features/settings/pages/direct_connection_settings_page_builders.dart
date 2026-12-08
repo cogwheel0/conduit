@@ -25,6 +25,7 @@ import '../../direct_connections/controllers/direct_connection_editor_messages.d
 import '../../direct_connections/controllers/direct_connection_editor_workflow.dart';
 import '../../direct_connections/controllers/direct_mcp_server_editor.dart';
 import 'direct_connection_page_ids.dart';
+import 'tailscale_settings_pages.dart' show tailscaleServerRoutingOptions;
 
 /// Above this many models, context limits move to their own page so a large
 /// gateway catalog doesn't bury the rest of Direct Connections.
@@ -1142,6 +1143,18 @@ NativeSheetDetailConfig buildDirectConnectionAdvancedPage(
             ],
           ],
         ),
+      NativeSheetSectionConfig(
+        items: [
+          NativeSheetItemConfig(
+            id: directConnectionRowId('tailscale-routing', editorKey),
+            title: l10n.tailscaleServerRoutingLabel,
+            sfSymbol: 'network',
+            kind: NativeSheetItemKind.segment,
+            value: form.tailscaleRouting.storageValue,
+            options: tailscaleServerRoutingOptions(l10n),
+          ),
+        ],
+      ),
       NativeSheetSectionConfig(
         title: l10n.directCustomHeaders,
         footer: l10n.customHeadersDescription,

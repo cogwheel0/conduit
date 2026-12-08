@@ -54,7 +54,7 @@
 #                  notarized. Every step says "harness build, not for
 #                  distribution", and verify checks that the harness is in.
 #                  Pass it to every step.
-#   --skip-rust, --skip-daemon, --skip-whisper
+#   --skip-rust, --skip-daemon, --skip-whisper, --skip-tailscale
 #                  reuse what an earlier build left (local iteration)
 #   --bundle-id ID, --test-env K=V
 #                  local update tests and rehearsals only (another bundle
@@ -104,6 +104,7 @@ test_harness=0
 skip_rust=0
 skip_daemon=0
 skip_whisper=0
+skip_tailscale=0
 bundle_id="$BUNDLE_ID_DEFAULT"
 test_env=()
 while [ $# -gt 0 ]; do
@@ -117,6 +118,7 @@ while [ $# -gt 0 ]; do
     --skip-rust) skip_rust=1 ;;
     --skip-daemon) skip_daemon=1 ;;
     --skip-whisper) skip_whisper=1 ;;
+    --skip-tailscale) skip_tailscale=1 ;;
     --bundle-id) bundle_id="$2"; shift ;;
     --test-env) test_env+=("$2"); shift ;;
     -h | --help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
@@ -306,6 +308,33 @@ build_whisper() {
   [ -f "$whisper_lib" ] || die "the whisper build left no $whisper_lib"
 }
 
+# libconduit_tailscale: embedded userspace tsnet for Conduit's inbuilt Tailscale.
+build_tailscale() {
+  local dir="$DESKTOP_DIR/target/tailscale/macos_$ARCH"
+  tailscale_lib="$dir/libconduit_tailscale.dylib"
+  if [ "$skip_tailscale" = 1 ]; then
+    if [ -f "$tailscale_lib" ]; then
+      log "reusing $tailscale_lib"
+    else
+      log "--skip-tailscale: no $tailscale_lib (inbuilt Tailscale omitted)"
+      tailscale_lib=""
+    fi
+    return
+  fi
+  local go_bin="${GO:-$(command -v go || true)}"
+  if [ -z "$go_bin" ]; then
+    if [ "${release:-0}" = 1 ]; then
+      die "go is needed for libconduit_tailscale in --release builds (set GO=/path/to/go)"
+    fi
+    log "go not found; omitting optional libconduit_tailscale.dylib"
+    tailscale_lib=""
+    return
+  fi
+  log "building libconduit_tailscale (go)"
+  GO="$go_bin" "$REPO_ROOT/native/tailscale/build.sh" macos "$dir" >/dev/null
+  [ -f "$tailscale_lib" ] || die "the tailscale build left no $tailscale_lib"
+}
+
 # The desktop widget: ConduitWidget.appex and libconduit_widget.dylib.
 build_widget() {
   widget_dir="$DESKTOP_DIR/target/widget/macos_$ARCH"
@@ -352,6 +381,9 @@ assemble() {
   # plus the whisper library next to libsqlite3, where conduitd looks.
   ditto "$daemon_bundle" "$app/Contents/Resources/conduitd"
   cp "$whisper_lib" "$app/Contents/Resources/conduitd/lib/"
+  if [ -n "${tailscale_lib:-}" ] && [ -f "$tailscale_lib" ]; then
+    cp "$tailscale_lib" "$app/Contents/Resources/conduitd/lib/"
+  fi
   # The models.dev logo catalog direct models' logos are picked from;
   # conduitd looks for it beside its bin/ (the app has the SVGs built in).
   mkdir -p "$app/Contents/Resources/conduitd/model_logos"
@@ -493,6 +525,7 @@ do_build() {
   build_rust
   build_daemon
   build_whisper
+  build_tailscale
   build_widget
   assemble
   strip_built

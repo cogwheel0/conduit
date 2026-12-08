@@ -158,6 +158,15 @@ final routeNavigatorProvider = Provider<RouteNavigatorPort>(
   (ref) => const NullRouteNavigator(),
 );
 
+/// Embedded userspace Tailscale (`tsnet`) runtime port.
+///
+/// Defaults to [UnavailableTailscaleRuntime] so unit tests and builds without
+/// the native Go library degrade cleanly. `main.dart` and `conduitd` bind
+/// `FfiTailscaleRuntime`.
+final tailscaleRuntimePortProvider = Provider<TailscaleRuntimePort>(
+  (ref) => const UnavailableTailscaleRuntime(),
+);
+
 /// The BCP-47 tag of the language the user picked in the app, or null when
 /// the app follows the system language.
 ///
