@@ -21,6 +21,8 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import '../../../shared/widgets/sidebar_layout_contract.dart';
+import '../../../shared/widgets/sidebar_layout_constants.dart'
+    show persistentSidebarBreakpoint;
 
 import 'dart:async';
 
@@ -4874,6 +4876,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       });
     }
 
+    final chatBar = _buildAdaptiveChatAppBar(
+      context: context,
+      ref: ref,
+      isLoadingConversation: isLoadingConversation,
+      modelLabel: modelLabel,
+      hermesBot: hermesBot,
+    );
+
     Widget page = PopScope(
       canPop: false,
       onPopInvokedWithResult: (bool didPop, Object? result) async {
@@ -4904,13 +4914,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         // Replace Scaffold drawer with a tunable slide drawer for gentler snap behavior.
         drawerEnableOpenDragGesture: false,
         extendBodyBehindAppBar: true,
-        appBar: _buildAdaptiveChatAppBar(
-          context: context,
-          ref: ref,
-          isLoadingConversation: isLoadingConversation,
-          modelLabel: modelLabel,
-          hermesBot: hermesBot,
-        ),
+        appBar: chatBar.appBar,
         body: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onTap: _dismissComposerFocus,
@@ -4925,12 +4929,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         conduitAdaptiveToolbarHeightOf(context),
                     bottom: math.max(0, _inputHeight - Spacing.xl),
                   ),
-                  child: Consumer(
-                    builder: (context, listRef, _) {
-                      return RepaintBoundary(
-                        child: _buildMessagesList(theme, listRef),
-                      );
-                    },
+                  // Clear of a side safe area, as the bars are: a notch in
+                  // landscape, or iPhone Duo's system bar strip.
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      left: MediaQuery.viewPaddingOf(context).left,
+                      right: MediaQuery.viewPaddingOf(context).right,
+                    ),
+                    child: Consumer(
+                      builder: (context, listRef, _) {
+                        return RepaintBoundary(
+                          child: _buildMessagesList(theme, listRef),
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -4983,6 +4995,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 bottom: 0,
                 child: _buildComposerSection(context),
               ),
+              if (chatBar.railActions.isNotEmpty)
+                Positioned.fill(
+                  child: ThemedSheets.hideNativeChromeWhileCovered(
+                    child: SystemBarStripRail(children: chatBar.railActions),
+                  ),
+                ),
               ChatVoiceModeOverlay(
                 key: _voiceOverlayKey,
                 bottomOffset: _inputHeight,
@@ -5096,7 +5114,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
-  AdaptiveAppBar _buildAdaptiveChatAppBar({
+  /// The chat's top bar, and the actions it leaves to iPhone Duo's system
+  /// bar strip while the page reaches it.
+  ({AdaptiveAppBar appBar, List<Widget> railActions}) _buildAdaptiveChatAppBar({
     required BuildContext context,
     required WidgetRef ref,
     required bool isLoadingConversation,
@@ -5129,6 +5149,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final showConnectionIssue =
         !isHermes &&
         ref.watch(liveConnectionDisconnectedProvider).value == true;
+    final inRail = systemBarStripEdgeOf(context) != null;
+    // On the cover display the sidebar button joins the page's buttons in
+    // the strip; on the inner one it stays at the top of the page.
+    final sidebarInRail =
+        inRail &&
+        MediaQuery.sizeOf(context).shortestSide < persistentSidebarBreakpoint;
+    // The cover display held sideways leaves the strip room for one button
+    // beside the sidebar's above the sections: the rest go into More.
+    final shortStrip =
+        sidebarInRail &&
+        MediaQuery.sizeOf(context).height < persistentSidebarBreakpoint;
     ({String label, bool enabled})? overflowModel;
     List<_ChatToolbarActionDescriptor> buildActions({bool compact = false}) =>
         _buildAdaptiveToolbarActions(
@@ -5146,7 +5177,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           compact: compact,
           overflowModel: overflowModel,
         );
-    var actionDescriptors = buildActions();
+    var actionDescriptors = buildActions(compact: shortStrip);
     // On iOS 26 the trailing actions share one glass capsule, as the
     // sidebar's do.
     bool groupsActions() =>
@@ -5154,6 +5185,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         actionDescriptors.isNotEmpty &&
         actionDescriptors.length <= 3;
     double trailingWidth() {
+      if (inRail) return 0;
       final count = actionDescriptors.length;
       final actionsWidth = count == 0
           ? 0.0
@@ -5176,7 +5208,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         final room =
             conduitAdaptiveToolbarWidthOf(context) -
             2 * Spacing.inputPadding -
-            controlExtent -
+            (sidebarInRail ? 0 : controlExtent) -
             trailingWidth() -
             2 * kConduitBarTitleGap;
         return room
@@ -5220,6 +5252,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       showModelDropdown: showModelDropdown,
       hermesBot: hermesBot,
       hermesBotActive: hermesBot != null && ref.watch(isChatStreamingProvider),
+      plain: inRail,
     );
     final actionWidgets = buildConduitAdaptiveToolbarActionWidgets([
       if (showConnectionIssue) const LiveConnectionButton(),
@@ -5242,24 +5275,47 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ],
           )
         : Row(mainAxisSize: MainAxisSize.min, children: actionWidgets);
-    return buildConduitCenteredAdaptiveAppBar(
+    final sidebarButton = ConduitAdaptiveAppBarIconButton(
+      key: const ValueKey('chat-sidebar-toggle'),
+      // iOS shows a sidebar with "sidebar.left"; three lines read as a
+      // web menu. Material keeps its own menu glyph.
+      icon: Platform.isIOS ? CupertinoIcons.sidebar_left : Icons.menu,
+      iosSymbol: 'sidebar.left',
+      semanticLabel: AppLocalizations.of(context)!.sidebarButtonLabel,
+      onPressed: () => _toggleResponsiveDrawer(context),
+      iconColor: tintColor,
+    );
+    final appBar = buildConduitCenteredAdaptiveAppBar(
       context: context,
       tintColor: tintColor,
-      leading: ConduitAdaptiveAppBarIconButton(
-        key: const ValueKey('chat-sidebar-toggle'),
-        // iOS shows a sidebar with "sidebar.left"; three lines read as a
-        // web menu. Material keeps its own menu glyph.
-        icon: Platform.isIOS ? CupertinoIcons.sidebar_left : Icons.menu,
-        iosSymbol: 'sidebar.left',
-        semanticLabel: AppLocalizations.of(context)!.sidebarButtonLabel,
-        onPressed: () => _toggleResponsiveDrawer(context),
-        iconColor: tintColor,
-      ),
+      leading: sidebarInRail ? const SizedBox.shrink() : sidebarButton,
       title: title,
-      actions: actionWidgets,
-      cupertinoTrailing: cupertinoTrailing,
+      actions: inRail ? const [] : actionWidgets,
+      cupertinoTrailing: inRail ? null : cupertinoTrailing,
       // The pill starts beside the sidebar button, leaving the title room.
       centerTitle: false,
+      // The chat places its own buttons in the strip.
+      stripPlacement: false,
+    );
+    return (
+      appBar: appBar,
+      railActions: [
+        if (inRail) ...[
+          if (sidebarInRail) sidebarButton,
+          if (showConnectionIssue) const LiveConnectionButton(),
+          // As the bar groups them in one capsule, down the strip.
+          if (groupsActions())
+            ConduitToolbarActionCluster(
+              key: const ValueKey('chat-strip-actions'),
+              axis: Axis.vertical,
+              items: [
+                for (final action in actionDescriptors) action.clusterItem,
+              ],
+            )
+          else
+            for (final action in actionDescriptors) action.widget,
+        ],
+      ],
     );
   }
 
@@ -5271,7 +5327,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required bool showModelDropdown,
     required HermesBotChatPresentation? hermesBot,
     required bool hermesBotActive,
+    bool plain = false,
   }) {
+    if (plain && hermesBot == null) {
+      return Builder(
+        builder: (titleContext) => _StripChatTitle(
+          title: chatHeaderTitle(ref.watch(activeConversationProvider)?.title),
+          modelLabel: modelLabel,
+          maxWidth: maxModelWidth,
+          showChevron: showModelDropdown,
+          onPressed: isLoadingConversation || _isOpeningModelSelector
+              ? null
+              : () => _openModelSelector(context, menuAnchor: titleContext),
+        ),
+      );
+    }
     if (hermesBot != null) {
       return _HermesBotToolbarTitle(
         bot: hermesBot,
@@ -7165,4 +7235,84 @@ String _cheapMarkdownPrewarmContentSignature(String content) {
     content.codeUnitAt(threeQuarterIndex.clamp(0, lastIndex).toInt()),
     content.codeUnitAt(lastIndex),
   ].join(':');
+}
+
+/// The chat's title over its model, in plain text: the bar's title where
+/// iPhone Duo's system bar strip holds the page's buttons, as a native
+/// navigation title with a subtitle reads there. Opens the model menu.
+class _StripChatTitle extends StatelessWidget {
+  const _StripChatTitle({
+    required this.title,
+    required this.modelLabel,
+    required this.maxWidth,
+    required this.showChevron,
+    required this.onPressed,
+  });
+
+  final String? title;
+  final String modelLabel;
+  final double maxWidth;
+  final bool showChevron;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    final base = conduitAdaptiveToolbarLeadingTitleTextStyle(context);
+    final titleStyle = base.copyWith(fontWeight: FontWeight.w600);
+    final subtitleStyle = base.copyWith(
+      fontSize: AppTypography.labelMedium,
+      color: theme.textSecondary,
+    );
+    final heading = title?.trim();
+    final hasTitle = heading != null && heading.isNotEmpty;
+    final modelStyle = hasTitle ? subtitleStyle : titleStyle;
+    return Semantics(
+      button: onPressed != null,
+      label: hasTitle ? '$heading, $modelLabel' : modelLabel,
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: math.max(0, maxWidth)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (hasTitle)
+                Text(
+                  heading,
+                  style: titleStyle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      modelLabel,
+                      style: modelStyle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (showChevron) ...[
+                    const SizedBox(width: Spacing.xs),
+                    Icon(
+                      CupertinoIcons.chevron_down,
+                      size: (modelStyle.fontSize ?? 15) * 0.8,
+                      color: modelStyle.color,
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
