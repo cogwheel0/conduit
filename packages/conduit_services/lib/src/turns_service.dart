@@ -3695,7 +3695,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
           );
         }
         if (!pending.started.isCompleted) {
-          pending.started.completeError(_rpcErrorFor(error));
+          // The app's chat: one the app has left meanwhile refused the
+          // words (the core's own check), as a send the app's chat no
+          // longer takes.
+          pending.started.completeError(
+            session.root && session.requestedChatId != _appChatId()
+                ? const RpcError(
+                    code: ConduitErrorCodes.conflict,
+                    args: <String, String>{'reason': 'closed'},
+                    debugMessage: 'the app opened another chat',
+                  )
+                : _rpcErrorFor(error),
+          );
         }
       },
     );
@@ -3919,6 +3930,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     companion.blocksEpoch++;
     _blockParser.releaseStream(companion.streamId);
     if (answer != null) companion.text = answer.content;
+    // Seen settled now, as the turn's own answer is when it ends: written
+    // again later, it is a turn of its own ([_followAppTurn]).
+    if (answer != null && !answer.isStreaming) turn.settled.add(id);
     final blocks = _companionBlocksSync(session, turn, id, finished: true);
     companion.finished = true;
     _events.emit(ConduitEventSpecs.turnBlocks, blocks, scope: turn.chatId);

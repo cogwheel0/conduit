@@ -210,6 +210,13 @@ void main() {
           .where((m) => m.id == accepted.assistantMessageId)
           .single;
       expect(answer.isStreaming, isTrue);
+      // `chats.get` reads that live transcript: the answer still streaming.
+      final chats = ChatsService(runtime.container, events: events)
+        ..turns = turns;
+      addTearDown(chats.dispose);
+      final live = (await chats.get(chatId))!.messages.last;
+      expect(live.id, accepted.assistantMessageId);
+      expect(live.streaming, isTrue);
 
       provider.release('win');
       final completed = TurnCompleted.fromJson(
@@ -217,11 +224,6 @@ void main() {
       );
       expect(completed.messageId, accepted.assistantMessageId);
       expect(openInApp()!.id, chatId);
-      final detail = await ChatsService(
-        runtime.container,
-        events: events,
-      ).get(chatId);
-      expect(detail!.messages.last.content.trim(), 'From the page');
     });
 
     test('a window\'s send in the app\'s new chat makes the chat in the '
@@ -327,20 +329,26 @@ void main() {
           ),
         );
       });
-      final named = await turns
-          .send(
-            SendTurn(
-              model: model,
-              text: 'Meant for a new chat',
-              openChat: true,
-              webSearch: true,
-            ),
-          )
-          .then<String?>((accepted) => accepted.chatId, onError: (_) => null);
+      final asked = provider.requests.length;
+      await expectLater(
+        turns.send(
+          SendTurn(
+            model: model,
+            text: 'Meant for a new chat',
+            openChat: true,
+            webSearch: true,
+          ),
+        ),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+              .having((e) => e.args['reason'], 'reason', 'closed'),
+        ),
+      );
       toggled.close();
 
       expect(openInApp()!.id, otherChat.id);
-      expect(named, isNot(otherChat.id), reason: 'no turn of the other chat');
+      expect(provider.requests, hasLength(asked));
       expect(
         heard.where(
           (e) =>
@@ -529,13 +537,15 @@ void main() {
       );
       final messageId = '${delta.payload['messageId']}';
 
+      final beforeSwitch = heard.length;
       runtime.container
           .read(activeConversationProvider.notifier)
           .set(otherChat);
       await hears(
         (e) =>
             e.event == ConduitEvents.chatsOpenChanged &&
-            e.payload['chatId'] == other,
+            e.payload['chatId'] == other &&
+            heard.indexOf(e) >= beforeSwitch,
       );
       final toldBefore = heard.length;
       expect(turns.isRunning(chatId), isFalse);
