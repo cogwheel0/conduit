@@ -34226,9 +34226,9 @@ public struct AccountSecurityDto: Codable, Equatable, Sendable {
   /// The account has an API key.
   public var hasApiKey: Bool
   /// The server shows a key once, when it is made (Open WebUI from
-  /// 0.14.0), or may be such a server (its version could not be read):
-  /// `profile.apiKey.get` then answers a hint of the key, which is never
-  /// offered to copy.
+  /// 0.14.0): `profile.apiKey.get` then answers a hint of the key, which
+  /// is never offered to copy. False for a server whose version could not
+  /// be read, whose answer to that read says what it is ([ApiKeyValue]).
   public var apiKeyShownOnce: Bool
   /// Two-step verification, or null when there is none to show: the
   /// server could not say for this session (one signed in with an API
@@ -34397,10 +34397,10 @@ public struct ApiKeyValue: Codable, Equatable, Sendable, CustomStringConvertible
   public var debugDescription: String { description }
 
   public var key: String
-  /// [key] is, or may be, only a hint of the key (`sk-…abcd`), from a
-  /// server that shows a key once: shown as a hint and never copied. It
-  /// is kept as secret as a key all the same, since a server whose
-  /// version could not be read may have answered the key itself.
+  /// [key] is only a hint of the key (`sk-…abcd`), from a server that
+  /// shows a key once: shown as a hint and never copied. For a server
+  /// whose version could not be read, the value's own shape says which it
+  /// is. It is kept as secret as a key all the same.
   public var hint: Bool
 
   public init(

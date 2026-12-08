@@ -10,6 +10,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 
 import 'package:conduit_core/services/openwebui_response_stream.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/persisted_message_content.dart';
 
 import 'channel_providers.dart';
@@ -355,9 +356,9 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
     try {
       data = await api?.getMessageData(channelId, id);
     } catch (e, st) {
-      developer.log(
-        'Failed to read streaming reply $id',
-        name: 'channel_socket',
+      DebugLogger.error(
+        'reply-read-failed',
+        scope: 'channels/socket',
         error: e,
         stackTrace: st,
       );
@@ -415,9 +416,8 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
 
   /// The message [id] as its list holds it: the channel's, or the thread
   /// [parentId]'s when that thread is loaded. With no [parentId] known, as
-  /// for a reply begun before the channel was opened, the loaded threads of
-  /// the channel's messages are looked through too, and the reply's thread
-  /// remembered.
+  /// for a reply begun before the channel was opened, the channel's loaded
+  /// threads are looked through too, and the reply's thread remembered.
   ChannelMessage? _loadedMessage(
     String channelId,
     String? parentId,
@@ -431,13 +431,13 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
     }
 
     if (parentId != null) return inThread(parentId);
-    final timeline = ref.read(channelMessagesProvider(channelId)).value;
-    final found = among(timeline);
+    final found = among(ref.read(channelMessagesProvider(channelId)).value);
     if (found != null) return found;
-    for (final root in timeline ?? const <ChannelMessage>[]) {
-      final reply = inThread(root.id);
+    final roots = ref.read(loadedThreadRootsProvider)[channelId];
+    for (final rootId in roots ?? const <String>{}) {
+      final reply = inThread(rootId);
       if (reply == null) continue;
-      _replyThreads[id] = root.id;
+      _replyThreads[id] = rootId;
       return reply;
     }
     return null;

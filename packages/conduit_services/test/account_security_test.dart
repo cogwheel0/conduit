@@ -175,25 +175,30 @@ void main() {
     check((await profile.security()).apiKeyOffered).isTrue();
   });
 
-  test('a server that shows a key once, or whose version cannot be read, '
-      'answers a read with a hint, told as one, and its new key is told as '
-      'shown once; an older one answers the key', () async {
-    owui.answer('GET', '/api/v1/auths/api_key', 200, {'api_key': _key});
+  test('a server that shows a key once answers a read with a hint, told as '
+      'one, and its new key is told as shown once; an older one answers the '
+      'key; one whose version cannot be read is told by what it '
+      'answers', () async {
     owui.answer('POST', '/api/v1/auths/api_key', 200, {'api_key': _key});
-    for (final (version, once) in [
-      ('0.13.5', false),
-      ('0.14.0', true),
-      ('', true),
+    const hint = 'sk-…demo';
+    for (final (version, answer, once, isHint, madeOnce) in [
+      ('0.13.5', _key, false, false, false),
+      ('0.14.0', hint, true, true, true),
+      // No version: a key reads as a key and a hint as a hint, and a key
+      // just made is told to be copied now.
+      ('', _key, false, false, true),
+      ('', hint, false, true, true),
     ]) {
+      owui.answer('GET', '/api/v1/auths/api_key', 200, {'api_key': answer});
       about = ServerAboutInfo(name: 'Open WebUI', version: version);
       container.invalidate(serverAboutInfoProvider);
       check((await profile.security()).apiKeyShownOnce).equals(once);
       final read = await profile.apiKey();
-      check(read.key).equals(_key);
-      check(read.hint).equals(once);
+      check(read.key).equals(answer);
+      check(read.hint).equals(isHint);
       final made = await profile.createApiKey(_mine);
       check(made.key).equals(_key);
-      check(made.shownOnce).equals(once);
+      check(made.shownOnce).equals(madeOnce);
     }
   });
 

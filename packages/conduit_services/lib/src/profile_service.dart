@@ -483,15 +483,19 @@ final class ProfileService {
   // once, in the answer that makes it, and answers a read with a hint of it.
   // ---------------------------------------------------------------------
 
-  /// Whether the server shows an API key once. One whose version cannot be
-  /// read counts as such: a hint copied as the key is the worse mistake
-  /// than an older server's key shown as a hint.
-  bool _apiKeyShownOnce(ServerAboutInfo? about) =>
+  /// Whether the server shows an API key once, or null when its version
+  /// cannot be read. What a read of the key answers then tells by its shape
+  /// ([_isKeyHint]), and a key just made is told as one shown once.
+  bool? _apiKeyShownOnce(ServerAboutInfo? about) =>
       ServerVersionCompat.knownAtLeast(
         about?.version,
         ServerVersionCompat.apiKeyShownOnceVersion,
-      ) !=
-      false;
+      );
+
+  /// Whether [value] is the hint Open WebUI 0.14.0 keeps of a key: its
+  /// first three characters, an ellipsis, and its last four. A key has no
+  /// ellipsis.
+  static bool _isKeyHint(String value) => value.contains('…');
 
   /// Refused unless [accountId] is the account whose client is in use.
   ApiService _apiFor(String accountId) {
@@ -598,7 +602,7 @@ final class ProfileService {
     return AccountSecurityDto(
       apiKeyOffered: offered,
       hasApiKey: hasKey,
-      apiKeyShownOnce: _apiKeyShownOnce(about),
+      apiKeyShownOnce: _apiKeyShownOnce(about) == true,
       twoStep: twoStep,
       twoStepUnread: twoStepUnread,
     );
@@ -621,7 +625,7 @@ final class ProfileService {
     final session = _session();
     final api = _api();
     await _requireApiKeys(session, api);
-    final hint = _apiKeyShownOnce(await _about());
+    final shownOnce = _apiKeyShownOnce(await _about());
     _stillIn(session, api);
     final String? key;
     try {
@@ -631,15 +635,13 @@ final class ProfileService {
       throw await _accountError(error.failure, api);
     }
     _stillIn(session, api);
-    return ApiKeyValue(
-      key:
-          key ??
-          (throw const RpcError(
-            code: ConduitErrorCodes.notFound,
-            debugMessage: 'the account has no API key',
-          )),
-      hint: hint,
-    );
+    if (key == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'the account has no API key',
+      );
+    }
+    return ApiKeyValue(key: key, hint: shownOnce ?? _isKeyHint(key));
   }
 
   /// `profile.apiKey.create`: a new key, in place of any the account had,
@@ -652,7 +654,8 @@ final class ProfileService {
       final api = _apiFor(ref.accountId);
       _stillIn(session, api);
       await _requireApiKeys(session, api);
-      final shownOnce = _apiKeyShownOnce(await _about());
+      // Told to copy it now unless the server is known to show it again.
+      final shownOnce = _apiKeyShownOnce(await _about()) != false;
       _stillIn(session, api);
       final String? key;
       try {

@@ -353,7 +353,8 @@ class _ReplyUnderWayApi implements ApiService {
     int skip = 0,
     int limit = 50,
   }) async => [
-    if (root case final root?) {'id': root, 'content': 'Help'} else _reply,
+    // The thread's root is on an older page than the one loaded.
+    if (root == null) _reply,
   ];
 
   @override

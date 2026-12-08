@@ -1451,7 +1451,15 @@ abstract class _ApiServiceBase {
       rawVersion?.toString(),
       ServerVersionCompat.runsVersion,
     );
-    if (servesRuns != null) _servesRuns = servesRuns;
+    if (servesRuns != null) _setServesRuns(servesRuns);
+  }
+
+  void _setServesRuns(bool servesRuns) {
+    // What an older route refused says nothing of the routes this one has.
+    if (servesRuns && _servesRuns != true) {
+      _temporaryChatResumeUnsupportedAt = null;
+    }
+    _servesRuns = servesRuns;
   }
 
   /// Open WebUI's web client turns memory on for an account with no setting
@@ -2405,7 +2413,12 @@ abstract class _ApiServiceBase {
     required Future<void> Function() abort,
   }) {
     // A multi-model request returns one task per answer, in request order.
-    // Open WebUI 0.14.0 names them runs.
+    // Open WebUI 0.14.0 names them runs, and an answer that does is from
+    // one, whatever a read of the server's version came to: its Stop then
+    // goes to the run routes.
+    if (json.containsKey('run_ids') || json.containsKey('run_id')) {
+      _setServesRuns(true);
+    }
     final taskIds = <String>[];
     final rawTaskIds = json['run_ids'] ?? json['task_ids'];
     if (rawTaskIds is List) {

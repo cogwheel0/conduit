@@ -1298,6 +1298,14 @@ void main() {
       check(session.taskId).equals('run-a');
       check(session.taskIds).deepEquals(['run-a', 'run-b']);
       check(session.jsonPayload).isNull();
+
+      // No read told this client the server's version (the adapter answers
+      // `/api/config` with no version), but an answer naming runs is from a
+      // server whose Stop is a run cancel.
+      await api.stopTasksByChat('chat-1');
+      check(adapter.lastRequest!.path).equals(
+        '/api/v1/chats/chat-1/runs/cancel',
+      );
     });
 
     test('a multi-model request is ONE POST that lists every answer in order '
