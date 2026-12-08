@@ -2499,6 +2499,7 @@
   "desktopAdminImportUnreadable": "Не удалось прочитать этот файл.",
   "desktopAdminImportNoPreview": "Conduit не вернул предпросмотр. Попробуйте снова кнопкой «Выбрать файл CSV…».",
   "desktopAdminImportGone": "Этот импорт в Conduit завершён, поэтому отсюда из него больше ничего нельзя отправить или проверить. Чтобы продолжить, найдите в разделе «Пользователи» или «Участники» группы людей из строк с неизвестным результатом, а затем снова прочитайте файл кнопкой «Выбрать файл CSV…».",
+  "desktopAdminImportNotFoundWhenChecked": "Не найдено при проверке",
   "desktopAdminImportEmpty": "В этом файле нет строк для импорта.",
   "desktopAdminImportTooLarge": "Этот файл больше 1 МБ.",
   "desktopAdminImportTooManyRows": "В этом файле больше {max} строк.",

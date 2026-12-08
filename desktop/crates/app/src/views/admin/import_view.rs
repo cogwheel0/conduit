@@ -514,17 +514,18 @@ impl AdminWindow {
                     )
                     .child(div().flex_1().min_w_0().truncate().child(row.name.clone()))
                     .child(div().flex_1().min_w_0().truncate().child(row.email.clone()))
-                    .when_some(role, |d, role| {
-                        d.child(div().w(px(80.)).flex_none().truncate().child(role))
+                    // Every users row has the role column, read or not, so
+                    // the columns line up.
+                    .when(import.kind == AdminImportKind::Users, |d| {
+                        d.child(div().w(px(110.)).flex_none().truncate().children(role))
                     })
                     .when_some(password, |d, p| {
-                        d.child(div().w(px(70.)).flex_none().truncate().child(p))
+                        d.child(div().w(px(80.)).flex_none().truncate().child(p))
                     })
                     .child(
                         div()
                             .w(px(220.))
                             .flex_none()
-                            .truncate()
                             .text_color(r.text_subtle)
                             .child(state),
                     )
@@ -610,6 +611,9 @@ fn row_state(
     match outcome {
         Some(RowOutcome::Added) => l.desktop_admin_import_added(),
         Some(RowOutcome::NotKnown) => l.desktop_admin_import_not_known(),
+        // Check Again found no one (or, for members, not in the group): no
+        // refusal was given.
+        Some(RowOutcome::Retry(None)) => l.desktop_admin_import_not_found_when_checked(),
         Some(RowOutcome::NotAdded(reason)) | Some(RowOutcome::Retry(reason)) => {
             l.desktop_admin_import_not_added(&refusal_text(reason, l))
         }

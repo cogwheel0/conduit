@@ -2499,6 +2499,7 @@
   "desktopAdminImportUnreadable": "Impossibile leggere questo file.",
   "desktopAdminImportNoPreview": "Conduit non ha restituito un’anteprima. Riprova con Scegli un file CSV…",
   "desktopAdminImportGone": "Questa importazione è terminata in Conduit, quindi qui non si può più inviare né verificare nulla. Per continuare, cerca in Utenti, o in Membri del gruppo, le persone delle righe con esito sconosciuto, poi rileggi il file con Scegli un file CSV…",
+  "desktopAdminImportNotFoundWhenChecked": "Non trovato al controllo",
   "desktopAdminImportEmpty": "Questo file non ha righe da importare.",
   "desktopAdminImportTooLarge": "Questo file supera 1 MB.",
   "desktopAdminImportTooManyRows": "Questo file ha più di {max} righe.",

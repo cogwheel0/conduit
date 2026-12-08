@@ -2499,6 +2499,7 @@
   "desktopAdminImportUnreadable": "Diese Datei konnte nicht gelesen werden.",
   "desktopAdminImportNoPreview": "Conduit hat keine Vorschau geliefert. Versuche es mit „CSV-Datei auswählen …“ erneut.",
   "desktopAdminImportGone": "Dieser Import ist in Conduit beendet, daher kann hier nichts mehr davon gesendet oder geprüft werden. Um fortzufahren, sieh unter Benutzer oder unter Mitglieder der Gruppe nach den Personen aus Zeilen mit unbekanntem Ergebnis und lies die Datei dann mit „CSV-Datei auswählen …“ erneut ein.",
+  "desktopAdminImportNotFoundWhenChecked": "Bei der Prüfung nicht gefunden",
   "desktopAdminImportEmpty": "Diese Datei enthält keine Zeilen zum Importieren.",
   "desktopAdminImportTooLarge": "Diese Datei ist größer als 1 MB.",
   "desktopAdminImportTooManyRows": "Diese Datei hat mehr als {max} Zeilen.",

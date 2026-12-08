@@ -2499,6 +2499,7 @@
   "desktopAdminImportUnreadable": "无法读取此文件。",
   "desktopAdminImportNoPreview": "Conduit 未返回预览。请用“选择 CSV 文件…”重试。",
   "desktopAdminImportGone": "此导入已在 Conduit 中结束，因此这里无法再发送或检查其中的任何内容。要继续，请在“用户”或群组的“成员”中查找结果未知的行所对应的人，然后用“选择 CSV 文件…”重新读取文件。",
+  "desktopAdminImportNotFoundWhenChecked": "检查时未找到",
   "desktopAdminImportEmpty": "此文件没有可导入的行。",
   "desktopAdminImportTooLarge": "此文件超过 1 MB。",
   "desktopAdminImportTooManyRows": "此文件超过 {max} 行。",
