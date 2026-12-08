@@ -8,7 +8,7 @@ use gpui_kit::{
     px, relative,
 };
 
-use crate::assets::{IconName, brand_mark, icon};
+use crate::assets::{IconName, brand_tile, icon};
 use crate::strings::{ActiveStrings as _, fill};
 use crate::theme::{ActiveConduitTheme, ui_font, with_alpha};
 use crate::views::focus::{ControlExt as _, Ring, pressed_fill};
@@ -66,19 +66,7 @@ pub fn title_block(title: &str, subtitle: &str, mark: bool, cx: &App) -> Div {
         .flex_col()
         .items_center()
         .gap(px(8.))
-        .when(mark, |d| {
-            d.child(
-                div()
-                    .size(px(56.))
-                    .mb(px(6.))
-                    .rounded(px(14.))
-                    .bg(r.primary)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(brand_mark(34., r.primary_foreground)),
-            )
-        })
+        .when(mark, |d| d.child(brand_tile(56., 14., &r).mb(px(6.))))
         .child(heading(
             "first-run-title",
             title.to_string(),
