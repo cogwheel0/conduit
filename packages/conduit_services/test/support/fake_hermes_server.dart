@@ -401,34 +401,53 @@ final class FakeHermesServer {
       'response': <String, dynamic>{'id': responseId, 'status': 'in_progress'},
     });
     final words = answer.split(' ');
-    for (final (index, word) in words.indexed) {
-      send(<String, dynamic>{
-        'type': 'response.output_text.delta',
-        'delta': index == words.length - 1 ? word : '$word ',
-      });
-      await response.flush();
-      if (index == 0 && hold != null) {
-        final reached = _heldReached.putIfAbsent(hold, Completer<void>.new);
-        if (!reached.isCompleted) reached.complete();
-        await _holds.putIfAbsent(hold, Completer<void>.new).future;
+    try {
+      for (final (index, word) in words.indexed) {
+        send(<String, dynamic>{
+          'type': 'response.output_text.delta',
+          'delta': index == words.length - 1 ? word : '$word ',
+        });
+        await response.flush();
+        if (index == 0 && hold != null) {
+          final reached = _heldReached.putIfAbsent(hold, Completer<void>.new);
+          if (!reached.isCompleted) reached.complete();
+          // The client going away ends the hold too, as a cut-off reply.
+          final gone = response.done.then<bool>(
+            (_) => true,
+            onError: (Object _) => true,
+          );
+          final released = _holds
+              .putIfAbsent(hold, Completer<void>.new)
+              .future
+              .then((_) => false);
+          if (await Future.any(<Future<bool>>[released, gone])) {
+            _settleHeld(hold, false);
+            return;
+          }
+        }
       }
+      send(<String, dynamic>{
+        'type': 'response.completed',
+        'response': <String, dynamic>{
+          'id': responseId,
+          'status': 'completed',
+          'output': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'type': 'message',
+              'role': 'assistant',
+              'content': <Map<String, dynamic>>[
+                <String, dynamic>{'type': 'output_text', 'text': answer},
+              ],
+            },
+          ],
+        },
+      });
+      await response.close();
+    } on Object {
+      // The client went away mid-answer: nothing is recorded.
+      if (hold != null) _settleHeld(hold, false);
+      return;
     }
-    send(<String, dynamic>{
-      'type': 'response.completed',
-      'response': <String, dynamic>{
-        'id': responseId,
-        'status': 'completed',
-        'output': <Map<String, dynamic>>[
-          <String, dynamic>{
-            'type': 'message',
-            'role': 'assistant',
-            'content': <Map<String, dynamic>>[
-              <String, dynamic>{'type': 'output_text', 'text': answer},
-            ],
-          },
-        ],
-      },
-    });
     messages[sessionId]!
       ..add(<String, dynamic>{
         'id': _id('msg'),
@@ -441,7 +460,6 @@ final class FakeHermesServer {
         'content': answer,
         'response_id': responseId,
       });
-    await response.close();
     if (hold != null) _settleHeld(hold, true);
   }
 

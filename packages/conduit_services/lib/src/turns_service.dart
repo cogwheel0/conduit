@@ -5749,6 +5749,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
     Conversation? previous,
     Conversation? next,
   ) {
+    final turn = session.turn;
+    if (next != null && turn != null && !turn.finished) {
+      // A chat's id can change under a running turn: a `local:` id replaced
+      // by the server's. The windows follow the chat (`route.remap`), so
+      // the turn publishes under the new id from then on.
+      turn.chatId = next.id;
+    }
     if (!session.root &&
         previous != null &&
         next != null &&
@@ -5763,9 +5770,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
                 ?.namespace ==
             ActiveConversationRemapNamespace.hermes) {
       // A Hermes answer continued in another session: the one id change the
-      // sync engine does not announce. The windows move first, so they hear
-      // the rest of the answer under the new id. (The app's own open chat is
-      // announced from [_onAppChat].)
+      // sync engine does not announce. The windows move before anything is
+      // published under the new id, so they hear the rest of the answer
+      // there. The turn already names the new id (above): a window that
+      // subscribes as it hears this is caught up under that id. (The app's
+      // own open chat is announced from [_onAppChat].)
       if (session.requestedChatId == previous.id) {
         session.requestedChatId = next.id;
       }
@@ -5773,13 +5782,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ConduitEventSpecs.routeRemap,
         RouteRemap(fromId: previous.id, toId: next.id),
       );
-    }
-    final turn = session.turn;
-    if (next != null && turn != null && !turn.finished) {
-      // A chat's id can change under a running turn: a `local:` id replaced
-      // by the server's. The windows follow the chat (`route.remap`), so
-      // the turn publishes under the new id from then on.
-      turn.chatId = next.id;
     }
     // The server titles a new chat, or tags it, after the answer.
     if (previous != null &&

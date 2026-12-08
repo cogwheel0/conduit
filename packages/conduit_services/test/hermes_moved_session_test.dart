@@ -164,6 +164,14 @@ void main() {
     );
     expect(remapAt, greaterThanOrEqualTo(0));
     expect(firstUnderNew, greaterThan(remapAt));
+    // What the window is caught up with as it subscribes on the remap names
+    // the chat's new id too: nothing under the new id speaks of the old one.
+    expect(
+      heard
+          .where((e) => e.scope == newId && e.payload['chatId'] != null)
+          .map((e) => (e.event, e.payload['chatId'])),
+      everyElement(predicate<(String, Object?)>((e) => e.$2 == newId)),
+    );
     // Opened again, the chat under its new id has the answer.
     final detail = await chats.get(newId);
     expect(
