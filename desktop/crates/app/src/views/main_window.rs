@@ -1572,13 +1572,11 @@ mod chat_menu_tests {
             vcx,
         );
         assert_eq!(go(2, vcx).0, Some(KeyRow::Top(TopRow::Calendar)));
-        // LibreChat or Direct: the chats alone; ⌘2 names nothing.
+        // LibreChat or Direct: no other area; ⌘1 is Chats (beside the
+        // fixture's folder, under its heading) and ⌘2 names nothing.
         set(Capabilities::default(), vcx);
         let chats = go(1, vcx);
-        assert!(
-            matches!(chats.0, Some(KeyRow::Folder(_) | KeyRow::Chat(_))),
-            "{chats:?}"
-        );
+        assert_eq!(chats.0, Some(KeyRow::Area(Area::Chats)), "{chats:?}");
         assert_eq!(go(2, vcx), chats);
     }
 
