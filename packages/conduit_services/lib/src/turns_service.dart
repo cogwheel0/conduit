@@ -578,6 +578,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ?.copyWith(messages: _container.read(chatMessagesProvider));
   }
 
+  /// A chat the app has not stored yet carries a `local:` id too: only the
+  /// app's temporary chat switch tells the two apart, as its own page does.
+  @override
+  bool appChatTemporary(String chatId) =>
+      chatId == _appChatId() &&
+      _container.read(temporaryChatEnabledProvider) &&
+      TemporaryChats.isUnstored(_container.read(activeConversationProvider));
+
   @override
   int? staleHermesRevision(String chatId) =>
       _sessionOf(chatId)?.staleHermes?.revision;
@@ -986,9 +994,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final followed = session.requestedChatId;
     if (followed == open) return true;
     if (followed == null) {
-      // Only the send that makes the chat may take its id.
-      if (session.pending == null) return false;
-      session.requestedChatId = open;
+      // Only the send that makes the chat may take its id, and only once the
+      // chat holds that send's own answer: a chat the app opens meanwhile is
+      // not the send's. Undecided until then.
+      final pending = session.pending;
+      if (pending == null) return false;
+      final answerId = pending.assistantMessageId;
+      if (open != null &&
+          answerId != null &&
+          _container.read(chatMessagesProvider).any((m) => m.id == answerId)) {
+        session.requestedChatId = open;
+      }
       return true;
     }
     if (open != null &&
@@ -2389,9 +2405,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final account = AccountScope.capture(_container);
     // The app's own temporary chat is saved as the app saves it, its
     // transcript the app's.
-    final appChat =
-        chatId == _appChatId() &&
-        TemporaryChats.isUnstored(_container.read(activeConversationProvider));
+    final appChat = appChatTemporary(chatId);
     if (!temporary.contains(chatId) && !appChat) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -3894,7 +3908,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _PendingTurn pending,
     List<ChatMessage> messages,
   ) {
-    final answer = _pendingAnswer(session, pending, messages);
+    // A send making the app's new chat starts only in the chat it made
+    // ([_stillOpen]), never on another chat's answer.
+    final answer = session.root && session.requestedChatId == null
+        ? null
+        : _pendingAnswer(session, pending, messages);
     if (answer == null) {
       final answerId = pending.assistantMessageId;
       if (answerId != null && _requestHeld(answerId)) {

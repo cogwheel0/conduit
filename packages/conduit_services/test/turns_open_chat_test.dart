@@ -12,10 +12,12 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatSessionRegistryProvider,
         continueOpenWebUiAnswer,
         durableCompareSend,
-        durableSend;
+        durableSend,
+        webSearchEnabledProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelDiscoveryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -86,6 +88,13 @@ void main() {
     });
     turns = TurnsService(runtime.container, events, followsAppChat: true);
     addTearDown(turns.dispose);
+    // The app's chat page watches its temporary chat switch while it is on
+    // screen, under any native page: held here as the app holds it.
+    final temporarySwitch = runtime.container.listen<bool>(
+      temporaryChatEnabledProvider,
+      (_, _) {},
+    );
+    addTearDown(temporarySwitch.close);
     final direct = DirectService(runtime.container);
     await direct.setPreferred(preferred: true);
     final saved = await direct.save(
@@ -268,6 +277,78 @@ void main() {
       expect(openInApp()!.id, other);
       expect(runtime.container.read(chatMessagesProvider), transcript);
       expect(provider.requests, hasLength(asked));
+    });
+
+    test('a send making the app\'s new chat never takes another chat the '
+        'app opens meanwhile', () async {
+      // Another chat, its answer still being written.
+      final runningOther = sendInApp('hold:other Words in the other chat');
+      final writing = Completer<void>();
+      final watch = runtime.container.listen<List<ChatMessage>>(
+        chatMessagesProvider,
+        (_, next) {
+          final last = next.lastOrNull;
+          if (last != null &&
+              last.role == 'assistant' &&
+              last.isStreaming &&
+              !writing.isCompleted) {
+            writing.complete();
+          }
+        },
+      );
+      await writing.future;
+      watch.close();
+      final opened = Completer<Conversation>();
+      final opening = runtime.container.listen<Conversation?>(
+        activeConversationProvider,
+        (_, next) {
+          if (next != null && !opened.isCompleted) opened.complete(next);
+        },
+        fireImmediately: true,
+      );
+      final otherChat = await opened.future;
+      opening.close();
+      runtime.container.read(activeConversationProvider.notifier).clear();
+
+      // The app opens the other chat once the send has its turn waiting,
+      // before the send has made its chat: two turns of the event loop after
+      // the send sets the composer.
+      final toggled = runtime.container.listen<bool>(webSearchEnabledProvider, (
+        _,
+        _,
+      ) {
+        scheduleMicrotask(
+          () => scheduleMicrotask(
+            () => runtime.container
+                .read(activeConversationProvider.notifier)
+                .set(otherChat),
+          ),
+        );
+      });
+      addTearDown(toggled.close);
+      final named = await turns
+          .send(
+            SendTurn(
+              model: model,
+              text: 'Meant for a new chat',
+              openChat: true,
+              webSearch: true,
+            ),
+          )
+          .then<String?>((accepted) => accepted.chatId, onError: (_) => null);
+
+      expect(openInApp()!.id, otherChat.id);
+      expect(named, isNot(otherChat.id), reason: 'no turn of the other chat');
+      expect(
+        heard.where(
+          (e) =>
+              e.payload['chatId'] == otherChat.id &&
+              e.event == ConduitEvents.turnStarted,
+        ),
+        isEmpty,
+      );
+      provider.release('other');
+      await runningOther;
     });
 
     test('the app\'s open chat is not held for its agent cards: the app shows '
@@ -662,6 +743,43 @@ void main() {
       );
     });
 
+    test('a new chat the app has not stored yet does not read as '
+        'temporary', () async {
+      final chats = ChatsService(runtime.container, events: events)
+        ..turns = turns;
+      addTearDown(chats.dispose);
+      final models = await readSettled(
+        runtime.container,
+        modelsProvider.future,
+      );
+      runtime.container
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id == 'harbor-model'));
+      // The server makes the chat only when the test lets it: until then
+      // the app holds it under its `local:` id.
+      final made = owui.chats.holdNewChats = Completer<void>();
+      owui.chats.newChatAsked = Completer<void>();
+      addTearDown(() {
+        if (!made.isCompleted) made.complete();
+      });
+
+      final sending = sendInApp('A question for later');
+      final chatId = await opened();
+      await owui.chats.newChatAsked.future;
+      final detail = await chats.get(chatId);
+
+      expect(detail!.temporary, isFalse);
+      expect(detail.abilities.saveTemporary, isFalse);
+      made.complete();
+      await sending;
+      final stored = await hears(
+        (e) =>
+            e.event == ConduitEvents.routeRemap &&
+            e.payload['fromId'] == chatId,
+      );
+      await appIdle('${stored.payload['toId']}');
+    });
+
     test('a save of the app\'s temporary chat is refused once the app has '
         'opened another, which stays as it was', () async {
       await pickInApp();
@@ -670,7 +788,6 @@ void main() {
       runtime.container.read(activeConversationProvider.notifier).clear();
       runtime.container.read(temporaryChatEnabledProvider.notifier).set(true);
       final chatId = await chatOpenInApp('A passing thought');
-      runtime.container.read(temporaryChatEnabledProvider.notifier).set(false);
       final stored = owui.chats.stored.keys.toSet();
       // The model list read again and held: the save waits on it once it has
       // taken the app's chat.

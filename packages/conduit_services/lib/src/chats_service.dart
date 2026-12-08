@@ -215,6 +215,10 @@ abstract interface class ChatTurns {
   /// chat the app does not have open.
   Conversation? appConversation(String chatId);
 
+  /// Whether [chatId] is the app's open chat and a temporary one, as the
+  /// app's own page tells it: stored nowhere, with temporary chat on.
+  bool appChatTemporary(String chatId);
+
   /// The mark a restore left on Hermes chat [chatId]'s stale scope (null
   /// when it is current): a read is adopted only under the mark it began
   /// under.
@@ -846,7 +850,7 @@ final class ChatsService {
     // The chat the app has open is what the app shows: its answer still
     // running, or a temporary chat stored nowhere.
     final open = turns?.appConversation(id);
-    final appTemporary = TemporaryChats.isUnstored(open);
+    final appTemporary = turns?.appChatTemporary(id) ?? false;
     Conversation? full = open;
     try {
       full ??= await readSettled(
@@ -884,7 +888,12 @@ final class ChatsService {
       conversation: conversation,
       queued: queued,
     );
-    final abilities = await _abilities(conversation, temporary: appTemporary);
+    var abilities = await _abilities(conversation, temporary: appTemporary);
+    // The app's chat not stored yet has a `local:` id, as a temporary chat
+    // does; only a temporary one is saved with Save Chat.
+    if (open != null && !appTemporary) {
+      abilities = abilities.copyWith(saveTemporary: false);
+    }
     if (!account.isCurrent) return null;
     return ChatDetail(
       summary: opened,
