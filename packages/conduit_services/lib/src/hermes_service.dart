@@ -4,6 +4,8 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart'
+    show hermesSessionTitleMatches, hermesSessionsHiddenHere;
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
@@ -540,6 +542,7 @@ final class HermesService {
         chatId: hermesChatId(session.id),
         title: session.title,
         preview: session.preview,
+        listTitle: hermesSessionListTitle(session),
         updatedAtMs: session.updatedAt?.millisecondsSinceEpoch,
         pinned: session.pinned,
         archived: session.archived,
@@ -887,7 +890,7 @@ final class HermesService {
 
   Future<HermesSessions> _delete(String id) async {
     final generation = _serverGeneration;
-    final deleted = await _sessions().delete(id);
+    final deleted = await deleteHermesSessionLeavingIt(_container, id);
     // Refused because another connection came into use: nothing of the
     // new one's is dropped.
     if (!deleted) {
@@ -1063,11 +1066,21 @@ final class HermesService {
   /// The Desktop Gateway's full-text search of its sessions. Not offered
   /// (`offered` false) without one, or when its gateway has no search; an
   /// answer from a connection no longer in use is dropped.
+  ///
+  /// Asked to [HermesSessionSearch.matchTitles], a connection that cannot
+  /// search answers as the phone's list does: the listed sessions whose
+  /// titles match, and why.
   Future<HermesSessionSearchResults> search(HermesSessionSearch request) =>
       _guard(() async {
         final service = _container.read(hermesApiServiceProvider);
         if (service is! HermesDesktopApiService) {
-          return const HermesSessionSearchResults();
+          return request.matchTitles && service != null
+              ? _titleMatches(
+                  service,
+                  request.query,
+                  HermesSearchTitlesOnly.noServerSearch,
+                )
+              : const HermesSessionSearchResults();
         }
         final generation = _serverGeneration;
         final List<HermesSessionSearchHit> hits;
@@ -1077,7 +1090,20 @@ final class HermesService {
             limit: request.limit,
           );
         } on HermesSessionSearchUnavailable {
-          return const HermesSessionSearchResults();
+          return request.matchTitles
+              ? _titleMatches(
+                  service,
+                  request.query,
+                  HermesSearchTitlesOnly.noServerSearch,
+                )
+              : const HermesSessionSearchResults();
+        } on Object {
+          if (!request.matchTitles) rethrow;
+          return _titleMatches(
+            service,
+            request.query,
+            HermesSearchTitlesOnly.unreachable,
+          );
         }
         if (generation != _serverGeneration ||
             !identical(_container.read(hermesApiServiceProvider), service)) {
@@ -1097,6 +1123,52 @@ final class HermesService {
           ],
         );
       });
+
+  /// The listed sessions of [service]'s connection whose titles hold
+  /// [query] ([hermesSessionTitleMatches]), as hits; none once another
+  /// connection is in use.
+  Future<HermesSessionSearchResults> _titleMatches(
+    HermesBackendService service,
+    String query,
+    HermesSearchTitlesOnly why,
+  ) async {
+    final generation = _serverGeneration;
+    final listed = <HermesSessionSummary>[];
+    for (final list in [
+      hermesSessionsProvider.future,
+      hermesArchivedSessionsProvider.future,
+    ]) {
+      try {
+        listed.addAll(await readSettled(_container, list));
+      } on Object {
+        // A list that cannot be read has no titles to match.
+      }
+    }
+    if (generation != _serverGeneration ||
+        !identical(_container.read(hermesApiServiceProvider), service)) {
+      return const HermesSessionSearchResults();
+    }
+    final found = hermesSessionTitleMatches(
+      listed,
+      query,
+      showScheduled: _container
+          .read(appSettingsProvider)
+          .hermesShowScheduledSessions,
+      hiddenHere: hermesSessionsHiddenHere(service),
+    );
+    return HermesSessionSearchResults(
+      titlesOnly: why,
+      hits: [
+        for (final session in found)
+          HermesSessionSearchHitDto(
+            sessionId: session.id,
+            chatId: hermesChatId(session.id),
+            title: session.title,
+            updatedAtMs: session.updatedAt?.millisecondsSinceEpoch,
+          ),
+      ],
+    );
+  }
 
   HermesDesktopApiService _gateway() {
     final service = _container.read(hermesApiServiceProvider);

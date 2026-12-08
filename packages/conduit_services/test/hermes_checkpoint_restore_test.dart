@@ -12,8 +12,13 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show chatDraftQueueSendProvider;
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart'
     show chatVoiceSendProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesActiveSessionProvider;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show openWebUiAuthSessionEpochProvider;
+    show activeConversationProvider, openWebUiAuthSessionEpochProvider;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
@@ -207,6 +212,51 @@ void main() {
 
     expect(ids(await hermes.delete('stored-9')), isNot(contains('stored-9')));
     expect(ids(await hermes.sessions()), isNot(contains('stored-9')));
+  });
+
+  /// Deleted from a window's list, the session the app has open is left,
+  /// as the phone's own list leaves it: nothing sends on into it.
+  test('deleting the session the app has open leaves that chat', () async {
+    gateway.rest['GET /api/sessions'] = (uri, _) => (
+      200,
+      {
+        'sessions': uri.queryParameters['archived'] == 'only'
+            ? <Object?>[]
+            : [
+                {'id': 'stored-8', 'title': 'Kite plans'},
+              ],
+      },
+    );
+    gateway.rest['DELETE /api/sessions/stored-8'] = (_, _) =>
+        (200, {'ok': true});
+    final container = runtime.container;
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_stored-8',
+              title: 'Kite plans',
+              createdAt: DateTime.utc(2026, 1, 2),
+              updatedAt: DateTime.utc(2026, 1, 2),
+              metadata: const {
+                'backend': 'hermes',
+                'hermesSessionId': 'stored-8',
+              },
+            ),
+          ),
+        );
+    container.read(hermesActiveSessionProvider.notifier).set('stored-8');
+    addTearDown(() {
+      container.read(activeConversationProvider.notifier).clear();
+      container.read(hermesActiveSessionProvider.notifier).set(null);
+    });
+    await hermes.sessions();
+
+    await hermes.delete('stored-8');
+
+    expect(container.read(hermesActiveSessionProvider), isNull);
+    expect(container.read(activeConversationProvider), isNull);
   });
 
   /// A chat of its own, which no other test here has held: its scope

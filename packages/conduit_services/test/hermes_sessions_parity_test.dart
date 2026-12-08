@@ -121,6 +121,67 @@ void main() {
       expect(found.offered, isFalse);
       expect(found.hits, isEmpty);
     });
+
+    test('matches the listed titles where the gateway has no search, when '
+        'asked, as the phone does', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+        {'id': 'stored-2', 'title': 'Tide tables'},
+      ]);
+      gateway.rest['GET /api/sessions/search'] = (_, _) =>
+          (404, {'detail': 'Not Found'});
+
+      final found = await hermes.search(
+        const HermesSessionSearch(query: 'FERRY', matchTitles: true),
+      );
+
+      expect(found.offered, isFalse);
+      expect(found.titlesOnly, HermesSearchTitlesOnly.noServerSearch);
+      expect(found.hits, const [
+        HermesSessionSearchHitDto(
+          sessionId: 'stored-1',
+          chatId: 'local:hermes_stored-1',
+          title: 'Ferry times',
+        ),
+      ]);
+    });
+
+    test('matches the listed titles where the gateway cannot be reached, '
+        'when asked', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+        {'id': 'stored-2', 'title': 'Tide tables'},
+      ]);
+      gateway.rest['GET /api/sessions/search'] = (_, _) =>
+          (500, {'detail': 'Gateway trouble'});
+
+      final found = await hermes.search(
+        const HermesSessionSearch(query: 'tide', matchTitles: true),
+      );
+
+      expect(found.titlesOnly, HermesSearchTitlesOnly.unreachable);
+      expect(found.hits.map((hit) => hit.sessionId), ['stored-2']);
+    });
+  });
+
+  test("names each session as the phone's list does", () async {
+    listing([
+      {'id': 'stored-1', 'title': 'Ferry times', 'preview': 'When is it?'},
+      {
+        'id': 'stored-2',
+        'title': 'Untitled session',
+        'preview': 'Plan the garden\nand the shed',
+      },
+      {'id': 'stored-3'},
+    ]);
+
+    final listed = await hermes.sessions();
+
+    expect({for (final s in listed.sessions) s.id: s.listTitle}, {
+      'stored-1': 'Ferry times',
+      'stored-2': 'Plan the garden',
+      'stored-3': null,
+    });
   });
 
   group('read state', () {

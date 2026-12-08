@@ -145,6 +145,11 @@ abstract class HermesSessionDto with _$HermesSessionDto {
     required String chatId,
     @Default('') String title,
     String? preview,
+
+    /// What a list names it, by the phone's rule (`hermesSessionListTitle`):
+    /// its title, else its preview's first line. Null with neither: the
+    /// window's own word for an untitled chat.
+    String? listTitle,
     int? updatedAtMs,
 
     /// Kept at the top of the list, however old.
@@ -275,6 +280,11 @@ abstract class HermesSessionSearch with _$HermesSessionSearch {
   const factory HermesSessionSearch({
     required String query,
     @Default(20) int limit,
+
+    /// Where the gateway cannot search (no search, or unreachable), answer
+    /// with the listed sessions whose titles hold [query], as the phone's
+    /// list does, and say so in [HermesSessionSearchResults.titlesOnly].
+    @Default(false) bool matchTitles,
   }) = _HermesSessionSearch;
 
   factory HermesSessionSearch.fromJson(Map<String, dynamic> json) =>
@@ -308,12 +318,27 @@ abstract class HermesSessionSearchResults with _$HermesSessionSearchResults {
     List<HermesSessionSearchHitDto> hits,
 
     /// False when no Hermes connection in use can search its sessions (none
-    /// is set up, or its gateway has no search): the hits say nothing.
+    /// is set up, or its gateway has no search): the hits say nothing,
+    /// unless [titlesOnly] says they are title matches.
     @Default(false) bool offered,
+
+    /// Set when [HermesSessionSearch.matchTitles] was asked and the hits
+    /// are the listed sessions whose titles match, and why: the gateway
+    /// has no search, or could not be reached.
+    HermesSearchTitlesOnly? titlesOnly,
   }) = _HermesSessionSearchResults;
 
   factory HermesSessionSearchResults.fromJson(Map<String, dynamic> json) =>
       _$HermesSessionSearchResultsFromJson(json);
+}
+
+/// Why a Hermes session search matched titles only.
+enum HermesSearchTitlesOnly {
+  /// The connection has no session search.
+  noServerSearch,
+
+  /// The gateway's search could not be reached.
+  unreachable,
 }
 
 /// One checkpoint of a Hermes chat's working directory, which the gateway
