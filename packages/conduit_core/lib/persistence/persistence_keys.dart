@@ -97,6 +97,7 @@ final class PreferenceKeys {
       'server_version_warning_dismissed_v1';
   static const String ttsVoice = 'tts_voice';
   static const String ttsVoiceName = 'tts_voice_name';
+
   /// The device engine's rate saved before [ttsSpeed] replaced it; read once
   /// to carry an older install's pace over.
   static const String ttsSpeechRate = 'tts_speech_rate';
@@ -124,9 +125,19 @@ final class PreferenceKeys {
   static const String notificationChatEnabled = 'notification_chat_enabled';
   static const String notificationChannelEnabled =
       'notification_channel_enabled';
+
   /// Device-wide, not per account: scheduled tasks come from Hermes.
   static const String notificationScheduledEnabled =
       'notification_scheduled_enabled';
+
+  /// Device-wide: reminders of the Open WebUI calendar events.
+  static const String notificationCalendarEnabled =
+      'notification_calendar_enabled';
+
+  /// Device-wide: the calendar reminders handed to the OS, per account, so
+  /// one that already fired is not posted again.
+  static const String calendarRemindersDelivered =
+      'calendar_reminders_delivered';
 
   // Push notifications. Device-wide, never account-scoped: one toggle covers
   // every account and connection, and no key or token is stored here.
@@ -150,6 +161,11 @@ final class PreferenceKeys {
 
   /// When every target was last checked against its server, in epoch ms.
   static const String pushLastFullReconcile = 'push_last_full_reconcile_v1';
+
+  /// Channel messages alert only when they mention the user or arrive in a
+  /// direct message. Local only; the desktop offers it.
+  static const String notificationChannelMentionsOnly =
+      'notification_channel_mentions_only';
 
   // Hermes Agent (direct second backend) — non-secret config. The API key and
   // long-term memory session key are secrets and live in SecureCredentialStorage.
@@ -212,6 +228,11 @@ final class PreferenceKeys {
   /// their sessions. The next start forgets them before any can open.
   static const String libreChatClearPending = 'librechat_clear_pending_v1';
 
+  /// The ids of the screens the person chose native in Labs
+  /// (`NativeScreenEntry.id`). Device-wide; a build that cannot show them
+  /// keeps the list and does not follow it.
+  static const String nativeScreens = 'native_screens_v1';
+
   /// Non-secret boot hint only. Direct profile contents and credentials live
   /// exclusively in SecureCredentialStorage.
   static const String directConnectionsConfigured =
@@ -253,6 +274,10 @@ final class PreferenceKeys {
   static const String serverFeatureAvailability =
       'server_feature_availability_v1';
 
+  /// One-time gate for the SharedPreferences → Hive migration so returning
+  /// launches do not have to open Hive just to confirm migration version.
+  static const String persistenceMigrationV1 = 'persistence_migration_v1';
+
   /// One-time gate for the Hive `preferences_v1` → shared_preferences migration
   /// (PR-1 of the Hive removal). Set last, after every key is copied.
   static const String hiveToPrefsMigrationV1 = 'hive_to_prefs_migration_v1';
@@ -261,6 +286,23 @@ final class PreferenceKeys {
   /// `caches` box (it needs a synchronous read). Combined with a safe-encoded
   /// server id: `transport_options:<safeServerId>`.
   static const String transportOptionsPrefix = 'transport_options';
+}
+
+/// The light or dark choice stored under [PreferenceKeys.themeMode].
+enum StoredThemeMode {
+  light,
+  dark,
+  system;
+
+  /// The phone app stores Flutter's `ThemeMode.dark` and the shared settings
+  /// service stores `dark`; on the phone both share one store, so either
+  /// form reads the same. Anything else, a newer build's mode or a corrupted
+  /// value, is [system] rather than an error.
+  static StoredThemeMode parse(String? stored) => switch (stored) {
+    'light' || 'ThemeMode.light' => light,
+    'dark' || 'ThemeMode.dark' => dark,
+    _ => system,
+  };
 }
 
 final class LegacyPreferenceKeys {

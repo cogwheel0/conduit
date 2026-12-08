@@ -4,8 +4,10 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/automations/automation_destinations.dart';
 import 'package:conduit_core/features/automations/automation_draft.dart';
+import 'package:conduit_core/features/automations/automation_run_tracking.dart';
 import 'package:conduit_core/features/automations/automation_schedule.dart';
 import 'package:conduit_core/features/automations/models/automation.dart';
+import 'package:conduit_core/features/automations/providers/automation_editor_options_provider.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/features/automations/providers/automation_terminal_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
@@ -56,12 +58,12 @@ const scheduledTaskRowPrefix = 'scheduled-task.';
 
 /// How often history is read while waiting for a run the user asked for.
 @visibleForTesting
-const scheduledTaskRunPollInterval = Duration(seconds: 5);
+const scheduledTaskRunPollInterval = automationRunPollInterval;
 
 /// How many history reads a Run Now waits before it stops watching, about two
 /// minutes at [scheduledTaskRunPollInterval].
 @visibleForTesting
-const scheduledTaskRunPollLimit = 24;
+const scheduledTaskRunPollLimit = automationRunPollLimit;
 
 /// An example rule shown in the empty recurrence rule field.
 const _rruleExample = 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;BYHOUR=9;BYMINUTE=0';
@@ -768,30 +770,12 @@ final class _TaskEditor {
 
 /// The values the account can pick now, or null while a list has not loaded,
 /// in which case the server decides instead of a guess here.
-typedef _EditorOptions = ({
-  List<Model>? models,
-  List<TerminalServerInfo>? terminals,
-  bool agentsLoading,
-  bool agentsUnknown,
-  List<Channel>? channels,
-  Map<String, AutomationChannelAccess> access,
-  List<({String id, String name})>? folders,
-});
+typedef _EditorOptions = AutomationEditorOptions;
 
 List<AutomationDraftIssue> _issues(
   AutomationDraft draft,
   _EditorOptions options,
-) => draft.issues(
-  modelIds: options.models == null || options.agentsUnknown
-      ? null
-      : {for (final m in options.models!) m.id},
-  folderIds: options.folders == null
-      ? null
-      : {for (final f in options.folders!) f.id},
-  channelIds: options.channels == null
-      ? null
-      : {for (final c in options.channels!) c.id},
-);
+) => options.issuesFor(draft);
 
 String _modelLabel(
   AppLocalizations l10n,
@@ -1840,20 +1824,10 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         // The request still goes; what the page knew is the baseline.
       }
       if (!_current(view)) throw AutomationsOwnerChangedException();
-      final before = <AutomationRun>[
-        ...latest,
-        ...view.runs,
-        ?view.task?.lastRun,
-        ?view.requestedRun,
-      ];
-      final knownIds = {for (final run in before) run.id};
-      int? newestBefore = view.task?.lastRunAtNs;
-      for (final run in before) {
-        final at = run.createdAtNs;
-        if (at != null && (newestBefore == null || at > newestBefore)) {
-          newestBefore = at;
-        }
-      }
+      final baseline = AutomationRunBaseline.of(
+        runs: [...latest, ...view.runs, ?view.requestedRun],
+        task: view.task,
+      );
       final accepted = await _notifier.run(view.taskId, owner: owner);
       if (!_current(view)) throw AutomationsOwnerChangedException();
       view
@@ -1862,7 +1836,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         ..runPolls = 0
         ..runPoll = Timer.periodic(
           scheduledTaskRunPollInterval,
-          (_) => _pollRun(l10n, view, knownIds, newestBefore),
+          (_) => _pollRun(l10n, view, baseline),
         );
     } catch (error) {
       if (!identical(_tasks[view.taskId], view)) return;
@@ -1882,8 +1856,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   Future<void> _pollRun(
     AppLocalizations l10n,
     _TaskView view,
-    Set<String> knownIds,
-    int? newestBefore,
+    AutomationRunBaseline baseline,
   ) async {
     if (!identical(_tasks[view.taskId], view)) {
       view.stopPolling();
@@ -1908,19 +1881,9 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       if (view.runPhase != ScheduledTaskRunPhase.waiting) return;
       // A run without a time can only be told apart from older ones when
       // nothing ran before.
-      final requested = page.where((run) {
-        if (knownIds.contains(run.id)) return false;
-        final at = run.createdAtNs;
-        return newestBefore == null || (at != null && at >= newestBefore);
-      }).firstOrNull;
+      final requested = baseline.requestedRun(page);
       view.runsMerges++;
-      final known = <String>{};
-      view.runs = [
-        for (final run in page)
-          if (known.add(run.id)) run,
-        for (final run in view.runs)
-          if (known.add(run.id)) run,
-      ];
+      view.runs = mergeAutomationRuns(page, view.runs);
       if (view.runsFailed || view.runs.length == page.length) {
         view.hasMoreRuns = page.length >= automationRunsPageSize;
       }
@@ -2083,22 +2046,13 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   _EditorOptions _options(_TaskEditor editor) {
     final draft = editor.draft;
     final terminalsAsync = _ref.read(automationTerminalsProvider);
-    final terminals = terminalsAsync.asData?.value;
-    final terminalId = draft?.terminalId;
-    final terminal = terminals
-        ?.where((server) => server.selectionId == terminalId)
-        .firstOrNull;
     // A coding agent posts only to a chat, so its terminal is asked for them
     // only then.
-    final channel = draft?.target.isChannel ?? false;
-    final query = terminal == null || channel
-        ? null
-        : (
-            terminalId: terminal.selectionId,
-            terminalName: terminal.displayName,
-            cwd: editor.agentCwd,
-            automationId: draft?.original?.id,
-          );
+    final query = automationAgentQueryFor(
+      draft,
+      terminalsAsync.asData?.value,
+      cwd: editor.agentCwd,
+    );
     if (query != editor.agentsQuery) {
       editor.agents?.close();
       editor
@@ -2111,26 +2065,12 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
               );
     }
     final agentsAsync = editor.agents?.read();
-    final List<Model>? agents;
-    if (terminalId == null) {
-      agents = const <Model>[];
-    } else if (channel || terminals == null) {
-      agents = null;
-    } else if (terminal == null) {
-      // The server lists its terminals and this one is not among them.
-      agents = const <Model>[];
-    } else {
-      // Null while loading, and when the terminal could not be asked.
-      agents = agentsAsync?.asData?.value;
-    }
-    final runsAgent = draft?.runsAgent ?? false;
     final serverModels = _ref
         .read(modelsProvider)
         .asData
         ?.value
         .where(automationModelSelectable)
         .toList();
-    final models = serverModels == null ? null : [...serverModels, ...?agents];
     final channelList = _ref.read(channelsListProvider).asData?.value;
     final user = _ref.read(currentUserProvider2);
     final permissions =
@@ -2146,18 +2086,17 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
           permissions: permissions,
         ),
     };
-    return (
-      models: models,
-      terminals: terminals,
-      agentsLoading:
-          runsAgent &&
-          (terminalsAsync.isLoading || (agentsAsync?.isLoading ?? false)),
-      agentsUnknown: runsAgent && agents == null,
+    return AutomationEditorOptions(
+      models: serverModels,
       channels: channelList
           ?.where((c) => access[c.id] != AutomationChannelAccess.unavailable)
           .toList(),
       access: access,
       folders: _folderOptions(),
+    ).withTerminalAgents(
+      draft: draft,
+      terminals: terminalsAsync,
+      agents: agentsAsync,
     );
   }
 
@@ -2238,47 +2177,26 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   /// Starts a control schedule of [kind], keeping the time of day when there
   /// is one. This is the explicit change that replaces a rule the controls
   /// could not edit.
-  AutomationSchedule _kindSchedule(AutomationSchedule? schedule, String kind) {
-    final (hour, minute) = switch (schedule) {
-      OnceAutomationSchedule(:final hour, :final minute) => (hour, minute),
-      DailyAutomationSchedule(:final hour, :final minute) => (hour, minute),
-      WeeklyAutomationSchedule(:final hour, :final minute) => (hour, minute),
-      _ => (9, 0),
-    };
-    final now = DateTime.now();
-    return switch (kind) {
-      'once' => OnceAutomationSchedule.fromDateTime(
-        now.add(const Duration(minutes: 5)),
-      ),
-      'weekly' => WeeklyAutomationSchedule(
-        hour: hour,
-        minute: minute,
-        days: {AutomationSchedule.weekdayCodes[now.weekday - 1]},
-      ),
-      _ => DailyAutomationSchedule(hour: hour, minute: minute),
-    };
-  }
+  AutomationSchedule _kindSchedule(
+    AutomationSchedule? schedule,
+    String kind,
+  ) => automationScheduleOfKind(
+    switch (kind) {
+      'once' => AutomationScheduleKind.once,
+      'weekly' => AutomationScheduleKind.weekly,
+      _ => AutomationScheduleKind.daily,
+    },
+    // No schedule yet starts at 9:00, as a rule the controls cannot edit.
+    current: schedule ?? DailyAutomationSchedule(hour: 9, minute: 0),
+    now: DateTime.now(),
+  );
 
   /// Moves the schedule to [hour]:[minute], keeping its kind and day(s).
   AutomationSchedule _timeSchedule(
     AutomationSchedule schedule,
     int hour,
     int minute,
-  ) => switch (schedule) {
-    final OnceAutomationSchedule once => OnceAutomationSchedule(
-      year: once.year,
-      month: once.month,
-      day: once.day,
-      hour: hour,
-      minute: minute,
-    ),
-    final WeeklyAutomationSchedule weekly => WeeklyAutomationSchedule(
-      hour: hour,
-      minute: minute,
-      days: weekly.days,
-    ),
-    _ => DailyAutomationSchedule(hour: hour, minute: minute),
-  };
+  ) => automationScheduleAtTime(schedule, hour, minute);
 
   /// A choice from a picker: kept only while the account the editor opened
   /// for is still the one signed in. The choices came from that account.
@@ -2295,22 +2213,12 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   /// its terminal, so one chosen from another terminal is cleared.
   AutomationDraft _withTerminal(_TaskEditor editor, String? id) {
     final draft = editor.draft!;
-    final agentTerminal = parseTerminalAgentModelId(draft.modelId.trim())
-        ?.terminalId;
-    final moved = id != draft.terminalId;
-    if (id == null || moved) {
+    if (id == null || id != draft.terminalId) {
       // The folder belonged to the terminal: another, or one chosen later,
       // starts from its own default.
       editor.agentCwd = null;
     }
-    final next = id == null
-        ? draft.copyWith(clearTerminal: true)
-        : moved
-        ? draft.copyWith(clearTerminal: true).copyWith(terminalId: id)
-        : draft.copyWith(terminalId: id);
-    return agentTerminal != null && agentTerminal != id
-        ? next.copyWith(modelId: '')
-        : next;
+    return draft.withTerminal(id);
   }
 
   Future<void> _pickChannel(

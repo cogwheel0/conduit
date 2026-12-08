@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme_extensions.dart';
 import 'adaptive_toolbar_components.dart' show kConduitCupertinoToolbarHeight;
+import 'platform_ui/platform_ui.dart' show FoldableScope;
 import 'sidebar_layout_constants.dart';
 
 /// Commands exposed by the active sidebar drawer without leaking its concrete
@@ -14,6 +15,29 @@ abstract interface class SidebarDrawerController {
   void close({double velocity = 0.0});
 
   void toggle();
+}
+
+/// A phone drawer drawn outside Flutter, such as the native chat list on an
+/// iPhone, that the drawer layout drives in place of its own panel. The
+/// layout still recognises the opening drag, by the same rules for what owns
+/// a sideways drag, and streams it here; its own panel stays closed.
+abstract interface class ExternalDrawer {
+  /// From the moment it is asked to show until it has gone.
+  bool get isOpen;
+
+  void open(TextDirection direction);
+
+  void close();
+
+  void dragStarted(TextDirection direction);
+
+  /// The drag is [offset] points toward open from where it began, at the
+  /// touch's [timeStamp].
+  void dragMoved(double offset, Duration timeStamp);
+
+  /// The drag ended at [velocity] points a second toward open, or was
+  /// cancelled (0).
+  void dragEnded(double velocity);
 }
 
 /// Publishes the active drawer command surface to descendant features.
@@ -39,7 +63,11 @@ class SidebarDrawerControllerScope extends InheritedWidget {
 bool usesPersistentTabletSidebar(BuildContext context) {
   final size = MediaQuery.maybeSizeOf(context);
   return size != null &&
-      usesPersistentTabletSidebarFor(width: size.width, height: size.height);
+      usesPersistentTabletSidebarFor(
+        width: size.width,
+        height: size.height,
+        foldablePhone: FoldableScope.isFoldablePhoneOf(context),
+      );
 }
 
 /// Whether the sidebar is fully open over the main pane, as on a phone,

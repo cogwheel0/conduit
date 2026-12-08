@@ -984,6 +984,84 @@
   "ssoAuthenticating": "正在登入…",
   "ssoAuthFailed": "SSO 驗證失敗",
   "ssoLoadingLogin": "正在載入登入頁面…",
+  "browserSignInContinueSubtitle": "支援通行密鑰和安全密鑰",
+  "browserSignInWaiting": "正在等待瀏覽器…",
+  "browserSignInUseInApp": "使用應用程式內登入",
+  "browserSignInSettings": "瀏覽器登入設定…",
+  "browserSignInSetUp": "設定瀏覽器登入（通行密鑰）",
+  "browserSignInHttpWarning": "此伺服器位址使用 http，您的登入資訊將以未加密的形式在網路上傳輸。請盡可能使用 https 位址。",
+  "browserSignInSessionExpired": "您的瀏覽器登入已結束。請重新登入。",
+  "browserSignInSettingsTitle": "瀏覽器登入",
+  "browserSignInSettingsDescription": "透過此裝置的瀏覽器登入，可使用通行密鑰和安全密鑰。您的身份提供商需要為 Conduit 註冊一個用戶端。",
+  "browserSignInSharedNote": "這些設定適用於此伺服器上的所有帳戶。",
+  "browserSignInUnavailable": "此伺服器目前無法使用瀏覽器登入。需要 Open WebUI 0.8 或更新版本，並啟用 OpenID Connect、Microsoft 或 Google 登入。",
+  "browserSignInProvider": "提供商",
+  "browserSignInClientId": "用戶端 ID",
+  "browserSignInClientIdHint": "為 Conduit 註冊的用戶端 ID",
+  "browserSignInAdvanced": "進階",
+  "browserSignInIssuer": "簽發者",
+  "browserSignInIssuerDescription": "僅在 Conduit 找不到您的身份提供商時需要。請輸入其簽發者，或其探索文件的 URL。",
+  "browserSignInRedirectUri": "重新導向 URI",
+  "browserSignInRedirectUriDescription": "請在用戶端上註冊此重新導向 URI。點一下即可複製。",
+  "browserSignInGoogleClientIdHint": "輸入 iOS 類型 Google 用戶端的用戶端 ID，即可查看其重新導向 URI。",
+  "browserSignInTest": "測試",
+  "browserSignInTestIdentityProvider": "身份提供商",
+  "browserSignInTestFound": "已找到 {issuer}",
+  "@browserSignInTestFound": {
+    "placeholders": {
+      "issuer": {
+        "type": "String",
+        "example": "https://id.example.com"
+      }
+    }
+  },
+  "browserSignInTestExchange": "權杖交換",
+  "browserSignInTestExchangeOn": "已啟用",
+  "browserSignInRemove": "移除",
+  "browserSignInRemoveTitle": "移除瀏覽器登入？",
+  "browserSignInRemoveMessage": "此伺服器上透過瀏覽器登入的帳戶需要重新登入。",
+  "browserSignInChecklistTitle": "伺服器和身份提供商端的設定",
+  "browserSignInChecklistExchange": "Open WebUI 0.8 或更新版本，並設定 ENABLE_OAUTH_TOKEN_EXCHANGE=true。",
+  "browserSignInChecklistClient": "一個使用 PKCE 且不含用戶端密鑰的公用用戶端，並設定上方的重新導向 URI 以及 openid、email、profile 和 offline_access 範圍。",
+  "browserSignInChecklistUsers": "每位使用者需先在網頁上登入一次：權杖交換不會建立帳戶。",
+  "browserSignInChecklistMicrosoft": "Microsoft：設定 OAUTH_MERGE_ACCOUNTS_BY_EMAIL=true。此設定會對所有提供商依電子郵件比對使用者，因此僅在每個提供商都驗證電子郵件地址時使用。",
+  "browserSignInChecklistGoogle": "Google：使用 iOS 類型的用戶端。其重新導向 URI 由用戶端 ID 決定。",
+  "browserSignInChecklistTrustedClients": "如果身份提供商支援權杖內省，請設定 OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS 並包含此用戶端 ID（Open WebUI 0.11 或更新版本）。否則，任何持有該提供商為使用者簽發之權杖的應用程式，都能用它換取該使用者的 Open WebUI 工作階段。",
+  "browserSignInChecklistNoClientCheck": "此身份提供商不支援權杖內省，因此僅在未設定 OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS 時可用。該清單適用於伺服器上的所有提供商，因此不設定時，任何持有其中任一提供商簽發之使用者權杖的應用程式，都能用它換取該使用者的 Open WebUI 工作階段。僅在接受此風險時啟用權杖交換。",
+  "browserSignInChecklistClaims": "如果 Open WebUI 從宣告中取得角色或群組，請為此用戶端提供相同的宣告。",
+  "browserSignInErrorBrowserUnavailable": "此裝置上沒有可以完成登入的瀏覽器。請改用應用程式內登入。",
+  "browserSignInErrorAuthTabRequired": "Google 登入需要支援 Auth Tab 的瀏覽器，例如 Chrome。請將此類瀏覽器設為預設瀏覽器，或使用應用程式內登入。",
+  "browserSignInErrorPresentationFailed": "無法在應用程式上方開啟瀏覽器。請再試一次。",
+  "browserSignInErrorInvalidClientId": "這不是 Google 用戶端 ID。Google 用戶端 ID 以 .apps.googleusercontent.com 結尾。",
+  "browserSignInErrorProxySignInRequired": "此伺服器前方的某個元件（例如代理）要求另外登入。請改用應用程式內登入。",
+  "browserSignInErrorProbeNotFound": "此伺服器不支援使用此提供商登入。",
+  "browserSignInErrorProviderNotConfigured": "Open WebUI 未針對權杖交換設定此提供商。",
+  "browserSignInErrorDiscoveryNotFound": "找不到您的身份提供商。請在瀏覽器登入設定中輸入其簽發者。",
+  "browserSignInErrorInvalidIssuer": "簽發者不是有效的 https URL。",
+  "browserSignInErrorEndpointMismatch": "該簽發者不是此伺服器用於登入的身份提供商。",
+  "browserSignInErrorInsecureIdp": "身份提供商必須使用 https。",
+  "browserSignInErrorCallbackMismatch": "瀏覽器傳回了非預期的回應。請再試一次。",
+  "browserSignInErrorStateMismatch": "傳回的登入並非 Conduit 發起的那一次。請再試一次。",
+  "browserSignInErrorIssuerMismatch": "登入結果來自其他身份提供商。請再試一次。",
+  "browserSignInErrorNonceMismatch": "身份提供商的回應與此次登入不符。請再試一次。",
+  "browserSignInErrorAccessDenied": "登入遭到拒絕。",
+  "browserSignInErrorClientRejected": "身份提供商不接受此用戶端。請檢查用戶端 ID、用戶端是否為公用用戶端，以及其重新導向 URI。",
+  "browserSignInErrorIdpError": "身份提供商無法完成登入。請再試一次。",
+  "browserSignInErrorRefreshExpired": "您在身份提供商的登入已結束。請重新登入。",
+  "browserSignInErrorConfigMismatch": "此伺服器的瀏覽器登入設定已變更。請重新登入。",
+  "browserSignInErrorExchangeDisabled": "此伺服器未啟用權杖交換。管理員可透過設定 ENABLE_OAUTH_TOKEN_EXCHANGE=true 啟用。",
+  "browserSignInErrorServerTooOld": "此伺服器版本過舊，無法使用瀏覽器登入。需要 Open WebUI 0.8 或更新版本。",
+  "browserSignInErrorCannotDetermineClient": "Open WebUI 僅接受簽發給清單中用戶端的權杖，但無法向身份提供商查詢此權杖是簽發給哪個用戶端的。請改用應用程式內登入，或請管理員檢查 OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS：該設定需要權杖內省，而 Google 和 Microsoft 不支援。",
+  "browserSignInErrorAccessProhibited": "Open WebUI 拒絕了此帳戶。其電子郵件網域、角色或此用戶端可能未獲允許。",
+  "browserSignInErrorMissingClaims": "身份提供商未提供該帳戶的電子郵件或 ID。請為此用戶端允許 email 和 profile 範圍。",
+  "browserSignInErrorUserNotFound": "尚無與此次登入對應的 Open WebUI 帳戶。請先在網頁上登入一次，然後再試一次。",
+  "browserSignInErrorUserMismatch": "該登入屬於另一個 Open WebUI 使用者，而非此帳戶。",
+  "browserSignInErrorTokenRejected": "Open WebUI 無法透過身份提供商驗證此次登入。請再試一次。",
+  "browserSignInErrorAuthenticationChanged": "在此期間，您在伺服器上的登入資訊已變更。請再試一次。",
+  "browserSignInErrorRateLimited": "登入嘗試次數過多。請稍候片刻，然後再試一次。",
+  "browserSignInErrorNetwork": "無法連線至伺服器或身份提供商。請檢查您的網路連線。",
+  "browserSignInErrorTls": "伺服器或身份提供商的憑證不受信任。",
+  "browserSignInErrorServerError": "伺服器或身份提供商發生錯誤。請稍後再試一次。",
   "ldap": "LDAP",
   "ldapDescription": "使用 LDAP 目錄憑據登入",
   "signInWithLdap": "使用 LDAP 登入",
@@ -1204,6 +1282,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "此資料夾中只能使用 {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "連線",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -1368,7 +1456,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "分享...",
+  "shareSystemSheet": "分享…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -3085,6 +3173,8 @@
   "hermesConversationsTitle": "對話",
   "hermesBotsTitle": "機器人",
   "hermesConversationsLoadError": "無法載入 Hermes 對話。\n請在「設定 → Hermes Agent」中檢查連線。",
+  "hermesSearchTitlesOnlyNoServerSearch": "此 Hermes 連線無法搜尋聊天內容，因此只搜尋聊天標題。",
+  "hermesSearchTitlesOnlyUnreachable": "目前無法連線到 Hermes 搜尋，因此只搜尋已載入聊天的標題。",
   "hermesSchedulesLoading": "正在載入排程…",
   "hermesSchedulesUnavailable": "無法使用排程",
   "hermesNoSchedulesYet": "沒有排程",
@@ -3277,6 +3367,8 @@
   "hermesAuthNative": "原生",
   "hermesAuthDashboard": "儀表板",
   "hermesNativeSignIn": "使用 Hermes 登入",
+  "hermesSwitchToNativeSignIn": "切換到「使用 Hermes 登入」",
+  "hermesNativeSignInOffer": "此伺服器也支援「使用 Hermes 登入」，它會直接連線，而不是透過儀表板頁面。你需要再登入一次；此連線的聊天與設定會保留。",
   "hermesDashboardSignIn": "開啟儀表板登入",
   "hermesGatewayAccessHeaders": "閘道存取標頭",
   "hermesGatewayAccessHeadersHelp": "用於受保護的 Hermes 儀表板的選用標頭。",
@@ -3416,8 +3508,10 @@
   "markdownShowLess": "收合",
   "voiceBargeIn": "插話",
   "voiceBargeInDescription": "助理說話時持續聆聽，讓你隨時打斷。",
+  "voiceBargeInDeviceOnlyDescription": "需要本機語音識別。",
   "voiceCallSpeakerOn": "開啟揚聲器",
   "voiceCallSpeakerOff": "關閉揚聲器",
+  "voiceCallStopSpeaking": "停止說話",
   "colorScheme": "配色方案",
   "channelEmptyHint": "建立頻道以開始群組對話。",
   "passwordChangeDescription": "更新帳號密碼",
@@ -4641,6 +4735,7 @@
   "hermesErrorSession": "此聊天無法在這裡繼續",
   "hermesErrorBusy": "Hermes 正在處理此聊天",
   "hermesErrorGateway": "Hermes 遇到了問題",
+  "hermesErrorGatewaySignIn": "已從 Hermes 登出",
   "hermesErrorDisk": "Hermes 磁碟空間不足",
   "hermesErrorUnknown": "Hermes 無法完成此回覆",
   "hermesErrorBlocking": "解決前無法繼續",
@@ -4705,6 +4800,8 @@
   "hermesProfilesNone": "Hermes 未傳回任何設定檔。",
   "hermesProfilesNeedSignIn": "請先登入，然後重新整理設定檔清單。",
   "hermesNativeSignInFailed": "Hermes 登入失敗或已取消。請確認已啟用原生 PKCE，然後再試一次。",
+  "hermesGatewaySignInAgain": "重新登入",
+  "hermesNativeSignInHelp": "使用 Hermes 密碼登入時，請在閘道上設定 HERMES_DASHBOARD_BASIC_AUTH_SECRET。否則，每次閘道重新啟動都會讓 Conduit 登出。",
   "hermesDashboardSignInTitle": "Hermes 登入",
   "hermesDashboardSignInLoadFailed": "無法載入 Hermes 登入頁面。",
   "hermesJobLastDeliveryError": "傳送：{error}",
@@ -5060,5 +5157,259 @@
   "settingsAddAction": "新增",
   "@settingsAddAction": {
     "description": "Read aloud for the plus button in a Settings page's bar that adds an item, such as a calendar event."
-  }
+  },
+  "notificationCalendarTitle": "行事曆提醒",
+  "@notificationCalendarTitle": {
+    "description": "Toggle title for reminders of Open WebUI calendar events."
+  },
+  "notificationCalendarDescription": "即使 App 已關閉，也提醒我行事曆活動。",
+  "@notificationCalendarDescription": {
+    "description": "Toggle description for calendar event reminders."
+  },
+  "notificationChannelCalendarName": "行事曆提醒",
+  "@notificationChannelCalendarName": {
+    "description": "Android notification channel name for calendar event reminders."
+  },
+  "notificationChannelCalendarDescription": "即將到來的行事曆活動提醒",
+  "@notificationChannelCalendarDescription": {
+    "description": "Android notification channel description for calendar event reminders."
+  },
+  "calendarReminderStartsAt": "{time} 開始",
+  "@calendarReminderStartsAt": {
+    "description": "Body of a calendar event reminder: when the event starts. {time} is a clock time such as 14:30 or 2:30 PM.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "14:30"
+      }
+    }
+  },
+  "notificationCalendarExactTitle": "準確時間",
+  "@notificationCalendarExactTitle": {
+    "description": "Settings row under Calendar Reminders on Android, shown when reminders cannot fire at the exact time. Opens the system's Alarms & reminders permission."
+  },
+  "notificationCalendarExactDescription": "允許「鬧鐘與提醒」，行事曆提醒才能準時送達。",
+  "@notificationCalendarExactDescription": {
+    "description": "Subtitle of the exact-timing row: why to allow Alarms & reminders."
+  },
+  "personalConnectionsKeyRemovedForNewAddress": "已儲存的金鑰不會傳送到新位址，因此將被移除。請為此位址輸入金鑰。",
+  "chatHeldMessageWaiting": "正在等待目前的回覆完成",
+  "@chatHeldMessageWaiting": {
+    "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
+  },
+  "personalConnectionsMovedToTether": "此伺服器現在透過 Tether 從您的裝置取得個人工具和終端機。",
+  "@personalConnectionsMovedToTether": {
+    "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
+  },
+  "personalConnectionsSavedListUnused": "伺服器不再使用此處儲存的連線。它們保留在此僅供參考。",
+  "@personalConnectionsSavedListUnused": {
+    "description": "Shown above the personal tool servers and terminals saved on a server that moved them to Tether: the server ignores them, and they are listed to read only."
+  },
+  "openWebUiDirectConnectionsMovedToTether": "此伺服器已將直接連線移至 Tether。來自您裝置的模型會與伺服器的其他模型一同顯示。",
+  "@openWebUiDirectConnectionsMovedToTether": {
+    "description": "Shown in the Open WebUI section of Direct Connections settings when the server is 0.13.4 or later, which replaced the direct connections users kept on it with Tether, Open WebUI's companion app. Keep 'Tether' untranslated."
+  },
+  "composerYourDevices": "您的裝置",
+  "@composerYourDevices": {
+    "description": "Heading in the message box's tools menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later)."
+  },
+  "tetherRelayInterrupted": "與您裝置的連線已中斷。操作可能已經完成，請在重試前先確認。",
+  "@tetherRelayInterrupted": {
+    "description": "Shown for a reply or request Open WebUI relayed to one of the user's own devices through Tether when the relay broke: the operation may still have completed, so the user should check its result rather than repeat it."
+  },
+  "tetherRelayUnavailable": "目前無法透過 Tether 連線到您的裝置。請確認裝置上的 Tether 正在執行。",
+  "@tetherRelayUnavailable": {
+    "description": "Shown when Open WebUI could not reach the user's own device through Tether: the device is offline or no longer offers the connection. Keep 'Tether' untranslated."
+  },
+  "tetherRelayBusy": "您的裝置正在透過 Tether 處理其他要求。請在完成後再試一次。",
+  "@tetherRelayBusy": {
+    "description": "Shown when Open WebUI turned a request away because the user's device already runs as many Tether operations as it allows. Keep 'Tether' untranslated."
+  },
+  "knowledgeBaseEntire": "整個知識庫",
+  "@knowledgeBaseEntire": {
+    "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
+  },
+  "chatBackendSignInRequired": "請登入 {backend}，然後再試一次。",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "Hermes Agent 尚未設定。請在「設定 → Hermes Agent」中連線，然後再試一次。",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "此模型已無法使用。請選擇其他模型，然後再試一次。",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "Hermes Agent 已關閉。請在「設定 → Hermes Agent」中開啟，然後再試一次。",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "工具需要核准：{name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "已拒絕 {name}",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "查看 {name} 的結果",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "正在準備 {name}…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "正在執行 {name}…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "{name} 未完成",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "{name} 執行失敗",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "正在執行 {name}…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "已使用 {name}",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "詳細資訊",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "輸入",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "顯示全部（{count} 個字元）",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "回覆完成後即可預覽。",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "嵌入的輸出",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "視需要載入嵌入輸出的預覽。",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "嵌入預覽",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "需要時再載入嵌入預覽。",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "無法載入嵌入內容。",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "無法載入嵌入內容（HTTP {status}）。",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "HTML 預覽",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "SVG 預覽",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "載入 SVG 預覽",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes 只在它自己的聊天中接受檔案。",
+  "hermesFilesOnlyForHermesModels": "為 Hermes 新增的檔案只會傳送給 Hermes。請選擇 Hermes 模型，或移除這些檔案。",
+  "labsTitle": "實驗室",
+  "labsArchivedChats": "原生已存檔聊天",
+  "labsFooter": "試用部分畫面的原生版本。它們可能會變更或移除。Hermes 工作階段有自己的「已存檔」清單。",
+  "labsChatList": "原生聊天清單",
+  "labsChatListFooter": "這個聊天清單是新功能。它的 Hermes 歷史還沒有「排程代理程式」「機器人」「房間」和「切換連線」；關閉它即可恢復。當 Hermes 是你唯一的後端時，側邊欄保持不變。",
+  "chatListSectionExpanded": "已展開",
+  "chatListSectionCollapsed": "已收合",
+  "archivedChatsEmpty": "沒有已存檔的聊天",
+  "chatShowEarlier": "顯示較早訊息",
+  "chatShowEarlierFailed": "無法載入較早的訊息。請再試一次。",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "此伺服器已關閉記憶功能。",
+  "ttsVoiceRequiresNetwork": "需要網路",
+  "voiceCallPowerSaveBlocked": "省電模式可能會封鎖裝置端語音辨識。請關閉省電模式，或將語音轉文字切換為伺服器。"
 }

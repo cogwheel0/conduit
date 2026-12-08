@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import '../theme/theme_extensions.dart';
 import '../utils/adaptive_glass.dart';
 import 'conduit_components.dart';
+import 'sidebar_layout_constants.dart' show persistentSidebarBreakpoint;
 import 'conduit_loading.dart';
 import 'themed_sheets.dart';
 
@@ -477,6 +478,11 @@ Widget _hideNativeToolbarChromeWhileSheetCovered({
 /// Cupertino shell that Material's [AppBar] uses. Most page identities stay
 /// centered, while wide interactive titles such as model selectors can opt
 /// into the platform's leading title position.
+///
+/// Where the page reaches iPhone Duo's system bar strip, the bar's trailing
+/// buttons go down the strip instead, as iOS moves a native bar's there, and
+/// on the cover display its leading button too; [AdaptiveScaffold] places
+/// them. A page that places its own passes [stripPlacement] false.
 AdaptiveAppBar buildConduitCenteredAdaptiveAppBar({
   required BuildContext context,
   required Color tintColor,
@@ -485,11 +491,37 @@ AdaptiveAppBar buildConduitCenteredAdaptiveAppBar({
   required List<Widget> actions,
   Widget? cupertinoTrailing,
   bool centerTitle = true,
+  bool stripPlacement = true,
 }) {
   final textScaler = MediaQuery.textScalerOf(context);
   final controlExtent = conduitScaledControlExtent(context);
   final toolbarHeight = conduitAdaptiveToolbarHeightOf(context);
   final overlayStyle = Theme.of(context).appBarTheme.systemOverlayStyle;
+
+  final inStrip = stripPlacement && systemBarStripEdgeOf(context) != null;
+  final leadingInStrip =
+      inStrip &&
+      MediaQuery.sizeOf(context).shortestSide < persistentSidebarBreakpoint;
+  final List<Widget> stripTrailing;
+  if (!inStrip) {
+    stripTrailing = const [];
+  } else if (cupertinoTrailing is ConduitNativeToolbarActionGroup) {
+    // One capsule down the strip, as the bar's runs across it.
+    stripTrailing = [
+      ConduitNativeToolbarActionGroup(
+        actions: cupertinoTrailing.actions,
+        axis: Axis.vertical,
+      ),
+    ];
+  } else if (actions.isNotEmpty) {
+    // The bar's own gaps do not belong in a column.
+    stripTrailing = [
+      for (final action in actions)
+        if (action is! SizedBox) action,
+    ];
+  } else {
+    stripTrailing = [?cupertinoTrailing];
+  }
 
   Widget scaled(Widget child) =>
       ConduitSystemTextScaling(textScaler: textScaler, child: child);
@@ -499,16 +531,20 @@ AdaptiveAppBar buildConduitCenteredAdaptiveAppBar({
     tintColor: tintColor,
     cupertinoNavigationBar: ConduitAdaptiveCupertinoNavigationBar(
       textScaler: textScaler,
-      leading: leading,
+      leading: leadingInStrip ? const SizedBox.shrink() : leading,
       middle: title,
       centerMiddle: centerTitle,
-      trailing:
-          cupertinoTrailing ??
-          (actions.isEmpty
-              ? null
-              : Row(mainAxisSize: MainAxisSize.min, children: actions)),
+      trailing: inStrip
+          ? null
+          : cupertinoTrailing ??
+                (actions.isEmpty
+                    ? null
+                    : Row(mainAxisSize: MainAxisSize.min, children: actions)),
       systemOverlayStyle: overlayStyle,
     ),
+    stripActions: stripPlacement
+        ? [if (leadingInStrip) leading, ...stripTrailing]
+        : null,
     appBar: AppBar(
       automaticallyImplyLeading: false,
       backgroundColor: Colors.transparent,
@@ -1004,10 +1040,16 @@ void _onToolbarMenuSelected(
 
 /// A cupertino_native_better toolbar surface for adjacent shared actions.
 class ConduitNativeToolbarActionGroup extends StatelessWidget {
-  const ConduitNativeToolbarActionGroup({super.key, required this.actions})
-    : assert(actions.length >= 1 && actions.length <= 3);
+  const ConduitNativeToolbarActionGroup({
+    super.key,
+    required this.actions,
+    this.axis = Axis.horizontal,
+  }) : assert(actions.length >= 1 && actions.length <= 3);
 
   final List<ConduitNativeToolbarAction> actions;
+
+  /// Across a bar, or down a vertical one such as iPhone Duo's strip.
+  final Axis axis;
 
   @override
   Widget build(BuildContext context) {
@@ -1027,8 +1069,11 @@ class ConduitNativeToolbarActionGroup extends StatelessWidget {
       final unique = actions.every((action) => symbols.add(action.iosSymbol));
       final width = conduitToolbarClusterWidth(context, actions.length);
       return _hideNativeToolbarChromeWhileSheetCovered(
-        size: Size(width, controlExtent),
+        size: axis == Axis.vertical
+            ? Size(controlExtent, width)
+            : Size(width, controlExtent),
         child: ConduitToolbarActionCluster(
+          axis: axis,
           items: [
             for (var index = 0; index < actions.length; index++)
               ConduitToolbarClusterItem(
@@ -1039,21 +1084,29 @@ class ConduitNativeToolbarActionGroup extends StatelessWidget {
         ),
       );
     }
-    final width = actions.length == 1
+    final length = actions.length == 1
         ? controlExtent
         : (controlExtent * actions.length) +
               (Spacing.sm * (actions.length - 1));
-    final size = Size(width, controlExtent);
+    final vertical = axis == Axis.vertical;
+    final size = vertical
+        ? Size(controlExtent, length)
+        : Size(length, controlExtent);
 
     // Without native glass each action is its own control, matching the
     // leading toolbar button.
     final controls = actions.length == 1
         ? _buildAction(actions.single, controlExtent)
-        : Row(
+        : Flex(
+            direction: axis,
             mainAxisSize: MainAxisSize.min,
             children: [
               for (var index = 0; index < actions.length; index++) ...[
-                if (index > 0) const SizedBox(width: Spacing.sm),
+                if (index > 0)
+                  SizedBox(
+                    width: vertical ? null : Spacing.sm,
+                    height: vertical ? Spacing.sm : null,
+                  ),
                 _buildAction(actions[index], controlExtent),
               ],
             ],
@@ -1331,10 +1384,17 @@ class _ClusterEntry {
 /// The capsule is anchored at its trailing edge, so it grows and shrinks
 /// toward the title.
 class ConduitToolbarActionCluster extends StatefulWidget {
-  const ConduitToolbarActionCluster({super.key, required this.items})
-    : assert(items.length <= 3);
+  const ConduitToolbarActionCluster({
+    super.key,
+    required this.items,
+    this.axis = Axis.horizontal,
+  }) : assert(items.length <= 3);
 
   final List<ConduitToolbarClusterItem> items;
+
+  /// The direction the actions run in: across a bar, or down a vertical bar
+  /// such as iPhone Duo's system bar strip, the first at the top.
+  final Axis axis;
 
   /// The angular frequency of [kConduitBarMorphSpring].
   static final double springOmega = math.sqrt(
@@ -1636,6 +1696,8 @@ class _ConduitToolbarActionClusterState
             ),
           );
 
+    // Down a vertical bar the trailing end is the bottom.
+    final vertical = widget.axis == Axis.vertical;
     final children = <Widget>[Positioned.fill(child: background)];
     for (final entry in _entries.values) {
       final opacity = entry.opacity.clamp(0.0, 1.0).toDouble();
@@ -1644,8 +1706,10 @@ class _ConduitToolbarActionClusterState
       children.add(
         Positioned(
           key: ValueKey<Object>(entry.item.id),
-          right: entry.centre - height / 2,
-          top: 0,
+          right: vertical ? null : entry.centre - height / 2,
+          left: vertical ? 0 : null,
+          bottom: vertical ? entry.centre - height / 2 : null,
+          top: vertical ? null : 0,
           width: height,
           height: height,
           child: IgnorePointer(
@@ -1659,11 +1723,11 @@ class _ConduitToolbarActionClusterState
       );
     }
 
+    final size = vertical ? Size(height, width) : Size(width, height);
     return _hideNativeToolbarChromeWhileSheetCovered(
-      size: Size(width, height),
-      child: SizedBox(
-        width: width,
-        height: height,
+      size: size,
+      child: SizedBox.fromSize(
+        size: size,
         child: Stack(clipBehavior: Clip.none, children: children),
       ),
     );

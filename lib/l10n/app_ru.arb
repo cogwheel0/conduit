@@ -990,6 +990,83 @@
   "ssoAuthenticating": "Вход…",
   "ssoAuthFailed": "Ошибка SSO-аутентификации",
   "ssoLoadingLogin": "Загрузка страницы входа…",
+  "browserSignInContinueSubtitle": "Работает с ключами доступа и ключами безопасности",
+  "browserSignInWaiting": "Ожидание браузера…",
+  "browserSignInUseInApp": "Войти в приложении",
+  "browserSignInSettings": "Настройки входа через браузер…",
+  "browserSignInSetUp": "Настроить вход через браузер (ключи доступа)",
+  "browserSignInHttpWarning": "Адрес этого сервера использует http, поэтому данные входа передаются по сети без шифрования. По возможности используйте адрес https.",
+  "browserSignInSessionExpired": "Срок действия входа через браузер истёк. Войдите снова.",
+  "browserSignInSettingsTitle": "Вход через браузер",
+  "browserSignInSettingsDescription": "Входите через браузер этого устройства, где работают ключи доступа и ключи безопасности. У вашего провайдера идентификации должен быть зарегистрирован клиент для Conduit.",
+  "browserSignInSharedNote": "Эти настройки действуют для всех аккаунтов на этом сервере.",
+  "browserSignInUnavailable": "Этот сервер сейчас не может использовать вход через браузер. Нужен Open WebUI 0.8 или новее со входом через OpenID Connect, Microsoft или Google.",
+  "browserSignInProvider": "Провайдер",
+  "browserSignInClientId": "ID клиента",
+  "browserSignInClientIdHint": "ID клиента, зарегистрированного для Conduit",
+  "browserSignInAdvanced": "Дополнительно",
+  "browserSignInIssuer": "Издатель (issuer)",
+  "browserSignInIssuerDescription": "Нужно, только если Conduit не может найти вашего провайдера идентификации. Введите адрес издателя (issuer) или URL документа обнаружения (discovery).",
+  "browserSignInRedirectUri": "URI перенаправления",
+  "browserSignInRedirectUriDescription": "Зарегистрируйте этот URI перенаправления в клиенте. Нажмите, чтобы скопировать.",
+  "browserSignInGoogleClientIdHint": "Введите ID клиента Google типа iOS, чтобы увидеть его URI перенаправления.",
+  "browserSignInTest": "Проверить",
+  "browserSignInTestIdentityProvider": "Провайдер идентификации",
+  "browserSignInTestFound": "Найден: {issuer}",
+  "@browserSignInTestFound": {
+    "placeholders": {
+      "issuer": {
+        "type": "String"
+      }
+    }
+  },
+  "browserSignInTestExchange": "Обмен токенами",
+  "browserSignInTestExchangeOn": "Включён",
+  "browserSignInRemove": "Удалить",
+  "browserSignInRemoveTitle": "Удалить вход через браузер?",
+  "browserSignInRemoveMessage": "Аккаунтам на этом сервере, которые вошли через браузер, придётся войти снова.",
+  "browserSignInChecklistTitle": "На сервере и у провайдера идентификации",
+  "browserSignInChecklistExchange": "Open WebUI 0.8 или новее с ENABLE_OAUTH_TOKEN_EXCHANGE=true.",
+  "browserSignInChecklistClient": "Публичный клиент с PKCE и без секрета, с указанным выше URI перенаправления и областями доступа openid, email, profile и offline_access.",
+  "browserSignInChecklistUsers": "Каждый пользователь сначала один раз входит в веб-версии: обмен токенами не создаёт аккаунты.",
+  "browserSignInChecklistMicrosoft": "Microsoft: задайте OAUTH_MERGE_ACCOUNTS_BY_EMAIL=true. Эта настройка сопоставляет пользователей по адресу электронной почты у всех провайдеров, поэтому используйте её, только если каждый из них проверяет адреса электронной почты.",
+  "browserSignInChecklistGoogle": "Google: используйте клиент типа iOS. Его URI перенаправления определяется его ID клиента.",
+  "browserSignInChecklistTrustedClients": "Если провайдер поддерживает интроспекцию токенов, задайте OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS и включите в неё ID этого клиента (Open WebUI 0.11 или новее). Без этого любое приложение, у которого есть токен пользователя от этого провайдера, может обменять его на сессию этого пользователя в Open WebUI.",
+  "browserSignInChecklistNoClientCheck": "Этот провайдер работает, только если OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS не задана, потому что он не поддерживает интроспекцию токенов. Список действует для всех провайдеров на сервере, поэтому без него любое приложение, у которого есть токен пользователя от любого из них, может обменять его на сессию этого пользователя в Open WebUI. Включайте обмен токенами, только если вы принимаете этот риск.",
+  "browserSignInChecklistClaims": "Если Open WebUI берёт роли или группы из утверждений (claims), настройте для этого клиента те же утверждения.",
+  "browserSignInErrorBrowserUnavailable": "Ни один браузер на этом устройстве не может выполнить вход. Используйте вход в приложении.",
+  "browserSignInErrorAuthTabRequired": "Для входа через Google нужен браузер с поддержкой Auth Tab, например Chrome. Сделайте такой браузер браузером по умолчанию или используйте вход в приложении.",
+  "browserSignInErrorPresentationFailed": "Не удалось открыть браузер поверх приложения. Попробуйте ещё раз.",
+  "browserSignInErrorInvalidClientId": "Это не ID клиента Google. Такой ID заканчивается на .apps.googleusercontent.com.",
+  "browserSignInErrorProxySignInRequired": "Что-то перед этим сервером запросило собственный вход. Используйте вход в приложении.",
+  "browserSignInErrorProbeNotFound": "Этот сервер не поддерживает вход через этого провайдера.",
+  "browserSignInErrorProviderNotConfigured": "В Open WebUI этот провайдер не настроен для обмена токенами.",
+  "browserSignInErrorDiscoveryNotFound": "Не удалось найти вашего провайдера идентификации. Укажите адрес издателя (issuer) в настройках входа через браузер.",
+  "browserSignInErrorInvalidIssuer": "Адрес издателя не является допустимым URL https.",
+  "browserSignInErrorEndpointMismatch": "Этот издатель не совпадает с провайдером идентификации, через которого выполняется вход на этот сервер.",
+  "browserSignInErrorInsecureIdp": "Провайдер идентификации должен использовать https.",
+  "browserSignInErrorCallbackMismatch": "Браузер вернул неожиданный ответ. Попробуйте ещё раз.",
+  "browserSignInErrorStateMismatch": "Вернувшийся вход не совпадает с тем, который начал Conduit. Попробуйте ещё раз.",
+  "browserSignInErrorIssuerMismatch": "Вход вернулся от другого провайдера идентификации. Попробуйте ещё раз.",
+  "browserSignInErrorNonceMismatch": "Ответ провайдера идентификации не соответствует этому входу. Попробуйте ещё раз.",
+  "browserSignInErrorAccessDenied": "Вход отклонён.",
+  "browserSignInErrorClientRejected": "Провайдер идентификации не принимает этот клиент. Проверьте ID клиента, его URI перенаправления и то, что клиент публичный.",
+  "browserSignInErrorIdpError": "Провайдеру идентификации не удалось завершить вход. Попробуйте ещё раз.",
+  "browserSignInErrorRefreshExpired": "Срок действия входа у провайдера идентификации истёк. Войдите снова.",
+  "browserSignInErrorConfigMismatch": "Настройки входа через браузер на этом сервере изменились. Войдите снова.",
+  "browserSignInErrorExchangeDisabled": "Обмен токенами на этом сервере выключен. Администратор может включить его с помощью ENABLE_OAUTH_TOKEN_EXCHANGE=true.",
+  "browserSignInErrorServerTooOld": "Этот сервер слишком старый для входа через браузер. Требуется Open WebUI 0.8 или новее.",
+  "browserSignInErrorCannotDetermineClient": "Open WebUI принимает только токены, выданные клиентам из списка, и не смог узнать у провайдера идентификации, какому клиенту выдан этот токен. Используйте вход в приложении или попросите администратора проверить OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS: эта настройка требует интроспекции токенов, которой у Google и Microsoft нет.",
+  "browserSignInErrorAccessProhibited": "Open WebUI отклонил этот аккаунт. Возможно, его почтовый домен, роль или этот клиент не разрешены.",
+  "browserSignInErrorMissingClaims": "Провайдер идентификации не передал адрес электронной почты или ID аккаунта. Разрешите для этого клиента области доступа email и profile.",
+  "browserSignInErrorUserNotFound": "С этим входом пока не связан ни один аккаунт Open WebUI. Войдите один раз в веб-версии, затем попробуйте ещё раз.",
+  "browserSignInErrorUserMismatch": "Этот вход принадлежит другому пользователю Open WebUI, а не этому аккаунту.",
+  "browserSignInErrorTokenRejected": "Open WebUI не удалось проверить вход у провайдера идентификации. Попробуйте ещё раз.",
+  "browserSignInErrorAuthenticationChanged": "За это время ваши данные входа на сервере изменились. Попробуйте ещё раз.",
+  "browserSignInErrorRateLimited": "Слишком много попыток входа. Подождите немного и попробуйте ещё раз.",
+  "browserSignInErrorNetwork": "Не удалось связаться с сервером или провайдером идентификации. Проверьте подключение.",
+  "browserSignInErrorTls": "Сертификат сервера или провайдера идентификации не является доверенным.",
+  "browserSignInErrorServerError": "Произошла ошибка на сервере или у провайдера идентификации. Повторите попытку позже.",
   "ldap": "LDAP",
   "ldapDescription": "Войдите с учётными данными каталога LDAP",
   "signInWithLdap": "Войти через LDAP",
@@ -1218,6 +1295,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "В этой папке можно использовать только {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Подключиться",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -1382,7 +1469,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Поделиться...",
+  "shareSystemSheet": "Поделиться…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -3105,6 +3192,8 @@
   "hermesConversationsTitle": "Диалоги",
   "hermesBotsTitle": "Боты",
   "hermesConversationsLoadError": "Не удалось загрузить диалоги Hermes.\nПроверьте подключение в Настройки → Агент Hermes.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Это подключение Hermes не умеет искать по содержимому чатов, поэтому поиск идёт только по названиям.",
+  "hermesSearchTitlesOnlyUnreachable": "Поиск Hermes сейчас недоступен, поэтому поиск идёт только по названиям уже загруженных чатов.",
   "hermesSchedulesLoading": "Загрузка расписаний…",
   "hermesSchedulesUnavailable": "Расписания недоступны",
   "hermesNoSchedulesYet": "Пока нет расписаний",
@@ -3312,6 +3401,8 @@
   "hermesAuthNative": "Нативный",
   "hermesAuthDashboard": "Панель",
   "hermesNativeSignIn": "Войти через Hermes",
+  "hermesSwitchToNativeSignIn": "Перейти на «Войти через Hermes»",
+  "hermesNativeSignInOffer": "Этот сервер также поддерживает «Войти через Hermes»: подключение идёт напрямую, а не через страницу панели. Вам нужно будет войти ещё раз; чаты и настройки этого подключения сохранятся.",
   "hermesDashboardSignIn": "Открыть вход в панель",
   "hermesGatewayAccessHeaders": "Заголовки доступа шлюза",
   "hermesGatewayAccessHeadersHelp": "Необязательные заголовки для защищённой панели Hermes.",
@@ -3457,8 +3548,10 @@
   "markdownShowLess": "Показать меньше",
   "voiceBargeIn": "Перебивание",
   "voiceBargeInDescription": "Продолжает слушать, пока ассистент говорит, чтобы вы могли его перебить.",
+  "voiceBargeInDeviceOnlyDescription": "Требуется распознавание речи на устройстве.",
   "voiceCallSpeakerOn": "Включить динамик",
   "voiceCallSpeakerOff": "Выключить динамик",
+  "voiceCallStopSpeaking": "Остановить речь",
   "colorScheme": "Цветовая схема",
   "channelEmptyHint": "Создайте канал, чтобы начать групповой разговор.",
   "passwordChangeDescription": "Обновить пароль учётной записи",
@@ -4679,6 +4772,7 @@
   "hermesErrorSession": "Этот чат нельзя продолжить здесь",
   "hermesErrorBusy": "Hermes занят этим чатом",
   "hermesErrorGateway": "В Hermes возникла проблема",
+  "hermesErrorGatewaySignIn": "Выполнен выход из Hermes",
   "hermesErrorDisk": "У Hermes закончилось место на диске",
   "hermesErrorUnknown": "Hermes не смог завершить этот ответ",
   "hermesErrorBlocking": "Заблокировано, пока это не исправлено",
@@ -4743,6 +4837,8 @@
   "hermesProfilesNone": "Hermes не вернул ни одного профиля.",
   "hermesProfilesNeedSignIn": "Войдите, затем обновите список профилей.",
   "hermesNativeSignInFailed": "Не удалось войти в Hermes, или вход был отменён. Убедитесь, что встроенный PKCE включён, и повторите попытку.",
+  "hermesGatewaySignInAgain": "Войти снова",
+  "hermesNativeSignInHelp": "При входе по паролю Hermes задайте HERMES_DASHBOARD_BASIC_AUTH_SECRET на шлюзе. Иначе каждый перезапуск шлюза будет завершать сеанс Conduit.",
   "hermesDashboardSignInTitle": "Вход в Hermes",
   "hermesDashboardSignInLoadFailed": "Не удалось загрузить вход в Hermes.",
   "hermesJobLastDeliveryError": "Доставка: {error}",
@@ -5098,5 +5194,259 @@
   "settingsAddAction": "Добавить",
   "@settingsAddAction": {
     "description": "Read aloud for the plus button in a Settings page's bar that adds an item, such as a calendar event."
-  }
+  },
+  "notificationCalendarTitle": "Напоминания календаря",
+  "@notificationCalendarTitle": {
+    "description": "Toggle title for reminders of Open WebUI calendar events."
+  },
+  "notificationCalendarDescription": "Напоминать о событиях календаря, даже когда приложение закрыто.",
+  "@notificationCalendarDescription": {
+    "description": "Toggle description for calendar event reminders."
+  },
+  "notificationChannelCalendarName": "Напоминания календаря",
+  "@notificationChannelCalendarName": {
+    "description": "Android notification channel name for calendar event reminders."
+  },
+  "notificationChannelCalendarDescription": "Напоминания о предстоящих событиях календаря",
+  "@notificationChannelCalendarDescription": {
+    "description": "Android notification channel description for calendar event reminders."
+  },
+  "calendarReminderStartsAt": "Начало в {time}",
+  "@calendarReminderStartsAt": {
+    "description": "Body of a calendar event reminder: when the event starts. {time} is a clock time such as 14:30 or 2:30 PM.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "14:30"
+      }
+    }
+  },
+  "notificationCalendarExactTitle": "Точное время",
+  "@notificationCalendarExactTitle": {
+    "description": "Settings row under Calendar Reminders on Android, shown when reminders cannot fire at the exact time. Opens the system's Alarms & reminders permission."
+  },
+  "notificationCalendarExactDescription": "Разрешите «Будильники и напоминания», чтобы напоминания календаря приходили минута в минуту.",
+  "@notificationCalendarExactDescription": {
+    "description": "Subtitle of the exact-timing row: why to allow Alarms & reminders."
+  },
+  "personalConnectionsKeyRemovedForNewAddress": "Сохранённый ключ не будет отправлен на новый адрес, поэтому он будет удалён. Введите ключ для этого адреса.",
+  "chatHeldMessageWaiting": "Ожидает завершения текущего ответа",
+  "@chatHeldMessageWaiting": {
+    "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
+  },
+  "personalConnectionsMovedToTether": "Теперь этот сервер получает личные инструменты и терминалы с ваших устройств через Tether.",
+  "@personalConnectionsMovedToTether": {
+    "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
+  },
+  "personalConnectionsSavedListUnused": "Сервер больше не использует сохранённые здесь подключения. Они оставлены для справки.",
+  "@personalConnectionsSavedListUnused": {
+    "description": "Shown above the personal tool servers and terminals saved on a server that moved them to Tether: the server ignores them, and they are listed to read only."
+  },
+  "openWebUiDirectConnectionsMovedToTether": "Этот сервер перенёс прямые подключения в Tether. Модели с ваших устройств отображаются вместе с другими его моделями.",
+  "@openWebUiDirectConnectionsMovedToTether": {
+    "description": "Shown in the Open WebUI section of Direct Connections settings when the server is 0.13.4 or later, which replaced the direct connections users kept on it with Tether, Open WebUI's companion app. Keep 'Tether' untranslated."
+  },
+  "composerYourDevices": "Ваши устройства",
+  "@composerYourDevices": {
+    "description": "Heading in the message box's tools menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later)."
+  },
+  "tetherRelayInterrupted": "Соединение с вашим устройством прервалось. Операция могла всё же завершиться, поэтому проверьте это, прежде чем повторять.",
+  "@tetherRelayInterrupted": {
+    "description": "Shown for a reply or request Open WebUI relayed to one of the user's own devices through Tether when the relay broke: the operation may still have completed, so the user should check its result rather than repeat it."
+  },
+  "tetherRelayUnavailable": "Ваше устройство сейчас недоступно через Tether. Убедитесь, что на нём запущен Tether.",
+  "@tetherRelayUnavailable": {
+    "description": "Shown when Open WebUI could not reach the user's own device through Tether: the device is offline or no longer offers the connection. Keep 'Tether' untranslated."
+  },
+  "tetherRelayBusy": "Ваше устройство обрабатывает через Tether другие запросы. Повторите попытку, когда они завершатся.",
+  "@tetherRelayBusy": {
+    "description": "Shown when Open WebUI turned a request away because the user's device already runs as many Tether operations as it allows. Keep 'Tether' untranslated."
+  },
+  "knowledgeBaseEntire": "Вся база знаний",
+  "@knowledgeBaseEntire": {
+    "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
+  },
+  "chatBackendSignInRequired": "Войдите в {backend} и повторите попытку.",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "Агент Hermes не настроен. Подключите его в разделе Настройки → Агент Hermes и повторите попытку.",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "Эта модель больше недоступна. Выберите другую модель и повторите попытку.",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "Агент Hermes выключен. Включите его в разделе Настройки → Агент Hermes и повторите попытку.",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "Инструмент требует подтверждения: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "Отклонено: {name}",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "Показать результат: {name}",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "Подготовка: {name}…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "Выполняется {name}…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "Не завершено: {name}",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "Ошибка: {name}",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "Выполняется {name}…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "Использовано: {name}",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "Подробности",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "Ввод",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "Показать всё ({count, plural, one{{count} символ} few{{count} символа} many{{count} символов} other{{count} символа}})",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "Предпросмотр будет доступен после завершения ответа.",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "Встроенный вывод",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "Предпросмотр встроенного вывода загружается по запросу.",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "Встроенный предпросмотр",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "Загрузите встроенный предпросмотр, когда он понадобится.",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "Не удалось загрузить встроенное содержимое.",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "Не удалось загрузить встроенное содержимое (HTTP {status}).",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "Предпросмотр HTML",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "Предпросмотр SVG",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "Загрузить предпросмотр SVG",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes принимает файлы только в своих собственных чатах.",
+  "hermesFilesOnlyForHermesModels": "Файлы, добавленные для Hermes, отправляются только в Hermes. Выберите модель Hermes или удалите их.",
+  "labsTitle": "Лаборатория",
+  "labsArchivedChats": "Нативные архивные чаты",
+  "labsFooter": "Попробуйте нативные версии некоторых экранов. Они могут измениться или исчезнуть. У сеансов Hermes свой список «Архивировано».",
+  "labsChatList": "Нативный список чатов",
+  "labsChatListFooter": "Этот список чатов новый. В его истории Hermes пока нет «Запланированные агенты», «Боты», «Комнаты» и «Сменить подключение»; выключите его, чтобы вернуть их. Пока Hermes — ваш единственный бэкенд, боковая панель остаётся прежней.",
+  "chatListSectionExpanded": "Развёрнуто",
+  "chatListSectionCollapsed": "Свёрнуто",
+  "archivedChatsEmpty": "Нет архивных чатов",
+  "chatShowEarlier": "Показать ранние",
+  "chatShowEarlierFailed": "Не удалось загрузить предыдущие сообщения. Повторите попытку.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "На этом сервере память отключена.",
+  "ttsVoiceRequiresNetwork": "Требуется сеть",
+  "voiceCallPowerSaveBlocked": "Режим энергосбережения может блокировать распознавание речи на устройстве. Отключите энергосбережение или переключите распознавание речи на Сервер."
 }

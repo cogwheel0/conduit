@@ -7,6 +7,8 @@ import 'package:conduit/features/workspace/providers/workspace_capabilities_prov
 import 'package:conduit/features/workspace/widgets/resource_sharing_sheet.dart';
 import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
@@ -78,6 +80,9 @@ final class _Server implements HttpClientAdapter {
   /// Rows the server keeps of what it receives, to model filtering.
   List<Map<String, dynamic>> Function(List<Map<String, dynamic>> given)? filter;
 
+  /// The share link the server holds for a chat it is asked for.
+  String? chatShareId;
+
   Map<String, dynamic> _detail(String id) => {
     'id': id,
     'user_id': 'creator',
@@ -85,6 +90,7 @@ final class _Server implements HttpClientAdapter {
     'title': 'Resource',
     'write_access': writeAccess,
     'access_grants': grants,
+    'share_id': ?chatShareId,
   };
 
   @override
@@ -210,8 +216,9 @@ void main() {
         child: MaterialApp(
           // The native iOS sheet is presented by a package that uses Flutter's
           // own Material route, which looks for Flutter's localizations.
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => LegacyDesignCompatibility(child: child!),
           home: Scaffold(
             body: Consumer(
               builder: (context, ref, _) => TextButton(
@@ -988,6 +995,9 @@ void main() {
     );
 
     Future<void> openChatShare(WidgetTester tester) async {
+      // The sheet asks the server for the chat's link before it offers
+      // anything.
+      server.chatShareId = conversation.shareId;
       await pumpOpener(
         tester,
         onOpen: (context, ref) => showModalBottomSheet<void>(
@@ -1011,7 +1021,11 @@ void main() {
         await tester.tap(find.byKey(const Key('chat-share-audience')));
         await tester.pumpAndSettle();
 
-        expect(server.reads, ['/api/v1/chats/shared/chat-original/access']);
+        // The sheet's own lookup of the chat's link, then its access.
+        expect(server.reads, [
+          '/api/v1/chats/chat-original',
+          '/api/v1/chats/shared/chat-original/access',
+        ]);
         expect(
           server.requests.any((r) => r.path.contains('share-link-9')),
           isFalse,

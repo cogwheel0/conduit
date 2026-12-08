@@ -7,9 +7,15 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -153,6 +159,24 @@ final class _ChainingHermesApi extends HermesApiService {
   }
 }
 
+/// Hands each chat deleted on the server to [onDelete].
+final class _DeletingApi extends ApiService {
+  _DeletingApi(this.onDelete)
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'server',
+          name: 'Server',
+          url: 'https://owui.example',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final void Function(String id) onDelete;
+
+  @override
+  Future<void> deleteConversation(String id) async => onDelete(id);
+}
+
 ChatMessage _assistant(
   String id, {
   String content = '',
@@ -183,7 +207,10 @@ Conversation _openWebUiConversation(
   ChatStorageKind.openWebUi,
 );
 
-ProviderContainer _container(_RecordingHermesApi service) => ProviderContainer(
+ProviderContainer _container(
+  _RecordingHermesApi service, {
+  ApiService? api,
+}) => ProviderContainer(
   overrides: [
     openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
     appDatabaseProvider.overrideWith((ref) {
@@ -191,7 +218,7 @@ ProviderContainer _container(_RecordingHermesApi service) => ProviderContainer(
       ref.onDispose(() => unawaited(database.close()));
       return database;
     }),
-    apiServiceProvider.overrideWithValue(null),
+    apiServiceProvider.overrideWithValue(api),
     socketServiceProvider.overrideWithValue(null),
     hermesConfigProvider.overrideWith(_FixedHermesConfig.new),
     hermesApiServiceProvider.overrideWithValue(service),
@@ -591,6 +618,51 @@ void main() {
     check(container.read(hermesTrustedMixedSessionProvider)).isNull();
   });
 
+  test('deleting a mixed chat forgets its bound session before the server '
+      'delete', () async {
+    final deletes = <String>[];
+    late final ProviderContainer container;
+    String? trustedSession() {
+      container.invalidate(hermesTrustedMixedSessionProvider);
+      return container.read(hermesTrustedMixedSessionProvider);
+    }
+
+    container = _container(
+      _RecordingHermesApi(),
+      api: _DeletingApi(
+        (id) => deletes.add('$id, trusted ${trustedSession()}'),
+      ),
+    );
+    addTearDown(container.dispose);
+    final bound = _assistant(
+      'bound-assistant',
+      content: 'prior answer',
+      metadata: <String, dynamic>{
+        'hermesSessionId': 'bound-session',
+        kHermesConnectionIdentityMetadataKey: _connectionIdentity(container),
+        'hermesRunId': 'bound-run',
+      },
+    );
+    final conversation = _openWebUiConversation('bound-chat', <ChatMessage>[
+      bound,
+    ]);
+    await rememberMixedHermesMessageProvenanceForTest(
+      container,
+      conversation: conversation,
+      assistantMessage: bound,
+    );
+    container.read(activeConversationProvider.notifier).set(conversation);
+    container.read(chatMessagesProvider.notifier).setMessages(<ChatMessage>[
+      bound,
+    ]);
+    check(trustedSession()).equals('bound-session');
+
+    // Named by id alone, as the Mac asks for it.
+    await deleteConversation(container, 'bound-chat');
+
+    check(deletes).deepEquals(<String>['bound-chat, trusted null']);
+  });
+
   test('copied proven metadata is not reusable in another OWUI chat', () async {
     final service = _RecordingHermesApi();
     final container = _container(service);
@@ -642,6 +714,8 @@ void main() {
     bind({
       required bool accept,
       required String connectionIdentity,
+      bool activeAnswers = true,
+      bool otherAnswers = false,
     }) async {
       final asked = <String>[];
       late _SwitchableHermesConfig config;
@@ -670,7 +744,13 @@ void main() {
             asked.add(name);
             return accept;
           }),
-          hermesApiServiceProvider.overrideWithValue(service),
+          // Switched to the other saved connection, that one answers when
+          // [otherAnswers]; until then, the active one when [activeAnswers].
+          hermesApiServiceProvider.overrideWith(
+            (ref) => (ref.watch(_switchedProvider) ? otherAnswers : activeAnswers)
+                ? service
+                : null,
+          ),
           selectedModelProvider.overrideWith(_SelectedHermesModel.new),
           reviewerModeProvider.overrideWithValue(false),
           webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
@@ -679,6 +759,8 @@ void main() {
         ],
       );
       container.read(hermesConfigProvider);
+      config.onSwitch ??= () =>
+          container.read(_switchedProvider.notifier).state = true;
       final history = _assistant(
         'bound-assistant',
         metadata: <String, dynamic>{
@@ -744,6 +826,166 @@ void main() {
       check(bound.service.sessionIds).isEmpty();
     });
 
+    // The saved connection that owns the chat's session may answer where the
+    // active one cannot: the switch is offered before the send is refused.
+    test('a send is offered the switch though the active connection cannot '
+        'answer', () async {
+      final bound = await bind(
+        accept: true,
+        connectionIdentity: otherIdentity,
+        activeAnswers: false,
+      );
+      addTearDown(bound.container.dispose);
+
+      try {
+        await durableSend(bound.container, 'for the bound chat', null);
+      } on Object {
+        // What the send meets after the switch is not this test's question.
+      }
+
+      check(bound.asked).deepEquals(<String>['Other agent']);
+      check(bound.config.switchedTo).deepEquals(<String>[otherId]);
+    });
+
+    // Declined, the send stays on the active connection: one that cannot
+    // answer refuses it before anything is written.
+    test('a declined switch on a connection that cannot answer writes '
+        'nothing', () async {
+      final bound = await bind(
+        accept: false,
+        connectionIdentity: otherIdentity,
+        activeAnswers: false,
+      );
+      addTearDown(bound.container.dispose);
+      final before = bound.container.read(chatMessagesProvider);
+
+      await check(
+        durableSend(bound.container, 'for the bound chat', null),
+      ).throws<ChatBackendNotReadyException>();
+
+      check(bound.asked).deepEquals(<String>['Other agent']);
+      check(bound.config.switchedTo).isEmpty();
+      check(bound.container.read(chatMessagesProvider)).deepEquals(before);
+    });
+
+    // A regenerate in an Open WebUI chat runs through that chat, whatever
+    // the composer holds: it is offered no Hermes connection, and is asked
+    // of the chat's server.
+    test('a regenerate is asked of the chat\'s own server', () async {
+      final bound = await bind(
+        accept: true,
+        connectionIdentity: otherIdentity,
+        activeAnswers: false,
+      );
+      addTearDown(bound.container.dispose);
+      final shown = [
+        ChatMessage(
+          id: 'bound-question',
+          role: 'user',
+          content: 'Count the herons',
+          timestamp: DateTime.utc(2026, 11, 2),
+        ),
+        ...bound.container.read(chatMessagesProvider),
+      ];
+      bound.container.read(chatMessagesProvider.notifier).setMessages(shown);
+
+      await check(
+        regenerateHistoricalMessageById(bound.container, 'bound-assistant'),
+      ).throws<ChatBackendNotReadyException>(
+        (it) => it
+            .has((error) => error.reason, 'reason')
+            .equals(ChatBackendNotReady.openWebUiSignedOut),
+      );
+      check(bound.asked).isEmpty();
+      check(bound.container.read(chatMessagesProvider)).deepEquals(shown);
+    });
+
+    // An edit resends through the same offer, before the transcript is cut.
+    group('an edit', () {
+      final question = ChatMessage(
+        id: 'bound-question',
+        role: 'user',
+        content: 'Count the herons',
+        timestamp: DateTime.utc(2026, 11, 2),
+      );
+
+      test('is offered the switch and, accepted, resends on that connection',
+          () async {
+        final bound = await bind(
+          accept: true,
+          connectionIdentity: otherIdentity,
+          activeAnswers: false,
+          otherAnswers: true,
+        );
+        addTearDown(bound.container.dispose);
+        final shown = bound.container.read(chatMessagesProvider);
+        bound.container.read(chatMessagesProvider.notifier).setMessages([
+          question,
+          ...shown,
+        ]);
+
+        try {
+          await resendEditedUserMessage(
+            bound.container,
+            messageId: 'bound-question',
+            newText: 'Count the egrets',
+          );
+        } on Object {
+          // What the run meets after the resend is not this test's question.
+        }
+
+        check(bound.asked).deepEquals(<String>['Other agent']);
+        check(bound.config.switchedTo).deepEquals(<String>[otherId]);
+        check(
+          bound.container.read(chatMessagesProvider).map((m) => m.content),
+        ).contains('Count the egrets');
+      });
+
+      test('unchanged, is offered nothing and does nothing', () async {
+        final bound = await bind(
+          accept: true,
+          connectionIdentity: otherIdentity,
+          activeAnswers: false,
+        );
+        addTearDown(bound.container.dispose);
+        final shown = [question, ...bound.container.read(chatMessagesProvider)];
+        bound.container.read(chatMessagesProvider.notifier).setMessages(shown);
+
+        check(
+          await resendEditedUserMessage(
+            bound.container,
+            messageId: 'bound-question',
+            newText: question.content,
+          ),
+        ).isFalse();
+        check(bound.asked).isEmpty();
+        check(bound.container.read(chatMessagesProvider)).deepEquals(shown);
+      });
+
+      test('declined on a connection that cannot answer, leaves the '
+          'transcript as it was', () async {
+        final bound = await bind(
+          accept: false,
+          connectionIdentity: otherIdentity,
+          activeAnswers: false,
+        );
+        addTearDown(bound.container.dispose);
+        final shown = [question, ...bound.container.read(chatMessagesProvider)];
+        bound.container.read(chatMessagesProvider.notifier).setMessages(shown);
+
+        await check(
+          resendEditedUserMessage(
+            bound.container,
+            messageId: 'bound-question',
+            newText: 'Count the egrets',
+          ),
+        ).throws<ChatBackendNotReadyException>();
+
+        check(bound.asked).deepEquals(<String>['Other agent']);
+        check(bound.container.read(chatMessagesProvider)).deepEquals(shown);
+      });
+    });
+
     test('keeps the active connection when declined', () async {
       final bound = await bind(
         accept: false,
@@ -785,6 +1027,17 @@ void main() {
 
 /// The active connection is the fixed `https://hermes.example` one; [other]
 /// is a second saved connection reachable through [connectionForIdentity].
+/// Whether the test's Hermes switched connection.
+final _switchedProvider = NotifierProvider<_Switched, bool>(_Switched.new);
+
+final class _Switched extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  @override
+  set state(bool value) => super.state = value;
+}
+
 final class _SwitchableHermesConfig extends _FixedHermesConfig {
   _SwitchableHermesConfig(this.other);
 

@@ -34,8 +34,10 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:conduit/platform/flutter_secure_key_value_store.dart';
@@ -1510,9 +1512,14 @@ void main() {
     },
   );
 
-  test(
-    'direct document text stays out of the bubble and reaches the adapter',
-    () async {
+  // The send reads its files as it took them: a document removed from the
+  // tray after Send still goes with the message.
+  for (final (label, removedSince) in const [
+    ('in the tray', false),
+    ('removed from the tray since the send took it', true),
+  ]) {
+    test('direct document text stays out of the bubble and reaches the adapter '
+        '($label)', () async {
       final directory = await Directory.systemTemp.createTemp(
         'conduit_direct_send_document_',
       );
@@ -1570,7 +1577,7 @@ void main() {
             (ref) async => _directDocumentTestKey,
           ),
           attachedFilesProvider.overrideWith(
-            () => _SeededDirectAttachments([attachment]),
+            () => _SeededDirectAttachments(removedSince ? [] : [attachment]),
           ),
         ],
       );
@@ -1578,9 +1585,9 @@ void main() {
       container.read(activeConversationProvider.notifier).set(chat);
       container.read(chatMessagesProvider.notifier).setMessages(chat.messages);
 
-      await sendMessageWithContainer(container, 'Summarize this', const [
+      await durableSend(container, 'Summarize this', const [
         attachmentId,
-      ]);
+      ], attachmentStates: removedSince ? [attachment] : null);
 
       final request = adapter.request;
       expect(request, isNotNull);
@@ -1603,8 +1610,8 @@ void main() {
         user.files!.single['direct_extracted_text'],
         'private direct reference',
       );
-    },
-  );
+    });
+  }
 
   test(
     'navigation during direct attachment preflight completes in its owner chat',
@@ -2752,6 +2759,118 @@ void main() {
   );
 
   test(
+    'an Open WebUI session change after a checkpoint keeps the words that '
+    'came after it',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final directLocal = AppDatabase(NativeDatabase.memory());
+      addTearDown(directLocal.close);
+      final epochState = NotifierProvider<_EpochState, Object>(
+        () => _EpochState(Object()),
+      );
+      final profile = DirectConnectionProfile(
+        id: 'profile',
+        name: 'Provider',
+        adapterKey: 'test-adapter',
+        baseUrl: 'http://localhost:11434',
+      );
+      final modelRegistry = DirectModelRegistry();
+      final model = modelRegistry.replaceProfileModels(profile, [
+        DirectRemoteModel(id: 'model'),
+      ]).single;
+      final adapter = _GatedAdapter();
+      addTearDown(adapter.dispose);
+      final chat = withChatStorageProvenance(
+        await _seedDirectConversation(
+          db: db,
+          chatId: 'checkpoint-chat',
+          modelId: model.id,
+          suffix: 'checkpoint',
+        ),
+        ChatStorageKind.openWebUi,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          secureStorageProvider.overrideWithValue(FlutterSecureKeyValueStore()),
+          activeConversationProvider.overrideWith(_ActiveConversation.new),
+          selectedModelProvider.overrideWithValue(model),
+          reviewerModeProvider.overrideWithValue(false),
+          isAuthenticatedProvider2.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(null),
+          socketServiceProvider.overrideWithValue(null),
+          appDatabaseProvider.overrideWithValue(db),
+          directLocalDatabaseProvider.overrideWithValue(directLocal),
+          chatDatabaseRepositoryProvider.overrideWithValue(
+            ChatDatabaseRepository(
+              openWebUiDatabase: db,
+              directLocalDatabase: directLocal,
+            ),
+          ),
+          directModelRegistryProvider.overrideWithValue(modelRegistry),
+          directConnectionProfilesProvider.overrideWith(
+            () => _Profiles(profile),
+          ),
+          directProviderAdapterRegistryProvider.overrideWithValue(
+            DirectProviderAdapterRegistry([adapter]),
+          ),
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(epochState),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(openWebUiDatabaseAccessProvider.notifier).open();
+      container.read(activeConversationProvider.notifier).set(chat);
+      container.read(chatMessagesProvider.notifier).setMessages(chat.messages);
+
+      final started = adapter.nextRun();
+      final send = sendMessageWithContainer(
+        container,
+        'Draw the harbour',
+        null,
+      );
+      final run = await started.timeout(const Duration(seconds: 1));
+      addTearDown(run.close);
+      final assistantId = container.read(chatMessagesProvider).last.id;
+      // A checkpoint of the streaming answer, as an MCP approval stores one
+      // while the reply waits on it: its words so far, still streaming.
+      run.add(const DirectContentDelta('Before the approval.'));
+      final placeholder = (await db.messagesDao.getMessage(
+        chat.id,
+        assistantId,
+      ))!;
+      await (db.update(db.messages)
+            ..where((row) => row.id.equals(assistantId)))
+          .write(
+            MessagesCompanion(
+              content: const Value('Before the approval.'),
+              payload: Value(
+                jsonEncode(<String, dynamic>{
+                  ...jsonDecode(placeholder.payload) as Map<String, dynamic>,
+                  'content': 'Before the approval.',
+                  'isStreaming': true,
+                }),
+              ),
+            ),
+          );
+      run.add(const DirectContentDelta(' After the approval.'));
+      // The run takes a buffered word without any I/O: drained, it is in the
+      // answer as the session changes.
+      await pumpEventQueue();
+
+      container.read(epochState.notifier).rotate();
+      await send.timeout(const Duration(seconds: 1));
+
+      final settled = (await db.messagesDao.getMessage(chat.id, assistantId))!;
+      final payload = jsonDecode(settled.payload) as Map<String, dynamic>;
+      expect(payload['isStreaming'], isFalse);
+      expect(payload['content'], contains('After the approval.'));
+      expect(settled.content, contains('After the approval.'));
+    },
+  );
+
+  test(
     'queued direct attachment request cannot adopt the next account token',
     () async {
       final db = AppDatabase(NativeDatabase.memory());
@@ -2951,7 +3070,7 @@ void main() {
           activeConversationProvider.overrideWith(_ActiveConversation.new),
           selectedModelProvider.overrideWithValue(model),
           reviewerModeProvider.overrideWithValue(false),
-          isAuthenticatedProvider2.overrideWithValue(false),
+          isAuthenticatedProvider2.overrideWithValue(true),
           apiServiceProvider.overrideWithValue(api),
           socketServiceProvider.overrideWithValue(null),
           appDatabaseProvider.overrideWithValue(db),
@@ -4360,6 +4479,7 @@ void main() {
         'normalized-idle-timeout',
         hostileCancellation: true,
         streamLimits: const DirectNormalizedStreamLimits(
+          firstEventTimeout: Duration(milliseconds: 30),
           idleTimeout: Duration(milliseconds: 30),
           maxDuration: Duration(seconds: 2),
           maxCharacters: 100,
@@ -4391,6 +4511,146 @@ void main() {
       expect(run.run.isCancelled, isTrue);
     },
   );
+
+  // A provider may take 30 minutes to start answering, as a local server
+  // reading a long prompt does, and each tool round as long again; once it
+  // answers it may pause 5 minutes, and the answer may run 30 minutes from
+  // its first event.
+  group('a direct reply', () {
+    Duration min(int minutes) => Duration(minutes: minutes);
+    DirectStreamEvent text(String content) => DirectContentDelta(content);
+    DirectStreamEvent started() => DirectToolCallStarted(
+      id: 'call-1',
+      name: 'tide_table',
+      arguments: const {},
+    );
+    DirectStreamEvent completed() => DirectToolCallCompleted(
+      id: 'call-1',
+      name: 'tide_table',
+      arguments: const {},
+      result: 'High tide at 14:05.',
+    );
+    for (final (name, script, failsAt, message)
+        in <(String, List<(Duration, DirectStreamEvent)>, Duration?, String?)>[
+          (
+            'kept when its first answer comes 20 minutes in',
+            [(min(20), text('High tide')), (min(20), const DirectStreamDone())],
+            null,
+            null,
+          ),
+          (
+            'ended when nothing answers for 30 minutes',
+            [],
+            min(30),
+            'waiting for data',
+          ),
+          (
+            'kept when empty text and usage come long before its first answer',
+            [
+              (const Duration(seconds: 1), text('')),
+              (const Duration(seconds: 2), text('  ')),
+              (const Duration(seconds: 3), DirectUsageUpdate(const {})),
+              (min(20), text('High tide')),
+              (min(20), const DirectStreamDone()),
+            ],
+            null,
+            null,
+          ),
+          (
+            'ended when it pauses 5 minutes after its first answer',
+            [(min(1), text('High tide'))],
+            min(6),
+            'waiting for data',
+          ),
+          (
+            'kept when it starts 20 minutes in and runs 25 more',
+            [
+              for (var at = min(20); at <= min(44); at += min(4))
+                (at, text('tide ')),
+              (min(45), const DirectStreamDone()),
+            ],
+            null,
+            null,
+          ),
+          (
+            'ended when it runs 30 minutes after its first answer',
+            [
+              for (var at = min(20); at <= min(60); at += min(4))
+                (at, text('tide ')),
+            ],
+            min(50),
+            'time limit',
+          ),
+          (
+            'kept when a tool round starts answering 20 minutes in',
+            [
+              (min(10), started()),
+              (min(10), completed()),
+              (min(30), text('High tide')),
+              (min(30), const DirectStreamDone()),
+            ],
+            null,
+            null,
+          ),
+          (
+            'ended when a tool round waits past 30 minutes from the first '
+                'answer',
+            [(min(1), started()), (min(3), completed())],
+            min(31),
+            'time limit',
+          ),
+        ]) {
+      test(name, () {
+        fakeAsync((async) {
+          late final _GatedRun run;
+          late final ProviderContainer container;
+          Object? failure;
+          var settled = false;
+          _createGatedDirectHarness('reply-wait').then((harness) {
+            container = harness.container;
+            final started = harness.adapter.nextRun();
+            sendMessageWithContainer(
+              harness.container,
+              'When is high tide?',
+              null,
+            ).then<void>(
+              (_) => settled = true,
+              onError: (Object error) {
+                failure = error;
+                settled = true;
+              },
+            );
+            started.then((value) {
+              run = value;
+              addTearDown(run.close);
+              for (final (at, event) in script) {
+                Timer(at, () => run.add(event));
+              }
+            });
+          });
+          final end = failsAt ?? min(61);
+
+          async.elapse(end - const Duration(seconds: 1));
+          check(failure, because: name).isNull();
+          async.elapse(const Duration(seconds: 2));
+
+          check(settled, because: name).isTrue();
+          if (failsAt == null) {
+            check(failure).isNull();
+            final reply = container.read(chatMessagesProvider).last;
+            check(reply.content, because: name).contains('tide');
+            check(reply.error, because: name).isNull();
+            check(reply.isStreaming, because: name).isFalse();
+          } else {
+            check(failure)
+                .isA<DirectProviderException>()
+                .has((error) => error.message, 'message')
+                .contains(message!);
+          }
+        });
+      });
+    }
+  });
 
   test('normalized direct stream enforces an absolute deadline', () async {
     final harness = await _createGatedDirectHarness(

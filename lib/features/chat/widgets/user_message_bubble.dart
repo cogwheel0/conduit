@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/features/chat/views/transcript_actions.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,9 +22,14 @@ import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/utils/file_type_utils.dart';
 import '../../../shared/utils/locale_display_formatters.dart';
 
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
+import 'package:conduit_core/models/chat_comparison.dart';
+import 'package:conduit_core/models/chat_message.dart';
 
+import 'chat_backend_not_ready_notice.dart';
+import 'hermes_files_refused_notice.dart';
 import 'enhanced_attachment.dart';
 import 'enhanced_image_attachment.dart';
 import 'image_gallery_scope.dart';
@@ -767,45 +774,48 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
   }
 
   List<ConduitContextMenuAction> _buildMessageActions(BuildContext context) {
-    // Don't show menu while editing - return empty list
-    if (_isEditing) return [];
-
     final l10n = AppLocalizations.of(context)!;
 
     return [
-      if (!widget.readOnly && widget.allowsEdit)
-        ConduitContextMenuAction(
-          cupertinoIcon: CupertinoIcons.pencil,
-          sfSymbol: 'pencil',
-          materialIcon: Icons.edit_outlined,
-          label: l10n.edit,
-          onBeforeClose: () => ConduitHaptics.selectionClick(),
-          onSelected: () async => _startInlineEdit(),
-        ),
-      ConduitContextMenuAction(
-        cupertinoIcon: CupertinoIcons.square_on_square,
-        sfSymbol: 'square.on.square',
-        materialIcon: Icons.content_copy,
-        label: l10n.copy,
-        onBeforeClose: () => ConduitHaptics.selectionClick(),
-        onSelected: () async {
-          if (widget.onCopy != null) {
-            widget.onCopy!();
-          }
+      for (final action in userMessageActions(
+        editing: _isEditing,
+        readOnly: widget.readOnly,
+        allowsEdit: widget.allowsEdit,
+        deletable: widget.onDelete != null,
+      ))
+        switch (action) {
+          UserMessageAction.edit => ConduitContextMenuAction(
+            cupertinoIcon: CupertinoIcons.pencil,
+            sfSymbol: 'pencil',
+            materialIcon: Icons.edit_outlined,
+            label: l10n.edit,
+            onBeforeClose: () => ConduitHaptics.selectionClick(),
+            onSelected: () async => _startInlineEdit(),
+          ),
+          UserMessageAction.delete => ConduitContextMenuAction(
+            cupertinoIcon: CupertinoIcons.delete,
+            sfSymbol: 'trash',
+            materialIcon: Icons.delete_outline,
+            label: l10n.delete,
+            destructive: true,
+            onBeforeClose: () => ConduitHaptics.mediumImpact(),
+            onSelected: () async {
+              widget.onDelete?.call();
+            },
+          ),
+          UserMessageAction.copy => ConduitContextMenuAction(
+            cupertinoIcon: CupertinoIcons.square_on_square,
+            sfSymbol: 'square.on.square',
+            materialIcon: Icons.content_copy,
+            label: l10n.copy,
+            onBeforeClose: () => ConduitHaptics.selectionClick(),
+            onSelected: () async {
+              if (widget.onCopy != null) {
+                widget.onCopy!();
+              }
+            },
+          ),
         },
-      ),
-      if (!widget.readOnly && widget.onDelete != null)
-        ConduitContextMenuAction(
-          cupertinoIcon: CupertinoIcons.delete,
-          sfSymbol: 'trash',
-          materialIcon: Icons.delete_outline,
-          label: l10n.delete,
-          destructive: true,
-          onBeforeClose: () => ConduitHaptics.mediumImpact(),
-          onSelected: () async {
-            widget.onDelete?.call();
-          },
-        ),
     ];
   }
 
@@ -945,9 +955,41 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
           if (_isEditing) ...[
             const SizedBox(height: Spacing.sm),
             _buildEditActionButtons(),
+          ] else if (_heldByServer) ...[
+            const SizedBox(height: Spacing.xs),
+            _buildHeldCaption(),
           ],
         ],
       ),
+    );
+  }
+
+  /// Whether the server holds this message until a reply still running in
+  /// the chat ends (Open WebUI 0.13.4): it answers the message then.
+  bool get _heldByServer {
+    final message = widget.message;
+    return message is ChatMessage && message.isHeldByServer;
+  }
+
+  Widget _buildHeldCaption() {
+    final theme = context.conduitTheme;
+    return Row(
+      key: const Key('user-message-held-caption'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          Platform.isIOS ? CupertinoIcons.clock : Icons.schedule,
+          size: IconSize.xs,
+          color: theme.textSecondary,
+        ),
+        const SizedBox(width: Spacing.xs),
+        Flexible(
+          child: Text(
+            AppLocalizations.of(context)!.chatHeldMessageWaiting,
+            style: AppTypography.small.copyWith(color: theme.textSecondary),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1087,6 +1129,16 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
         messageId: messageId,
         newText: newText,
       );
+    } on ChatBackendNotReadyException catch (error) {
+      // Refused before the transcript changed: the editor stays open with
+      // the edit, to send once the backend is signed in or set up.
+      keepEditing = true;
+      if (mounted) showChatBackendNotReady(context, error.reason);
+    } on HermesFilesRefusedException catch (error) {
+      // Refused before the transcript changed, for the files the edit
+      // would send.
+      keepEditing = true;
+      if (mounted) showHermesFilesRefused(context, error.reason);
     } on LibreChatReplyRunningException {
       keepEditing = true;
       if (mounted) {

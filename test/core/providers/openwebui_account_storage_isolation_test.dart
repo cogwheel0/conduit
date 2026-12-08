@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -194,7 +195,10 @@ final class _GatedBackendConfigApi extends ApiService {
   int requestCount = 0;
 
   @override
-  Future<BackendConfig?> getBackendConfig({ApiAuthSnapshot? authSnapshot}) {
+  Future<BackendConfig?> getBackendConfig({
+    ApiAuthSnapshot? authSnapshot,
+    bool withAudio = true,
+  }) {
     requestCount += 1;
     if (!requestStarted.isCompleted) requestStarted.complete();
     return response.future;
@@ -348,7 +352,12 @@ Future<void> _seedChat(
           content: message,
           createdAt: 1,
           orderIndex: 0,
-          payload: '{}',
+          payload: jsonEncode(<String, dynamic>{
+            'id': '$id-message',
+            'role': 'assistant',
+            'content': message,
+            'timestamp': 1,
+          }),
         ),
       );
 }
@@ -539,7 +548,7 @@ final class _ThrowingActiveConversation extends ActiveConversationNotifier {
 
 final class _ThrowingActiveChatIds extends ActiveChatIds {
   @override
-  void setAll(Set<String> chatIds) {
+  void setAll(Set<String> chatIds, {int? since}) {
     throw StateError('active chat ids clear failed');
   }
 }

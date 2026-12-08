@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -7,17 +8,28 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show ChatMessagesNotifier, chatMessagesProvider;
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show ActiveConversationNotifier, activeConversationProvider;
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable, ProviderOrFamily;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -36,6 +48,10 @@ final class _Routes implements HttpClientAdapter {
 
   final Map<String, (int, Object?) Function(RequestOptions)> routes;
   final requests = <_Request>[];
+
+  /// Awaited once a request's answer is decided, before it is given: a
+  /// test's way to hold one answer back.
+  Future<void> Function(RequestOptions)? hold;
 
   @override
   void close({bool force = false}) {}
@@ -70,6 +86,7 @@ final class _Routes implements HttpClientAdapter {
         (options.uri.path == '/api/status'
             ? (200, {'auth_required': false, 'gateway_running': true})
             : (200, <String, Object?>{}));
+    await hold?.call(options);
     return ResponseBody.fromString(
       jsonEncode(response),
       status,
@@ -121,12 +138,56 @@ HermesDesktopApiService _desktop(
   return service;
 }
 
+/// The connection in use, which a test replaces.
+final class _ConnectionInUse extends Notifier<HermesBackendService?> {
+  _ConnectionInUse(this._first);
+
+  final HermesBackendService _first;
+
+  @override
+  HermesBackendService? build() => _first;
+
+  void use(HermesBackendService service) => state = service;
+}
+
+final _connectionInUse =
+    NotifierProvider<_ConnectionInUse, HermesBackendService?>(
+      () => throw UnimplementedError('overridden in each test'),
+    );
+
 ProviderContainer _container(HermesBackendService service) {
   final container = ProviderContainer(
     overrides: [hermesApiServiceProvider.overrideWithValue(service)],
   );
   addTearDown(container.dispose);
   return container;
+}
+
+/// The Hermes chat of session `api_1` open, under the title this app gave
+/// it from its first prompt.
+final class _OpenHermesChat extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => markNativeHermesConversation(
+    Conversation(
+      id: 'local:hermes_api_1',
+      title: 'Is the tide out?',
+      createdAt: DateTime.utc(2030),
+      updatedAt: DateTime.utc(2030),
+      metadata: const {'hermesSessionId': 'api_1'},
+    ),
+  );
+}
+
+final class _ShownReply extends ChatMessagesNotifier {
+  @override
+  List<ChatMessage> build() => [
+    ChatMessage(
+      id: 'reply-1',
+      role: 'assistant',
+      content: 'Low tide is at noon.',
+      timestamp: DateTime.utc(2030),
+    ),
+  ];
 }
 
 /// Preferences whose writes fail while [refuseWrites] is set.
@@ -342,6 +403,85 @@ void main() {
       });
     }
 
+    test('both lists fail at once while the gateway cannot be reached, keep '
+        'the rows they last read, and load again on the next read', () {
+      fakeAsync((async) {
+        var refused = false;
+        final routes = _Routes({
+          'GET /api/sessions': (_) => (
+            200,
+            {
+              'sessions': [
+                {'id': 'local-1', 'title': 'Tide pool survey'},
+                {'id': 'local-2', 'title': 'Rock pools', 'archived': true},
+              ],
+            },
+          ),
+        });
+        var sent = 0;
+        routes.hold = (_) async {
+          sent++;
+          if (refused) throw const SocketException('Connection refused');
+        };
+        final container = _container(_desktop(routes));
+        for (final (
+              ProviderOrFamily list,
+              ProviderListenable<AsyncValue<List<HermesSessionSummary>>> state,
+              ProviderListenable<Future<List<HermesSessionSummary>>> future,
+              String id,
+            )
+            in [
+              (
+                hermesSessionsProvider,
+                hermesSessionsProvider,
+                hermesSessionsProvider.future,
+                'local-1',
+              ),
+              (
+                hermesArchivedSessionsProvider,
+                hermesArchivedSessionsProvider,
+                hermesArchivedSessionsProvider.future,
+                'local-2',
+              ),
+            ]) {
+          final sub = container.listen(state, (_, _) {});
+          addTearDown(sub.close);
+          List<HermesSessionSummary>? rows;
+          Object? failure;
+          void read() {
+            rows = null;
+            failure = null;
+            container.invalidate(list);
+            container.read(future).then<void>(
+              (value) => rows = value,
+              onError: (Object error) => failure = error,
+            );
+            // Short of Riverpod's first retry, at 200 ms.
+            async.elapse(const Duration(milliseconds: 100));
+          }
+
+          read();
+          check(rows).isNotNull().single.has((row) => row.id, 'id').equals(id);
+
+          refused = true;
+          read();
+          check(failure).isNotNull();
+          check(container.read(state))
+            ..has((shown) => shown.hasError, 'hasError').isTrue()
+            ..has((shown) => shown.value?.single.id, 'last rows').equals(id);
+          // Nothing asks again behind the user's back.
+          final asked = sent;
+          async.elapse(const Duration(minutes: 1));
+          check(sent).equals(asked);
+
+          refused = false;
+          read();
+          check(rows).isNotNull().single.has((row) => row.id, 'id').equals(id);
+          check(container.read(state).hasError).isFalse();
+        }
+      });
+    });
+
     test('an archived run that cannot be read is still filtered as a run',
         () async {
       final routes = _Routes({
@@ -398,6 +538,99 @@ void main() {
         '"kind":"archived"}',
       );
       check(older).isNotNull().has((r) => r.source, 'source').isNull();
+    });
+
+    test('names the open chat as Hermes lists it, and as it is renamed '
+        'here', () async {
+      var listed = 'Tide pool survey';
+      final routes = _Routes({
+        'GET /api/sessions': (_) => (
+          200,
+          {
+            'data': [
+              {'id': 'api_2', 'title': 'Rock pools'},
+              {'id': 'api_1', 'title': listed},
+            ],
+          },
+        ),
+      });
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWithValue(_rest(routes)),
+          activeConversationProvider.overrideWith(_OpenHermesChat.new),
+          chatMessagesProvider.overrideWith(_ShownReply.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      String title() => container.read(activeConversationProvider)!.title;
+
+      await container.read(hermesSessionsProvider.future);
+      check(title()).equals('Tide pool survey');
+
+      listed = 'Sea anemones';
+      await container
+          .read(hermesSessionsProvider.notifier)
+          .rename('api_1', 'Sea anemones');
+      check(title()).equals('Sea anemones');
+      check(
+        routes.called('PATCH', '/api/sessions/api_1').single.body,
+      ).isA<Map>().deepEquals({'title': 'Sea anemones'});
+      check(
+        container.read(activeConversationProvider)!.messages.map((m) => m.id),
+      ).deepEquals(['reply-1']);
+    });
+
+    test('a list read that ends after a rename does not put the old title '
+        'back', () async {
+      var listed = 'Tide pool survey';
+      final routes = _Routes({
+        'GET /api/sessions': (_) => (
+          200,
+          {
+            'data': [
+              {'id': 'api_1', 'title': listed},
+            ],
+          },
+        ),
+      });
+      final service = _rest(routes);
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWithValue(service),
+          activeConversationProvider.overrideWith(_OpenHermesChat.new),
+          chatMessagesProvider.overrideWith(_ShownReply.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      String title() => container.read(activeConversationProvider)!.title;
+      await container.read(hermesSessionsProvider.future);
+
+      // A list read is answered with the old title, and that answer held.
+      final asked = Completer<void>();
+      final answer = Completer<void>();
+      routes.hold = (options) {
+        if (options.method != 'GET' || asked.isCompleted) return Future.value();
+        asked.complete();
+        return answer.future;
+      };
+      container.invalidate(hermesSessionsProvider);
+      final sub = container.listen(hermesSessionsProvider, (_, _) {});
+      addTearDown(sub.close);
+      await asked.future;
+
+      listed = 'Sea anemones';
+      await container
+          .read(hermesSessionsProvider.notifier)
+          .rename('api_1', 'Sea anemones');
+      // The read the rename asked for ends first, with the new title.
+      await container.read(hermesSessionsProvider.future);
+      check(title()).equals('Sea anemones');
+      answer.complete();
+      // A later request through the same client: by its answer the held one
+      // has been taken.
+      await service.listSessions();
+
+      check(title()).equals('Sea anemones');
     });
 
     test('leaves archived and hidden rows out of the list', () async {
@@ -1071,6 +1304,428 @@ void main() {
           hermesSetAsideScope(config(profile: 'research')),
         ),
       ).isEmpty();
+    });
+  });
+
+  group('read state', () {
+    test('a row says unread only where the gateway keeps read state', () {
+      bool? unread(Map<String, Object?> row) =>
+          HermesSessionSummary.fromJson({'id': 'local-1', ...row})!.unread;
+      check(unread({'unread': true})).equals(true);
+      check(unread({'unread': false})).equals(false);
+      check(unread({})).isNull();
+    });
+
+    test('Mark as Read is kept on the gateway, fenced like the other '
+        'flags, and the list follows', () async {
+      final routes = _Routes({
+        'GET /api/sessions': (_) => (
+          200,
+          {
+            'sessions': [
+              {'id': 'local-1', 'title': 'Ferry times', 'unread': true},
+            ],
+          },
+        ),
+        'GET /api/sessions/local-1/mutation-snapshot': (_) => (
+          200,
+          {'exists': true, 'runtime_revision': 4, 'runtime_generation': 2},
+        ),
+      });
+      final container = _container(_desktop(routes));
+      final session = (await container.read(
+        hermesSessionsProvider.future,
+      )).single;
+
+      await container
+          .read(hermesSessionsProvider.notifier)
+          .setUnread(session, false);
+
+      final body = routes.called('PATCH', '/api/sessions/local-1').single.body
+          as Map;
+      check(body['unread']).equals(false);
+      check(body['expected_revision']).equals(4);
+      check(body.containsKey('pinned')).isFalse();
+      check(
+        container.read(hermesSessionsProvider).value!.single.unread,
+      ).equals(false);
+    });
+
+    test('a server that keeps no read state is not asked', () async {
+      final routes = _Routes();
+      final container = _container(_desktop(routes));
+      await check(
+        container
+            .read(hermesSessionsProvider.notifier)
+            .setUnread(
+              const HermesSessionSummary(id: 'local-1', title: 'Ferry'),
+              false,
+            ),
+      ).throws<StateError>();
+      check(routes.called('PATCH', '/api/sessions/local-1')).isEmpty();
+    });
+  });
+
+  group('search', () {
+    test('asks the gateway, one hit per conversation', () async {
+      final routes = _Routes({
+        'GET /api/sessions/search': (_) => (
+          200,
+          {
+            'results': [
+              {
+                'session_id': 'tip-2',
+                'lineage_root': 'root-1',
+                'title': 'Ferry times',
+                'snippet': 'the >>>ferry<<< leaves at nine',
+                'last_active': 1764498000,
+              },
+              {'session_id': 'tip-2', 'snippet': 'again'},
+              {'snippet': 'no id'},
+            ],
+          },
+        ),
+      });
+
+      final hits = await _desktop(routes).searchSessions('  ferry ');
+
+      check(hits.map((h) => (h.sessionId, h.snippet))).deepEquals([
+        ('tip-2', 'the \u2068ferry\u2069 leaves at nine'),
+      ]);
+      final asked = routes.called('GET', '/api/sessions/search').single;
+      check(asked.query['q']).equals('ferry');
+      check(asked.query['limit']).equals('20');
+    });
+
+    test('a gateway without it says search is not there', () async {
+      final routes = _Routes({
+        'GET /api/sessions/search': (_) => (404, {'detail': 'Not Found'}),
+      });
+      await check(
+        _desktop(routes).searchSessions('ferry'),
+      ).throws<HermesSessionSearchUnavailable>();
+    });
+
+    test("the chats search answers with the gateway's hits, else matches "
+        'the listed titles and says why', () async {
+      final listed = [
+        {'id': 'tip-2', 'title': 'Ferry times', 'pinned': true},
+        {'id': 'old-1', 'title': 'Garden plan'},
+        {'id': 'blank-3'},
+      ];
+      Future<
+        ({
+          HermesSessionSearchKind kind,
+          List<String> ids,
+          List<String> archived,
+          bool asked,
+        })
+      >
+      search({
+        (int, Object?)? gateway,
+        bool desktop = true,
+        bool offline = false,
+        bool refreshFails = false,
+        String? hiddenHere,
+        String query = 'ferry',
+      }) async {
+        final routes = _Routes({
+          'GET /api/sessions': (_) =>
+              (200, desktop ? {'sessions': listed} : {'data': listed}),
+          'GET /api/sessions/search': (_) => offline
+              ? throw const SocketException('Network is unreachable')
+              : gateway!,
+        });
+        final service = desktop ? _desktop(routes) : _rest(routes);
+        if (hiddenHere != null) {
+          await HermesSetAsideSessionStore.remember(
+            HermesSetAsideSession(
+              scope: hermesSetAsideScope(service.config),
+              sessionId: hiddenHere,
+              title: 'Synthetic hidden',
+              kind: HermesSetAsideKind.hidden,
+            ),
+          );
+        }
+        // A failed refresh is the answer, not retried.
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [hermesApiServiceProvider.overrideWithValue(service)],
+        );
+        addTearDown(container.dispose);
+        await container.read(hermesSessionsProvider.future);
+        if (refreshFails) {
+          routes.routes['GET /api/sessions'] = (_) =>
+              throw const SocketException('Network is unreachable');
+          container.invalidate(hermesSessionsProvider);
+          await check(container.read(hermesSessionsProvider.future)).throws();
+        }
+        final answered = Completer<HermesSessionSearchResult>();
+        container.listen(hermesSessionSearchProvider(query), (_, next) {
+          if (next case AsyncData(:final value) when !answered.isCompleted) {
+            answered.complete(value);
+          }
+        }, fireImmediately: true);
+        final result = await answered.future;
+        return (
+          kind: result.kind,
+          ids: [for (final session in result.sessions) session.id],
+          archived: [
+            for (final session in result.sessions)
+              if (session.archived) session.id,
+          ],
+          asked: routes.called('GET', '/api/sessions/search').isNotEmpty,
+        );
+      }
+
+      final ferryHits = (
+        200,
+        {
+          'results': [
+            {'session_id': 'tip-2', 'title': 'Ferry times'},
+            {'session_id': 'new-9', 'title': 'Ferry fares'},
+          ],
+        },
+      );
+      // A hit the list holds is that row (pinned here); one it does not
+      // hold opens from the hit alone.
+      final hits = await search(gateway: ferryHits);
+      check(hits.kind).equals(HermesSessionSearchKind.fullText);
+      check(hits.ids).deepEquals(['tip-2', 'new-9']);
+
+      // The gateway finds a chat this device hid; the search leaves it out.
+      final withHidden = await search(gateway: ferryHits, hiddenHere: 'new-9');
+      check(withHidden.ids).deepEquals(['tip-2']);
+
+      final none = await search(gateway: (200, {'results': <Object>[]}));
+      check(none.kind).equals(HermesSessionSearchKind.fullText);
+      check(none.ids).isEmpty();
+
+      // An archived chat the lists do not hold yet is found archived; a row
+      // they hold is that row.
+      final archivedHits = await search(
+        gateway: (
+          200,
+          {
+            'results': [
+              {'session_id': 'tip-2', 'title': 'Ferry times', 'archived': 1},
+              {'session_id': 'arch-7', 'title': 'Ferry fares', 'archived': 1},
+            ],
+          },
+        ),
+      );
+      check(archivedHits.ids).deepEquals(['tip-2', 'arch-7']);
+      check(archivedHits.archived).deepEquals(['arch-7']);
+
+      final missing = await search(gateway: (404, {'detail': 'Not Found'}));
+      check(missing.kind).equals(HermesSessionSearchKind.titlesNoServerSearch);
+      check(missing.ids).deepEquals(['tip-2']);
+
+      final failing = await search(gateway: (500, {'detail': 'down'}));
+      check(failing.kind).equals(HermesSessionSearchKind.titlesUnreachable);
+      check(failing.ids).deepEquals(['tip-2']);
+
+      final offline = await search(offline: true);
+      check(offline.kind).equals(HermesSessionSearchKind.titlesUnreachable);
+      check(offline.ids).deepEquals(['tip-2']);
+
+      // Offline, a refresh of the list fails: the chats it listed for this
+      // connection are still matched.
+      final stale = await search(offline: true, refreshFails: true);
+      check(stale.kind).equals(HermesSessionSearchKind.titlesUnreachable);
+      check(stale.ids).deepEquals(['tip-2']);
+
+      final apiServer = await search(desktop: false);
+      check(
+        apiServer.kind,
+      ).equals(HermesSessionSearchKind.titlesNoServerSearch);
+      check(apiServer.ids).deepEquals(['tip-2']);
+      check(apiServer.asked).isFalse();
+
+      // A chat Hermes gave no title is listed as untitled, and found so.
+      final untitled = await search(desktop: false, query: 'untitled');
+      check(untitled.ids).deepEquals(['blank-3']);
+
+      // A chat this device hid that Hermes still lists, as when hiding it
+      // failed after its record was saved, is left out of a title search too.
+      final hiddenTitle = await search(
+        gateway: (404, {'detail': 'Not Found'}),
+        hiddenHere: 'tip-2',
+      );
+      check(hiddenTitle.ids).isEmpty();
+    });
+
+    test('an answer from a connection replaced while it was asked is never '
+        'shown, nor are its chats, even one sharing an id', () async {
+      final released = Completer<void>();
+      final before = _Routes({
+        'GET /api/sessions': (_) => (
+          200,
+          {
+            'sessions': [
+              {'id': 'before-2', 'title': 'Ferry notes from before'},
+              {'id': 'shared-1', 'title': 'Ferry plans from before'},
+            ],
+          },
+        ),
+        'GET /api/sessions/search': (_) => (
+          200,
+          {
+            'results': [
+              {'session_id': 'before-1', 'title': 'Ferry from before'},
+            ],
+          },
+        ),
+      })..hold = (options) => options.uri.path == '/api/sessions/search'
+          ? released.future
+          : Future<void>.value();
+      // The new connection has a chat with the same id, archived, and no
+      // chat search. Its archived list answers while its chat list is still
+      // on its way.
+      final listed = Completer<void>();
+      final after = _Routes({
+        'GET /api/sessions': (options) =>
+            options.uri.queryParameters['archived'] == 'only'
+            ? (
+                200,
+                {
+                  'sessions': [
+                    {
+                      'id': 'shared-1',
+                      'title': 'Ferry archive now',
+                      'archived': true,
+                    },
+                  ],
+                },
+              )
+            : (200, {'sessions': <Object>[]}),
+        'GET /api/sessions/search': (_) => (404, {'detail': 'Not Found'}),
+      })..hold = (options) =>
+          options.uri.path == '/api/sessions' &&
+              options.uri.queryParameters['archived'] != 'only'
+          ? listed.future
+          : Future<void>.value();
+      addTearDown(() {
+        if (!listed.isCompleted) listed.complete();
+      });
+      final container = ProviderContainer(
+        overrides: [
+          _connectionInUse.overrideWith(
+            () => _ConnectionInUse(_desktop(before, connectionId: 'before')),
+          ),
+          hermesApiServiceProvider.overrideWith(
+            (ref) => ref.watch(_connectionInUse),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(hermesSessionsProvider.future);
+      final shown = <List<String>>[];
+      container.listen(hermesSessionSearchProvider('ferry'), (_, next) {
+        if (next case AsyncData(:final value)) {
+          shown.add([for (final session in value.sessions) session.title]);
+        }
+      }, fireImmediately: true);
+      await pumpEventQueue();
+      check(before.called('GET', '/api/sessions/search')).length.equals(1);
+
+      container
+          .read(_connectionInUse.notifier)
+          .use(_desktop(after, connectionId: 'after'));
+      await container.read(hermesArchivedSessionsProvider.future);
+      released.complete();
+      await pumpEventQueue();
+
+      check(shown).isNotEmpty();
+      check(
+        shown.expand((titles) => titles),
+      ).every((title) => title.not((it) => it.contains('before')));
+      check(shown.last).deepEquals(['Ferry archive now']);
+    });
+  });
+
+  group('export', () {
+    test('writes the session and every message, oldest first, as Hermes '
+        'Desktop exports them', () async {
+      final messages = [
+        for (var i = 0; i < 3; i++)
+          {
+            'id': i + 1,
+            'role': i.isEven ? 'user' : 'assistant',
+            'content': 'Synthetic line $i',
+          },
+      ];
+      final routes = _Routes({
+        'GET /api/sessions/local-1': (_) => (
+          200,
+          {'id': 'local-1', 'title': 'Ferry times', 'source': 'desktop'},
+        ),
+        'GET /api/sessions/local-1/messages': (options) {
+          final offset = int.parse(options.uri.queryParameters['offset']!);
+          final limit = int.parse(options.uri.queryParameters['limit']!);
+          return (
+            200,
+            {'messages': messages.skip(offset).take(limit).toList()},
+          );
+        },
+      });
+
+      final file = jsonDecode(
+        await _desktop(
+          routes,
+        ).exportSession('local-1', now: DateTime.utc(2026, 11, 30, 12)),
+      ) as Map;
+
+      check(file['exported_at']).equals('2026-11-30T12:00:00.000Z');
+      check(file['session_id']).equals('local-1');
+      check(file['title']).equals('Ferry times');
+      check((file['session'] as Map)['source']).equals('desktop');
+      check(file['message_count']).equals(3);
+      check(file['messages'] as List).deepEquals(messages);
+      final read = routes.called('GET', '/api/sessions/local-1/messages').first;
+      check(read.query['order']).equals('oldest');
+      check(read.query['include_compacted']).equals('true');
+    });
+
+    test('pages of large tool outputs shrink until each fits', () async {
+      // Three fit in the transport's limit; twenty-five do not.
+      final output = 'x' * 600000;
+      final messages = [
+        for (var i = 0; i < 5; i++)
+          {'id': i + 1, 'role': 'tool', 'content': output},
+      ];
+      final routes = _Routes({
+        'GET /api/sessions/local-1/messages': (options) {
+          final offset = int.parse(options.uri.queryParameters['offset']!);
+          final limit = int.parse(options.uri.queryParameters['limit']!);
+          return (
+            200,
+            {'messages': messages.skip(offset).take(limit).toList()},
+          );
+        },
+      });
+
+      final file =
+          jsonDecode(await _desktop(routes).exportSession('local-1')) as Map;
+
+      check(file['message_count']).equals(5);
+    });
+
+    /// A page answered 200 without a list of messages (null, or rows that
+    /// are not messages) fails the export, never read as the last page.
+    test('a page that is not a list of messages fails the export', () async {
+      for (final page in <Object?>[
+        {'messages': null},
+        {
+          'messages': ['Synthetic line'],
+        },
+      ]) {
+        final routes = _Routes({
+          'GET /api/sessions/local-1/messages': (_) => (200, page),
+        });
+        await check(_desktop(routes).exportSession('local-1'))
+            .throws<StateError>();
+      }
     });
   });
 }

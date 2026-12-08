@@ -160,6 +160,57 @@ Conversation withChatStorageProvenance(
   return annotated.copyWith(metadata: metadata);
 }
 
+/// The id [chatId] goes by now, in the protocol's form for an Open WebUI
+/// chat: its raw id. A chat made here keeps a `local:` id until the server
+/// stores it, then moves to the server's id (`route.remap`); a request that
+/// still names the old id, from a window that missed the move, means the
+/// chat it became. Only the active Open WebUI account's moves count: they
+/// are recorded in its own database, so an old id of another account's
+/// names nothing here. An Open WebUI id scoped to its store (one this
+/// process minted) comes back raw; any other id, and one that never moved,
+/// comes back as it is.
+///
+/// Synchronous for an id that cannot have moved, so a caller that reads its
+/// account as the request arrives loses nothing to a wait.
+FutureOr<String> currentChatId(dynamic ref, String chatId) {
+  final identity = ChatStorageIdentity.parse(chatId);
+  if (identity.storage != null &&
+      identity.storage != ChatStorageKind.openWebUi) {
+    return chatId;
+  }
+  final raw = identity.rawId;
+  if (!raw.startsWith('local:')) return raw;
+  final ChatDatabaseLocation? location;
+  final ChatDatabaseRepository repository;
+  try {
+    repository =
+        ref.read(chatDatabaseRepositoryProvider) as ChatDatabaseRepository;
+    location = repository.openWebUiLocation;
+  } on Object {
+    // No account database to have recorded a move in.
+    return raw;
+  }
+  if (location == null) return raw;
+  // Read under a lease, as the account's other reads are: an account change
+  // closes the database only once the read is over. One already closing is
+  // another account's turn, and nothing of it is read.
+  DatabaseLifetimeLease? lease;
+  try {
+    final DatabaseManager databases = ref.read(databaseManagerProvider);
+    lease = databases.tryAcquireLease(location.database);
+    if (lease == null &&
+        databases.serverIdForDatabase(location.database) != null) {
+      return Future<String>.value(raw);
+    }
+  } on Object {
+    // An unmanaged database (a test's) has no lifetime to hold.
+  }
+  return repository
+      .resolveCommittedChatRemapTarget(location, recordedChatId: raw)
+      .then((moved) => moved ?? raw)
+      .whenComplete(() => lease?.release());
+}
+
 ChatStorageKind? chatStorageKindOf(Conversation? conversation) {
   if (conversation == null) return null;
   return chatStorageFromConversation(conversation);
@@ -199,6 +250,17 @@ String conversationScopedId(Conversation conversation) {
     storage = ChatStorageKind.openWebUi;
   }
   return ChatStorageIdentity(rawId: conversation.id, storage: storage).scopedId;
+}
+
+/// Whether [conversation] is among [chatIds], chats as the core keeps those
+/// answering ([activeChatIdsProvider]) or waiting for an approval
+/// ([pendingApprovalChatIdsProvider]): by its scoped id, or by the raw id the
+/// socket reports for a chat a server holds. An on-device chat sharing that
+/// raw id is never matched by it.
+bool conversationIsAmong(Conversation conversation, Set<String> chatIds) {
+  if (chatIds.contains(conversationScopedId(conversation))) return true;
+  return !isDirectLocalConversation(conversation) &&
+      chatIds.contains(conversation.id);
 }
 
 bool conversationMatchesScopedId(Conversation conversation, String scopedId) {

@@ -48,6 +48,7 @@ final class LibreChatSyncEngine {
     bool Function(String conversationId)? isGenerating,
     Future<void> Function()? Function()? holdDatabase,
     RequestCompletionRunner? completion,
+    Future<void> Function()? testGate,
     this.reconcileInterval = const Duration(minutes: 15),
   }) : locks = locks ?? ChatLocks(),
        _clock = clock ?? SystemSyncClock(),
@@ -63,6 +64,7 @@ final class LibreChatSyncEngine {
       completion: completion ?? const _NoCompletionRunner(),
       adapters: [_adapter],
       terminalClassifier: _terminalStatus,
+      testGate: testGate,
     );
   }
 
@@ -112,7 +114,15 @@ final class LibreChatSyncEngine {
   bool _pullAgain = false;
   Future<void>? _drain;
   bool _drainAgain = false;
+
+  /// Another engine's drain on [db] that this engine's drain still waits
+  /// for ([_drainsByDatabase]); null once it has ended.
+  Future<void>? _drainBefore;
   bool _closed = false;
+
+  /// The pulls, drains and single-chat fetches running now; [close] waits
+  /// for them.
+  final Set<Future<void>> _running = <Future<void>>{};
 
   static bool _alwaysOnline() => true;
   static bool _neverGenerating(String _) => false;
@@ -132,13 +142,36 @@ final class LibreChatSyncEngine {
       'librechat_archived_pull_watermark';
   static const String deferredKey = 'librechat_deferred_ids';
 
-  /// Stops new work; work already running finishes.
-  void close() => _closed = true;
+  /// Stops new pulls and drains, and completes once none of this engine's
+  /// work is running: nothing it began writes [db] after that. A request
+  /// still out is not cut off here; closing [api]'s client does that.
+  Future<void> close() async {
+    _closed = true;
+    // A fetch asked of a closed engine still runs ([pullChat]).
+    while (_running.isNotEmpty) {
+      await Future.wait<void>(_running.toList());
+    }
+  }
+
+  /// Runs [work] as work [close] waits for.
+  Future<T> _tracked<T>(Future<T> Function() work) async {
+    final done = Completer<void>();
+    _running.add(done.future);
+    try {
+      return await work();
+    } finally {
+      _running.remove(done.future);
+      done.complete();
+    }
+  }
 
   static const PullResult _notPulled = PullResult(
     success: false,
     watermarkAdvanced: false,
   );
+
+  /// Whether a pull is running now.
+  bool get pulling => _pull != null;
 
   /// Pulls what changed. Overlapping calls share one pull, plus at most one
   /// more after it. Reports how the last pass went; offline, nothing is
@@ -155,7 +188,7 @@ final class LibreChatSyncEngine {
     // hold that fails) clears it then, and must not be stored after that.
     final run = Completer<PullResult>();
     _pull = run.future;
-    run.complete(_runPulls(forceReconcile));
+    run.complete(_tracked(() => _runPulls(forceReconcile)));
     return run.future;
   }
 
@@ -352,24 +385,30 @@ final class LibreChatSyncEngine {
   });
 
   /// Runs [work] with [db] held open, so leaving the account meanwhile
-  /// cannot close it under a write.
-  Future<T> _holdingDatabase<T>(Future<T> Function() work) async {
-    final release = _holdDatabase?.call();
-    try {
-      return await work();
-    } finally {
-      await release?.call();
-    }
-  }
+  /// cannot close it under a write; [close] waits for it.
+  Future<T> _holdingDatabase<T>(Future<T> Function() work) =>
+      _tracked(() async {
+        final release = _holdDatabase?.call();
+        try {
+          return await work();
+        } finally {
+          await release?.call();
+        }
+      });
 
   /// Connectivity is back: queued changes waiting out a retry delay are due
   /// now, then the outbox runs.
   Future<void> drainNow() async {
     if (_closed) return;
     await _holdingDatabase(() async {
-      await db.outboxDao.resetBackoffForPending(
-        nowEpochSeconds: _clock.nowEpochSeconds(),
-      );
+      // Another engine's drain on this database (a handoff) first: an op it
+      // has in flight is not this drainer's to mark, and once that drain has
+      // ended the reset re-arms it with the rest. This engine's own drain
+      // gets the reset at once.
+      final earlier = _drain == null ? _drainsByDatabase[db] : _drainBefore;
+      if (earlier != null) await earlier;
+      if (_closed) return;
+      await _drainer.resetBackoff();
       await drain();
     });
   }
@@ -388,7 +427,7 @@ final class LibreChatSyncEngine {
     // Set before the run starts, as a pull's.
     final run = Completer<void>();
     _drain = run.future;
-    run.complete(_runDrains());
+    run.complete(_tracked(_runDrains));
     return run.future;
   }
 
@@ -401,7 +440,12 @@ final class LibreChatSyncEngine {
       // Inside the try, as a pull's: a hold that fails still clears the
       // drain.
       release = _holdDatabase?.call();
-      await before;
+      _drainBefore = before;
+      try {
+        await before;
+      } finally {
+        _drainBefore = null;
+      }
       do {
         _drainAgain = false;
         await _drainer.drain();
@@ -421,11 +465,12 @@ final class LibreChatSyncEngine {
   }
 
   /// Stores a conversation the caller already holds, with its [messages],
-  /// as the server has it now (after a reply finished, say).
+  /// as the server has it now (after a reply finished, say). [close] waits
+  /// for it; the caller holds the database.
   Future<void> storeFetched(
     LibreChatConversation conversation,
     List<LibreChatMessage> messages,
-  ) => _adapter.store(conversation, messages);
+  ) => _tracked(() => _adapter.store(conversation, messages));
 
   Future<void> _reconcilePins() async {
     final Set<String> pinned;
@@ -833,6 +878,15 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
         'pinned': conversation.pinned,
         'archived': conversation.isArchived,
       };
+      // A rename made here and not on the server yet kept the chat read
+      // through its own date, by this device's clock. A message the server
+      // gained since is news, whatever its date.
+      final news =
+          existing != null &&
+          existing.dirty &&
+          previous['title'] != existing.title &&
+          !(await _db.messagesDao.idsForChat(id))
+              .containsAll(messages.map((message) => message.messageId));
       // LibreChat's conversation does not carry its share link; the one the
       // app made or found stays, so the chat can still delete it.
       await _db.chatsDao.upsertServerChat(
@@ -849,6 +903,7 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
           dirty: const Value(true),
         ),
       );
+      if (news) await _db.chatsDao.holdUnread(id);
       return true;
     });
   }
@@ -904,8 +959,9 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
       meta[kLibreChatEnvelopeBaselineKey] as Map? ?? const {},
     );
     if (baseline['title'] != row.title) {
-      await _engine.api.renameConversation(id, row.title);
+      final renamed = await _engine.api.renameConversation(id, row.title);
       await _recordBaseline(id, 'title', row.title);
+      await _keepReadThroughRename(id, renamed);
     }
     if (baseline['pinned'] != row.pinned) {
       await _engine.api.setPinned(id, row.pinned);
@@ -942,6 +998,31 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
       );
     });
   }
+
+  /// LibreChat dates a conversation it renames, and answers with it
+  /// ([renamed]). A chat read here stays read through that date when the
+  /// server holds as many messages as are stored here. When it holds
+  /// others, from elsewhere since the last pull, the chat is held unread
+  /// until a pull stores them and it is read here.
+  ///
+  /// LibreChat's message routes leave out the ids the answer lists, so only
+  /// their number can be compared. With no date or list in the answer the
+  /// read is left as it is.
+  Future<void> _keepReadThroughRename(
+    String id,
+    LibreChatConversation? renamed,
+  ) => _engine.locks.runExclusive(id, () async {
+    final at = renamed?.updatedAt;
+    final serverMessages = renamed?.raw['messages'];
+    if (at == null || serverMessages is! List) return;
+    final serverAt = at.millisecondsSinceEpoch ~/ 1000;
+    final stored = await _db.messagesDao.idsForChat(id);
+    if (serverMessages.length == stored.length) {
+      await _db.chatsDao.keepReadThroughOwnPush(id, serverAt);
+    } else {
+      await _db.chatsDao.holdUnreadUntilPulled(id, serverAt);
+    }
+  });
 
   /// Records that the server took [field] as [value], as soon as it did: a
   /// later call failing must not leave the baseline behind the server, or a

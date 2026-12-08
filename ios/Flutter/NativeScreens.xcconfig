@@ -1,0 +1,7 @@
+// The Xcode side of a build with native screens, for TestFlight (see
+// docs/BUILDING.md). Pass it as XCODE_XCCONFIG_FILE together with
+// --dart-define=CONDUIT_NATIVE_SCREENS=true; Release.xcconfig turns this one
+// setting into the Swift condition and the linked packages.
+#include "ArmOnly.xcconfig"
+
+CONDUIT_NATIVE_SCREENS = YES

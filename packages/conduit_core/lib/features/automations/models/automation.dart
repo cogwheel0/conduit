@@ -22,6 +22,7 @@ class Automation {
     this.meta,
     this.lastRunAtNs,
     this.nextRunAtNs,
+    this.expiresAtNs,
     this.createdAtNs,
     this.updatedAtNs,
     this.lastRun,
@@ -35,8 +36,9 @@ class Automation {
   final String? folderId;
   final String name;
 
-  /// `{prompt, model_id, rrule, terminal?, target?}` plus anything else the
-  /// server stored.
+  /// `{triggers, action}` from Open WebUI 0.14.0, and
+  /// `{prompt, model_id, rrule, terminal?, target?}` before it, plus anything
+  /// else the server stored.
   final Map<String, dynamic> data;
 
   /// Opaque task settings; null when the server has none.
@@ -44,6 +46,9 @@ class Automation {
   final bool isActive;
   final int? lastRunAtNs;
   final int? nextRunAtNs;
+
+  /// When the task stops running (Open WebUI 0.14.0), or null for never.
+  final int? expiresAtNs;
   final int? createdAtNs;
   final int? updatedAtNs;
 
@@ -54,14 +59,37 @@ class Automation {
   /// Null when the route does not compute them (list items).
   final List<int>? nextRunsNs;
 
-  String get prompt => _string(data['prompt']) ?? '';
-  String get modelId => _string(data['model_id']) ?? '';
-  String get rrule => _string(data['rrule']) ?? '';
+  /// What a run does: `data.action` from Open WebUI 0.14.0, and [data] itself
+  /// before it.
+  Map<String, dynamic> get action => _map(data['action']) ?? data;
+
+  /// Whether a run executes Python the owner wrote instead of sending
+  /// [prompt] (Open WebUI 0.14.0). Such a task has no prompt.
+  bool get runsCode => action['type'] == 'code';
+
+  String get prompt => _string(action['prompt']) ?? '';
+  String get modelId => _string(action['model_id']) ?? '';
+
+  /// The task's schedule: its first schedule trigger from Open WebUI 0.14.0,
+  /// which allows several, and `data.rrule` before it. Empty with none.
+  String get rrule {
+    final triggers = data['triggers'];
+    if (triggers is! List) return _string(data['rrule']) ?? '';
+    for (final trigger in triggers) {
+      if (trigger is Map && trigger['type'] == 'schedule') {
+        return _string(trigger['rrule']) ?? '';
+      }
+    }
+    return '';
+  }
 
   /// The terminal server configuration, verbatim, or null when none is set.
-  Map<String, dynamic>? get terminal => _map(data['terminal']);
+  /// Open WebUI 0.13.5 keeps it as `machine`; a task last saved before then
+  /// still has `terminal`.
+  Map<String, dynamic>? get terminal =>
+      _map(action['machine']) ?? _map(data['terminal']);
 
-  AutomationTarget get target => AutomationTarget.fromJson(data['target']);
+  AutomationTarget get target => AutomationTarget.fromJson(action['target']);
 
   /// The next time the server will run an active task, or null when it has no
   /// future run or is paused. A paused task still has `next_runs` computed
@@ -87,6 +115,7 @@ class Automation {
       isActive: json['is_active'] is bool ? json['is_active'] as bool : true,
       lastRunAtNs: epochNanoseconds(json['last_run_at']),
       nextRunAtNs: epochNanoseconds(json['next_run_at']),
+      expiresAtNs: epochNanoseconds(json['expires_at']),
       createdAtNs: epochNanoseconds(json['created_at']),
       updatedAtNs: epochNanoseconds(json['updated_at']),
       lastRun: last == null ? null : AutomationRun.fromJson(last),
@@ -108,6 +137,7 @@ class Automation {
       other.isActive == isActive &&
       other.lastRunAtNs == lastRunAtNs &&
       other.nextRunAtNs == nextRunAtNs &&
+      other.expiresAtNs == expiresAtNs &&
       other.createdAtNs == createdAtNs &&
       other.updatedAtNs == updatedAtNs &&
       other.lastRun == lastRun &&
@@ -276,6 +306,7 @@ class AutomationForm {
     required this.isActive,
     this.folderId,
     this.meta,
+    this.expiresAtNs,
   });
 
   final String name;
@@ -284,12 +315,17 @@ class AutomationForm {
   final Map<String, dynamic>? meta;
   final bool isActive;
 
+  /// The task's own expiry. Open WebUI 0.14.0 clears one an update leaves
+  /// out.
+  final int? expiresAtNs;
+
   Map<String, dynamic> toJson() => <String, dynamic>{
     'name': name,
     'folder_id': folderId,
     'data': data,
     'meta': ?meta,
     'is_active': isActive,
+    'expires_at': ?expiresAtNs,
   };
 }
 

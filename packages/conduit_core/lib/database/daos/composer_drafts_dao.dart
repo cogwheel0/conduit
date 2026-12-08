@@ -10,6 +10,48 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
     with _$ComposerDraftsDaoMixin {
   ComposerDraftsDao(super.db);
 
+  /// The scope of words the sync gave back to a chat's draft (the question
+  /// of a queued turn the server's copy of the chat could not keep), kept
+  /// apart from the `chat` row a composer reads and writes. Nothing shows
+  /// them yet: they wait in storage, following their chat.
+  static const String recoveredChatScope = 'chatRecovered';
+
+  /// Keeps [words] for chat [chatId]'s draft, below any kept before; a chat
+  /// gone or deleted takes none ([StateError]).
+  Future<void> appendRecovered(String chatId, String words) =>
+      attachedDatabase.transaction(() async {
+        final resolved = await resolveChatId('chat', chatId);
+        final chat = await attachedDatabase.chatsDao.getChat(resolved);
+        if (chat == null || chat.deleted) {
+          throw StateError('The chat is no longer available for draft edits');
+        }
+        final kept = await _readExact(recoveredChatScope, resolved);
+        await into(composerDrafts).insertOnConflictUpdate(
+          ComposerDraftsCompanion.insert(
+            scope: recoveredChatScope,
+            chatId: resolved,
+            // Trimmed once, as kept; what waits is never trimmed again.
+            content: _below(kept?.content, words.trimRight()),
+            updatedAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+      });
+
+  /// The words given back to chat [chatId]'s draft that wait, if any.
+  Future<String?> readRecovered(String chatId) =>
+      attachedDatabase.transaction(() async {
+        final resolved = await resolveChatId('chat', chatId);
+        return (await _readExact(recoveredChatScope, resolved))?.content;
+      });
+
+  /// Waiting words [above] with [words] kept after them, [above] as it is.
+  static String _below(String? above, String words) =>
+      above == null || above.isEmpty ? words : '$above\n\n$words';
+
+  Future<void> _deleteExact(String scope, String chatId) => (delete(
+    composerDrafts,
+  )..where((row) => row.scope.equals(scope) & row.chatId.equals(chatId))).go();
+
   Future<ComposerDraft?> readDraft(String scope, String chatId) =>
       attachedDatabase.transaction(() async {
         final resolved = await resolveChatId(scope, chatId);
@@ -74,6 +116,7 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
     await (delete(composerDrafts)..where(
       (row) => row.scope.equals(scope) & row.chatId.equals(resolved),
     )).go();
+    if (scope == 'chat') await _deleteExact(recoveredChatScope, resolved);
   });
 
   /// Runs inside the owning remap's transaction. Keep the newest input if
@@ -84,6 +127,21 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
       localId,
       serverId,
     );
+    if (scope == 'chat') {
+      final recovered = await _readExact(recoveredChatScope, localId);
+      if (recovered != null) {
+        final there = await _readExact(recoveredChatScope, serverId);
+        await into(composerDrafts).insertOnConflictUpdate(
+          ComposerDraftsCompanion.insert(
+            scope: recoveredChatScope,
+            chatId: serverId,
+            content: _below(there?.content, recovered.content),
+            updatedAt: recovered.updatedAt,
+          ),
+        );
+        await _deleteExact(recoveredChatScope, localId);
+      }
+    }
     final source = await _readExact(scope, localId);
     if (source == null) return;
     final destination = await _readExact(scope, serverId);

@@ -3,15 +3,19 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
+import 'package:conduit_core/features/web_embed/web_embed_media.dart';
+import 'package:conduit_core/features/web_embed/web_embed_media_account.dart';
 import 'package:conduit_core/features/web_embed/web_embed_policy.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../theme/theme_extensions.dart';
 import '../utils/external_link_launcher.dart';
+import 'web_embed_media_player.dart';
 import 'webview_content_height.dart';
 
 const _embedDefaultHeight = kWebEmbedDefaultHeight;
@@ -56,7 +60,7 @@ class WebContentEmbed extends StatefulWidget {
     String argsText = '',
     bool fillAvailableHeight = false,
   }) {
-    return _WebContentEmbedState._wrapHtmlDocument(
+    return _WebContentFrameState._wrapHtmlDocument(
       source,
       argsText: argsText,
       fillAvailableHeight: fillAvailableHeight,
@@ -67,28 +71,28 @@ class WebContentEmbed extends StatefulWidget {
   static String debugWrapRemoteDocument(
     String source, {
     bool fillAvailableHeight = false,
-  }) => _WebContentEmbedState._wrapRemoteDocument(
+  }) => _WebContentFrameState._wrapRemoteDocument(
     Uri.parse(source),
     fillAvailableHeight: fillAvailableHeight,
   );
 
   @visibleForTesting
   static String debugFrameBootstrapScript(String argsText) =>
-      _WebContentEmbedState._frameBootstrapScript(argsText);
+      _WebContentFrameState._frameBootstrapScript(argsText);
 
   @visibleForTesting
   static String debugAllFrameBootstrapScript() =>
-      _WebContentEmbedState._allFrameBootstrapScript;
+      _WebContentFrameState._allFrameBootstrapScript;
 
   @visibleForTesting
   static String debugInlineArgumentsScript(String argsText) =>
-      _WebContentEmbedState._inlineArgumentsScript(argsText);
+      _WebContentFrameState._inlineArgumentsScript(argsText);
 
   @visibleForTesting
   static Future<bool> debugOpenExternalLink(
     String rawUrl, {
     required Future<bool> Function(String url) launcher,
-  }) => _WebContentEmbedState._openAllowedExternalLink(
+  }) => _WebContentFrameState._openAllowedExternalLink(
     rawUrl,
     launcher: launcher,
   );
@@ -98,7 +102,7 @@ class WebContentEmbed extends StatefulWidget {
     required String targetUrl,
     String? currentUrl,
     required bool userActivated,
-  }) => _WebContentEmbedState._shouldOpenNavigationExternally(
+  }) => _WebContentFrameState._shouldOpenNavigationExternally(
     targetUrl: targetUrl,
     currentUrl: currentUrl,
     userActivated: userActivated,
@@ -106,13 +110,13 @@ class WebContentEmbed extends StatefulWidget {
 
   @visibleForTesting
   static bool debugShouldAllowAutomaticNavigation(String targetUrl) =>
-      _WebContentEmbedState._shouldAllowAutomaticNavigation(targetUrl);
+      _WebContentFrameState._shouldAllowAutomaticNavigation(targetUrl);
 
   @visibleForTesting
   static bool debugShouldHandleCreateWindow({
     required bool requestIsCurrent,
     required String? targetUrl,
-  }) => _WebContentEmbedState._shouldHandleCreateWindow(
+  }) => _WebContentFrameState._shouldHandleCreateWindow(
     requestIsCurrent: requestIsCurrent,
     targetUrl: targetUrl,
   );
@@ -121,7 +125,7 @@ class WebContentEmbed extends StatefulWidget {
   static bool debugShouldResolveMissingPopupUrl({
     required bool requestIsCurrent,
     required String? targetUrl,
-  }) => _WebContentEmbedState._shouldResolveMissingPopupUrl(
+  }) => _WebContentFrameState._shouldResolveMissingPopupUrl(
     requestIsCurrent: requestIsCurrent,
     targetUrl: targetUrl,
   );
@@ -130,21 +134,21 @@ class WebContentEmbed extends StatefulWidget {
   static bool debugHasUserActivationEvidence({
     required bool? hasGesture,
     required bool linkActivated,
-  }) => _WebContentEmbedState._hasUserActivationEvidence(
+  }) => _WebContentFrameState._hasUserActivationEvidence(
     hasGesture: hasGesture,
     linkActivated: linkActivated,
   );
 
   @visibleForTesting
   static bool debugShouldAllowInlineFragmentNavigation(String targetUrl) =>
-      _WebContentEmbedState._shouldAllowInlineFragmentNavigation(targetUrl);
+      _WebContentFrameState._shouldAllowInlineFragmentNavigation(targetUrl);
 
   @visibleForTesting
   static bool debugShouldSurfaceLoadFailure({
     required bool isForMainFrame,
     required Iterable<String> remoteEmbedUrls,
     required String requestUrl,
-  }) => _WebContentEmbedState._shouldSurfaceLoadFailure(
+  }) => _WebContentFrameState._shouldSurfaceLoadFailure(
     isForMainFrame: isForMainFrame,
     remoteEmbedUrls: remoteEmbedUrls,
     requestUrl: requestUrl,
@@ -154,7 +158,183 @@ class WebContentEmbed extends StatefulWidget {
   State<WebContentEmbed> createState() => _WebContentEmbedState();
 }
 
+/// Whether the inline embeds below came from an Open WebUI chat on the
+/// active account ([webEmbedCameFromOpenWebUiChat]), so the media they name
+/// on its server may play in the app's own players. Without one, a page stays
+/// exactly as written.
+class WebEmbedServerMediaScope extends InheritedWidget {
+  const WebEmbedServerMediaScope({
+    super.key,
+    required this.enabled,
+    required super.child,
+  });
+
+  final bool enabled;
+
+  static bool enabledOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<WebEmbedServerMediaScope>()
+          ?.enabled ??
+      false;
+
+  /// [child] under the scope [context] is in, for a route opened from there.
+  static Widget carry(BuildContext context, Widget child) {
+    final scope = context
+        .getInheritedWidgetOfExactType<WebEmbedServerMediaScope>();
+    return scope == null
+        ? child
+        : WebEmbedServerMediaScope(enabled: scope.enabled, child: child);
+  }
+
+  @override
+  bool updateShouldNotify(WebEmbedServerMediaScope oldWidget) =>
+      oldWidget.enabled != enabled;
+}
+
+/// Under a [WebEmbedServerMediaScope] that allows it, takes the audio and
+/// video an inline page names on the active account's server out of it
+/// ([extractWebEmbedServerMedia]) and plays them in the app's own players
+/// beside the page, which shows in a [WebContentFrame] unless nothing else is
+/// left in it. It follows the active account: another server reads the page
+/// again, and another account starts the players over.
 class _WebContentEmbedState extends State<WebContentEmbed> {
+  WebEmbedServerMedia? _media;
+  String? _mediaSource;
+  Uri? _mediaServer;
+
+  WebEmbedServerMedia _serverMedia(WebEmbedMediaAccount? account) {
+    final server = account == null ? null : Uri.tryParse(account.server.url);
+    final cached = _media;
+    if (cached != null &&
+        _mediaSource == widget.source &&
+        _mediaServer == server) {
+      return cached;
+    }
+    _mediaSource = widget.source;
+    _mediaServer = server;
+    return _media = extractWebEmbedServerMedia(widget.source, server: server);
+  }
+
+  WebContentFrame _frame(String source) => WebContentFrame(
+    source: source,
+    argsText: widget.argsText,
+    deferUntilExpanded: widget.deferUntilExpanded,
+    initiallyExpanded: widget.initiallyExpanded,
+    showChrome: widget.showChrome,
+    fillAvailableHeight: widget.fillAvailableHeight,
+    previewTitle: widget.previewTitle,
+    previewDescription: widget.previewDescription,
+    debugTreatAsSupported: widget.debugTreatAsSupported,
+    debugSeedControllerForTesting: widget.debugSeedControllerForTesting,
+    debugOnControllerReset: widget.debugOnControllerReset,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!WebEmbedServerMediaScope.enabledOf(context) ||
+        isRemoteWebEmbedSource(widget.source)) {
+      return _frame(widget.source);
+    }
+    return Consumer(
+      builder: (context, ref, _) {
+        final account = ref.watch(webEmbedMediaAccountProvider);
+        return _withPlayers(_serverMedia(account), account);
+      },
+    );
+  }
+
+  Widget _withPlayers(
+    WebEmbedServerMedia media,
+    WebEmbedMediaAccount? account,
+  ) {
+    final frame = _frame(media.html);
+    if (media.items.isEmpty) return frame;
+
+    final players = Padding(
+      padding: widget.showChrome
+          ? EdgeInsets.only(top: media.mediaOnly ? 0 : Spacing.sm)
+          : const EdgeInsets.all(Spacing.sm),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (index, item) in media.items.indexed) ...[
+            if (index > 0) const SizedBox(height: Spacing.sm),
+            // The account is part of each player's identity: another account
+            // on the same server must never reuse one that fetched or cached
+            // the media as this one.
+            WebEmbedMediaPlayer(
+              key: ValueKey((index, item, account)),
+              item: item,
+            ),
+          ],
+        ],
+      ),
+    );
+    Widget stacked() => media.mediaOnly
+        ? players
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [frame, players],
+          );
+
+    if (!widget.fillAvailableHeight) return stacked();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (!constraints.hasBoundedHeight) return stacked();
+        if (media.mediaOnly) return SingleChildScrollView(child: players);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: frame),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: constraints.maxHeight * 0.4,
+              ),
+              child: SingleChildScrollView(child: players),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The web view [WebContentEmbed] shows a page in, exactly as given.
+class WebContentFrame extends StatefulWidget {
+  const WebContentFrame({
+    super.key,
+    required this.source,
+    this.argsText = '',
+    this.deferUntilExpanded = true,
+    this.initiallyExpanded = false,
+    this.showChrome = true,
+    this.fillAvailableHeight = false,
+    this.previewTitle,
+    this.previewDescription,
+    this.debugTreatAsSupported,
+    this.debugSeedControllerForTesting = false,
+    this.debugOnControllerReset,
+  });
+
+  final String source;
+  final String argsText;
+  final bool deferUntilExpanded;
+  final bool initiallyExpanded;
+  final bool showChrome;
+  final bool fillAvailableHeight;
+  final String? previewTitle;
+  final String? previewDescription;
+  final bool? debugTreatAsSupported;
+  final bool debugSeedControllerForTesting;
+  final VoidCallback? debugOnControllerReset;
+
+  @override
+  State<WebContentFrame> createState() => _WebContentFrameState();
+}
+
+class _WebContentFrameState extends State<WebContentFrame> {
   final Set<Factory<OneSequenceGestureRecognizer>> _gestureRecognizers =
       <Factory<OneSequenceGestureRecognizer>>{
         Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer()),
@@ -167,7 +347,7 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
   bool _isLoading = true;
   bool _loadScheduled = false;
   bool _retryLoadScheduled = false;
-  String? _loadError;
+  _EmbedLoadFailure? _loadError;
   int _loadRequestId = 0;
   late bool _isExpanded;
   bool _debugHasSeededController = false;
@@ -224,7 +404,7 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
   }
 
   @override
-  void didUpdateWidget(covariant WebContentEmbed oldWidget) {
+  void didUpdateWidget(covariant WebContentFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.source != widget.source ||
         oldWidget.argsText != widget.argsText ||
@@ -341,7 +521,7 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
       }
       setState(() {
         _isLoading = false;
-        _loadError = 'Unable to load embedded content.';
+        _loadError = const _EmbedLoadFailure();
       });
       return;
     }
@@ -408,7 +588,7 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
         _controller = null;
         _shouldRenderWebView = false;
         _isLoading = false;
-        _loadError = 'Unable to load embedded content.';
+        _loadError = const _EmbedLoadFailure();
       });
     }
   }
@@ -558,7 +738,7 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
     return true;
   }
 
-  void _surfaceLoadError(int requestId, String description) {
+  void _surfaceLoadError(int requestId, _EmbedLoadFailure failure) {
     if (!mounted || requestId != _loadRequestId) {
       return;
     }
@@ -566,7 +746,7 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
       _controller = null;
       _shouldRenderWebView = false;
       _isLoading = false;
-      _loadError = description;
+      _loadError = failure;
     });
   }
 
@@ -623,20 +803,28 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
       );
     }
 
-    if (_loadError != null) {
-      return _EmbedFallbackCard(source: widget.source, message: _loadError!);
+    final l10n = AppLocalizations.of(context);
+    if (_loadError case final failure?) {
+      return _EmbedFallbackCard(
+        source: widget.source,
+        message: failure.message(l10n),
+      );
     }
 
     if (!_isExpanded) {
       return _EmbedDeferredCard(
-        title: widget.previewTitle ?? 'Embedded Preview',
+        title:
+            widget.previewTitle ??
+            l10n?.embedPreviewTitle ??
+            'Embedded Preview',
         description:
             widget.previewDescription ??
             (_isRemoteUrl
                 ? (widget.source.startsWith('//')
                       ? 'https:${widget.source}'
                       : widget.source)
-                : 'Load the embedded preview when you need it.'),
+                : l10n?.embedPreviewDescription ??
+                      'Load the embedded preview when you need it.'),
         onOpen: () {
           if (!mounted) {
             return;
@@ -701,7 +889,10 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
               )) {
                 return;
               }
-              _surfaceLoadError(requestId, error.description);
+              _surfaceLoadError(
+                requestId,
+                _EmbedLoadFailure(description: error.description),
+              );
             },
             onReceivedHttpError: (controller, request, errorResponse) {
               if (!_shouldSurfaceLoadFailure(
@@ -711,12 +902,9 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
               )) {
                 return;
               }
-              final statusCode = errorResponse.statusCode;
               _surfaceLoadError(
                 requestId,
-                statusCode == null
-                    ? 'Unable to load embedded content.'
-                    : 'Unable to load embedded content (HTTP $statusCode).',
+                _EmbedLoadFailure(statusCode: errorResponse.statusCode),
               );
             },
             shouldOverrideUrlLoading: (controller, navigationAction) =>
@@ -887,6 +1075,25 @@ class _EmbedLoadingCard extends StatelessWidget {
         child: Center(child: AdaptiveProgressIndicator()),
       ),
     );
+  }
+}
+
+/// Why embedded content did not load: what the web view said, the status
+/// the server answered with, or neither.
+class _EmbedLoadFailure {
+  const _EmbedLoadFailure({this.description, this.statusCode});
+
+  /// The web view's own words for a failed load, in the system's language.
+  final String? description;
+  final int? statusCode;
+
+  String message(AppLocalizations? l10n) {
+    if (description case final said? when said.isNotEmpty) return said;
+    if (statusCode case final status?) {
+      return l10n?.embedLoadFailedWithStatus(status) ??
+          'Unable to load embedded content (HTTP $status).';
+    }
+    return l10n?.embedLoadFailed ?? 'Unable to load embedded content.';
   }
 }
 

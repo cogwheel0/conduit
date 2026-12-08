@@ -1,0 +1,13 @@
+# Scope codegen to lib/ so build_runner skips test/ and tool/, and skip
+# drift_dev (all Drift tables and DAOs live in packages/conduit_core).
+targets:
+  $default:
+    sources:
+      - lib/**
+      - $package$
+      - pubspec.yaml
+    builders:
+      drift_dev:
+        enabled: false
+      drift_dev:preparing_builder:
+        enabled: false

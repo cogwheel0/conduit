@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:conduit/features/chat/widgets/openwebui_chat_settings_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
@@ -168,10 +170,38 @@ void main() {
         ),
       );
 
-  Future<Map<String, dynamic>?> stored(WidgetTester tester, String id) async =>
-      await tester.runAsync<Map<String, dynamic>?>(
-        () => db.chatsDao.getChatParams(id),
-      );
+  Future<Map<String, dynamic>?> stored(
+    WidgetTester tester,
+    String id, {
+    AppDatabase? database,
+  }) async => await tester.runAsync<Map<String, dynamic>?>(
+    () => (database ?? db).chatsDao.getChatParams(id),
+  );
+
+  /// The other server's own database, holding its own chat [id].
+  Future<AppDatabase> otherServerDatabase(
+    WidgetTester tester,
+    String id,
+    Map<String, dynamic> params,
+  ) async {
+    final other = AppDatabase(NativeDatabase.memory());
+    addTearDown(() => tester.runAsync(other.close));
+    await tester.runAsync(
+      () => other
+          .into(other.chats)
+          .insert(
+            ChatsCompanion.insert(
+              id: id,
+              title: 'Chat',
+              createdAt: 1,
+              updatedAt: 1,
+              bodySynced: const Value(true),
+              rawExtra: Value(jsonEncode(<String, dynamic>{'params': params})),
+            ),
+          ),
+    );
+    return other;
+  }
 
   /// Real database work completes outside the test's fake clock.
   Future<void> settle(WidgetTester tester) async {
@@ -212,7 +242,7 @@ void main() {
     settings = _Settings(advanced: advanced);
     final container = ProviderContainer(
       overrides: [
-        appDatabaseProvider.overrideWith((ref) => db),
+        appDatabaseProvider.overrideWithValue(db),
         apiServiceProvider.overrideWithValue(_api('sheet')),
         reviewerModeProvider.overrideWithValue(false),
         if (selection != null)
@@ -247,8 +277,9 @@ void main() {
         container: container,
         child: MaterialApp(
           theme: AppTheme.light(TweakcnThemes.t3Chat),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => LegacyDesignCompatibility(child: child!),
           home: Scaffold(
             body: Consumer(
               builder: (context, ref, _) => Center(
@@ -670,6 +701,7 @@ void main() {
       // The pick's key names the model on the server the sheet was opened
       // on; the same model id on the server switched to keeps its own pick.
       await tester.runAsync(() => seed('c1', {}));
+      final other = await otherServerDatabase(tester, 'c1', {'seed': 100});
       final c = await openSheet(tester, active: _conversation('c1'));
 
       final high = find.byKey(
@@ -685,7 +717,7 @@ void main() {
       await tester.tap(saveButton());
       await tester.pump();
       c.updateOverrides([
-        appDatabaseProvider.overrideWith((ref) => db),
+        appDatabaseProvider.overrideWithValue(other),
         apiServiceProvider.overrideWithValue(_api('another-server')),
         reviewerModeProvider.overrideWithValue(false),
         selectedModelProvider.overrideWithValue(_model),
@@ -707,11 +739,13 @@ void main() {
         ),
         appSettingsProvider.overrideWith(() => settings),
       ]);
+      expect(c.read(appDatabaseProvider), same(other));
       writeGate.complete();
       await tester.runAsync(() => holding);
       await settle(tester);
 
       expect((await stored(tester, 'c1'))!['reasoning_effort'], 'high');
+      expect(await stored(tester, 'c1', database: other), {'seed': 100});
       expect(c.read(localReasoningEffortsProvider), isEmpty);
     });
 
@@ -955,6 +989,7 @@ void main() {
       (tester) async {
         final params = {'temperature': 0.2};
         await tester.runAsync(() => seed('c1', params));
+        final other = await otherServerDatabase(tester, 'c1', {'seed': 100});
         final c = await openSheet(
           tester,
           active: _conversation('c1', chatParams: params),
@@ -962,7 +997,7 @@ void main() {
 
         await typeInto(tester, field('temperature'), '0.9');
         c.updateOverrides([
-          appDatabaseProvider.overrideWith((ref) => db),
+          appDatabaseProvider.overrideWithValue(other),
           apiServiceProvider.overrideWithValue(_api('another-server')),
           reviewerModeProvider.overrideWithValue(false),
           selectedModelProvider.overrideWithValue(_model),
@@ -984,6 +1019,7 @@ void main() {
           ),
           appSettingsProvider.overrideWith(() => settings),
         ]);
+        expect(c.read(appDatabaseProvider), same(other));
         await tester.tap(saveButton());
         await settle(tester);
 
@@ -1007,6 +1043,7 @@ void main() {
           '0.9',
         );
         expect(await stored(tester, 'c1'), {'temperature': 0.2});
+        expect(await stored(tester, 'c1', database: other), {'seed': 100});
       },
     );
   });

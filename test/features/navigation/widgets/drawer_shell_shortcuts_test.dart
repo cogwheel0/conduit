@@ -32,6 +32,10 @@ import 'sidebar_page_test_support.dart';
 import 'package:conduit/features/navigation/widgets/sidebar_user_pill.dart'
     show sidebarNativeProfilePresenterProvider;
 import 'package:conduit/features/settings/settings_opener.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:conduit/platform/native_drawer.dart';
+import 'package:conduit/platform/native_screen_launch.dart'
+    show nativeDrawerHandOffs;
 
 void main() {
   tearDown(PlatformUiCapabilities.resetDebugOverrides);
@@ -482,6 +486,106 @@ void main() {
     final l10n = AppLocalizations.of(tester.element(find.byType(SidebarPage)))!;
     expect(find.text(l10n.failedToLoadModels), findsOneWidget);
     expect(find.text(l10n.noModelsAvailable), findsNothing);
+  });
+
+  for (final (models, superseded, expected) in [
+    (true, false, PlatformNativeDrawerHandOffOutcome.committed),
+    (false, false, PlatformNativeDrawerHandOffOutcome.failed),
+    (true, true, PlatformNativeDrawerHandOffOutcome.cancelled),
+  ]) {
+    testWidgets('the native drawer\'s New Chat starts an Open WebUI chat '
+        'whichever history the sidebar shows, fails when it cannot, and is '
+        'cancelled when overtaken (models: $models, overtaken: $superseded)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1024, 768);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const serverModel = Model(id: 'demo-model', name: 'Demo model');
+      final serverDefault = Completer<String?>();
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(),
+          hermesEnabled: true,
+          models: [if (models) serverModel],
+          loadServerDefaultModel: superseded
+              ? () => serverDefault.future
+              : null,
+          shellChat: const Scaffold(body: Text('Chat content')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final page = tester.element(find.byType(SidebarPage));
+      final container = ProviderScope.containerOf(page, listen: false);
+      container
+          .read(sidebarHistoryTabProvider.notifier)
+          .select(SidebarTabId.hermes);
+      await tester.pumpAndSettle();
+
+      final drawer = NativeDrawer()
+        ..handOffs = nativeDrawerHandOffs(page, page as WidgetRef);
+      final answer = drawer.handOff(
+        PlatformNativeDrawerHandOff(
+          kind: PlatformNativeDrawerHandOffKind.newChat,
+        ),
+      );
+      await tester.pump();
+      if (superseded) {
+        // Another chat picked while the server's default is asked for.
+        final selection = container
+            .read(conversationSelectionProvider.notifier)
+            .select(
+              Conversation(
+                id: 'other-chat',
+                title: 'Other chat',
+                createdAt: DateTime.utc(2026),
+                updatedAt: DateTime.utc(2026),
+              ),
+            );
+        serverDefault.complete(serverModel.id);
+        await tester.pumpAndSettle();
+        await selection;
+      }
+      await tester.pumpAndSettle();
+
+      expect(await answer, expected);
+      if (expected == PlatformNativeDrawerHandOffOutcome.committed) {
+        expect(container.read(selectedModelProvider)?.id, serverModel.id);
+      }
+    });
+  }
+
+  testWidgets('the native drawer\'s switcher sets the sidebar\'s history, '
+      'and its Hermes New Chat starts a Hermes chat', (tester) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        hermesEnabled: true,
+        shellChat: const Scaffold(body: Text('Chat content')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final page = tester.element(find.byType(SidebarPage));
+    final container = ProviderScope.containerOf(page, listen: false);
+    final drawer = NativeDrawer()
+      ..handOffs = nativeDrawerHandOffs(page, page as WidgetRef);
+
+    drawer.historySelected('hermes');
+    expect(container.read(sidebarHistoryTabProvider), SidebarTabId.hermes);
+    final answer = drawer.handOff(
+      PlatformNativeDrawerHandOff(
+        kind: PlatformNativeDrawerHandOffKind.newHermesChat,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(await answer, PlatformNativeDrawerHandOffOutcome.committed);
+    expect(isHermesModel(container.read(selectedModelProvider)!), isTrue);
+    drawer.historySelected('chats');
+    expect(container.read(sidebarHistoryTabProvider), SidebarTabId.chats);
   });
 
   testWidgets('a failed default retains an eligible selected model', (

@@ -1,0 +1,7 @@
+{
+  "choice": {
+    "provider": "harbor-labs",
+    "model": "kestrel-mini"
+  },
+  "effort": "minimal"
+}

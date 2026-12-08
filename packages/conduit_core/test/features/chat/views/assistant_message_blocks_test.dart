@@ -3,7 +3,13 @@ import 'dart:io';
 
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/chat/views/chat_status_display.dart';
+import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
+import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/services/openwebui_response_stream.dart';
+import 'package:conduit_core/services/structured_output.dart';
+import 'package:conduit_core/services/structured_output_renderer.dart';
+import 'package:conduit_core/utils/openwebui_source_parser.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:test/test.dart';
 
@@ -56,13 +62,13 @@ void main() {
             '"content_type":"application/pdf"}',
       },
     ],
-    statusHistory: const <ChatStatusUpdate>[
-      ChatStatusUpdate(
+    statusHistory: <ChatStatusUpdate>[
+      const ChatStatusUpdate(
         action: 'web_search_queries_generated',
         queries: <String>['port wren tides', ' port wren tides '],
         done: true,
       ),
-      ChatStatusUpdate(
+      const ChatStatusUpdate(
         action: 'sources_retrieved',
         count: 2,
         urls: <String>['https://example.com/tides'],
@@ -71,7 +77,21 @@ void main() {
         ],
         done: true,
       ),
-      ChatStatusUpdate(description: 'Hidden', hidden: true, done: true),
+      const ChatStatusUpdate(description: 'Hidden', hidden: true, done: true),
+      // A file a tool changed, as Hermes reports it.
+      ChatStatusUpdate(
+        description: 'Edited',
+        hidden: true,
+        done: true,
+        items: [
+          hermesInlineDiffItem(
+            'a/demo/chart.py → b/demo/chart.py\n'
+            '@@ -1 +1 @@\n'
+            '-plot()\n'
+            '+plot(tides)\n',
+          ),
+        ],
+      ),
     ],
     codeExecutions: const <ChatCodeExecution>[
       ChatCodeExecution(
@@ -101,14 +121,85 @@ void main() {
     for (final block in blocks)
       switch (block) {
         AssistantFilesBlock() => 'files',
+        AssistantEmbedsBlock() => 'embeds',
         AssistantStatusBlock() => 'status',
         AssistantMarkdownBlock(:final block) => block.kind.name,
         AssistantErrorBlock() => 'error',
         AssistantCodeExecutionBlock() => 'codeExecution',
+        AssistantChangedFilesBlock() => 'changedFiles',
         AssistantSourcesBlock() => 'sources',
         AssistantFollowUpsBlock() => 'followUps',
+        AssistantCompactionBlock(:final stage) => 'compaction:${stage.name}',
       },
   ].join(' ');
+
+  group('a Hermes answer', () {
+    ChatMessage hermes() => ChatMessage(
+      id: 'h1',
+      role: 'assistant',
+      content: 'I edited the notes.',
+      timestamp: DateTime.utc(2026, 11, 11),
+      statusHistory: [
+        ChatStatusUpdate(
+          action: 'tool',
+          done: true,
+          items: [
+            hermesInlineDiffItem(
+              'a/demo/notes.md → b/demo/notes.md\n'
+              '@@ -1,2 +1,2 @@\n'
+              ' Line one\n'
+              '-Line two\n'
+              '+Line two, edited\n',
+            ),
+          ],
+        ),
+      ],
+      error: const ChatMessageError(content: 'Rate limit exceeded'),
+      metadata: {
+        kHermesErrorSurfaceMeta: {
+          ...const HermesErrorSurface(
+            layer: HermesErrorLayer.provider,
+            code: 'rate_limit',
+            retryable: true,
+          ).toJson(),
+          'error': 'Rate limit exceeded',
+        },
+      },
+    );
+
+    test('lists the files its tools changed', () {
+      final blocks = assistantMessageBlocks(hermes(), streaming: false);
+      final changed = blocks.whereType<AssistantChangedFilesBlock>().single;
+      expect(changed.files.single.path, 'demo/notes.md');
+      expect(
+        (changed.files.single.added, changed.files.single.removed),
+        (1, 1),
+      );
+    });
+
+    test('carries the failure as Hermes classified it', () {
+      final error = assistantMessageBlocks(
+        hermes(),
+        streaming: false,
+      ).whereType<AssistantErrorBlock>().single;
+      expect(error.hermes?.code, 'rate_limit');
+      expect(error.hermes?.kind, HermesErrorKind.rateLimit);
+    });
+
+    test('an earlier version keeps neither', () {
+      final message = hermes();
+      final blocks = assistantVersionBlocks(
+        ChatMessageVersion(
+          id: 'v1',
+          content: message.content,
+          timestamp: message.timestamp,
+          error: message.error,
+        ),
+      );
+      expect(blocks.whereType<AssistantChangedFilesBlock>(), isEmpty);
+      expect(blocks.whereType<AssistantErrorBlock>().single.hermes, isNull);
+    });
+  });
 
   group('a finished answer', () {
     final blocks = assistantMessageBlocks(mixed());
@@ -117,7 +208,7 @@ void main() {
       expect(
         kinds(blocks),
         'files status reasoning toolCalls text error codeExecution '
-        'codeExecution sources followUps',
+        'codeExecution changedFiles sources followUps',
       );
     });
 
@@ -208,7 +299,7 @@ void main() {
       expect(running.done, isFalse);
 
       // Marker n cites sources[n - 1], as the mobile chips do.
-      final sources = blocks[8] as AssistantSourcesBlock;
+      final sources = blocks[9] as AssistantSourcesBlock;
       expect(sources.sources.map((s) => s.title), <String>[
         'Tide tables',
         'Harbour notes',
@@ -216,7 +307,7 @@ void main() {
     });
 
     test('offers at most three trimmed follow-ups', () {
-      expect((blocks[9] as AssistantFollowUpsBlock).followUps, <String>[
+      expect((blocks[10] as AssistantFollowUpsBlock).followUps, <String>[
         'Why two tides?',
         'Show a chart',
         'More',
@@ -239,7 +330,8 @@ void main() {
       final blocks = assistantMessageBlocks(partial.copyWith(error: null));
       expect(
         kinds(blocks),
-        'files status reasoning text codeExecution codeExecution sources',
+        'files status reasoning text codeExecution codeExecution changedFiles '
+        'sources',
       );
       final text = (blocks[3] as AssistantMarkdownBlock).block;
       expect(
@@ -311,6 +403,206 @@ void main() {
     });
   });
 
+  test('a compaction the server ran shows in its place among the content, '
+      'as the web client shows it', () {
+    Map<String, dynamic> compaction(Object? status, [Object? summary]) => {
+      'type': 'open_webui:context_compaction',
+      'id': 'cc',
+      'status': ?status,
+      'summary': ?summary,
+    };
+    final call = <String, dynamic>{
+      'type': 'function_call',
+      'id': 'c1',
+      'call_id': 'c1',
+      'name': 'tide_clock',
+      'arguments': '{}',
+      'status': 'completed',
+    };
+    final result = <String, dynamic>{
+      'type': 'function_call_output',
+      'call_id': 'c1',
+      'output': [
+        {'type': 'input_text', 'text': '06:12'},
+      ],
+    };
+    Map<String, dynamic> text(String words) => {
+      'type': 'message',
+      'id': 'm-$words',
+      'role': 'assistant',
+      'content': [
+        {'type': 'output_text', 'text': words},
+      ],
+    };
+    // (output, streaming, the blocks, and the summary of the compaction)
+    final cases = <String, (List<Map<String, dynamic>>, bool, String, String?)>{
+      'inside a tool loop, done, with its summary': (
+        [
+          call,
+          result,
+          compaction('completed', 'Earlier, in short.'),
+          text('Both agree.'),
+        ],
+        false,
+        'toolCalls compaction:done text',
+        'Earlier, in short.',
+      ),
+      'before the answer, failed': (
+        [compaction('failed'), text('Kept it all.')],
+        false,
+        'compaction:failed text',
+        '',
+      ),
+      'running while the answer is written': (
+        [compaction('in_progress')],
+        true,
+        'compaction:running',
+        '',
+      ),
+      'running on a finished answer: hidden, as on the web': (
+        [compaction('in_progress'), text('Stopped.')],
+        false,
+        'text',
+        null,
+      ),
+      'an unknown status reads as done': (
+        [compaction('whatever', 'S.'), text('Go.')],
+        false,
+        'compaction:done text',
+        'S.',
+      ),
+      'a summary that is not text is none': (
+        [
+          compaction('completed', {'x': 1}),
+          text('Go.'),
+        ],
+        false,
+        'compaction:done text',
+        '',
+      ),
+    };
+    for (final MapEntry(key: name, value: (output, streaming, shown, summary))
+        in cases.entries) {
+      final message = ChatMessage(
+        id: 'msg-cc',
+        role: 'assistant',
+        content: renderStructuredOutputBlocks(
+          parseOpenWebUIStructuredOutput(output),
+        ),
+        timestamp: DateTime.utc(2026, 12, 5),
+        isStreaming: streaming,
+        output: output,
+      );
+      final blocks = assistantMessageBlocks(message, streaming: streaming);
+      expect(kinds(blocks), shown, reason: name);
+      final compactions = blocks.whereType<AssistantCompactionBlock>();
+      expect(compactions.singleOrNull?.summary, summary, reason: name);
+    }
+
+    // Content that is not what the output renders is left as it is.
+    final other = ChatMessage(
+      id: 'msg-cc2',
+      role: 'assistant',
+      content: 'Read another way.',
+      timestamp: DateTime.utc(2026, 12, 5),
+      output: [compaction('failed'), text('Kept it all.')],
+    );
+    expect(kinds(assistantMessageBlocks(other)), 'text');
+
+    // While the answer is written, its text runs ahead of the output copied
+    // onto the message (a text delta is not a structural event): the
+    // compaction stays in place and the new words go after it. Content
+    // that is not what the output renders is still drawn as it is.
+    final copied = [
+      call,
+      result,
+      compaction('completed', 'Earlier, in short.'),
+      text('Both'),
+    ];
+    final ahead = applyOpenWebUIResponseStreamEvent(copied, {
+      'type': 'response.output_text.delta',
+      'item_id': 'm-Both',
+      'delta': ' clocks agree.',
+    });
+    ChatMessage writing(String content, {bool streaming = true}) => ChatMessage(
+      id: 'msg-cc3',
+      role: 'assistant',
+      content: content,
+      timestamp: DateTime.utc(2026, 12, 5),
+      isStreaming: streaming,
+      output: copied,
+    );
+    final shown = renderStructuredOutputBlocks(
+      parseOpenWebUIStructuredOutput(ahead),
+    );
+    final live = assistantMessageBlocks(writing(shown), streaming: true);
+    expect(kinds(live), 'toolCalls compaction:done text');
+    expect(
+      ((live.last as AssistantMarkdownBlock).block as TextMessageBlock)
+          .markdown,
+      'Both clocks agree.',
+    );
+    expect(
+      kinds(assistantMessageBlocks(writing(shown, streaming: false))),
+      'toolCalls text',
+    );
+    expect(
+      kinds(assistantMessageBlocks(writing('Edited here.'), streaming: true)),
+      'text',
+    );
+  });
+
+  test('a streaming answer with a compaction re-reads only the text after '
+      'it, frame by frame', () {
+    final output = <Map<String, dynamic>>[
+      {
+        'type': 'message',
+        'id': 'm1',
+        'role': 'assistant',
+        'content': [
+          {'type': 'output_text', 'text': 'First, the tides.'},
+        ],
+      },
+      {
+        'type': 'open_webui:context_compaction',
+        'id': 'cc',
+        'status': 'completed',
+        'summary': 'Tides, in short.',
+      },
+      {
+        'type': 'message',
+        'id': 'm2',
+        'role': 'assistant',
+        'content': [
+          {'type': 'output_text', 'text': 'Then the ferry.'},
+        ],
+      },
+    ];
+    final rendered = renderStructuredOutputBlocks(
+      parseOpenWebUIStructuredOutput(output),
+    );
+    final live = StreamingContentBlocks();
+    List<AssistantBlock> frame(String more) => assistantMessageBlocks(
+      ChatMessage(
+        id: 'msg-cc4',
+        role: 'assistant',
+        content: '$rendered$more',
+        timestamp: DateTime.utc(2026, 12, 5),
+        isStreaming: true,
+        output: output,
+      ),
+      streaming: true,
+      live: live,
+    );
+    final first = frame(' It leaves at nine.\n\nIt is late.\n\nAnd');
+    final second = frame(' It leaves at nine.\n\nIt is late.\n\nAnd then.');
+    expect(kinds(second), 'text compaction:done text');
+    // The text before the compaction was read once, and kept.
+    expect(identical(first.first, second.first), isTrue);
+    // The text after it is read on as it grows, from where it closed.
+    expect(live.closedLength, greaterThan(0));
+  });
+
   test('an earlier version shows its own parts and no status', () {
     final version = ChatMessageVersion(
       id: 'msg-v0',
@@ -342,6 +634,33 @@ void main() {
     expect(text.markdown, 'One [1](conduit-cite:1), two [2].');
   });
 
+  test('a citation links the source Open WebUI numbered it by', () {
+    // Open WebUI 0.13.5 numbers sources across the chat; `conduit-cite:`
+    // names a source by its place in the list.
+    final message = ChatMessage(
+      id: 'msg-n',
+      role: 'assistant',
+      content: 'Spring tides [5] follow the moon [4], as before [1].',
+      timestamp: DateTime.utc(2026, 11, 8),
+      sources: parseOpenWebUISourceList([
+        for (final (number, id) in [(4, 'moon'), (5, 'tides')])
+          {
+            'source': {'id': id},
+            'document': ['Notes on $id.'],
+            'citation_ids': [number],
+          },
+      ]),
+    );
+    final text =
+        (assistantMessageBlocks(message).first as AssistantMarkdownBlock).block
+            as TextMessageBlock;
+    expect(
+      text.markdown,
+      'Spring tides [5](conduit-cite:2) follow the moon [4](conduit-cite:1), '
+      'as before [1].',
+    );
+  });
+
   test('a model that refused tools is flagged for the hosts\' advice', () {
     final message = ChatMessage(
       id: 'msg-e',
@@ -354,6 +673,70 @@ void main() {
     );
     final error = assistantMessageBlocks(message).single as AssistantErrorBlock;
     expect(error.toolsUnsupported, isTrue);
+  });
+
+  test('alerts get blocks of their own, after the text before them', () {
+    final blocks = assistantMessageBlocks(
+      ChatMessage(
+        id: 'msg-alert',
+        role: 'assistant',
+        content: 'Plan.\n\n> [!IMPORTANT]\n> Leave **before** noon.\n\nDone.',
+        timestamp: DateTime.utc(2026, 11, 8),
+      ),
+    );
+    expect(kinds(blocks), 'text alert text');
+    final alert =
+        (blocks[1] as AssistantMarkdownBlock).block as AlertMessageBlock;
+    expect(alert.type, 'important');
+    expect(alert.markdown, 'Leave **before** noon.');
+  });
+
+  test('the answer\'s embeds come after its files, each read once', () {
+    final blocks = assistantMessageBlocks(
+      ChatMessage(
+        id: 'msg-embeds',
+        role: 'assistant',
+        content: 'Here is the board.',
+        timestamp: DateTime.utc(2026, 11, 8),
+        files: const <Map<String, dynamic>>[
+          {'type': 'image', 'id': 'f1', 'name': 'board.png'},
+        ],
+        embeds: const <Map<String, dynamic>>[
+          {'src': '<h1>Tide board</h1>'},
+          {'url': '//example.com/harbour'},
+          {'src': 'https://'},
+          {
+            'type': 'mcp_app',
+            'server_id': 'harbour',
+            'tool_name': 'show_tides',
+            'binding': 'signed',
+            'arguments': {'port': 'Wren'},
+          },
+          {'type': 'mcp_app', 'server_id': 'harbour'},
+        ],
+      ),
+    );
+    expect(kinds(blocks), 'files embeds text');
+    final embeds = (blocks[1] as AssistantEmbedsBlock).embeds;
+    expect(embeds.map((e) => e.kind), [
+      AssistantEmbedKind.html,
+      AssistantEmbedKind.url,
+      AssistantEmbedKind.mcpApp,
+    ]);
+    expect(embeds[0].source, '<h1>Tide board</h1>');
+    expect(embeds[1].source, 'https://example.com/harbour');
+    expect(embeds[2].app!.arguments, {'port': 'Wren'});
+  });
+
+  test('a tool call\'s embeds attribute is read with its arguments', () {
+    final embeds = assistantEmbeds(
+      jsonEncode(jsonEncode(['<p>Board</p>'])),
+      argsText: '{"port":"Wren"}',
+    );
+    expect(embeds.single.kind, AssistantEmbedKind.html);
+    expect(embeds.single.argsText, '{"port":"Wren"}');
+    expect(assistantEmbeds('not json'), isEmpty);
+    expect(assistantEmbeds(null), isEmpty);
   });
 
   test('a question has no blocks', () {
@@ -391,19 +774,40 @@ void main() {
       int step = 1,
     }) {
       final live = StreamingContentBlocks();
+      final numbers = [for (var n = 1; n <= sources; n++) n];
       for (var end = 0; end <= content.length; end += step) {
         final text = assistantDisplayContent(content.substring(0, end));
         if (text.trim().isEmpty) continue;
-        final incremental = live.blocks(text, sourceCount: sources);
+        final incremental = live.blocks(text, sourceNumbers: numbers);
         final whole = plainMarkdownContentBlocks(
           text,
           streaming: true,
-          sourceCount: sources,
+          sourceNumbers: numbers,
         );
         if (canonical(incremental) != canonical(whole)) {
           fail(
             '$name: frame ending at $end (kept ${live.closedLength}) '
             'differs:\n${canonical(incremental)}\n---\n${canonical(whole)}',
+          );
+        }
+      }
+      final finalText = assistantDisplayContent(content);
+      if (finalText.trim().isNotEmpty) {
+        final finalIncremental = live.blocks(
+          finalText,
+          sourceNumbers: numbers,
+          streaming: false,
+        );
+        final finalWhole = plainMarkdownContentBlocks(
+          finalText,
+          streaming: false,
+          sourceNumbers: numbers,
+        );
+        if (canonical(finalIncremental) != canonical(finalWhole)) {
+          fail(
+            '$name: final (streaming: false, kept ${live.closedLength}) '
+            'differs:\n${canonical(finalIncremental)}\n---\n'
+            '${canonical(finalWhole)}',
           );
         }
       }
@@ -443,7 +847,8 @@ void main() {
         'A tilde fence:\n\n~~~\n<details open>\n~~~\n\n',
       ]) {
         final content = '$example${paragraphs}Still writ';
-        final live = StreamingContentBlocks()..blocks(content, sourceCount: 0);
+        final live = StreamingContentBlocks()
+          ..blocks(content, sourceNumbers: const []);
         expect(
           live.closedLength,
           greaterThan(content.indexOf('Paragraph 18')),
@@ -469,22 +874,125 @@ void main() {
       );
     });
 
+    test('matches a whole parse through GitHub-style alerts', () {
+      const alerts =
+          'Before the trip [1].\n\n> [!WARNING]\n> Check the **tide** [2].\n'
+          '> Twice.\n\nBetween.\n\n> [!TIP]\n> Lazy line\ncontinues.\n\n'
+          '```md\n> [!NOTE]\n> In code\n```\n\n> [!NOTE]\n> At the end';
+      expectSameAsWholeParse('alerts', alerts, sources: 2);
+      expectSameAsWholeParse('alerts, no sources', alerts, sources: 0);
+    });
+
+    test('a closed paragraph takes new numbers for the same sources', () {
+      final live = StreamingContentBlocks();
+      const text =
+          'Tides lag the moon [2].\n\nSpring tides follow [1].\n\nStill writ';
+      live.blocks(text, sourceNumbers: const [1, 2]);
+      expect(live.closedLength, greaterThan(0));
+
+      final renumbered = live.blocks('${text}ing', sourceNumbers: const [2, 1]);
+      final whole = plainMarkdownContentBlocks(
+        '${text}ing',
+        streaming: true,
+        sourceNumbers: const [2, 1],
+      );
+      expect(canonical(renumbered), canonical(whole));
+    });
+
     test('keeps what is closed and re-reads only the tail', () {
       final live = StreamingContentBlocks();
       final long = [for (var i = 0; i < 50; i++) 'Paragraph $i costs \$$i.\n\n']
           .join();
-      live.blocks('${long}Still writ', sourceCount: 0);
+      live.blocks('${long}Still writ', sourceNumbers: const []);
       expect(
         live.closedLength,
         long.length - 'Paragraph 49 costs \$49.\n\n'.length,
       );
       // Replaced rather than extended: starts over.
-      live.blocks('Something else entirely.', sourceCount: 0);
+      live.blocks('Something else entirely.', sourceNumbers: const []);
       expect(live.closedLength, 0);
       // An open section keeps everything after it open.
-      live.blocks(_hardStream(), sourceCount: 0);
+      live.blocks(_hardStream(), sourceNumbers: const []);
       expect(live.closedLength, lessThan(_hardStream().indexOf('Visible.')));
     });
+
+    test(
+      'finalizing keeps the closed prefix and updates running compaction',
+      () {
+        final live = StreamingContentBlocks();
+        final long = [for (var i = 0; i < 20; i++) 'Paragraph $i.\n\n'].join();
+        final output = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'type': 'message',
+            'id': 'm-before',
+            'role': 'assistant',
+            'content': <Map<String, dynamic>>[
+              <String, dynamic>{'type': 'output_text', 'text': 'Before'},
+            ],
+          },
+          <String, dynamic>{
+            'type': 'open_webui:context_compaction',
+            'id': 'cc',
+            'status': 'in_progress',
+          },
+          <String, dynamic>{
+            'type': 'message',
+            'id': 'm-after',
+            'role': 'assistant',
+            'content': <Map<String, dynamic>>[
+              <String, dynamic>{'type': 'output_text', 'text': '${long}Tail'},
+            ],
+          },
+        ];
+        final content = renderStructuredOutputBlocks(
+          parseOpenWebUIStructuredOutput(output),
+        );
+        final message = ChatMessage(
+          id: 'm1',
+          role: 'assistant',
+          content: content,
+          timestamp: DateTime.utc(2026, 12, 7),
+          isStreaming: true,
+          output: output,
+        );
+
+        final whileStreaming = assistantMessageBlocks(
+          message,
+          content: content,
+          streaming: true,
+          live: live,
+        );
+        expect(
+          whileStreaming.whereType<AssistantCompactionBlock>(),
+          hasLength(1),
+        );
+        final keptBeforeFinish = live.closedLength;
+        expect(keptBeforeFinish, greaterThan(0));
+
+        final afterFinish = assistantMessageBlocks(
+          message,
+          content: content,
+          streaming: false,
+          live: live,
+        );
+        expect(live.closedLength, keptBeforeFinish);
+        expect(afterFinish.whereType<AssistantCompactionBlock>(), isEmpty);
+        expect(
+          canonical([
+            for (final b in afterFinish.whereType<AssistantMarkdownBlock>())
+              b.block,
+          ]),
+          canonical([
+            for (final b in assistantMessageBlocks(
+              message,
+              content: content,
+              streaming: false,
+            ).whereType<AssistantMarkdownBlock>())
+              b.block,
+          ]),
+        );
+      },
+    );
   });
 }
 

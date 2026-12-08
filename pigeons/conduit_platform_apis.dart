@@ -1314,6 +1314,273 @@ abstract class NativeImageViewerHostApi {
   void present(PlatformImageViewerRequest request);
 }
 
+/// A native screen Flutter can open: one value per screen moved to native.
+enum PlatformNativeScreen {
+  /// Debug builds only: proves the way in and out.
+  placeholder,
+
+  /// The sidebar's archived chats, as a screen of their own.
+  archivedChats,
+}
+
+/// How a native screen ended.
+enum PlatformNativeScreenExit {
+  /// Not shown: this build or platform has no such screen, or another native
+  /// screen is up.
+  unavailable,
+
+  /// The person went back.
+  closed,
+
+  /// The person picked a chat for Flutter to open, named by `chatId`.
+  openChat,
+
+  /// The person asked to share the chat named by `chatId`: Flutter shows its
+  /// share sheet for it.
+  shareChat,
+}
+
+class PlatformNativeScreenRequest {
+  PlatformNativeScreenRequest({required this.screen});
+
+  PlatformNativeScreen screen;
+}
+
+class PlatformNativeScreenResult {
+  PlatformNativeScreenResult({required this.exit, this.chatId});
+
+  PlatformNativeScreenExit exit;
+
+  /// The chat to open, for [PlatformNativeScreenExit.openChat], or to share,
+  /// for [PlatformNativeScreenExit.shareChat]: an id as the protocol's
+  /// `chats.list` gives it.
+  String? chatId;
+}
+
+/// Native screens over the Flutter view. iOS debug builds show them; release
+/// builds and Android answer [PlatformNativeScreenExit.unavailable].
+@HostApi()
+abstract class NativeScreenHostApi {
+  /// Completes once the screen has gone, saying how, so Flutter acts after
+  /// it is off screen.
+  @async
+  PlatformNativeScreenResult present(PlatformNativeScreenRequest request);
+
+  /// Takes the screen shown away at once, if there is one: Flutter has gone
+  /// somewhere else underneath. Its `present` then completes as closed.
+  void dismiss();
+}
+
+/// The activation of the window a native screen covers, as iOS reports it.
+enum PlatformSceneActivation {
+  foregroundActive,
+  foregroundInactive,
+  background,
+}
+
+/// What iOS says while a native screen covers Flutter's view. Flutter's own
+/// lifecycle then follows its view, which is out of the window, so it neither
+/// says the app is in front nor hears it leave.
+@FlutterApi()
+abstract class NativeScreenFlutterApi {
+  /// The window's activation changed while a native screen covers it.
+  void sceneActivationChanged(PlatformSceneActivation activation);
+}
+
+/// What a native drawer shows: one value per drawer content.
+enum PlatformNativeDrawerContent {
+  /// The sidebar's Chats history.
+  chatList,
+}
+
+/// What Flutter shows under the drawer, which the drawer marks.
+class PlatformNativeDrawerShown {
+  PlatformNativeDrawerShown({
+    this.chatId,
+    this.folderId,
+    this.destination,
+    required this.destinations,
+    required this.histories,
+    required this.history,
+    this.roomId,
+    this.profileImage,
+    required this.pageCornerRadius,
+    required this.pageColor,
+    required this.pageTextColor,
+  });
+
+  /// The chat open in Flutter, as the protocol's `chats.list` names it.
+  String? chatId;
+
+  /// The folder whose page Flutter shows.
+  String? folderId;
+
+  /// The destination page Flutter shows, one of [destinations].
+  String? destination;
+
+  /// The sidebar's destinations besides its chats, in its order, by the
+  /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
+  List<String> destinations;
+
+  /// The histories the sidebar has, in its order: `chats` and `hermes`
+  /// with an account and Hermes, `chats` alone without Hermes, `hermes`
+  /// alone while Hermes is the only backend. The switcher shows with two.
+  List<String> histories;
+
+  /// The Hermes room Flutter shows, which the Rooms section marks.
+  String? roomId;
+
+  /// The history the sliding sidebar shows, `chats` or `hermes`
+  /// (`sidebarSelectedHistoryTabProvider`): the drawer's switcher shows the
+  /// same, with Hermes among [destinations].
+  String history;
+
+  /// The sidebar profile button's image, as its native glass button draws
+  /// it: the account's photo or initials centred on a 44 pt canvas (PNG).
+  /// Null while it loads, or with no account to show.
+  Uint8List? profileImage;
+
+  /// What the page pushed aside looks like, as the sliding sidebar draws
+  /// it: the corner radius it reaches when open (the screen's), the page's
+  /// colour behind those corners and under its veil, and its text's colour,
+  /// toward which the veil greys and in which its edge is drawn (ARGB).
+  double pageCornerRadius;
+  int pageColor;
+  int pageTextColor;
+}
+
+class PlatformNativeDrawerRequest {
+  PlatformNativeDrawerRequest({
+    required this.content,
+    required this.rightToLeft,
+    required this.shown,
+  });
+
+  PlatformNativeDrawerContent content;
+
+  /// Flutter's layout direction: the drawer comes from the trailing edge in
+  /// a right-to-left language.
+  bool rightToLeft;
+
+  PlatformNativeDrawerShown shown;
+}
+
+/// What the drawer asks Flutter to do.
+enum PlatformNativeDrawerHandOffKind {
+  /// Open the chat named by `id`, as the protocol's `chats.list` gives it.
+  openChat,
+  newChat,
+  openSettings,
+
+  /// Open the folder page of the folder named by `id`.
+  openFolder,
+
+  /// Open the page of the sidebar destination named by `id`: `hermes`,
+  /// `notes`, `terminal` or `channels`.
+  openDestination,
+
+  /// Share the chat named by `id` with the app's share sheet, which shows
+  /// once the drawer has gone.
+  shareChat,
+
+  /// Open the Hermes session named by `id`, as `hermes.sessions` gives it.
+  openHermesSession,
+
+  /// Start a chat with Hermes, as the Hermes history's New Chat does.
+  newHermesChat,
+
+  /// Show the Scheduled Agents sheet, once the drawer has gone.
+  openScheduledAgents,
+
+  /// Open the Bot Chat of the bot named by `id` (its profile name).
+  openHermesBot,
+
+  /// Open the Hermes room named by `id`.
+  openHermesRoom,
+
+  /// Show the sheet that makes a Hermes room, once the drawer has gone.
+  newHermesRoom,
+}
+
+class PlatformNativeDrawerHandOff {
+  PlatformNativeDrawerHandOff({required this.kind, this.id});
+
+  PlatformNativeDrawerHandOffKind kind;
+  String? id;
+}
+
+/// How Flutter took a hand-off.
+enum PlatformNativeDrawerHandOffOutcome {
+  /// Done: the drawer closes.
+  committed,
+
+  /// Dropped, as when something newer took over: the drawer stays. Settings
+  /// is the exception: it waits for the drawer to go before it opens, so
+  /// when it is dropped the drawer has already gone.
+  cancelled,
+
+  /// It did not work, and Flutter shows its usual message, which it draws
+  /// under the drawer: the drawer closes so it can be read.
+  failed,
+
+  /// This build does not do it yet: the drawer stays.
+  unsupported,
+}
+
+/// A native drawer over the live Flutter view, iOS only. Flutter keeps its
+/// view in the window and keeps drawing; it recognises the opening drag
+/// (it alone knows which of its own views own a sideways drag) and streams
+/// it here, and the drawer finishes or cancels the movement on release.
+/// Builds without native screens and Android answer `false` to `open` and
+/// `dragStarted` and ignore the rest.
+@HostApi()
+abstract class NativeDrawerHostApi {
+  /// Slides the drawer in. False when it cannot show now: this build has
+  /// none, or something is presented over Flutter.
+  bool open(PlatformNativeDrawerRequest request);
+
+  /// Flutter's opening drag began: the drawer appears, closed, to follow it.
+  /// False as for [open].
+  bool dragStarted(PlatformNativeDrawerRequest request);
+
+  /// The drag is [offset] points toward open from where it began. The touch
+  /// happened at [touchMicros] on the clock of iOS's touch timestamps, or 0
+  /// in a release build, which measures nothing.
+  void dragMoved(double offset, int touchMicros);
+
+  /// The drag ended, moving at [velocity] points a second toward open: the
+  /// drawer settles open or closed.
+  void dragEnded(double velocity);
+
+  /// Slides the drawer away, if it is up: Flutter went somewhere else.
+  void close();
+
+  /// What Flutter shows changed while the drawer is up.
+  void update(PlatformNativeDrawerShown shown);
+}
+
+@FlutterApi()
+abstract class NativeDrawerFlutterApi {
+  /// Asks Flutter to act, then acts on the answer
+  /// ([PlatformNativeDrawerHandOffOutcome]).
+  @async
+  PlatformNativeDrawerHandOffOutcome handOff(
+    PlatformNativeDrawerHandOff request,
+  );
+
+  /// The drawer has gone, or did not show after all.
+  void closed();
+
+  /// The drawer shows the archived chats, or no longer does. They page into
+  /// the chat list the app's sidebar shares: while they show, the sidebar
+  /// leaves that list's archived chats as they are, and sets them back after.
+  void archivedShown(bool shown);
+
+  /// The drawer's switcher picked [history], `chats` or `hermes`: the
+  /// sidebar shows it from now on, in the drawer and without it.
+  void historySelected(String history);
+}
+
 /// Android only. Writes images to the shared Pictures collection.
 @HostApi()
 abstract class ImageGalleryHostApi {
@@ -1321,6 +1588,15 @@ abstract class ImageGalleryHostApi {
 
   @async
   void saveImage(String path, String mimeType, String displayName);
+}
+
+/// Android only. The certificate authorities the user installed in Settings,
+/// each as PEM text.
+@HostApi()
+abstract class UserCertificatesHostApi {
+  /// Async so the host reads the store off its main thread.
+  @async
+  List<String> userCaCertificates();
 }
 
 @HostApi()
@@ -1608,4 +1884,67 @@ abstract class PushFlutterApi {
   /// The push service dropped [sid] (UnifiedPush unregistered it).
   void onUnregistered(String sid);
   void onUnifiedPushEndpoint(String sid, String endpoint);
+}
+
+/// How a system-browser sign-in ended.
+enum PlatformBrowserAuthOutcome { success, cancelled, unavailable, failed }
+
+/// A sign-in page to open in the system browser, and the redirect that ends
+/// it. The redirect is matched exactly: scheme, host (empty when the redirect
+/// has none, as `com.googleusercontent.apps.<id>:/oauth2redirect` does) and
+/// path.
+class PlatformBrowserAuthRequest {
+  PlatformBrowserAuthRequest({
+    required this.authorizationUrl,
+    required this.callbackScheme,
+    required this.callbackHost,
+    required this.callbackPath,
+    required this.preferEphemeralSession,
+  });
+
+  String authorizationUrl;
+  String callbackScheme;
+  String callbackHost;
+  String callbackPath;
+
+  /// Asks the browser not to share cookies with its other sessions.
+  bool preferEphemeralSession;
+}
+
+class PlatformBrowserAuthResult {
+  PlatformBrowserAuthResult({
+    required this.outcome,
+    this.callbackUrl,
+    this.errorCode,
+    this.channel,
+  });
+
+  PlatformBrowserAuthOutcome outcome;
+
+  /// The redirect the browser ended on, for [PlatformBrowserAuthOutcome.success].
+  String? callbackUrl;
+
+  /// Why the sign-in did not finish: `presentation_failed`, `no_browser`,
+  /// `start_failed`, `unexpected_callback`, `auth_tab_required`,
+  /// `superseded` or `invalid_request`.
+  String? errorCode;
+
+  /// The browser surface used: `web_authentication_session` (iOS),
+  /// `auth_tab`, `custom_tabs` or `external_browser` (Android).
+  String? channel;
+}
+
+/// iOS and Android. Runs a sign-in page in the system browser, where
+/// passkeys and security keys work, and returns the redirect it ends on.
+/// The host ends every sign-in with a [PlatformBrowserAuthResult]; only a
+/// failure of the channel itself throws, as a `PlatformException`.
+@HostApi()
+abstract class BrowserAuthHostApi {
+  /// Completes when the browser reaches the redirect, is dismissed, or
+  /// fails. Starting another sign-in ends this one as `superseded`.
+  @async
+  PlatformBrowserAuthResult authenticate(PlatformBrowserAuthRequest request);
+
+  /// Ends the sign-in in progress as cancelled, if any.
+  void cancel();
 }

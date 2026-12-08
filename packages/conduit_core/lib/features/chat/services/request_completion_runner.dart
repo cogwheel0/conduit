@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/database/app_database.dart';
@@ -12,10 +13,12 @@ import 'package:conduit_core/sync/sync_api_client.dart'
 
 import 'package:conduit_core/providers/app_providers.dart';
 
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -112,6 +115,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
       api: ownedConversationSession.api,
       authSessionEpoch: ownedConversationSession.authSessionEpoch,
       contextWasCoherent: true,
+      authSnapshot: ownedConversationSession.api?.captureAuthSnapshot(),
     );
 
     void requireCurrentConversationOwner() {
@@ -122,6 +126,69 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
     }
 
     requireCurrentConversationOwner();
+
+    if (decoded.held) {
+      // The request went out and the server held its question; settling it
+      // did not finish. A Stop since reaches nothing on the server.
+      await settleHeldOpenWebUiCompletion(
+        _liveOwnerOf(owner) ?? _ref,
+        api: owner.api,
+        owner: owner,
+        questionId: decoded.heldQuestionId,
+        assistantMessageIds: <String>{
+          assistantMessageId,
+          ...?decoded.comparison?.slots.map((slot) => slot.assistantMessageId),
+        },
+        earlierHoldIds: decoded.heldEarlierIds,
+      );
+      return;
+    }
+
+    if (decoded.stopped) {
+      await settleStoppedOpenWebUiCompletion(
+        _ref,
+        api: owner.api,
+        owner: owner,
+        assistantMessageIds: <String>{
+          assistantMessageId,
+          ...?decoded.comparison?.slots.map((slot) => slot.assistantMessageId),
+        },
+      );
+      return;
+    }
+
+    // Whether a Stop reached this op since it was claimed, settling its
+    // [answers] as stopped if so. Called right before the request goes. A run
+    // resumed after a restart has no send registered in memory, so a Stop
+    // before this is only on the op. The answers' send is registered, then
+    // the op is read under the chat lock, behind any Stop's write already
+    // asked for. A Stop while it is read is only in memory, its write queued
+    // behind the read: both are asked.
+    Future<bool> settledIfStopped(Iterable<String> answers) async {
+      final api = owner.api;
+      if (api is ApiService) {
+        for (final id in answers) {
+          api.beginSend(id, adopt: true);
+        }
+      }
+      final marked = await _ref
+          .read(chatLocksProvider)
+          .runExclusive(
+            chatId,
+            () => db.outboxDao.completionStopped(chatId, assistantMessageId),
+          );
+      requireCurrentConversationOwner();
+      if (!marked && !(api is ApiService && answers.any(api.sendStopped))) {
+        return false;
+      }
+      await settleStoppedOpenWebUiCompletion(
+        _ref,
+        api: api,
+        owner: owner,
+        assistantMessageIds: answers,
+      );
+      return true;
+    }
 
     // Streaming-conflict guard (R5): if a LIVE interactive stream owns this
     // exact chat, unsent work defers so it can never clobber that stream. The
@@ -174,6 +241,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
         owner: owner,
         requireCurrentConversationOwner: requireCurrentConversationOwner,
         deferIfTargetIsBusy: deferIfTargetIsBusy,
+        settledIfStopped: settledIfStopped,
       );
       return;
     }
@@ -205,7 +273,8 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
       );
       return;
     }
-    final completionWasSubmitted = _placeholderMarkedSubmitted(placeholder);
+    final completionWasSubmitted =
+        decoded.submitted || _placeholderMarkedSubmitted(placeholder);
     // Once the POST crossed the server boundary this op is pull-only recovery;
     // another live stream must not prevent collecting the accepted response.
     if (!completionWasSubmitted) {
@@ -264,6 +333,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
       // runQueuedCompletion; the stream final + D-07 echo land on the SAME
       // assistantMessageId row (R8 one-row-per-turn). [live] is the root, or
       // the chat session scope that has this chat open.
+      if (await settledIfStopped([assistantMessageId])) return;
       await runQueuedCompletion(
         live,
         chatId: chatId,
@@ -279,6 +349,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
         sessionIdOverride: decoded.sessionIdOverride,
         completionOwner: owner,
         chatSettings: decoded.chatSettings,
+        askToQueue: decoded.queue,
       );
       return;
     }
@@ -287,8 +358,9 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
     // mutation. Builds the request from this chat's DB rows.
     final rows = await db.messagesDao.getForChat(chatId);
     requireCurrentConversationOwner();
+    // The turn's own branch, whatever the chat shows: its answer is its leaf.
     final conversation = await assembleConversationGuarded(
-      chatRow,
+      chatRow.copyWith(currentMessageId: Value(assistantMessageId)),
       rows,
       offload: (envelope) => _ref
           .read(workerManagerProvider)
@@ -299,6 +371,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
           ),
     );
     requireCurrentConversationOwner();
+    if (await settledIfStopped([assistantMessageId])) return;
     await runHeadlessCompletion(
       _ref,
       chatId: chatId,
@@ -316,6 +389,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
       sessionIdOverride: decoded.sessionIdOverride,
       completionOwner: owner,
       chatSettings: decoded.chatSettings,
+      askToQueue: decoded.queue,
     );
   }
 
@@ -351,6 +425,7 @@ extension on ChatRequestCompletionRunner {
     required void Function() requireCurrentConversationOwner,
     required void Function({Set<String>? ownedAssistantIds})
     deferIfTargetIsBusy,
+    required Future<bool> Function(Iterable<String> answers) settledIfStopped,
   }) async {
     final slotIds = [for (final slot in group.slots) slot.assistantMessageId];
     final ownIds = slotIds.toSet();
@@ -396,10 +471,13 @@ extension on ChatRequestCompletionRunner {
       );
       return;
     }
-    final accepted = rows.values.any(
-      (row) =>
-          _placeholderMarkedSubmitted(row) || _placeholderMarkedComplete(row),
-    );
+    final accepted =
+        decoded.submitted ||
+        rows.values.any(
+          (row) =>
+              _placeholderMarkedSubmitted(row) ||
+              _placeholderMarkedComplete(row),
+        );
     // Once the POST crossed the server boundary this op is pull-only recovery;
     // another live stream must not prevent collecting the accepted answers.
     if (!accepted) deferIfTargetIsBusy(ownedAssistantIds: ownIds);
@@ -448,7 +526,7 @@ extension on ChatRequestCompletionRunner {
         liveOwner,
         chatId: chatId,
         group: group,
-        messages: activeMessages,
+        messages: messagesThroughAnswers(activeMessages, slotIds.toSet()),
         conversation: liveOwner.read(activeConversationProvider),
         live: true,
         toolIds: decoded.toolIds,
@@ -463,6 +541,7 @@ extension on ChatRequestCompletionRunner {
         chatSettings: decoded.chatSettings,
         recoveryAttempts: _recoveryAttempts,
         recoveryDelay: _recoveryDelay,
+        settledIfStopped: () => settledIfStopped(slotIds),
       );
       return;
     }
@@ -470,7 +549,7 @@ extension on ChatRequestCompletionRunner {
     final messageRows = await db.messagesDao.getForChat(chatId);
     requireCurrentConversationOwner();
     final conversation = await assembleConversationGuarded(
-      chatRow,
+      chatRow.copyWith(currentMessageId: Value(slotIds.first)),
       messageRows,
       offload: (envelope) => _ref
           .read(workerManagerProvider)
@@ -500,6 +579,7 @@ extension on ChatRequestCompletionRunner {
       chatSettings: decoded.chatSettings,
       recoveryAttempts: _recoveryAttempts,
       recoveryDelay: _recoveryDelay,
+      settledIfStopped: () => settledIfStopped(slotIds),
     );
   }
 }

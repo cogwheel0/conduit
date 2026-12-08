@@ -2,6 +2,7 @@ import 'package:conduit_core/utils/unicode_prefix.dart';
 
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/utils/hermes_time_parsing.dart';
+import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 
 const int kMaxHermesJobNameCharacters = 200;
 const int kMaxHermesJobPromptCharacters = 5000;
@@ -145,6 +146,15 @@ class HermesJobStopUnsupportedException implements Exception {
 
   @override
   String toString() => 'This Hermes server cannot stop running jobs.';
+}
+
+/// A job read again before a change is no longer listed: it was deleted
+/// meanwhile, so the change is not made.
+class HermesJobNotFoundException implements Exception {
+  const HermesJobNotFoundException();
+
+  @override
+  String toString() => 'This Hermes job no longer exists.';
 }
 
 /// A Hermes scheduled job (`/api/jobs/*`): a prompt run on a cron, interval,
@@ -376,4 +386,57 @@ class HermesJob {
     final normalized = bounded.trim();
     return normalized.isEmpty ? null : normalized;
   }
+}
+
+/// Whether the Hermes history offers Scheduled Agents: unless the server
+/// says it has no jobs ([capabilities] null while they load).
+bool hermesJobsOffered(HermesCapabilities? capabilities) =>
+    capabilities?.jobs ?? true;
+
+/// What the Scheduled Agents row says under its title.
+enum HermesSchedulesSummaryKind {
+  /// The jobs are on their way, none read yet.
+  loading,
+
+  /// They could not be read.
+  unavailable,
+
+  /// There are none.
+  none,
+
+  /// [HermesSchedulesSummary.active] of [HermesSchedulesSummary.total] are on.
+  active,
+}
+
+typedef HermesSchedulesSummary = ({
+  HermesSchedulesSummaryKind kind,
+  int active,
+  int total,
+});
+
+/// The Scheduled Agents row's subtitle for [jobs], the list last read (null
+/// before one has been), while a read is [loading] or after one [failed]: a
+/// list read always says what it holds.
+HermesSchedulesSummary hermesSchedulesSummary(
+  List<HermesJob>? jobs, {
+  required bool loading,
+  required bool failed,
+}) {
+  if (jobs == null) {
+    return (
+      kind: failed && !loading
+          ? HermesSchedulesSummaryKind.unavailable
+          : HermesSchedulesSummaryKind.loading,
+      active: 0,
+      total: 0,
+    );
+  }
+  if (jobs.isEmpty) {
+    return (kind: HermesSchedulesSummaryKind.none, active: 0, total: 0);
+  }
+  return (
+    kind: HermesSchedulesSummaryKind.active,
+    active: jobs.where((job) => job.enabled).length,
+    total: jobs.length,
+  );
 }

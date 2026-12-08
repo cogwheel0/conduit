@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/utils/source_reference_helper.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 
 import '../compiled_markdown_document.dart';
@@ -105,6 +106,10 @@ class InlineRenderer {
 
   /// Optional source references for citation badges.
   final List<ChatSourceReference>? sources;
+
+  late final List<int> _sourceNumbers = SourceReferenceHelper.citationNumbers(
+    sources ?? const <ChatSourceReference>[],
+  );
 
   /// Callback when a citation badge is tapped.
   final void Function(int sourceIndex)? onSourceTap;
@@ -362,8 +367,8 @@ class InlineRenderer {
     }
 
     final indices = sourceIds
-        .map((id) => id - 1)
-        .where((index) => index >= 0 && index < sourceList.length)
+        .map(_sourceNumbers.indexOf)
+        .where((index) => index >= 0)
         .toList(growable: false);
     if (indices.isEmpty) return const SizedBox.shrink();
 
@@ -388,7 +393,7 @@ class InlineRenderer {
     if (sourceList == null || sourceList.isEmpty || sourceIds.isEmpty) {
       return false;
     }
-    return sourceIds.every((id) => id > 0 && id <= sourceList.length);
+    return sourceIds.every(_sourceNumbers.contains);
   }
 
   List<InlineSpan> _renderElement(

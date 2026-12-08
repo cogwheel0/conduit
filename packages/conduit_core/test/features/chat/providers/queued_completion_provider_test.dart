@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:conduit_core/sync/sync_api_client.dart' show kStaleParentError;
 import 'package:test/test.dart';
 
 import 'package:conduit_core/database/app_database.dart';
@@ -254,25 +255,176 @@ void main() {
     ).contains(update);
   });
 
-  test(
-    'an answer behind an update tried only once shows nothing yet',
-    () async {
-      const chatId = 'c1';
-      const assistantId = 'a1';
-      final update = await db.transaction(
-        () => db.outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId),
-      );
-      await enqueueCompletion(chatId, assistantId);
-      await db.outboxDao.markFailedRetryable(
-        update,
-        error: 'Connection closed',
-        nextAttemptAt: 1,
-      );
+  test('an answer held up behind a request refused for its gone parent shows '
+      'as that one does; Remove on it drops only its own request and answer, '
+      'and removing the refused one lets the next go on', () async {
+    const chatId = 'c1';
+    await db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: chatId,
+            title: 'Herbs',
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+        );
+    for (final (index, id) in ['a0', 'a1', 'a2'].indexed) {
+      await db
+          .into(db.messages)
+          .insert(
+            MessagesCompanion.insert(
+              id: id,
+              chatId: chatId,
+              role: 'assistant',
+              content: '',
+              createdAt: index + 1,
+              orderIndex: index,
+              payload: '{}',
+            ),
+          );
+    }
+    final blocker = await enqueueCompletion(chatId, 'a0');
+    await enqueueCompletion(chatId, 'a1');
+    final next = await enqueueCompletion(chatId, 'a2');
+    await db.outboxDao.markParked(blocker, error: kStaleParentError);
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        isOnlineProvider.overrideWith((ref) => true),
+        syncEngineProvider.overrideWith(_NoopSyncEngine.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(activeConversationProvider.notifier).set(conv(chatId));
+    final heldInfo = await firstInfo(container, 'a1');
+    check(heldInfo).isNotNull()
+      ..has((i) => i.parentGone, 'parentGone').isTrue()
+      ..has((i) => i.showsFailed, 'showsFailed').isTrue();
 
-      final container = makeContainer(online: true, chatId: chatId);
-      check(await firstInfo(container, assistantId)).isNull();
-    },
-  );
+    Future<List<int>> ops() async => [
+      for (final op in await db.select(db.outboxOps).get())
+        if (op.kind == OutboxKind.requestCompletion.name) op.seq,
+    ];
+    Future<List<String>> answers() async => [
+      for (final m in await db.select(db.messages).get()) m.id,
+    ];
+    final blockerBefore = await db.outboxDao.opBySeq(blocker);
+    final refused = await firstInfo(container, 'a0');
+
+    // Remove on the held-up answer: its own request and empty answer go;
+    // the refused request is left exactly as it was.
+    await container.read(queuedCompletionActionsProvider).cancel(heldInfo!);
+    check(await ops()).deepEquals([blocker, next]);
+    check(await answers()).unorderedEquals(['a0', 'a2']);
+    final blockerAfter = await db.outboxDao.opBySeq(blocker);
+    check(blockerAfter).isNotNull()
+      ..has((op) => op.status, 'status').equals(blockerBefore!.status)
+      ..has((op) => op.lastError, 'lastError').equals(kStaleParentError)
+      ..has((op) => op.payload, 'payload').equals(blockerBefore.payload);
+
+    // Remove on the refused one: the answer behind it goes on.
+    await container.read(queuedCompletionActionsProvider).cancel(refused!);
+    check(await ops()).deepEquals([next]);
+    check(await answers()).deepEquals(['a2']);
+    // First in its chat's queue now, and still pending: nothing holds it.
+    check(
+      await db.outboxDao.opBySeq(next),
+    ).isNotNull().has((op) => op.status, 'status').equals(OutboxStatus.pending);
+  });
+
+  test('Retry read before an answer\'s blocker was refused for its gone '
+      'parent leaves the blocker parked', () async {
+    const chatId = 'c1';
+    final blocker = await enqueueCompletion(chatId, 'a0');
+    await enqueueCompletion(chatId, 'a1');
+    await db.outboxDao.markParked(blocker, error: 'Bad request');
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        isOnlineProvider.overrideWith((ref) => true),
+        syncEngineProvider.overrideWith(_NoopSyncEngine.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(activeConversationProvider.notifier).set(conv(chatId));
+    final info = await firstInfo(container, 'a1');
+    check(info)
+        .isNotNull()
+        .has((i) => i.blockedBySeq, 'blockedBySeq')
+        .equals(blocker);
+    await db.outboxDao.markParked(blocker, error: kStaleParentError);
+
+    final actions = container.read(queuedCompletionActionsProvider);
+    await actions.retry(info!);
+    await actions.retryWithoutReasoningEffort(info);
+
+    final op = await db.outboxDao.opBySeq(blocker);
+    check(op?.status).equals(OutboxStatus.failed);
+    check(op?.lastError).equals(kStaleParentError);
+  });
+
+  test('Retry read before the server refused a request for its gone parent '
+      'does not send it again', () async {
+    const chatId = 'c1';
+    const assistantId = 'a1';
+    final seq = await enqueueCompletion(chatId, assistantId);
+    await db.outboxDao.markParked(seq, error: 'Bad request');
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        isOnlineProvider.overrideWith((ref) => true),
+        syncEngineProvider.overrideWith(_NoopSyncEngine.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(activeConversationProvider.notifier).set(conv(chatId));
+    final info = await firstInfo(container, assistantId);
+    check(info).isNotNull().has((i) => i.parentGone, 'parentGone').isFalse();
+    // Sent again meanwhile, and refused: the message it follows is gone.
+    await db.outboxDao.markParked(seq, error: kStaleParentError);
+
+    final actions = container.read(queuedCompletionActionsProvider);
+    await actions.retry(info!);
+    await actions.retryWithoutReasoningEffort(info);
+
+    final op = await db.outboxDao.opBySeq(seq);
+    check(op?.status).equals(OutboxStatus.failed);
+    check(op?.lastError).equals(kStaleParentError);
+  });
+
+  // Once the connection is gone the drainer tries nothing until it is back,
+  // so an op that failed once waits for it.
+  for (final online in [true, false]) {
+    test(
+      'an answer behind an update tried only once shows '
+      '${online ? 'nothing yet' : 'as queued once the connection is gone'}',
+      () async {
+        const chatId = 'c1';
+        const assistantId = 'a1';
+        final update = await db.transaction(
+          () =>
+              db.outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId),
+        );
+        await enqueueCompletion(chatId, assistantId);
+        await db.outboxDao.markFailedRetryable(
+          update,
+          error: 'Connection closed',
+          nextAttemptAt: 1,
+        );
+
+        final container = makeContainer(online: online, chatId: chatId);
+        final info = await firstInfo(container, assistantId);
+        if (online) {
+          check(info).isNull();
+        } else {
+          check(info).isNotNull()
+            ..has((i) => i.blockedBySeq, 'blockedBySeq').equals(update)
+            ..has((i) => i.isOffline, 'isOffline').isTrue();
+        }
+      },
+    );
+  }
 
   test('an offline-deferred completion surfaces the banner', () async {
     const chatId = 'c1';
@@ -331,22 +483,36 @@ void main() {
     },
   );
 
-  test('a single transient retry (attempts=1) stays hidden — no flash on the '
-      'cold-connection first send', () async {
-    const chatId = 'c1';
-    const assistantId = 'a1';
-    final seq = await enqueueCompletion(chatId, assistantId);
-    // First attempt failed transiently (e.g. cold connection); auto-retry
-    // scheduled with backoff. attempts -> 1, non-offline error.
-    await db.outboxDao.markFailedRetryable(
-      seq,
-      error: 'Connection closed',
-      nextAttemptAt: 1,
-    );
+  // Once the connection is gone the drainer tries nothing until it is back,
+  // so the retry that hides a single failure online waits for it.
+  for (final online in [true, false]) {
+    test(
+      'a single transient retry (attempts=1) '
+      '${online ? 'stays hidden — no flash on the cold-connection first send' : 'shows as queued once the connection is gone'}',
+      () async {
+        const chatId = 'c1';
+        const assistantId = 'a1';
+        final seq = await enqueueCompletion(chatId, assistantId);
+        // First attempt failed transiently (e.g. cold connection); auto-retry
+        // scheduled with backoff. attempts -> 1, non-offline error.
+        await db.outboxDao.markFailedRetryable(
+          seq,
+          error: 'Connection closed',
+          nextAttemptAt: 1,
+        );
 
-    final container = makeContainer(online: true, chatId: chatId);
-    check(await firstInfo(container, assistantId)).isNull();
-  });
+        final container = makeContainer(online: online, chatId: chatId);
+        final info = await firstInfo(container, assistantId);
+        if (online) {
+          check(info).isNull();
+        } else {
+          check(info).isNotNull()
+            ..has((i) => i.isOffline, 'isOffline').isTrue()
+            ..has((i) => i.lastError, 'lastError').equals('Connection closed');
+        }
+      },
+    );
+  }
 
   test('a stalled completion (attempts >= 2) surfaces the banner', () async {
     const chatId = 'c1';
@@ -987,10 +1153,11 @@ void main() {
         ..has((d) => d.lastError, 'lastError').equals('nope');
     });
 
-    test('a stuck note or folder op sharing a chat\'s id holds none of its '
-        'answers up', () {
+    test('a stuck note or folder op sharing a chat\'s id, or a parked message '
+        'delete, holds none of its answers up', () {
       // Notes and folders run in their own domains; their ids are not kept
-      // apart from chats' in the outbox.
+      // apart from chats' in the outbox. A parked message delete holds up no
+      // later op of its chat.
       final shown = queuedCompletionDisplaysOf([
         op(
           OutboxKind.noteUpdate,
@@ -999,6 +1166,12 @@ void main() {
           lastError: 'nope',
         ),
         op(OutboxKind.folderUpsert, attempts: 3, lastError: 'boom'),
+        op(
+          OutboxKind.deleteMessages,
+          status: OutboxStatus.failed,
+          attempts: 1,
+          lastError: 'forbidden',
+        ),
         op(OutboxKind.requestCompletion, answer: 'a1'),
       ], isOnline: true);
 

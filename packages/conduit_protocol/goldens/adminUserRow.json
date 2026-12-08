@@ -1,0 +1,12 @@
+{
+  "id": "user-1",
+  "name": "Juniper Vale",
+  "email": "juniper.vale@example.test",
+  "role": "pending",
+  "lastActiveAt": 1764940000000,
+  "createdAt": 1764930000000,
+  "groupIds": [
+    "group-2",
+    "group-5"
+  ]
+}

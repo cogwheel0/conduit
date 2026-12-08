@@ -247,7 +247,7 @@
   "slovak": "Slovenčina",
   "polish": "Polnisch",
   "deleteMessagesTitle": "Nachrichten löschen",
-  "deleteMessagesMessage": "{count} Nachrichten löschen?",
+  "deleteMessagesMessage": "{count, plural, =1{1 Nachricht löschen?} other{{count} Nachrichten löschen?}}",
   "@deleteMessagesMessage": {
     "placeholders": {
       "count": {
@@ -986,6 +986,84 @@
   "ssoAuthenticating": "Anmeldung läuft…",
   "ssoAuthFailed": "SSO-Authentifizierung fehlgeschlagen",
   "ssoLoadingLogin": "Anmeldeseite wird geladen…",
+  "browserSignInContinueSubtitle": "Funktioniert mit Passkeys und Sicherheitsschlüsseln",
+  "browserSignInWaiting": "Warte auf den Browser…",
+  "browserSignInUseInApp": "In-App-Anmeldung verwenden",
+  "browserSignInSettings": "Einstellungen für die Browser-Anmeldung…",
+  "browserSignInSetUp": "Browser-Anmeldung einrichten (Passkeys)",
+  "browserSignInHttpWarning": "Die Adresse dieses Servers verwendet http, deine Anmeldung geht also unverschlüsselt über das Netzwerk. Verwende nach Möglichkeit eine https-Adresse.",
+  "browserSignInSessionExpired": "Deine Browser-Anmeldung ist abgelaufen. Melde dich erneut an.",
+  "browserSignInSettingsTitle": "Browser-Anmeldung",
+  "browserSignInSettingsDescription": "Melde dich über den Browser dieses Geräts an, in dem Passkeys und Sicherheitsschlüssel funktionieren. Dein Identitätsanbieter braucht einen für Conduit registrierten Client.",
+  "browserSignInSharedNote": "Diese Einstellungen gelten für alle Konten auf diesem Server.",
+  "browserSignInUnavailable": "Dieser Server kann die Browser-Anmeldung gerade nicht nutzen. Sie erfordert Open WebUI 0.8 oder neuer mit Anmeldung über OpenID Connect, Microsoft oder Google.",
+  "browserSignInProvider": "Anbieter",
+  "browserSignInClientId": "Client-ID",
+  "browserSignInClientIdHint": "Die ID des für Conduit registrierten Clients",
+  "browserSignInAdvanced": "Erweitert",
+  "browserSignInIssuer": "Aussteller (Issuer)",
+  "browserSignInIssuerDescription": "Nur nötig, wenn Conduit deinen Identitätsanbieter nicht findet. Gib seinen Aussteller (Issuer) oder die URL seines Discovery-Dokuments ein.",
+  "browserSignInRedirectUri": "Weiterleitungs-URI",
+  "browserSignInRedirectUriDescription": "Registriere diese Weiterleitungs-URI beim Client. Tippe, um sie zu kopieren.",
+  "browserSignInGoogleClientIdHint": "Gib die Client-ID eines Google-Clients vom Typ iOS ein, um seine Weiterleitungs-URI zu sehen.",
+  "browserSignInTest": "Testen",
+  "browserSignInTestIdentityProvider": "Identitätsanbieter",
+  "browserSignInTestFound": "{issuer} gefunden",
+  "@browserSignInTestFound": {
+    "placeholders": {
+      "issuer": {
+        "type": "String",
+        "example": "https://id.example.com"
+      }
+    }
+  },
+  "browserSignInTestExchange": "Token-Austausch",
+  "browserSignInTestExchangeOn": "Aktiviert",
+  "browserSignInRemove": "Entfernen",
+  "browserSignInRemoveTitle": "Browser-Anmeldung entfernen?",
+  "browserSignInRemoveMessage": "Konten auf diesem Server, die sich über den Browser angemeldet haben, müssen sich erneut anmelden.",
+  "browserSignInChecklistTitle": "Auf dem Server und beim Identitätsanbieter",
+  "browserSignInChecklistExchange": "Open WebUI 0.8 oder neuer, mit ENABLE_OAUTH_TOKEN_EXCHANGE=true.",
+  "browserSignInChecklistClient": "Ein öffentlicher Client mit PKCE und ohne Client-Secret, mit der obigen Weiterleitungs-URI und den Scopes openid, email, profile und offline_access.",
+  "browserSignInChecklistUsers": "Jeder Benutzer meldet sich zuerst einmal im Web an: Der Token-Austausch legt keine Konten an.",
+  "browserSignInChecklistMicrosoft": "Microsoft: Setze OAUTH_MERGE_ACCOUNTS_BY_EMAIL=true. Es ordnet Benutzer bei allen Anbietern per E-Mail-Adresse zu, verwende es also nur, wenn jeder Anbieter E-Mail-Adressen verifiziert.",
+  "browserSignInChecklistGoogle": "Google: Verwende einen Client vom Typ iOS. Seine Weiterleitungs-URI ergibt sich aus seiner Client-ID.",
+  "browserSignInChecklistTrustedClients": "Wenn der Anbieter Token-Introspektion unterstützt, setze OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS so, dass es die ID dieses Clients enthält (Open WebUI 0.11 oder neuer). Ohne diese Einstellung kann jede App, die ein Token eines Benutzers von diesem Anbieter besitzt, es gegen dessen Open-WebUI-Sitzung eintauschen.",
+  "browserSignInChecklistNoClientCheck": "Dieser Anbieter funktioniert nur, wenn OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS nicht gesetzt ist, da er keine Token-Introspektion unterstützt. Die Liste gilt für alle Anbieter des Servers, ohne sie kann also jede App, die ein Token eines Benutzers von einem dieser Anbieter besitzt, es gegen dessen Open-WebUI-Sitzung eintauschen. Aktiviere den Token-Austausch nur, wenn du das in Kauf nimmst.",
+  "browserSignInChecklistClaims": "Wenn Open WebUI Rollen oder Gruppen aus Claims übernimmt, gib diesem Client dieselben Claims.",
+  "browserSignInErrorBrowserUnavailable": "Kein Browser auf diesem Gerät kann die Anmeldung ausführen. Verwende stattdessen die In-App-Anmeldung.",
+  "browserSignInErrorAuthTabRequired": "Die Google-Anmeldung braucht einen Browser, der Auth Tab unterstützt, etwa Chrome. Lege einen solchen als Standardbrowser fest oder verwende die In-App-Anmeldung.",
+  "browserSignInErrorPresentationFailed": "Der Browser konnte nicht über der App geöffnet werden. Versuche es erneut.",
+  "browserSignInErrorInvalidClientId": "Das ist keine Google-Client-ID. Sie endet auf .apps.googleusercontent.com.",
+  "browserSignInErrorProxySignInRequired": "Etwas vor diesem Server hat eine eigene Anmeldung verlangt. Verwende stattdessen die In-App-Anmeldung.",
+  "browserSignInErrorProbeNotFound": "Dieser Server bietet keine Anmeldung mit diesem Anbieter an.",
+  "browserSignInErrorProviderNotConfigured": "Open WebUI hat diesen Anbieter nicht für den Token-Austausch eingerichtet.",
+  "browserSignInErrorDiscoveryNotFound": "Dein Identitätsanbieter wurde nicht gefunden. Gib seinen Aussteller (Issuer) in den Einstellungen für die Browser-Anmeldung ein.",
+  "browserSignInErrorInvalidIssuer": "Der Aussteller ist keine gültige https-URL.",
+  "browserSignInErrorEndpointMismatch": "Dieser Aussteller ist nicht der Identitätsanbieter, den dieser Server für die Anmeldung nutzt.",
+  "browserSignInErrorInsecureIdp": "Der Identitätsanbieter muss https verwenden.",
+  "browserSignInErrorCallbackMismatch": "Der Browser kam mit einer unerwarteten Antwort zurück. Versuche es erneut.",
+  "browserSignInErrorStateMismatch": "Die zurückgekommene Anmeldung ist nicht die, die Conduit gestartet hat. Versuche es erneut.",
+  "browserSignInErrorIssuerMismatch": "Die Anmeldung kam von einem anderen Identitätsanbieter zurück. Versuche es erneut.",
+  "browserSignInErrorNonceMismatch": "Die Antwort des Identitätsanbieters passt nicht zu dieser Anmeldung. Versuche es erneut.",
+  "browserSignInErrorAccessDenied": "Die Anmeldung wurde abgelehnt.",
+  "browserSignInErrorClientRejected": "Der Identitätsanbieter akzeptiert diesen Client nicht. Prüfe die Client-ID, ob der Client öffentlich ist, und seine Weiterleitungs-URI.",
+  "browserSignInErrorIdpError": "Der Identitätsanbieter konnte die Anmeldung nicht abschließen. Versuche es erneut.",
+  "browserSignInErrorRefreshExpired": "Deine Anmeldung beim Identitätsanbieter ist abgelaufen. Melde dich erneut an.",
+  "browserSignInErrorConfigMismatch": "Die Einstellungen für die Browser-Anmeldung dieses Servers haben sich geändert. Melde dich erneut an.",
+  "browserSignInErrorExchangeDisabled": "Der Token-Austausch ist auf diesem Server deaktiviert. Ein Administrator kann ihn mit ENABLE_OAUTH_TOKEN_EXCHANGE=true aktivieren.",
+  "browserSignInErrorServerTooOld": "Dieser Server ist zu alt für die Browser-Anmeldung. Er benötigt Open WebUI 0.8 oder neuer.",
+  "browserSignInErrorCannotDetermineClient": "Open WebUI akzeptiert nur Tokens, die für aufgeführte Clients ausgestellt wurden, und konnte beim Identitätsanbieter nicht erfragen, für welchen Client dieses Token ausgestellt wurde. Verwende die In-App-Anmeldung oder bitte einen Administrator, OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS zu prüfen: Es setzt Token-Introspektion voraus, die Google und Microsoft nicht haben.",
+  "browserSignInErrorAccessProhibited": "Open WebUI hat dieses Konto abgelehnt. Möglicherweise sind seine E-Mail-Domain, seine Rolle oder dieser Client nicht zugelassen.",
+  "browserSignInErrorMissingClaims": "Der Identitätsanbieter hat die E-Mail-Adresse oder ID des Kontos nicht übermittelt. Erlaube für diesen Client die Scopes email und profile.",
+  "browserSignInErrorUserNotFound": "Zu dieser Anmeldung gibt es noch kein Open WebUI-Konto. Melde dich einmal im Web an und versuche es dann erneut.",
+  "browserSignInErrorUserMismatch": "Diese Anmeldung gehört zu einem anderen Open WebUI-Benutzer als dieses Konto.",
+  "browserSignInErrorTokenRejected": "Open WebUI konnte die Anmeldung beim Identitätsanbieter nicht prüfen. Versuche es erneut.",
+  "browserSignInErrorAuthenticationChanged": "Deine Anmeldung hat sich in der Zwischenzeit auf dem Server geändert. Versuche es erneut.",
+  "browserSignInErrorRateLimited": "Zu viele Anmeldeversuche. Warte einen Moment und versuche es dann erneut.",
+  "browserSignInErrorNetwork": "Server oder Identitätsanbieter nicht erreichbar. Prüfe deine Verbindung.",
+  "browserSignInErrorTls": "Das Zertifikat des Servers oder Identitätsanbieters ist nicht vertrauenswürdig.",
+  "browserSignInErrorServerError": "Beim Server oder Identitätsanbieter ist ein Fehler aufgetreten. Versuche es später erneut.",
   "ldap": "LDAP",
   "ldapDescription": "Mit Ihren LDAP-Verzeichnis-Anmeldedaten anmelden",
   "signInWithLdap": "Mit LDAP anmelden",
@@ -1206,6 +1284,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "In diesem Ordner kann nur {machine} verwendet werden",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Verbinden",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -1370,7 +1458,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Teilen...",
+  "shareSystemSheet": "Teilen…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -3085,6 +3173,8 @@
   "hermesConversationsTitle": "Unterhaltungen",
   "hermesBotsTitle": "Bots",
   "hermesConversationsLoadError": "Hermes-Unterhaltungen konnten nicht geladen werden.\nPrüfe die Verbindung unter Einstellungen → Hermes Agent.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Diese Hermes-Verbindung kann Chats nicht durchsuchen, daher werden nur Chat-Titel durchsucht.",
+  "hermesSearchTitlesOnlyUnreachable": "Die Hermes-Suche ist gerade nicht erreichbar, daher werden nur die Titel der bereits geladenen Chats durchsucht.",
   "hermesSchedulesLoading": "Zeitpläne werden geladen…",
   "hermesSchedulesUnavailable": "Zeitpläne nicht verfügbar",
   "hermesNoSchedulesYet": "Keine Zeitpläne",
@@ -3277,6 +3367,8 @@
   "hermesAuthNative": "Nativ",
   "hermesAuthDashboard": "Dashboard",
   "hermesNativeSignIn": "Mit Hermes anmelden",
+  "hermesSwitchToNativeSignIn": "Zu „Mit Hermes anmelden“ wechseln",
+  "hermesNativeSignInOffer": "Dieser Server bietet auch „Mit Hermes anmelden“ an, das sich direkt verbindet statt über die Dashboard-Seite. Du meldest dich noch einmal an; die Chats und Einstellungen dieser Verbindung bleiben erhalten.",
   "hermesDashboardSignIn": "Dashboard-Anmeldung öffnen",
   "hermesGatewayAccessHeaders": "Gateway-Zugriffsheader",
   "hermesGatewayAccessHeadersHelp": "Optionale Header für ein geschütztes Hermes-Dashboard.",
@@ -3416,8 +3508,10 @@
   "markdownShowLess": "Weniger anzeigen",
   "voiceBargeIn": "Dazwischenreden",
   "voiceBargeInDescription": "Die Spracherkennung hört weiter zu, während der Assistent spricht, damit du ihn unterbrechen kannst.",
+  "voiceBargeInDeviceOnlyDescription": "Erfordert Spracherkennung auf dem Gerät.",
   "voiceCallSpeakerOn": "Lautsprecher einschalten",
   "voiceCallSpeakerOff": "Lautsprecher ausschalten",
+  "voiceCallStopSpeaking": "Sprechen beenden",
   "channelEmptyHint": "Erstelle einen Kanal, um eine Gruppenunterhaltung zu beginnen.",
   "colorScheme": "Farbschema",
   "disabled": "Aus",
@@ -4641,6 +4735,7 @@
   "hermesErrorSession": "Dieser Chat kann hier nicht weitergehen",
   "hermesErrorBusy": "Hermes ist mit diesem Chat beschäftigt",
   "hermesErrorGateway": "Bei Hermes ist ein Problem aufgetreten",
+  "hermesErrorGatewaySignIn": "Von Hermes abgemeldet",
   "hermesErrorDisk": "Hermes hat keinen Speicherplatz mehr",
   "hermesErrorUnknown": "Hermes konnte diese Antwort nicht fertigstellen",
   "hermesErrorBlocking": "Blockiert, bis das behoben ist",
@@ -4705,6 +4800,8 @@
   "hermesProfilesNone": "Hermes hat keine Profile zurückgegeben.",
   "hermesProfilesNeedSignIn": "Melde dich an und aktualisiere dann die Profilliste.",
   "hermesNativeSignInFailed": "Die Anmeldung bei Hermes ist fehlgeschlagen oder wurde abgebrochen. Prüfe, ob natives PKCE aktiviert ist, und versuche es erneut.",
+  "hermesGatewaySignInAgain": "Erneut anmelden",
+  "hermesNativeSignInHelp": "Bei der Anmeldung mit einem Hermes-Passwort setze HERMES_DASHBOARD_BASIC_AUTH_SECRET auf dem Gateway. Sonst meldet jeder Neustart des Gateways Conduit ab.",
   "hermesDashboardSignInTitle": "Hermes-Anmeldung",
   "hermesDashboardSignInLoadFailed": "Die Hermes-Anmeldung konnte nicht geladen werden.",
   "hermesJobLastDeliveryError": "Zustellung: {error}",
@@ -5031,7 +5128,7 @@
   },
   "hermesShowScheduledRuns": "Geplante Ausführungen zeigen",
   "hermesShowScheduledRunsDescription": "Jede Ausführung eines geplanten Agenten startet einen eigenen Chat. Schalte dies aus, um diese Chats aus der Hermes-Liste herauszulassen. Angeheftete bleiben.",
-  "hermesScheduledRunsHidden": "{count, plural, =1{1 geplante Ausführung ausgeblendet} other{{count} geplante Ausführungen ausgeblendet}}",
+  "hermesScheduledRunsHidden": "{count, plural, one{1 geplante Ausführung ausgeblendet} other{{count} geplante Ausführungen ausgeblendet}}",
   "@hermesScheduledRunsHidden": {
     "placeholders": {
       "count": {
@@ -5060,5 +5157,259 @@
   "settingsAddAction": "Hinzufügen",
   "@settingsAddAction": {
     "description": "Read aloud for the plus button in a Settings page's bar that adds an item, such as a calendar event."
-  }
+  },
+  "notificationCalendarTitle": "Kalendererinnerungen",
+  "@notificationCalendarTitle": {
+    "description": "Toggle title for reminders of Open WebUI calendar events."
+  },
+  "notificationCalendarDescription": "An Kalendertermine erinnern, auch wenn die App geschlossen ist.",
+  "@notificationCalendarDescription": {
+    "description": "Toggle description for calendar event reminders."
+  },
+  "notificationChannelCalendarName": "Kalendererinnerungen",
+  "@notificationChannelCalendarName": {
+    "description": "Android notification channel name for calendar event reminders."
+  },
+  "notificationChannelCalendarDescription": "Erinnerungen an anstehende Kalendertermine",
+  "@notificationChannelCalendarDescription": {
+    "description": "Android notification channel description for calendar event reminders."
+  },
+  "calendarReminderStartsAt": "Beginnt um {time}",
+  "@calendarReminderStartsAt": {
+    "description": "Body of a calendar event reminder: when the event starts. {time} is a clock time such as 14:30 or 2:30 PM.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "14:30"
+      }
+    }
+  },
+  "notificationCalendarExactTitle": "Genaue Uhrzeit",
+  "@notificationCalendarExactTitle": {
+    "description": "Settings row under Calendar Reminders on Android, shown when reminders cannot fire at the exact time. Opens the system's Alarms & reminders permission."
+  },
+  "notificationCalendarExactDescription": "\"Wecker & Erinnerungen\" erlauben, damit Kalendererinnerungen auf die Minute genau kommen.",
+  "@notificationCalendarExactDescription": {
+    "description": "Subtitle of the exact-timing row: why to allow Alarms & reminders."
+  },
+  "personalConnectionsKeyRemovedForNewAddress": "Der gespeicherte Schlüssel wird nicht an die neue Adresse gesendet und daher entfernt. Gib einen Schlüssel für diese Adresse ein.",
+  "chatHeldMessageWaiting": "Wartet, bis die aktuelle Antwort fertig ist",
+  "@chatHeldMessageWaiting": {
+    "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
+  },
+  "personalConnectionsMovedToTether": "Dieser Server bezieht persönliche Werkzeuge und Terminals jetzt über Tether von deinen Geräten.",
+  "@personalConnectionsMovedToTether": {
+    "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
+  },
+  "personalConnectionsSavedListUnused": "Der Server verwendet die hier gespeicherten Verbindungen nicht mehr. Sie bleiben zur Ansicht erhalten.",
+  "@personalConnectionsSavedListUnused": {
+    "description": "Shown above the personal tool servers and terminals saved on a server that moved them to Tether: the server ignores them, and they are listed to read only."
+  },
+  "openWebUiDirectConnectionsMovedToTether": "Dieser Server hat direkte Verbindungen zu Tether verlagert. Modelle von deinen Geräten erscheinen bei seinen anderen Modellen.",
+  "@openWebUiDirectConnectionsMovedToTether": {
+    "description": "Shown in the Open WebUI section of Direct Connections settings when the server is 0.13.4 or later, which replaced the direct connections users kept on it with Tether, Open WebUI's companion app. Keep 'Tether' untranslated."
+  },
+  "composerYourDevices": "Deine Geräte",
+  "@composerYourDevices": {
+    "description": "Heading in the message box's tools menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later)."
+  },
+  "tetherRelayInterrupted": "Die Verbindung zu deinem Gerät wurde unterbrochen. Der Vorgang könnte trotzdem abgeschlossen sein, prüfe das also, bevor du es erneut versuchst.",
+  "@tetherRelayInterrupted": {
+    "description": "Shown for a reply or request Open WebUI relayed to one of the user's own devices through Tether when the relay broke: the operation may still have completed, so the user should check its result rather than repeat it."
+  },
+  "tetherRelayUnavailable": "Dein Gerät ist über Tether gerade nicht erreichbar. Prüfe, ob Tether darauf läuft.",
+  "@tetherRelayUnavailable": {
+    "description": "Shown when Open WebUI could not reach the user's own device through Tether: the device is offline or no longer offers the connection. Keep 'Tether' untranslated."
+  },
+  "tetherRelayBusy": "Dein Gerät bearbeitet über Tether gerade andere Anfragen. Versuche es erneut, wenn sie abgeschlossen sind.",
+  "@tetherRelayBusy": {
+    "description": "Shown when Open WebUI turned a request away because the user's device already runs as many Tether operations as it allows. Keep 'Tether' untranslated."
+  },
+  "knowledgeBaseEntire": "Gesamte Wissensdatenbank",
+  "@knowledgeBaseEntire": {
+    "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
+  },
+  "chatBackendSignInRequired": "Melde dich bei {backend} an und versuche es dann erneut.",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "Hermes Agent ist nicht eingerichtet. Verbinde ihn unter Einstellungen → Hermes Agent und versuche es dann erneut.",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "Dieses Modell ist nicht mehr verfügbar. Wähle ein anderes Modell und versuche es dann erneut.",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "Hermes Agent ist ausgeschaltet. Schalte ihn unter Einstellungen → Hermes Agent ein und versuche es dann erneut.",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "Tool-Freigabe erforderlich: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "{name} abgelehnt",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "Ergebnis von {name} anzeigen",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "{name} wird vorbereitet…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "{name} wird ausgeführt…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "{name} nicht abgeschlossen",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "{name} fehlgeschlagen",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "{name} läuft…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "{name} verwendet",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "Details",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "Eingabe",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "Alles anzeigen ({count} Zeichen)",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "Die Vorschau ist verfügbar, sobald die Antwort vollständig ist.",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "Eingebettete Ausgabe",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "Die Vorschau der eingebetteten Ausgabe wird bei Bedarf geladen.",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "Eingebettete Vorschau",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "Lade die eingebettete Vorschau, wenn du sie brauchst.",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "Eingebetteter Inhalt konnte nicht geladen werden.",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "Eingebetteter Inhalt konnte nicht geladen werden (HTTP {status}).",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "HTML-Vorschau",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "SVG-Vorschau",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "SVG-Vorschau laden",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes nimmt Dateien nur in seinen eigenen Chats an.",
+  "hermesFilesOnlyForHermesModels": "Für Hermes hinzugefügte Dateien gehen nur an Hermes. Wähle ein Hermes-Modell oder entferne sie.",
+  "labsTitle": "Labor",
+  "labsArchivedChats": "Native archivierte Chats",
+  "labsFooter": "Probiere native Versionen einiger Bildschirme aus. Sie können sich ändern oder wegfallen. Hermes-Sitzungen behalten ihre eigene Liste „Archiviert“.",
+  "labsChatList": "Native Chatliste",
+  "labsChatListFooter": "Diese Chatliste ist neu. Im Hermes-Verlauf fehlen noch „Geplante Agenten“, „Bots“, „Räume“ und „Verbindung wechseln“; schalte dies aus, um sie zurückzubekommen. Solange Hermes dein einziges Backend ist, bleibt die Seitenleiste, wie sie ist.",
+  "chatListSectionExpanded": "Erweitert",
+  "chatListSectionCollapsed": "Reduziert",
+  "archivedChatsEmpty": "Keine archivierten Chats",
+  "chatShowEarlier": "Frühere anzeigen",
+  "chatShowEarlierFailed": "Ältere Nachrichten konnten nicht geladen werden. Versuche es erneut.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "Erinnerungen sind auf diesem Server ausgeschaltet.",
+  "ttsVoiceRequiresNetwork": "Erfordert Netzwerk",
+  "voiceCallPowerSaveBlocked": "Der Energiesparmodus blockiert möglicherweise die Spracherkennung auf dem Gerät. Schalte den Energiesparmodus aus oder stelle Sprache-zu-Text auf Server um."
 }

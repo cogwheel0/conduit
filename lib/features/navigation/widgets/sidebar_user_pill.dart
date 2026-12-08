@@ -13,6 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt, nativeScreensOfferedProvider;
 import 'package:conduit_core/models/account_metadata.dart';
 
 import '../../settings/settings_opener.dart';
@@ -359,6 +361,134 @@ class SidebarProfileAppBarLeading extends ConsumerStatefulWidget {
       _SidebarProfileAppBarLeadingState();
 }
 
+/// What the sidebar's profile button shows for the account in charge: its
+/// photo or initials and, when [raster], the image its native glass button
+/// draws (a [TouchTarget.minimum] canvas with the photo or initials centred
+/// on it), which the native chat list draws too. Null when there is no
+/// account to show.
+SidebarProfileImage? watchSidebarProfileImage(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool raster,
+}) {
+  final user = resolveSidebarUser(ref);
+  final hermesOnly = ref.watch(hermesOnlyModeProvider);
+  final directPrimary =
+      ref.watch(preferredBackendProvider) == PreferredBackend.direct;
+  // With LibreChat in charge there is no Open WebUI user: the button
+  // stands for the LibreChat account.
+  final libreChatUser =
+      ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+      ? ref.watch(primaryUserProvider)
+      : null;
+  if (user == null && !hermesOnly && !directPrimary && libreChatUser == null) {
+    return null;
+  }
+
+  final api = ref.watch(apiServiceProvider);
+  final l10n = AppLocalizations.of(context)!;
+  final directTitle = l10n.directConnectionsTitle;
+  final hermesName = ref.watch(hermesActiveConnectionNameProvider);
+  final displayName = libreChatUser != null
+      ? (libreChatUser.displayName.isEmpty
+            ? l10n.libreChatTitle
+            : libreChatUser.displayName)
+      : hermesOnly
+      ? hermesName ?? kHermesDefaultConnectionName
+      : directPrimary && user == null
+      ? directTitle
+      : deriveUserDisplayName(user, fallback: l10n.userFallbackName);
+  // The button's initials and avatar stand for the same account as its
+  // name: LibreChat's, when it is in charge, over a Hermes connection.
+  final hermesShown = hermesOnly && libreChatUser == null;
+  final initial = hermesShown
+      ? hermesConnectionInitials(hermesName)
+      : directPrimary && user == null
+      ? directTitle.characters.first.toUpperCase()
+      : displayName.isEmpty
+      ? 'U'
+      : displayName.characters.first.toUpperCase();
+  // Open WebUI gives a user without a photo a grey silhouette; show their
+  // initials on a neutral disc instead, as iOS does for a contact. A
+  // LibreChat account in charge has no photo here, so it is drawn the same
+  // way, never with the parked Open WebUI user's photo.
+  final showsMonogram =
+      libreChatUser != null ||
+      (!hermesOnly &&
+          user != null &&
+          isDefaultProfileImageUrl(deriveUserProfileImage(user)));
+  final monogram = extractAvatarInitials(displayName);
+  final avatarUrl = hermesOnly || user == null || showsMonogram
+      ? null
+      : resolveUserAvatarUrlForUser(api, user);
+  final inlineAvatarBytes = _decodeDataImage(avatarUrl);
+  final rawNativeAvatarBytes = !raster
+      ? null
+      : hermesShown
+      ? ref.watch(_sidebarHermesAvatarBytesProvider).asData?.value
+      : inlineAvatarBytes ??
+            (api == null || avatarUrl == null || avatarUrl.isEmpty
+                ? null
+                : ref
+                      .watch(
+                        sidebarNativeAvatarBytesProvider((
+                          api: api,
+                          avatarUrl: avatarUrl,
+                        )),
+                      )
+                      .asData
+                      ?.value);
+  final nativeAvatarBytes = raster && showsMonogram
+      ? ref
+            .watch(
+              sidebarMonogramRasterProvider((
+                initials: monogram,
+                canvasExtent: TouchTarget.minimum,
+                diameter: _sidebarNativeProfileAvatarSize,
+                devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+                brightness: context.conduitTheme.isDark
+                    ? Brightness.dark
+                    : Brightness.light,
+              )),
+            )
+            .asData
+            ?.value
+      : rawNativeAvatarBytes == null
+      ? null
+      : ref
+            .watch(
+              sidebarNativeAvatarRasterProvider(
+                SidebarNativeAvatarRasterRequest(
+                  cacheKey:
+                      '${avatarUrl ?? 'hermes'}:'
+                      '${rawNativeAvatarBytes.length}:'
+                      '${identityHashCode(rawNativeAvatarBytes)}',
+                  bytes: rawNativeAvatarBytes,
+                  devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+                ),
+              ),
+            )
+            .asData
+            ?.value;
+
+  return (
+    showsMonogram: showsMonogram,
+    monogram: monogram,
+    avatarUrl: avatarUrl,
+    initial: initial,
+    nativeAvatarBytes: nativeAvatarBytes,
+  );
+}
+
+/// See [watchSidebarProfileImage].
+typedef SidebarProfileImage = ({
+  bool showsMonogram,
+  String monogram,
+  String? avatarUrl,
+  String initial,
+  Uint8List? nativeAvatarBytes,
+});
+
 class _SidebarProfileAppBarLeadingState
     extends ConsumerState<SidebarProfileAppBarLeading> {
   bool _openingProfile = false;
@@ -376,114 +506,26 @@ class _SidebarProfileAppBarLeadingState
 
   @override
   Widget build(BuildContext context) {
-    final user = resolveSidebarUser(ref);
-    final hermesOnly = ref.watch(hermesOnlyModeProvider);
-    final directPrimary =
-        ref.watch(preferredBackendProvider) == PreferredBackend.direct;
-    // With LibreChat in charge there is no Open WebUI user: the button
-    // stands for the LibreChat account.
-    final libreChatUser =
-        ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
-        ? ref.watch(primaryUserProvider)
-        : null;
-    if (user == null &&
-        !hermesOnly &&
-        !directPrimary &&
-        libreChatUser == null) {
-      return const SizedBox.shrink();
-    }
-
-    final api = ref.watch(apiServiceProvider);
+    final supportsNativeGlass = conduitSupportsNativeGlass();
+    final profile = watchSidebarProfileImage(
+      context,
+      ref,
+      raster: supportsNativeGlass,
+    );
+    if (profile == null) return const SizedBox.shrink();
+    final (
+      :showsMonogram,
+      :monogram,
+      :avatarUrl,
+      :initial,
+      :nativeAvatarBytes,
+    ) = profile;
     final l10n = AppLocalizations.of(context)!;
-    final directTitle = l10n.directConnectionsTitle;
-    final hermesName = ref.watch(hermesActiveConnectionNameProvider);
-    final displayName = libreChatUser != null
-        ? (libreChatUser.displayName.isEmpty
-              ? l10n.libreChatTitle
-              : libreChatUser.displayName)
-        : hermesOnly
-        ? hermesName ?? kHermesDefaultConnectionName
-        : directPrimary && user == null
-        ? directTitle
-        : deriveUserDisplayName(user, fallback: l10n.userFallbackName);
-    // The button's initials and avatar stand for the same account as its
-    // name: LibreChat's, when it is in charge, over a Hermes connection.
-    final hermesShown = hermesOnly && libreChatUser == null;
-    final initial = hermesShown
-        ? hermesConnectionInitials(hermesName)
-        : directPrimary && user == null
-        ? directTitle.characters.first.toUpperCase()
-        : displayName.isEmpty
-        ? 'U'
-        : displayName.characters.first.toUpperCase();
-    // Open WebUI gives a user without a photo a grey silhouette; show their
-    // initials on a neutral disc instead, as iOS does for a contact. A
-    // LibreChat account in charge has no photo here, so it is drawn the same
-    // way, never with the parked Open WebUI user's photo.
-    final showsMonogram =
-        libreChatUser != null ||
-        (!hermesOnly &&
-            user != null &&
-            isDefaultProfileImageUrl(deriveUserProfileImage(user)));
-    final monogram = extractAvatarInitials(displayName);
-    final avatarUrl = hermesOnly || user == null || showsMonogram
-        ? null
-        : resolveUserAvatarUrlForUser(api, user);
     final iconColor = context.conduitTheme.textPrimary;
     final useOpaqueFallback = conduitUsesOpaqueGlassFallback();
     final style = useOpaqueFallback
         ? AdaptiveButtonStyle.plain
         : AdaptiveButtonStyle.glass;
-    final inlineAvatarBytes = _decodeDataImage(avatarUrl);
-    final supportsNativeGlass = conduitSupportsNativeGlass();
-    final rawNativeAvatarBytes = !supportsNativeGlass
-        ? null
-        : hermesShown
-        ? ref.watch(_sidebarHermesAvatarBytesProvider).asData?.value
-        : inlineAvatarBytes ??
-              (api == null || avatarUrl == null || avatarUrl.isEmpty
-                  ? null
-                  : ref
-                        .watch(
-                          sidebarNativeAvatarBytesProvider((
-                            api: api,
-                            avatarUrl: avatarUrl,
-                          )),
-                        )
-                        .asData
-                        ?.value);
-    final nativeAvatarBytes = supportsNativeGlass && showsMonogram
-        ? ref
-              .watch(
-                sidebarMonogramRasterProvider((
-                  initials: monogram,
-                  canvasExtent: TouchTarget.minimum,
-                  diameter: _sidebarNativeProfileAvatarSize,
-                  devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-                  brightness: context.conduitTheme.isDark
-                      ? Brightness.dark
-                      : Brightness.light,
-                )),
-              )
-              .asData
-              ?.value
-        : rawNativeAvatarBytes == null
-        ? null
-        : ref
-              .watch(
-                sidebarNativeAvatarRasterProvider(
-                  SidebarNativeAvatarRasterRequest(
-                    cacheKey:
-                        '${avatarUrl ?? 'hermes'}:'
-                        '${rawNativeAvatarBytes.length}:'
-                        '${identityHashCode(rawNativeAvatarBytes)}',
-                    bytes: rawNativeAvatarBytes,
-                    devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-                  ),
-                ),
-              )
-              .asData
-              ?.value;
 
     Future<void> presentProfile() async {
       await Navigator.of(context).maybePop();
@@ -550,11 +592,12 @@ VoidCallback registerAppSettingsOpener(WidgetRef ref) {
     } finally {
       opening = false;
     }
-    // The Flutter pages, once: a second request finds them showing.
+    // The Flutter pages, once: a second request finds them showing. Not
+    // awaited, as in [NativeSettingsSheet.open].
     if (fallback == null || !context.mounted || flutterSettingsShowing()) {
       return;
     }
-    await context.pushNamed(fallback);
+    unawaited(context.pushNamed(fallback));
   }
 
   final opener = ref.read(settingsOpenerProvider)..register(open);
@@ -563,7 +606,7 @@ VoidCallback registerAppSettingsOpener(WidgetRef ref) {
 
 /// Whether the Flutter Settings pages are on screen.
 bool flutterSettingsShowing() {
-  final path = Uri.tryParse(NavigationService.currentRoute ?? '')?.path;
+  final path = NavigationService.topMatchedLocation;
   return path == Routes.profile ||
       path?.startsWith('${Routes.profile}/') == true;
 }
@@ -584,10 +627,17 @@ final class NativeSettingsSheet {
   final WidgetRef ref;
 
   /// Opens Settings from [context], a context under the app's navigator, and
-  /// completes once the Flutter pages, if they opened instead, are left.
+  /// completes once it is presented or the Flutter pages are pushed.
+  ///
+  /// The push is not awaited: go_router completes it only when its page is
+  /// popped, never when a redirect, a `go` or a refresh drops or rebuilds the
+  /// page, so a wait for it could outlast Settings.
   Future<void> open(BuildContext context) async {
     final fallback = await present(context);
-    if (fallback != null && context.mounted) await context.pushNamed(fallback);
+    if (fallback == null || !context.mounted || flutterSettingsShowing()) {
+      return;
+    }
+    unawaited(context.pushNamed(fallback));
   }
 
   /// Presents the native sheet, built for the account in use. Returns the
@@ -677,10 +727,11 @@ final class NativeSettingsSheet {
       _stillFor(owner);
       // The sheet lists the other saved accounts as they are when it opens,
       // so the first open after launch must not beat their load, nor the
-      // answer on whether it offers Workspace.
+      // answers on whether it offers Workspace and Labs.
       await Future.wait([
         _loadSavedAccounts(ref),
         _loadWorkspaceCapabilities(ref),
+        if (kNativeScreensBuilt) ref.read(nativeScreensOfferedProvider.future),
       ]);
       if (!context.mounted) return null;
       _stillFor(owner);

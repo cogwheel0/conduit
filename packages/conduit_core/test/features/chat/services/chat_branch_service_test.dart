@@ -852,6 +852,263 @@ void main() {
     });
   });
 
+  group('cloneWhole', () {
+    test('sends once and stores the copy the server made, leaving the '
+        'source as it was', () async {
+      await seed(_branchedBlob());
+      final sent = <String>[];
+
+      final outcome = await service().cloneWhole(
+        chatId: 'c1',
+        request: (chatId) async {
+          sent.add(chatId);
+          return _envelope(
+            _branchedBlob(title: 'Clone of Branches'),
+            id: 'clone-1',
+            title: 'Clone of Branches',
+          );
+        },
+      );
+
+      check(outcome.chatId).equals('clone-1');
+      check(sent).deepEquals(['c1']);
+      final stored = (await db.chatsDao.getChat('clone-1'))!;
+      check(stored.title).equals('Clone of Branches');
+      check(stored.currentMessageId).equals('a3');
+      check(await db.messagesDao.getForChat('clone-1')).length.equals(9);
+      check(await db.outboxDao.pendingForChat('clone-1')).isEmpty();
+      check(await db.outboxDao.pendingForChat('c1')).isEmpty();
+    });
+
+    test("a refusal is classified as a fork's", () async {
+      await seed(_branchedBlob());
+      await expectLater(
+        service().cloneWhole(
+          chatId: 'c1',
+          request: (_) async => throw _http(403),
+        ),
+        throwsA(
+          isA<ChatBranchException>().having(
+            (e) => e.reason,
+            'reason',
+            ChatBranchFailure.forkForbidden,
+          ),
+        ),
+      );
+      check(await db.chatsDao.getChat('clone-1')).isNull();
+    });
+  });
+
+  test('a chat with a change still on its way is not cloned from the '
+      "server's older copy", () async {
+    await seed(_branchedBlob());
+    await service().editAnswer(
+      chatId: 'c1',
+      messageId: 'a3',
+      text: 'Not on the server yet.',
+    );
+    var calls = 0;
+
+    await expectLater(
+      service().cloneWhole(
+        chatId: 'c1',
+        request: (_) async {
+          calls++;
+          return _envelope(_branchedBlob(), id: 'clone-1');
+        },
+      ),
+      throwsA(
+        isA<ChatBranchException>().having(
+          (e) => e.reason,
+          'reason',
+          ChatBranchFailure.offline,
+        ),
+      ),
+    );
+    check(calls).equals(0);
+  });
+
+  test('a clone that waited for an account-wide change to end stores its '
+      'copy', () async {
+    await seed(_branchedBlob());
+    final ending = Completer<void>();
+    final started = Completer<void>();
+    final change = locks.runBarrier(() async {
+      started.complete();
+      await ending.future;
+    });
+    await started.future;
+
+    final cloning = service().cloneWhole(
+      chatId: 'c1',
+      request: (_) async => _envelope(_branchedBlob(), id: 'clone-1'),
+    );
+    ending.complete();
+    await change;
+
+    check((await cloning).chatId).equals('clone-1');
+    check(await db.chatsDao.getChat('clone-1')).isNotNull();
+  });
+
+  test('an account change while a shared chat\'s copy is stored never '
+      'answers with that copy', () async {
+    // The account leaves as the copy's rows are written: the new account
+    // could not open the id, so none is answered.
+    locks = _AfterExclusive(
+      chatId: 'shared-copy',
+      then: () => ownerCurrent = false,
+    );
+    await check(
+      service().cloneShared(
+        shareId: 'p1',
+        request: (_) async => _envelope(_branchedBlob(), id: 'shared-copy'),
+      ),
+    ).throws<ChatBranchException>(
+      (it) => it
+          .has((e) => e.reason, 'reason')
+          .equals(ChatBranchFailure.ownerChanged),
+    );
+  });
+
+  test('an edit made while the clone is asked for waits for it', () async {
+    await seed(_branchedBlob());
+    final watched = _WatchedLocks();
+    locks = watched;
+    final asked = Completer<void>();
+    final answer = Completer<Map<String, dynamic>>();
+    final cloning = service().cloneWhole(
+      chatId: 'c1',
+      request: (_) {
+        asked.complete();
+        return answer.future;
+      },
+    );
+    await asked.future;
+
+    final editing = service().editAnswer(
+      chatId: 'c1',
+      messageId: 'a3',
+      text: 'Later.',
+    );
+    // The edit asks for the chat's lock while the clone holds it.
+    check(await watched.nextAttempt()).isFalse();
+
+    answer.complete(_envelope(_branchedBlob(), id: 'clone-1'));
+    check((await cloning).chatId).equals('clone-1');
+    check(await editing).equals((messageId: 'a3', changed: true));
+  });
+
+  group('editAnswer', () {
+    test(
+      'answers with the answer shown afterwards, and whether it changed',
+      () async {
+        await seed(_branchedBlob());
+
+        check(
+          await service().editAnswer(
+            chatId: 'c1',
+            messageId: 'a3',
+            text: 'Edited by hand.',
+          ),
+        ).equals((messageId: 'a3', changed: true));
+        check(
+          await service().editAnswer(
+            chatId: 'c1',
+            messageId: 'a1',
+            text: 'Another take.',
+            copyId: 'a1-copy',
+          ),
+        ).equals((messageId: 'a1-copy', changed: true));
+        check(
+          await service().editAnswer(
+            chatId: 'c1',
+            messageId: 'a3',
+            text: 'Edited by hand.',
+          ),
+        ).equals((messageId: 'a3', changed: false));
+      },
+    );
+
+    test('is refused while a response runs, and for a question', () async {
+      await seed(_branchedBlob());
+      await expectLater(
+        service(running: (id) => id == 'c1')
+            .editAnswer(chatId: 'c1', messageId: 'a3', text: 'x'),
+        throwsA(
+          isA<ChatBranchException>().having(
+            (e) => e.reason,
+            'reason',
+            ChatBranchFailure.responseRunning,
+          ),
+        ),
+      );
+      await expectLater(
+        service().editAnswer(chatId: 'c1', messageId: 'u2', text: 'x'),
+        throwsA(
+          isA<ChatBranchException>().having(
+            (e) => e.reason,
+            'reason',
+            ChatBranchFailure.messageNotFound,
+          ),
+        ),
+      );
+      check(await db.outboxDao.pendingForChat('c1')).isEmpty();
+    });
+  });
+
+  group('addMessagePair', () {
+    test('is refused while a response runs', () async {
+      await seed(_branchedBlob());
+      await expectLater(
+        service(running: (id) => id == 'c1').addMessagePair(
+          chatId: 'c1',
+          questionId: 'u9',
+          answerId: 'a9',
+          text: 'x',
+          model: 'helper',
+        ),
+        throwsA(isA<ChatBranchException>()),
+      );
+      check(await db.messagesDao.getMessage('c1', 'u9')).isNull();
+    });
+  });
+
+  test('an owner change while an edit or a pair checks for a running '
+      'response writes nothing', () async {
+    await seed(_branchedBlob());
+    bool ownerLeaves(String _) {
+      ownerCurrent = false;
+      return false;
+    }
+
+    final changed = throwsA(
+      isA<ChatBranchException>().having(
+        (e) => e.reason,
+        'reason',
+        ChatBranchFailure.ownerChanged,
+      ),
+    );
+    await expectLater(
+      service(running: ownerLeaves)
+          .editAnswer(chatId: 'c1', messageId: 'a3', text: 'Edited.'),
+      changed,
+    );
+    ownerCurrent = true;
+    await expectLater(
+      service(running: ownerLeaves).addMessagePair(
+        chatId: 'c1',
+        questionId: 'u9',
+        answerId: 'a9',
+        text: 'x',
+        model: 'helper',
+      ),
+      changed,
+    );
+    check(await db.outboxDao.pendingForChat('c1')).isEmpty();
+    check((await db.messagesDao.getMessage('c1', 'a3'))!.content)
+        .equals('text of a3');
+  });
+
   group('an account-wide delete that ends while a read is in flight', () {
     test('a body loaded before it is not stored after it', () async {
       await db.chatsDao.upsertEnvelopeStub(
@@ -919,4 +1176,37 @@ void main() {
       check(await db.chatsDao.getChat('fork-1')).isNull();
     });
   });
+}
+
+/// [ChatLocks] that tells a test when the next exclusive run is asked for,
+/// and whether every lock was free then.
+/// Runs [then] once an exclusive run on [chatId] has ended.
+final class _AfterExclusive extends ChatLocks {
+  _AfterExclusive({required this.chatId, required this.then});
+
+  final String chatId;
+  final void Function() then;
+
+  @override
+  Future<T> runExclusive<T>(String id, Future<T> Function() action) async {
+    final result = await super.runExclusive(id, action);
+    if (id == chatId) then();
+    return result;
+  }
+}
+
+final class _WatchedLocks extends ChatLocks {
+  Completer<bool>? _attempt;
+
+  /// Completes with whether the locks were idle when the next exclusive run
+  /// was asked for.
+  Future<bool> nextAttempt() => (_attempt = Completer<bool>()).future;
+
+  @override
+  Future<T> runExclusive<T>(String chatId, Future<T> Function() action) {
+    final attempt = _attempt;
+    _attempt = null;
+    attempt?.complete(isIdle);
+    return super.runExclusive(chatId, action);
+  }
 }

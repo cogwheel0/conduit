@@ -320,6 +320,9 @@ class _ExpandedVoicePanel extends ConsumerWidget {
         ),
       ],
     );
+    final expandPowerSaveError =
+        !onGlass &&
+        snapshot.errorKind == ChatVoiceModeError.onDeviceSttPowerSave;
     final error = snapshot.errorMessage == null
         ? null
         : Text(
@@ -332,74 +335,113 @@ class _ExpandedVoicePanel extends ConsumerWidget {
             style: AppTypography.small.copyWith(
               color: Theme.of(context).colorScheme.error,
             ),
-            maxLines: _errorMaxLines,
-            overflow: TextOverflow.ellipsis,
+            maxLines: expandPowerSaveError ? null : _errorMaxLines,
+            overflow: expandPowerSaveError ? null : TextOverflow.ellipsis,
           );
-    final controls = Row(
-      children: [
-        // The three toggles draw native SF Symbols on iOS 26, which
-        // animate each change of state.
-        _CircleAction(
-          tooltip: snapshot.isMuted ? l10n.unmute : l10n.mute,
-          icon: snapshot.isMuted
-              ? (Platform.isIOS
-                    ? CupertinoIcons.mic_slash_fill
-                    : Icons.mic_off_rounded)
-              : (Platform.isIOS ? CupertinoIcons.mic_fill : Icons.mic_rounded),
-          symbol: snapshot.isMuted ? 'mic.slash.fill' : 'mic.fill',
-          symbolTransition: AdaptiveSymbolTransition.magic,
-          onPressed: controller.toggleMute,
-        ),
-        const SizedBox(width: Spacing.sm),
-        _CircleAction(
-          tooltip: snapshot.isSpeakerphoneEnabled
-              ? l10n.voiceCallSpeakerOff
-              : l10n.voiceCallSpeakerOn,
-          icon: snapshot.isSpeakerphoneEnabled
-              ? (Platform.isIOS
-                    ? CupertinoIcons.speaker_3_fill
-                    : Icons.volume_up_rounded)
-              : (Platform.isIOS
-                    ? CupertinoIcons.speaker_1
-                    : Icons.volume_down_rounded),
-          symbol: snapshot.isSpeakerphoneEnabled
-              ? 'speaker.wave.3.fill'
-              : 'speaker.wave.1',
-          symbolTransition: AdaptiveSymbolTransition.replace,
-          // The waves play while the assistant's voice does.
-          symbolEffect: snapshot.phase == ChatVoiceModePhase.speaking
-              ? AdaptiveSymbolEffect.variableColor
-              : null,
-          onPressed: controller.toggleSpeakerphone,
-        ),
-        const SizedBox(width: Spacing.sm),
-        _CircleAction(
-          tooltip: snapshot.canResume
-              ? l10n.voiceCallResume
-              : l10n.voiceCallPause,
-          icon: snapshot.canResume
-              ? (Platform.isIOS
-                    ? CupertinoIcons.play_fill
-                    : Icons.play_arrow_rounded)
-              : (Platform.isIOS
-                    ? CupertinoIcons.pause_fill
-                    : Icons.pause_rounded),
-          symbol: snapshot.canResume ? 'play.fill' : 'pause.fill',
-          symbolTransition: AdaptiveSymbolTransition.replace,
-          onPressed: snapshot.canResume
-              ? controller.resume
-              : (snapshot.canPause ? controller.pause : null),
-        ),
-        const Spacer(),
-        _CircleAction(
-          tooltip: l10n.voiceCallEnd,
-          destructive: true,
-          icon: Platform.isIOS
-              ? CupertinoIcons.phone_down_fill
-              : Icons.call_end_rounded,
-          onPressed: controller.stop,
-        ),
-      ],
+    final controls = LayoutBuilder(
+      builder: (context, constraints) {
+        final showStopSpeaking = snapshot.canStopSpeaking;
+        final buttonCount = showStopSpeaking ? 5 : 4;
+        final defaultWidth =
+            buttonCount * TouchTarget.medium + (buttonCount - 1) * Spacing.sm;
+        final tight =
+            constraints.hasBoundedWidth && constraints.maxWidth < defaultWidth;
+        final gap = tight ? Spacing.xs : Spacing.sm;
+        final buttonSize = tight
+            ? math.min(
+                TouchTarget.medium,
+                math.max(
+                  TouchTarget.micro,
+                  ((constraints.maxWidth - (buttonCount - 1) * gap) /
+                          buttonCount)
+                      .floorToDouble(),
+                ),
+              )
+            : TouchTarget.medium;
+        return Row(
+          children: [
+            // The three toggles draw native SF Symbols on iOS 26, which
+            // animate each change of state.
+            _CircleAction(
+              tooltip: snapshot.isMuted ? l10n.unmute : l10n.mute,
+              icon: snapshot.isMuted
+                  ? (Platform.isIOS
+                        ? CupertinoIcons.mic_slash_fill
+                        : Icons.mic_off_rounded)
+                  : (Platform.isIOS
+                        ? CupertinoIcons.mic_fill
+                        : Icons.mic_rounded),
+              symbol: snapshot.isMuted ? 'mic.slash.fill' : 'mic.fill',
+              symbolTransition: AdaptiveSymbolTransition.magic,
+              targetSize: buttonSize,
+              onPressed: controller.toggleMute,
+            ),
+            SizedBox(width: gap),
+            _CircleAction(
+              tooltip: snapshot.isSpeakerphoneEnabled
+                  ? l10n.voiceCallSpeakerOff
+                  : l10n.voiceCallSpeakerOn,
+              icon: snapshot.isSpeakerphoneEnabled
+                  ? (Platform.isIOS
+                        ? CupertinoIcons.speaker_3_fill
+                        : Icons.volume_up_rounded)
+                  : (Platform.isIOS
+                        ? CupertinoIcons.speaker_1
+                        : Icons.volume_down_rounded),
+              symbol: snapshot.isSpeakerphoneEnabled
+                  ? 'speaker.wave.3.fill'
+                  : 'speaker.wave.1',
+              symbolTransition: AdaptiveSymbolTransition.replace,
+              // The waves play while the assistant's voice does.
+              symbolEffect: snapshot.phase == ChatVoiceModePhase.speaking
+                  ? AdaptiveSymbolEffect.variableColor
+                  : null,
+              targetSize: buttonSize,
+              onPressed: controller.toggleSpeakerphone,
+            ),
+            SizedBox(width: gap),
+            _CircleAction(
+              tooltip: snapshot.canResume
+                  ? l10n.voiceCallResume
+                  : l10n.voiceCallPause,
+              icon: snapshot.canResume
+                  ? (Platform.isIOS
+                        ? CupertinoIcons.play_fill
+                        : Icons.play_arrow_rounded)
+                  : (Platform.isIOS
+                        ? CupertinoIcons.pause_fill
+                        : Icons.pause_rounded),
+              symbol: snapshot.canResume ? 'play.fill' : 'pause.fill',
+              symbolTransition: AdaptiveSymbolTransition.replace,
+              targetSize: buttonSize,
+              onPressed: snapshot.canResume
+                  ? controller.resume
+                  : (snapshot.canPause ? controller.pause : null),
+            ),
+            if (showStopSpeaking) ...[
+              SizedBox(width: gap),
+              _CircleAction(
+                tooltip: l10n.voiceCallStopSpeaking,
+                icon: Platform.isIOS
+                    ? CupertinoIcons.forward_end_fill
+                    : Icons.skip_next_rounded,
+                targetSize: buttonSize,
+                onPressed: controller.cancelSpeaking,
+              ),
+            ],
+            const Spacer(),
+            _CircleAction(
+              tooltip: l10n.voiceCallEnd,
+              destructive: true,
+              icon: Platform.isIOS
+                  ? CupertinoIcons.phone_down_fill
+                  : Icons.call_end_rounded,
+              targetSize: buttonSize,
+              onPressed: controller.stop,
+            ),
+          ],
+        );
+      },
     );
 
     if (onGlass) {
@@ -735,6 +777,7 @@ class _CircleAction extends StatelessWidget {
     this.symbolEffect,
     this.symbolTransition,
     this.destructive = false,
+    this.targetSize,
   });
 
   final String tooltip;
@@ -744,6 +787,7 @@ class _CircleAction extends StatelessWidget {
   final AdaptiveSymbolEffect? symbolEffect;
   final AdaptiveSymbolTransition? symbolTransition;
   final bool destructive;
+  final double? targetSize;
 
   @override
   Widget build(BuildContext context) {
@@ -755,6 +799,7 @@ class _CircleAction extends StatelessWidget {
       symbolEffect: symbolEffect,
       symbolTransition: symbolTransition,
       destructive: destructive,
+      targetSize: targetSize,
     );
   }
 }
@@ -769,6 +814,7 @@ class _AdaptiveVoiceAction extends StatelessWidget {
     this.symbolTransition,
     this.destructive = false,
     this.compact = false,
+    this.targetSize,
   });
 
   final String tooltip;
@@ -782,12 +828,14 @@ class _AdaptiveVoiceAction extends StatelessWidget {
   final AdaptiveSymbolTransition? symbolTransition;
   final bool destructive;
   final bool compact;
+  final double? targetSize;
 
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final usesOpaqueFallback = conduitUsesOpaqueGlassFallback();
-    final size = compact ? TouchTarget.micro : TouchTarget.medium;
+    final size =
+        targetSize ?? (compact ? TouchTarget.micro : TouchTarget.medium);
     final iconSize = compact ? IconSize.sm : IconSize.medium;
     final color = destructive ? Theme.of(context).colorScheme.error : null;
     final iconColor = onPressed == null

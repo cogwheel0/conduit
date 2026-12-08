@@ -4,6 +4,9 @@
 library;
 
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesApiServiceProvider, hermesBotAvatarProvider;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/conversation.dart';
 
@@ -48,4 +51,31 @@ HermesBotChatPresentation? chatHermesBotPresentation(
     color: color is String ? color : '#8b5cf6',
     imageKind: imageKind is String ? imageKind : null,
   );
+}
+
+/// [bot]'s Bot Chat as it opens: its session (made on the gateway when it
+/// has none) and its picture, when it has one and it can be read. Null
+/// when there is no Desktop Gateway, or another connection came into use
+/// meanwhile, whose bot this is not. A refused session throws.
+///
+/// [ref] reads providers: a widget's or a container's.
+Future<({String sessionId, String? avatar})?> resolveHermesBotChat(
+  dynamic ref,
+  HermesBot bot,
+) async {
+  final service = ref.read(hermesApiServiceProvider);
+  if (service is! HermesDesktopApiService) return null;
+  final sessionId = await service.openBotChat(bot);
+  if (!identical(ref.read(hermesApiServiceProvider), service)) return null;
+  String? avatar;
+  if (bot.hasAvatar) {
+    try {
+      avatar = await ref.read(hermesBotAvatarProvider(bot.name).future)
+          as String?;
+    } catch (_) {
+      // The shape stands in: a picture that fails never blocks the chat.
+    }
+  }
+  if (!identical(ref.read(hermesApiServiceProvider), service)) return null;
+  return (sessionId: sessionId, avatar: avatar);
 }

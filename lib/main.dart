@@ -15,29 +15,36 @@ import 'package:flutter_driver/driver_extension.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'shared/services/app_package_info.dart';
 
 import 'shared/widgets/error_boundary.dart';
 import 'platform/android_ime_inset_resync.dart';
+import 'platform/android_user_certificates.dart';
 import 'platform/flutter_app_lifecycle.dart';
 import 'platform/flutter_clipboard_port.dart';
 import 'platform/flutter_connectivity_port.dart';
+import 'platform/protocol_channel_host.dart';
 import 'platform/realtime_pcm_audio.dart';
 import 'platform/webrtc_realtime_media.dart';
 import 'platform/url_launcher_open_external_url_port.dart';
+import 'platform/pigeon_browser_auth_port.dart';
 import 'platform/flutter_cookie_jar.dart';
 import 'platform/flutter_flush_scheduler.dart';
 import 'platform/flutter_post_frame_scheduler.dart';
 import 'platform/ios_display_boost.dart';
 import 'platform/mobile_background_execution.dart';
 import 'platform/mobile_push_platform.dart';
+import 'platform/native_drawer.dart';
+import 'platform/native_screens.dart';
 
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show shareStagingDirectoryName;
 
 import 'platform/ios_share_staging.dart';
 import 'platform/just_audio_playback.dart';
+import 'platform/read_aloud_host.dart';
 import 'platform/record_audio_capture.dart';
 import 'platform/flutter_secure_key_value_store.dart';
 import 'platform/flutter_key_value_store.dart';
@@ -53,11 +60,14 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
+import 'package:conduit_core/services/user_trusted_certificates.dart';
 
 import 'core/persistence/hive_bootstrap.dart';
 import 'core/utils/model_logos.dart';
 
+import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/hive_prefs_migrator.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 
 import 'package:conduit_core/persistence/persistence_migrator.dart';
 
@@ -90,6 +100,8 @@ import 'features/chat/services/voice_input_service.dart';
 import 'features/chat/voice_mode/chat_voice_audio_session_coordinator.dart';
 import 'features/chat/voice_mode/chat_voice_mode_controller.dart';
 
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
+    show composerTrayCaptureProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         chatWakelockCoordinatorProvider,
@@ -109,10 +121,15 @@ import 'package:conduit/l10n/app_localizations.dart';
 
 import 'platform/quick_actions_service.dart';
 import 'core/providers/app_startup_providers.dart';
+import 'features/notifications/services/calendar_reminder_scheduler.dart';
 import 'features/notifications/services/local_notification_service.dart';
 import 'features/notifications/providers/notification_socket_listener.dart'
     show notificationRouterProvider;
+
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt, nativeScreensOfferedProvider;
+
 import 'shared/theme/theme_extensions.dart';
 import 'shared/theme/theme_providers.dart';
 import 'platform/frame_profiler.dart';
@@ -132,6 +149,7 @@ import 'features/hermes/widgets/hermes_model_switch_prompt.dart';
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 
 import 'features/chat/services/chat_handoff_host.dart';
+import 'core/services/media_upload_controller.dart' show captureComposerTray;
 
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/openwebui_route_resolver.dart'
@@ -148,7 +166,7 @@ developer.TimelineTask? _startupTimeline;
 
 Future<void> _configureUserAgent() async {
   try {
-    final packageInfo = await PackageInfo.fromPlatform();
+    final packageInfo = await loadAppPackageInfo();
     ConduitUserAgent.configure(appVersion: packageInfo.version);
     _startupTimeline?.instant('user_agent_ready');
   } catch (error, stackTrace) {
@@ -163,10 +181,10 @@ Future<void> _configureUserAgent() async {
 
 void _registerBundledLicenses() {
   LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks(
-      const ['noVNC', 'pako'],
-      await rootBundle.loadString('assets/computer/novnc-LICENSE.txt'),
-    );
+    yield LicenseEntryWithLineBreaks(const [
+      'noVNC',
+      'pako',
+    ], await rootBundle.loadString('assets/computer/novnc-LICENSE.txt'));
   });
   LicenseRegistry.addLicense(() async* {
     final notice = await rootBundle.loadString('THIRD_PARTY_NOTICES.md');
@@ -185,11 +203,19 @@ bool get _hasRealtimeAudio =>
     (defaultTargetPlatform == TargetPlatform.iOS ||
         defaultTargetPlatform == TargetPlatform.android);
 
+/// Whether this device signs in through the system browser: the
+/// `BrowserAuthBridge` exists on iOS and Android.
+bool get _hasBrowserAuth =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.android);
+
 void main() {
   // Diagnostics have no destination until a host gives them one.
   // Installed first, so startup itself is logged.
   DebugLogger.sink = const FlutterLogSink();
   AudioPlaybackPort.hostFactory = JustAudioPlayback.new;
+  installReadAloudHost();
   BackgroundExecutionPort.hostDefault = const MobileBackgroundExecution();
   DisplayBoostPort.hostDefault = const IosDisplayBoost();
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
@@ -231,8 +257,9 @@ void main() {
       unawaited(_configureUserAgent());
 
       _registerBundledLicenses();
-      // Read by the synchronous avatar resolver; awaited before runApp.
-      final modelLogosLoaded = ModelLogos.load();
+      // Start loading model logos in the background; models load post-auth so
+      // this does not need to block first paint.
+      unawaited(ModelLogos.load());
       FrameProfiler.instance.attachFrameTimings();
       AndroidImeInsetResync.instance.install();
 
@@ -270,25 +297,21 @@ void main() {
       // Start independent platform/file work together. Quick Actions still
       // completes before runApp so a cold-launch action cannot be lost, while
       // storage initialization progresses in parallel with that plugin call.
-      // Keep the underlying Keychain operation separate from the bounded
-      // startup wait. `Future.timeout` does not cancel its source; awaiting
-      // only the wrapper would let auth bootstrap start a second Keychain
-      // read while the first one was still executing on iOS.
+      // ReadinessGatedSecureStorage serializes all post-runApp secure-storage
+      // calls behind keychainWarmupBarrier, so we do not need to stall first
+      // paint waiting on cold Keychain/Keystore initialization.
       final keychainWarmupRead = secureStorage
           .read(key: '_warmup')
           .catchError((Object _) => null);
       final keychainWarmupBarrier = keychainWarmupRead.then<void>((_) {});
-      final keychainWarmupDeadline = waitForSecureStorageStartupDeadline(
-        keychainWarmupBarrier,
-      );
       unawaited(
         keychainWarmupRead.then<void>((_) {
           _startupTimeline?.instant('secure_storage_ready');
         }),
       );
-      final hiveBoxesFuture = HiveBootstrap.instance.ensureInitialized();
       final preferencesFuture = PreferencesStore.ensureInitialized();
       final platformUiFuture = PlatformUiCapabilities.initialize();
+      final userCertificatesFuture = readAndroidUserCertificates();
 
       try {
         await QuickActionsBootstrap.initialize();
@@ -301,29 +324,33 @@ void main() {
         );
       }
 
-      // Initialize Hive and preferences concurrently. Preferences must still be
-      // ready before ProviderContainer construction because theme/locale reads
-      // are synchronous.
-      final hiveBoxes = await hiveBoxesFuture;
-      _startupTimeline?.instant('hive_ready');
+      // Preferences must be ready before ProviderContainer construction because
+      // theme/locale reads are synchronous.
       await preferencesFuture;
       _startupTimeline?.instant('prefs_ready');
-      await platformUiFuture;
-      _startupTimeline?.instant('platform_ui_ready');
 
-      // Run migration checks (fast-pathed after first run).
-      final migrator = PersistenceMigrator(hiveBoxes: hiveBoxes);
-      await migrator.migrateIfNeeded();
-      // Copy Hive-resident preferences into shared_preferences (PR-1 of the
-      // Hive removal). Runs once; gated + crash-safe.
-      await HivePrefsMigrator(hiveBoxes: hiveBoxes).migrateIfNeeded();
+      // Only open legacy Hive boxes before runApp when one-time migrations have
+      // not yet completed; returning launches resolve Hive lazily on demand.
+      HiveBoxes? eagerHiveBoxes;
+      final hiveMigrationsDone =
+          PreferencesStore.getBool(PreferenceKeys.persistenceMigrationV1) ==
+              true &&
+          PreferencesStore.getBool(PreferenceKeys.hiveToPrefsMigrationV1) ==
+              true;
+      if (!hiveMigrationsDone) {
+        eagerHiveBoxes = await HiveBootstrap.instance.ensureInitialized();
+        _startupTimeline?.instant('hive_ready');
+        final migrator = PersistenceMigrator(hiveBoxes: eagerHiveBoxes);
+        await migrator.migrateIfNeeded();
+        await HivePrefsMigrator(hiveBoxes: eagerHiveBoxes).migrateIfNeeded();
+      }
       await captureReleaseNotesInstallProvenance();
       _startupTimeline?.instant('migration_complete');
 
-      // Bound time-to-first-paint even if the platform call stalls. Provider
-      // reads use the original in-flight operation as their barrier below, so
-      // timing out here never starts a concurrent second Keychain access.
-      await keychainWarmupDeadline;
+      await platformUiFuture;
+      _startupTimeline?.instant('platform_ui_ready');
+      // Before the provider container, which opens the first connections.
+      UserTrustedCertificates.install(await userCertificatesFuture);
 
       // Finish timeline after first frame paints
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -333,8 +360,19 @@ void main() {
       });
 
       // One WidgetsBindingObserver for the whole app; every engine that
-      // cares about foreground/background now shares it.
-      final appLifecycle = FlutterAppLifecycle();
+      // cares about foreground/background now shares it. Flutter's follows
+      // its view, which a native screen on iOS covers while the app stays in
+      // front: the app's lifecycle is kept in front under one.
+      final viewLifecycle = FlutterAppLifecycle();
+      final AppLifecyclePort appLifecycle;
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        final coverable = CoverableAppLifecycle(viewLifecycle);
+        NativeScreens.instance.attach(coverable);
+        if (kNativeScreensBuilt) NativeDrawer.instance.attach();
+        appLifecycle = coverable;
+      } else {
+        appLifecycle = viewLifecycle;
+      }
 
       final providerContainer = ProviderContainer(
         overrides: [
@@ -344,6 +382,10 @@ void main() {
             const FlutterDatabaseOpener(),
           ),
           appLifecycleProvider.overrideWithValue(appLifecycle),
+          nativeScreensOfferedProvider.overrideWith(
+            (ref) => NativeScreens.instance.offered(),
+          ),
+          viewLifecycleProvider.overrideWithValue(viewLifecycle),
           workerPortProvider.overrideWithValue(const FlutterWorkerPort()),
           connectivityPortProvider.overrideWithValue(FlutterConnectivityPort()),
           cookieJarProvider.overrideWithValue(const FlutterCookieJar()),
@@ -401,12 +443,24 @@ void main() {
                     );
               }
               final local = ref.read(localNotificationServiceProvider);
-              final clearing = accountId == null
-                  ? local.cancelAll()
+              // Its calendar reminders that have not fired yet, including any
+              // a sync still running schedules after this.
+              final reminders = Future.sync(
+                () => ref
+                    .read(calendarReminderSchedulerProvider)
+                    .signedOut(
+                      accountId == null
+                          ? null
+                          : NotificationScope.openWebUi(accountId).value,
+                    ),
+              );
+              final Future<void> clearing = accountId == null
+                  ? Future.wait([local.cancelAll(), reminders])
                   : Future.wait([
                       local.cancelScope(
                         NotificationScope.openWebUi(accountId).value,
                       ),
+                      reminders,
                       // Pushes that arrived while the sign-out ran.
                       ref
                           .read(pushPlatformPortProvider)
@@ -514,17 +568,29 @@ void main() {
             (ref) =>
                 (model, prompt) => openChatHandoffInApp(ref, model, prompt),
           ),
+          composerTrayCaptureProvider.overrideWith(
+            (ref) =>
+                () => captureComposerTray(ref),
+          ),
           routeNavigatorProvider.overrideWithValue(const GoRouterNavigator()),
           openExternalUrlProvider.overrideWithValue(
             const UrlLauncherOpenExternalUrlPort(),
           ),
+          if (_hasBrowserAuth)
+            browserAuthPortProvider.overrideWithValue(PigeonBrowserAuthPort()),
           secureStorageProvider.overrideWithValue(
             ReadinessGatedSecureStorage(
               delegate: secureStorage,
               readiness: keychainWarmupBarrier,
             ),
           ),
-          hiveBoxesProvider.overrideWithValue(hiveBoxes),
+          if (eagerHiveBoxes != null)
+            hiveBoxesProvider.overrideWithValue(eagerHiveBoxes),
+          hiveBoxesOpenerProvider.overrideWithValue(
+            eagerHiveBoxes != null
+                ? () => Future<HiveBoxes>.value(eagerHiveBoxes!)
+                : HiveBootstrap.instance.ensureInitialized,
+          ),
           // Inversion seam (E3): the core/sync drainer reads the no-op
           // RequestCompletionRunner stub; bind it to the chat implementation so
           // queued completions re-enter the streaming pipeline.
@@ -565,13 +631,21 @@ void main() {
       // install its method-channel handler before frame-scheduled startup work.
       providerContainer.read(carPlayCoordinatorProvider);
 
+      // Off by default; a const guard, so a build without native screens
+      // carries none of the protocol host.
+      if (kNativeScreensBuilt) {
+        startProtocolChannelHost(
+          providerContainer,
+          onSent: NativeScreens.instance.hostSent,
+        );
+      }
+
       installConduitErrorWidgetBuilder();
 
-      await modelLogosLoaded;
       runApp(
         UncontrolledProviderScope(
           container: providerContainer,
-          child: const ConduitApp(),
+          child: const FoldableScope(child: ConduitApp()),
         ),
       );
       developer.Timeline.instantSync('runApp_called');
@@ -597,6 +671,8 @@ class ConduitApp extends ConsumerStatefulWidget {
 
 class _ConduitAppState extends ConsumerState<ConduitApp> {
   Brightness? _lastAppliedOverlayBrightness;
+  NativeSheetThemeConfig? _pendingSheetTheme;
+  bool _sheetThemeSyncScheduled = false;
   StreamSubscription<NativeSheetEvent>? _nativeSheetSubscription;
   VoidCallback? _unregisterSettingsOpener;
 
@@ -643,8 +719,13 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
     final locale = ref.watch(appLocaleProvider);
     final lightTheme = ref.watch(appLightThemeProvider);
     final darkTheme = ref.watch(appDarkThemeProvider);
-    final cupertinoLight = ref.watch(appCupertinoLightThemeProvider);
-    final cupertinoDark = ref.watch(appCupertinoDarkThemeProvider);
+    final isIOS = PlatformUiCapabilities.isIOS;
+    final cupertinoLight = isIOS
+        ? ref.watch(appCupertinoLightThemeProvider)
+        : null;
+    final cupertinoDark = isIOS
+        ? ref.watch(appCupertinoDarkThemeProvider)
+        : null;
 
     return AdaptiveApp.router(
       routerConfig: router,
@@ -705,27 +786,31 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
           // Sheets share the grouped settings colors with the Flutter
           // settings screens so both read as one surface system.
           final isDarkSheet = brightness == Brightness.dark;
-          final sheetBackground = nativeTheme.groupedBackground;
-          final sheetSurface = nativeTheme.groupedSurface;
-          unawaited(
-            NativeSheetBridge.instance.syncTheme(
-              NativeSheetThemeConfig(
-                isDark: isDarkSheet,
-                backgroundArgb: sheetBackground.toARGB32(),
-                surfaceArgb: sheetSurface.toARGB32(),
-                elevatedSurfaceArgb: nativeTheme.surfaceContainerHighest
-                    .toARGB32(),
-                inputArgb: nativeTheme.inputBackground.toARGB32(),
-                foregroundArgb: nativeTheme.textPrimary.toARGB32(),
-                secondaryForegroundArgb: nativeTheme.textSecondary.toARGB32(),
-                iconArgb: nativeTheme.iconSecondary.toARGB32(),
-                borderArgb: nativeTheme.cardBorder.toARGB32(),
-                accentArgb: nativeTheme.buttonPrimary.toARGB32(),
-                onAccentArgb: nativeTheme.buttonPrimaryText.toARGB32(),
-                destructiveArgb: nativeTheme.error.toARGB32(),
-              ),
-            ),
+          final sheetConfig = NativeSheetThemeConfig(
+            isDark: isDarkSheet,
+            backgroundArgb: nativeTheme.groupedBackground.toARGB32(),
+            surfaceArgb: nativeTheme.groupedSurface.toARGB32(),
+            elevatedSurfaceArgb: nativeTheme.surfaceContainerHighest.toARGB32(),
+            inputArgb: nativeTheme.inputBackground.toARGB32(),
+            foregroundArgb: nativeTheme.textPrimary.toARGB32(),
+            secondaryForegroundArgb: nativeTheme.textSecondary.toARGB32(),
+            iconArgb: nativeTheme.iconSecondary.toARGB32(),
+            borderArgb: nativeTheme.cardBorder.toARGB32(),
+            accentArgb: nativeTheme.buttonPrimary.toARGB32(),
+            onAccentArgb: nativeTheme.buttonPrimaryText.toARGB32(),
+            destructiveArgb: nativeTheme.error.toARGB32(),
           );
+          _pendingSheetTheme = sheetConfig;
+          if (!_sheetThemeSyncScheduled) {
+            _sheetThemeSyncScheduled = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _sheetThemeSyncScheduled = false;
+              final pending = _pendingSheetTheme;
+              _pendingSheetTheme = null;
+              if (!mounted || pending == null) return;
+              unawaited(NativeSheetBridge.instance.syncTheme(pending));
+            });
+          }
         }
 
         return Theme(

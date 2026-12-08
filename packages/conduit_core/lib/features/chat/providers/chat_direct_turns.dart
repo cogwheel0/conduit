@@ -16,6 +16,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
   required Object? openWebUiAuthSessionEpoch,
   required SyncEngine? openWebUiSyncEngine,
   String? pendingFolderId,
+  List<String> attachmentNames = const [],
 }) async {
   final active = expectedConversation;
   final storedActive = active != null && chatStorageKindOf(active) != null;
@@ -23,9 +24,16 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
       ref.read(temporaryChatEnabledProvider) ||
       (active != null && isTemporaryChat(active.id) && !storedActive);
   final now = ref.read(syncClockProvider).nowEpochSeconds();
+  // A turn without words is named by its files. A server image joins the
+  // message's files only once it is fetched, after this, so the names the
+  // tray showed are read instead.
   final title = active?.title.trim().isNotEmpty == true
       ? active!.title
-      : _titleFromText(userMessage.content);
+      : _titleFromText(
+          userMessage.content.trim().isEmpty && attachmentNames.isNotEmpty
+              ? attachmentNames.join(', ')
+              : _titleSourceOf(userMessage),
+        );
 
   if (isTemporary) {
     final id = active?.id ?? 'local:${const Uuid().v4()}';
@@ -505,12 +513,14 @@ Future<void> _persistCompletedDirectAssistant(
 /// held alive by the run lease, resolves only the captured assistant row (and
 /// its committed remap), and changes it only while its durable payload still
 /// says it is streaming. It therefore cannot write into the newly active
-/// account or overwrite a completion that won the race.
+/// account or overwrite a completion that won the race. [partial]'s words,
+/// what the provider had written by then, replace shorter stored ones.
 Future<void> _settleDirectAssistantAfterAuthSessionChange(
   dynamic ref, {
   required _DirectConversationOwner owner,
   required String assistantMessageId,
   required bool Function() isCurrentGeneration,
+  ChatMessage? partial,
 }) async {
   final location = owner.location;
   if (location == null) return;
@@ -550,6 +560,11 @@ Future<void> _settleDirectAssistantAfterAuthSessionChange(
       payload
         ..['isStreaming'] = false
         ..['done'] = true;
+      final words = partial?.content ?? '';
+      // Longer than what is stored: an approval or image checkpoint kept an
+      // earlier part of the same answer.
+      final keepsWords = words.length > existing.content.length;
+      if (keepsWords) payload['content'] = words;
       await repository.persistDirectMessages(
         location,
         chatId: currentId,
@@ -559,7 +574,7 @@ Future<void> _settleDirectAssistantAfterAuthSessionChange(
             chatId: currentId,
             parentId: existing.parentId,
             role: existing.role,
-            content: existing.content,
+            content: keepsWords ? words : existing.content,
             model: existing.model,
             createdAt: existing.createdAt,
             orderIndex: existing.orderIndex,
@@ -628,7 +643,7 @@ Future<bool> _refreshDirectConversationOwner(
   );
   if (rebound) {
     owner.conversationId = resolvedConversationId;
-    sendHandle?._bindOwnerScope(resolvedOwnerScope);
+    sendHandle?._bindOwnerScope(owner.mutationOwnerScope);
     onRebound?.call(
       _directRunKeyForOwner(resolvedOwnerScope, assistantMessageId),
     );
@@ -736,8 +751,11 @@ Future<void> _dispatchDirectRunFromChat(
   required List<String> localMcpToolIds,
   Map<String, DirectFilePart> ephemeralFilePartsByAttachmentId = const {},
   ChatSendPlaceholderHandle? sendHandle,
+  void Function()? onRunStarting,
 }) async {
   final releaseGeneration = holdLocalChatGeneration(ref);
+  final answering = holdAnsweringChat(ref, owner.mutationOwnerScope);
+  owner.answering = answering;
   try {
     final webSearchMode = directWebSearchModeFor(
       binding: route.binding,
@@ -777,7 +795,7 @@ Future<void> _dispatchDirectRunFromChat(
           );
           if (!rebound) return;
           owner.conversationId = id;
-          sendHandle?._bindOwnerScope(resolvedOwnerScope);
+          sendHandle?._bindOwnerScope(owner.mutationOwnerScope);
           rebindStopIndex(
             _directRunKeyForOwner(resolvedOwnerScope, assistantMessageId),
           );
@@ -814,6 +832,7 @@ Future<void> _dispatchDirectRunFromChat(
         reasoningEffort: reasoningEffort,
         localMcpToolIds: toolSelection.localMcpToolIds,
         ephemeralFilePartsByAttachmentId: ephemeralFilePartsByAttachmentId,
+        onRunStarting: onRunStarting,
       );
     } finally {
       stopIndex.untrack(indexedRunKey);
@@ -836,6 +855,8 @@ Future<void> _dispatchDirectRunFromChat(
       }
     }
   } finally {
+    if (identical(owner.answering, answering)) owner.answering = null;
+    answering.release();
     releaseGeneration();
   }
 }
@@ -855,6 +876,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
   required String? reasoningEffort,
   required List<String> localMcpToolIds,
   Map<String, DirectFilePart> ephemeralFilePartsByAttachmentId = const {},
+  void Function()? onRunStarting,
 }) async {
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
@@ -963,6 +985,12 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
   _requireDirectOwnerAuthSession(ref, owner);
   final sensitiveProviderValues = directProfileSensitiveValues(route.profile);
   final streamLimits = ref.read(directNormalizedStreamLimitsProvider);
+  if (streamLimits.firstEventTimeout <= Duration.zero) {
+    throw ArgumentError.value(
+      streamLimits.firstEventTimeout,
+      'direct normalized stream first event timeout',
+    );
+  }
   if (streamLimits.idleTimeout <= Duration.zero) {
     throw ArgumentError.value(
       streamLimits.idleTimeout,
@@ -1304,6 +1332,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     await closeMcpSessionBestEffort();
     throw const _DirectRunStoppedDuringPreflight();
   }
+  onRunStarting?.call();
   final accumulator = DirectStreamingAccumulator();
   var generatedImageBytes = 0;
   Object? terminalFailure;
@@ -1313,7 +1342,11 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
 
   try {
     final iterator = StreamIterator<DirectStreamEvent>(run.events);
-    final streamElapsed = Stopwatch()..start();
+    final pace = DirectStreamPace(
+      firstEventTimeout: streamLimits.firstEventTimeout,
+      idleTimeout: streamLimits.idleTimeout,
+      maxDuration: streamLimits.maxDuration,
+    );
     var cancellationWasSignalled = false;
     var ownerAuthWasRevoked = false;
     var sawTerminalEvent = false;
@@ -1364,34 +1397,23 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             stackTrace: null,
           ));
         } else {
-          final remaining = streamLimits.maxDuration - streamElapsed.elapsed;
-          if (remaining <= Duration.zero) {
+          final next = pace.next();
+          if (next.wait <= Duration.zero) {
             move.complete((
               cancelled: false,
               done: false,
               event: null,
-              error: const DirectProviderException(
-                'The provider stream exceeded Conduit\'s time limit.',
-              ),
+              error: directStreamTimeout(exceedsMax: next.exceedsMax),
               stackTrace: StackTrace.current,
             ));
           } else {
-            final reachesAbsoluteDeadline =
-                remaining.compareTo(streamLimits.idleTimeout) <= 0;
-            final wait = reachesAbsoluteDeadline
-                ? remaining
-                : streamLimits.idleTimeout;
-            moveDeadline = Timer(wait, () {
+            moveDeadline = Timer(next.wait, () {
               if (move.isCompleted) return;
               move.complete((
                 cancelled: false,
                 done: false,
                 event: null,
-                error: DirectProviderException(
-                  reachesAbsoluteDeadline
-                      ? 'The provider stream exceeded Conduit\'s time limit.'
-                      : 'The provider stream timed out while waiting for data.',
-                ),
+                error: directStreamTimeout(exceedsMax: next.exceedsMax),
                 stackTrace: StackTrace.current,
               ));
             });
@@ -1453,6 +1475,12 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
         // emit buffered events before its stream closes; those events belong
         // neither to a stopped snapshot nor to a same-id replacement.
         if (!registry.owns(reservation, run)) continue;
+        if (event is DirectToolCallCompleted) {
+          // The next tool round is another request to the provider.
+          pace.nextRequest();
+        } else if (directEventStartsAnswer(event)) {
+          pace.answered();
+        }
         normalizedBudget.addEvent();
         DirectStreamEvent normalizedEvent = event;
         switch (event) {
@@ -1692,7 +1720,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             },
             isStreaming: true,
           );
-          streamElapsed.stop();
+          pace.pause();
           try {
             await _persistCompletedDirectAssistant(
               ref,
@@ -1701,7 +1729,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
               isCurrentGeneration: () => registry.isLatest(reservation),
             );
           } finally {
-            streamElapsed.start();
+            pace.resume();
           }
         }
         if (projectedEvent is DirectGeneratedImage) {
@@ -1722,7 +1750,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
           // Local durability is independent of provider processing time. A
           // slow database write must not consume the stream's duration budget
           // and discard already-buffered acknowledgement events.
-          streamElapsed.stop();
+          pace.pause();
           try {
             await _persistCompletedDirectAssistant(
               ref,
@@ -1731,7 +1759,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
               isCurrentGeneration: () => registry.isLatest(reservation),
             );
           } finally {
-            streamElapsed.start();
+            pace.resume();
           }
         }
         // The normalized terminal event is the protocol boundary. Provider
@@ -1754,7 +1782,6 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
         terminalFailureStack = StackTrace.current;
       }
     } finally {
-      streamElapsed.stop();
       ownerAuthEpochSubscription?.close();
       // A hostile adapter may never close its stream and may return a cancel
       // future that never settles. Detach without awaiting it; the registry's
@@ -1767,7 +1794,13 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       } catch (_) {}
     }
     if (!registry.isLatest(reservation)) return;
-    _requireDirectOwnerAuthSession(ref, owner);
+    ChatMessage partialAnswer() => assistantSeed.copyWith(
+      content: accumulator.render(done: true),
+      isStreaming: false,
+    );
+    if (!_directOwnerAuthSessionIsCurrent(ref, owner)) {
+      throw _DirectOpenWebUiAuthSessionChanged(partial: partialAnswer());
+    }
 
     Map<String, dynamic>? signedFileAnnotations;
     if (route.profile.isOpenRouter && accumulator.fileAnnotations.isNotEmpty) {
@@ -1793,7 +1826,9 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     // has closed. Re-establish both generation and auth ownership before
     // projecting or persisting provider output.
     if (!registry.isLatest(reservation)) return;
-    _requireDirectOwnerAuthSession(ref, owner);
+    if (!_directOwnerAuthSessionIsCurrent(ref, owner)) {
+      throw _DirectOpenWebUiAuthSessionChanged(partial: partialAnswer());
+    }
 
     final ownerIsActive = _isDirectConversationOwnerActive(ref, owner);
     if (terminalFailure != null && accumulator.hasGeneratedImages) {
@@ -1858,9 +1893,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       error: accumulator.error != null
           ? ChatMessageError(content: accumulator.error!.message)
           : terminalFailure != null && !accumulator.hasGeneratedImages
-          ? ChatMessageError(
-              content: chatErrorContentForException(terminalFailure),
-            )
+          ? chatMessageErrorFor(terminalFailure)
           : base.error,
       isStreaming: false,
     );
@@ -1888,7 +1921,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       );
     } on _DirectOpenWebUiAuthSessionChanged {
       registry.discardFinalizedOutput(reservation);
-      rethrow;
+      throw _DirectOpenWebUiAuthSessionChanged(partial: completed);
     }
     registry.markDurablyPersisted(reservation);
     await _announceDirectRunCompletion(

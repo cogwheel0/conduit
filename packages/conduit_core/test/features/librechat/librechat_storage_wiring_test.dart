@@ -7,6 +7,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -22,6 +23,8 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/outbox_drainer.dart'
+    show outboxDrainGateProvider;
 import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -143,6 +146,10 @@ void main() {
   late _IdleSyncEngine owuiSync;
   late _CountingWorkerPort workerPort;
   late WorkerManager workers;
+
+  /// What the LibreChat outbox's drains wait for ([outboxDrainGateProvider]):
+  /// open unless a test closes it.
+  late Completer<void> drainGate;
   // The real date: sessions the fake server issues are checked against the
   // real clock, and would lapse against a fixed one.
   final now = DateTime.now().toUtc();
@@ -150,6 +157,7 @@ void main() {
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
 
   setUp(() async {
+    drainGate = Completer<void>()..complete();
     PreferencesStore.installLoader(() async => InMemoryKeyValueStore());
     await PreferencesStore.ensureInitialized();
     fake = FakeLibreChatServer(clock: () => now)..addUser();
@@ -187,6 +195,7 @@ void main() {
         socketServiceProvider.overrideWithValue(null),
         apiServiceProvider.overrideWithValue(null),
         syncEngineProvider.overrideWith(() => owuiSync = _IdleSyncEngine()),
+        outboxDrainGateProvider.overrideWithValue(() => drainGate.future),
         legacyConversationCachePurgerProvider.overrideWith(
           (ref) => () async {},
         ),
@@ -337,13 +346,26 @@ void main() {
     check(workerPort.runs).equals(1);
   });
 
-  test('rename, pin and archive change the chat and reach the server', () async {
+  test('rename, pin and archive change the chat and reach the server, and a '
+      'read chat stays read', () async {
     await pull();
+    // The list on screen.
+    container.listen(conversationsProvider, (_, _) {});
+    Conversation shown() => container
+        .read(conversationsProvider)
+        .requireValue
+        .firstWhere((conversation) => conversation.id == 'lc-1');
+    await listed();
+    check(isConversationUnread(shown())).isFalse();
     final scoped = const ChatStorageIdentity(
       rawId: 'lc-1',
       storage: ChatStorageKind.libreChat,
     ).scopedId;
+    // The outbox held at its test gate: the changes are made here and wait.
+    drainGate = Completer<void>();
     await renameLibreChatConversation(container, scoped, 'Weather in Paris');
+    check(shown().title).equals('Weather in Paris');
+    check(isConversationUnread(shown())).isFalse();
     await pinConversation(container, scoped, true);
     await archiveConversation(container, scoped, true);
 
@@ -352,7 +374,13 @@ void main() {
     check(row.pinned).isTrue();
     check(row.archived).isTrue();
 
-    await container.read(libreChatSyncEngineProvider)!.drain();
+    final draining = container.read(libreChatSyncEngineProvider)!.drain();
+    await pumpEventQueue();
+    check(
+      fake.conversations['lc-1']!['title'],
+    ).not((title) => title.equals('Weather in Paris'));
+    drainGate.complete();
+    await draining;
     final serverCopy = fake.conversations['lc-1']!;
     check(serverCopy['title']).equals('Weather in Paris');
     check(serverCopy['pinned']).equals(true);
@@ -360,6 +388,11 @@ void main() {
     check((await libreChatDb.chatsDao.getChat('lc-1'))!.dirty).isFalse();
     // Open WebUI's API was never asked.
     check(owuiSync.pulls).isEmpty();
+
+    await pull();
+    // Archived, so out of the list: as its row shows it.
+    final stored = (await libreChatDb.chatsDao.getChatMeta('lc-1'))!;
+    check(stored.lastReadAt).isNotNull().isGreaterOrEqual(stored.updatedAt);
   });
 
   test('pinning the open chat keeps the messages it shows', () async {

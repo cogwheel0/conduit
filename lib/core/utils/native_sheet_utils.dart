@@ -9,6 +9,7 @@ import '../../shared/utils/locale_display_formatters.dart';
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart'
     show DirectConnectionEditorSource;
+import 'package:conduit_core/features/support/support_links.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -101,7 +102,7 @@ List<NativeSheetItemConfig> buildNativeAboutItems(
     id: 'github',
     title: l10n.githubRepository,
     sfSymbol: 'chevron.left.forwardslash.chevron.right',
-    url: 'https://github.com/cogwheel0/conduit',
+    url: conduitRepositoryUrl,
   ),
   NativeSheetItemConfig(
     id: NativeSheetRoutes.openSourceLicenses,
@@ -234,6 +235,7 @@ class NativeProfileRootVisibility {
     this.showChatDataControls = false,
     this.showNotificationsWithoutAccount = false,
     this.showLibreChatPersonalization = false,
+    this.showLabs = false,
   });
 
   final bool showCalendar;
@@ -251,6 +253,10 @@ class NativeProfileRootVisibility {
   /// it.
   final bool showLibreChatPersonalization;
 
+  /// Labs, where the person chooses native screens: only where they are
+  /// offered, a build with them on an iPhone.
+  final bool showLabs;
+
   @override
   bool operator ==(Object other) =>
       other is NativeProfileRootVisibility &&
@@ -261,7 +267,8 @@ class NativeProfileRootVisibility {
       other.showChatDataControls == showChatDataControls &&
       other.showNotificationsWithoutAccount ==
           showNotificationsWithoutAccount &&
-      other.showLibreChatPersonalization == showLibreChatPersonalization;
+      other.showLibreChatPersonalization == showLibreChatPersonalization &&
+      other.showLabs == showLabs;
 
   @override
   int get hashCode => Object.hash(
@@ -272,6 +279,7 @@ class NativeProfileRootVisibility {
     showChatDataControls,
     showNotificationsWithoutAccount,
     showLibreChatPersonalization,
+    showLabs,
   );
 }
 
@@ -452,6 +460,16 @@ List<NativeSheetSectionConfig> buildNativeProfileRootSections(
       NativeSheetSectionConfig(
         footer: l10n.profileAdvancedFooter,
         items: advancedItems,
+      ),
+    if (visibility.showLabs)
+      NativeSheetSectionConfig(
+        items: [
+          NativeSheetItemConfig(
+            id: NativeSheetRoutes.labs,
+            title: l10n.labsTitle,
+            sfSymbol: 'flask',
+          ),
+        ],
       ),
     // About and the ways to support the app share a group, so the list
     // ends on two groups rather than three thin ones.
@@ -1063,13 +1081,13 @@ List<NativeSheetItemConfig> buildNativeSupportItems(AppLocalizations l10n) => [
     id: 'buy-me-a-coffee',
     title: l10n.buyMeACoffeeTitle,
     sfSymbol: 'gift',
-    url: 'https://www.buymeacoffee.com/cogwheel0',
+    url: buyMeACoffeeUrl,
   ),
   NativeSheetItemConfig(
     id: 'github-sponsors',
     title: l10n.githubSponsorsTitle,
     sfSymbol: 'heart',
-    url: 'https://github.com/sponsors/cogwheel0',
+    url: githubSponsorsUrl,
   ),
 ];
 
@@ -1307,6 +1325,10 @@ const nativeAndroidAssistantTriggerId = 'android-assistant-trigger';
 /// Conduit, where its channels are switched on and off.
 const nativeNotificationSystemSettingsId = 'notification-system-settings';
 
+/// The Notifications row that opens Android's "Alarms & reminders" screen for
+/// Conduit, shown while calendar reminders can't fire on the minute.
+const nativeNotificationCalendarExactId = 'notification-calendar-exact';
+
 /// Whether Voice offers the device recognizer's language: only on Android,
 /// and only while the device does the recognizing.
 bool shouldShowDeviceSttLanguageSetting(
@@ -1481,6 +1503,9 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
     value: l10n.ttsPreviewText,
   );
 
+  final bargeInUnavailable =
+      appSettings.sttPreference == SttPreference.serverOnly;
+
   final sttItems = <NativeSheetItemConfig>[
     sttSegment,
     // Android's recognizer takes a locale of its own; iOS's follows the
@@ -1503,10 +1528,13 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
     NativeSheetItemConfig(
       id: 'voice-barge-in',
       title: l10n.voiceBargeIn,
-      subtitle: l10n.voiceBargeInDescription,
+      subtitle: bargeInUnavailable
+          ? l10n.voiceBargeInDeviceOnlyDescription
+          : l10n.voiceBargeInDescription,
       sfSymbol: 'waveform',
       kind: NativeSheetItemKind.toggle,
-      value: appSettings.voiceBargeInEnabled,
+      value: bargeInUnavailable ? false : appSettings.voiceBargeInEnabled,
+      disabled: bargeInUnavailable,
     ),
   ];
 
@@ -2172,6 +2200,9 @@ const nativeMemoryNewContentId = 'memory-new-content';
 const nativeMemoryNewTypeId = 'memory-new-type';
 const nativeMemoryNewPathId = 'memory-new-path';
 const nativeMemoryNewSaveId = 'memory-new-save';
+
+/// Reads the memory list again after it could not be read.
+const nativeMemoryRetryId = 'memory-retry';
 
 /// Prefixes of the Advanced rows of one memory's page, which save its type
 /// and path as they change; the memory id follows, URI-encoded.

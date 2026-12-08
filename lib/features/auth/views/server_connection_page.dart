@@ -16,6 +16,9 @@ export '../services/server_address_service.dart';
 import '../../../platform/webview_cookie_helper.dart';
 
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/browser_sign_in_config.dart';
+import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -63,13 +66,21 @@ import '../../profile/widgets/account_actions.dart'
 /// [serverId].
 @immutable
 class ServerConnectionHandoff {
-  const ServerConnectionHandoff({this.config, this.authFlow, this.serverId})
-    : assert(authFlow == null || config != null),
-      assert(config != null || serverId != null);
+  const ServerConnectionHandoff({
+    this.config,
+    this.authFlow,
+    this.serverId,
+    this.browserSignInClientId,
+  }) : assert(authFlow == null || config != null),
+       assert(config != null || serverId != null);
 
   final ServerConfig? config;
   final AuthFlowConfig? authFlow;
   final String? serverId;
+
+  /// The client ID browser sign-in was turned on with, under Advanced, for
+  /// [config]; null when it was left off.
+  final String? browserSignInClientId;
 }
 
 class ServerConnectionPage extends ConsumerStatefulWidget {
@@ -144,6 +155,12 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   bool _showAdvancedSettings = false;
   bool _allowSelfSignedCertificates = false;
 
+  /// Whether the server's accounts sign in through the system browser, set
+  /// before the first sign-in so that one can already use a passkey.
+  bool _browserSignIn = false;
+  final TextEditingController _browserSignInClientIdController =
+      TextEditingController(text: browserSignInDefaultClientId);
+
   ConnectionAttemptState get _attemptState {
     final l10n = AppLocalizations.of(context)!;
     if (_isConnecting) {
@@ -168,7 +185,21 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   /// rather than adding it twice.
   final String _addedEndpointId = const Uuid().v4();
 
+  /// The saved address the form was filled from, which its save tells the
+  /// form's changes by; none while the form holds only what was typed.
+  OpenWebUiEndpoint? _editedFrom;
+
   bool get _editingRoutes => widget.routesOfServerId != null;
+
+  /// A saved address not read yet: saving the form now would write it over
+  /// that address whole, so Save waits for it.
+  bool get _awaitingSavedAddress =>
+      _editingRoutes && widget.endpointId != null && _editedFrom == null;
+
+  /// The route form takes no input while its address is checked, or before
+  /// the saved address it edits is read.
+  bool get _formLocked =>
+      _editingRoutes && (_isConnecting || _awaitingSavedAddress);
 
   bool get _embedded => widget.onChecked != null;
 
@@ -210,6 +241,17 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     final config = handoff.config;
     if (config != null) {
       _applyConfig(config);
+      // Turned on under Advanced, before a proxy's sign-in or with the
+      // server checked: on here too, should the user come back to connect.
+      final clientId =
+          handoff.browserSignInClientId ??
+          handoff.authFlow?.browserSignIn?.clientId;
+      if (clientId != null) {
+        setState(() {
+          _browserSignIn = true;
+          _browserSignInClientIdController.text = clientId;
+        });
+      }
     } else {
       await _prefillFromSavedServer();
       // Unread, the form stays empty and says why: connecting would only
@@ -230,6 +272,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   /// Starts from the edit Settings handed over, then connects, the proxy's
   /// sign-in opening as a page of its own.
   Future<void> _carryOnRouteDraft(ServerAddressDraft draft) async {
+    _editedFrom = draft.from;
     _routeLabelController.text = draft.label;
     setState(() {
       _urlController.text = draft.url;
@@ -257,15 +300,15 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   Future<void> _prefillFromRoute() async {
     final endpointId = widget.endpointId;
     if (endpointId == null) return;
-    // As for a saved server's: what the user typed while it is read stays.
-    final untouched = (_formContents(), _routeLabelController.text);
+    // The form takes no input until this is read (_formLocked), so the
+    // saved address fills it whole and is what its save is told apart from.
     final OpenWebUiRegistry registry;
     try {
       registry = await ref
           .read(optimizedStorageServiceProvider)
           .getOpenWebUiRegistryStrict();
     } catch (error, stackTrace) {
-      // Nothing awaits this; say why the form starts empty.
+      // Nothing awaits this; say why the form stays empty.
       DebugLogger.error(
         'route-edit-prefill-failed',
         scope: 'auth/accounts',
@@ -281,8 +324,15 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     final endpoint = registry
         .server(widget.routesOfServerId!)
         ?.endpoint(endpointId);
-    if (!mounted || endpoint == null) return;
-    if ((_formContents(), _routeLabelController.text) != untouched) return;
+    if (!mounted) return;
+    if (endpoint == null) {
+      // Removed meanwhile: there is nothing left to edit.
+      setState(() {
+        _connectionError = AppLocalizations.of(context)!.errorMessage;
+      });
+      return;
+    }
+    _editedFrom = endpoint;
     _routeLabelController.text = endpoint.label ?? '';
     _applyEndpoint(endpoint);
   }
@@ -334,6 +384,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       addedEndpointId: _addedEndpointId,
       label: _routeLabelController.text,
       verified: verified,
+      editedFrom: _editedFrom,
       sessionRevision: sessionRevision,
       confirmSendingSession: (address) async {
         if (!mounted) return false;
@@ -484,12 +535,32 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     _headerKeyController.dispose();
     _headerValueController.dispose();
     _mtlsPrivateKeyPasswordController.dispose();
+    _browserSignInClientIdController.dispose();
     _headerValueFocusNode.dispose();
     super.dispose();
   }
 
+  /// Browser sign-in is offered for a server being connected to: a saved
+  /// server has it in its settings, and an address is not a server.
+  bool get _offersBrowserSignIn =>
+      !_editingRoutes &&
+      widget.serverId == null &&
+      ref.read(browserAuthPortProvider).isSupported;
+
+  /// The browser sign-in settings Advanced asked for, for the server
+  /// [backendConfig] describes: null when the switch is off, or the server
+  /// can't sign in through the browser.
+  BrowserSignInConfig? _browserSignInFor(BackendConfig backendConfig) {
+    if (!_offersBrowserSignIn || !_browserSignIn) return null;
+    return browserSignInConfigForNewServer(
+      port: ref.read(browserAuthPortProvider),
+      backendConfig: backendConfig,
+      clientId: _browserSignInClientIdController.text,
+    );
+  }
+
   Future<void> _connectToServer() async {
-    if (_isConnecting) return;
+    if (_isConnecting || _awaitingSavedAddress) return;
     final l10n = AppLocalizations.of(context)!;
     // Before anything is awaited: a sign-out from here on, during the checks
     // or the proxy sign-in, revokes whatever cookie they capture. Only an
@@ -592,7 +663,14 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           if (!mounted) return;
           // Its sign-in is a page of its own: the connection page goes on
           // from here.
-          widget.onChecked!(ServerConnectionHandoff(config: tempConfig));
+          widget.onChecked!(
+            ServerConnectionHandoff(
+              config: tempConfig,
+              browserSignInClientId: _offersBrowserSignIn && _browserSignIn
+                  ? _browserSignInClientIdController.text
+                  : null,
+            ),
+          );
           return;
         }
         await _handleProxyAuth(tempConfig, workerManager, sessionRevision);
@@ -645,6 +723,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
         final authFlowConfig = AuthFlowConfig(
           serverConfig: tempConfig,
           backendConfig: backendConfig,
+          browserSignIn: _browserSignInFor(backendConfig),
         );
         if (_embedded) {
           widget.onChecked!(
@@ -922,6 +1001,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
         final authFlowConfig = AuthFlowConfig(
           serverConfig: configWithCookies,
           backendConfig: backendConfig,
+          browserSignIn: _browserSignInFor(backendConfig),
         );
         context.pushNamed(RouteNames.authentication, extra: authFlowConfig);
       }
@@ -1215,11 +1295,13 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
                 const SizedBox(height: Spacing.xl),
               ],
               // An address is saved as it was checked, and the editor then
-              // closes: an edit made during the check would be lost.
+              // closes: an edit made during the check would be lost. Nor
+              // does the form take input before the saved address is read:
+              // its save is told apart from that address, field by field.
               IgnorePointer(
-                ignoring: _editingRoutes && _isConnecting,
+                ignoring: _formLocked,
                 child: ExcludeFocus(
-                  excluding: _editingRoutes && _isConnecting,
+                  excluding: _formLocked,
                   child: cupertino
                       ? _buildCupertinoServerForm()
                       : _buildServerForm(),
@@ -1524,6 +1606,31 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
             ),
           ],
         ),
+        if (_offersBrowserSignIn) ...[
+          gap,
+          AuthGroupedSection(
+            footer: l10n.browserSignInSettingsDescription,
+            children: [
+              AuthGroupedSwitchRow(
+                key: const ValueKey<String>('browser-sign-in-switch'),
+                title: l10n.browserSignInSettingsTitle,
+                value: _browserSignIn,
+                onChanged: (value) => setState(() => _browserSignIn = value),
+              ),
+              if (_browserSignIn)
+                AuthGroupedTextField(
+                  key: const ValueKey<String>(
+                    'browser-sign-in-client-id-field',
+                  ),
+                  controller: _browserSignInClientIdController,
+                  label: l10n.browserSignInClientId,
+                  placeholder: browserSignInDefaultClientId,
+                  semanticLabel: l10n.browserSignInClientIdHint,
+                  textInputAction: TextInputAction.done,
+                ),
+            ],
+          ),
+        ],
         if (!kIsWeb) ...[
           gap,
           AuthGroupedSection(
@@ -1653,7 +1760,9 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           : l10n.connectToServerButton,
       busyLabel: l10n.connecting,
       busy: _isConnecting,
-      onPressed: _urlController.text.trim().isEmpty ? null : _connectToServer,
+      onPressed: _urlController.text.trim().isEmpty || _awaitingSavedAddress
+          ? null
+          : _connectToServer,
     );
   }
 
@@ -1727,6 +1836,73 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
             ],
           ),
         ),
+
+        if (_offersBrowserSignIn) ...[
+          Divider(
+            height: BorderWidth.thin,
+            thickness: BorderWidth.thin,
+            color: theme.cardBorder,
+          ),
+          Padding(
+            padding: const EdgeInsets.all(Spacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ExcludeSemantics(
+                            child: Text(
+                              l10n.browserSignInSettingsTitle,
+                              style: theme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: theme.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: Spacing.xxs),
+                          Text(
+                            l10n.browserSignInSettingsDescription,
+                            style: AppTypography.bodySmallStyle.copyWith(
+                              color: theme.textSecondary,
+                              height: 1.3,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: Spacing.md),
+                    AdaptiveSwitch(
+                      key: const ValueKey<String>('browser-sign-in-switch'),
+                      value: _browserSignIn,
+                      semanticLabel: l10n.browserSignInSettingsTitle,
+                      onChanged: (value) =>
+                          setState(() => _browserSignIn = value),
+                      activeColor: theme.buttonPrimary,
+                    ),
+                  ],
+                ),
+                if (_browserSignIn) ...[
+                  const SizedBox(height: Spacing.md),
+                  AccessibleFormField(
+                    key: const ValueKey<String>(
+                      'browser-sign-in-client-id-field',
+                    ),
+                    label: l10n.browserSignInClientId,
+                    hint: l10n.browserSignInClientIdHint,
+                    controller: _browserSignInClientIdController,
+                    keyboardType: TextInputType.text,
+                    textInputAction: TextInputAction.done,
+                    autocorrect: false,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
 
         if (!kIsWeb) ...[
           Divider(
@@ -2015,7 +2191,10 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           : _embedded
           ? AppLocalizations.of(context)!.continueAction
           : AppLocalizations.of(context)!.connectToServerButton,
-      onPressed: _isConnecting || _urlController.text.trim().isEmpty
+      onPressed:
+          _isConnecting ||
+              _urlController.text.trim().isEmpty ||
+              _awaitingSavedAddress
           ? null
           : _connectToServer,
       isLoading: _isConnecting,

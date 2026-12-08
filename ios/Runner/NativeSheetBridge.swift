@@ -7633,6 +7633,7 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
             configureNavigationCell(cell, item: item, showsDisclosure: false)
             let toggle = UISwitch()
             toggle.isOn = item.value as? Bool ?? false
+            toggle.isEnabled = !item.disabled && !detail.busy
             toggle.addAction(UIAction { [weak self, weak toggle] _ in
                 self?.onControlChanged(item, toggle?.isOn ?? false)
             }, for: .valueChanged)
@@ -8545,6 +8546,7 @@ private final class NativeMoreModelsTableViewController: UITableViewController, 
         filteredModels = query.isEmpty ? models : models.filter { model in
             model.name.lowercased().contains(query)
                 || model.id.lowercased().contains(query)
+                || (model.subtitle?.lowercased().contains(query) ?? false)
                 || model.tags.contains { $0.lowercased().contains(query) }
         }
         if isViewLoaded { tableView.reloadData() }

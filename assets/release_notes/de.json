@@ -321,6 +321,111 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.2",
+      "title": "Neuigkeiten",
+      "intro": "Hallo! Push-Benachrichtigungen sind da: Fertige Antworten, Kanalnachrichten und Hermes-Jobs erreichen dein Handy, während Conduit geschlossen ist, verschlüsselt auf deinem eigenen Server, sodass unterwegs niemand sie lesen kann. Single Sign-on kann Passkeys über den Systembrowser nutzen, Open WebUI 0.13.4 funktioniert, und jede Seite der Einstellungen öffnet sich jetzt in den Einstellungen selbst.",
+      "bullets": [
+        {
+          "text": "Push-Benachrichtigungen: Schalte sie unter „Einstellungen > Benachrichtigungen > Push-Benachrichtigungen“ ein. Ab Open WebUI 0.11 installiert ein Admin die quelloffene Funktion Conduit Push einmal mit „Einrichten“, oder du nutzt „Admin fragen“. Du bekommst fertige und fehlgeschlagene Antworten, aus „In Conduit gestartete Chats“ oder „Alle meine Chats“, und Kanalnachrichten. Jedes Konto zeigt seinen Status, eine Lösung mit einem Tippen und eine Testbenachrichtigung, und Android kann Google oder UnifiedPush nutzen. Ein Tippen öffnet das richtige Konto, und „Kalendererinnerungen“ melden deine Open-WebUI-Termine auch bei geschlossener App.",
+          "icon": "direct"
+        },
+        {
+          "text": "Anmeldung: Single Sign-on bei Open WebUI kann im Systembrowser laufen, sodass Passkeys und Sicherheitsschlüssel funktionieren. Richte es beim Hinzufügen eines Servers in den erweiterten Einstellungen ein oder auf der Seite des Servers unter „Konten“. Dafür braucht es Open WebUI 0.8 oder neuer und einen Client, den dein Admin für Conduit registriert, und die Sitzung erneuert sich von selbst. Die Anmeldung sagt jetzt, wenn der Server nicht erreichbar ist oder zu lange braucht, und unter Android vertraut Conduit einem Server, dessen Zertifikat von einer selbst installierten Zertifizierungsstelle stammt.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: Installiere das Conduit-Plugin mit einem Tippen über das Hermes-Dashboard oder kopiere seinen Befehl, um Push-Benachrichtigungen für deine Antworten zu bekommen, und schalte bei einem geplanten Job „Benachrichtige mich“ ein, um zu erfahren, wenn er liefert. Die Anmeldung an einem Desktop Gateway bringt dich zurück zu Conduit und erneuert sich laufend. Schalte „Geplante Ausführungen zeigen“ in den Hermes-Einstellungen aus, damit Job-Läufe deine Chatliste nicht füllen. Fotos funktionieren sofort in einem neuen Chat, und „Letzten Nachrichtenaustausch rückgängig machen“, „Neu generieren“ und „Bearbeiten“ funktionieren nach „Aktuelles Modell behalten“.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Open WebUI 0.13.4: Die App funktioniert ohne Kompatibilitätswarnung, und Chats scheitern nicht mehr an strengen Anbietern. Modelle, Tools und Terminals, die deine Geräte über Tether anbieten, sind gekennzeichnet, und „Persönliche Verbindungen“ sagt, was dorthin umgezogen ist. Coding-Agenten zeigen ihre echten Modellnamen und stellen ihre Fragen wieder, Terminals pro Chat oder pro Modell funktionieren, und erzeugte Videos bleiben so, wie der Server sie gespeichert hat. Anderswo angeheftete und archivierte Chats kommen in Conduit an, und eine Nachricht, die du sendest, während die Antwort eines anderen Geräts läuft, wartet auf sie, statt eine leere Antwort zu bekommen.",
+          "icon": "direct"
+        },
+        {
+          "text": "Server-Neustarts und offline: Hält Open WebUI mitten in einer Antwort an, bleibt die Antwort mit ihrem Text stehen, Stoppen behält ihn, und der Server bekommt die fertige Antwort, sobald er zurück ist. Eine Nachricht, die du in der Zwischenzeit sendest, erscheint als wartend, Stoppen wirkt für Standardkonten auch, während eine Antwort auf ihre Verbindung wartet, und ein verschwundener Server wird alle 30 Sekunden statt alle 2 Minuten geprüft. Server, die nur Polling erlauben, streamen Antworten live. Eine gerade gesendete Nachricht verschwindet nicht mehr, ein direkt nach dem Senden gelöschter Chat bleibt gelöscht, und im Web gesammelt gelöschte Chats und Notizen verschwinden auch in der App.",
+          "icon": "direct"
+        },
+        {
+          "text": "Einstellungen: Jede Seite öffnet sich jetzt in den Einstellungen, darunter Arbeitsbereich, Hermes Agent, Direktverbindungen, Geplante Aufgaben, Erinnerungen, Webhooks und Push, unter iOS auch der Kalender. Die Einstellungen unter Android haben dieselben Seiten, Zeilen und Reihenfolge wie unter iOS. Auf dem iPad und auf Android-Tablets zeigen die Einstellungen ihre Liste neben der geöffneten Seite, wie die Einstellungen-App des iPad. Bildschirme, die in anderen Sprachen noch Englisch zeigten, etwa Arbeitsbereich, MCP-Server und Hermes-Einstellungen, sind übersetzt.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats: Wähle unter # „Gesamte Wissensdatenbank“, um eine ganze Datenbank anzuhängen, und sende einen Anhang, ohne etwas zu tippen. Unter Android behalten Bilder ihre Qualität, statt zu unscharfen JPEGs zu werden. „Modellnamen im Nachrichtenfeld zeigen“ in den Chat-Einstellungen schreibt den Namen des Modells ins leere Nachrichtenfeld. Angetippte Folgevorschläge behalten die Tools des Chats, ein gespeicherter Chat mit vielen Bildern sendet ohne lange Wartezeit, MCP-Apps erscheinen in voller Höhe im Chat, und Audio und Video, die ein Tool auf deinem Server verlinkt, spielen in der App. Direct-Chats mit OpenAI können Tools mit einem Denkaufwand nutzen.",
+          "icon": "polish"
+        },
+        {
+          "text": "Sprache und Tastenkürzel: Gerätestimmen unter Android sprechen im gewählten Tempo, von 0,25× bis 2×, ohne lange Pausen beim Vorlesen. Unter Android unterbricht sich ein Anruf über den Lautsprecher nicht mehr selbst, und die Lautsprechertaste zeigt, wo der Anruf wirklich läuft. Unter iOS spielen Antworten im Anruf in normaler Lautstärke, und Conduit erscheint nicht mehr im Anrufmenü der Kontaktkarte. Android bekommt Kacheln in den Schnelleinstellungen für einen neuen Chat und einen Sprachanruf, und eine Tastatur am iPad oder iPhone bekommt ⌘N, ⌘K, ⌘1 bis ⌘5, ⌘, und Esc.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.3",
+      "title": "Neuigkeiten",
+      "intro": "Hallo! Open WebUI 0.13.5 wird unterstützt, die Chatliste zeigt jetzt bei jeder Verbindung, welche Chats gerade antworten, und ein gelesener Chat bleibt auch auf deinen anderen Geräten gelesen. Direkt-Antworten mit Code streamen jetzt gleichmäßig, und dazu kommen viele kleinere Korrekturen bei Synchronisierung, Chats und Hermes.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13.5: Die App funktioniert ohne Kompatibilitätswarnung, und Terminals, Coding-Agenten, geplante Aufgaben und die Standardmaschine eines Modells funktionieren weiter. Ein Chat in einem Ordner, der an eine Maschine gebunden ist, läuft auf dieser Maschine, und die Terminalauswahl sagt das. Zitate, die über die ganze Unterhaltung nummeriert sind, öffnen die richtige Quelle, auch eine aus einem früheren Austausch, und eine Nachricht, die du sendest, während noch eine Antwort läuft, wartet auf sie, statt eine zweite zu starten.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chatliste: Chats, die LibreChat, eine Direktverbindung, ein Apple-Modell oder Hermes in Open WebUI beantworten, zeigen, dass sie antworten, und ein pausierter LibreChat-Chat zeigt, dass er auf deine Freigabe wartet. Der Chat auf dem Bildschirm bleibt hier und auf deinen anderen Geräten gelesen, das Markieren als gelesen oder ungelesen springt nicht mehr kurz zurück, das Umbenennen eines LibreChat-Chats markiert ihn nicht mehr als ungelesen, und der Ungelesen-Zähler eines Kanals steigt auch bei ausgeschalteten Benachrichtigungen weiter.",
+          "icon": "direct"
+        },
+        {
+          "text": "Synchronisierung: Eine Passwortänderung löscht nicht mehr die Entwürfe, nicht synchronisierten Notizen und noch nicht gesendeten Änderungen dieses Geräts. Eine Notizänderung, die du genau beim Ende deiner Sitzung machst, wird nach der nächsten Anmeldung gesendet, statt die Synchronisierung dieser Notiz anzuhalten. Das Umbenennen eines Chats wird nicht mehr von einer Speicherung rückgängig gemacht, die schon unterwegs war, und Live-Updates kommen nach einem Netzwerkausfall ohne Neustart der App zurück. Eine Nachricht an einen Dienst, bei dem du abgemeldet bist oder der nicht eingerichtet ist, sagt, was zu tun ist, und behält deinen Entwurf.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chats: „Neuer Chat“ stoppt keine Antwort mehr, die eine Direktverbindung, ein Apple-Modell oder Hermes noch schreibt, sie wird in ihrem eigenen Chat fertig. Unter einem Tab von „Modelle vergleichen“ erzeugt „Neu generieren“ genau diese Spalte mit ihrem eigenen Modell neu. Chats aus Importen oder anderen Apps beantworten deine Nachrichten und zeigen sie sofort, eine gelöschte erste Frage bleibt gelöscht, und das Rückgängigmachen des letzten Austauschs hinterlässt keinen leeren Bildschirm mehr. Ein gewähltes Direkt- oder Hermes-Modell bleibt gewählt, wenn du das Open-WebUI-Konto wechselst.",
+          "icon": "polish"
+        },
+        {
+          "text": "Direktverbindungen: Eine lange Antwort mit Code streamt gleichmäßig, statt einzufrieren, bis sie doppelt so lang ist. Modelle, die strukturiertes Denken senden, etwa Mistral Large 4, scheitern nicht mehr, und ein Validierungsfehler des Anbieters nennt das abgelehnte Feld. In Direkt-, Apple- und Hermes-Chats verschwindet, was du sendest, sofort aus dem Nachrichtenfeld.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: Chats zeigen den Titel, den das Gateway ihnen gibt, und folgen einer Umbenennung, und die Benachrichtigung über eine fertige Antwort nutzt diesen Titel, in einem Bot-Chat den Namen des Bots. Dateien für ein Hermes-Modell gehen nur in seine eigenen Chats und landen so nie auf einem Open-WebUI-Server. Ab Hermes 0.23 sind aktive Bot-Chats wieder hervorgehoben, und wenn sich ein Bot-Chat nicht öffnen lässt, steht da, warum. An einem Desktop Gateway behält eine Eingabe mit Datei ihren Text und ihren Datei-Chip, und das Rückgängigmachen des einzigen Austauschs eines Chats leert ihn.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Sprachen und Stimme: Tool-Aufrufe in Antworten und Vorschauen eingebetteter Webinhalte erscheinen in deiner Sprache statt auf Englisch. Die Sprachaktivitätserkennung beim Diktieren und in Sprachanrufen leistet pro Audio-Frame viel weniger Arbeit, sodass lange Anrufe weniger Speicher brauchen.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "Neuigkeiten",
+      "intro": "Hallo! Open WebUI 0.14.0 wird unterstützt. Beim Löschen eines Ordners bleiben die Chats und Notizen darin jetzt erhalten, und die Abmeldung von einem Konto meldet die anderen nicht mehr ab. Lange Hermes-Chats öffnen bei den neuesten Nachrichten, Sprachanrufe bekommen eine Taste „Sprechen beenden“, und die App startet schneller.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0: Die App funktioniert ohne Kompatibilitätswarnung. Antworten, Stoppen, Titel, Tags und Checklisten funktionieren mit den neuen Routen des Servers, geplante Aufgaben lassen sich wieder anlegen und bearbeiten, und die Antwort eines Modells in einem Kanal wächst, während sie geschrieben wird. Benachrichtigungen über Antworten brauchen die neueste Funktion Conduit Push, die die Push-Einstellungen deinem Admin als Update anbieten. Abonnierte Kalender sind schreibgeschützt, wie es der Server vorgibt.",
+          "icon": "direct"
+        },
+        {
+          "text": "Ordner und Teilen: Wenn du einen Ordner in der Seitenleiste löschst, bleiben die Chats und Notizen darin jetzt erhalten; vorher wurden sie auch auf dem Server gelöscht. Ein Chat, den du in einem Ordner geschrieben hast, der vor dem Senden gelöscht wurde, kommt außerhalb jedes Ordners auf dem Server an. Aus der Seitenleiste geöffnet, zeigt das Teilen-Fenster den vorhandenen Link eines Chats, sodass „Link kopieren“ ihn nicht mehr unbemerkt aktualisiert. Open-WebUI-Chats haben „Chat duplizieren“ in ihren Menüs.",
+          "icon": "direct"
+        },
+        {
+          "text": "Konten und Erinnerung: Beim Abmelden wird das Konto zuerst von diesem Gerät entfernt, sodass ein Kontowechsel oder ein neu hinzugefügter Server währenddessen deine anderen Konten nicht mehr abmeldet und das verlassene Konto abgemeldet bleibt. Die Erinnerung folgt der Voreinstellung des Servers, bis du selbst wählst, und die Seite „Erinnerung“ sagt, wenn der Server Erinnerungen ausgeschaltet hat, statt endlos zu laden. Ein LibreChat-Konto behält seinen Tab „Chats“, wenn auch Hermes eingerichtet ist.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: Lange Chats öffnen bei den neuesten Nachrichten, ältere holst du mit „Frühere anzeigen“, und ein Bot-Chat mit einem langen letzten Austausch öffnet ohne lange Wartezeit. Die Suche im Hermes-Tab findet jetzt Chats und sagt, wenn nur Titel durchsucht werden können. Eine Antwort, die fertig wird, während ihr Chat öffnet, erscheint statt „Denkt…“ mit Stoppen, und ein nicht erreichbares Gateway wird sofort gemeldet. Eine Verbindung, die sich über das Dashboard anmeldet, kann zu „Mit Hermes anmelden“ wechseln, ohne gelöscht zu werden.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Stimme: Anrufe haben eine Taste „Sprechen beenden“, während der Assistent spricht, und unter Android hören Anrufe mit Spracherkennung auf dem Server nach dem ersten Austausch weiter zu. „Dazwischenreden“ ist bei Spracherkennung auf dem Server aus und erklärt, dass es Erkennung auf dem Gerät braucht. Android kennzeichnet jede Gerätestimme mit „Auf dem Gerät“ oder „Erfordert Netzwerk“, und ein Anruf sagt, wenn der Energiesparmodus die Spracherkennung blockieren könnte.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats: Die App startet schneller, und lange Antworten brauchen weniger Rechenarbeit, während sie streamen und wenn sie fertig sind. Ein Prompt, den du teilst oder aus der App Kurzbefehle sendest, landet im neuen Chat, statt den Entwurf eines anderen Chats zu ersetzen. Direktverbindungen warten bis zu 30 Minuten, bis ein langsames lokales Modell zu antworten beginnt. Der Text im Denkprozess-Fenster („Gedacht für …“) lässt sich markieren und kopieren. Auf dem iPhone ist das Anhängen-Feld so hoch wie die Tastatur und seine Zeilen bleiben lesbar, und auf manchen iPhones wie dem 13 mini lässt die Seitenleiste keine Lücke mehr neben deinem Avatar. Unter Android öffnet die Profiltaste weiterhin die Einstellungen.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

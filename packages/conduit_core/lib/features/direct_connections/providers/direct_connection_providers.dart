@@ -17,6 +17,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 
 import 'package:conduit_core/services/secure_credential_storage.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/utils/server_version_compat.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -401,11 +402,15 @@ final openWebUiDirectConnectionStoreProvider =
           }
           return settings;
         },
-        writeSettings: (settings) async {
+        writeSettings: (settings, edited) async {
           if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
             throw StateError('Open WebUI settings ownership changed.');
           }
-          await api.updateUserSettings(settings, authSnapshot: authSnapshot);
+          await api.updateUserSettings(
+            settings,
+            edited: edited,
+            authSnapshot: authSnapshot,
+          );
           if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
             throw StateError('Open WebUI settings ownership changed.');
           }
@@ -416,6 +421,25 @@ final openWebUiDirectConnectionStoreProvider =
 final openWebUiDirectConnectionsAvailableProvider = Provider<bool>(
   (ref) => ref.watch(openWebUiDirectConnectionStoreProvider) != null,
 );
+
+/// Whether the signed-in Open WebUI server moved direct connections to
+/// Tether (0.13.4 and later, without `enable_direct_connections`): the models
+/// a user added to it there now come from their Tether devices, so where
+/// they were listed says so instead of showing nothing.
+final openWebUiDirectConnectionsMovedToTetherProvider = Provider<bool>((ref) {
+  if (!ref.watch(isAuthenticatedProvider2)) return false;
+  final api = ref.watch(apiServiceProvider);
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  return api != null &&
+      config != null &&
+      config.serverId == api.serverConfig.id &&
+      config.enableDirectConnections != true &&
+      ServerVersionCompat.knownAtLeast(
+            config.version,
+            ServerVersionCompat.directConnectionsRemovedVersion,
+          ) ==
+          true;
+});
 
 final directRunRegistryProvider = Provider<DirectRunRegistry>((ref) {
   final registry = DirectRunRegistry();
@@ -473,6 +497,16 @@ typedef _DirectProfileMutationResources = ({
 /// here rather than moving with the pigeon-bound providers.
 final applePccPlatformSupportedProvider = Provider<bool>(
   (ref) => Platform.isIOS,
+);
+
+/// Whether Apple Private Cloud Compute may be offered where Apple models
+/// exist. FoundationModels traps, rather than throws, on the first request
+/// of a binary without the `com.apple.developer.private-cloud-compute`
+/// entitlement, so a host whose build lacks it says no here and only Apple
+/// On-Device is offered. The phone's build carries it: by default this is
+/// [applePccPlatformSupportedProvider].
+final applePrivateCloudComputeSupportedProvider = Provider<bool>(
+  (ref) => ref.watch(applePccPlatformSupportedProvider),
 );
 
 /// Adapters only a particular host can build.
@@ -1857,7 +1891,9 @@ final effectiveDirectConnectionProfilesProvider =
     Provider<AsyncValue<List<DirectConnectionProfile>>>((ref) {
       final onDeviceOffered = ref.watch(appleOnDeviceOfferedProvider);
       final onDeviceEnabled = onDeviceOffered ?? false;
-      final pccEnabled = ref.watch(applePccEnabledProvider);
+      final pccEnabled =
+          ref.watch(applePccEnabledProvider) &&
+          ref.watch(applePrivateCloudComputeSupportedProvider);
       final pccSupported = ref.watch(applePccPlatformSupportedProvider);
       final local = ref.watch(directConnectionProfilesProvider);
       // While Apple On-Device's model has not yet said whether it answers,
@@ -1936,7 +1972,9 @@ final effectiveDirectConnectionProfilesProvider =
 final effectiveDirectConnectionProfilesFutureProvider =
     FutureProvider<List<DirectConnectionProfile>>((ref) async {
       final onDeviceOffered = ref.watch(appleOnDeviceOfferedProvider);
-      final pccEnabled = ref.watch(applePccEnabledProvider);
+      final pccEnabled =
+          ref.watch(applePccEnabledProvider) &&
+          ref.watch(applePrivateCloudComputeSupportedProvider);
       final pccSupported = ref.watch(applePccPlatformSupportedProvider);
       final effective = ref.watch(effectiveDirectConnectionProfilesProvider);
       if (effective.hasValue) return effective.requireValue;

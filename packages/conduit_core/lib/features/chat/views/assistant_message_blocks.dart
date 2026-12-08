@@ -1,8 +1,27 @@
+import 'dart:convert';
+
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:meta/meta.dart';
 
 import '../../../models/chat_message.dart';
-import '../../../services/structured_output.dart' show displayedChatFiles;
+import '../../../utils/source_reference_helper.dart';
+import '../../hermes/models/hermes_error_surface.dart';
+import '../../hermes/models/hermes_inline_diff.dart';
+import '../../hermes/services/hermes_run_transport.dart'
+    show hermesErrorSurfaceOf;
+import '../../mcp_apps/openwebui_mcp_app.dart';
+import '../../web_embed/web_embed_document.dart'
+    show isRemoteWebEmbedSource, resolveRemoteWebEmbedUri;
+import '../../../services/structured_output.dart'
+    show
+        OutputCompaction,
+        OutputCompactionStage,
+        displayedChatFiles,
+        outputCompactions,
+        parseOpenWebUIStructuredOutput;
+import '../../../services/structured_output_renderer.dart'
+    show renderStructuredOutputBlocks;
 import '../../web_search/services/direct_web_search_mode.dart'
     show isDirectToolsUnsupportedError;
 import '../utils/file_utils.dart'
@@ -18,21 +37,25 @@ import 'chat_turn_render_state.dart';
 ///
 /// 1. [AssistantFilesBlock]: the answer's files (generated images, files the
 ///    model showed with `display_file`);
-/// 2. [AssistantStatusBlock]: the status timeline (web search, knowledge,
+/// 2. [AssistantEmbedsBlock]: rich content the answer carries (HTML a tool
+///    returned, a page, an MCP App);
+/// 3. [AssistantStatusBlock]: the status timeline (web search, knowledge,
 ///    Hermes tools);
-/// 3. [AssistantMarkdownBlock]s, in content order: text, reasoning, tool
-///    calls, code-interpreter runs and other sections, as
-///    `segmentAssistantMessage` splits the content, normalised for a plain
-///    markdown renderer;
-/// 4. [AssistantErrorBlock]: the error banner;
-/// 5. [AssistantCodeExecutionBlock]s, one per code execution;
-/// 6. [AssistantSourcesBlock]: what `[n]` cites, which the action row shows
-///    as a sources pill once the answer is finished;
-/// 7. [AssistantFollowUpsBlock]: suggested follow-ups, once finished.
+/// 4. [AssistantMarkdownBlock]s, in content order: text, GitHub-style
+///    alerts, reasoning, tool calls, code-interpreter runs and other
+///    sections, as `segmentAssistantMessage` splits the content, normalised
+///    for a plain markdown renderer;
+/// 5. [AssistantErrorBlock]: the error banner (a Hermes failure's card);
+/// 6. [AssistantCodeExecutionBlock]s, one per code execution;
+/// 7. [AssistantChangedFilesBlock]: the files a Hermes reply changed;
+/// 8. [AssistantSourcesBlock]: what `[n]` cites (the answer's own sources,
+///    then those of earlier turns it cites), which the action row shows as a
+///    sources pill once the answer is finished;
+/// 9. [AssistantFollowUpsBlock]: suggested follow-ups, once finished.
 ///
-/// Not carried: rich embeds and MCP apps (a webview each), a multi-model
-/// turn's merged response, a queued send's banner, and the legacy
-/// `attachmentIds` of old answers that stored no `files`.
+/// Not carried: a multi-model turn's merged response, a queued send's
+/// banner (hosts read the queue themselves), and the legacy `attachmentIds`
+/// of old answers that stored no `files`.
 @immutable
 sealed class AssistantBlock {
   const AssistantBlock();
@@ -49,6 +72,106 @@ final class AssistantFilesBlock extends AssistantBlock {
   final List<Map<String, dynamic>> files;
 }
 
+/// What an [AssistantEmbed] shows.
+enum AssistantEmbedKind {
+  /// Inline HTML or SVG: [AssistantEmbed.source].
+  html,
+
+  /// A web page by its http(s) address: [AssistantEmbed.source].
+  url,
+
+  /// An MCP App: [AssistantEmbed.app].
+  mcpApp,
+}
+
+/// One piece of rich content, as the mobile app shows it
+/// (`WebContentEmbed`, `McpAppEmbed`): loaded only when the user opens it.
+@immutable
+final class AssistantEmbed {
+  const AssistantEmbed.html(String this.source, {this.argsText = ''})
+    : kind = AssistantEmbedKind.html,
+      app = null;
+
+  const AssistantEmbed.url(String this.source)
+    : kind = AssistantEmbedKind.url,
+      argsText = '',
+      app = null;
+
+  const AssistantEmbed.mcpApp(OpenWebUiMcpApp this.app)
+    : kind = AssistantEmbedKind.mcpApp,
+      source = null,
+      argsText = '';
+
+  final AssistantEmbedKind kind;
+
+  /// [AssistantEmbedKind.html]: the markup. [AssistantEmbedKind.url]: the
+  /// address, `//` resolved to https.
+  final String? source;
+
+  /// The tool call's arguments as written, for an HTML embed a tool
+  /// returned (its `window.args`); empty otherwise.
+  final String argsText;
+
+  /// [AssistantEmbedKind.mcpApp]: the app.
+  final OpenWebUiMcpApp? app;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AssistantEmbed &&
+      other.kind == kind &&
+      other.source == source &&
+      other.argsText == argsText &&
+      other.app == app;
+
+  @override
+  int get hashCode => Object.hash(kind, source, argsText, app);
+}
+
+/// [raw] (Open WebUI's `embeds`: a list of sources and MCP App objects, or
+/// that list as JSON text, as a tool call's `embeds` attribute holds it)
+/// read into what the mobile app shows, in order. An address that names no
+/// host and an entry with nothing to show are left out. [argsText] goes
+/// with each HTML embed.
+List<AssistantEmbed> assistantEmbeds(Object? raw, {String argsText = ''}) {
+  var value = raw;
+  for (var depth = 0; depth < 2 && value is String; depth++) {
+    final text = value.trim();
+    if (text.isEmpty) return const <AssistantEmbed>[];
+    try {
+      value = jsonDecode(text);
+    } on FormatException {
+      return const <AssistantEmbed>[];
+    }
+  }
+  final embeds = <AssistantEmbed>[];
+  for (final embed in normalizeEmbedList(value)) {
+    if (isMcpAppEmbed(embed)) {
+      if (OpenWebUiMcpApp.tryParse(embed) case final app?) {
+        embeds.add(AssistantEmbed.mcpApp(app));
+      }
+      continue;
+    }
+    final source = extractEmbedSource(embed);
+    if (source == null || source.isEmpty) continue;
+    if (isRemoteWebEmbedSource(source)) {
+      if (resolveRemoteWebEmbedUri(source) case final uri?) {
+        embeds.add(AssistantEmbed.url(uri.toString()));
+      }
+    } else {
+      embeds.add(AssistantEmbed.html(source, argsText: argsText));
+    }
+  }
+  return List<AssistantEmbed>.unmodifiable(embeds);
+}
+
+/// The rich content the answer itself carries, above its status and text.
+final class AssistantEmbedsBlock extends AssistantBlock {
+  AssistantEmbedsBlock(List<AssistantEmbed> embeds)
+    : embeds = List<AssistantEmbed>.unmodifiable(embeds);
+
+  final List<AssistantEmbed> embeds;
+}
+
 /// One line of a status timeline, as the mobile app shows it.
 @immutable
 final class AssistantStatusLine {
@@ -59,11 +182,17 @@ final class AssistantStatusLine {
     required this.queries,
     required this.links,
     required this.details,
+    this.phrase,
+    this.count,
+    this.query,
   });
 
   factory AssistantStatusLine.of(ChatStatusUpdate update) =>
       AssistantStatusLine(
         description: resolveStatusDescription(update),
+        phrase: resolveStatusPhrase(update),
+        count: update.count,
+        query: update.query,
         action: update.action,
         done: update.done == true,
         queries: collectStatusQueries(update),
@@ -88,6 +217,16 @@ final class AssistantStatusLine {
 
   /// Items shown as a snippet under a title.
   final List<ChatStatusItem> details;
+
+  /// When [description] is core's own wording, which ([resolveStatusPhrase]),
+  /// for a host that words it in its own language.
+  final ChatStatusPhrase? phrase;
+
+  /// The update's count (sources found).
+  final int? count;
+
+  /// The update's query (what a knowledge search searched for).
+  final String? query;
 }
 
 /// The status timeline: the row shows the last line (or [toolSummary]),
@@ -117,12 +256,30 @@ final class AssistantMarkdownBlock extends AssistantBlock {
   final MessageBlock block;
 }
 
+/// A compaction Open WebUI's server ran while it wrote the answer, in its
+/// place among the content: running ("Compacting context"), failed, or done
+/// with the summary it made (empty without one), as the web client's
+/// `ContextCompactionLabel` shows it.
+final class AssistantCompactionBlock extends AssistantBlock {
+  const AssistantCompactionBlock({required this.stage, required this.summary});
+
+  final OutputCompactionStage stage;
+  final String summary;
+}
+
 /// The error banner under the content.
 final class AssistantErrorBlock extends AssistantBlock {
   const AssistantErrorBlock({
     required this.text,
     required this.toolsUnsupported,
+    this.relayFailure,
+    this.hermes,
   });
+
+  /// A Hermes turn's failure as Hermes classified it: hosts draw its card
+  /// (what broke, a reset time, one action) instead of the banner. Only on
+  /// the answer itself, never on an earlier version.
+  final HermesErrorSurface? hermes;
 
   /// The server's or provider's words; empty when it gave none (hosts then
   /// say that an error occurred).
@@ -131,6 +288,10 @@ final class AssistantErrorBlock extends AssistantBlock {
   /// The model refused tool definitions ([isDirectToolsUnsupportedError]):
   /// hosts show their advice to turn web search off instead of [text].
   final bool toolsUnsupported;
+
+  /// A failed relay to one of the user's Tether devices: hosts say what it
+  /// means for the turn instead of [text].
+  final TetherRelayFailure? relayFailure;
 }
 
 /// One code execution, as a header that opens to the code and its result.
@@ -147,7 +308,19 @@ final class AssistantCodeExecutionBlock extends AssistantBlock {
   bool get isError => execution.result?.error != null;
 }
 
-/// What the answer's `[n]` markers cite: marker `n` is `sources[n - 1]`.
+/// The files a Hermes reply's tools changed ([hermesChangedFiles]), with
+/// their added and removed lines: a card that opens each file's coloured
+/// diff. Only on the answer itself: an earlier version keeps no record of
+/// what its tools did.
+final class AssistantChangedFilesBlock extends AssistantBlock {
+  AssistantChangedFilesBlock(List<HermesDiffFile> files)
+    : files = List<HermesDiffFile>.unmodifiable(files);
+
+  final List<HermesDiffFile> files;
+}
+
+/// What the answer's `[n]` markers cite, in the order `conduit-cite:` links
+/// count them.
 final class AssistantSourcesBlock extends AssistantBlock {
   AssistantSourcesBlock(List<ChatSourceReference> sources)
     : sources = List<ChatSourceReference>.unmodifiable(sources);
@@ -224,6 +397,9 @@ String assistantDisplayContent(String raw) =>
 /// summary; a host passes the word in its user's language, as the mobile app
 /// passes its own.
 ///
+/// [carriedSources] are the sources of earlier turns the answer cites
+/// (`ConversationCitations.carriedSources`), listed after its own.
+///
 /// Empty for anything but an assistant message.
 List<AssistantBlock> assistantMessageBlocks(
   ChatMessage message, {
@@ -231,6 +407,7 @@ List<AssistantBlock> assistantMessageBlocks(
   bool? streaming,
   StreamingContentBlocks? live,
   String unnamedTool = 'tool',
+  List<ChatSourceReference> carriedSources = const <ChatSourceReference>[],
 }) {
   if (message.role != 'assistant') return const <AssistantBlock>[];
   final isStreaming =
@@ -238,14 +415,18 @@ List<AssistantBlock> assistantMessageBlocks(
   return _assemble(
     content: content ?? message.content,
     streaming: isStreaming,
-    live: isStreaming ? live : null,
+    live: live,
     files: message.files,
+    embeds: message.embeds,
     output: message.output,
     attachmentIds: message.attachmentIds,
     statusHistory: message.statusHistory,
     error: message.error,
+    relayFailure: message.error?.relay,
+    hermesError: hermesErrorSurfaceOf(message),
+    changedFiles: hermesChangedFiles(message.statusHistory),
     codeExecutions: message.codeExecutions,
-    sources: message.sources,
+    sources: [...message.sources, ...carriedSources],
     followUps: message.followUps,
     unnamedTool: unnamedTool,
   );
@@ -253,33 +434,42 @@ List<AssistantBlock> assistantMessageBlocks(
 
 /// The blocks of an earlier answer to the same prompt, as the mobile app
 /// shows it when paged to: its own content, files, error, code executions,
-/// sources and follow-ups. A version keeps no status timeline.
-List<AssistantBlock> assistantVersionBlocks(ChatMessageVersion version) =>
-    _assemble(
-      content: version.content,
-      streaming: false,
-      live: null,
-      files: version.files,
-      output: version.output,
-      attachmentIds: null,
-      statusHistory: const <ChatStatusUpdate>[],
-      error: version.error,
-      codeExecutions: version.codeExecutions,
-      sources: version.sources,
-      followUps: version.followUps,
-      // A version keeps no status timeline, so names no tool.
-      unnamedTool: 'tool',
-    );
+/// sources (then [carriedSources], as [assistantMessageBlocks] takes them)
+/// and follow-ups. A version keeps no status timeline.
+List<AssistantBlock> assistantVersionBlocks(
+  ChatMessageVersion version, {
+  List<ChatSourceReference> carriedSources = const <ChatSourceReference>[],
+}) => _assemble(
+  content: version.content,
+  streaming: false,
+  live: null,
+  files: version.files,
+  embeds: version.embeds,
+  output: version.output,
+  attachmentIds: null,
+  statusHistory: const <ChatStatusUpdate>[],
+  error: version.error,
+  relayFailure: version.error?.relay,
+  codeExecutions: version.codeExecutions,
+  sources: [...version.sources, ...carriedSources],
+  followUps: version.followUps,
+  // A version keeps no status timeline, so names no tool.
+  unnamedTool: 'tool',
+);
 
 List<AssistantBlock> _assemble({
   required String content,
   required bool streaming,
   required StreamingContentBlocks? live,
   required List<Map<String, dynamic>>? files,
+  required List<Map<String, dynamic>>? embeds,
   required List<Map<String, dynamic>>? output,
   required List<String>? attachmentIds,
   required List<ChatStatusUpdate> statusHistory,
   required ChatMessageError? error,
+  required TetherRelayFailure? relayFailure,
+  HermesErrorSurface? hermesError,
+  List<HermesDiffFile> changedFiles = const <HermesDiffFile>[],
   required List<ChatCodeExecution> codeExecutions,
   required List<ChatSourceReference> sources,
   required List<String> followUps,
@@ -304,6 +494,9 @@ List<AssistantBlock> _assemble({
     );
   }
 
+  final shownEmbeds = assistantEmbeds(embeds);
+  if (shownEmbeds.isNotEmpty) blocks.add(AssistantEmbedsBlock(shownEmbeds));
+
   final statuses = filterVisibleStatusUpdates(
     statusHistory,
     isStreaming: streaming,
@@ -326,16 +519,47 @@ List<AssistantBlock> _assemble({
     );
   }
 
-  final text = assistantDisplayContent(content);
-  if (text.trim().isNotEmpty) {
-    final markdown = live != null
-        ? live.blocks(text, sourceCount: sources.length)
-        : plainMarkdownContentBlocks(
-            text,
-            streaming: streaming,
-            sourceCount: sources.length,
-          );
-    blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
+  final sourceNumbers = SourceReferenceHelper.citationNumbers(sources);
+  final split = output == null
+      ? null
+      : live?._compactionSplit(output) ?? _CompactionSplit.of(output);
+  final tail = split?.tailFor(content, streaming: streaming);
+  if (split != null && tail != null) {
+    blocks.addAll(
+      live?._headBlocks(split, sourceNumbers, streaming: streaming) ??
+          split.headBlocks(streaming: streaming, sourceNumbers: sourceNumbers),
+    );
+    final text = assistantDisplayContent(tail);
+    if (text.trim().isNotEmpty) {
+      final markdown = live != null
+          ? live.blocks(
+              text,
+              sourceNumbers: sourceNumbers,
+              streaming: streaming,
+            )
+          : plainMarkdownContentBlocks(
+              text,
+              streaming: streaming,
+              sourceNumbers: sourceNumbers,
+            );
+      blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
+    }
+  } else {
+    final text = assistantDisplayContent(content);
+    if (text.trim().isNotEmpty) {
+      final markdown = live != null
+          ? live.blocks(
+              text,
+              sourceNumbers: sourceNumbers,
+              streaming: streaming,
+            )
+          : plainMarkdownContentBlocks(
+              text,
+              streaming: streaming,
+              sourceNumbers: sourceNumbers,
+            );
+      blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
+    }
   }
 
   if (error != null) {
@@ -343,11 +567,17 @@ List<AssistantBlock> _assemble({
       AssistantErrorBlock(
         text: error.content ?? '',
         toolsUnsupported: isDirectToolsUnsupportedError(error.content),
+        relayFailure: relayFailure,
+        hermes: hermesError,
       ),
     );
   }
 
   blocks.addAll(codeExecutions.map(AssistantCodeExecutionBlock.new));
+
+  if (changedFiles.isNotEmpty) {
+    blocks.add(AssistantChangedFilesBlock(changedFiles));
+  }
 
   if (sources.isNotEmpty) blocks.add(AssistantSourcesBlock(sources));
 
@@ -359,18 +589,105 @@ List<AssistantBlock> _assemble({
   return List<AssistantBlock>.unmodifiable(blocks);
 }
 
+/// An answer's [output] cut at its compactions, rendered once for that
+/// output: the stretches of items before the last compaction with the
+/// compactions between them ([head], which no later text changes), and the
+/// stretch after it ([lastRun]).
+final class _CompactionSplit {
+  _CompactionSplit._(this.output, this.render, this.head, this.lastRun);
+
+  /// The split of [output]; null when it holds no compaction.
+  static _CompactionSplit? of(List<Map<String, dynamic>> output) {
+    final compactions = outputCompactions(output);
+    if (compactions.isEmpty) return null;
+    String render(List<Map<String, dynamic>> items) =>
+        renderStructuredOutputBlocks(parseOpenWebUIStructuredOutput(items));
+    final head = <Object>[];
+    var start = 0;
+    for (final compaction in compactions) {
+      head
+        ..add(render(output.sublist(start, compaction.index)))
+        ..add(compaction);
+      start = compaction.index + 1;
+    }
+    return _CompactionSplit._(
+      output,
+      render(output),
+      List<Object>.unmodifiable(head),
+      render(output.sublist(start)),
+    );
+  }
+
+  final List<Map<String, dynamic>> output;
+
+  /// What the whole output renders.
+  final String render;
+
+  final List<Object> head;
+  final String lastRun;
+
+  /// The content of the stretch after the last compaction, or null to leave
+  /// [content] as it is.
+  ///
+  /// The content is cut only where it is what the output renders: exactly,
+  /// or, while the answer is being written ([streaming]), followed by text
+  /// the output has not caught up with yet, which belongs to that last
+  /// stretch.
+  String? tailFor(String content, {required bool streaming}) {
+    if (content == render) return lastRun;
+    if (streaming && content.startsWith(render)) {
+      return '$lastRun${content.substring(render.length)}';
+    }
+    return null;
+  }
+
+  /// [head] as blocks. A compaction still running shows only while the
+  /// answer is written, as the web client hides one on a finished answer.
+  List<AssistantBlock> headBlocks({
+    required bool streaming,
+    required List<int> sourceNumbers,
+  }) => [
+    for (final piece in head)
+      ...switch (piece) {
+        final String part => [
+          for (final block in plainMarkdownContentBlocks(
+            assistantDisplayContent(part),
+            streaming: streaming,
+            sourceNumbers: sourceNumbers,
+          ))
+            AssistantMarkdownBlock(block),
+        ],
+        final OutputCompaction compaction
+            when streaming ||
+                compaction.stage != OutputCompactionStage.running =>
+          [
+            AssistantCompactionBlock(
+              stage: compaction.stage,
+              summary: compaction.summary,
+            ),
+          ],
+        _ => const <AssistantBlock>[],
+      },
+  ];
+}
+
 /// [content] (already through [assistantDisplayContent]) as content blocks
 /// for a plain markdown renderer: `segmentAssistantMessage`, then
-/// `normalizeBlocksForPlainMarkdown`, where `[n]` becomes a
-/// `conduit-cite:n` link when source `n` is among [sourceCount].
+/// `normalizeBlocksForPlainMarkdown`, where `[n]` becomes a `conduit-cite:`
+/// link to the place of the source [sourceNumbers] numbers n
+/// (`SourceReferenceHelper.citationNumbers`), then
+/// `liftMarkdownAlerts`, which gives each GitHub-style alert a block of its
+/// own, as the mobile renderer draws them.
 List<MessageBlock> plainMarkdownContentBlocks(
   String content, {
   required bool streaming,
-  required int sourceCount,
-}) => normalizeBlocksForPlainMarkdown(
-  segmentAssistantMessage(content, streaming: streaming),
-  hasSources: sourceCount > 0,
-  sourceCount: sourceCount,
+  required List<int> sourceNumbers,
+}) => liftMarkdownAlerts(
+  normalizeBlocksForPlainMarkdown(
+    segmentAssistantMessage(content, streaming: streaming),
+    hasSources: sourceNumbers.isNotEmpty,
+    sourceNumbers: sourceNumbers,
+  ),
 );
 
 /// Content blocks for one streaming answer, frame after frame, without
@@ -385,13 +702,40 @@ List<MessageBlock> plainMarkdownContentBlocks(
 /// answer.
 ///
 /// Falls back to a whole parse each frame when the text was replaced rather
-/// than extended, when the number of sources changed, and when it holds a
+/// than extended, when the sources' numbers changed, and when it holds a
 /// link reference definition (whose removal reflows the whole message).
+/// Immutable snapshot of [StreamingContentBlocks]'s closed prefix, so a final
+/// synchronous parse on another isolate can reuse the closed stretch without
+/// re-parsing it.
+final class StreamingContentPrefix {
+  const StreamingContentPrefix({
+    required this.prefix,
+    required this.blocks,
+    required this.sourceNumbers,
+  });
+
+  final String prefix;
+  final List<MessageBlock> blocks;
+  final List<int> sourceNumbers;
+
+  StreamingContentBlocks toStreamingBlocks() =>
+      StreamingContentBlocks.fromClosedPrefix(this);
+}
+
 final class StreamingContentBlocks {
+  StreamingContentBlocks();
+
+  /// Restores a previously closed prefix snapshot (used for finalizing a turn
+  /// with `streaming: false` without re-parsing what is already closed).
+  StreamingContentBlocks.fromClosedPrefix(StreamingContentPrefix snapshot)
+    : _prefix = snapshot.prefix,
+      _prefixBlocks = snapshot.blocks,
+      _sourceNumbers = snapshot.sourceNumbers;
+
   /// The closed stretch: the answer's first [_prefix.length] characters.
   String _prefix = '';
   List<MessageBlock> _prefixBlocks = const <MessageBlock>[];
-  int? _sourceCount;
+  List<int> _sourceNumbers = const <int>[];
   _CutScanner _scanner = _CutScanner();
 
   /// Characters of the answer kept from the last frame, for tests and
@@ -399,40 +743,98 @@ final class StreamingContentBlocks {
   @visibleForTesting
   int get closedLength => _prefix.length;
 
-  /// [content]'s blocks, as [plainMarkdownContentBlocks] gives them while
-  /// streaming.
-  List<MessageBlock> blocks(String content, {required int sourceCount}) {
-    final references =
-        ConduitMarkdownPreprocessor.hasLinkReferenceDefinitionLine(content);
-    if (sourceCount != _sourceCount ||
-        references ||
-        !content.startsWith(_prefix)) {
-      _reset(sourceCount);
-      if (references) return _parse(content);
-    }
+  /// Snapshot of the closed prefix, or null while nothing is closed yet.
+  StreamingContentPrefix? get closedPrefix => _prefix.isEmpty
+      ? null
+      : StreamingContentPrefix(
+          prefix: _prefix,
+          blocks: _prefixBlocks,
+          sourceNumbers: _sourceNumbers,
+        );
 
-    final cut = _scanner.advance(content);
-    if (cut > _prefix.length) {
-      final closed = _parse(content.substring(_prefix.length, cut));
-      _prefixBlocks = _join(_prefixBlocks, closed);
-      _prefix = content.substring(0, cut);
-    }
-    final tail = content.substring(_prefix.length);
-    return List<MessageBlock>.unmodifiable(_join(_prefixBlocks, _parse(tail)));
+  /// The answer's output cut at its compactions, and the blocks of the
+  /// stretch before its last one: kept while the output stays the same, so
+  /// a frame re-reads only the text after that compaction.
+  _CompactionSplit? _split;
+  List<AssistantBlock>? _head;
+  List<int> _headNumbers = const <int>[];
+  bool _headStreaming = true;
+
+  _CompactionSplit? _compactionSplit(List<Map<String, dynamic>> output) {
+    final kept = _split;
+    if (kept != null && _sameItems(kept.output, output)) return kept;
+    _head = null;
+    return _split = _CompactionSplit.of(output);
   }
 
-  void _reset(int sourceCount) {
+  List<AssistantBlock> _headBlocks(
+    _CompactionSplit split,
+    List<int> sourceNumbers, {
+    required bool streaming,
+  }) {
+    final kept = _head;
+    if (kept != null &&
+        _headStreaming == streaming &&
+        const ListEquality<int>().equals(sourceNumbers, _headNumbers)) {
+      return kept;
+    }
+    _headNumbers = sourceNumbers;
+    _headStreaming = streaming;
+    return _head = split.headBlocks(
+      streaming: streaming,
+      sourceNumbers: sourceNumbers,
+    );
+  }
+
+  /// [content]'s blocks, as [plainMarkdownContentBlocks] gives them.
+  ///
+  /// The closed prefix has no open fences, math, HTML or `<details>` sections,
+  /// so its blocks match both streaming and final parses; when [streaming] is
+  /// false (the final snapshot of a turn), only the unclosed tail re-parses.
+  List<MessageBlock> blocks(
+    String content, {
+    required List<int> sourceNumbers,
+    bool streaming = true,
+  }) {
+    final references =
+        ConduitMarkdownPreprocessor.hasLinkReferenceDefinitionLine(content);
+    if (!const ListEquality<int>().equals(sourceNumbers, _sourceNumbers) ||
+        references ||
+        !content.startsWith(_prefix)) {
+      _reset(sourceNumbers);
+      if (references) return _parse(content, streaming: streaming);
+    }
+
+    if (streaming) {
+      final cut = _scanner.advance(content);
+      if (cut > _prefix.length) {
+        final closed = _parse(
+          content.substring(_prefix.length, cut),
+          streaming: true,
+        );
+        _prefixBlocks = _join(_prefixBlocks, closed);
+        _prefix = content.substring(0, cut);
+      }
+    }
+    final tail = content.substring(_prefix.length);
+    return List<MessageBlock>.unmodifiable(
+      _join(_prefixBlocks, _parse(tail, streaming: streaming)),
+    );
+  }
+
+  void _reset(List<int> sourceNumbers) {
     _prefix = '';
     _prefixBlocks = const <MessageBlock>[];
-    _sourceCount = sourceCount;
+    _sourceNumbers = sourceNumbers;
     _scanner = _CutScanner();
   }
 
-  List<MessageBlock> _parse(String content) => plainMarkdownContentBlocks(
-    content,
-    streaming: true,
-    sourceCount: _sourceCount ?? 0,
-  );
+  List<MessageBlock> _parse(String content, {required bool streaming}) =>
+      plainMarkdownContentBlocks(
+        content,
+        streaming: streaming,
+        sourceNumbers: _sourceNumbers,
+      );
 
   /// [before] then [after], as one parse of both would give them: text on
   /// either side of a cut is one block. (A cut never falls right before a
@@ -454,6 +856,18 @@ final class StreamingContentBlocks {
     }
     return <MessageBlock>[...before, ...after];
   }
+}
+
+/// Whether [a] and [b] hold the same item objects, in order: an output that
+/// did not change, though a message's copy may wrap its list anew. Items are
+/// replaced, never changed in place, when the output changes.
+bool _sameItems(List<Map<String, dynamic>> a, List<Map<String, dynamic>> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var index = 0; index < a.length; index++) {
+    if (!identical(a[index], b[index])) return false;
+  }
+  return true;
 }
 
 final RegExp _detailsOpen = RegExp(r'<details\b', caseSensitive: false);

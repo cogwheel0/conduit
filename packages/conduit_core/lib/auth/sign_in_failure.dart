@@ -7,6 +7,10 @@
 /// phrases the manager uses, keeps an app from looking for words the manager
 /// never says.
 enum SignInFailure {
+  /// A browser sign-in's renewal failed for good: continue in the browser to
+  /// sign in again.
+  browserSignInSessionExpired,
+
   /// Saved credentials met an account that now asks for a second step:
   /// sign in again by hand to answer it.
   twoStepRequired,
@@ -52,6 +56,9 @@ const String signInTimedOutMessage = 'Sign-in request timed out';
 /// the exception a sign-in threw (a raw `SocketException` or timeout reads
 /// as the manager's own phrase for it would).
 SignInFailure classifySignInFailure(String error) {
+  if (error.contains('browserSignInSessionExpired')) {
+    return SignInFailure.browserSignInSessionExpired;
+  }
   if (error.contains('twoStepVerificationRequired')) {
     return SignInFailure.twoStepRequired;
   }
@@ -84,4 +91,32 @@ SignInFailure classifySignInFailure(String error) {
     return SignInFailure.unreachable;
   }
   return SignInFailure.failed;
+}
+
+/// What is wrong with a session token typed or pasted to sign in.
+enum JwtTokenProblem {
+  /// Nothing was entered.
+  missing,
+
+  /// An API key (`sk-`, `api-`, `key-`), which cannot sign in.
+  apiKey,
+
+  /// Too short to be a session token.
+  tooShort,
+}
+
+/// The problem with [value] as a session token to sign in with, or null when
+/// it may be one. API keys do not work with the socket's authentication,
+/// whatever their case.
+JwtTokenProblem? jwtSignInTokenProblem(String? value) {
+  if (value == null || value.isEmpty) return JwtTokenProblem.missing;
+  final trimmed = value.trim();
+  final lower = trimmed.toLowerCase();
+  if (lower.startsWith('sk-') ||
+      lower.startsWith('api-') ||
+      lower.startsWith('key-')) {
+    return JwtTokenProblem.apiKey;
+  }
+  if (trimmed.length < 10) return JwtTokenProblem.tooShort;
+  return null;
 }

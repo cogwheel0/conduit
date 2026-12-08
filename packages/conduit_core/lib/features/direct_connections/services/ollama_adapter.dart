@@ -30,6 +30,7 @@ final class OllamaAdapter
     DirectDioFactory? dioFactory,
     DirectHttpClientPool? clientPool,
     this.closeClients = true,
+    this.streamFirstEventTimeout = kDirectStreamFirstEventTimeout,
     this.streamIdleTimeout = kDirectStreamIdleTimeout,
     this.streamMaxDuration = kDirectStreamMaxDuration,
     this.maxStreamBytes = kMaxDirectStreamBytes,
@@ -43,6 +44,7 @@ final class OllamaAdapter
        _clientPool = clientPool ?? DirectHttpClientPool(),
        _ownsClientPool = clientPool == null {
     validateDirectCompletionStreamLimits(
+      firstEventTimeout: streamFirstEventTimeout,
       idleTimeout: streamIdleTimeout,
       maxDuration: streamMaxDuration,
       maxBytes: maxStreamBytes,
@@ -64,6 +66,7 @@ final class OllamaAdapter
   final DirectHttpClientPool _clientPool;
   final bool _ownsClientPool;
   final bool closeClients;
+  final Duration streamFirstEventTimeout;
   final Duration streamIdleTimeout;
   final Duration streamMaxDuration;
   final int maxStreamBytes;
@@ -573,18 +576,24 @@ final class OllamaAdapter
     unawaited(
       Future<void>(() async {
         var terminalSent = false;
+        var answerEvents = 0;
+        void emit(DirectStreamEvent event) {
+          if (directEventStartsAnswer(event)) answerEvents++;
+          controller.add(event);
+        }
+
         void emitDone() {
           if (!terminalSent && !controller.isClosed) {
             successfulProtocolTerminal = true;
             terminalSent = true;
-            controller.add(const DirectStreamDone());
+            emit(const DirectStreamDone());
           }
         }
 
         void emitSafeError(String message, {int? statusCode}) {
           if (!terminalSent && !controller.isClosed) {
             terminalSent = true;
-            controller.add(DirectStreamError(message, statusCode: statusCode));
+            emit(DirectStreamError(message, statusCode: statusCode));
           }
         }
 
@@ -670,7 +679,7 @@ final class OllamaAdapter
               },
               options: Options(
                 responseType: ResponseType.stream,
-                receiveTimeout: streamIdleTimeout,
+                receiveTimeout: streamFirstEventTimeout,
                 headers: const {'Accept': 'application/x-ndjson'},
               ),
             );
@@ -678,9 +687,12 @@ final class OllamaAdapter
             if (body == null) {
               throw const FormatException('Ollama returned an empty body.');
             }
+            final answersBefore = answerEvents;
             await for (final payload in parseOllamaNdjson(
               directStreamingResponseBytes(
                 body,
+                firstEventTimeout: streamFirstEventTimeout,
+                answering: () => answerEvents > answersBefore,
                 idleTimeout: streamIdleTimeout,
                 maxDuration: streamMaxDuration,
                 maxBytes: maxStreamBytes,
@@ -727,14 +739,14 @@ final class OllamaAdapter
                   budget.add(reasoning);
                   roundThinking.write(reasoning);
                   hasCompletion = hasCompletion || reasoning.trim().isNotEmpty;
-                  controller.add(DirectReasoningDelta(reasoning));
+                  emit(DirectReasoningDelta(reasoning));
                 }
                 final content = message.content;
                 if (content != null && content.isNotEmpty) {
                   budget.add(content);
                   roundContent.write(content);
                   hasCompletion = hasCompletion || content.trim().isNotEmpty;
-                  controller.add(DirectContentDelta(content));
+                  emit(DirectContentDelta(content));
                 }
                 if (rawMessage is Map) {
                   roundToolCalls.addAll(
@@ -776,7 +788,7 @@ final class OllamaAdapter
                 );
               }
               final usage = _ollamaUsage(terminalEvent);
-              if (usage.isNotEmpty) controller.add(DirectUsageUpdate(usage));
+              if (usage.isNotEmpty) emit(DirectUsageUpdate(usage));
               emitDone();
               transportCompletedCleanly = true;
               break;
@@ -818,7 +830,7 @@ final class OllamaAdapter
                   budget.add(
                     jsonEncode(approval.request.toMetadata('pending')),
                   );
-                  controller.add(DirectMcpApprovalRequested(approval.request));
+                  emit(DirectMcpApprovalRequested(approval.request));
                 }
                 final decision = await waitForDirectToolApproval(
                   approval: approval,
@@ -836,7 +848,7 @@ final class OllamaAdapter
                     ),
                   ),
                 );
-                controller.add(
+                emit(
                   DirectMcpApprovalResolved(
                     request: approval.request,
                     decision: decision,
@@ -853,7 +865,7 @@ final class OllamaAdapter
                   );
                   eventResult = result.text;
                 } else {
-                  controller.add(
+                  emit(
                     DirectToolCallStarted(
                       id: call.id,
                       name: call.name,
@@ -882,7 +894,7 @@ final class OllamaAdapter
                   }
                 }
               } else {
-                controller.add(
+                emit(
                   DirectToolCallStarted(
                     id: call.id,
                     name: call.name,
@@ -904,7 +916,7 @@ final class OllamaAdapter
               guard.recordResult(isError: result.isError);
               final serialized = result.text;
               budget.add(serialized);
-              controller.add(
+              emit(
                 DirectToolCallCompleted(
                   id: call.id,
                   name: call.name,

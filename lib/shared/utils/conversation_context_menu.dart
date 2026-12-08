@@ -1,13 +1,9 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
-import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
-import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
-import 'package:conduit_core/services/connectivity_service.dart' show isOnlineProvider;
-import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
@@ -18,14 +14,16 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
-import 'package:conduit_core/features/chat/services/chat_title_generation.dart';
-import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
-import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
+import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
+    show ChatBranchException, ChatBranchFailure;
+import 'package:conduit_core/providers/answering_chats.dart'
+    show answeringChatIdsProvider;
 import 'package:conduit/features/chat/widgets/chat_share_sheet.dart';
 import 'package:conduit/features/navigation/widgets/create_folder_dialog.dart';
 import 'package:conduit/features/navigation/widgets/folder_tree_guides.dart';
@@ -254,7 +252,6 @@ List<ConduitContextMenuAction> buildConversationActions({
     context: context,
     ref: ref,
     conversation: conversation,
-    foldersEnabled: foldersEnabled,
     folders: folders,
   );
 }
@@ -266,7 +263,6 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   required BuildContext context,
   required WidgetRef ref,
   required dynamic conversation,
-  required bool foldersEnabled,
   required List<Folder> folders,
   bool canMarkUnread = false,
 }) {
@@ -278,42 +274,17 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   final bool isPinned = conversation.pinned == true;
   final bool isArchived = conversation.archived == true;
   final bool isOnDevice = isDirectLocalConversation(conversation);
-  // LibreChat has no folders. It shares through its own server when the
-  // server allows links, and copies chats there too. A link the chat already
-  // has can be deleted without that, so its sheet stays reachable.
   final bool isLibreChat = isLibreChatConversation(conversation);
-  final String? shareId = conversation.shareId as String?;
-  // Watched: the actions are built with the menu, and capabilities that load
-  // (or a connection that comes back) afterwards must show in it.
-  final bool canShare =
-      !isOnDevice &&
-      (!isLibreChat ||
-          (shareId != null && shareId.isNotEmpty) ||
-          ref.watch(
-            libreChatCapabilitiesProvider.select(
-              (capabilities) => capabilities.asData?.value.sharedLinks ?? false,
-            ),
-          ));
-  final bool canDuplicate = isLibreChat && ref.watch(isOnlineProvider);
+  // The core's rule for every chat menu, the desktop's included. Move is
+  // offered even with no folder to move to: its sheet starts with New
+  // Folder, which is also how the first folder gets made once the sidebar
+  // hides an empty Folders group.
+  final offered = chat.chatMenuAvailability(
+    _WatchedMenuReads(ref),
+    conversation as Conversation,
+  );
   final selectionId = conversationScopedId(conversation);
   final currentFolderId = _conversationFolderId(conversation);
-  // Move is offered even with no folder to move to: its sheet starts with
-  // New Folder, which is also how the first folder gets made once the
-  // sidebar hides an empty Folders group. LibreChat chats have no folders.
-  final canMove = !isOnDevice && !isLibreChat && foldersEnabled;
-  final showMarkUnread =
-      canMarkUnread &&
-      !isOnDevice &&
-      !isLibreChat &&
-      ref.watch(chatMarkUnreadSupportedProvider);
-  // The server titles a chat it holds; on-device and temporary chats have
-  // nothing there to read.
-  final canGenerateTitle =
-      !isOnDevice &&
-      !isLibreChat &&
-      !isTemporaryChat(conversation.id as String?) &&
-      !isNativeHermesConversation(conversation as Conversation?) &&
-      ref.watch(apiServiceProvider) != null;
 
   Future<void> togglePin() async {
     final errorMessage = l10n.failedToUpdatePin;
@@ -354,7 +325,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       context,
       ref,
       selectionId,
-      conversation.title ?? '',
+      conversation.title,
       isOnDevice: isOnDevice,
       isLibreChat: isLibreChat,
     );
@@ -365,7 +336,6 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       context,
       ref,
       conversation,
-      isOnDevice: isOnDevice,
       isLibreChat: isLibreChat,
     );
   }
@@ -382,8 +352,44 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
     // listed.
     final startedSelection = ref.read(conversationSelectionProvider).generation;
     final startedFor = ref.read(primaryAccountProvider);
+    // The chats reported as answering, and the open chat while its answer
+    // is still arriving here: one streamed over HTTP may never be reported.
+    bool answering() {
+      if (!context.mounted) return false;
+      if (conversationIsAmong(
+        conversation,
+        ref.read(answeringChatIdsProvider),
+      )) {
+        return true;
+      }
+      final open = ref.read(activeConversationProvider);
+      return open != null &&
+          conversationScopedId(open) == selectionId &&
+          ref.read(chat.isChatStreamingProvider);
+    }
     try {
-      final copy = await chat.copyLibreChatConversation(ref, selectionId);
+      final Conversation copy;
+      if (isLibreChat) {
+        // Refused while it answers, as the desktop's Duplicate refuses it.
+        if (answering()) {
+          throw const ChatBranchException(ChatBranchFailure.responseRunning);
+        }
+        copy = await chat.copyLibreChatConversation(ref, selectionId);
+      } else {
+        // Open WebUI's Clone, as the desktop's Duplicate makes it: the
+        // server's "Clone of …", stored here.
+        final copyId = await chat.cloneChatOnServer(
+          ref,
+          conversation: conversation,
+          answering: answering,
+        );
+        refreshConversationsCache(ref);
+        final now = DateTime.now();
+        copy = withChatStorageProvenance(
+          Conversation(id: copyId, title: '', createdAt: now, updatedAt: now),
+          ChatStorageKind.openWebUi,
+        );
+      }
       if (!context.mounted) return;
       if (ref.read(conversationSelectionProvider).generation !=
               startedSelection ||
@@ -404,6 +410,14 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
           // Another chat was chosen meanwhile: nothing to report.
           break;
       }
+    } on ChatBranchException catch (error) {
+      if (!context.mounted) return;
+      await _showConversationError(
+        context,
+        error.reason == ChatBranchFailure.responseRunning
+            ? l10n.chatBranchWaitForResponse
+            : failed,
+      );
     } catch (_) {
       if (!context.mounted) return;
       await _showConversationError(context, failed);
@@ -443,7 +457,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       onBeforeClose: () => ConduitHaptics.lightImpact(),
       onSelected: toggleArchive,
     ),
-    if (canShare)
+    if (offered.share)
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.share,
         sfSymbol: 'square.and.arrow.up',
@@ -460,7 +474,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       onBeforeClose: () => ConduitHaptics.selectionClick(),
       onSelected: rename,
     ),
-    if (canGenerateTitle)
+    if (offered.generateTitle)
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.sparkles,
         sfSymbol: 'sparkles',
@@ -469,7 +483,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         onBeforeClose: () => ConduitHaptics.selectionClick(),
         onSelected: generateTitle,
       ),
-    if (showMarkUnread)
+    if (canMarkUnread && offered.markUnread)
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.envelope_badge,
         sfSymbol: 'message.badge',
@@ -478,7 +492,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         onBeforeClose: () => ConduitHaptics.selectionClick(),
         onSelected: markUnread,
       ),
-    if (canDuplicate)
+    if (offered.duplicate)
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.plus_square_on_square,
         sfSymbol: 'plus.square.on.square',
@@ -487,7 +501,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         onBeforeClose: () => ConduitHaptics.selectionClick(),
         onSelected: duplicateConversation,
       ),
-    if (canMove)
+    if (offered.move)
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.folder,
         sfSymbol: 'folder',
@@ -506,6 +520,17 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       onSelected: deleteConversation,
     ),
   ];
+}
+
+/// What [chat.chatMenuAvailability] reads, watched: the actions are built
+/// with the menu, and a permission that loads (or a connection that comes
+/// back) afterwards must show in it.
+final class _WatchedMenuReads {
+  const _WatchedMenuReads(this.ref);
+
+  final WidgetRef ref;
+
+  Object? read(ProviderListenable<Object?> provider) => ref.watch(provider);
 }
 
 String? _conversationFolderId(dynamic conversation) {
@@ -799,70 +824,81 @@ Future<void> _renameConversation(
   if (!context.mounted) return;
   if (newName == null) return;
   if (newName.isEmpty || newName == currentTitle) return;
+  // The page can close while the rename waits for the chat: the app's
+  // container and root navigator outlive it.
+  final container = ProviderScope.containerOf(context, listen: false);
+  final errorContext = Navigator.of(context, rootNavigator: true).context;
   if (isLibreChat &&
-      ref.read(activeLibreChatAccountProvider)?.id != openedFor) {
+      container.read(activeLibreChatAccountProvider)?.id != openedFor) {
     return;
   }
 
   final renameError = l10n.failedToRenameChat;
   try {
     if (isOnDevice) {
-      await chat.renameDirectLocalConversation(ref, conversationId, newName);
+      await chat.renameDirectLocalConversation(
+        container,
+        conversationId,
+        newName,
+      );
       ConduitHaptics.selectionClick();
       return;
     }
     if (isLibreChat) {
-      await chat.renameLibreChatConversation(ref, conversationId, newName);
+      await chat.renameLibreChatConversation(
+        container,
+        conversationId,
+        newName,
+      );
       ConduitHaptics.selectionClick();
       return;
     }
-    await _saveConversationTitle(ref, conversationId, newName);
+    await _saveConversationTitle(container, conversationId, newName);
     ConduitHaptics.selectionClick();
   } catch (_) {
-    if (!context.mounted) return;
-    await _showConversationError(context, renameError);
+    if (!errorContext.mounted) return;
+    await _showConversationError(errorContext, renameError);
   }
 }
 
 /// Saves [title] as the Open WebUI chat [conversationId]'s title, and shows
 /// it in the chat list and the open chat.
 Future<void> _saveConversationTitle(
-  WidgetRef ref,
+  ProviderContainer container,
   String conversationId,
   String title,
 ) async {
-  final rawConversationId = ChatStorageIdentity.parse(conversationId).rawId;
-  final api = ref.read(apiServiceProvider);
-  if (api == null) throw Exception('No API service');
-  // A title being generated for this chat waits for the rename, and keeps
-  // it.
-  await ref
-      .read(chatTitleLocksProvider)
-      .runExclusive(
-        rawConversationId,
-        () => api.updateConversation(rawConversationId, title: title),
-      );
-  _showConversationTitle(ref, conversationId, title);
+  final account = container.read(apiServiceProvider);
+  final current = await chat.renameOpenWebUiConversation(
+    container,
+    conversationId,
+    title,
+  );
+  // Checked again as it is shown: the list writes to the database of the
+  // account in charge, which may hold another chat under this id.
+  if (current && identical(container.read(apiServiceProvider), account)) {
+    _showConversationTitle(container, conversationId, title);
+  }
 }
 
 /// Shows [title] for the chat [conversationId] in the chat list and the
 /// open chat, once the server holds it.
 void _showConversationTitle(
-  WidgetRef ref,
+  ProviderContainer container,
   String conversationId,
   String title,
 ) {
-  ref
+  container
       .read(conversationsProvider.notifier)
       .updateConversationFromRemote(
         conversationId,
         (conversation) =>
             conversation.copyWith(title: title, updatedAt: DateTime.now()),
       );
-  refreshConversationsCache(ref);
-  final active = ref.read(activeConversationProvider);
+  refreshConversationsCache(container);
+  final active = container.read(activeConversationProvider);
   if (active != null && conversationMatchesScopedId(active, conversationId)) {
-    ref
+    container
         .read(activeConversationProvider.notifier)
         .set(active.copyWith(title: title));
   }
@@ -900,123 +936,37 @@ Future<void> _generateConversationTitleOnce(
   // The menu can close while the title is written; the app's container
   // outlives it.
   final container = ProviderScope.containerOf(context, listen: false);
-  final rawConversationId = ChatStorageIdentity.parse(conversationId).rawId;
-  final api = container.read(apiServiceProvider);
-  final authSnapshot = api?.captureAuthSnapshot();
-  String? selectedModelId;
-  final active = container.read(activeConversationProvider);
-  if (active != null && conversationMatchesScopedId(active, conversationId)) {
-    selectedModelId = container.read(selectedModelProvider)?.id;
-  }
+  final messageContext = Navigator.of(context, rootNavigator: true).context;
   String? message;
   try {
-    if (api == null) throw Exception('No API service');
-    // Only the server's own models can title a chat: not a Direct or Hermes
-    // model, which turns of an Open WebUI chat may have used. The model list
-    // leaves out models hidden from the picker, which are still the
-    // server's, so only a model it lists as Direct or Hermes is passed over.
-    final directModels = container.read(directModelRegistryProvider);
-    List<Model>? knownModels;
-    try {
-      knownModels = await container
-          .read(modelsProvider.future)
-          .timeout(const Duration(seconds: 5));
-    } catch (_) {}
-    bool isServerModel(String id) {
-      for (final model in knownModels ?? const <Model>[]) {
-        if (model.id != id) continue;
-        return !isHermesModel(model) && directModels.resolve(model) == null;
-      }
-      return true;
-    }
-
-    final chatJson = await api.getChatRaw(
-      rawConversationId,
-      authSnapshot: authSnapshot,
+    final generated = await generateConversationTitle(
+      container,
+      conversationId,
     );
-    // A chat the server does not hold has nothing to title there.
-    if (chatJson == null) throw Exception('Chat not found');
-    final titleAsked = chatJson['title'];
-    final request = chatTitleRequest(
-      chatJson,
-      selectedModelId: selectedModelId,
-      isServerModel: isServerModel,
-    );
-    final title = request == null
-        ? null
-        : (await api.generateChatTitle(
-            model: request.model,
-            messages: request.messages,
-            authSnapshot: authSnapshot,
-          ))?.trim();
-    if (title == null || title.isEmpty) {
-      message = l10n.generateTitleNone;
-    } else if (title != titleAsked) {
-      // Told apart from the title the server stored, not the chat list's
-      // copy, which can lag it or show an empty title as "Chat".
-      var saved = false;
-      final database = container.read(appDatabaseProvider);
-      await container.read(chatTitleLocksProvider).runExclusive(
-        rawConversationId,
-        // In the chat's own lock too: a full save of the chat sends the
-        // title it read, so one under way finishes before this one is
-        // written, and one after it reads the new title from the database.
-        () => container.read(chatLocksProvider).runExclusive(
-          rawConversationId,
-          () async {
-            // Compared as the server stores it, as it was when the title was
-            // asked for: a rename made meanwhile is kept.
-            final stored = await api.getChatRaw(
-              rawConversationId,
-              authSnapshot: authSnapshot,
-            );
-            if (stored == null || stored['title'] != titleAsked) return;
-            await api.updateConversation(
-              rawConversationId,
-              title: title,
-              authSnapshot: authSnapshot,
-            );
-            saved = true;
-            await database?.chatsDao.updateServerGeneratedTitle(
-              rawConversationId,
-              title,
-            );
-          },
-        ),
-      );
-      if (saved && identical(container.read(apiServiceProvider), api)) {
-        // Stored as a server-made title, so a later save of the chat does
-        // not send the old one back.
-        container
-            .read(conversationsProvider.notifier)
-            .applyServerGeneratedTitle(rawConversationId, title);
-        final open = container.read(activeConversationProvider);
-        if (open != null && conversationMatchesScopedId(open, conversationId)) {
-          container
-              .read(activeConversationProvider.notifier)
-              .set(open.copyWith(title: title));
-        }
+    switch (generated.outcome) {
+      case ConversationTitleOutcome.none:
+        message = l10n.generateTitleNone;
+      case ConversationTitleOutcome.saved:
+        if (generated.current) ConduitHaptics.success();
+      case ConversationTitleOutcome.unchanged:
         ConduitHaptics.success();
-      }
-    } else {
-      ConduitHaptics.success();
+      case ConversationTitleOutcome.kept:
+        break;
     }
   } catch (_) {
     message = l10n.generateTitleFailed;
   }
-  if (message == null || !context.mounted) return;
-  await _showConversationError(context, message);
+  if (message == null || !messageContext.mounted) return;
+  await _showConversationError(messageContext, message);
 }
 
 Future<void> _confirmAndDeleteConversation(
   BuildContext context,
   WidgetRef ref,
   Conversation conversation, {
-  required bool isOnDevice,
   bool isLibreChat = false,
 }) async {
   final conversationId = conversationScopedId(conversation);
-  final rawConversationId = ChatStorageIdentity.parse(conversationId).rawId;
   final l10n = AppLocalizations.of(context)!;
   // The answer is for the LibreChat account the dialog opened under; another
   // one can hold a chat with the same id.
@@ -1037,36 +987,12 @@ Future<void> _confirmAndDeleteConversation(
   }
 
   final deleteError = l10n.failedToDeleteChat;
-  // Read before deleting: the LibreChat delete closes the chat itself, which
-  // would hide that it was the open one.
-  final initiallyActive = ref.read(activeConversationProvider);
-  final wasActive =
-      initiallyActive != null &&
-      conversationMatchesScopedId(initiallyActive, conversationId);
   try {
-    if (isOnDevice) {
-      await chat.deleteDirectLocalConversation(ref, conversationId);
-    } else if (isLibreChat) {
-      await chat.deleteLibreChatConversation(ref, conversationId);
-    } else {
-      final api = ref.read(apiServiceProvider);
-      if (api == null) throw Exception('No API service');
-      // Revoke first: a thrown DELETE can still mean the server committed and
-      // only its response was lost. A crash must not leave replayable proof for
-      // a remotely deleted conversation. Do not restore proof based on an HTTP
-      // status: 404 already means the chat is absent, while an auth-looking
-      // response may come from an intermediary after an ambiguous upstream
-      // outcome. Losing safe continuity is preferable to authorizing replay
-      // against a deleted or later-reused conversation id.
-      await chat.forgetMixedHermesConversationProvenance(
-        ref,
-        conversation: conversation,
-      );
-      await api.deleteConversation(rawConversationId);
-      ref
-          .read(conversationsProvider.notifier)
-          .removeConversation(conversationId);
-    }
+    await chat.deleteConversation(
+      ref,
+      conversationId,
+      conversation: conversation,
+    );
     // The account may have changed while the delete ran: another account's
     // chat with the same id is not the one deleted.
     if (isLibreChat &&
@@ -1074,18 +1000,6 @@ Future<void> _confirmAndDeleteConversation(
       return;
     }
     ConduitHaptics.mediumImpact();
-    // Reset only while the deleted chat is still the one shown, or nothing
-    // is after the delete closed it: another chat opened while the delete
-    // ran keeps its messages and model.
-    final active = ref.read(activeConversationProvider);
-    if ((wasActive && active == null) ||
-        (active != null && conversationMatchesScopedId(active, conversationId))) {
-      chat.clearSelectedFiltersForConversationBoundary(ref);
-      ref.read(activeConversationProvider.notifier).clear();
-      ref.read(chat.chatMessagesProvider.notifier).clearMessages();
-      // Reset to default model for new conversations (fixes #296)
-      chat.restoreDefaultModel(ref);
-    }
     refreshConversationsCache(ref);
   } catch (_) {
     if (!context.mounted) return;

@@ -74,6 +74,7 @@ class _FlagsService extends HermesApiService {
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   }) async {
     final flags = {'pinned': ?pinned, 'archived': ?archived, 'hidden': ?hidden};
     edits.add(
@@ -191,6 +192,68 @@ void main() {
     check(
       HermesSetAsideSessionStore.forScope(_scope).map((r) => r.sessionId),
     ).deepEquals(['two', 'one']);
+  });
+
+  testWidgets('the search field searches the chats; without a chat search on '
+      'the connection, titles are matched and the tab says so', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final service = _FlagsService(
+      sessions: [
+        {'id': 'ferry', 'title': 'Synthetic ferry times', 'last_active': 2},
+        {'id': 'garden', 'title': 'Synthetic garden plan', 'last_active': 1},
+      ],
+    );
+    final container = _container(service);
+    final search = TextEditingController();
+    addTearDown(search.dispose);
+    await tester.pumpWidget(
+      _host(
+        container,
+        HermesSessionsTab(
+          showBottomNavigationBar: false,
+          searchController: search,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final notice = find.text(_l10n.hermesSearchTitlesOnlyNoServerSearch);
+
+    search.text = 'FERRY';
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic ferry times'), findsOneWidget);
+    expect(find.text('Synthetic garden plan'), findsNothing);
+    expect(notice, findsOneWidget);
+
+    search.text = 'tide';
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text(_l10n.noResults), findsOneWidget);
+    expect(notice, findsOneWidget);
+
+    search.clear();
+    await tester.pump();
+    expect(find.text('Synthetic garden plan'), findsOneWidget);
+    expect(notice, findsNothing);
+
+    // A field handed over while the last one's typing waits: the new
+    // field's words are searched, not the old one's.
+    search.text = 'ferry';
+    await tester.pump(const Duration(milliseconds: 100));
+    final other = TextEditingController(text: 'garden');
+    addTearDown(other.dispose);
+    await tester.pumpWidget(
+      _host(
+        container,
+        HermesSessionsTab(showBottomNavigationBar: false, searchController: other),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic garden plan'), findsOneWidget);
+    expect(find.text('Synthetic ferry times'), findsNothing);
   });
 
   testWidgets('the sessions tab lists pinned chats first and archived ones '

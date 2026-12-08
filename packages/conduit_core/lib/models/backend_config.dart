@@ -119,8 +119,12 @@ class BackendConfig {
     this.enableUserWebhooks,
     this.enableCodeInterpreter,
     this.codeInterpreterEngine,
+    this.enableCodeExecution,
+    this.codeExecutionEngine,
     this.enableAutomations,
     this.enableCalendar,
+    this.enableContextCompaction,
+    this.enableMemories,
     this.enableAudioInput,
     this.enableAudioOutput,
     this.sttProvider,
@@ -185,6 +189,23 @@ class BackendConfig {
   /// run the code, which this app does not do. Null means unknown.
   final String? codeInterpreterEngine;
 
+  /// Mirrors `features.enable_code_execution`: whether a code block may be
+  /// run (Run). Reported only to a signed-in account; Open WebUI's own
+  /// client offers Run unless this is exactly false.
+  final bool? enableCodeExecution;
+
+  /// Mirrors `code.engine`, the engine Run uses, reported only to a
+  /// signed-in account with the `user` or `admin` role. The server runs
+  /// `jupyter` itself; with `pyodide` the browser runs the code, which this
+  /// app does not do. Null means unknown.
+  final String? codeExecutionEngine;
+
+  /// Whether the server runs a code block itself when asked (Run on a
+  /// Python block): code execution not turned off and its engine the
+  /// server's Jupyter, as `POST /api/v1/utils/code/execute` requires.
+  bool get runsCodeOnServer =>
+      enableCodeExecution != false && codeExecutionEngine == 'jupyter';
+
   /// Mirrors `features.enable_automations`, which the server reports only to a
   /// signed-in account. Null means the server did not say; Open WebUI's own
   /// client reads that as off, so callers treat only `true` as enabled.
@@ -195,6 +216,14 @@ class BackendConfig {
   /// server did not say; Open WebUI's own client reads that as off, so callers
   /// treat only `true` as enabled.
   final bool? enableCalendar;
+
+  /// Mirrors `features.enable_context_compaction`: the server can compact a
+  /// long chat (`POST /api/v1/chats/{id}/compact`). Only `true` enables it.
+  final bool? enableContextCompaction;
+
+  /// Mirrors `features.enable_memories`, which only a signed-in read
+  /// carries: whether the server's memories are on.
+  final bool? enableMemories;
 
   final bool? enableAudioInput;
   final bool? enableAudioOutput;
@@ -248,8 +277,12 @@ class BackendConfig {
     bool? enableUserWebhooks,
     bool? enableCodeInterpreter,
     String? codeInterpreterEngine,
+    bool? enableCodeExecution,
+    String? codeExecutionEngine,
     bool? enableAutomations,
     bool? enableCalendar,
+    bool? enableContextCompaction,
+    bool? enableMemories,
     bool? enableAudioInput,
     bool? enableAudioOutput,
     String? sttProvider,
@@ -283,8 +316,13 @@ class BackendConfig {
           enableCodeInterpreter ?? this.enableCodeInterpreter,
       codeInterpreterEngine:
           codeInterpreterEngine ?? this.codeInterpreterEngine,
+      enableCodeExecution: enableCodeExecution ?? this.enableCodeExecution,
+      codeExecutionEngine: codeExecutionEngine ?? this.codeExecutionEngine,
       enableAutomations: enableAutomations ?? this.enableAutomations,
       enableCalendar: enableCalendar ?? this.enableCalendar,
+      enableContextCompaction:
+          enableContextCompaction ?? this.enableContextCompaction,
+      enableMemories: enableMemories ?? this.enableMemories,
       enableAudioInput: enableAudioInput ?? this.enableAudioInput,
       enableAudioOutput: enableAudioOutput ?? this.enableAudioOutput,
       sttProvider: sttProvider ?? this.sttProvider,
@@ -336,8 +374,12 @@ class BackendConfig {
       'enable_user_webhooks': enableUserWebhooks,
       'enable_code_interpreter': enableCodeInterpreter,
       'code_interpreter_engine': codeInterpreterEngine,
+      'enable_code_execution': enableCodeExecution,
+      'code_execution_engine': codeExecutionEngine,
       'enable_automations': enableAutomations,
       'enable_calendar': enableCalendar,
+      'enable_context_compaction': enableContextCompaction,
+      'enable_memories': enableMemories,
       'enable_audio_input': enableAudioInput,
       'enable_audio_output': enableAudioOutput,
       'stt_provider': sttProvider,
@@ -369,8 +411,12 @@ class BackendConfig {
     bool? enableUserWebhooks;
     bool? enableCodeInterpreter;
     String? codeInterpreterEngine;
+    bool? enableCodeExecution;
+    String? codeExecutionEngine;
     bool? enableAutomations;
     bool? enableCalendar;
+    bool? enableContextCompaction;
+    bool? enableMemories;
     bool? enableAudioInput;
     bool? enableAudioOutput;
     String? sttProvider;
@@ -429,6 +475,11 @@ class BackendConfig {
       enableCodeInterpreter = codeInterpreterValue;
     }
     codeInterpreterEngine = _normalizeString(json['code_interpreter_engine']);
+    final codeExecutionValue = json['enable_code_execution'];
+    if (codeExecutionValue is bool) {
+      enableCodeExecution = codeExecutionValue;
+    }
+    codeExecutionEngine = _normalizeString(json['code_execution_engine']);
     final automationsValue = json['enable_automations'];
     if (automationsValue is bool) {
       enableAutomations = automationsValue;
@@ -437,6 +488,12 @@ class BackendConfig {
     if (calendarValue is bool) {
       enableCalendar = calendarValue;
     }
+    final compactionValue = json['enable_context_compaction'];
+    if (compactionValue is bool) {
+      enableContextCompaction = compactionValue;
+    }
+    final memoriesValue = json['enable_memories'];
+    if (memoriesValue is bool) enableMemories = memoriesValue;
 
     final audioIn = json['enable_audio_input'];
     if (audioIn is bool) enableAudioInput = audioIn;
@@ -510,6 +567,7 @@ class BackendConfig {
     // sandbox engine, only to a signed-in account.
     final code = _coerceJsonMap(json['code']);
     codeInterpreterEngine ??= _normalizeString(code?['interpreter_engine']);
+    codeExecutionEngine ??= _normalizeString(code?['engine']);
 
     // Parse auth features from top-level
     final ldapValue = json['enable_ldap'];
@@ -549,6 +607,10 @@ class BackendConfig {
       if (nestedCodeInterpreter is bool && enableCodeInterpreter == null) {
         enableCodeInterpreter = nestedCodeInterpreter;
       }
+      final nestedCodeExecution = features['enable_code_execution'];
+      if (nestedCodeExecution is bool && enableCodeExecution == null) {
+        enableCodeExecution = nestedCodeExecution;
+      }
       final nestedAutomations = features['enable_automations'];
       if (nestedAutomations is bool && enableAutomations == null) {
         enableAutomations = nestedAutomations;
@@ -556,6 +618,14 @@ class BackendConfig {
       final nestedCalendar = features['enable_calendar'];
       if (nestedCalendar is bool && enableCalendar == null) {
         enableCalendar = nestedCalendar;
+      }
+      final nestedCompaction = features['enable_context_compaction'];
+      if (nestedCompaction is bool && enableContextCompaction == null) {
+        enableContextCompaction = nestedCompaction;
+      }
+      final nestedMemories = features['enable_memories'];
+      if (nestedMemories is bool && enableMemories == null) {
+        enableMemories = nestedMemories;
       }
       final nestedAudioIn = features['enable_audio_input'];
       if (nestedAudioIn is bool && enableAudioInput == null) {
@@ -633,8 +703,12 @@ class BackendConfig {
       enableUserWebhooks: enableUserWebhooks,
       enableCodeInterpreter: enableCodeInterpreter,
       codeInterpreterEngine: codeInterpreterEngine,
+      enableCodeExecution: enableCodeExecution,
+      codeExecutionEngine: codeExecutionEngine,
       enableAutomations: enableAutomations,
       enableCalendar: enableCalendar,
+      enableContextCompaction: enableContextCompaction,
+      enableMemories: enableMemories,
       enableAudioInput: enableAudioInput,
       enableAudioOutput: enableAudioOutput,
       sttProvider: sttProvider,

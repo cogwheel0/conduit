@@ -368,3 +368,169 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
   _readProvider(ref, activeConversationProvider.notifier).set(fork);
   return (chatId: outcome.chatId, opened: true);
 }
+
+/// Copies the whole of [conversation] on the server, as Open WebUI's Clone
+/// does ("Clone of …", every branch, the same folder), and stores the copy:
+/// Duplicate Chat, on every host.
+///
+/// Refused ([ChatBranchFailure.responseRunning]) while [answering], which
+/// the host knows and is asked again as the clone request goes: the server
+/// would copy a half-written answer. What this
+/// device queued for the account goes first, for a few seconds at most, so
+/// the server copies its own copy with it. Uses the exact upstream request,
+/// sent once with the credentials captured with [owner] (or captured now);
+/// needs the account's `chat.import`, as a fork does. Nothing is opened: the
+/// caller opens the copy. Throws [ChatBranchException] as
+/// [forkChatAtMessage] does.
+Future<String> cloneChatOnServer(
+  dynamic ref, {
+  required Conversation conversation,
+  required bool Function() answering,
+  ChatMutationOwnerToken? owner,
+}) async {
+  if (answering()) {
+    throw const ChatBranchException(ChatBranchFailure.responseRunning);
+  }
+  final token = owner ?? captureChatMutationOwner(ref, conversation);
+  final database = _requireBranchableChat(ref, token, conversation);
+  final api = token.openWebUiApi as ApiService;
+  if (ref.read(isOnlineProvider) == false) {
+    throw const ChatBranchException(ChatBranchFailure.offline);
+  }
+  if (await ref.read(openWebUiChatImportAllowedProvider.future) != true) {
+    throw const ChatBranchException(ChatBranchFailure.forkForbidden);
+  }
+  if (!_branchMutationContextIsCurrent(ref, token)) {
+    throw const ChatBranchException(ChatBranchFailure.ownerChanged);
+  }
+  try {
+    await (ref.read(syncEngineProvider.notifier) as SyncEngine)
+        .drainNowForDatabase(database)
+        .timeout(const Duration(seconds: 5));
+  } on Object catch (error) {
+    // What is still queued keeps the clone below from being asked for.
+    DebugLogger.error('clone-drain-failed', scope: 'chat/branch', error: error);
+  }
+  if (!_branchMutationContextIsCurrent(ref, token)) {
+    throw const ChatBranchException(ChatBranchFailure.ownerChanged);
+  }
+  final outcome = await _chatBranchServiceFor(ref, token, database).cloneWhole(
+    chatId: conversation.id,
+    request: (chatId) {
+      // Asked again as the request goes: an answer may have started while
+      // the edits went, or while this waited for the chat's lock.
+      if (answering()) {
+        throw const ChatBranchException(ChatBranchFailure.responseRunning);
+      }
+      return api.cloneChatRaw(chatId, authSnapshot: token.openWebUiAuthSnapshot);
+    },
+  );
+  return outcome.chatId;
+}
+
+/// The words of answer [messageId] of [conversation] as stored on this
+/// device (never as a window draws them): what an edit starts from, and what
+/// Save as Note keeps. Read against the database captured with [owner], for
+/// any stored Open WebUI chat the account reads, its own or not. Null when
+/// they are split around tool calls. Throws [ChatBranchException]:
+/// [ChatBranchFailure.unavailable] for a chat with no such stored copy.
+Future<String?> editableChatAnswerText(
+  dynamic ref, {
+  required Conversation conversation,
+  required String messageId,
+  ChatMutationOwnerToken? owner,
+}) {
+  final token = owner ?? captureChatMutationOwner(ref, conversation);
+  final database = token.openWebUiDatabase;
+  if (!token.usesOpenWebUiContext ||
+      database is! AppDatabase ||
+      isTemporaryChat(conversation.id)) {
+    throw const ChatBranchException(ChatBranchFailure.unavailable);
+  }
+  if (!_branchMutationContextIsCurrent(ref, token)) {
+    throw const ChatBranchException(ChatBranchFailure.ownerChanged);
+  }
+  return _chatBranchServiceFor(
+    ref,
+    token,
+    database,
+    loadBody: true,
+  ).editableText(chatId: conversation.id, messageId: messageId);
+}
+
+/// Save (or, with [asCopy], Save as Copy) on answer [messageId] of
+/// [conversation] edited to [text], as Open WebUI's response editor saves it:
+/// in place with the old text kept as `originalContent`, or as another answer
+/// to the same question, made current. Stored and queued under the chat's
+/// lock against the database and credentials captured with [owner], then
+/// sent; the transcript follows while the user is still on the chat. Answers
+/// with the id of the answer now shown. Throws [ChatBranchException]:
+/// [ChatBranchFailure.responseRunning] while the chat answers,
+/// [ChatBranchFailure.messageNotFound] for no such answer, and
+/// [ChatBranchFailure.unavailable] for an answer whose text is split around
+/// tool calls.
+Future<String> editChatAnswer(
+  dynamic ref, {
+  required Conversation conversation,
+  required String messageId,
+  required String text,
+  bool asCopy = false,
+  ChatMutationOwnerToken? owner,
+}) async {
+  final token = owner ?? captureChatMutationOwner(ref, conversation);
+  final database = _requireBranchableChat(ref, token, conversation);
+  final edit = await _chatBranchServiceFor(ref, token, database, loadBody: true)
+      .editAnswer(
+        chatId: conversation.id,
+        messageId: messageId,
+        text: text,
+        copyId: asCopy ? const Uuid().v4() : null,
+      );
+  if (edit.changed) _drainBranchEdit(ref, token, database);
+  await _showStoredBranch(ref, token, conversation.id);
+  return edit.messageId;
+}
+
+/// Generate Message Pair, as Open WebUI's ⌘⇧↩ makes one: [text] as a message
+/// after the one [conversation] shows last, with an empty answer to it put
+/// down to [model], made current, and no model asked. Stored and queued like
+/// [editChatAnswer]. Answers with the new ids.
+Future<({String questionId, String answerId})> addChatMessagePair(
+  dynamic ref, {
+  required Conversation conversation,
+  required String text,
+  required String model,
+  ChatMutationOwnerToken? owner,
+}) async {
+  final token = owner ?? captureChatMutationOwner(ref, conversation);
+  final database = _requireBranchableChat(ref, token, conversation);
+  final ids = (questionId: const Uuid().v4(), answerId: const Uuid().v4());
+  await _chatBranchServiceFor(ref, token, database, loadBody: true)
+      .addMessagePair(
+        chatId: conversation.id,
+        questionId: ids.questionId,
+        answerId: ids.answerId,
+        text: text,
+        model: model,
+      );
+  _drainBranchEdit(ref, token, database);
+  await _showStoredBranch(ref, token, conversation.id);
+  return ids;
+}
+
+void _drainBranchEdit(
+  dynamic ref,
+  ChatMutationOwnerToken token,
+  AppDatabase database,
+) {
+  if (!_branchMutationContextIsCurrent(ref, token)) return;
+  try {
+    unawaited(
+      (ref.read(syncEngineProvider.notifier) as SyncEngine)
+          .drainNowForDatabase(database)
+          .catchError((Object _) {}),
+    );
+  } catch (_) {
+    // The op is durable; the next drain trigger sends it.
+  }
+}

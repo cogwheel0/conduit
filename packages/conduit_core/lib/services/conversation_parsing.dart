@@ -3,16 +3,24 @@ import 'dart:typed_data';
 
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
+    show ChatBlobMapper;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
+import 'package:conduit_core/features/tether/tether_relay_failure.dart'
+    show tetherRelayFailureByCode;
 import 'package:conduit_core/models/chat_comparison.dart';
+import 'package:conduit_core/models/chat_message.dart'
+    show kTetherRelayErrorKey, tetherRelayFailureFromJson;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 
 import '../utils/message_tree_utils.dart' as message_tree;
+import '../features/chat/utils/server_written_messages.dart'
+    show serverWrittenChatsOf, serverWrittenKindOf;
 import '../utils/openwebui_source_parser.dart';
 import 'direct_replay_output.dart';
 import 'semantic_message_builder.dart';
@@ -30,6 +38,12 @@ const _uuid = Uuid();
 /// summaries without one read as no overrides.
 Map<String, dynamic> _chatParams(Object? chatObject) =>
     openWebUiChatParamsFrom(chatObject is Map ? chatObject['params'] : null);
+
+/// The chat's checklist: `todos` from Open WebUI 0.14.0, `tasks` before.
+List<dynamic>? _chatChecklist(Map<String, dynamic> chatData) {
+  final list = chatData['todos'] ?? chatData['tasks'];
+  return list is List ? list : null;
+}
 
 Map<String, dynamic> parseConversationSummary(Map<String, dynamic> chatData) {
   final id = (chatData['id'] ?? '').toString();
@@ -70,7 +84,7 @@ Map<String, dynamic> parseConversationSummary(Map<String, dynamic> chatData) {
     'messages': const <Map<String, dynamic>>[],
     'metadata': {
       ..._withoutLibreChatProvenance(_coerceJsonMap(chatData['metadata'])),
-      if (chatData['tasks'] is List) 'openwebui_tasks': chatData['tasks'],
+      'openwebui_tasks': ?_chatChecklist(chatData),
     },
     'pinned': pinned,
     'archived': archived,
@@ -116,8 +130,15 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
   Map<String, dynamic>? historyMessagesMap;
   List<Map<String, dynamic>>? messagesList;
 
+  // As Open WebUI's web client reads a chat (`chatContent.history ??=
+  // convertMessagesToHistory(chatContent.messages)`), the top-level
+  // `messages` list is the chat only when it has no history: its message
+  // delete empties the history and leaves that list as the last write left
+  // it.
+  var hasHistory = false;
   if (chatObject is Map<String, dynamic>) {
     final history = chatObject['history'];
+    hasHistory = history != null;
     if (history is Map<String, dynamic>) {
       if (history['messages'] is Map<String, dynamic>) {
         historyMessagesMap = history['messages'] as Map<String, dynamic>;
@@ -125,11 +146,8 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
       }
     }
 
-    if ((messagesList == null || messagesList.isEmpty) &&
-        chatObject['messages'] is List) {
-      messagesList = (chatObject['messages'] as List)
-          .whereType<Map<String, dynamic>>()
-          .toList();
+    if (!hasHistory && chatObject['messages'] is List) {
+      messagesList = _listMessagesWithIds(chatObject['messages'] as List);
     }
 
     final models = chatObject['models'];
@@ -139,7 +157,8 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
     savedModels = _coerceStringList(models);
   }
 
-  if ((messagesList == null || messagesList.isEmpty) &&
+  if (!hasHistory &&
+      (messagesList == null || messagesList.isEmpty) &&
       chatData['messages'] is List) {
     messagesList = (chatData['messages'] as List)
         .whereType<Map<String, dynamic>>()
@@ -215,7 +234,7 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
     'messages': messages,
     'metadata': {
       ..._withoutLibreChatProvenance(_coerceJsonMap(chatData['metadata'])),
-      if (chatData['tasks'] is List) 'openwebui_tasks': chatData['tasks'],
+      'openwebui_tasks': ?_chatChecklist(chatData),
       // The full saved `chat.models` list; `model` above projects only its
       // first entry. A multi-model chat keeps one id per slot, in order.
       if (savedModels.length > 1) kConversationModelsMetadataKey: savedModels,
@@ -490,6 +509,23 @@ Map<String, dynamic>? _extractErrorData(
   Map<String, dynamic> msgData,
   Map<String, dynamic>? historyMsg,
 ) {
+  final data = _extractErrorContent(msgData, historyMsg);
+  final errorRaw = msgData['error'] ?? historyMsg?['error'];
+  // What this app saved with the error, else a relay's code in what Open
+  // WebUI saved: only the code is kept from the whole of it.
+  final relay =
+      (errorRaw is Map
+          ? tetherRelayFailureFromJson(errorRaw[kTetherRelayErrorKey])
+          : null) ??
+      tetherRelayFailureByCode(errorRaw);
+  if (data == null || relay == null) return data;
+  return {...data, kTetherRelayErrorKey: relay.name};
+}
+
+Map<String, dynamic>? _extractErrorContent(
+  Map<String, dynamic> msgData,
+  Map<String, dynamic>? historyMsg,
+) {
   // Check msgData first, then historyMsg
   final errorRaw = msgData['error'] ?? historyMsg?['error'];
   if (errorRaw == null) return null;
@@ -651,6 +687,19 @@ Map<String, dynamic>? _extractOpenWebUiMessageMetadata(
   final meta = historyMsg?['meta'] ?? msgData['meta'];
   final voice = meta is Map ? meta['voice'] : null;
   if (voice is Map) metadata[kMessageVoiceMetadataKey] = _coerceJsonMap(voice);
+
+  // A sub-agent's or a timer's pending message is the server's own, not one
+  // the user is waiting on. Open WebUI answers a held message only while
+  // nothing answers it, and keeps the status on one regenerated meanwhile.
+  metadata.remove(kMessageHeldByServerMetadataKey);
+  final children = historyMsg?['childrenIds'] ?? msgData['childrenIds'];
+  if (role == 'user' &&
+      meta is Map &&
+      meta['status'] == 'pending' &&
+      meta['internal'] != true &&
+      (children is! List || children.isEmpty)) {
+    metadata[kMessageHeldByServerMetadataKey] = true;
+  }
 
   // The user's thumbs up (1) or down (-1), and the evaluation record it was
   // filed under. Open WebUI keeps both on the message, so a rating made in
@@ -878,6 +927,15 @@ Map<String, dynamic> _parseOpenWebUIMessageToJson(
   final rawUsage = _coerceJsonMap(historyMsg?['usage'] ?? msgData['usage']);
   final Map<String, dynamic>? usage = rawUsage.isEmpty ? null : rawUsage;
 
+  // Where the chat was compacted: Open WebUI writes `contextSummary`; its
+  // reader also takes `context_summary`.
+  final summary = <Object?>[
+    historyMsg?['contextSummary'],
+    historyMsg?['context_summary'],
+    msgData['contextSummary'],
+    msgData['context_summary'],
+  ].whereType<String>().where((s) => s.trim().isNotEmpty).firstOrNull;
+
   return <String, dynamic>{
     'id': (msgData['id'] ?? _uuid.v4()).toString(),
     'role': role,
@@ -904,6 +962,15 @@ Map<String, dynamic> _parseOpenWebUIMessageToJson(
     ],
     if (outputItems.isNotEmpty) 'output': outputItems,
     'error': ?errorData,
+    'contextSummary': ?summary,
+    'serverWritten': ?serverWrittenKindOf(
+      role,
+      historyMsg?['meta'] ?? msgData['meta'],
+    )?.name,
+    'serverWrittenChats': ?serverWrittenChatsOf(
+      role,
+      historyMsg?['meta'] ?? msgData['meta'],
+    ),
   };
 }
 
@@ -956,25 +1023,78 @@ String _resolveRole(Map<String, dynamic> msgData) {
   return 'user';
 }
 
+/// The messages [chatData] stores, each under the id the parser gives it:
+/// a history's messages by their key (whatever `id` an entry carries), or,
+/// for a chat with no history, its top-level list's entries as
+/// [ChatBlobMapper.listEntryIds] names them. For a reader of a chat's raw
+/// words that must name a message as [parseFullConversation] does.
+Map<String, Map<String, dynamic>> storedMessagesById(
+  Map<String, dynamic> chatData,
+) {
+  final chatObject = chatData['chat'];
+  if (chatObject is Map<String, dynamic>) {
+    final history = chatObject['history'];
+    if (history != null) {
+      final messages = history is Map ? history['messages'] : null;
+      return messages is Map ? _historyMessagesById(messages) : const {};
+    }
+    if (chatObject['messages'] is List) {
+      final listed = _listMessagesWithIds(chatObject['messages'] as List);
+      if (listed.isNotEmpty) {
+        return {for (final m in listed) m['id'] as String: m};
+      }
+    }
+  }
+  final top = chatData['messages'];
+  return {
+    if (top is List)
+      for (final m in top.whereType<Map<String, dynamic>>())
+        if (m['id'] case final String id) id: m,
+  };
+}
+
+/// A history's messages by their key, each entry's `id` set to it.
+Map<String, Map<String, dynamic>> _historyMessagesById(
+  Map<dynamic, dynamic> raw,
+) {
+  final byId = <String, Map<String, dynamic>>{};
+  raw.forEach((key, value) {
+    final id = message_tree.normalizeMessageId(key);
+    if (id == null || value is! Map) return;
+    byId[id] = _coerceJsonMap(value)..['id'] = id;
+  });
+  return byId;
+}
+
+/// A chat's top-level `messages` [list], named as a push names them, so a
+/// turn sent under one is sent under the message the server is given.
+List<Map<String, dynamic>> _listMessagesWithIds(List list) {
+  final ids = ChatBlobMapper.listEntryIds(list);
+  return [
+    for (final (index, entry) in list.indexed)
+      if (entry is Map<String, dynamic> && ids[index] != null)
+        {...entry, 'id': ids[index]},
+  ];
+}
+
 /// Build the message chain from history, following parent links from currentId.
 /// Also collects sibling messages (alternative versions) for each message.
 List<Map<String, dynamic>> _buildMessagesListFromHistory(
   Map<String, dynamic> history,
 ) {
   final rawMessagesMap = history['messages'];
-  final currentId = history['currentId']?.toString();
-  if (rawMessagesMap is! Map || currentId == null) {
+  if (rawMessagesMap is! Map) {
     return const [];
   }
 
-  final messagesMap = <String, Map<String, dynamic>>{};
-  rawMessagesMap.forEach((key, value) {
-    final id = message_tree.normalizeMessageId(key);
-    if (id == null || value is! Map) {
-      return;
-    }
-    messagesMap[id] = _coerceJsonMap(value)..['id'] = id;
-  });
+  final messagesMap = _historyMessagesById(rawMessagesMap);
+  final currentId = message_tree.openWebUiShownMessageId(
+    messagesMap,
+    history['currentId']?.toString(),
+  );
+  if (currentId == null) {
+    return const [];
+  }
 
   final chain = message_tree.chainToRoot<Map<String, dynamic>>(
     currentId,

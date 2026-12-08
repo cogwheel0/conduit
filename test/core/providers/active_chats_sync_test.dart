@@ -215,16 +215,17 @@ void main() {
       final tasks = [
         {'id': '1', 'content': 'Review references', 'status': 'completed'},
       ];
-      void emit(List<Map<String, dynamic>> value) =>
+      // Open WebUI 0.14.0 calls the checklist to-dos.
+      void emit(List<Map<String, dynamic>> value, {String name = 'tasks'}) =>
           socket.registrations.single.handler({
             'chat_id': 'c1',
             'session_id': 'another-client',
             'data': {
-              'type': 'chat:message:tasks',
-              'data': {'tasks': value},
+              'type': 'chat:message:$name',
+              'data': {name: value},
             },
           }, null);
-      emit(tasks);
+      emit(tasks, name: 'todos');
       await container.read(chatLocksProvider).runExclusive('c1', () async {});
       final row = (await db.chatsDao.getChat('c1'))!;
       expect(row.updatedAt, 1);
@@ -343,6 +344,33 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       check(container.read(pendingApprovalChatIdsProvider)).isEmpty();
+    });
+
+    test('a refresh read before chats started or ended does not undo it', () async {
+      final socket = _MockSocketService();
+      addTearDown(socket.disposeController);
+      final api = _FakeApiService()
+        ..nextActive = {'c1'}
+        ..hold = Completer<void>();
+      final container = _makeContainer(
+        socket: socket,
+        api: api,
+        conversations: [_conv('c1'), _conv('c2')],
+      );
+      container.read(activeChatsSyncProvider);
+      await container.read(conversationsProvider.future);
+      await Future<void>.delayed(Duration.zero);
+      check(api.checkActiveChatsCalls).equals(1);
+
+      // While the list is read, c1's last task ends and c2 starts one.
+      final reg = socket.registrations.single;
+      reg.handler(_activeEnvelope(chatId: 'c1', active: true), null);
+      reg.handler(_activeEnvelope(chatId: 'c1', active: false), null);
+      reg.handler(_activeEnvelope(chatId: 'c2', active: true), null);
+      api.hold!.complete();
+      await Future<void>.delayed(Duration.zero);
+
+      check(container.read(activeChatIdsProvider)).deepEquals({'c2'});
     });
 
     test('a refresh replaces the set from the chat list', () async {

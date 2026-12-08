@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
@@ -9,6 +11,7 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_availabil
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -81,6 +84,336 @@ void main() {
     check(tts.stopStreamingCalls).equals(0);
     check(tts.stopCalls).equals(0);
   });
+
+  test(
+    'stopping a reply in flight ends its turn, and the next utterance goes '
+    'out',
+    () async {
+      final input = _FakeVoiceInputService()
+        ..serverSttAvailable = true
+        ..sttPreference = SttPreference.serverOnly;
+      final tts = _FakeTextToSpeechService()..holdCompletion = true;
+      final sent = <String>[];
+      // The first answer runs until generation is stopped, as a long reply or
+      // a pending approval does.
+      var replyGate = Completer<void>();
+      final container = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(),
+          authNavigationStateProvider.overrideWithValue(
+            AuthNavigationState.authenticated,
+          ),
+          selectedModelProvider.overrideWithValue(_model),
+          appSettingsProvider.overrideWithValue(
+            const AppSettings(
+              sttPreference: SttPreference.serverOnly,
+              voiceBargeInEnabled: false,
+            ),
+          ),
+          reviewerModeProvider.overrideWithValue(true),
+          voiceModeInputProvider.overrideWithValue(input),
+          voiceModeSpeechProvider.overrideWithValue(tts),
+          chatVoiceSendProvider.overrideWithValue((
+            ref,
+            text, {
+            toolIds,
+            contextAttachments,
+            isVoiceMode = false,
+            voice,
+            onAssistantPlaceholderCreated,
+          }) async {
+            sent.add(text);
+            await replyGate.future;
+          }),
+          stopGenerationProvider.overrideWithValue(() {
+            if (!replyGate.isCompleted) replyGate.complete();
+          }),
+          voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
+          chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+            _FakeChatVoiceBackgroundCoordinator(),
+          ),
+          voiceAudioSessionProvider.overrideWithValue(
+            _FakeChatVoiceAudioSessionCoordinator(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final controller = container.read(
+        chatVoiceModeControllerProvider.notifier,
+      );
+
+      await controller.start(startNewConversation: false);
+      await input.completeCurrent('first turn');
+      await pumpEventQueue();
+      check(sent).deepEquals(<String>['first turn']);
+      check(container.read(chatVoiceModeControllerProvider).phase)
+          .equals(ChatVoiceModePhase.sending);
+
+      await controller.cancelSpeaking();
+
+      check(tts.stopStreamingCalls).equals(1);
+      check(tts.stopCalls).equals(1);
+      final afterSkip = container.read(chatVoiceModeControllerProvider);
+      check(afterSkip.phase).equals(ChatVoiceModePhase.listening);
+      check(afterSkip.spokenResponse).isEmpty();
+
+      replyGate = Completer<void>()..complete();
+      await input.completeCurrent('second turn after skip');
+      await pumpEventQueue();
+      check(sent).deepEquals(<String>['first turn', 'second turn after skip']);
+      await controller.stop();
+    },
+  );
+
+  test(
+    'muting during a spoken reply keeps Stop Speaking available until it is '
+    'used',
+    () async {
+      final input = _FakeVoiceInputService()
+        ..serverSttAvailable = true
+        ..sttPreference = SttPreference.serverOnly;
+      final tts = _FakeTextToSpeechService()..holdCompletion = true;
+      var sendDone = Completer<void>();
+      final container = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(),
+          authNavigationStateProvider.overrideWithValue(
+            AuthNavigationState.authenticated,
+          ),
+          selectedModelProvider.overrideWithValue(_model),
+          appSettingsProvider.overrideWithValue(
+            const AppSettings(
+              sttPreference: SttPreference.serverOnly,
+              voiceBargeInEnabled: false,
+            ),
+          ),
+          reviewerModeProvider.overrideWithValue(true),
+          voiceModeInputProvider.overrideWithValue(input),
+          voiceModeSpeechProvider.overrideWithValue(tts),
+          chatVoiceSendProvider.overrideWithValue((
+            ref,
+            text, {
+            toolIds,
+            contextAttachments,
+            isVoiceMode = false,
+            voice,
+            onAssistantPlaceholderCreated,
+          }) async {
+            sendDone.complete();
+          }),
+          voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
+          chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+            _FakeChatVoiceBackgroundCoordinator(),
+          ),
+          voiceAudioSessionProvider.overrideWithValue(
+            _FakeChatVoiceAudioSessionCoordinator(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final controller = container.read(
+        chatVoiceModeControllerProvider.notifier,
+      );
+
+      await controller.start(startNewConversation: false);
+      sendDone = Completer<void>();
+      await input.completeCurrent('first turn');
+      await sendDone.future;
+      tts.emitStarted();
+      await pumpEventQueue();
+      check(container.read(chatVoiceModeControllerProvider).phase)
+          .equals(ChatVoiceModePhase.speaking);
+      final beginsBeforeMute = input.beginCalls;
+
+      await controller.toggleMute();
+
+      final whileMutedSpeaking = container.read(
+        chatVoiceModeControllerProvider,
+      );
+      check(whileMutedSpeaking.phase).equals(ChatVoiceModePhase.muted);
+      check(whileMutedSpeaking.isMuted).isTrue();
+      check(whileMutedSpeaking.canStopSpeaking).isTrue();
+      check(input.beginCalls).equals(beginsBeforeMute);
+
+      await controller.cancelSpeaking();
+
+      final afterSkip = container.read(chatVoiceModeControllerProvider);
+      check(afterSkip.phase).equals(ChatVoiceModePhase.muted);
+      check(afterSkip.isMuted).isTrue();
+      check(afterSkip.canStopSpeaking).isFalse();
+      check(tts.stopStreamingCalls).equals(1);
+      check(tts.stopCalls).equals(1);
+
+      await controller.toggleMute();
+      check(container.read(chatVoiceModeControllerProvider).phase)
+          .equals(ChatVoiceModePhase.listening);
+      check(input.beginCalls).equals(beginsBeforeMute + 1);
+      await controller.stop();
+    },
+  );
+
+  test(
+    'Stop Speaking leaves alone a turn that began while playback stopped',
+    () async {
+      final call = await _startBargeInCall();
+      await _until(() => call.state.phase == ChatVoiceModePhase.speaking);
+      final stopGate = Completer<void>();
+      call.tts.firstStopStreamingGate = stopGate;
+
+      final stopping = call.controller.cancelSpeaking();
+      await _until(() => call.tts.stopStreamingCalls == 1);
+      await call.input.completeCurrent('second barge in turn', close: false);
+      await _until(() => call.tts.finishedTexts.length == 2);
+      await _until(() => call.state.phase == ChatVoiceModePhase.speaking);
+      final stopsBefore = call.stopGenerationCalls;
+      final ttsStopsBefore = call.tts.stopCalls;
+
+      stopGate.complete();
+      await stopping;
+
+      check(call.stopGenerationCalls).equals(stopsBefore);
+      check(call.tts.stopCalls).equals(ttsStopsBefore);
+      check(call.state.phase).equals(ChatVoiceModePhase.speaking);
+      check(call.state.canStopSpeaking).isTrue();
+      await call.controller.stop();
+    },
+  );
+
+  test('muting as a reply finishes does not keep Stop Speaking', () async {
+    final call = await _startBargeInCall();
+    await _until(() => call.state.phase == ChatVoiceModePhase.speaking);
+    final handoffGate = Completer<void>();
+    call.input.nextResponseWaitHandoffGate = handoffGate;
+
+    final muting = call.controller.toggleMute();
+    await _until(() => call.input.responseWaitHandoffCalls == 1);
+    call.tts.emitCompleted();
+    await pumpEventQueue();
+    handoffGate.complete();
+    await muting;
+
+    check(call.state.phase).equals(ChatVoiceModePhase.muted);
+    check(call.state.canStopSpeaking).isFalse();
+    await call.controller.stop();
+  });
+
+  test('cancelSpeaking while listening is an idempotent no-op', () async {
+    final input = _FakeVoiceInputService();
+    final tts = _FakeTextToSpeechService();
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(),
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
+        ),
+        selectedModelProvider.overrideWithValue(_model),
+        appSettingsProvider.overrideWithValue(const AppSettings()),
+        reviewerModeProvider.overrideWithValue(true),
+        voiceModeInputProvider.overrideWithValue(input),
+        voiceModeSpeechProvider.overrideWithValue(tts),
+        voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
+        chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+          _FakeChatVoiceBackgroundCoordinator(),
+        ),
+        voiceAudioSessionProvider.overrideWithValue(
+          _FakeChatVoiceAudioSessionCoordinator(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final controller = container.read(chatVoiceModeControllerProvider.notifier);
+
+    await controller.start(startNewConversation: false);
+    await input.completeCurrent(
+      'still speaking',
+      finalResult: false,
+      close: false,
+    );
+    final beginsBefore = input.beginCalls;
+
+    await controller.cancelSpeaking();
+
+    check(tts.stopStreamingCalls).equals(0);
+    check(tts.stopCalls).equals(0);
+    check(input.beginCalls).equals(beginsBefore);
+    final snapshot = container.read(chatVoiceModeControllerProvider);
+    check(snapshot.phase).equals(ChatVoiceModePhase.listening);
+    check(snapshot.transcript).equals('still speaking');
+    await controller.stop();
+  });
+
+  test(
+    'unmuting mid-reply resumes barge-in when willUseNativeLocalStt is true',
+    () async {
+      final input = _FakeVoiceInputService()
+        ..nativeLocalStt = true
+        ..willUseNativeLocalSttOverride = true;
+      final tts = _FakeTextToSpeechService()..holdCompletion = true;
+      var sendDone = Completer<void>();
+      final container = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(),
+          authNavigationStateProvider.overrideWithValue(
+            AuthNavigationState.authenticated,
+          ),
+          selectedModelProvider.overrideWithValue(_model),
+          appSettingsProvider.overrideWithValue(
+            const AppSettings(voiceBargeInEnabled: true),
+          ),
+          reviewerModeProvider.overrideWithValue(true),
+          voiceModeInputProvider.overrideWithValue(input),
+          voiceModeSpeechProvider.overrideWithValue(tts),
+          chatVoiceSendProvider.overrideWithValue((
+            ref,
+            text, {
+            toolIds,
+            contextAttachments,
+            isVoiceMode = false,
+            voice,
+            onAssistantPlaceholderCreated,
+          }) async {
+            sendDone.complete();
+          }),
+          voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
+          chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+            _FakeChatVoiceBackgroundCoordinator(),
+          ),
+          voiceAudioSessionProvider.overrideWithValue(
+            _FakeChatVoiceAudioSessionCoordinator(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final controller = container.read(
+        chatVoiceModeControllerProvider.notifier,
+      );
+
+      await controller.start(startNewConversation: false);
+      sendDone = Completer<void>();
+      await input.completeCurrent('first turn', close: false);
+      await sendDone.future;
+      tts.emitStarted();
+      await pumpEventQueue();
+      check(container.read(chatVoiceModeControllerProvider).phase)
+          .equals(ChatVoiceModePhase.speaking);
+
+      await controller.toggleMute();
+      check(container.read(chatVoiceModeControllerProvider).phase)
+          .equals(ChatVoiceModePhase.muted);
+      final beginsBeforeUnmute = input.beginCalls;
+
+      await controller.toggleMute();
+
+      check(container.read(chatVoiceModeControllerProvider).phase)
+          .equals(ChatVoiceModePhase.listening);
+      check(input.beginCalls).equals(beginsBeforeUnmute + 1);
+      await controller.stop();
+    },
+  );
 
   test(
     'start requests microphone access before opening its background lease',
@@ -324,6 +657,43 @@ void main() {
       check(snapshot.activeCallId).isNull();
     },
   );
+
+  test('Android Power saving STT failure surfaces onDeviceSttPowerSave', () async {
+    final input = _FakeVoiceInputService()
+      ..beginListeningError = const VoiceInputPowerSaveException(
+        'Native STT ANDROID_SPEECH_POWER_SAVE: blocked',
+      );
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(),
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
+        ),
+        reviewerModeProvider.overrideWithValue(true),
+        selectedModelProvider.overrideWithValue(_model),
+        appSettingsProvider.overrideWithValue(const AppSettings()),
+        voiceModeInputProvider.overrideWithValue(input),
+        voiceModeSpeechProvider.overrideWithValue(_FakeTextToSpeechService()),
+        voiceCallKitProvider.overrideWithValue(_AvailableCallKitService()),
+        chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+          _FakeChatVoiceBackgroundCoordinator(),
+        ),
+        voiceAudioSessionProvider.overrideWithValue(
+          _FakeChatVoiceAudioSessionCoordinator(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final result = await container
+        .read(chatVoiceModeControllerProvider.notifier)
+        .start(startNewConversation: false);
+    final snapshot = container.read(chatVoiceModeControllerProvider);
+
+    check(result).equals(ChatVoiceModeStartResult.failed);
+    check(snapshot.phase).equals(ChatVoiceModePhase.error);
+    check(snapshot.errorKind).equals(ChatVoiceModeError.onDeviceSttPowerSave);
+  });
 
   test('timeout clears the active CallKit call from error state', () async {
     final input = _FakeVoiceInputService()
@@ -618,6 +988,7 @@ void main() {
     check(eligibility.reason)
         .equals(VoiceCallEligibilityReason.authenticationRequired);
     check(eligibility.errorMessage).equals('Sign in to start a voice call.');
+    check(eligibility.refusal).equals(VoiceCallRefusal.signInRequired);
   });
 
   test('voice eligibility says a LibreChat chat has no voice calls, rather '
@@ -677,6 +1048,7 @@ void main() {
     check(eligibility.reason)
         .equals(VoiceCallEligibilityReason.backendUnavailable);
     check(eligibility.errorMessage).isNotNull().contains('Hermes');
+    check(eligibility.refusal).equals(VoiceCallRefusal.hermesUnavailable);
   });
 
   test('voice readiness waits for Hermes secrets to hydrate', () async {
@@ -1485,6 +1857,261 @@ void main() {
     },
   );
 
+  test(
+    'barge-in ignores the assistant reply heard back through the microphone',
+    () async {
+      final input = _FakeVoiceInputService()..nativeLocalStt = true;
+      final tts = _FakeTextToSpeechService()..holdCompletion = true;
+      final audioSession = _FakeChatVoiceAudioSessionCoordinator();
+      var stopGenerationCalls = 0;
+      final container = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(),
+          authNavigationStateProvider.overrideWithValue(
+            AuthNavigationState.authenticated,
+          ),
+          selectedModelProvider.overrideWithValue(_model),
+          appSettingsProvider.overrideWithValue(
+            const AppSettings(voiceBargeInEnabled: true),
+          ),
+          reviewerModeProvider.overrideWithValue(true),
+          voiceModeInputProvider.overrideWithValue(input),
+          voiceModeSpeechProvider.overrideWithValue(tts),
+          stopGenerationProvider.overrideWithValue(() {
+            stopGenerationCalls += 1;
+          }),
+          voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
+          chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+            _FakeChatVoiceBackgroundCoordinator(),
+          ),
+          voiceAudioSessionProvider.overrideWithValue(audioSession),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final controller = container.read(
+        chatVoiceModeControllerProvider.notifier,
+      );
+
+      await controller.start(startNewConversation: false);
+      await input.completeCurrent('first assistant turn', close: false);
+      await _until(() => tts.finishedTexts.isNotEmpty);
+      tts.emitChunkStarted(0);
+      await _until(
+        () => container
+            .read(chatVoiceModeControllerProvider)
+            .spokenResponse
+            .trim()
+            .isNotEmpty,
+      );
+
+      // On a loudspeaker without echo cancellation, the recognizer hears the
+      // reply and returns it as a transcript: lower case, no punctuation, and
+      // sometimes a word misheard (#900).
+      final spoken = RegExp(r"[\w']+")
+          .allMatches(
+            container
+                .read(chatVoiceModeControllerProvider)
+                .spokenResponse
+                .toLowerCase(),
+          )
+          .map((match) => match[0]!)
+          .toList();
+      check(spoken.length).isGreaterOrEqual(4);
+      await input.completeCurrent(spoken.join(' '), close: false);
+      await input.completeCurrent(
+        [...spoken.take(spoken.length - 1), 'penguin'].join(' '),
+        close: false,
+      );
+      await input.completeCurrent('wait, what about penguins', close: false);
+      await _until(
+        () =>
+            container
+                .read(chatMessagesProvider)
+                .where((message) => message.role == 'user')
+                .length ==
+            2,
+      );
+
+      final userMessages = container
+          .read(chatMessagesProvider)
+          .where((message) => message.role == 'user')
+          .map((message) => message.content)
+          .toList();
+      check(userMessages).deepEquals(<String>[
+        'first assistant turn',
+        'wait, what about penguins',
+      ]);
+      check(stopGenerationCalls).equals(1);
+      await controller.stop();
+    },
+  );
+
+  for (final (:after, :sent) in const [
+    (after: Duration(milliseconds: 1500), sent: false),
+    (after: Duration(seconds: 4), sent: true),
+  ]) {
+    test('barge-in ${sent ? 'sends' : 'ignores'} the reply\'s last sentence '
+        'heard ${after.inMilliseconds} ms after it played out', () async {
+      var now = DateTime.utc(2026, 1, 1, 9);
+      await withClock(Clock(() => now), () async {
+        final call = await _startBargeInCall();
+        final chunks = call.replyChunks;
+        for (var i = 0; i < chunks.length; i++) {
+          call.tts.emitChunkStarted(i);
+        }
+        call.tts.emitCompleted();
+        await _until(() => call.state.phase == ChatVoiceModePhase.listening);
+
+        // The recognizer listened through playback, and finalizes the last
+        // sentence it heard after the silence that follows (#900). Only a
+        // recent echo is ignored: later, the caller may say it themselves.
+        final lastSentence = _words(chunks.last).join(' ');
+        now = now.add(after);
+        await call.input.completeCurrent(lastSentence, close: false);
+        if (sent) {
+          await _until(() => call.userMessages.length == 2);
+          check(call.userMessages.last).equals(lastSentence);
+        } else {
+          await call.input.completeCurrent(
+            'and what about tomorrow',
+            close: false,
+          );
+          await _until(() => call.userMessages.length == 2);
+          check(call.userMessages).deepEquals(<String>[
+            'first assistant turn',
+            'and what about tomorrow',
+          ]);
+        }
+        await call.controller.stop();
+      });
+    });
+  }
+
+  test('barge-in sends a short interruption that repeats words from the middle '
+      'of the reply', () async {
+    final call = await _startBargeInCall();
+    final chunks = call.replyChunks;
+    final index = chunks.indexWhere((chunk) => _words(chunk).length >= 5);
+    check(index).isGreaterOrEqual(0);
+    for (var i = 0; i <= index; i++) {
+      call.tts.emitChunkStarted(i);
+    }
+    await _until(() => call.state.spokenResponse == chunks[index]);
+
+    // Two words from inside the sentence being spoken, which no sentence
+    // just spoken ends with: the caller saying them, not their echo.
+    final words = _words(chunks[index]);
+    final previous = index > 0 ? _words(chunks[index - 1]) : <String>[];
+    final repeat = [
+      for (var start = 1; start + 2 < words.length; start++)
+        words.sublist(start, start + 2),
+    ].firstWhere((pair) => !_endsWith(previous, pair)).join(' ');
+    await call.input.completeCurrent(repeat, close: false);
+    await _until(() => call.userMessages.length == 2);
+
+    check(call.userMessages.last).equals(repeat);
+    check(call.stopGenerationCalls).equals(1);
+    await call.controller.stop();
+  });
+
+  test(
+    'barge-in ignores the last words of the sentence that just played',
+    () async {
+      final call = await _startBargeInCall();
+      final chunks = call.replyChunks;
+      check(chunks.length).isGreaterOrEqual(2);
+      call.tts
+        ..emitChunkStarted(0)
+        ..emitChunkStarted(1);
+      await _until(() => call.state.spokenResponse == chunks[1]);
+
+      // The recognizer finalizes the end of a sentence after the pause that
+      // follows it, while the next one plays.
+      final words = _words(chunks[0]);
+      final echo = words.sublist(words.length < 2 ? 0 : words.length - 2);
+      await call.input.completeCurrent(echo.join(' '), close: false);
+      await call.input.completeCurrent(
+        'wait, what about penguins',
+        close: false,
+      );
+      await _until(() => call.userMessages.length == 2);
+
+      check(call.userMessages).deepEquals(<String>[
+        'first assistant turn',
+        'wait, what about penguins',
+      ]);
+      check(call.stopGenerationCalls).equals(1);
+      await call.controller.stop();
+    },
+  );
+
+  for (final (:bargeIn, :serverRecorder, :voiceChat) in const [
+    (bargeIn: false, serverRecorder: false, voiceChat: false),
+    (bargeIn: true, serverRecorder: false, voiceChat: true),
+    (bargeIn: false, serverRecorder: true, voiceChat: true),
+  ]) {
+    test('iOS speaks ${voiceChat ? 'in voice chat' : 'at media loudness'} with '
+        'barge-in ${bargeIn ? 'on' : 'off'}'
+        '${serverRecorder ? ' and the server recorder held' : ''}', () async {
+      final input = _FakeVoiceInputService()..nativeLocalStt = !serverRecorder;
+      if (serverRecorder) {
+        input
+          ..localSttAvailable = false
+          ..serverSttAvailable = true
+          ..sttPreference = SttPreference.serverOnly
+          ..holdServerRecorderOnComplete = true;
+      }
+      final tts = _FakeTextToSpeechService()..holdCompletion = true;
+      final audioSession = _FakeChatVoiceAudioSessionCoordinator();
+      final container = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(),
+          authNavigationStateProvider.overrideWithValue(
+            AuthNavigationState.authenticated,
+          ),
+          selectedModelProvider.overrideWithValue(_model),
+          appSettingsProvider.overrideWithValue(
+            AppSettings(
+              voiceBargeInEnabled: bargeIn,
+              sttPreference: serverRecorder
+                  ? SttPreference.serverOnly
+                  : SttPreference.deviceOnly,
+            ),
+          ),
+          reviewerModeProvider.overrideWithValue(true),
+          voiceModeInputProvider.overrideWithValue(input),
+          voiceModeSpeechProvider.overrideWithValue(tts),
+          voiceModePlatformProvider.overrideWithValue(
+            const _IosVoiceModePlatform(),
+          ),
+          voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
+          chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+            _FakeChatVoiceBackgroundCoordinator(),
+          ),
+          voiceAudioSessionProvider.overrideWithValue(audioSession),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(
+        chatVoiceModeControllerProvider.notifier,
+      );
+
+      await controller.start(startNewConversation: false);
+      await input.completeCurrent(
+        'how loud is the reply',
+        close: serverRecorder,
+      );
+      await _until(() => tts.finishedTexts.isNotEmpty);
+
+      // Voice chat's processing plays the reply far quieter than media
+      // (#912), so it is kept for when something still listens through it.
+      check(audioSession.speakingCalls).equals(1);
+      check(audioSession.bargeInSpeakingCalls).equals(voiceChat ? 1 : 0);
+      await controller.stop();
+    });
+  }
+
   test('tracks the spoken assistant chunk and word progress', () async {
     final input = _FakeVoiceInputService();
     final tts = _FakeTextToSpeechService()..holdCompletion = true;
@@ -1884,6 +2511,8 @@ void main() {
           input.isHoldingServerRecorderForResponse &&
           tts.finishedTexts.isNotEmpty,
     );
+    check(container.read(chatVoiceModeControllerProvider).canStopSpeaking)
+        .isTrue();
 
     input.emitResponseCaptureFailure(StateError('held microphone failed'));
     await _until(
@@ -1895,6 +2524,8 @@ void main() {
     check(container.read(chatVoiceModeControllerProvider).errorMessage)
         .isNotNull()
         .contains('held microphone failed');
+    check(container.read(chatVoiceModeControllerProvider).canStopSpeaking)
+        .isFalse();
     check(input.isHoldingServerRecorderForResponse).isFalse();
     check(input.stopCalls).isGreaterThan(0);
   });
@@ -2747,62 +3378,66 @@ void main() {
       return container;
     }
 
-    test('a call with a realtime voice talks through it, not turn by turn',
-        () async {
-      final container = realtimeContainer();
-      final controller = container.read(
-        chatVoiceModeControllerProvider.notifier,
-      );
+    test(
+      'a call with a realtime voice talks through it, not turn by turn',
+      () async {
+        final container = realtimeContainer();
+        final controller = container.read(
+          chatVoiceModeControllerProvider.notifier,
+        );
 
-      final result = await controller.start(
-        startNewConversation: false,
-        admittedModel: _model,
-      );
+        final result = await controller.start(
+          startNewConversation: false,
+          admittedModel: _model,
+        );
 
-      check(result).equals(ChatVoiceModeStartResult.started);
-      check(input.beginCalls).equals(0);
-      check(audio.started).isTrue();
-      check(container.read(chatVoiceModeControllerProvider).phase)
-          .equals(ChatVoiceModePhase.listening);
+        check(result).equals(ChatVoiceModeStartResult.started);
+        check(input.beginCalls).equals(0);
+        check(audio.started).isTrue();
+        check(container.read(chatVoiceModeControllerProvider).phase)
+            .equals(ChatVoiceModePhase.listening);
 
-      bridge.inbox.add({
-        'type': 'conversation.item.input_audio_transcription.completed',
-        'item_id': 'item-1',
-        'transcript': 'Hello',
-      });
-      await pumpEventQueue();
-      check(container.read(chatVoiceModeControllerProvider).transcript)
-          .equals('Hello');
+        bridge.inbox.add({
+          'type': 'conversation.item.input_audio_transcription.completed',
+          'item_id': 'item-1',
+          'transcript': 'Hello',
+        });
+        await pumpEventQueue();
+        check(container.read(chatVoiceModeControllerProvider).transcript)
+            .equals('Hello');
 
-      await controller.toggleMute();
-      check(container.read(chatVoiceModeControllerProvider).isMuted).isTrue();
-      check(audio.captureEnabled).equals(false);
+        await controller.toggleMute();
+        check(container.read(chatVoiceModeControllerProvider).isMuted).isTrue();
+        check(audio.captureEnabled).equals(false);
 
-      await controller.stop();
-      check(bridge.wasClosed).isTrue();
-      check(audio.stopped).isTrue();
-      check(container.read(chatVoiceModeControllerProvider).isActive)
-          .isFalse();
-    });
+        await controller.stop();
+        check(bridge.wasClosed).isTrue();
+        check(audio.stopped).isTrue();
+        check(container.read(chatVoiceModeControllerProvider).isActive)
+            .isFalse();
+      },
+    );
 
-    test('a realtime call follows its own chat and ends when another opens',
-        () {
-      // The first turn of a call started without a chat creates one.
-      check(realtimeCallChatAfter(null, 'local:new', createdByCall: true))
-          .equals((ends: false, chatId: 'local:new'));
-      // A new chat gets its server id in place.
-      check(realtimeCallChatAfter('local:new', 'chat-1', remapped: true))
-          .equals((ends: false, chatId: 'chat-1'));
-      check(realtimeCallChatAfter('chat-1', 'chat-1'))
-          .equals((ends: false, chatId: 'chat-1'));
-      check(realtimeCallChatAfter('chat-1', 'chat-2').ends).isTrue();
-      check(realtimeCallChatAfter('chat-1', null).ends).isTrue();
-      check(realtimeCallChatAfter('direct-local:a', 'direct-local:b').ends)
-          .isTrue();
-      // A chat the user opens is not the call's, even before it has one.
-      check(realtimeCallChatAfter(null, 'chat-2').ends).isTrue();
-      check(realtimeCallChatAfter('local:new', 'chat-2').ends).isTrue();
-    });
+    test(
+      'a realtime call follows its own chat and ends when another opens',
+      () {
+        // The first turn of a call started without a chat creates one.
+        check(realtimeCallChatAfter(null, 'local:new', createdByCall: true))
+            .equals((ends: false, chatId: 'local:new'));
+        // A new chat gets its server id in place.
+        check(realtimeCallChatAfter('local:new', 'chat-1', remapped: true))
+            .equals((ends: false, chatId: 'chat-1'));
+        check(realtimeCallChatAfter('chat-1', 'chat-1'))
+            .equals((ends: false, chatId: 'chat-1'));
+        check(realtimeCallChatAfter('chat-1', 'chat-2').ends).isTrue();
+        check(realtimeCallChatAfter('chat-1', null).ends).isTrue();
+        check(realtimeCallChatAfter('direct-local:a', 'direct-local:b').ends)
+            .isTrue();
+        // A chat the user opens is not the call's, even before it has one.
+        check(realtimeCallChatAfter(null, 'chat-2').ends).isTrue();
+        check(realtimeCallChatAfter('local:new', 'chat-2').ends).isTrue();
+      },
+    );
 
     test('opening another chat ends a realtime call', () async {
       // Direct chats, which this container keeps open.
@@ -2819,8 +3454,7 @@ void main() {
       await container
           .read(chatVoiceModeControllerProvider.notifier)
           .start(startNewConversation: false, admittedModel: _model);
-      check(container.read(chatVoiceModeControllerProvider).isActive)
-          .isTrue();
+      check(container.read(chatVoiceModeControllerProvider).isActive).isTrue();
 
       active.set(chat('direct-local:b'));
       await _until(
@@ -2849,44 +3483,55 @@ void main() {
       check(audio.stopped).isTrue();
       check(await starting).equals(ChatVoiceModeStartResult.cancelled);
       await stopping;
-      check(container.read(chatVoiceModeControllerProvider).isActive)
-          .isFalse();
+      check(container.read(chatVoiceModeControllerProvider).isActive).isFalse();
     });
 
-    test('ending it from the system call UI while it connects ends it at once',
-        () async {
-      bridge.opening = Completer<void>();
-      final callKit = _AvailableCallKitService();
-      addTearDown(callKit.dispose);
-      final container = realtimeContainer(callKit: callKit);
-      final controller = container.read(
-        chatVoiceModeControllerProvider.notifier,
-      );
+    test(
+      'ending it from the system call UI while it connects ends it at once',
+      () async {
+        bridge.opening = Completer<void>();
+        final callKit = _AvailableCallKitService();
+        addTearDown(callKit.dispose);
+        final container = realtimeContainer(callKit: callKit);
+        final controller = container.read(
+          chatVoiceModeControllerProvider.notifier,
+        );
 
-      final starting = controller.start(
-        startNewConversation: false,
-        admittedModel: _model,
-      );
-      await _until(() => audio.started);
-      callKit.emit(const VoiceCallKitEnded('call-1'));
-      await pumpEventQueue();
+        final starting = controller.start(
+          startNewConversation: false,
+          admittedModel: _model,
+        );
+        await audio.startedEvent.future;
+        callKit.emit(const VoiceCallKitEnded('call-1'));
+        await pumpEventQueue();
 
-      check(bridge.wasClosed).isTrue();
-      check(audio.stopped).isTrue();
-      check(await starting).equals(ChatVoiceModeStartResult.cancelled);
-      await _until(
-        () => !container.read(chatVoiceModeControllerProvider).isActive,
-      );
-      // The system ended the call; it is not ended again.
-      check(callKit.endedCallIds).isEmpty();
-    });
+        check(bridge.wasClosed).isTrue();
+        check(audio.stopped).isTrue();
+        check(await starting).equals(ChatVoiceModeStartResult.cancelled);
+        // The controller settles as no longer active.
+        final ended = Completer<void>();
+        final watch = container.listen(chatVoiceModeControllerProvider, (
+          _,
+          next,
+        ) {
+          if (!next.isActive && !ended.isCompleted) ended.complete();
+        }, fireImmediately: true);
+        addTearDown(watch.close);
+        await ended.future;
+        // The system ended the call; it is not ended again.
+        check(callKit.endedCallIds).isEmpty();
+      },
+    );
 
     test('unmuting a paused call brings its answers back', () async {
       final container = realtimeContainer();
       final controller = container.read(
         chatVoiceModeControllerProvider.notifier,
       );
-      await controller.start(startNewConversation: false, admittedModel: _model);
+      await controller.start(
+        startNewConversation: false,
+        admittedModel: _model,
+      );
       await controller.pause();
       await controller.toggleMute();
 
@@ -2903,27 +3548,29 @@ void main() {
       await controller.stop();
     });
 
-    test('a chat opened right after the call is asked for cancels it',
-        () async {
-      Conversation chat(String id) => Conversation(
-        id: id,
-        title: 'Chat',
-        createdAt: DateTime.utc(2026),
-        updatedAt: DateTime.utc(2026),
-        metadata: const {'backend': kDirectTransport},
-      );
-      final container = realtimeContainer();
-      final active = container.read(activeConversationProvider.notifier)
-        ..set(chat('direct-local:a'));
+    test(
+      'a chat opened right after the call is asked for cancels it',
+      () async {
+        Conversation chat(String id) => Conversation(
+          id: id,
+          title: 'Chat',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+          metadata: const {'backend': kDirectTransport},
+        );
+        final container = realtimeContainer();
+        final active = container.read(activeConversationProvider.notifier)
+          ..set(chat('direct-local:a'));
 
-      final starting = container
-          .read(chatVoiceModeControllerProvider.notifier)
-          .start(startNewConversation: false, admittedModel: _model);
-      active.set(chat('direct-local:b'));
+        final starting = container
+            .read(chatVoiceModeControllerProvider.notifier)
+            .start(startNewConversation: false, admittedModel: _model);
+        active.set(chat('direct-local:b'));
 
-      check(await starting).equals(ChatVoiceModeStartResult.cancelled);
-      check(bridge.opened).isFalse();
-    });
+        check(await starting).equals(ChatVoiceModeStartResult.cancelled);
+        check(bridge.opened).isFalse();
+      },
+    );
 
     test('a chat opened while the call sets up cancels it', () async {
       // Direct chats, which this container keeps open.
@@ -2952,8 +3599,7 @@ void main() {
 
       check(await starting).equals(ChatVoiceModeStartResult.cancelled);
       check(bridge.opened).isFalse();
-      check(container.read(chatVoiceModeControllerProvider).isActive)
-          .isFalse();
+      check(container.read(chatVoiceModeControllerProvider).isActive).isFalse();
     });
 
     test('a realtime voice that cannot start says why', () async {
@@ -2984,6 +3630,162 @@ void main() {
       check(input.beginCalls).isGreaterThan(0);
       check(audio.started).isFalse();
       await controller.stop();
+    });
+  });
+
+  group('in a chat session scope', () {
+    test(
+      "a call admits the scope's model and sends through the host's send",
+      () async {
+        final input = _FakeVoiceInputService()..localSttAvailable = true;
+        final tts = _FakeTextToSpeechService();
+        final parent = ProviderContainer(
+          overrides: [
+            appSettingsProvider.overrideWithValue(const AppSettings()),
+            reviewerModeProvider.overrideWithValue(true),
+            appDatabaseProvider.overrideWith((ref) => null),
+            apiServiceProvider.overrideWithValue(null),
+            socketServiceProvider.overrideWithValue(null),
+            voiceModeInputProvider.overrideWithValue(input),
+            voiceModeSpeechProvider.overrideWithValue(tts),
+            voiceCallKitProvider.overrideWithValue(
+              _UnavailableCallKitService(),
+            ),
+            chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+              _FakeChatVoiceBackgroundCoordinator(),
+            ),
+            voiceAudioSessionProvider.overrideWithValue(
+              _FakeChatVoiceAudioSessionCoordinator(),
+            ),
+          ],
+        );
+        addTearDown(parent.dispose);
+        final sent = Completer<(String, bool)>();
+        late final ChatSessionScope scope;
+        scope = ChatSessionScope.open(
+          parent,
+          overrides: [
+            chatVoiceSendProvider.overrideWithValue((
+              ref,
+              text, {
+              toolIds,
+              contextAttachments,
+              isVoiceMode = false,
+              voice,
+              onAssistantPlaceholderCreated,
+            }) async {
+              sent.complete((text, isVoiceMode));
+            }),
+          ],
+        );
+        addTearDown(scope.dispose);
+        scope.container.read(selectedModelProvider.notifier).set(_model);
+
+        // The root has no model; the scope's call is admitted with its own.
+        check(parent.read(voiceCallEligibilityProvider).canStart).isFalse();
+        check(scope.container.read(voiceCallEligibilityProvider).model?.id)
+            .equals(_model.id);
+        check(
+          identical(
+            scope.container.read(chatVoiceModeControllerProvider.notifier),
+            parent.read(chatVoiceModeControllerProvider.notifier),
+          ),
+        ).isFalse();
+
+        final result = await scope.container
+            .read(chatVoiceModeControllerProvider.notifier)
+            .start(startNewConversation: false);
+        check(result).equals(ChatVoiceModeStartResult.started);
+        check(parent.read(chatVoiceModeControllerProvider).phase)
+            .equals(ChatVoiceModePhase.idle);
+
+        await input.completeCurrent('hello from the scope');
+        final (text, isVoiceMode) = await sent.future;
+        check(text).equals('hello from the scope');
+        check(isVoiceMode).isTrue();
+        await scope.container
+            .read(chatVoiceModeControllerProvider.notifier)
+            .stop();
+      },
+    );
+
+    test('a call in one chat keeps the shared microphone; another chat\'s '
+        'call waits its turn, and a refused one claims nothing', () async {
+      final input = _FakeVoiceInputService()..localSttAvailable = true;
+      final tts = _FakeTextToSpeechService();
+      final audioSession = _FakeChatVoiceAudioSessionCoordinator();
+      final parent = ProviderContainer(
+        overrides: [
+          appSettingsProvider.overrideWithValue(const AppSettings()),
+          reviewerModeProvider.overrideWithValue(true),
+          appDatabaseProvider.overrideWith((ref) => null),
+          apiServiceProvider.overrideWithValue(null),
+          socketServiceProvider.overrideWithValue(null),
+          voiceModeInputProvider.overrideWithValue(input),
+          voiceModeSpeechProvider.overrideWithValue(tts),
+          voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
+          chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+            _FakeChatVoiceBackgroundCoordinator(),
+          ),
+          voiceAudioSessionProvider.overrideWithValue(audioSession),
+        ],
+      );
+      addTearDown(parent.dispose);
+      ChatSessionScope scopeWith({Model? model}) {
+        final scope = ChatSessionScope.open(parent);
+        addTearDown(scope.dispose);
+        if (model != null) {
+          scope.container.read(selectedModelProvider.notifier).set(model);
+        }
+        return scope;
+      }
+
+      final a = scopeWith(model: _model);
+      final b = scopeWith(model: _model);
+      final none = scopeWith();
+      check(
+        await a.container
+            .read(chatVoiceModeControllerProvider.notifier)
+            .start(startNewConversation: false),
+      ).equals(ChatVoiceModeStartResult.started);
+      check(input.listening).isTrue();
+      final stopsBefore = input.stopCalls;
+
+      check(
+        await b.container
+            .read(chatVoiceModeControllerProvider.notifier)
+            .start(startNewConversation: false),
+      ).equals(ChatVoiceModeStartResult.alreadyActive);
+      check(input.listening).isTrue();
+      check(input.stopCalls).equals(stopsBefore);
+
+      // No model: not admitted, so stopping or closing it gives back nothing
+      // it lacks: A's call keeps the session, the input and the engine.
+      final flagsBefore = List<bool>.of(tts.voiceCallFlags);
+      final ttsStopsBefore = tts.stopCalls;
+      await none.container
+          .read(chatVoiceModeControllerProvider.notifier)
+          .start(startNewConversation: false);
+      await none.container
+          .read(chatVoiceModeControllerProvider.notifier)
+          .stop();
+      none.dispose();
+      b.dispose();
+      await pumpEventQueue();
+      check(audioSession.deactivateCalls).equals(0);
+      check(input.listening).isTrue();
+      check(tts.voiceCallFlags).deepEquals(flagsBefore);
+      check(tts.stopCalls).equals(ttsStopsBefore);
+
+      // Once the first call is over, another chat may call.
+      await a.container.read(chatVoiceModeControllerProvider.notifier).stop();
+      final c = scopeWith(model: _model);
+      check(
+        await c.container
+            .read(chatVoiceModeControllerProvider.notifier)
+            .start(startNewConversation: false),
+      ).equals(ChatVoiceModeStartResult.started);
+      await c.container.read(chatVoiceModeControllerProvider.notifier).stop();
     });
   });
 }
@@ -3110,6 +3912,7 @@ class _FakeVoiceInputService implements VoiceModeInput {
   SttPreference sttPreference = SttPreference.deviceOnly;
   bool completedTranscriptSendable = false;
   bool nativeLocalStt = false;
+  bool? willUseNativeLocalSttOverride;
   bool nativeCaptureDetachedForResponseWait = false;
   bool holdServerRecorderForResponse = false;
   bool holdServerRecorderOnComplete = false;
@@ -3141,7 +3944,7 @@ class _FakeVoiceInputService implements VoiceModeInput {
   /// The Flutter service only hands native capture to the response wait on
   /// iOS, which a test host is not.
   @override
-  bool get willUseNativeLocalStt => false;
+  bool get willUseNativeLocalStt => willUseNativeLocalSttOverride ?? false;
 
   @override
   bool get lastCompletedTranscriptSendable => completedTranscriptSendable;
@@ -3390,6 +4193,10 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
     _events.add(const TtsCompleted());
   }
 
+  void emitStarted() {
+    _events.add(const TtsStarted());
+  }
+
   void emitChunkStarted(int index) {
     _events.add(TtsChunkStarted(index));
   }
@@ -3484,9 +4291,24 @@ class _FakeChatVoiceBackgroundCoordinator implements VoiceBackgroundPort {
   }
 }
 
+class _IosVoiceModePlatform implements VoiceModePlatformPort {
+  const _IosVoiceModePlatform();
+
+  @override
+  bool get isIOS => true;
+  @override
+  bool get isAndroid => false;
+  @override
+  Future<void> requestCallRoutingPermission() async {}
+}
+
 class _FakeChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
   int listeningCalls = 0;
   int speakingCalls = 0;
+
+  /// The speaking passes that asked for voice chat, which [speakingCalls]
+  /// counts too.
+  int bargeInSpeakingCalls = 0;
   int deactivateCalls = 0;
   int defaultRouteCalls = 0;
   bool throwOnDeactivate = false;
@@ -3545,6 +4367,7 @@ class _FakeChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
   @override
   Future<void> configureForBargeInSpeaking() async {
     speakingCalls += 1;
+    bargeInSpeakingCalls += 1;
   }
 
   @override
@@ -3651,6 +4474,83 @@ ChatMessage _lastAssistant(ProviderContainer container) => container
     .read(chatMessagesProvider)
     .lastWhere((message) => message.role == 'assistant');
 
+/// A barge-in call on the reviewer model whose first reply has finished
+/// streaming. Playback is left to the test.
+Future<_BargeInCall> _startBargeInCall() async {
+  final input = _FakeVoiceInputService()..nativeLocalStt = true;
+  final tts = _FakeTextToSpeechService()..holdCompletion = true;
+  late final _BargeInCall call;
+  final container = ProviderContainer(
+    overrides: [
+      ...openWebUiStorageOpenOverrides(),
+      authNavigationStateProvider.overrideWithValue(
+        AuthNavigationState.authenticated,
+      ),
+      selectedModelProvider.overrideWithValue(_model),
+      appSettingsProvider.overrideWithValue(
+        const AppSettings(voiceBargeInEnabled: true),
+      ),
+      reviewerModeProvider.overrideWithValue(true),
+      voiceModeInputProvider.overrideWithValue(input),
+      voiceModeSpeechProvider.overrideWithValue(tts),
+      stopGenerationProvider.overrideWithValue(() {
+        call.stopGenerationCalls += 1;
+      }),
+      voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
+      chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+        _FakeChatVoiceBackgroundCoordinator(),
+      ),
+      voiceAudioSessionProvider.overrideWithValue(
+        _FakeChatVoiceAudioSessionCoordinator(),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  call = _BargeInCall(container, input, tts);
+
+  await call.controller.start(startNewConversation: false);
+  await input.completeCurrent('first assistant turn', close: false);
+  await _until(() => tts.finishedTexts.isNotEmpty);
+  return call;
+}
+
+final class _BargeInCall {
+  _BargeInCall(this.container, this.input, this.tts);
+
+  final ProviderContainer container;
+  final _FakeVoiceInputService input;
+  final _FakeTextToSpeechService tts;
+  int stopGenerationCalls = 0;
+
+  ChatVoiceModeController get controller =>
+      container.read(chatVoiceModeControllerProvider.notifier);
+
+  ChatVoiceModeSnapshot get state =>
+      container.read(chatVoiceModeControllerProvider);
+
+  List<String> get userMessages => container
+      .read(chatMessagesProvider)
+      .where((message) => message.role == 'user')
+      .map((message) => message.content)
+      .toList();
+
+  /// The reply's sentences, as speech plays them.
+  List<String> get replyChunks =>
+      tts.splitTextForSpeech(state.assistantPreview);
+}
+
+/// [text]'s words as a recognizer writes them: lower case, no punctuation.
+List<String> _words(String text) =>
+    RegExp(r"[\w']+")
+        .allMatches(text.toLowerCase())
+        .map((match) => match[0]!)
+        .toList();
+
+bool _endsWith(List<String> words, List<String> tail) =>
+    words.length >= tail.length &&
+    Iterable<int>.generate(tail.length)
+        .every((i) => words[words.length - tail.length + i] == tail[i]);
+
 Future<void> _until(bool Function() condition) async {
   for (var i = 0; i < 300; i++) {
     if (condition()) return;
@@ -3709,8 +4609,14 @@ final class _RealtimeAudio implements RealtimePcmAudioPort {
   var stopped = false;
   bool? captureEnabled;
 
+  /// Completes once the call's audio has started.
+  final startedEvent = Completer<void>();
+
   @override
-  Future<void> start() async => started = true;
+  Future<void> start() async {
+    started = true;
+    if (!startedEvent.isCompleted) startedEvent.complete();
+  }
 
   @override
   Stream<Uint8List> get captureFrames => const Stream.empty();

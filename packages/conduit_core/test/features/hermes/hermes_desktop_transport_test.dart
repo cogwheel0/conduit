@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show HermesTranscriptPagingState, shiftHermesPagingAfterUndo;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
@@ -390,6 +393,253 @@ void main() {
     check(messages).length.equals(450);
   });
 
+  test('single-page tail reader backs off per page without crippling later pages', () async {
+    final firstLimits = <int>[];
+    final first = await loadHermesDesktopSingleTranscriptPage((limit) async {
+      firstLimits.add(limit);
+      if (limit > 25) throw const HermesResponseTooLargeException();
+      return {
+        'messages': List.generate(limit, (i) => {'id': i + 1}),
+        'pagination': {'limit': limit, 'offset': 0, 'order': 'latest', 'returned': limit},
+      };
+    });
+    check(firstLimits).deepEquals([50, 25]);
+    check(first.usedLimit).equals(25);
+    check(hermesDesktopPageHonorsLatestOrder(first.response)).isTrue();
+
+    final nextLimits = <int>[];
+    final next = await loadHermesDesktopSingleTranscriptPage((limit) async {
+      nextLimits.add(limit);
+      return {
+        'messages': List.generate(limit, (i) => {'id': i + 26}),
+        'pagination': {'limit': limit, 'offset': 25, 'order': 'latest', 'returned': limit},
+      };
+    });
+    check(nextLimits).deepEquals([50]);
+    check(next.usedLimit).equals(50);
+
+    check(hermesDesktopPageHonorsLatestOrder({'messages': []})).isFalse();
+    check(
+      hermesDesktopPageHonorsLatestOrder({
+        'messages': [],
+        'pagination': {'limit': 50, 'offset': 0, 'order': 'oldest'},
+      }),
+    ).isFalse();
+  });
+
+  test('prepends older pages deduplicating shifted rows and merges live tail refreshes', () {
+    final tail = [
+      {'id': 51, 'role': 'user', 'content': 'u51'},
+      {'id': 52, 'role': 'assistant', 'content': 'a52'},
+    ];
+    // Suppose 1 new row arrived before requesting offset 2, causing row 51 to overlap.
+    final older = prependHermesOlderTranscriptPage(
+      tail,
+      const HermesTranscriptPage(
+        messages: [
+          {'id': 50, 'role': 'assistant', 'content': 'a50'},
+          {'id': 51, 'role': 'user', 'content': 'u51'},
+        ],
+        hasOlder: true,
+        nextOffset: 4,
+        honoredLatest: true,
+      ),
+    );
+    check(older.raw.map((r) => r['id'])).deepEquals([50, 51, 52]);
+    check(older.hasOlder).isTrue();
+    check(older.nextOffset).equals(4);
+
+    // Live refresh brings rows 52..53 (overlapping at 52): keeps row 50..51 and updates nextOffset.
+    final merged = mergeHermesTranscriptTailPage(
+      existingRaw: older.raw,
+      freshPage: const HermesTranscriptPage(
+        messages: [
+          {'id': 52, 'role': 'assistant', 'content': 'a52'},
+          {'id': 53, 'role': 'user', 'content': 'u53'},
+        ],
+        hasOlder: true,
+        nextOffset: 2,
+        honoredLatest: true,
+      ),
+      existingHasOlder: true,
+      existingNextOffset: 3,
+      existingNextCursor: null,
+    );
+    check(merged.raw.map((r) => r['id'])).deepEquals([50, 51, 52, 53]);
+    check(merged.hasOlder).isTrue();
+    check(merged.nextOffset).equals(4);
+
+    // Cursor-paged Bot Chat preserves existing cursor across live tail refresh.
+    final botMerged = mergeHermesTranscriptTailPage(
+      existingRaw: older.raw,
+      freshPage: const HermesTranscriptPage(
+        messages: [
+          {'row_id': 52, 'role': 'assistant', 'text': 'a52'},
+          {'row_id': 53, 'role': 'user', 'text': 'u53'},
+        ],
+        hasOlder: true,
+        nextCursor: 'cursor-tail',
+        honoredLatest: true,
+      ),
+      existingHasOlder: true,
+      existingNextOffset: null,
+      existingNextCursor: 'cursor-older',
+    );
+    check(botMerged.raw.length).equals(4);
+    check(botMerged.nextCursor).equals('cursor-older');
+    check(botMerged.nextOffset).isNull();
+
+    // Shortened (undo/compaction) replaces with the fresh tail and resets paging.
+    final shortened = mergeHermesTranscriptTailPage(
+      existingRaw: older.raw,
+      freshPage: const HermesTranscriptPage(
+        messages: [
+          {'id': 50, 'role': 'assistant', 'content': 'a50'},
+        ],
+        hasOlder: false,
+        honoredLatest: true,
+      ),
+      existingHasOlder: true,
+      existingNextOffset: 3,
+      existingNextCursor: null,
+      shortened: true,
+    );
+    check(shortened.raw.map((r) => r['id'])).deepEquals([50]);
+    check(shortened.hasOlder).isFalse();
+
+    // More rows arrived elsewhere than a page holds: the newest page touches
+    // nothing already loaded, and the gap it leaves is a fresh read's to fill.
+    final gapped = mergeHermesTranscriptTailPage(
+      existingRaw: tail,
+      freshPage: const HermesTranscriptPage(
+        messages: [
+          {'id': 151, 'role': 'user', 'content': 'u151'},
+          {'id': 152, 'role': 'assistant', 'content': 'a152'},
+        ],
+        hasOlder: true,
+        nextOffset: 2,
+        honoredLatest: true,
+      ),
+      existingHasOlder: false,
+      existingNextOffset: null,
+      existingNextCursor: null,
+    );
+    check(gapped.raw.map((r) => r['id'])).deepEquals([151, 152]);
+    check(gapped.gap).isTrue();
+    check(merged.gap).isFalse();
+    check(shortened.gap).isFalse();
+  });
+
+  test('an older page pairs a tool result with the call the tail holds', () {
+    final tail = [
+      {'id': 11, 'role': 'tool', 'tool_call_id': 'call-1', 'content': 'Ferry 09:00'},
+      {'id': 12, 'role': 'assistant', 'content': 'The 09:00 ferry.'},
+    ];
+    final page = const HermesTranscriptPage(
+      messages: [
+        {'id': 9, 'role': 'user', 'content': 'Ferry times?'},
+        {
+          'id': 10,
+          'role': 'assistant',
+          'content': '',
+          'tool_calls': [
+            {
+              'id': 'call-1',
+              'function': {'name': 'ferries', 'arguments': '{"port":"hull"}'},
+            },
+          ],
+        },
+      ],
+      hasOlder: false,
+      nextOffset: 12,
+      honoredLatest: true,
+    );
+    final prepended = prependHermesOlderTranscriptPage(tail, page);
+    check(prepended.keptOlder.map((r) => r['id'])).deepEquals([9, 10]);
+
+    // Each page mapped on its own loses the result: the call is on the page
+    // that was not read yet.
+    final apart = [
+      ...hermesMessagesToChatMessages(prepended.keptOlder),
+      ...hermesMessagesToChatMessages(tail),
+    ];
+    check(
+      apart
+          .expand((message) => message.statusHistory)
+          .where((status) => status.done == true),
+    ).isEmpty();
+
+    // Mapped as one record, the result completes the call.
+    final whole = hermesMessagesToChatMessages(prepended.raw);
+    final call = whole.firstWhere(
+      (message) => message.statusHistory.isNotEmpty,
+    );
+    check(call.statusHistory.single.done).equals(true);
+    check(
+      call.statusHistory.single.items.map((item) => item.title),
+    ).contains('Result');
+  });
+
+  test('an undo shifts a tail window down by the rows it took off', () {
+    final paging = HermesTranscriptPagingState(
+      sessionId: 'sess-1',
+      loadedRaw: const [
+        {'id': 51},
+        {'id': 52},
+        {'id': 53},
+      ],
+      hasOlder: true,
+      nextOffset: 50,
+      honoredLatest: true,
+    );
+
+    final shifted = shiftHermesPagingAfterUndo(
+      paging,
+      sessionId: 'sess-1',
+      removedRowIds: const {52, 53},
+    );
+    check(shifted).isNotNull();
+    check(shifted!.loadedRaw.map((r) => r['id'])).deepEquals([51]);
+    check(shifted.nextOffset).equals(48);
+    check(shifted.hasOlder).isTrue();
+
+    // Another chat's window, and one that counts from the oldest row, stay.
+    check(
+      shiftHermesPagingAfterUndo(
+        paging,
+        sessionId: 'sess-2',
+        removedRowIds: const {52, 53},
+      ),
+    ).identicalTo(paging);
+    final legacy = HermesTranscriptPagingState(
+      sessionId: 'sess-1',
+      loadedRaw: const [
+        {'id': 1},
+        {'id': 2},
+      ],
+      hasOlder: true,
+      nextOffset: 2,
+      honoredLatest: false,
+    );
+    check(
+      shiftHermesPagingAfterUndo(
+        legacy,
+        sessionId: 'sess-1',
+        removedRowIds: const {2},
+      ),
+    ).identicalTo(legacy);
+
+    // A turn that grew past the window's end was never in it: the window
+    // keeps its rows and its offset moves by the rows the undo took.
+    final outside = shiftHermesPagingAfterUndo(
+      paging,
+      sessionId: 'sess-1',
+      removedRowIds: const {101, 102},
+    );
+    check(outside!.loadedRaw.map((r) => r['id'])).deepEquals([51, 52, 53]);
+    check(outside.nextOffset).equals(48);
+  });
+
   test('keeps the last usable transcript across empty or partial reads', () {
     final previous = [
       {'id': 'one'},
@@ -413,6 +663,17 @@ void main() {
     );
 
     check(hermesNativeRefreshAllowsRetry(expired, expired)).isFalse();
+    // Nor with expired ones another client stored.
+    check(
+      hermesNativeRefreshAllowsRetry(
+        expired,
+        HermesDesktopTokenSet(
+          accessToken: 'adopted',
+          refreshToken: 'adopted-refresh',
+          expiresAt: DateTime.utc(2020),
+        ),
+      ),
+    ).isFalse();
   });
 
   test('skill routing error falls back to command.dispatch', () {
@@ -458,6 +719,122 @@ void main() {
     await connecting;
 
     check(received).identicalTo(trustClient);
+  });
+
+  test('an oversized answer fails its request instead of timing out', () async {
+    final socket = _SocketHarness();
+    final client = HermesDesktopRpcClient(
+      channelFactory: (_, _, {httpClient}) => socket.channel,
+    );
+    addTearDown(() async {
+      await client.close();
+      await socket.dispose();
+    });
+    final connecting = client.connect(Uri.parse('wss://hermes.example/api/ws'));
+    await Future<void>.delayed(Duration.zero);
+    socket.ready();
+    await connecting;
+    await socket.answerCapabilities();
+
+    final request = client.request<Object?>('session.transcript');
+    await Future<void>.delayed(Duration.zero);
+    final id = socket.sentFrame(0)['id'];
+    // A page of inline images: larger than a frame may be, and answered to
+    // the request that asked rather than dropped.
+    socket.incoming.add(
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'id': id,
+        'result': {
+          'rows': [
+            {
+              'row_id': 1,
+              'role': 'user',
+              'text': 'x' * (kMaxHermesDesktopFrameCharacters + 1),
+            },
+          ],
+        },
+      }),
+    );
+
+    await check(request).throws<HermesResponseTooLargeException>();
+  });
+
+  test('an oversized reply to a given-up request fails nothing else',
+      () async {
+    final socket = _SocketHarness();
+    final client = HermesDesktopRpcClient(
+      channelFactory: (_, _, {httpClient}) => socket.channel,
+    );
+    addTearDown(() async {
+      await client.close();
+      await socket.dispose();
+    });
+    final connecting = client.connect(Uri.parse('wss://hermes.example/api/ws'));
+    await Future<void>.delayed(Duration.zero);
+    socket.ready();
+    await connecting;
+    await socket.answerCapabilities();
+
+    final waiting = client.request<Object?>('prompt.submit');
+    await Future<void>.delayed(Duration.zero);
+    final waitingId = socket.sentFrame(0)['id'];
+    // A reply to a request that timed out long ago, arriving oversized: the
+    // prompt still waiting is none of its business.
+    socket.incoming.add(
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'id': 'mobile-0',
+        'result': {'rows': 'x' * (kMaxHermesDesktopFrameCharacters + 1)},
+      }),
+    );
+    await Future<void>.delayed(Duration.zero);
+    socket.incoming.add(
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'id': waitingId,
+        'result': {'accepted': true},
+      }),
+    );
+
+    check((await waiting) as Map).deepEquals({'accepted': true});
+  });
+
+  test('an oversized reply to a mutation stays ambiguous', () async {
+    final socket = _SocketHarness();
+    final client = HermesDesktopRpcClient(
+      channelFactory: (_, _, {httpClient}) => socket.channel,
+    );
+    addTearDown(() async {
+      await client.close();
+      await socket.dispose();
+    });
+    final connecting = client.connect(Uri.parse('wss://hermes.example/api/ws'));
+    await Future<void>.delayed(Duration.zero);
+    socket.ready();
+    await connecting;
+    await socket.answerCapabilities();
+
+    final send = client.request<Object?>('prompt.submit', params: const {});
+    await Future<void>.delayed(Duration.zero);
+    socket.incoming.add(
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'id': socket.sentFrame(0)['id'],
+        'result': {'accepted': 'x' * (kMaxHermesDesktopFrameCharacters + 1)},
+      }),
+    );
+
+    // The gateway may have run the prompt: a send reports that, and reconciles
+    // under its own submission id, rather than as a plain refusal.
+    Object? failure;
+    try {
+      await send;
+    } on Object catch (error) {
+      failure = error;
+    }
+    check(failure).isA<HermesDesktopRpcException>();
+    check((failure! as HermesDesktopRpcException).deliveryAmbiguous).isTrue();
   });
 
   test('socket loss marks an in-flight mutation as ambiguous', () async {
@@ -1366,5 +1743,69 @@ void main() {
     await check(connecting).throws<HermesDesktopRpcException>(
       (error) => error.has((e) => e.notReady, 'notReady').isTrue(),
     );
+  });
+
+  test('classifies session-not-found and extracts bounded RPC failure detail', () {
+    check(
+      isHermesDesktopSessionNotFound(
+        const HermesDesktopRpcException('session not found', code: 4007),
+      ),
+    ).isTrue();
+    check(
+      isHermesDesktopSessionNotFound(
+        const HermesDesktopRpcException(
+          'not_found',
+          code: 4001,
+          data: {'reason': 'not_found'},
+        ),
+      ),
+    ).isTrue();
+    check(
+      isHermesDesktopSessionNotFound(
+        const HermesDesktopRpcException('not_found', code: 4001),
+      ),
+    ).isTrue();
+    for (final error in <Object>[
+      const HermesDesktopRpcException(
+        'profile_mismatch',
+        code: 4001,
+        data: {'reason': 'profile_mismatch'},
+      ),
+      const HermesDesktopRpcException(
+        'Session too large to resume',
+        code: 4130,
+      ),
+      const HermesDesktopRpcException('timed out', timedOut: true),
+      const HermesDesktopRpcException('disconnected', disconnected: true),
+      const HermesDesktopRpcException('draining', notReady: true),
+      const FormatException('invalid'),
+    ]) {
+      check(isHermesDesktopSessionNotFound(error)).isFalse();
+    }
+
+    check(
+      hermesDesktopRpcFailureDetail(
+        const HermesDesktopRpcException(
+          'runtime_draining',
+          code: 4001,
+          data: {'reason': 'runtime_draining', 'detail': 'still starting'},
+        ),
+      ),
+    ).equals('still starting (4001)');
+    check(
+      hermesDesktopRpcFailureDetail(
+        const HermesDesktopRpcException('profile_mismatch', code: 4001),
+      ),
+    ).equals('profile_mismatch (4001)');
+    check(
+      hermesDesktopRpcFailureDetail(
+        const HermesDesktopRpcException('timed out', timedOut: true),
+      ),
+    ).isNull();
+    check(
+      hermesDesktopRpcFailureDetail(
+        const HermesDesktopRpcException('   ', code: 5000),
+      ),
+    ).isNull();
   });
 }

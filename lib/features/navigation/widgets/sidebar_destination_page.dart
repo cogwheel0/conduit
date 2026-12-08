@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../platform/native_drawer.dart' show nativeDrawerChosenProvider;
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/adaptive_route_shell.dart';
@@ -101,6 +102,22 @@ class _SidebarDestinationPageState
     });
   }
 
+  void _leaveWhenNoLongerOpened() {
+    if (!ref.read(appSettingsProvider).slidingSidebarEnabled &&
+        !ref.read(nativeDrawerChosenProvider) &&
+        SidebarDestinationScope.isActive(context, widget.destination)) {
+      // In the tabbed layout the destination lives on as the sidebar's tab:
+      // the person finds it there, as the build's own fallback leaves it.
+      if (ref
+          .read(sidebarNavigationSnapshotProvider)
+          .tabs
+          .contains(widget.destination)) {
+        ref.read(sidebarActiveTabProvider.notifier).set(widget.destination);
+      }
+      NavigationService.router.go(Routes.chat);
+    }
+  }
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -110,20 +127,21 @@ class _SidebarDestinationPageState
 
   @override
   Widget build(BuildContext context) {
-    // The preference can change while Settings covers this branch.
+    // The sliding sidebar opens these pages, and so does the native chat
+    // list in either layout. Either can be turned off while Settings covers
+    // this branch.
     ref.listen(appSettingsProvider.select((s) => s.slidingSidebarEnabled), (
       previous,
       enabled,
     ) {
-      if (previous == true &&
-          !enabled &&
-          SidebarDestinationScope.isActive(context, widget.destination)) {
-        NavigationService.router.go(Routes.chat);
-      }
+      if (previous == true && !enabled) _leaveWhenNoLongerOpened();
     });
-    final enabled = ref.watch(
-      appSettingsProvider.select((s) => s.slidingSidebarEnabled),
-    );
+    ref.listen(nativeDrawerChosenProvider, (previous, chosen) {
+      if (previous == true && !chosen) _leaveWhenNoLongerOpened();
+    });
+    final enabled =
+        ref.watch(appSettingsProvider.select((s) => s.slidingSidebarEnabled)) ||
+        ref.watch(nativeDrawerChosenProvider);
     final navigation = ref.watch(sidebarNavigationSnapshotProvider);
     final active = SidebarDestinationScope.isActive(
       context,
@@ -165,15 +183,12 @@ class _SidebarDestinationPageState
           (action) => action.iosSymbol != null && action.title == null,
         );
     final nativeActions = <ConduitNativeToolbarAction>[
-      if (widget.destination != SidebarTabId.hermes)
-        ConduitNativeToolbarAction(
-          iosSymbol: _searchExpanded ? 'xmark' : 'magnifyingglass',
-          accessibilityLabel: _searchExpanded
-              ? l10n.close
-              : tab.searchHint(l10n),
-          tintColor: color,
-          onPressed: _toggleSearch,
-        ),
+      ConduitNativeToolbarAction(
+        iosSymbol: _searchExpanded ? 'xmark' : 'magnifyingglass',
+        accessibilityLabel: _searchExpanded ? l10n.close : tab.searchHint(l10n),
+        tintColor: color,
+        onPressed: _toggleSearch,
+      ),
       if (glyphActionsOnly && !_searchExpanded) ...[
         for (final action in contextualActions)
           ConduitNativeToolbarAction(
@@ -219,16 +234,13 @@ class _SidebarDestinationPageState
               )
             : Text(tab.label(l10n)),
         actions: buildConduitAdaptiveToolbarActionWidgets([
-          if (widget.destination != SidebarTabId.hermes)
-            ConduitAdaptiveAppBarIconButton(
-              key: const ValueKey<String>('destination-search-button'),
-              icon: _searchExpanded ? Icons.close : Icons.search,
-              iosSymbol: _searchExpanded ? 'xmark' : 'magnifyingglass',
-              semanticLabel: _searchExpanded
-                  ? l10n.close
-                  : tab.searchHint(l10n),
-              onPressed: _toggleSearch,
-            ),
+          ConduitAdaptiveAppBarIconButton(
+            key: const ValueKey<String>('destination-search-button'),
+            icon: _searchExpanded ? Icons.close : Icons.search,
+            iosSymbol: _searchExpanded ? 'xmark' : 'magnifyingglass',
+            semanticLabel: _searchExpanded ? l10n.close : tab.searchHint(l10n),
+            onPressed: _toggleSearch,
+          ),
           if (!_searchExpanded) ...[
             for (final action in contextualActions)
               ConduitAdaptiveAppBarIconButton(

@@ -2,10 +2,12 @@
 /// status, and @mention completion. Pure functions of what Hermes reported.
 library;
 
+import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
+import 'package:intl/intl.dart';
 
 /// One row of a room's timeline.
 sealed class HermesRoomTimelineItem {
@@ -604,6 +606,54 @@ List<HermesRoomMember> hermesRoomMentionCandidates(
   );
 }
 
+/// The roster bot a room member is, when it is one.
+HermesBot? hermesRoomMemberBot(List<HermesBot>? bots, String profile) {
+  for (final bot in bots ?? const <HermesBot>[]) {
+    if (bot.name == profile) return bot;
+  }
+  return null;
+}
+
+/// The bots a new room may seat: the roster, narrowed to the profiles
+/// Hermes says it can seat when it says.
+List<HermesBot> hermesSeatableBots(
+  List<HermesBot> bots,
+  HermesRoomCapabilities capabilities,
+) {
+  final seatable = capabilities.seatableProfiles;
+  return [
+    for (final bot in bots)
+      if (seatable == null || seatable.contains(bot.name)) bot,
+  ];
+}
+
+/// Whether a new room can be made here: the gateway runs rooms, offers
+/// `groups.create`, and two of the roster's bots may sit in one.
+bool hermesRoomsCanCreate(
+  HermesRoomCapabilities capabilities,
+  List<HermesBot> bots,
+) =>
+    capabilities.driver &&
+    capabilities.offers('groups.create') &&
+    hermesSeatableBots(bots, capabilities).length >= kMinHermesRoomSeats;
+
+/// The members a new room seats for the bots [picked] (profile names, in
+/// the order picked), each resolved against [bots] as listed now; null
+/// when one of them is no longer listed, so a room is never made with
+/// fewer members than were picked.
+List<HermesRoomMember>? hermesRoomMembersFor(
+  List<HermesBot> bots,
+  List<String> picked,
+) {
+  final members = <HermesRoomMember>[];
+  for (final name in picked) {
+    final bot = hermesRoomMemberBot(bots, name);
+    if (bot == null) return null;
+    members.add(HermesRoomMember.forBot(bot));
+  }
+  return members;
+}
+
 /// Whether Hermes refused a `groups.send` before posting anything of it:
 /// only then may its words be edited and sent as a new message.
 bool hermesRoomSendAdmittedNothing(Object error) {
@@ -625,4 +675,38 @@ String? hermesRoomRefusalDetail(Object error) {
   // A reason code alone (`invalid_params`) says nothing to the reader.
   if (RegExp(r'^[a-z_]+$').hasMatch(message) || message.isEmpty) return null;
   return message.length > 512 ? message.substring(0, 512) : message;
+}
+
+/// How a room's row says when it was last active.
+enum HermesRoomActivity {
+  /// The time: it was today.
+  time,
+
+  /// The weekday: within the six days before today.
+  weekday,
+
+  /// The date: longer ago.
+  date,
+}
+
+/// How a room last active [at] is dated [now], in local time. The cases are
+/// shared with the native list (`test/fixtures/hermes_room_activity.json`).
+HermesRoomActivity hermesRoomActivity(DateTime at, {required DateTime now}) {
+  final local = at.toLocal();
+  final current = now.toLocal();
+  final today = DateTime(current.year, current.month, current.day);
+  if (!local.isBefore(today)) return HermesRoomActivity.time;
+  if (today.difference(local).inDays < 6) return HermesRoomActivity.weekday;
+  return HermesRoomActivity.date;
+}
+
+/// When a room was last active, in [locale] (the system's when null): the
+/// time today, the weekday this week, else the date.
+String formatHermesRoomActivity(DateTime at, {String? locale, DateTime? now}) {
+  final local = at.toLocal();
+  return switch (hermesRoomActivity(at, now: now ?? DateTime.now())) {
+    HermesRoomActivity.time => DateFormat.jm(locale).format(local),
+    HermesRoomActivity.weekday => DateFormat.E(locale).format(local),
+    HermesRoomActivity.date => DateFormat.MMMd(locale).format(local),
+  };
 }

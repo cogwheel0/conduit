@@ -577,7 +577,7 @@ OpenWebUiDirectConnectionStore _sessionStore() =>
       serverId: 'server-1',
       accountId: 'user-1',
       readSettings: () async => const <String, dynamic>{},
-      writeSettings: (_) async {},
+      writeSettings: (_, _) async {},
     );
 
 DirectConnectionProfile _profile() => DirectConnectionProfile(

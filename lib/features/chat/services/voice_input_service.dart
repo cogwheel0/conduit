@@ -67,7 +67,9 @@ class VoiceInputService implements VoiceModeInput {
   static const double _vadPositiveSpeechThreshold = 0.6;
   static const double _vadNegativeSpeechThreshold = 0.35;
   static const Duration _localeFetchTimeout = Duration(seconds: 2);
-  static const Duration _vadDisposeCooldown = Duration(milliseconds: 140);
+  static const Duration _defaultVadDisposeCooldown = Duration(
+    milliseconds: 140,
+  );
   static const Duration _localRecognitionMaxDuration = Duration(minutes: 5);
 
   /// How long a server listen waits without hearing speech before it ends.
@@ -93,6 +95,7 @@ class VoiceInputService implements VoiceModeInput {
   final VadHandler Function() _vadHandlerFactory;
   final Duration _serverNoSpeechTimeout;
   final Duration _serverRecordingMaxDuration;
+  final Duration _vadDisposeCooldown;
   bool _isInitialized = false;
   bool _didAttemptLocalInitialization = false;
   bool _isListening = false;
@@ -167,6 +170,13 @@ class VoiceInputService implements VoiceModeInput {
   bool get usesAutomaticNativeLanguage => Platform.isAndroid;
   @protected
   bool get supportsNativeResponseWaitCapture => Platform.isIOS;
+  // iOS CallKit calls must hold the server recorder open across assistant
+  // turns so background/lock-screen execution can resume capture on the next
+  // turn. Android keeps microphone eligibility via its foreground service, so
+  // releasing the recorder between turns turns off the mic indicator and lets
+  // the next turn start fresh.
+  @protected
+  bool get holdsServerRecorderForResponseWait => Platform.isIOS;
   @protected
   String get deviceLocaleTag =>
       WidgetsBinding.instance.platformDispatcher.locale.toLanguageTag();
@@ -207,6 +217,8 @@ class VoiceInputService implements VoiceModeInput {
     Duration serverNoSpeechTimeout = _defaultServerNoSpeechTimeout,
     @visibleForTesting
     Duration serverRecordingMaxDuration = _defaultServerRecordingMaxDuration,
+    @visibleForTesting
+    Duration vadDisposeCooldown = _defaultVadDisposeCooldown,
   }) : _serverSpeech = serverSpeech ?? _noServerSpeech,
        _ref = ref,
        _nativeStt = nativeStt ?? NativeSttService(),
@@ -214,7 +226,8 @@ class VoiceInputService implements VoiceModeInput {
            serverVadRecorderFactory ?? AudioCapturePort.hostFactory,
        _vadHandlerFactory = vadHandlerFactory ?? VadHandler.create,
        _serverNoSpeechTimeout = serverNoSpeechTimeout,
-       _serverRecordingMaxDuration = serverRecordingMaxDuration;
+       _serverRecordingMaxDuration = serverRecordingMaxDuration,
+       _vadDisposeCooldown = vadDisposeCooldown;
 
   void updatePreference(SttPreference preference) {
     _preference = preference;
@@ -303,9 +316,7 @@ class VoiceInputService implements VoiceModeInput {
   bool get isUsingNativeLocalStt => _usingNativeLocalStt;
   @override
   bool get willUseNativeLocalStt =>
-      supportsNativeResponseWaitCapture &&
-      _nativeLocalSttAvailable &&
-      !prefersServerOnly;
+      _nativeLocalSttAvailable && !prefersServerOnly;
   @override
   bool get isHoldingServerRecorderForResponse =>
       _serverVadRecorderSession?.isHoldingForResponse == true;
@@ -487,7 +498,13 @@ class VoiceInputService implements VoiceModeInput {
           ? 'Speech recognition failed'
           : message,
     );
-    _reportRecognitionError(error is NativeSttException ? error : exception);
+    final reported = switch (error) {
+      NativeSttException(code: 'ANDROID_SPEECH_POWER_SAVE') =>
+        VoiceInputPowerSaveException(error.toString()),
+      NativeSttException() => error,
+      _ => exception,
+    };
+    _reportRecognitionError(reported);
     unawaited(_stopListening());
   }
 
@@ -919,7 +936,7 @@ class VoiceInputService implements VoiceModeInput {
     await beginListening(
       iosAudioSessionManagedExternally: iosAudioSessionManagedExternally,
       nativeAccumulateResults: false,
-      holdServerRecorderForResponseWait: true,
+      holdServerRecorderForResponseWait: holdsServerRecorderForResponseWait,
     );
     return transcriptEvents;
   }
@@ -1374,7 +1391,9 @@ class VoiceInputService implements VoiceModeInput {
       try {
         // Give the recorder callback loop a brief window to quiesce before
         // disposing internal stream controllers.
-        await Future<void>.delayed(_vadDisposeCooldown);
+        if (_vadDisposeCooldown > Duration.zero) {
+          await Future<void>.delayed(_vadDisposeCooldown);
+        }
         await vad?.dispose();
       } catch (_) {}
       try {

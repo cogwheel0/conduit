@@ -141,6 +141,38 @@ void main() {
       check(meta.containsKey('capabilities')).isTrue();
     });
 
+    // Open WebUI 0.13.5 names a model's default machine `machineId`, and
+    // reads it before `terminalId`.
+    test('reads the default machine under either name, machineId first', () {
+      String read(Map<String, dynamic> meta) => WorkspaceModelDraft.fromSummary(
+        WorkspaceModelSummary(id: 'm1', name: 'M1', userId: 'u', meta: meta),
+      ).terminalId;
+
+      check(read({'machineId': 'box'})).equals('box');
+      check(read({'terminalId': 'old', 'machineId': 'box'})).equals('box');
+      check(read({'terminalId': 'old', 'machineId': ''})).equals('');
+      check(read({'terminalId': 'old'})).equals('old');
+    });
+
+    test('saves the default machine under both names, and clears both', () {
+      final draft = WorkspaceModelDraft.fromSummary(
+        const WorkspaceModelSummary(
+          id: 'm1',
+          name: 'M1',
+          userId: 'u',
+          meta: {'terminalId': 'old', 'machineId': 'old'},
+        ),
+      )..terminalId = 'box';
+      check(draft.buildMeta())
+        ..has((m) => m['terminalId'], 'terminalId').equals('box')
+        ..has((m) => m['machineId'], 'machineId').equals('box');
+
+      draft.terminalId = '';
+      check(draft.buildMeta())
+        ..has((m) => m.containsKey('terminalId'), 'has terminalId').isFalse()
+        ..has((m) => m.containsKey('machineId'), 'has machineId').isFalse();
+    });
+
     test('round-trips through fromSummary without losing data', () {
       final original = WorkspaceModelDraft(
         id: 'm1',

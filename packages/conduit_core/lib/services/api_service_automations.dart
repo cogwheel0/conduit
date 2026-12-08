@@ -34,6 +34,9 @@ mixin _AutomationsApi on _ApiServiceBase {
         if (status != null && status != 'all') 'status': status,
         'page': page,
         if (folderId != null && folderId.isNotEmpty) 'folder_id': folderId,
+        // Open WebUI 0.13.5 also lists tasks shared with the account, which
+        // it may not edit or delete; an older one ignores this.
+        'view': 'mine',
       },
       options: _withAuthSnapshot(Options(), authSnapshot),
     );

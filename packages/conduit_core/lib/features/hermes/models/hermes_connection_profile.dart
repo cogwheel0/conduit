@@ -271,3 +271,14 @@ final class HermesConnectionsDocument {
     );
   }
 }
+
+/// What a connection's one-line summary is made of, in the switcher's menu:
+/// its kind, its host (empty when the address has none), and whether its
+/// credentials travel unencrypted.
+({bool desktopGateway, String host, bool plainHttp}) hermesConnectionSummaryParts(
+  HermesConnectionProfile profile,
+) => (
+  desktopGateway: profile.mode == HermesBackendMode.desktopGateway,
+  host: Uri.tryParse(profile.baseUrl)?.host ?? '',
+  plainHttp: HermesConfig.plainHttpOrigin(profile.baseUrl) != null,
+);

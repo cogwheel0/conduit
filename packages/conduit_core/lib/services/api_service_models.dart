@@ -14,7 +14,31 @@ mixin _ModelsApi on _ApiServiceBase {
 
     final rawModels = _rawModelList(response.data);
     if (rawModels == null) return const [];
+    return _modelsFrom(rawModels, includeHidden: includeHidden);
+  }
 
+  /// The models the server lists, hidden ones included, for the Admin
+  /// Panel's model lists. Stricter than [getModels]: an answer that holds no
+  /// model list throws a [FormatException], so it is never taken for a
+  /// server with no models (an empty list is a real answer).
+  Future<List<Model>> getServerModels({
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final response = await _dio.get(
+      '/api/models',
+      options: _withAuthSnapshot(Options(), authSnapshot),
+    );
+    final rawModels = _rawModelList(response.data);
+    if (rawModels == null) {
+      throw const FormatException('The answer holds no model list.');
+    }
+    return _modelsFrom(rawModels, includeHidden: true);
+  }
+
+  List<Model> _modelsFrom(
+    List<dynamic> rawModels, {
+    required bool includeHidden,
+  }) {
     final models = <Model>[];
     var hiddenModelCount = 0;
     for (final raw in rawModels) {
@@ -152,7 +176,7 @@ mixin _ModelsApi on _ApiServiceBase {
   // Get default model configuration from OpenWebUI user settings
   Future<String?> getDefaultModel() async {
     try {
-      final settings = await getServerUserSettingsModel();
+      final settings = ServerUserSettings.fromJson(await getUserSettings());
       final defaultModel = settings.defaultModelId;
       if (defaultModel != null) {
         DebugLogger.log(
@@ -173,7 +197,15 @@ mixin _ModelsApi on _ApiServiceBase {
     try {
       final response = await _dio.get('/api/config');
       final config = _coerceResponseMap(response.data);
-      final defaultModels = _coerceConfigStringList(config?['default_models']);
+      var defaultModels = _coerceConfigStringList(config?['default_models']);
+      // Open WebUI 0.13.5 sends a group's defaults without checking the
+      // account can use them, with the site's own as a fallback.
+      if (config != null && config.containsKey('fallback_default_models')) {
+        defaultModels = await _usableModelIds([
+          ...defaultModels,
+          ..._coerceConfigStringList(config['fallback_default_models']),
+        ]);
+      }
       if (defaultModels.isNotEmpty) {
         final defaultModel = defaultModels.first;
         DebugLogger.log(
@@ -193,6 +225,15 @@ mixin _ModelsApi on _ApiServiceBase {
 
     DebugLogger.log('default-model-fallback', scope: 'api/user-settings');
     return _getFirstAvailableModelId();
+  }
+
+  /// [ids] the account can use, in order.
+  Future<List<String>> _usableModelIds(List<String> ids) async {
+    final usable = {for (final model in await getModels()) model.id};
+    return [
+      for (final id in ids)
+        if (usable.contains(id)) id,
+    ];
   }
 
   // Get detailed model information
@@ -396,6 +437,64 @@ mixin _ModelsApi on _ApiServiceBase {
       return null;
     }
   }
+
+  /// A model's profile image for a host that holds no credential of its
+  /// own (the desktop's window): what [getWorkspaceModelProfileImage]
+  /// serves, else, when the model's [imageUrl] is an address on this server
+  /// (which the endpoint answers with a redirect), the picture there,
+  /// fetched with the account's credential. Null when neither has one, and
+  /// never a fetch from another site.
+  Future<List<int>?> getWorkspaceModelAvatar(
+    String id, {
+    String? imageUrl,
+  }) async {
+    final kept = await getWorkspaceModelProfileImage(id);
+    if (kept != null) {
+      return kept.length > maxWorkspaceModelAvatarBytes ? null : kept;
+    }
+    final url = imageUrl?.trim() ?? '';
+    if (workspaceModelAvatarSource(url, serverBaseUrl: serverConfig.url) !=
+            WorkspaceModelAvatarSource.server ||
+        !url.toLowerCase().startsWith('http')) {
+      return null;
+    }
+    // Called off as soon as the picture passes the limit: leaving the read
+    // alone does not stop the download underneath.
+    final download = CancelToken();
+    try {
+      final response = await _dio.get<ResponseBody>(
+        url,
+        cancelToken: download,
+        options: Options(
+          responseType: ResponseType.stream,
+          followRedirects: false,
+          validateStatus: (status) => status != null && status < 300,
+          // A redirect here is the server's answer (no picture of its own),
+          // not a proxy turning the request away.
+          extra: const {_redirectIsAnswerKey: true},
+        ),
+      );
+      final body = response.data;
+      if (body == null) return null;
+      final data = <int>[];
+      await for (final chunk in body.stream) {
+        data.addAll(chunk);
+        if (data.length > maxWorkspaceModelAvatarBytes) {
+          download.cancel('avatar too large');
+          return null;
+        }
+      }
+      return data.isEmpty ? null : data;
+    } catch (_) {
+      // A refusal, or a download that broke off midway (the body's own
+      // socket or HTTP error, which Dio passes on as it is): no picture.
+      if (!download.isCancelled) download.cancel('avatar failed');
+      return null;
+    }
+  }
+
+  /// The largest profile image [getWorkspaceModelAvatar] hands over.
+  static const int maxWorkspaceModelAvatarBytes = 10 * 1024 * 1024;
 
   Future<WorkspaceModelDetail?> toggleWorkspaceModel(String id) async {
     final response = await _dio.post(

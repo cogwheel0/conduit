@@ -9,6 +9,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart';
+import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
@@ -61,6 +64,8 @@ import '../../chat/services/clipboard_attachment_service.dart';
 import '../../chat/services/file_attachment_service.dart';
 import '../../chat/widgets/chat_comparison_widgets.dart'
     show comparisonAdmissionMessage;
+import '../../chat/widgets/chat_backend_not_ready_notice.dart';
+import '../../chat/widgets/hermes_files_refused_notice.dart';
 import '../../chat/widgets/model_selector_sheet.dart';
 import '../../chat/widgets/context_attachment_widget.dart';
 import '../../chat/widgets/file_attachment_widget.dart';
@@ -69,8 +74,14 @@ import '../../chat/widgets/server_file_picker_sheet.dart';
 import '../../chat/voice_call/presentation/voice_call_launcher.dart';
 import '../../chat/voice_mode/voice_mode_error_text.dart';
 
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart'
+    show isLibreChatModel;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../providers/conversation_selection_provider.dart';
@@ -617,49 +628,103 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     }
 
     try {
-      List<Model> models;
-      final modelsAsync = container.read(modelsProvider);
-      if (modelsAsync.hasValue) {
-        models = modelsAsync.value!;
-      } else {
-        models = await container.read(modelsProvider.future);
-      }
-      if (models.isEmpty) {
-        return false;
-      }
-      container.read(selectedModelProvider.notifier).set(models.first);
+      final model = await modelForUnpickedSend(container.read);
+      if (model == null) return false;
+      container.read(selectedModelProvider.notifier).set(model);
       return true;
     } catch (_) {
       return false;
     }
   }
 
+  Future<chat.ChatSendPlaceholderHandle?> _handleDraftSend(
+    String text,
+    MediaAttachmentOwnershipSnapshot files,
+    void Function(chat.ChatSendPlaceholderHandle) onPrepared,
+  ) {
+    final committed = Completer<chat.ChatSendPlaceholderHandle?>();
+    unawaited(
+      _handleComposerSend(
+        text,
+        onPrepared: onPrepared,
+        sentFiles: files,
+        onDraftCommitted: (handle) {
+          if (!committed.isCompleted) committed.complete(handle);
+        },
+      ).then(
+        (_) {
+          if (!committed.isCompleted) committed.complete(null);
+        },
+        onError: (Object error, StackTrace stack) {
+          if (!committed.isCompleted) committed.completeError(error, stack);
+        },
+      ),
+    );
+    return committed.future;
+  }
+
+  /// Sends [text] as a new chat in this folder, with [sentFiles], the
+  /// composer's files taken for it, or else the tray's uploaded files now.
   Future<chat.ChatSendPlaceholderHandle?> _handleComposerSend(
     String text, {
     void Function(chat.ChatSendPlaceholderHandle)? onPrepared,
+    MediaAttachmentOwnershipSnapshot? sentFiles,
+    void Function(chat.ChatSendPlaceholderHandle)? onDraftCommitted,
   }) async {
+    final media = ref.read(mediaUploadControllerProvider);
+    final files = sentFiles ?? media.captureSentAttachments();
     if (_isSendingComposerMessage ||
         ref.read(conversationSelectionProvider).isLoading) {
+      unawaited(media.releaseSentAttachments(files));
       return null;
     }
 
     setState(() => _isSendingComposerMessage = true);
     final container = ProviderScope.containerOf(context, listen: false);
+    final owner = chat.captureChatSendOwner(container);
     chat.ChatSendPlaceholderHandle? pendingSend;
 
     try {
       final hasModel = await _ensureSelectedModel(container);
-      if (!hasModel) {
+      if (!hasModel || !chat.chatSendOwnerIsCurrent(container, owner)) {
         return null;
       }
+      // Asked here, before the folder's draft gives way to a new chat: a
+      // refusal leaves the user on this page with the draft.
+      final backendReady = requireChatBackendReady(
+        container,
+        container.read(selectedModelProvider),
+      );
+      if (backendReady != null) {
+        await backendReady;
+        if (!mounted || !chat.chatSendOwnerIsCurrent(container, owner)) {
+          return null;
+        }
+      }
 
-      final attachedFiles = container.read(attachedFilesProvider);
       final mediaUploadController = container.read(
         mediaUploadControllerProvider,
       );
-      final sentAttachmentOwnership = mediaUploadController
-          .captureAttachmentOwnership();
-      final uploadedFileIds = attachedFiles
+      var retiredSentFiles = false;
+      void retireSentFilesOnce() {
+        if (retiredSentFiles) return;
+        retiredSentFiles = true;
+        unawaited(
+          mediaUploadController.retireAttachmentOwnership(files).catchError((
+            Object error,
+            StackTrace stackTrace,
+          ) {
+            DebugLogger.error(
+              'sent-attachment-cleanup-failed',
+              scope: 'navigation/folder',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }),
+        );
+      }
+
+      final uploadedFileIds = files.attachments
           .where(
             (file) =>
                 file.status == FileUploadStatus.completed &&
@@ -668,6 +733,15 @@ class _FolderPageState extends ConsumerState<FolderPage> {
           .map((file) => file.fileId!)
           .toList(growable: false);
       final toolIds = container.read(selectedToolIdsProvider);
+      // Asked too before the folder's draft gives way to a new chat, with
+      // the files the send takes: a refusal leaves the user on this page.
+      final sendingModel = container.read(selectedModelProvider);
+      ensureHermesFilesStayInHermesChats(
+        toHermes: sendingModel != null && isHermesModel(sendingModel),
+        chatId: null,
+        attachmentIds: uploadedFileIds,
+        states: files.attachments,
+      );
 
       ConduitHaptics.selectionClick();
       container.read(temporaryChatEnabledProvider.notifier).startNewChat();
@@ -677,6 +751,27 @@ class _FolderPageState extends ConsumerState<FolderPage> {
 
       NavigationService.router.go(Routes.chat);
 
+      final selectedModel = container.read(selectedModelProvider);
+      final directBinding = selectedModel == null
+          ? null
+          : container.read(directModelRegistryProvider).resolve(selectedModel);
+      // A new chat: never temporary, and not a LibreChat chat.
+      final ChatSendRouteFacts routeFacts = (
+        temporaryChat: false,
+        temporaryChatEnabled: container.read(temporaryChatEnabledProvider),
+        hasDatabase: container.read(appDatabaseProvider) != null,
+        reviewerMode: container.read(reviewerModeProvider),
+        modelSelected: selectedModel != null,
+        hermesModel: selectedModel != null && isHermesModel(selectedModel),
+        libreChatModel:
+            selectedModel != null && isLibreChatModel(selectedModel),
+        libreChatChat: false,
+        directBinding: directBinding?.source,
+      );
+      final signalsTurnStart = chatSendSignalsTurnStart(routeFacts);
+      final usesOutbox = chatSendRoute(routeFacts) == ChatSendRoute.outbox;
+      var admissionConfirmed = false;
+
       // Durable send: a NEW local chat with folderId set on the chat row
       // (PushSync.pushCreateChat passes folder_id to createChat), plus a
       // requestCompletion op; streaming is driven via the drainer.
@@ -685,27 +780,42 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         text,
         uploadedFileIds.isNotEmpty ? uploadedFileIds : null,
         toolIds: toolIds.isNotEmpty ? toolIds : null,
+        attachmentStates: files.attachments,
         pendingFolderIdOverride: widget.folderId,
         onAssistantPlaceholderCreated: (handle) {
           pendingSend = handle;
           onPrepared?.call(handle);
         },
+        onAdmissionCommitted: usesOutbox && onDraftCommitted != null
+            ? (_) {
+                admissionConfirmed = true;
+                retireSentFilesOnce();
+                onDraftCommitted(pendingSend!);
+              }
+            : null,
+        onTurnStarted: () {
+          if (admissionConfirmed || pendingSend == null) return;
+          admissionConfirmed = true;
+          retireSentFilesOnce();
+          onDraftCommitted?.call(pendingSend!);
+        },
       );
 
-      // durableSend has now transferred all message/outbox ownership.
-      unawaited(
-        mediaUploadController
-            .retireAttachmentOwnership(sentAttachmentOwnership)
-            .catchError((Object error, StackTrace stackTrace) {
-              DebugLogger.error(
-                'sent-attachment-cleanup-failed',
-                scope: 'navigation/folder',
-                error: error,
-                stackTrace: stackTrace,
-              );
-            }),
-      );
+      if (!admissionConfirmed && pendingSend != null && !signalsTurnStart) {
+        onDraftCommitted?.call(pendingSend!);
+      }
+      if (!signalsTurnStart || admissionConfirmed) {
+        retireSentFilesOnce();
+      }
       return pendingSend;
+    } on ChatBackendNotReadyException catch (error) {
+      if (mounted) showChatBackendNotReady(context, error.reason);
+      return null;
+    } on HermesFilesRefusedException catch (error) {
+      // Refused before anything was written: files taken for Hermes go to
+      // Hermes or nowhere.
+      if (mounted) showHermesFilesRefused(context, error.reason);
+      return null;
     } catch (e, stackTrace) {
       // durableSend adds an optimistic streaming placeholder before its
       // throwable DB work; on failure recover the UI by finishing the
@@ -720,6 +830,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       chat.recoverFailedChatSend(container, e, pendingSend);
       return null;
     } finally {
+      unawaited(media.releaseSentAttachments(files));
       if (mounted) {
         setState(() => _isSendingComposerMessage = false);
       }
@@ -732,10 +843,13 @@ class _FolderPageState extends ConsumerState<FolderPage> {
   Future<chat.ChatSendPlaceholderHandle?> _handleCompareSend(
     String text,
     List<Model> models,
+    MediaAttachmentOwnershipSnapshot files,
     void Function(chat.ChatSendPlaceholderHandle) onPrepared,
   ) async {
+    final media = ref.read(mediaUploadControllerProvider);
     if (_isSendingComposerMessage ||
         ref.read(conversationSelectionProvider).isLoading) {
+      unawaited(media.releaseSentAttachments(files));
       return null;
     }
 
@@ -743,13 +857,10 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     final container = ProviderScope.containerOf(context, listen: false);
 
     try {
-      final attachedFiles = container.read(attachedFilesProvider);
       final mediaUploadController = container.read(
         mediaUploadControllerProvider,
       );
-      final sentAttachmentOwnership = mediaUploadController
-          .captureAttachmentOwnership();
-      final uploadedFileIds = attachedFiles
+      final uploadedFileIds = files.attachments
           .where(
             (file) =>
                 file.status == FileUploadStatus.completed &&
@@ -775,6 +886,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         models: models,
         onAssistantPlaceholderCreated: onPrepared,
         toolIds: toolIds.isNotEmpty ? toolIds : null,
+        attachmentStates: files.attachments,
         onCommitted: () {
           // The shell keeps this page mounted in a branch no longer shown,
           // and a page pushed over it keeps it mounted behind.
@@ -792,16 +904,17 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       );
 
       unawaited(
-        mediaUploadController
-            .retireAttachmentOwnership(sentAttachmentOwnership)
-            .catchError((Object error, StackTrace stackTrace) {
-              DebugLogger.error(
-                'sent-attachment-cleanup-failed',
-                scope: 'navigation/folder',
-                error: error,
-                stackTrace: stackTrace,
-              );
-            }),
+        mediaUploadController.retireAttachmentOwnership(files).catchError((
+          Object error,
+          StackTrace stackTrace,
+        ) {
+          DebugLogger.error(
+            'sent-attachment-cleanup-failed',
+            scope: 'navigation/folder',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }),
       );
       return handles.first;
     } on chat.ComparisonAdmissionException catch (error) {
@@ -816,6 +929,11 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         );
       }
       return null;
+    } on HermesFilesRefusedException catch (error) {
+      // Refused before anything was written: a comparison never runs on
+      // Hermes, so files taken for Hermes stay out.
+      if (mounted) showHermesFilesRefused(context, error.reason);
+      return null;
     } catch (e, stackTrace) {
       DebugLogger.error(
         'durable-compare-send-failed',
@@ -825,6 +943,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       );
       return null;
     } finally {
+      unawaited(media.releaseSentAttachments(files));
       if (mounted) {
         setState(() => _isSendingComposerMessage = false);
       }
@@ -1076,13 +1195,6 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     } catch (_) {}
   }
 
-  bool _isYoutubeUrl(String url) {
-    return url.startsWith('https://www.youtube.com') ||
-        url.startsWith('https://youtu.be') ||
-        url.startsWith('https://youtube.com') ||
-        url.startsWith('https://m.youtube.com');
-  }
-
   Future<void> _promptAttachWebpage() async {
     final api = ref.read(apiServiceProvider);
     if (api == null) {
@@ -1166,48 +1278,21 @@ class _FolderPageState extends ConsumerState<FolderPage> {
                           });
                           try {
                             final trimmedUrl = url.trim();
-                            final isYoutube = _isYoutubeUrl(trimmedUrl);
-                            final result = isYoutube
-                                ? await api.processYoutube(url: trimmedUrl)
-                                : await api.processWebpage(url: trimmedUrl);
-                            final file = (result?['file'] as Map?)
-                                ?.cast<String, dynamic>();
-                            final fileData = (file?['data'] as Map?)
-                                ?.cast<String, dynamic>();
-                            final content =
-                                fileData?['content']?.toString() ?? '';
-                            if (content.isEmpty) {
+                            final page = await readUrlContext(
+                              api,
+                              trimmedUrl,
+                            );
+                            if (page.content.isEmpty) {
                               setError(
-                                isYoutube
+                                page.youtube
                                     ? l10n.youtubeTranscriptFetchFailed
                                     : l10n.webpageNoReadableContent,
                               );
                               return;
                             }
-                            final meta = (file?['meta'] as Map?)
-                                ?.cast<String, dynamic>();
-                            final name =
-                                meta?['name']?.toString() ?? parsed.host;
-                            final collectionName = result?['collection_name']
-                                ?.toString();
-                            final notifier = ref.read(
-                              contextAttachmentsProvider.notifier,
-                            );
-                            if (isYoutube) {
-                              notifier.addYoutube(
-                                displayName: name,
-                                content: content,
-                                url: trimmedUrl,
-                                collectionName: collectionName,
-                              );
-                            } else {
-                              notifier.addWeb(
-                                displayName: name,
-                                content: content,
-                                url: trimmedUrl,
-                                collectionName: collectionName,
-                              );
-                            }
+                            ref
+                                .read(contextAttachmentsProvider.notifier)
+                                .addUrlContext(page);
 
                             if (!mounted || !dialogContext.mounted) {
                               return;
@@ -1591,8 +1676,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
                     'folder-page-composer-${widget.folderId}-$_composerResetNonce',
                   ),
                   onSendMessage: _handleComposerSend,
-                  onSendDraft: (text, onPrepared) =>
-                      _handleComposerSend(text, onPrepared: onPrepared),
+                  onSendDraft: _handleDraftSend,
                   onCompareSend: _handleCompareSend,
                   enabled:
                       !ref.watch(conversationSelectionProvider).isLoading &&
@@ -1733,7 +1817,6 @@ class _FolderPageState extends ConsumerState<FolderPage> {
                         context: context,
                         ref: ref,
                         conversation: conversation,
-                        foldersEnabled: true,
                         folders: folders,
                       ),
                 previewBuilder: buildConversationTileContextPreview,

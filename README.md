@@ -120,8 +120,11 @@ later, and skip any sign-in you don't need.
 **Direct connections** cover OpenAI-compatible endpoints (Chat Completions or
 Responses), LM Studio, Azure-style API versions, native Ollama, and first-party
 OpenRouter. Bring an API key, or skip it for a local endpoint that doesn't want
-one. Direct connections you already configured in Open WebUI come along
-automatically. Keys and custom headers stay in platform secure storage.
+one. Keys and custom headers stay in platform secure storage. Direct
+connections you configured on an Open WebUI server before 0.13.4 come along
+automatically. Open WebUI 0.13.4 moved direct connections to Tether, its
+companion app: the models your devices offer through Tether appear with the
+server's other models, labelled with the device.
 
 **Apple On-Device** is an iOS-only Direct provider backed by Apple's local
 SystemLanguageModel. It requires iOS 26 and Apple Intelligence, works offline,
@@ -193,6 +196,7 @@ settings navigation. Sections you don't have permission for simply don't appear.
 | Sharing | Share-sheet ingestion from other apps straight into a prompt |
 | Terminal | Interactive sessions over WebSocket with a file browser, shown only when your server exposes it |
 | Personalization | Light, dark, and system themes; five accent palettes; adaptive Material and Cupertino UI; haptics |
+| Tablets and foldables | A sidebar beside the chat on iPad and Android tablets. On iPhone Duo the chat's buttons and the sections sit in the side strip, as iOS's own bars do. Half open like a book, iPhone Duo and Android foldables put the list on one side of the fold and the chat on the other |
 | Languages | 14 locales: English, German, Spanish, French, Italian, Japanese, Korean, Dutch, Russian, Simplified and Traditional Chinese, Czech, Slovak, Polish |
 
 Server-dependent features (channels, notes, web search, image generation,
@@ -280,24 +284,52 @@ then pick how you want to connect.
    is generated automatically on first chat if you leave it blank.
 4. Open the Hermes tab for conversations and scheduled agents.
 
+If you connect through Hermes' Desktop Gateway and sign in with a Hermes
+password, set `HERMES_DASHBOARD_BASIC_AUTH_SECRET` on the gateway, for example
+to the output of `openssl rand -base64 32`. Without it, the gateway makes a new
+signing key each time it starts, so every restart signs Conduit out.
+
 </details>
+
+## Conduit Desktop for Mac
+
+A native macOS app for Apple Silicon Macs (macOS 14 Sonoma or later), built on
+the same core as the mobile app: Open WebUI, direct connections and Hermes,
+several accounts, `conduit://` links, Open with Conduit, Quick Ask (⌘⇧Space) and
+a menu-bar item.
+
+- Releases are tagged `desktop-v<version>` on
+  [GitHub Releases](https://github.com/cogwheel0/conduit/releases): download
+  `Conduit-<version>.dmg`, open it and drag Conduit to Applications. Builds are
+  signed with a Developer ID and notarized by Apple.
+- It updates itself (Sparkle) from one stable channel.
+- Build it yourself with [docs/BUILDING-DESKTOP.md](docs/BUILDING-DESKTOP.md);
+  development notes are in [desktop/README.md](desktop/README.md), and how a
+  release is made is in [docs/RELEASING-DESKTOP.md](docs/RELEASING-DESKTOP.md).
 
 ## Privacy
 
 - Chats, notes, and drafts are stored on your device. Notes and drafts stay
   available without a connection.
-- Credentials use platform secure storage: Keychain on iOS, Keystore on
-  Android.
+- Credentials use platform secure storage: Keychain on iOS and macOS, Keystore
+  on Android.
 - No third-party analytics or advertising SDKs.
-- Diagnostic logging is local and transient.
+- Diagnostic logging is local and transient. On the Mac, logs stay in
+  `~/Library/Logs/Conduit` and are never uploaded. Besides your servers and
+  providers, the Mac app contacts other hosts only for updates (the daily
+  automatic check, which you can turn off; Check for Updates when you choose
+  it; and the download of an update you accept, from GitHub Releases) and
+  for what you ask for: a speech model you download, pictures and PDFs from
+  other sites you choose to load, or on-device web search for a direct
+  model (its queries go to a public search engine).
 - No developer-operated backend receives your chats or other content. Traffic
   goes from your device to the server or provider you configured. The one
-  developer-operated service is for optional push notifications: they are
-  encrypted on your own server and pass through an open-source relay we run,
-  which cannot read them and sees only delivery details such as your server's
-  IP address and the time
+  developer-operated service is for optional push notifications on the phone:
+  they are encrypted on your own server and pass through an open-source relay
+  we run, which cannot read them and sees only delivery details such as your
+  server's IP address and the time
   ([what each party sees](docs/push/THREAT_MODEL.md)). On Android you can use
-  UnifiedPush instead and skip the relay.
+  UnifiedPush instead and skip the relay. The Mac app does not use push.
 - Signing out lets you choose what stays behind. Clearing everything clears
   on-device chats too, and fails safely rather than half-deleting.
 
@@ -306,7 +338,9 @@ Full details in [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
 ## Build from source
 
 See **[docs/BUILDING.md](docs/BUILDING.md)** for requirements, submodules,
-codegen, verification, project layout, and troubleshooting.
+codegen, verification, project layout, and troubleshooting. The Mac app has its
+own guide: **[docs/BUILDING-DESKTOP.md](docs/BUILDING-DESKTOP.md)** (build,
+sign, notarize, release, updates).
 
 ```bash
 git clone --recursive https://github.com/cogwheel0/conduit.git
@@ -327,8 +361,11 @@ Conduit is actively developed and feedback is welcome.
 - Features, deployment notes, questions →
   [GitHub Discussions](https://github.com/cogwheel0/conduit/discussions)
 
-Unsolicited pull requests are not the primary contribution path right now. Open
-an issue or discussion first so changes line up with the roadmap.
+Pull requests that fix a bug are welcome. A feature needs an issue or
+discussion where it was agreed first, so changes line up with the roadmap.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the rules for a pull request, and
+[the security policy](.github/SECURITY.md) says how to report a vulnerability
+privately.
 
 ## Enterprise and white-label
 

@@ -1,16 +1,21 @@
 import 'dart:async';
 
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt;
 import 'package:flutter/foundation.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../platform/native_drawer.dart' show NativeDrawer;
+import '../../platform/native_screens.dart' show NativeScreens;
 import '../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/services/performance_profiler.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/ports/browser_auth_port.dart';
 
 import '../../features/auth/views/authentication_page.dart';
 import '../../features/auth/views/backend_chooser_page.dart';
@@ -86,23 +91,34 @@ class RouterNotifier extends ChangeNotifier {
 
   final Ref ref;
   late final List<ProviderSubscription<dynamic>> _subscriptions;
+  String _lastLocation = Routes.splash;
 
   void _onStateChanged(dynamic previous, dynamic next) {
-    // Debounce router refreshes to avoid thrashing on rapid state changes
+    // Debounce router refreshes to avoid thrashing on rapid state changes,
+    // except while leaving splash on cold start where holding 50ms per state
+    // update visibly stalls time-to-interactive.
     _scheduleRefresh();
   }
 
   Timer? _refreshDebounce;
   void _scheduleRefresh() {
     _refreshDebounce?.cancel();
-    _refreshDebounce = Timer(const Duration(milliseconds: 50), () {
+    final delay = _lastLocation == Routes.splash
+        ? Duration.zero
+        : const Duration(milliseconds: 50);
+    _refreshDebounce = Timer(delay, () {
       notifyListeners();
     });
   }
 
   String? redirect(BuildContext context, GoRouterState state) {
+    // A browser sign-in's redirect that launched the app is not a page:
+    // start the app as usual, without it.
+    if (isStrayBrowserAuthCallback(state.uri)) return Routes.splash;
     final location = state.uri.path.isEmpty ? Routes.splash : state.uri.path;
-    return resolveRouteRedirect(location, ref.read);
+    final resolved = resolveRouteRedirect(location, ref.read);
+    _lastLocation = resolved ?? location;
+    return resolved;
   }
 
   @override
@@ -293,6 +309,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             child: AuthenticationPage(
               serverConfig: extra.serverConfig,
               backendConfig: extra.backendConfig,
+              browserSignIn: extra.browserSignIn,
             ),
           );
         }
@@ -367,8 +384,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     GoRoute(
       path: Routes.personalization,
       name: RouteNames.personalization,
-      pageBuilder: (context, state) =>
-          _buildPlatformPage(
+      pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
         child: const SettingsDetailPage(detailId: NativeSheetRoutes.aiMemory),
       ),
@@ -525,13 +541,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     GoRoute(
       path: Routes.chatDataControls,
       name: RouteNames.chatDataControls,
-      pageBuilder: (context, state) =>
-          _buildPlatformPage(
-            state: state,
-            child: const SettingsDetailPage(
-              detailId: NativeSheetRoutes.chatDataControls,
-            ),
-          ),
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: const SettingsDetailPage(
+          detailId: NativeSheetRoutes.chatDataControls,
+        ),
+      ),
     ),
     GoRoute(
       path: Routes.scheduledTasks,
@@ -718,6 +733,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
   );
 
   NavigationService.attachRouter(router);
+  if (kNativeScreensBuilt) {
+    NativeScreens.instance.followRoutes(router.routeInformationProvider);
+    NativeDrawer.instance.followRoutes(router.routeInformationProvider);
+  }
   return router;
 });
 

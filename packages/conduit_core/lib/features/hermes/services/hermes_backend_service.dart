@@ -5,10 +5,18 @@ import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 
 final class HermesResponseStream {
-  const HermesResponseStream({required this.events, this.sessionId});
+  const HermesResponseStream({
+    required this.events,
+    this.sessionId,
+    this.promptAccepted,
+  });
 
   final Stream<HermesRunEvent> events;
   final String? sessionId;
+
+  /// Whether Hermes took the turn's prompt into its session; null when the
+  /// transport does not say, and then it counts as taken.
+  final bool Function()? promptAccepted;
 }
 
 final class HermesDesktopSessionOptions {
@@ -50,11 +58,13 @@ abstract interface class HermesBackendService {
   Future<void> renameSession(String id, String title);
 
   /// Sets a session's sidebar flags; a null flag is left as it is.
+  /// [unread] marks it read or unread where the server keeps read state.
   Future<void> setSessionFlags(
     String id, {
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   });
 
   /// Archived sessions, newest first, or null when the server cannot list
@@ -171,6 +181,8 @@ final class HermesHeldModelSwitch {
     required this.model,
     this.provider,
     this.reason,
+    this.sessionId,
+    this.stopped,
   });
 
   final String model;
@@ -178,6 +190,15 @@ final class HermesHeldModelSwitch {
 
   /// Hermes' explanation, bounded; null when it gave none.
   final String? reason;
+
+  /// The Hermes session whose send waits on the answer: a host that asks
+  /// elsewhere than its chat (another window) shows the question only with
+  /// that chat.
+  final String? sessionId;
+
+  /// Completes when that send is stopped: the question is withdrawn then,
+  /// with no answer.
+  final Future<void>? stopped;
 }
 
 /// Asks the user whether to switch the chat to a model Hermes holds for
@@ -240,4 +261,16 @@ final class HermesDesktopGatewayStartingException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// The gateway no longer accepts this connection's native sign-in: it has no
+/// tokens, or Hermes refused to renew them. Only signing in again helps.
+///
+/// A [StateError], as a missing sign-in always was, so callers that treat
+/// one as "sign in needed" keep doing so.
+final class HermesGatewaySignInRequired extends StateError {
+  HermesGatewaySignInRequired() : super(_text);
+
+  static const String _text =
+      'Hermes signed Conduit out of this gateway. Sign in again to continue.';
 }

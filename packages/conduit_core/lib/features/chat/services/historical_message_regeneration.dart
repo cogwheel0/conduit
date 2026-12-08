@@ -10,6 +10,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../providers/chat_providers.dart';
 
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_transport_dispatch.dart';
 
 import '../utils/message_targeting.dart';
@@ -188,15 +189,14 @@ bool historicalRegenerationStateMatchesForTesting({
   return true;
 }
 
+/// [columnAnswerId]: in a comparison, the answer shown when it is another
+/// column's, kept among [assistantMessageId]'s alternatives; that column is
+/// the one regenerated.
 Future<void> regenerateHistoricalMessageById(
   dynamic ref,
-  String assistantMessageId,
-) async {
-  final selectedModel = ref.read(selectedModelProvider);
-  if (selectedModel == null) {
-    return;
-  }
-
+  String assistantMessageId, {
+  String? columnAnswerId,
+}) async {
   if (ref.read(isChatStreamingProvider)) {
     DebugLogger.log(
       'historical regenerate blocked while another message streams',
@@ -213,6 +213,38 @@ Future<void> regenerateHistoricalMessageById(
       isLibreChatReplyRunning(ref, openChat)) {
     throw const LibreChatReplyRunningException();
   }
+  // Before the answer is archived: a backend that cannot take the turn
+  // leaves the transcript as it was. Asked of the model that answers, which
+  // for a comparison's column is the column's, not the composer's.
+  final ownerBeforeCheck = captureChatSendOwner(ref);
+  final pickedBeforeCheck = ref.read(selectedModelProvider);
+  final shown = resolveAssistantRegenerationTarget(
+    ref.read(chatMessagesProvider) as List<ChatMessage>,
+    assistantMessageId,
+  );
+  if (shown != null) {
+    final backendReady = requireChatBackendReady(
+      ref,
+      regenerationModelFor(
+        ref,
+        question: shown.userMessage,
+        answer: shown.assistantMessage,
+        answerId: columnAnswerId,
+      ),
+      conversation: openChat,
+      openChatDecides: true,
+    );
+    if (backendReady != null) {
+      await backendReady;
+      // Another chat or model since: this regenerate was not for it; an
+      // answer started meanwhile blocks it as one running before did.
+      if (!chatSendOwnerIsCurrent(ref, ownerBeforeCheck) ||
+          !identical(ref.read(selectedModelProvider), pickedBeforeCheck) ||
+          ref.read(isChatStreamingProvider) == true) {
+        return;
+      }
+    }
+  }
 
   final originalMessages = List<ChatMessage>.from(
     ref.read(chatMessagesProvider),
@@ -228,6 +260,17 @@ Future<void> regenerateHistoricalMessageById(
 
   final targetAssistant = target.assistantMessage;
   final targetUser = target.userMessage;
+  // Nothing in the composer: only a comparison's answer, which runs on its
+  // own column's model, has a model to regenerate with.
+  if (ref.read(selectedModelProvider) == null &&
+      comparisonColumnModelId(
+            question: targetUser,
+            answer: targetAssistant,
+            answerId: columnAnswerId,
+          ) ==
+          null) {
+    return;
+  }
   final truncatedMessages = truncateMessagesAfterId(
     originalMessages,
     assistantMessageId,
@@ -237,7 +280,16 @@ Future<void> regenerateHistoricalMessageById(
   final mutationOwner = captureChatMutationOwner(ref, activeAtStart);
   final mutationRegistry = ref.read(_historicalRegenerationRegistryProvider);
   final notifier = ref.read(chatMessagesProvider.notifier);
-  final isImageRegeneration = assistantHasNormalizedImageFiles(targetAssistant);
+  // Another column's answer, regenerated in its own column: its own files
+  // say whether it was an image.
+  final column = targetAssistant.versions
+      .where((version) => version.id == columnAnswerId)
+      .firstOrNull;
+  final isImageRegeneration = assistantHasNormalizedImageFiles(
+    column == null
+        ? targetAssistant
+        : targetAssistant.copyWith(files: column.files),
+  );
   final mutation = mutationRegistry.tryBegin(
     ref: ref,
     mutationOwner: mutationOwner,
@@ -282,6 +334,7 @@ Future<void> regenerateHistoricalMessageById(
           forceImageGeneration: isImageRegeneration,
           ownsPreparationState: () =>
               mutation.ownsCurrentState(ref, mutationRegistry),
+          comparisonAnswerId: columnAnswerId,
         );
       },
     );

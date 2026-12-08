@@ -8,6 +8,10 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show nativeScreensOfferedProvider;
+import 'package:conduit_core/utils/model_system_prompt.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../../features/chat/providers/text_to_speech_provider.dart';
@@ -36,6 +40,7 @@ import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
     show isTerminalAgentModel;
 import 'package:conduit_core/utils/model_display_name.dart';
 import 'package:conduit_core/models/server_about_info.dart';
+import 'package:conduit_core/models/server_memory.dart';
 import 'package:conduit_core/models/tool.dart';
 
 import '../network/image_header_utils.dart';
@@ -68,6 +73,8 @@ import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import '../../features/push/widgets/push_target_actions.dart'
     show pushTargetNeedsAttention, pushTargetTitle;
+import '../../features/notifications/services/local_notification_service.dart'
+    show localNotificationServiceProvider;
 
 import '../utils/model_icon_utils.dart';
 import '../utils/model_logos.dart';
@@ -169,6 +176,8 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
   showNotificationsWithoutAccount: read(notificationsWithoutAccountProvider),
   showLibreChatPersonalization:
       read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat,
+  // Asked of iOS as Settings opens; false until it has answered.
+  showLabs: read(nativeScreensOfferedProvider).value ?? false,
 );
 
 /// Whom the account card atop the native Settings root is for, and what it
@@ -637,6 +646,13 @@ class NativeSheetHydrationService {
 
       // The native sheet can't draw SVG, so bundled model logos go over as
       // PNG bytes, rendered once per logo in the current theme's ink.
+      // If startup kicked off catalog loading, wait for it before resolving
+      // logo ids (without starting an asset read inside isolated widget tests).
+      final pendingLogos = ModelLogos.pendingLoad;
+      if (pendingLogos != null) {
+        await pendingLogos;
+        if (!context.mounted) return null;
+      }
       // Rendered in parallel and cached across openings, so only the first
       // opening with a new logo waits for it.
       final logoInk = context.conduitTheme.textPrimary;
@@ -679,7 +695,7 @@ class NativeSheetHydrationService {
               name: name,
               subtitle: subtitle,
               sfSymbol: symbolName,
-              tags: model.modelTags,
+              tags: modelPickerTags(model),
             );
           }
           final logoId = modelLogoIdFromUrl(avatarUrl);
@@ -689,7 +705,7 @@ class NativeSheetHydrationService {
               name: name,
               subtitle: subtitle,
               avatarBytes: logoBytes[logoId],
-              tags: model.modelTags,
+              tags: modelPickerTags(model),
             );
           }
           final avatarHeaders = avatarUrl == null
@@ -702,7 +718,7 @@ class NativeSheetHydrationService {
             subtitle: subtitle,
             avatarUrl: avatarUrl,
             avatarHeaders: avatarHeaders,
-            tags: model.modelTags,
+            tags: modelPickerTags(model),
           );
         }),
       ];
@@ -1602,6 +1618,28 @@ class NativeSheetHydrationService {
             : NativeSheetItemKind.info,
         value: s.notificationScheduledEnabled,
       ),
+      // Reminders of the Open WebUI calendar, shown where the account can use
+      // the calendar.
+      if (_ref.read(calendarAvailableProvider))
+        NativeSheetItemConfig(
+          id: 'notification-calendar',
+          title: l10n.notificationCalendarTitle,
+          subtitle: l10n.notificationCalendarDescription,
+          sfSymbol: 'calendar',
+          kind: NativeSheetItemKind.toggle,
+          value: s.notificationCalendarEnabled,
+        ),
+      // Offered, never asked.
+      if (_offersExactTiming(s) &&
+          _ref.read(localNotificationServiceProvider).exactRemindersAllowed ==
+              false)
+        NativeSheetItemConfig(
+          id: nativeNotificationCalendarExactId,
+          title: l10n.notificationCalendarExactTitle,
+          subtitle: l10n.notificationCalendarExactDescription,
+          sfSymbol: 'clock',
+          showsDisclosure: true,
+        ),
     ];
     return [
       masterSection,
@@ -1610,6 +1648,28 @@ class NativeSheetHydrationService {
       NativeSheetSectionConfig(items: soundItems),
       NativeSheetSectionConfig(items: contentItems),
     ];
+  }
+
+  /// Whether the page has a place for the Exact Timing row: Android delivers
+  /// calendar reminders on the minute only with "Alarms & reminders", which
+  /// is off for new installs since Android 14.
+  bool _offersExactTiming(AppSettings s) =>
+      defaultTargetPlatform == TargetPlatform.android &&
+      s.notificationsEnabled &&
+      s.notificationCalendarEnabled &&
+      _ref.read(calendarAvailableProvider);
+
+  /// Asks whether calendar reminders can fire on the minute, where the page
+  /// would offer Exact Timing. A reminder sync asks only once it has read the
+  /// agenda, and the answer can change in Android's settings at any time.
+  /// Returns whether it asked: a sync can also learn the answer while the
+  /// first page is drawn, so the page is drawn again from what is known now.
+  Future<bool> _readExactReminders() async {
+    if (!_offersExactTiming(_ref.read(appSettingsProvider))) return false;
+    await _ref
+        .read(localNotificationServiceProvider)
+        .canScheduleExactReminders();
+    return true;
   }
 
   /// Shows the local toggles at once, then adds the Webhook destinations group
@@ -1626,7 +1686,9 @@ class NativeSheetHydrationService {
         ),
         detailSheets: _nativePushDetailSheets(l10n),
       );
-      if (await _readPushDistributors() &&
+      final distributorsRead = await _readPushDistributors();
+      final exactRead = await _readExactReminders();
+      if ((distributorsRead || exactRead) &&
           _notificationsHydration.isActive(generation)) {
         await _applyNativeDetail(
           NativeSheetDetailConfig(
@@ -1977,15 +2039,10 @@ class NativeSheetHydrationService {
           ? l10n.transportModePolling
           : l10n.transportModeWs;
       final filters = selectedModel?.filters ?? const [];
-      final allowedQuickIds = <String>{
-        'web',
-        'image',
-        ...tools.map((tool) => tool.id),
-        ...filters.map((filter) => 'filter:${filter.id}'),
-      };
-      final selectedQuickPills = appSettings.quickPills
-          .where((id) => allowedQuickIds.contains(id))
-          .toList();
+      final selectedQuickPills = availableQuickPills(
+        appSettings.quickPills,
+        quickPillCandidates(tools: tools, filters: filters),
+      );
       final quickActionsTitle = nativeQuickActionsTitle(l10n);
       final quickPillsSubtitle = l10n.quickActionsSelectedCount(
         selectedQuickPills.length,
@@ -2416,11 +2473,27 @@ class NativeSheetHydrationService {
     BuildContext context,
     AppLocalizations l10n,
   ) async {
+    // Held while the page waits: Riverpod retries a failed read only while
+    // something listens, and the page would otherwise wait for it forever.
+    final listening = [
+      _ref.listen(personalizationSettingsProvider, (_, _) {}),
+      _ref.listen(userMemoriesProvider, (_, _) {}),
+    ];
     try {
-      final settingsFuture = _ref.read(personalizationSettingsProvider.future);
-      final memoriesFuture = _ref.read(userMemoriesProvider.future);
-      final settings = await settingsFuture;
-      final memories = await memoriesFuture;
+      // What could not be read is read again each time the page opens.
+      if (_ref.read(personalizationSettingsProvider).hasError) {
+        _ref.invalidate(personalizationSettingsProvider);
+      }
+      if (_ref.read(userMemoriesProvider).hasError) {
+        _ref.invalidate(userMemoriesProvider);
+      }
+      final (settings, memories) = await (
+        _ref.read(personalizationSettingsProvider.future),
+        _ref
+            .read(userMemoriesProvider.future)
+            .then<List<ServerMemory>?>((memories) => memories)
+            .onError<ServerMemoriesOffException>((_, _) => null),
+      ).wait;
       if (!context.mounted) return;
       if (!await _ref.read(memoriesPermittedProvider.future)) {
         await _patchNativeDetailError(
@@ -2448,21 +2521,30 @@ class NativeSheetHydrationService {
               kind: NativeSheetItemKind.toggle,
               value: settings.memoryEnabled,
             ),
-            NativeSheetItemConfig(
-              id: 'memory-manage',
-              title: l10n.manageMemories,
-              subtitle: l10n.savedMemoriesCount(memories.length),
-              sfSymbol: 'rectangle.stack',
-            ),
+            if (memories == null)
+              NativeSheetItemConfig(
+                id: 'memory-server-off',
+                title: l10n.memoryServerOff,
+                sfSymbol: 'info.circle',
+                kind: NativeSheetItemKind.info,
+              )
+            else
+              NativeSheetItemConfig(
+                id: 'memory-manage',
+                title: l10n.manageMemories,
+                subtitle: l10n.savedMemoriesCount(memories.length),
+                sfSymbol: 'rectangle.stack',
+              ),
           ],
         ),
         detailSheets: [
-          buildNativeLoadingDetail(
-            l10n: l10n,
-            id: 'memory-manage',
-            title: l10n.manageMemories,
-            subtitle: l10n.savedMemoriesCount(memories.length),
-          ),
+          if (memories != null)
+            buildNativeLoadingDetail(
+              l10n: l10n,
+              id: 'memory-manage',
+              title: l10n.manageMemories,
+              subtitle: l10n.savedMemoriesCount(memories.length),
+            ),
         ],
       );
     } catch (error, stackTrace) {
@@ -2475,7 +2557,20 @@ class NativeSheetHydrationService {
       await _patchNativeDetailError(
         'personalization-memory',
         l10n.unableToLoadOpenWebuiSettings,
+        actions: [
+          NativeSheetItemConfig(
+            id: nativeMemoryRetryId,
+            title: l10n.retry,
+            sfSymbol: 'arrow.clockwise',
+            accent: true,
+            showsDisclosure: false,
+          ),
+        ],
       );
+    } finally {
+      for (final subscription in listening) {
+        subscription.close();
+      }
     }
   }
 
@@ -2565,15 +2660,10 @@ class NativeSheetHydrationService {
       final appSettings = _ref.read(appSettingsProvider);
       final selectedModel = _ref.read(selectedModelProvider);
       final filters = selectedModel?.filters ?? const [];
-      final allowedIds = <String>{
-        'web',
-        'image',
-        ...tools.map((tool) => tool.id),
-        ...filters.map((filter) => 'filter:${filter.id}'),
-      };
-      final selected = appSettings.quickPills
-          .where((id) => allowedIds.contains(id))
-          .toSet();
+      final selected = availableQuickPills(
+        appSettings.quickPills,
+        quickPillCandidates(tools: tools, filters: filters),
+      ).toSet();
 
       await _surface.applyDetailPatch(
         detailId: 'quick-pills',
@@ -2687,12 +2777,8 @@ class NativeSheetHydrationService {
       return;
     }
 
-    final writeAccess = detail['write_access'] == true;
-    var prompt = '';
-    final params = detail['params'];
-    if (params is Map && params['system'] is String) {
-      prompt = (params['system'] as String).trim();
-    }
+    final writeAccess = modelRecordWritable(detail);
+    final prompt = modelSystemPromptOf(detail) ?? '';
 
     final items = writeAccess
         ? [
@@ -2862,7 +2948,11 @@ class NativeSheetHydrationService {
     _socketHealthUpdates = null;
   }
 
-  Future<void> _patchNativeDetailError(String detailId, String title) {
+  Future<void> _patchNativeDetailError(
+    String detailId,
+    String title, {
+    List<NativeSheetItemConfig> actions = const [],
+  }) {
     return _surface.applyDetailPatch(
       detailId: detailId,
       clearSubtitle: true,
@@ -2873,6 +2963,7 @@ class NativeSheetHydrationService {
           sfSymbol: 'exclamationmark.triangle',
           kind: NativeSheetItemKind.info,
         ),
+        ...actions,
       ],
     );
   }

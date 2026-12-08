@@ -93,7 +93,7 @@ final optimizedStorageServiceProvider = Provider<OptimizedStorageService>((
 
   return OptimizedStorageService(
     secureStorage: ref.watch(secureStorageProvider),
-    boxes: ref.watch(hiveBoxesProvider),
+    openBoxes: ref.watch(hiveBoxesOpenerProvider),
     workerManager: ref.watch(workerManagerProvider),
     // Resolve from the raw active-server preference instead of appDatabaseProvider.
     // appDatabaseProvider depends on activeServerProvider, which itself reads this

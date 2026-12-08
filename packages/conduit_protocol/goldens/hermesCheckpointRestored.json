@@ -1,0 +1,11 @@
+{
+  "success": true,
+  "restoredFiles": [
+    "notes.md"
+  ],
+  "skippedUserEdits": [
+    "draft.txt"
+  ],
+  "historyRemoved": 2,
+  "refreshed": true
+}

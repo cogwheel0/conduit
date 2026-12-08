@@ -1,0 +1,14 @@
+{
+  "accountId": "account-1",
+  "importId": "import-7",
+  "kind": "users",
+  "rows": [
+    {
+      "line": 2,
+      "name": "Juniper Vale",
+      "email": "juniper.vale@example.test",
+      "role": "user",
+      "hasPassword": true
+    }
+  ]
+}

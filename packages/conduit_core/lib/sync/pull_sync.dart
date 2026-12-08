@@ -6,6 +6,9 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kMessageHeldByServerMetadataKey;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -13,6 +16,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 
 import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/pin_archive_sync.dart';
 import 'package:conduit_core/sync/read_state_sync.dart';
 import 'package:meta/meta.dart';
 
@@ -45,6 +49,43 @@ typedef ChatRowsParseOffload = Future<ChatRows> Function(
 /// [ChatRowsParseOffload]. Keeping this pure also makes it directly testable.
 ChatRows parseChatRowsWorker(Map<String, dynamic> response) =>
     _chatRowsFromResponse(response);
+
+/// [response], a chat as the server returns it whose rows are [rows], without
+/// the messages [ids], as a pull stores it ([ChatRows.withoutMessages]).
+Map<String, dynamic> chatResponseWithoutMessages(
+  Map<String, dynamic> response,
+  ChatRows rows,
+  Set<String> ids,
+) => {
+  ...response,
+  'chat': ChatBlobMapper.rowsToBlob(rows.withoutMessages(ids)),
+};
+
+/// [conversation], parsed from [chatResponseWithoutMessages], with the
+/// question it ends on waiting again when [ids] left out an answer to it in
+/// [rows]: the server's copy read it as answered.
+Conversation withQuestionHeldAgain(
+  Conversation conversation,
+  ChatRows rows,
+  Set<String> ids,
+) {
+  final last = conversation.messages.lastOrNull;
+  if (last == null ||
+      last.role != 'user' ||
+      !rows.messages.any((m) => m.parentId == last.id && ids.contains(m.id))) {
+    return conversation;
+  }
+  return conversation.copyWith(
+    messages: [
+      ...conversation.messages.take(conversation.messages.length - 1),
+      questionHeldAgain(last),
+    ],
+  );
+}
+
+ChatMessage questionHeldAgain(ChatMessage question) => question.copyWith(
+  metadata: {...?question.metadata, kMessageHeldByServerMetadataKey: true},
+);
 
 ChatRows _chatRowsFromResponse(Map<String, dynamic> response) {
   final id = response['id'] as String;
@@ -186,6 +227,28 @@ class PullFetchMemo {
       _entries.remove(_entries.keys.first);
     }
   }
+
+  ({int server, int local})? _unsettledArchivedCounts;
+
+  /// Whether a complete reading of the archived list left the server's
+  /// archived count at [server] and this device's at [local], and every
+  /// cycle since saw the same: reading it again would find what it did, such
+  /// as a chat deleted while archived, which only the deletion reconcile
+  /// removes here. Counts seen to differ, or not seen ([server] null), forget
+  /// it, so each cycle asks.
+  bool archivedCountsUnsettled(int? server, int local) {
+    final same =
+        server != null &&
+        _unsettledArchivedCounts == (server: server, local: local);
+    if (!same) _unsettledArchivedCounts = null;
+    return same;
+  }
+
+  /// Records counts a complete reading of the archived list could not bring
+  /// together.
+  void noteArchivedCountsUnsettled(int server, int local) {
+    _unsettledArchivedCounts = (server: server, local: local);
+  }
 }
 
 /// Thrown instead of storing a server read that began before an account-wide
@@ -254,6 +317,10 @@ class PullSync {
   /// (see [assembleConversationGuarded]). When null, assembly runs synchronously
   /// on the calling isolate — safe for tests, jank-risk for production pulls
   /// with large message counts.
+  ///
+  /// [readerAccountId] names the signed-in account, or null once the pull no
+  /// longer reads for it. Without one a cycle leaves pins and archives to the
+  /// chats it reads ([syncServerPinsAndArchives]).
   PullSync({
     required SyncApiClient client,
     required AppDatabase db,
@@ -263,6 +330,7 @@ class PullSync {
     ChatRowsParseOffload? rowsParseOffload,
     SyncItemProgressCallback? onProgress,
     PullFetchMemo? fetchMemo,
+    String? Function()? readerAccountId,
   }) : _client = client,
        _db = db,
        _locks = locks,
@@ -270,7 +338,8 @@ class PullSync {
        _parseOffload = parseOffload,
        _rowsParseOffload = rowsParseOffload,
        _onProgress = onProgress,
-       _fetchMemo = fetchMemo;
+       _fetchMemo = fetchMemo,
+       _readerAccountId = readerAccountId;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -280,6 +349,7 @@ class PullSync {
   final ChatRowsParseOffload? _rowsParseOffload;
   final SyncItemProgressCallback? _onProgress;
   final PullFetchMemo? _fetchMemo;
+  final String? Function()? _readerAccountId;
   final _taskVersionsAtFetch = Expando<int>();
 
   /// [ChatsDao.modelListVersion] when each raw response was requested.
@@ -293,20 +363,35 @@ class PullSync {
   /// merge can tell a copy read before a push of the chat landed.
   final _pushVersionsAtFetch = Expando<int>();
 
+  /// [ChatsDao.localTurnVersion] when each raw response was requested, so
+  /// the merge can tell a copy read before this device stored a turn.
+  final _localTurnVersionsAtFetch = Expando<int>();
+
+  /// [ChatsDao.localTitleClock] when each raw response was requested, so
+  /// the merge can tell a copy read before this device wrote the title.
+  final _titleClocksAtFetch = Expando<int>();
+
   /// How many times a pull reads a chat whose copy comes back older than a
-  /// push of it, which stores none of it (`ChatMergeWriteResult.staleRead`).
-  /// Past that the chat waits for the next cycle, which lists it again: the
-  /// push stamped it after this cycle's list was read.
+  /// push of it, or a turn stored here, which stores none of it
+  /// (`ChatMergeWriteResult.staleRead`). Past that the chat waits for the
+  /// next cycle, and the cycle holds the watermark: a turn stored here doesn't
+  /// stamp the server's copy as a push does, so a newer chat could otherwise
+  /// carry the watermark past this one's changes.
   static const _readsWhenStale = 2;
+
+  /// How many times [_parseWithoutDeletes] parses a copy off this isolate
+  /// while deletes keep landing.
+  static const _parsesWhileDeletesLand = 2;
 
   /// Whether the overlap-window fetch of [item] can be skipped this cycle:
   /// the same `(id, updatedAt)` was already fetched in two earlier cycles
   /// AND the local row is present, clean, body-synced, and stamped at that
   /// exact `updatedAt` — so a re-fetch could only reproduce the merge the
   /// database already holds. Any local divergence (dirty edit, remap,
-  /// stub) falls through to a normal fetch, as does a list envelope whose
-  /// lastReadAt would change the local row's (read-state changes on the
-  /// server do not bump updatedAt; the merge must still see them).
+  /// stub, the server's text a hold waits for) falls through to a normal
+  /// fetch, as does a list envelope whose lastReadAt would change the local
+  /// row's (read-state changes on the server do not bump updatedAt; the
+  /// merge must still see them).
   Future<bool> _canSkipOverlapFetch(_ChangedItem item) async {
     final memo = _fetchMemo;
     if (memo == null || !memo.isConfirmed(item.id, item.updatedAt)) {
@@ -317,6 +402,7 @@ class PullSync {
         local.dirty ||
         local.deleted ||
         !local.bodySynced ||
+        local.heldTextAt != null ||
         local.serverUpdatedAt != item.updatedAt) {
       return false;
     }
@@ -388,6 +474,8 @@ class PullSync {
     // keeps the cycle going for already-collected chats, but success=false
     // freezes the watermark.
     var archivedListFailed = false;
+    // A chat renamed here while the list is read keeps its new title.
+    final titleSince = _db.chatsDao.localTitleClock;
     final archivedChanged = <_ChangedItem>[];
     final archivedChangedIds = <String>{};
     try {
@@ -429,6 +517,7 @@ class PullSync {
     }
 
     var failedFetches = 0;
+    var staleFetches = 0;
     var foldedArchivedCount = 0;
 
     // Archived items: full-fetch when a synced body would otherwise go
@@ -452,6 +541,7 @@ class PullSync {
               archived: true,
               lastReadAt: item.lastReadAt,
               readStateSince: readStateSince,
+              titleSince: titleSince,
             );
           });
         }
@@ -465,6 +555,34 @@ class PullSync {
           data: {'chatId': item.id},
         );
       }
+    }
+
+    // 3a. A chat held for the server's text that no pull has stored yet is
+    // fetched whatever its date: the watermark may be past it already.
+    for (final held in await _db.chatsDao.chatsAwaitingHeldText()) {
+      changed.putIfAbsent(
+        held.id,
+        () => _ChangedItem(
+          id: held.id,
+          updatedAt: held.serverUpdatedAt,
+          lastReadAt: listedReadStates[held.id],
+        ),
+      );
+    }
+
+    // 3b. Pins and archives, which Open WebUI 0.13.4 makes without moving a
+    // chat's updated_at, so the lists above never show them. Before the
+    // fetches, whose copies are newer. Never holds the watermark.
+    final accountId = _readerAccountId?.call();
+    if (accountId != null && accountId.isNotEmpty) {
+      await syncServerPinsAndArchives(
+        client: _client,
+        db: _db,
+        locks: _locks,
+        accountId: accountId,
+        generation: cycleGeneration,
+        memo: _fetchMemo,
+      );
     }
 
     // 4. Folders (RFC §7.6, fast-forward LWW). Folder failure NEVER blocks
@@ -508,13 +626,21 @@ class PullSync {
           // (deletion reconcile is Phase 3). Neither it nor a chat whose
           // every copy predated a push of it is recorded as fetched: nothing
           // of it was stored.
-          final stored = await _fetchAndMerge(
+          final fetched = await _fetchAndMerge(
             item.id,
             listLastReadAt: item.lastReadAt,
             readStateSince: readStateSince,
             hasPendingCreateHashes: hasPendingCreateHashes,
           );
-          if (stored) _fetchMemo?.recordFetched(item.id, item.updatedAt);
+          switch (fetched) {
+            case _ChatFetch.stored:
+              _fetchMemo?.recordFetched(item.id, item.updatedAt);
+            case _ChatFetch.stale:
+              staleFetches++;
+            case _ChatFetch.gone:
+              // Or every cycle would ask for it again.
+              await _db.chatsDao.forgetHeldText(item.id);
+          }
         } catch (error, stackTrace) {
           failedFetches++;
           DebugLogger.error(
@@ -548,8 +674,9 @@ class PullSync {
 
     // 6. Watermark advance rule (REQ 5).
     final success = !archivedListFailed && failedFetches == 0;
-    final watermarkAdvanced = success && maxSeen > watermark;
-    if (success) {
+    final advances = success && staleFetches == 0;
+    final watermarkAdvanced = advances && maxSeen > watermark;
+    if (advances) {
       await _db.syncMetaDao.setPullWatermark(maxSeen);
     }
 
@@ -561,6 +688,7 @@ class PullSync {
       data: {
         'changed': changedCount,
         'failed': failedFetches,
+        'stale': staleFetches,
         'watermark': maxSeen,
         'advanced': watermarkAdvanced,
         'folders': foldersFeatureEnabled,
@@ -603,12 +731,16 @@ class PullSync {
     final taskVersion = _db.chatsDao.taskEventVersion(id);
     final modelListVersion = _db.chatsDao.modelListVersion(id);
     final pushVersion = _db.chatsDao.pushVersion(id);
+    final localTurnVersion = _db.chatsDao.localTurnVersion(id);
+    final titleClock = _db.chatsDao.localTitleClock;
     final generation = _locks.generation;
     final response = await _client.getChatRaw(id);
     if (response != null) {
       _taskVersionsAtFetch[response] = taskVersion;
       _modelListVersionsAtFetch[response] = modelListVersion;
       _pushVersionsAtFetch[response] = pushVersion;
+      _localTurnVersionsAtFetch[response] = localTurnVersion;
+      _titleClocksAtFetch[response] = titleClock;
       _generationsAtFetch[response] = generation;
     }
     return response;
@@ -633,7 +765,9 @@ class PullSync {
   ///
   /// A copy read before a push of the chat landed stores nothing, so the
   /// chat is read again (see [_readsWhenStale]); past that the stored chat,
-  /// as pushed, is returned.
+  /// as pushed, is returned. A chat whose body was never stored has none to
+  /// return: the last copy read is returned, unstored, without the messages
+  /// whose delete waits or has landed here, which it may still hold.
   Future<Conversation?> pullChat(
     String chatId, {
     bool Function(Map<String, dynamic> response)? storeIf,
@@ -667,6 +801,14 @@ class PullSync {
           }
           final chat = await _db.chatsDao.getChat(id);
           if (chat == null) return (readAgain: false, conversation: null);
+          // Parsed under the lock, as the stored chat is assembled: an
+          // account-wide change waits for it.
+          if (merged.staleRead && !chat.bodySynced) {
+            return (
+              readAgain: false,
+              conversation: await _parseWithoutDeletes(id, resp),
+            );
+          }
           final messages = await _db.messagesDao.getForChat(id);
           return (
             readAgain: false,
@@ -686,11 +828,55 @@ class PullSync {
     }
   }
 
+  /// [resp], a copy of chat [id], parsed without the messages whose delete
+  /// waits or has landed here, as `readChatWithoutUnsentDeletes` reads a chat
+  /// whose pushes keep landing.
+  ///
+  /// A delete can land while the copy is parsed, since noting it takes no
+  /// chat lock. The copy is then parsed again without it: off this isolate
+  /// [_parsesWhileDeletesLand] times at most, then on it, where nothing can
+  /// land between the last look at the deletes and the return.
+  Future<Conversation> _parseWithoutDeletes(
+    String id,
+    Map<String, dynamic> resp,
+  ) async {
+    final ids = {
+      ...await _db.outboxDao.unsentMessageDeletes(id),
+      ..._db.chatsDao.landedMessageDeletes(id),
+    };
+    final rows = await _rowsOf(resp);
+    for (var parses = 0; ; parses++) {
+      final without = chatResponseWithoutMessages(resp, rows, ids);
+      final parseOffload = parses < _parsesWhileDeletesLand
+          ? _parseOffload
+          : null;
+      final conversation = parseOffload != null
+          ? await parseOffload(without)
+          : parseFullConversationModel(without);
+      final landed = _db.chatsDao.landedMessageDeletes(id);
+      if (ids.containsAll(landed)) {
+        return withQuestionHeldAgain(conversation, rows, ids);
+      }
+      ids.addAll(landed);
+    }
+  }
+
+  Future<ChatRows> _rowsOf(Map<String, dynamic> resp) async {
+    final rowsParser = _rowsParseOffload;
+    return rowsParser != null &&
+            (_chatMessageCount(resp) > kLocalConversationWorkerThreshold ||
+                _chatMessageTextExceeds(
+                  resp,
+                  kLocalConversationWorkerPayloadThreshold,
+                ))
+        ? await rowsParser(resp)
+        : _chatRowsFromResponse(resp);
+  }
+
   /// Reads chat [id] and merges the copy under its lock, reading it again
-  /// while the copy predates a push of the chat (see [_readsWhenStale]).
-  /// Returns whether a copy was stored: false for a chat the server no
-  /// longer has, too.
-  Future<bool> _fetchAndMerge(
+  /// while the copy predates a push of the chat or a turn stored here (see
+  /// [_readsWhenStale]).
+  Future<_ChatFetch> _fetchAndMerge(
     String id, {
     required int? listLastReadAt,
     int? readStateSince,
@@ -698,21 +884,21 @@ class PullSync {
   }) async {
     for (var read = 1; read <= _readsWhenStale; read++) {
       final resp = await fetchChatRaw(id);
-      if (resp == null) return false;
+      if (resp == null) return _ChatFetch.gone;
       final merged = await _mergeChatResponse(
         resp,
         listLastReadAt: listLastReadAt,
         readStateSince: readStateSince,
         hasPendingCreateHashes: hasPendingCreateHashes,
       );
-      if (!merged.staleRead) return true;
+      if (!merged.staleRead) return _ChatFetch.stored;
       DebugLogger.log(
         'read-before-push',
         scope: 'sync/pull',
         data: {'chatId': id, 'read': read},
       );
     }
-    return false;
+    return _ChatFetch.stale;
   }
 
   /// Lock + one-transaction merge of a raw `ChatResponse` map (REQ 1/3).
@@ -796,7 +982,8 @@ class PullSync {
         ? Map<String, dynamic>.from(rawMeta)
         : Map<String, dynamic>.from(previous);
     meta.remove('_conduit_tasks');
-    final tasks = resp['tasks'];
+    // Open WebUI 0.14.0 stores the checklist as `todos`.
+    final tasks = resp['todos'] ?? resp['tasks'];
     final fetchedAt = _taskVersionsAtFetch[resp];
     final hasNewerTaskEvent =
         fetchedAt != null && fetchedAt != _db.chatsDao.taskEventVersion(id);
@@ -807,16 +994,7 @@ class PullSync {
           _db.chatsDao.pendingServerTasks(id) ?? previous['_conduit_tasks'];
       if (retainedTasks != null) meta['_conduit_tasks'] = retainedTasks;
     }
-    final rowsParser = _rowsParseOffload;
-    final rows =
-        rowsParser != null &&
-            (_chatMessageCount(resp) > kLocalConversationWorkerThreshold ||
-                _chatMessageTextExceeds(
-                  resp,
-                  kLocalConversationWorkerPayloadThreshold,
-                ))
-        ? await rowsParser(resp)
-        : _chatRowsFromResponse(resp);
+    final rows = await _rowsOf(resp);
 
     // §7.3 createChat crash-heal: if this server chat is the materialization of
     // a local createChat that crashed between server-create and remap-commit,
@@ -844,6 +1022,8 @@ class PullSync {
     // (REQ §10.1); the dirty read + decision + write are atomic under the chat
     // lock we already hold.
     final pushedAtFetch = _pushVersionsAtFetch[resp];
+    final turnsAtFetch = _localTurnVersionsAtFetch[resp];
+    final titlesAtFetch = _titleClocksAtFetch[resp];
     final write = await _db.chatsDao.mergeServerChat(
       server: rows,
       shareId: resp['share_id'] is String ? resp['share_id'] as String : null,
@@ -852,9 +1032,13 @@ class PullSync {
       listLastReadAt: listLastReadAt,
       readStateSince: readStateSince,
       refreshWhenClean: refreshWhenClean,
-      readBeforePush:
-          pushedAtFetch != null &&
-          pushedAtFetch != _db.chatsDao.pushVersion(id),
+      readBeforeLocalWrite:
+          (pushedAtFetch != null &&
+              pushedAtFetch != _db.chatsDao.pushVersion(id)) ||
+          (turnsAtFetch != null &&
+              turnsAtFetch != _db.chatsDao.localTurnVersion(id)) ||
+          (titlesAtFetch != null &&
+              _db.chatsDao.titleWrittenSince(id, titlesAtFetch)),
     );
 
     // A stored copy stored the checklist events kept for the chat, or a
@@ -985,4 +1169,16 @@ class PullSync {
   static int? _asEpochSeconds(Object? value) {
     return _parseServerEpochSeconds(value);
   }
+}
+
+/// What a pull's read of one chat came to.
+enum _ChatFetch {
+  /// A copy was stored.
+  stored,
+
+  /// The server no longer has the chat.
+  gone,
+
+  /// Every copy read predated a push of the chat or a turn stored here.
+  stale,
 }

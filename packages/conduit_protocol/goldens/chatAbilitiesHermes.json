@@ -1,0 +1,23 @@
+{
+  "fork": false,
+  "openWebUi": false,
+  "export": true,
+  "exportJsonOnly": true,
+  "rollback": true,
+  "merge": false,
+  "branch": false,
+  "deleteMessages": false,
+  "markUnread": false,
+  "generateTitle": false,
+  "share": false,
+  "saveTemporary": false,
+  "compare": false,
+  "stopAnswer": false,
+  "branchFromHere": true,
+  "undoLastTurn": true,
+  "hermesWork": true,
+  "hermesContext": true,
+  "continueResponse": false,
+  "runCode": false,
+  "compact": false
+}

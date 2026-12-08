@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -6,20 +8,30 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
+import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_todo_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_working_directory_providers.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -42,13 +54,14 @@ void main() {
   setUp(() => directDb = AppDatabase(NativeDatabase.memory()));
   tearDown(() => directDb.close());
 
-  ProviderContainer root() {
+  ProviderContainer root({List<Override> extra = const <Override>[]}) {
     final container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWith((ref) => null),
         directLocalDatabaseProvider.overrideWithValue(directDb),
         apiServiceProvider.overrideWithValue(null),
         socketServiceProvider.overrideWithValue(null),
+        ...extra,
       ],
     );
     addTearDown(container.dispose);
@@ -176,6 +189,189 @@ void main() {
     expect(a.isStreaming, isFalse);
     expect(b.isStreaming, isTrue);
     expect(b.messages.last.isStreaming, isTrue);
+  });
+
+  test('a queue follows its own chat\'s answer, and sends through the host', () {
+    final parent = root();
+    final sent = <String>[];
+    final a = ChatSessionScope.open(
+      parent,
+      overrides: [
+        chatDraftQueueSendProvider.overrideWithValue((
+          ref,
+          text,
+          fileIds, {
+          required attachmentStates,
+          toolIds,
+          contextAttachments,
+          onAssistantPlaceholderCreated,
+          onAdmissionCommitted,
+        }) async {
+          sent.add(text);
+        }),
+      ],
+    );
+    addTearDown(a.dispose);
+    final b = open(parent);
+    a.container.read(activeConversationProvider.notifier).set(_chat('chat-a'));
+    b.container.read(activeConversationProvider.notifier).set(_chat('chat-b'));
+    a.container
+        .read(chatMessagesProvider.notifier)
+        .addMessage(_streaming('answer-a'));
+
+    // The answer that holds a queue back is the scope's own.
+    expect(a.container.read(chatMainAnswerActiveProvider), isTrue);
+    expect(b.container.read(chatMainAnswerActiveProvider), isFalse);
+    expect(parent.read(chatMainAnswerActiveProvider), isFalse);
+    // Each scope has a queue of its own; the root's is another.
+    expect(
+      identical(
+        a.container.read(chatDraftQueueProvider.notifier),
+        b.container.read(chatDraftQueueProvider.notifier),
+      ),
+      isFalse,
+    );
+    expect(a.container.read(activeChatDraftQueueProvider), isNull);
+    // The host's send stands in for the durable one in that scope alone.
+    a.container.read(chatDraftQueueSendProvider)(
+      a.container,
+      'queued',
+      null,
+      attachmentStates: const [],
+    );
+    expect(sent, ['queued']);
+    expect(
+      identical(
+        b.container.read(chatDraftQueueSendProvider),
+        a.container.read(chatDraftQueueSendProvider),
+      ),
+      isFalse,
+    );
+  });
+
+  test('an answer\'s queued banner reads its own scope\'s queue', () async {
+    const rootInfo = QueuedCompletionInfo(
+      databaseOwner: Object(),
+      seq: 1,
+      chatId: 'chat-root',
+      scopedChatId: 'openwebui:chat-root',
+      assistantMessageId: 'answer',
+      phase: QueuedCompletionPhase.pending,
+      isOffline: true,
+    );
+    final parent = root(
+      extra: [
+        isOnlineProvider.overrideWith((ref) => true),
+        queuedCompletionInfoByMessageProvider.overrideWith(
+          (ref) => Stream.value(const {'answer': rootInfo}),
+        ),
+      ],
+    );
+    final a = open(parent);
+    final b = open(parent);
+    final rootSub = parent.listen(
+      queuedCompletionInfoForMessageProvider('answer'),
+      (_, _) {},
+    );
+    addTearDown(rootSub.close);
+    expect(
+      await parent.read(
+        queuedCompletionInfoForMessageProvider('answer').future,
+      ),
+      same(rootInfo),
+    );
+    // Each scope's banner follows its own (here empty) queue, not the root's.
+    for (final scope in [a, b]) {
+      final sub = scope.container.listen(
+        queuedCompletionInfoForMessageProvider('answer'),
+        (_, _) {},
+      );
+      addTearDown(sub.close);
+      expect(
+        await scope.container.read(
+          queuedCompletionInfoForMessageProvider('answer').future,
+        ),
+        isNull,
+      );
+    }
+  });
+
+  // Leaving the account cuts off the reply of every chat it owns, not only
+  // the root's; a chat kept on this device stays open, its reply with it.
+  test('a reply in a scope whose chat the account owns holds an account '
+      'change back, and leaving anyway stops it; one in a chat kept on this '
+      'device does neither', () async {
+    final parent = root();
+    final owned = open(parent);
+    owned.container
+        .read(activeConversationProvider.notifier)
+        .set(
+          withChatStorageProvenance(
+            _openWebUiChat('chat-owned'),
+            ChatStorageKind.openWebUi,
+          ),
+        );
+    owned.container
+        .read(chatMessagesProvider.notifier)
+        .addMessage(_streaming('answer-owned'));
+    final kept = open(parent);
+    kept.container
+        .read(activeConversationProvider.notifier)
+        .set(_chat('chat-kept'));
+    kept.container
+        .read(chatMessagesProvider.notifier)
+        .addMessage(_streaming('answer-kept'));
+    check(parent.read(isChatStreamingProvider)).isFalse();
+
+    check(parent.read(accountChangeReplyGuardProvider)()).isTrue();
+    parent.read(accountChangeStopRepliesProvider)();
+    await pumpEventQueue();
+
+    check(owned.container.read(isChatStreamingProvider)).isFalse();
+    check(kept.container.read(isChatStreamingProvider)).isTrue();
+    // The kept chat's reply alone holds nothing back.
+    check(parent.read(accountChangeReplyGuardProvider)()).isFalse();
+  });
+
+  // An Open WebUI address change cuts off what goes to that server alone: a
+  // Direct reply in a chat Open WebUI stores runs on.
+  test('an address change stops a scope\'s Open WebUI reply, not another '
+      'scope\'s Direct one', () async {
+    final parent = root();
+    Future<ChatSessionScope> replying(String id, {String? transport}) async {
+      final scope = open(parent);
+      scope.container
+          .read(activeConversationProvider.notifier)
+          .set(
+            withChatStorageProvenance(
+              _openWebUiChat(id),
+              ChatStorageKind.openWebUi,
+            ),
+          );
+      // The chat has opened before its reply streams in.
+      await pumpEventQueue();
+      final reply = _streaming('answer-$id');
+      scope.container
+          .read(chatMessagesProvider.notifier)
+          .addMessage(
+            transport == null
+                ? reply
+                : reply.copyWith(metadata: {'transport': transport}),
+          );
+      return scope;
+    }
+
+    // Both chats are Open WebUI's; one's reply runs on a Direct model.
+    final direct = await replying('chat-direct', transport: kDirectTransport);
+    final server = await replying('chat-server');
+    check(parent.read(addressChangeReplyGuardProvider)()).isTrue();
+    parent.read(addressChangeStopRepliesProvider)();
+    await pumpEventQueue();
+
+    check(server.container.read(isChatStreamingProvider)).isFalse();
+    check(direct.container.read(isChatStreamingProvider)).isTrue();
+    // What still runs is not the server's.
+    check(parent.read(addressChangeReplyGuardProvider)()).isFalse();
   });
 
   test('the composer, model and reasoning are each scope\'s own', () {
@@ -331,6 +527,57 @@ void main() {
     expect(parent.read(hermesActiveSessionProvider), isNull);
   });
 
+  test('a Hermes chat\'s plan, work and directory follow its scope', () {
+    final parent = root();
+    final a = open(parent);
+    final b = open(parent);
+    Conversation hermesChat(String id) {
+      final chat = _chat(id);
+      return chat.copyWith(
+        metadata: {...chat.metadata, 'hermesSessionId': 'session-$id'},
+      );
+    }
+
+    parent.read(activeConversationProvider.notifier).set(hermesChat('root'));
+    a.container.read(activeConversationProvider.notifier).set(hermesChat('a'));
+    b.container.read(activeConversationProvider.notifier).set(hermesChat('b'));
+
+    for (final (container, id) in [
+      (parent, 'root'),
+      (a.container, 'a'),
+      (b.container, 'b'),
+    ]) {
+      final open = container.listen(hermesOpenChatSessionProvider, (_, _) {});
+      addTearDown(open.close);
+      expect(open.read(), 'session-$id');
+      final openId = container.listen(hermesOpenSessionIdProvider, (_, _) {});
+      addTearDown(openId.close);
+      expect(openId.read(), 'session-$id');
+    }
+    // Each is made in the scope that reads it, from that scope's session,
+    // not in the root.
+    final scoped = <ProviderListenable<Object?>>[
+      hermesActiveTodoProvider,
+      hermesBackgroundWorkProvider,
+      hermesActiveWorkingDirectoryProvider,
+      hermesReplyWorkingDirectoryProvider('session-a'),
+    ];
+    for (final provider in scoped) {
+      final sub = a.container.listen(provider, (_, _) {});
+      addTearDown(sub.close);
+    }
+    final rooted = {
+      for (final reference in parent.allProviders()) reference.provider,
+    };
+    expect(rooted, isNot(contains(hermesActiveTodoProvider)));
+    expect(rooted, isNot(contains(hermesBackgroundWorkProvider)));
+    expect(rooted, isNot(contains(hermesActiveWorkingDirectoryProvider)));
+    expect(
+      rooted,
+      isNot(contains(hermesReplyWorkingDirectoryProvider('session-a'))),
+    );
+  });
+
   test('an Open WebUI prompt waits in its own chat', () {
     final parent = root();
     final a = open(parent);
@@ -370,6 +617,23 @@ void main() {
     // A scope closed with its prompt still waiting declines it.
     b.dispose();
     expect(answers, {'a': true, 'b': false});
+  });
+
+  test('a LibreChat run shows in the scope that sent it', () {
+    // A run shows its reply through its registry's ref: each scope keeps
+    // its own registry, so a reply streams into that scope's transcript.
+    final parent = root();
+    final a = open(parent);
+    final b = open(parent);
+    final registryA = a.container.read(libreChatRunRegistryProvider);
+    final registryB = b.container.read(libreChatRunRegistryProvider);
+    expect(identical(registryA, registryB), isFalse);
+    expect(
+      identical(registryA, parent.read(libreChatRunRegistryProvider)),
+      isFalse,
+    );
+    // An id no run here replaced is itself.
+    expect(registryA.currentMessageId('reply-1'), 'reply-1');
   });
 
   test('a terminal file request belongs to its chat', () {

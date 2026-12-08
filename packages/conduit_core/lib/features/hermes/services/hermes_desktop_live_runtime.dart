@@ -65,9 +65,13 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       await _rpc.disconnect();
       return;
     }
+    _queueDisconnects ??= _rpc.disconnects.listen(
+      (_) => _forgetQueuesOnDisconnect(),
+    );
+    _announceQueuesOnConnect();
     _stateSubscription ??= _rpc.events.listen((event) {
       if (_rpc.sessionAuthority) _observeCanonicalEvent(event);
-      final startedBuffering = _eventBuffer.add(event);
+      _eventBuffer.add(event);
       // Buffered: no turn shows this session's events, so a restored chat
       // re-reads its cards once the saved decisions changed. Only a change
       // counts: reading the chat resumes it, which replays its open requests,
@@ -113,8 +117,26 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       }
       if (event.type == 'session.info') {
         _adoptWorkingDirectory(event.sessionId, event.payload['cwd']);
+        _adoptSessionTitle(event.sessionId, event.payload['title']);
+        // A session authority sends its whole queue with every change.
+        if (_rpc.sessionAuthority) {
+          _adoptQueue(
+            event.sessionId,
+            event.payload['pending'],
+            epoch: event.replayEpoch,
+            sequence: event.seq,
+          );
+        }
+      }
+      // Auto-titling names the session by its stored key in the payload.
+      if (event.type == 'session.title') {
+        _adoptSessionTitle(
+          event.payload['session_id']?.toString() ?? event.sessionId,
+          event.payload['title'],
+        );
       }
       _observeBackgroundWorkEvent(event);
+      _observeSideTaskEvent(event);
       if (event.type == 'approval.responded' ||
           event.type == 'approval.expire' ||
           event.type == 'clarify.expire' ||
@@ -125,7 +147,10 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
           _resolvePendingDecisionEvent(event).then(refreshRestoredCards),
         );
       }
-      if (startedBuffering &&
+      // A reply no turn here shows (another client's) ends: the open chat
+      // reads it again, however many of its events came before, or a chat
+      // opened while it ran keeps showing it as running.
+      if (buffered &&
           (event.type == 'message.complete' ||
               (event.type == 'session.info' &&
                   event.payload['running'] == false))) {
@@ -134,6 +159,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       }
     });
     _emitTurnState(HermesDesktopTurnState.idle);
+    _relearnDesktopUploadContract();
   }
 
   /// Removes the saved decision [event] closes; resolves to whether one
@@ -164,6 +190,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         // closing a valid transport merely because the app backgrounded.
         _reconciliationStale = true;
       case AppLifecyclePhase.resumed:
+        resumeRenewal = _authRefreshOnResume();
         _foregroundReconciliation ??= _reconcileForeground().whenComplete(
           () => _foregroundReconciliation = null,
         );
@@ -283,6 +310,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _emitTurnState(HermesDesktopTurnState.synchronizing);
     // A prompt settled from here on is stale in the snapshot asked for now.
     final settleMark = _rpc.canonicalSettleMark;
+    final socket = _rpc.socketGeneration;
     final result = _object(
       await _rpc.request<Object?>(
         'session.resume',
@@ -304,10 +332,24 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       throw const FormatException('Hermes returned invalid session IDs.');
     }
     final info = _object(result['info']);
+    // Taken as the socket that answered lists it, before any wait: a list
+    // another socket answered is never stamped as the current one's.
+    if (_canonical && socket == _rpc.socketGeneration) {
+      final lastSequence = result['last_sequence'];
+      _adoptQueue(
+        runtime,
+        result['pending'],
+        storedId: stored,
+        from: 'resume',
+        epoch: result['replay_epoch']?.toString(),
+        sequence: lastSequence is int ? lastSequence : null,
+      );
+    }
     final running = result['running'] ?? info['running'];
     _recordDesktopContract(info);
     final binding = HermesSessionBinding(storedId: stored, runtimeId: runtime);
     _adoptWorkingDirectory(stored, info['cwd']);
+    _adoptSessionTitle(stored, info['title']);
     final profile = _sessionProfiles[storedId];
     if (profile != null) _sessionProfiles[stored] = profile;
     _bindings[storedId] = binding;
@@ -454,6 +496,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     final info = _object(result['info']);
     _recordDesktopContract(info);
     _adoptWorkingDirectory(stored, info['cwd']);
+    _adoptSessionTitle(stored, info['title']);
     if (_canonical) _adoptCanonicalSnapshot(runtime, result);
     final running = result['running'] ?? info['running'];
     if (running is bool) {
@@ -506,6 +549,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     CancelToken? cancelToken,
     bool current = false,
   }) async {
+    final mark = _lastTranscripts.markOf(id);
     // Hermes persists session.create lazily; resume fails until the first prompt.
     if (_freshSessionIds.contains(id) &&
         _bindings.containsKey(id) &&
@@ -547,9 +591,20 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     Future<List<Map<String, dynamic>>> load() async {
       if (isBotChat && runtimeId != null) {
         if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
-        final history = await _rpc.request<Object?>(
-          'session.history',
-          params: {'session_id': runtimeId, ..._sessionScope(storedId)},
+        if (_canonical) {
+          final paged = await _tryReadCanonicalBotChatFullTranscript(
+            storedId,
+            complete: current,
+            cancelToken: cancelToken,
+          );
+          if (paged != null) return paged;
+        }
+        final history = await _awaitCancelable(
+          _rpc.request<Object?>(
+            'session.history',
+            params: {'session_id': runtimeId, ..._sessionScope(storedId)},
+          ),
+          cancelToken,
         );
         final rows = history is Map ? history['messages'] : null;
         // A read for changing the history must hold every row, as the
@@ -597,6 +652,9 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     // A failed resume left the connection state at "synchronizing"; the
     // transcript is loaded, and no turn is known to be running.
     if (binding == null) _emitTurnState(HermesDesktopTurnState.idle);
+    // Forgotten while this read was out (a restore or an undo took turns
+    // off): returned to its caller, never kept for the next read.
+    if (_lastTranscripts.markOf(id) != mark) return messages;
     final usable = current
         ? messages
         : preferLastUsableHermesTranscript(
@@ -605,6 +663,636 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
           );
     _lastTranscripts[id] = usable;
     return usable;
+  }
+
+  Future<T> _awaitCancelable<T>(Future<T> future, CancelToken? cancelToken) {
+    if (cancelToken == null) return future;
+    if (cancelToken.isCancelled) {
+      unawaited(future.then<void>((_) {}, onError: (_, _) {}));
+      return Future<T>.error(cancelToken.cancelError!);
+    }
+    final completer = Completer<T>();
+    future.then(
+      (value) {
+        if (!completer.isCompleted) completer.complete(value);
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!completer.isCompleted) {
+          completer.completeError(error, stackTrace);
+        }
+      },
+    );
+    unawaited(
+      cancelToken.whenCancel.then((error) {
+        if (!completer.isCompleted) completer.completeError(error);
+      }),
+    );
+    return completer.future;
+  }
+
+  Future<HermesTranscriptPage?> _tryReadCanonicalBotChatTranscriptPage(
+    String storedId, {
+    String? cursor,
+    required int limit,
+    CancelToken? cancelToken,
+  }) async {
+    // A page of inline images can be refused for its size: the same page at
+    // half the rows carries half of them.
+    var pageLimit = limit;
+    while (true) {
+      try {
+        return await _readCanonicalBotChatTranscriptPage(
+          storedId,
+          cursor: cursor,
+          limit: pageLimit,
+          cancelToken: cancelToken,
+        );
+      } on HermesResponseTooLargeException {
+        if (pageLimit <= kHermesDesktopTranscriptMinimumPageSize) rethrow;
+        pageLimit = max(
+          kHermesDesktopTranscriptMinimumPageSize,
+          pageLimit ~/ 2,
+        );
+        DebugLogger.warning(
+          'canonical-transcript-page-too-large',
+          scope: 'hermes/desktop',
+          data: {'limit': limit, 'retryLimit': pageLimit},
+        );
+      }
+    }
+  }
+
+  /// [page], a Bot Chat's page read by cursor, with the rows before it read
+  /// back to a question when it holds none (one turn longer than a page): a
+  /// reply shown without its question can be neither retried nor branched
+  /// from. A cursor moves past whole reads, so each read back is kept whole:
+  /// a slice, then at most one page, as for any chat. A question further back
+  /// is left to Show earlier, from where the reads got to. One that answers
+  /// as a reset leaves the page as read.
+  Future<HermesTranscriptPage> _botChatPageFromQuestion(
+    String storedId,
+    HermesTranscriptPage page, {
+    required bool open,
+    CancelToken? cancelToken,
+  }) async {
+    bool holdsQuestion(List<Map<String, dynamic>> rows) =>
+        rows.any((row) => hermesTranscriptUserContent(row) != null);
+    var rows = page.messages;
+    var cursor = page.nextCursor;
+    var limit = kHermesDesktopTranscriptLookBackSlice;
+    final seen = <String>{};
+    var reads = 0;
+    while (cursor != null &&
+        rows.isNotEmpty &&
+        !holdsQuestion(rows) &&
+        seen.add(cursor) &&
+        reads++ < 2) {
+      final HermesTranscriptPage? older;
+      try {
+        older = await _tryReadCanonicalBotChatTranscriptPage(
+          storedId,
+          cursor: cursor,
+          limit: limit,
+          cancelToken: cancelToken,
+        );
+      } on HermesResponseTooLargeException {
+        // On an open, the rows already read are shown as they are.
+        if (!open) rethrow;
+        break;
+      }
+      if (older == null || older.reset) return page;
+      rows = [...older.messages, ...rows];
+      cursor = older.nextCursor;
+      limit = kHermesDesktopTranscriptTailPageSize;
+    }
+    if (identical(rows, page.messages)) return page;
+    return HermesTranscriptPage(
+      messages: rows,
+      hasOlder: cursor != null,
+      nextCursor: cursor,
+      honoredLatest: true,
+      reset: page.reset,
+      byCursor: true,
+    );
+  }
+
+  Future<HermesTranscriptPage?> _readCanonicalBotChatTranscriptPage(
+    String storedId, {
+    String? cursor,
+    required int limit,
+    CancelToken? cancelToken,
+  }) async {
+    try {
+      final rawResult = await _awaitCancelable(
+        _rpc.request<Object?>(
+          'session.transcript',
+          params: {
+            'session_id': storedId,
+            'order': 'latest',
+            'limit': limit,
+            'inline_images': true,
+            'cursor': ?cursor,
+            ..._sessionScope(storedId),
+          },
+        ),
+        cancelToken,
+      );
+      if (rawResult is! Map || rawResult['rows'] is! List) return null;
+      final result = Map<String, dynamic>.from(rawResult);
+      final rows = _objects(result, 'rows');
+      final rawCursor = result['next_cursor'];
+      final nextCursor = rawCursor is String && rawCursor.isNotEmpty
+          ? rawCursor
+          : null;
+      return HermesTranscriptPage(
+        messages: rows,
+        hasOlder: nextCursor != null,
+        nextCursor: nextCursor,
+        honoredLatest: true,
+        reset: result['reset'] == true,
+        byCursor: true,
+      );
+    } on HermesDesktopRpcException catch (error) {
+      if (hermesSlashNeedsCommandDispatch(error) ||
+          error.reason == 'unsupported_method') {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>?> _tryReadCanonicalBotChatFullTranscript(
+    String storedId, {
+    required bool complete,
+    CancelToken? cancelToken,
+  }) async {
+    const pageLimit = kHermesDesktopTranscriptPageSize;
+    const maximum = 10000;
+    final messages = <Map<String, dynamic>>[];
+    String? cursor;
+    var resets = 0;
+    // Cursors already read: pages that cycle back to one would never end.
+    final seen = <String>{};
+    // Every request counts, empty pages and those after a reset too: a
+    // gateway that keeps handing out new cursors for empty pages would
+    // otherwise be read without end.
+    const maximumRequests = 1000;
+    var requests = 0;
+    var limit = pageLimit;
+    try {
+      while (true) {
+        if (++requests > maximumRequests) {
+          if (complete) {
+            throw StateError(
+              'This Hermes chat could not be read whole. Try again.',
+            );
+          }
+          break;
+        }
+        // Long answers and tool results make a page too large for the
+        // socket: the same cursor is read again with fewer rows.
+        final Object? rawResult;
+        try {
+          rawResult = await _awaitCancelable(
+            _rpc.request<Object?>(
+              'session.transcript',
+              params: {
+                'session_id': storedId,
+                'order': 'oldest',
+                'limit': limit,
+                'inline_images': false,
+                'cursor': ?cursor,
+                ..._sessionScope(storedId),
+              },
+            ),
+            cancelToken,
+          );
+        } on HermesResponseTooLargeException {
+          if (limit <= kHermesDesktopTranscriptMinimumPageSize) rethrow;
+          limit = max(kHermesDesktopTranscriptMinimumPageSize, limit ~/ 2);
+          continue;
+        }
+        if (rawResult is! Map || rawResult['rows'] is! List) {
+          // A read for changing the history needs every row: the fallback
+          // reads the whole session, while these pages stop where they stop.
+          if (complete) return null;
+          return messages.isEmpty ? null : messages;
+        }
+        final result = Map<String, dynamic>.from(rawResult);
+        final rawRows = result['rows'];
+        final rows = _objects(result, 'rows');
+        // A row this build cannot read would leave the read short of the
+        // transcript without saying so.
+        if (rows.length != (rawRows as List).length) {
+          if (complete) return null;
+          return messages.isEmpty ? null : messages;
+        }
+        final rawCursor = result['next_cursor'];
+        final nextCursor = rawCursor is String && rawCursor.isNotEmpty
+            ? rawCursor
+            : null;
+        if (result['reset'] == true && cursor != null) {
+          if (++resets > 2) return null;
+          messages.clear();
+          seen.clear();
+        }
+        // An empty page that hands back the cursor it was given is the end,
+        // as a gateway that has nothing more answers.
+        if (rows.isEmpty && nextCursor == cursor) break;
+        // A cursor read again is a page cycle: empty pages that come back to
+        // one would never end.
+        if (nextCursor != null && !seen.add(nextCursor)) {
+          if (complete) {
+            throw StateError(
+              'This Hermes chat could not be read whole. Try again.',
+            );
+          }
+          break;
+        }
+        // An empty page ends the read unless it says there is more: then it
+        // is gone on to, so a whole read is never a prefix.
+        if (rows.isEmpty) {
+          if (nextCursor == null) break;
+          cursor = nextCursor;
+          continue;
+        }
+        if (messages.length + rows.length > maximum) {
+          if (complete) {
+            throw StateError(
+              'This Hermes chat is too long to change from here: it has '
+              'more than $maximum messages.',
+            );
+          }
+          messages.addAll(rows.take(maximum - messages.length));
+          break;
+        }
+        messages.addAll(rows);
+        if (nextCursor == null) break;
+        cursor = nextCursor;
+      }
+      return messages;
+    } on HermesDesktopRpcException catch (error) {
+      if (hermesSlashNeedsCommandDispatch(error) ||
+          error.reason == 'unsupported_method') {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  Future<HermesTranscriptPage> _runtimeGetSessionMessagesPage(
+    String id, {
+    int offset = 0,
+    String? cursor,
+    int? before,
+    int limit = kHermesDesktopTranscriptTailPageSize,
+    CancelToken? cancelToken,
+  }) async {
+    final isInitialTail = offset == 0 && cursor == null;
+    // Asked before the empty page below: a read that was given up is not a
+    // chat with no messages.
+    if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+    if (isInitialTail &&
+        _freshSessionIds.contains(id) &&
+        _bindings.containsKey(id) &&
+        _rpc.isReady &&
+        _bindingSocketGenerations[id] == _rpc.socketGeneration) {
+      return const HermesTranscriptPage(
+        messages: [],
+        hasOlder: false,
+        honoredLatest: true,
+      );
+    }
+    if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+
+    HermesSessionBinding? binding = _bindings[id];
+    if (isInitialTail) {
+      try {
+        binding = await _awaitCancelable(
+          _resume(id, refresh: true),
+          cancelToken,
+        );
+      } on HermesDesktopRpcException catch (error) {
+        final isBotChat = _sessionProfiles.containsKey(id);
+        if (error.deliveryAmbiguous || isBotChat) rethrow;
+        DebugLogger.warning(
+          'session-resume-failed-loading-rest',
+          scope: 'hermes/desktop',
+          data: {
+            'code': error.code,
+            'message': validateHermesBoundedString(
+              error.message,
+              maxCharacters: 200,
+            ),
+          },
+        );
+      }
+    } else if (_sessionProfiles.containsKey(binding?.storedId ?? id) &&
+        !_rpc.isReady) {
+      await _awaitCancelable(_ensureConnected(), cancelToken);
+    }
+    if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+
+    final runtimeId = binding?.runtimeId;
+    final storedId = binding?.storedId ?? id;
+    final hadBufferedEvent =
+        isInitialTail &&
+        runtimeId != null &&
+        _eventBuffer.take(runtimeId).isNotEmpty;
+    final isBotChat = _sessionProfiles.containsKey(storedId);
+
+    Future<HermesTranscriptPage> load() async {
+      if (isBotChat) {
+        if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+        if (_canonical) {
+          final canonicalPage = await _tryReadCanonicalBotChatTranscriptPage(
+            storedId,
+            cursor: cursor,
+            limit: limit,
+            cancelToken: cancelToken,
+          );
+          if (canonicalPage != null) {
+            return _botChatPageFromQuestion(
+              storedId,
+              canonicalPage,
+              open: isInitialTail,
+              cancelToken: cancelToken,
+            );
+          }
+        }
+        // An older page the gateway would not read is no end of the
+        // history: the chat keeps offering it, and says this read failed.
+        if (!isInitialTail) {
+          throw StateError(
+            'Hermes did not read the earlier messages of this chat. Try '
+            'again.',
+          );
+        }
+        final targetRuntime =
+            runtimeId ??
+            (await _awaitCancelable(_resume(storedId), cancelToken)).runtimeId;
+        final history = await _awaitCancelable(
+          _rpc.request<Object?>(
+            'session.history',
+            params: {'session_id': targetRuntime, ..._sessionScope(storedId)},
+          ),
+          cancelToken,
+        );
+        final messages = _objects(history, 'messages');
+        if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+        return HermesTranscriptPage(
+          messages: messages,
+          hasOlder: false,
+          honoredLatest: false,
+        );
+      }
+
+      Future<Map<String, dynamic>> readNewestFirst(
+        int pageOffset,
+        int pageLimit,
+      ) async => _object(
+        await _requestJson(
+          'GET',
+          '/api/sessions/${Uri.encodeComponent(storedId)}/messages',
+          query: {
+            'limit': pageLimit,
+            'offset': pageOffset,
+            'order': 'latest',
+            'include_compacted': true,
+            ..._sessionScope(storedId),
+          },
+          cancelToken: cancelToken,
+        ),
+      );
+      int limitOf(({Map<String, dynamic> response, int usedLimit}) read) {
+        final rawLimit = _object(read.response['pagination'])['limit'];
+        return rawLimit is int && rawLimit > 0 ? rawLimit : read.usedLimit;
+      }
+
+      Future<({List<Map<String, dynamic>> rows, int limit})?> readRows(
+        int at,
+        int pageLimit,
+      ) async {
+        final read = await loadHermesDesktopSingleTranscriptPage(
+          (asked) => readNewestFirst(at, asked),
+          pageSize: pageLimit,
+        );
+        if (!hermesDesktopPageHonorsLatestOrder(read.response)) return null;
+        return (
+          rows: _objects(read.response, 'messages'),
+          limit: limitOf(read),
+        );
+      }
+
+      // [rows], newest first down to the row [nextOffset] counts to, as a
+      // page that opens at a question: a reply shown without its question
+      // can be neither retried nor branched from. Rows before the first
+      // question end an earlier turn, and are left to the older page, which
+      // then starts with them. Rows that hold no question (one turn longer
+      // than a page) read back for one: a slice, then at most one page, each
+      // read checked against the rows held ([readHermesRowsBefore]); null
+      // when one cannot be. A question further back is left to Show earlier,
+      // and the rows read so far are shown, so an open stays a few reads.
+      Future<HermesTranscriptPage?> fromRows(
+        List<Map<String, dynamic>> rows, {
+        required int nextOffset,
+        required bool hasOlder,
+        required int pageLimit,
+        bool lookBack = true,
+      }) async {
+        var pageRows = rows;
+        var leading = const <Map<String, dynamic>>[];
+        var olderRemain = hasOlder;
+        var reachedTo = nextOffset;
+        final firstQuestion = rows.indexWhere(
+          (row) => hermesTranscriptUserContent(row) != null,
+        );
+        if (firstQuestion > 0) {
+          leading = rows.sublist(0, firstQuestion);
+          pageRows = rows.sublist(firstQuestion);
+          reachedTo -= firstQuestion;
+          olderRemain = true;
+        }
+        var readLimit = min(kHermesDesktopTranscriptLookBackSlice, pageLimit);
+        var readsBack = 0;
+        while (lookBack &&
+            readsBack++ < 2 &&
+            firstQuestion < 0 &&
+            olderRemain &&
+            pageRows.isNotEmpty &&
+            hermesTranscriptUserContent(pageRows.first) == null) {
+          final firstRow = hermesTranscriptRowId(pageRows.first);
+          if (firstRow == null) break;
+          final asked = readLimit;
+          readLimit = pageLimit;
+          final ({
+            List<Map<String, dynamic>> older,
+            int anchorIndex,
+            bool more,
+          })?
+          found;
+          try {
+            found = await readHermesRowsBefore(
+              anchor: firstRow,
+              guess: reachedTo - 1,
+              limit: asked,
+              read: readRows,
+            );
+          } on HermesResponseTooLargeException {
+            // On an open, the rows already read are shown as they are.
+            if (!isInitialTail) rethrow;
+            break;
+          }
+          if (found == null) return null;
+          final before = found.older;
+          final question = before.lastIndexWhere(
+            (row) => hermesTranscriptUserContent(row) != null,
+          );
+          final taken = question < 0 ? before : before.sublist(question);
+          if (question > 0) leading = before.sublist(0, question);
+          pageRows = [...taken, ...pageRows];
+          reachedTo = found.anchorIndex + 1 + taken.length;
+          olderRemain = question > 0 || found.more;
+          if (question >= 0) break;
+        }
+        return HermesTranscriptPage(
+          messages: pageRows,
+          hasOlder: olderRemain,
+          nextOffset: olderRemain ? reachedTo : null,
+          honoredLatest: true,
+          leading: leading,
+        );
+      }
+
+      // An older page joins the rows the caller holds only where it meets
+      // them: read from [before]'s last known place, checked by row id, and
+      // failed rather than joined when it cannot be found.
+      if (before != null && !isInitialTail) {
+        for (var attempt = 0; attempt < 3; attempt++) {
+          final found = await readHermesRowsBefore(
+            anchor: before,
+            guess: offset - 1,
+            limit: limit,
+            read: readRows,
+          );
+          if (found == null) break;
+          final page = await fromRows(
+            found.older,
+            nextOffset: found.anchorIndex + 1 + found.older.length,
+            hasOlder: found.more,
+            pageLimit: limit,
+          );
+          if (page != null) return page;
+        }
+        throw StateError(
+          'This Hermes chat changed while its earlier messages were read. '
+          'Try again.',
+        );
+      }
+
+      final fetched = await loadHermesDesktopSingleTranscriptPage(
+        (pageLimit) => readNewestFirst(offset, pageLimit),
+        pageSize: limit,
+      );
+      final response = fetched.response;
+      final rows = _objects(response, 'messages');
+      if (hermesDesktopPageHonorsLatestOrder(response)) {
+        // Reads behind the page that no longer meet it start again from a
+        // fresh page, a few times; past that the page is shown as read.
+        var shown = fetched;
+        HermesTranscriptPage? asRead;
+        for (var attempt = 0; attempt < 3; attempt++) {
+          if (attempt > 0) {
+            final again = await loadHermesDesktopSingleTranscriptPage(
+              (pageLimit) => readNewestFirst(offset, pageLimit),
+              pageSize: limit,
+            );
+            if (!hermesDesktopPageHonorsLatestOrder(again.response)) break;
+            shown = again;
+          }
+          final shownRows = _objects(shown.response, 'messages');
+          final shownLimit = limitOf(shown);
+          final rawOffset = _object(shown.response['pagination'])['offset'];
+          final from = rawOffset is int && rawOffset >= 0 ? rawOffset : offset;
+          Future<HermesTranscriptPage?> pageOf({bool lookBack = true}) =>
+              fromRows(
+                shownRows,
+                nextOffset: from + shownRows.length,
+                hasOlder: shownRows.length >= shownLimit,
+                pageLimit: shownLimit,
+                lookBack: lookBack,
+              );
+          final page = await pageOf();
+          if (page != null) return page;
+          asRead = (await pageOf(lookBack: false))!;
+        }
+        return asRead!;
+      }
+      // Legacy gateway ignored `order=latest` and returned oldest-first rows.
+      if (!isInitialTail) {
+        return const HermesTranscriptPage(
+          messages: [],
+          hasOlder: false,
+          honoredLatest: false,
+        );
+      }
+      // A gateway that caps a page below what was asked says so in its own
+      // `pagination.limit`: a page that is full at that cap is not the end.
+      final pagination = response['pagination'];
+      final rawLimit = pagination is Map ? pagination['limit'] : null;
+      final effectiveLimit = rawLimit is int && rawLimit > 0
+          ? rawLimit
+          : fetched.usedLimit;
+      if (rows.length < effectiveLimit) {
+        return HermesTranscriptPage(
+          messages: rows,
+          hasOlder: false,
+          honoredLatest: false,
+        );
+      }
+      final all = await loadHermesDesktopTranscriptPages(
+        (pageOffset, pageLimit) async => _objects(
+          await _requestJson(
+            'GET',
+            '/api/sessions/${Uri.encodeComponent(storedId)}/messages',
+            query: {
+              'limit': pageLimit,
+              'offset': pageOffset,
+              'order': 'oldest',
+              'include_compacted': true,
+              ..._sessionScope(storedId),
+            },
+            cancelToken: cancelToken,
+          ),
+          'messages',
+        ),
+        pageSize: effectiveLimit,
+        initialMessages: rows,
+      );
+      return HermesTranscriptPage(
+        messages: all,
+        hasOlder: false,
+        honoredLatest: false,
+      );
+    }
+
+    var forceReload = hadBufferedEvent;
+    late HermesTranscriptPage page;
+    final maxAttempts = isInitialTail ? 2 : 1;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      page = await load();
+      final arrivedDuringLoad =
+          isInitialTail &&
+          runtimeId != null &&
+          _eventBuffer.take(runtimeId).isNotEmpty;
+      if (!forceReload && !arrivedDuringLoad) break;
+      forceReload = false;
+      if (attempt == maxAttempts - 1) _emitTranscriptChange(id);
+    }
+    if (isInitialTail && binding == null) {
+      _emitTurnState(HermesDesktopTurnState.idle);
+    }
+    return page;
   }
 
   Future<List<HermesPendingDesktopDecision>> _runtimePendingDecisionsForSession(
@@ -646,16 +1334,17 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       await _canonicalMutate(binding, 'rename', {
         'title': title,
       }, fenceGeneration: false);
-      return;
+    } else {
+      await _rpc.request<Object?>(
+        'session.title',
+        params: {
+          'session_id': binding.runtimeId,
+          'title': title,
+          ..._sessionScope(binding.storedId),
+        },
+      );
     }
-    await _rpc.request<Object?>(
-      'session.title',
-      params: {
-        'session_id': binding.runtimeId,
-        'title': title,
-        ..._sessionScope(binding.storedId),
-      },
-    );
+    _adoptSessionTitle(binding.storedId, title);
   }
 
   Future<void> _runtimeDeleteSession(
@@ -732,11 +1421,13 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   }) async {
     final flags = <String, Object?>{
       'pinned': ?pinned,
       'archived': ?archived,
       'hidden': ?hidden,
+      'unread': ?unread,
     };
     if (flags.isEmpty) return;
     await _fencedSessionWrite(
@@ -957,6 +1648,25 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
 
   Future<bool> _runtimeUndoLastTurn(String id, {int? rowId}) async {
     final binding = await _resume(id);
+    try {
+      return await _undoLastTurnOf(binding, id, rowId: rowId);
+    } on HermesDesktopRpcException catch (error) {
+      // Sent, with no answer back: it may have taken the turn off. A read
+      // of the session out meanwhile is not kept.
+      if (error.deliveryAmbiguous) {
+        _lastTranscripts
+          ..remove(id)
+          ..remove(binding.storedId);
+      }
+      rethrow;
+    }
+  }
+
+  Future<bool> _undoLastTurnOf(
+    HermesSessionBinding binding,
+    String id, {
+    int? rowId,
+  }) async {
     _lastTranscripts
       ..remove(id)
       ..remove(binding.storedId);

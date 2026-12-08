@@ -1,0 +1,11 @@
+{
+  "themeMode": "dark",
+  "themePaletteId": "t3_chat",
+  "uiFontSize": 16,
+  "localeCode": "zh-Hant",
+  "drawerShowPinned": false,
+  "drawerShowFolders": true,
+  "drawerShowRecent": false,
+  "hermesShowBots": false,
+  "hermesShowRooms": true
+}

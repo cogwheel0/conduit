@@ -183,6 +183,13 @@ Future<bool> dispatchHermesTurn({
   void Function(String code)? onSessionRefused,
   void Function(HermesModelSwitchDeclined declined)? onModelSwitchDeclined,
   void Function()? onQueued,
+
+  /// Hermes took the turn: its prompt is the session's from now on, even if
+  /// the turn is stopped.
+  void Function()? onTurnAccepted,
+
+  /// Hermes named the row it stored the turn's prompt in.
+  void Function(int rowId)? onPromptStored,
   required void Function(String content) appendContent,
   void Function(String content)? replaceContent,
   required void Function(ChatStatusUpdate update) appendStatus,
@@ -251,6 +258,17 @@ Future<bool> dispatchHermesTurn({
     finishStreaming();
     completeStreamingUi();
     return false;
+  }
+  // A turn that ends before its prompt reaches Hermes leaves it unsent.
+  if (responseStream.promptAccepted?.call() ?? true) {
+    try {
+      onTurnAccepted?.call();
+    } catch (_) {
+      DebugLogger.error(
+        'turn-accepted-callback-failed',
+        scope: 'hermes/transport',
+      );
+    }
   }
 
   if (responseCancelToken.isCancelled) {
@@ -355,6 +373,8 @@ Future<bool> dispatchHermesTurn({
           finalOutput = text;
         case HermesComposerPrefill(:final text):
           prefillComposer?.call(text);
+        case HermesPromptStored(:final rowId):
+          onPromptStored?.call(rowId);
         case HermesResponseCreated(:final responseId):
           final announcedId = _validatedHermesOpaqueIdentifier(
             responseId,
@@ -2159,6 +2179,9 @@ void _handleEvent(
     case HermesComposerPrefill():
       break;
 
+    case HermesPromptStored():
+      break;
+
     case HermesLifecycle():
       // Lifecycle transitions are advisory; terminal ones also emit RunDone.
       break;
@@ -2416,6 +2439,13 @@ HermesErrorSurface? hermesErrorSurfaceOf(ChatMessage message) {
 /// The card for an API server refusal Conduit can classify, or null when
 /// the plain explanation is all there is to say.
 HermesErrorSurface? hermesApiErrorSurface(Object error) {
+  if (error is HermesGatewaySignInRequired) {
+    return const HermesErrorSurface(
+      layer: HermesErrorLayer.gateway,
+      code: kHermesGatewaySignInRequiredCode,
+      retryable: false,
+    );
+  }
   if (error is! HermesApiException) return null;
   switch (error.code) {
     case HermesApiErrorCode.notFound:
@@ -2455,6 +2485,7 @@ String _friendlyError(Object e) {
   if (e is HermesModelSwitchHeld) return e.message;
   if (e is HermesModelSwitchDeclined) return e.message;
   if (e is HermesDesktopGatewayStartingException) return e.message;
+  if (e is HermesGatewaySignInRequired) return e.message;
   if (e is FormatException) return 'Hermes returned an invalid response.';
   if (e is HermesApiException) {
     final refusal = hermesApiRefusalMessage(e);

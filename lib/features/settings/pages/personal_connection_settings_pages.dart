@@ -132,7 +132,8 @@ NativeSheetDetailConfig buildPersonalConnectionsPage(
   const pageId = personalConnectionsPageId;
   const key = personalConnectionsListKey;
   final block = state.block;
-  if (!state.advanced || block != null) {
+  final moved = block == PersonalConnectionsBlock.movedToTether;
+  if (!state.advanced || (block != null && !moved)) {
     return NativeSheetDetailConfig(
       id: pageId,
       title: l10n.personalConnectionsTitle,
@@ -171,6 +172,7 @@ NativeSheetDetailConfig buildPersonalConnectionsPage(
       ],
     );
   }
+  if (moved) return _movedPage(l10n, snapshot);
   NativeSheetSectionConfig section(
     PersonalConnectionKind kind, {
     required String title,
@@ -254,6 +256,66 @@ NativeSheetDetailConfig buildPersonalConnectionsPage(
   );
 }
 
+/// The page on a server that moved personal connections to Tether: why
+/// they no longer apply, and the saved ones as they are, to read only.
+NativeSheetDetailConfig _movedPage(
+  AppLocalizations l10n,
+  PersonalConnectionsSnapshot snapshot,
+) {
+  const pageId = personalConnectionsPageId;
+  final saved = snapshot.toolServers.isNotEmpty || snapshot.terminals.isNotEmpty;
+  NativeSheetSectionConfig? section(PersonalConnectionKind kind, String title) {
+    final entries = snapshot.entriesOf(kind);
+    if (entries.isEmpty) return null;
+    return NativeSheetSectionConfig(
+      title: title,
+      items: [
+        for (final entry in entries)
+          _note(
+            personalConnectionRowId(
+              'saved',
+              personalConnectionEditorKey(kind, entry.identity),
+            ),
+            entry.displayName,
+            kind == PersonalConnectionKind.toolServer
+                ? 'wrench.and.screwdriver'
+                : 'terminal',
+            _entrySubtitle(l10n, entry, entry.enabled),
+          ),
+      ],
+    );
+  }
+
+  return NativeSheetDetailConfig(
+    id: pageId,
+    title: l10n.personalConnectionsTitle,
+    sections: [
+      NativeSheetSectionConfig(
+        footer: saved ? l10n.personalConnectionsSavedListUnused : null,
+        items: [
+          _note('$pageId-moved', l10n.personalConnectionsMovedToTether),
+        ],
+      ),
+      ?section(PersonalConnectionKind.toolServer, l10n.toolServers),
+      ?section(
+        PersonalConnectionKind.terminal,
+        l10n.personalConnectionsTerminals,
+      ),
+    ],
+  );
+}
+
+String _entrySubtitle(
+  AppLocalizations l10n,
+  PersonalConnectionEntry entry,
+  bool enabled,
+) => [
+  entry.editable
+      ? personalConnectionPublicEndpoint(entry.url)
+      : l10n.personalConnectionsUnsupported,
+  if (!enabled) l10n.disabled,
+].join('\n');
+
 NativeSheetItemConfig _entryRow(
   AppLocalizations l10n,
   PersonalConnectionsListState state,
@@ -265,12 +327,7 @@ NativeSheetItemConfig _entryRow(
   return NativeSheetItemConfig(
     id: personalConnectionEditorPageId(entry.kind, entry.identity),
     title: entry.displayName,
-    subtitle: [
-      entry.editable
-          ? personalConnectionPublicEndpoint(entry.url)
-          : l10n.personalConnectionsUnsupported,
-      if (!enabled) l10n.disabled,
-    ].join('\n'),
+    subtitle: _entrySubtitle(l10n, entry, enabled),
     sfSymbol: entry.kind == PersonalConnectionKind.toolServer
         ? 'wrench.and.screwdriver'
         : 'terminal',
@@ -330,6 +387,10 @@ final class _ConnectionEditor {
   List<Object?>? start;
   bool initialized = false;
 
+  /// The list a save or test was refused against because the entry had
+  /// changed: the form fills again from the next list read, not this one.
+  PersonalConnectionsSnapshot? refusedOn;
+
   String name = '';
   String description = '';
   String url = '';
@@ -364,6 +425,24 @@ final class _ConnectionEditor {
   bool get hasStoredKey =>
       (existing?.raw['key']?.toString() ?? '').trim().isNotEmpty;
 
+  /// Whether Save removes the stored key that the form keeps, because the
+  /// edit moves the connection, or where its document is fetched from, to
+  /// another origin.
+  bool get keyGoesWithMove {
+    final stored = existing?.raw;
+    final opened = this.opened;
+    if (stored == null ||
+        opened == null ||
+        !hasStoredKey ||
+        keyMode != PersonalConnectionSecretMode.keep) {
+      return false;
+    }
+    final edit = patch(opened);
+    return !edit.containsKey('key') &&
+        (mergePersonalConnectionEdit(stored, edit)['key']?.toString() ?? '')
+            .isEmpty;
+  }
+
   List<Object?> values() => [
     name,
     description,
@@ -387,6 +466,8 @@ final class _ConnectionEditor {
   /// Fills the form from [snapshot] once, then follows the entry through
   /// later reads of the list, within the account that opened the form.
   void initialize(PersonalConnectionsSnapshot snapshot) {
+    if (identical(snapshot, refusedOn)) return;
+    refusedOn = null;
     owner ??= snapshot.session;
     if (initialized) {
       if (ownerChanged) return;
@@ -417,7 +498,11 @@ final class _ConnectionEditor {
     if (entry == null) return;
     initialized = true;
     opened = entry.raw;
+    // Every field comes from the entry, the key text too: a form filled
+    // again (after a save refused because the entry changed) shows nothing
+    // typed that the next save would leave out.
     keyMode = PersonalConnectionSecretMode.keep;
+    keyText = '';
     if (isTool) {
       final draft = PersonalToolServerDraft.fromEntry(entry.raw);
       name = draft.name;
@@ -683,6 +768,7 @@ NativeSheetDetailConfig _buildEditorPage(
   final errors = editor.fieldErrors(l10n);
   final showKey = !editor.isTool || editor.authType == 'bearer';
   final removing = editor.keyMode == PersonalConnectionSecretMode.clear;
+  final keyGoes = editor.keyGoesWithMove;
   final keeping =
       editor.keyMode == PersonalConnectionSecretMode.keep &&
       editor.hasStoredKey;
@@ -767,16 +853,23 @@ NativeSheetDetailConfig _buildEditorPage(
               sfSymbol: 'key',
               kind: NativeSheetItemKind.secureTextField,
               value: editor.keyText,
+              // The removal at another address is too long for the
+              // one-line field, so it wraps below it.
+              subtitle: keyGoes
+                  ? l10n.personalConnectionsKeyRemovedForNewAddress
+                  : null,
               // The stored key never reaches the form; the placeholder says
               // what happens to it instead.
               placeholder: removing
                   ? l10n.personalConnectionsKeyWillRemove
-                  : keeping
+                  : keeping && !keyGoes
                   ? l10n.personalConnectionsKeyKept
                   : l10n.apiKey,
               disabled: removing,
             ),
-          if (showKey && editor.hasStoredKey)
+          // At another origin the saved key goes unless one is typed: there
+          // is no keeping it, and nothing for Remove to do.
+          if (showKey && editor.hasStoredKey && !keyGoes)
             NativeSheetItemConfig(
               id: personalConnectionRowId('key-mode', key),
               title: removing
@@ -943,6 +1036,7 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
     void redraw(Object? _, Object? _) => _queueRedraw();
     _following.addAll([
       _ref.listen(personalConnectionsProvider, redraw),
+      _ref.listen(movedPersonalConnectionsProvider, redraw),
       _ref.listen(personalConnectionsAccessProvider, redraw),
       _ref.listen(personalConnectionsSessionProvider, redraw),
       _ref.listen(personalSelectionNoticeProvider, redraw),
@@ -979,11 +1073,15 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
   }
 
   Future<void> _applyList(AppLocalizations l10n) async {
-    final connections = _ref.read(personalConnectionsProvider);
+    final block = _ref.read(personalConnectionsAccessProvider).block;
+    final moved = block == PersonalConnectionsBlock.movedToTether;
+    final connections = moved
+        ? _ref.read(movedPersonalConnectionsProvider)
+        : _ref.read(personalConnectionsProvider);
     final snapshot = connections.asData?.value;
     final state = PersonalConnectionsListState(
       advanced: _ref.read(appSettingsProvider).advancedFeaturesEnabled,
-      block: _ref.read(personalConnectionsAccessProvider).block,
+      block: block,
       snapshot: snapshot,
       loading: connections.isLoading,
       failed: connections.hasError && snapshot == null,
@@ -993,26 +1091,29 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
       notice: _notice,
       noticeIsError: _noticeIsError,
     );
-    _drawnFor = snapshot?.session;
+    // A list to read only has no switches to act for anyone.
+    _drawnFor = moved ? null : snapshot?.session;
     await _surface.applyDetail(
       buildPersonalConnectionsPage(l10n, state),
       detailSheets: [
-        for (final kind in PersonalConnectionKind.values) ...[
-          for (final entry
-              in snapshot?.entriesOf(kind) ?? const <PersonalConnectionEntry>[])
+        if (!moved)
+          for (final kind in PersonalConnectionKind.values) ...[
+            for (final entry
+                in snapshot?.entriesOf(kind) ??
+                    const <PersonalConnectionEntry>[])
+              buildNativeLoadingDetail(
+                l10n: l10n,
+                id: personalConnectionEditorPageId(kind, entry.identity),
+                title: entry.displayName,
+              ),
             buildNativeLoadingDetail(
               l10n: l10n,
-              id: personalConnectionEditorPageId(kind, entry.identity),
-              title: entry.displayName,
+              id: personalConnectionEditorPageId(kind, null),
+              title: kind == PersonalConnectionKind.toolServer
+                  ? l10n.personalConnectionsAddToolServer
+                  : l10n.personalConnectionsAddTerminal,
             ),
-          buildNativeLoadingDetail(
-            l10n: l10n,
-            id: personalConnectionEditorPageId(kind, null),
-            title: kind == PersonalConnectionKind.toolServer
-                ? l10n.personalConnectionsAddToolServer
-                : l10n.personalConnectionsAddTerminal,
-          ),
-        ],
+          ],
       ],
     );
   }
@@ -1111,6 +1212,8 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
         existing.identity,
         patch,
         stampKey: editor.isTool ? editor.stampKey : null,
+        // Refused if the entry changed since this form opened it.
+        fingerprint: personalConnectionFingerprint(opened),
       );
     } else {
       return;
@@ -1141,10 +1244,29 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
       editor
         ..message = personalConnectionSaveError(l10n, error)
         ..messageIsError = true;
+      if (error case PersonalConnectionEditException(
+        failure: PersonalConnectionEditFailure.changed,
+      )) {
+        // A Test result was about the values refused; the entry the form
+        // fills with now was not tested.
+        editor
+          ..test = _TestState.idle
+          ..testText = null;
+        _reloadChanged(editor);
+      }
     } finally {
       editor.saving = false;
     }
     await _applyEditor(l10n, editor);
+  }
+
+  /// [editor]'s entry changed since it opened it: the form fills again from
+  /// the entry as the list now has it.
+  void _reloadChanged(_ConnectionEditor editor) {
+    editor
+      ..refusedOn = _ref.read(personalConnectionsProvider).asData?.value
+      ..initialized = false;
+    _ref.invalidate(personalConnectionsProvider);
   }
 
   Future<void> _test(AppLocalizations l10n, _ConnectionEditor editor) async {
@@ -1160,9 +1282,16 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
     }
     final existing = editor.existing;
     final opened = editor.opened;
-    final entry = existing == null || opened == null
-        ? editor.newEntry()
-        : mergePersonalConnectionPatch(existing.raw, editor.patch(opened));
+    // A stored entry is tested as Save would store the form, against the
+    // settings read again: refused once the entry changed since this form
+    // opened it, so a stale form's key is sent nowhere.
+    final edit = existing == null || opened == null
+        ? null
+        : PatchPersonalConnection(
+            existing.identity,
+            editor.patch(opened),
+            fingerprint: personalConnectionFingerprint(opened),
+          );
     editor
       ..attempted = true
       ..test = _TestState.testing
@@ -1171,11 +1300,13 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
     await _applyEditor(l10n, editor);
     final revision = editor.revision;
     try {
-      final result = await _controller.testConnection(
-        owner,
-        editor.kind,
-        entry,
-      );
+      final result = edit == null
+          ? await _controller.testConnection(
+              owner,
+              editor.kind,
+              editor.newEntry(),
+            )
+          : await _controller.testEdit(owner, editor.kind, edit);
       if (!identical(_editors[editor.key], editor)) return;
       // Edited while it was tested: the answer is about other values.
       if (editor.revision != revision) return;
@@ -1196,6 +1327,11 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
       editor
         ..test = _TestState.failed
         ..testText = personalConnectionSaveError(l10n, error);
+      if (error case PersonalConnectionEditException(
+        failure: PersonalConnectionEditFailure.changed,
+      )) {
+        _reloadChanged(editor);
+      }
     }
     await _applyEditor(l10n, editor);
   }
@@ -1291,7 +1427,9 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
     if (key == personalConnectionsListKey) {
       switch (field) {
         case 'retry':
-          _ref.invalidate(personalConnectionsProvider);
+          _ref
+            ..invalidate(personalConnectionsProvider)
+            ..invalidate(movedPersonalConnectionsProvider);
         case 'cleared-ok':
           _ref.read(personalSelectionNoticeProvider.notifier).clear();
       }
@@ -1313,6 +1451,7 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
         editor.attempted ||
         editor.test != _TestState.idle ||
         editor.message != null;
+    final keyGoes = editor.keyGoesWithMove;
     switch (field) {
       case 'name' when value is String:
         editor.name = value;
@@ -1370,8 +1509,11 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
         return true;
     }
     editor.changed();
-    // An issue, test result or message on show follows the text.
-    if (shown) await _applyEditor(l10n, editor);
+    // An issue, test result or message on show follows the text, and so
+    // does what Save does to the saved key.
+    if (shown || editor.keyGoesWithMove != keyGoes) {
+      await _applyEditor(l10n, editor);
+    }
     return true;
   }
 }

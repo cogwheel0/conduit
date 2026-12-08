@@ -96,8 +96,8 @@ abstract class _ApiServiceBase {
     String channelId,
     String messageId,
   );
-  Future<ServerUserSettings> getServerUserSettingsModel();
-  Future<bool> deleteChatRaw(String id);
+  Future<Map<String, dynamic>> getUserSettings({ApiAuthSnapshot? authSnapshot});
+  Future<bool> deleteChatRaw(String id, {ApiAuthSnapshot? authSnapshot});
   Future<Map<String, dynamic>?> getChatRaw(
     String id, {
     ApiAuthSnapshot? authSnapshot,
@@ -121,14 +121,53 @@ abstract class _ApiServiceBase {
   late final ApiAuthInterceptor _authInterceptor;
   Future<void> _userSettingsMutationQueue = Future<void>.value();
   bool _disposed = false;
+
+  /// Whether [dispose] or [closeNow] ran: a new request on this client is
+  /// refused before anything is sent.
+  bool get isDisposed => _disposed;
+
+  /// Ends each held-reply wait still running ([_awaitHeldReply]), for
+  /// [closeNow].
+  final Set<void Function()> _heldReplyWaits = <void Function()>{};
+
+  /// Set by [closeNow], for a held-reply wait first listened to after it.
+  bool _closedNow = false;
   _ChatRequestMetadataFormat? _chatRequestMetadataFormat;
   bool _runsOutletFiltersInline = false;
+  // Whether chat requests carry `model_item` and `tool_servers`: null until
+  // the server's version, or a refusal of them, says.
+  bool? _sendsClientModelFields;
+  // Whether the server holds messages sent under a running reply, and reads
+  // `regeneration_message_id`: null until its version says.
+  bool? _holdsMessages;
+  // Whether the server holds such a message only when its request asks with
+  // `queue`: null until its version says.
+  bool? _queuesMessages;
+  // Whether the server serves its terminals at `/api/v1/machines`: null until
+  // its version says.
+  bool? _servesMachines;
+  // Whether the server calls a reply still running a run
+  // ([ServerVersionCompat.runsVersion]): null until its version says.
+  bool? _servesRuns;
+  // What memory is for an account with no Memory setting of its own: null
+  // until a signed-in read of `/api/config`, or the app's saved copy of one
+  // ([seedMemoryDefault]), says.
+  bool? _memoryDefault;
+  final StreamController<void> _memoryDefaultChanges =
+      StreamController<void>.broadcast();
+  // The [getBackendConfig] reads under way, each settling once the config
+  // answers or the read fails: any of them can tell it.
+  final Set<Future<void>> _backendConfigReads = <Future<void>>{};
+  // Whether `/api/config` has answered with a version that can be told, and
+  // the read of it a request is waiting on.
+  bool _serverVersionRead = false;
+  Future<void>? _serverVersionReading;
   // Public getter for dio instance
   Dio get dio => _dio;
   // Public getter for base URL
   String get baseUrl => serverConfig.url;
   // Callback to notify when auth token becomes invalid
-  void Function()? onAuthTokenInvalid;
+  void Function(AuthFailureKind kind)? onAuthTokenInvalid;
   // New callback for the unified auth state manager
   Future<void> Function()? onTokenInvalidated;
   _ApiServiceBase({
@@ -308,6 +347,11 @@ abstract class _ApiServiceBase {
   /// request from silently adopting a later account's token on the same
   /// [ApiService] instance.
   ApiAuthSnapshot captureAuthSnapshot() => _authInterceptor.captureSnapshot();
+
+  /// Whether a request bound to [authSnapshot] would still be sent: false
+  /// once another session has replaced it.
+  bool authSnapshotIsCurrent(ApiAuthSnapshot authSnapshot) =>
+      _authInterceptor.snapshotIsCurrent(authSnapshot);
   Options _withAuthSnapshot(Options options, ApiAuthSnapshot? authSnapshot) {
     if (authSnapshot == null) return options;
     options.extra = <String, dynamic>{
@@ -674,9 +718,13 @@ abstract class _ApiServiceBase {
   /// a local message list, preserving server-only history fields.
   Future<void> _deleteConversationMessageByHistoryRewrite(
     String conversationId,
-    String messageId,
-  ) async {
-    final response = await _dio.get('/api/v1/chats/$conversationId');
+    String messageId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    final response = await _dio.get(
+      '/api/v1/chats/$conversationId',
+      options: _withAuthSnapshot(Options(), authSnapshot),
+    );
     final rawConversation = _coerceJsonMap(response.data);
     final rawChat = _coerceJsonMap(rawConversation?['chat']);
     if (rawConversation == null || rawChat == null) {
@@ -721,7 +769,11 @@ abstract class _ApiServiceBase {
     }
     chat['history'] = history;
 
-    await _dio.post('/api/v1/chats/$conversationId', data: {'chat': chat});
+    await _dio.post(
+      '/api/v1/chats/$conversationId',
+      data: {'chat': chat},
+      options: _withAuthSnapshot(Options(), authSnapshot),
+    );
   }
 
   Future<void> _persistLegacyPendingTurn({
@@ -730,13 +782,17 @@ abstract class _ApiServiceBase {
     required String model,
     required Map<String, dynamic> userMessage,
     Map<String, dynamic>? modelItem,
+    ApiAuthSnapshot? authSnapshot,
   }) async {
     _traceApi(
       'Persisting legacy pending turn for chat=$conversationId '
       'assistant=$assistantMessageId',
     );
 
-    final response = await _dio.get('/api/v1/chats/$conversationId');
+    final response = await _dio.get(
+      '/api/v1/chats/$conversationId',
+      options: _withAuthSnapshot(Options(), authSnapshot),
+    );
     final rawConversation = _coerceJsonMap(response.data);
     final rawChat = _coerceJsonMap(rawConversation?['chat']);
     if (rawConversation == null || rawChat == null) {
@@ -840,7 +896,11 @@ abstract class _ApiServiceBase {
     }
     chat['models'] = models;
 
-    await _dio.post('/api/v1/chats/$conversationId', data: {'chat': chat});
+    await _dio.post(
+      '/api/v1/chats/$conversationId',
+      data: {'chat': chat},
+      options: _withAuthSnapshot(Options(), authSnapshot),
+    );
   }
 
   Future<void> _setConversationToggle({
@@ -1242,6 +1302,118 @@ abstract class _ApiServiceBase {
         normalized.contains('validation');
   }
 
+  /// Reads the server's version from `/api/config` for a request whose shape
+  /// depends on it, unless a read has already told it. Requests waiting at
+  /// once share one read, and wait at most 5 seconds: one that fails, takes
+  /// longer, or finds no version that can be told leaves the version unknown,
+  /// and a later request reads it again.
+  /// Whether the server serves its own terminals at `/api/v1/machines`
+  /// (Open WebUI 0.13.5 and later), or null when its version cannot be told.
+  Future<bool?> servesMachines() async {
+    await _readServerVersionIfUnknown();
+    return _servesMachines;
+  }
+
+  /// Whether the server calls a reply still running a run (Open WebUI 0.14.0
+  /// and later), reading its version when no read has told it. False while
+  /// the version cannot be told: the request then goes as to an older server.
+  Future<bool> _servesRunsNow() async {
+    await _readServerVersionIfUnknown();
+    return _servesRuns == true;
+  }
+
+  /// The route that lists (`''`) or resumes (`/resume`) the replies still
+  /// running in the chat whose path segment is [chat].
+  Future<String> _chatRunsPath(String chat, [String action = '']) async =>
+      await _servesRunsNow()
+      ? '/api/v1/chats/$chat/runs$action'
+      : '/api/tasks/chat/$chat$action';
+
+  /// The route that stops the replies running in the chat whose path segment
+  /// is [chat]. A stop never waits for a read of the version: the send it
+  /// stops, or the app's own read of the server's config, has told it.
+  String _chatRunsCancelPath(String chat) => _servesRuns == true
+      ? '/api/v1/chats/$chat/runs/cancel'
+      : '/api/tasks/chat/$chat/stop';
+
+  /// The route that stops the one reply [runId], which only an
+  /// administrator may ask. As [_chatRunsCancelPath], it waits for no read.
+  String _runCancelPath(String runId) => _servesRuns == true
+      ? '/api/v1/runs/$runId/cancel'
+      : '/api/tasks/stop/$runId';
+
+  /// The route of background generation [name] (`title`, `tags`, `moa`).
+  Future<String> _systemModelPath(String name) async =>
+      '/api/v1/${await _servesRunsNow() ? 'system_model' : 'tasks'}'
+      '/$name/completions';
+
+  /// Whether the server is known to hold a message sent under a reply still
+  /// running only when its request asks with `queue` (Open WebUI 0.13.5 and
+  /// later). False while its version is not known.
+  bool get queuesHeldMessages => _queuesMessages == true;
+
+  Future<void> _readServerVersionIfUnknown() async {
+    if (_serverVersionRead) return;
+    await _readServerConfig();
+  }
+
+  /// Reads `/api/config`, on the same terms as the version, when neither a
+  /// read under way nor an earlier one has told this client the server's
+  /// memory default.
+  Future<void> _readMemoryDefaultIfUnknown() async {
+    await _awaitBackendConfigReadIfUnknown();
+    if (_memoryDefault == null) await _readServerConfig();
+  }
+
+  /// Waits at most 5 seconds in all for the [getBackendConfig] reads under
+  /// way while this client knows no memory default, as on a first launch
+  /// with no saved config.
+  Future<void> _awaitBackendConfigReadIfUnknown() async {
+    final waited = clock.stopwatch()..start();
+    while (_memoryDefault == null && _backendConfigReads.isNotEmpty) {
+      final left = const Duration(seconds: 5) - waited.elapsed;
+      if (left <= Duration.zero) return;
+      await Future.any(_backendConfigReads.toList())
+          .timeout(left, onTimeout: () {});
+    }
+  }
+
+  /// Takes the server's memory default from [config], the app's saved copy
+  /// of the server's last answer, until a read of this client's own says:
+  /// a send right after launch, or after that read fails, then follows it.
+  /// What memory is for an account with no Memory setting of its own, as a
+  /// send reads it; [memoryDefaultChanges] tells when that changes.
+  bool get serverMemoryDefault => _memoryDefault == true;
+
+  Stream<void> get memoryDefaultChanges => _memoryDefaultChanges.stream;
+
+  void seedMemoryDefault(BackendConfig config) {
+    if (_memoryDefault != null) return;
+    _setMemoryDefault(config.version, config.enableMemories);
+  }
+
+  Future<void> _readServerConfig() async {
+    final reading = _serverVersionReading ??= () async {
+      try {
+        final response = await _dio.get('/api/config');
+        final data = response.data is String && response.data != ''
+            ? json.decode(response.data as String)
+            : response.data;
+        if (data is Map) {
+          _setChatRequestMetadataFormatFromVersion(data['version']);
+          _setMemoryDefaultFromConfig(data);
+        }
+      } finally {
+        _serverVersionReading = null;
+      }
+    }();
+    try {
+      await reading.timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Unknown: the request goes as to a server older than 0.13.4.
+    }
+  }
+
   void _setChatRequestMetadataFormatFromVersion(dynamic rawVersion) {
     final inferred = _inferChatRequestMetadataFormatFromVersion(rawVersion);
     // Open WebUI 0.9 moved outlet filters into completion itself. Keep this
@@ -1249,6 +1421,74 @@ abstract class _ApiServiceBase {
     _runsOutletFiltersInline = inferred == _ChatRequestMetadataFormat.modernV09;
     if (inferred != null) {
       _chatRequestMetadataFormat = inferred;
+    }
+    final passedOn = ServerVersionCompat.knownAtLeast(
+      rawVersion?.toString(),
+      ServerVersionCompat.clientModelFieldsPassedOnVersion,
+    );
+    if (passedOn != null) {
+      _sendsClientModelFields = !passedOn;
+    }
+    final holdsMessages = ServerVersionCompat.knownAtLeast(
+      rawVersion?.toString(),
+      ServerVersionCompat.heldMessagesVersion,
+    );
+    if (holdsMessages != null) {
+      _holdsMessages = holdsMessages;
+      _serverVersionRead = true;
+    }
+    final queuesMessages = ServerVersionCompat.knownAtLeast(
+      rawVersion?.toString(),
+      ServerVersionCompat.queuedMessagesVersion,
+    );
+    if (queuesMessages != null) _queuesMessages = queuesMessages;
+    final servesMachines = ServerVersionCompat.knownAtLeast(
+      rawVersion?.toString(),
+      ServerVersionCompat.machinesVersion,
+    );
+    if (servesMachines != null) _servesMachines = servesMachines;
+    final servesRuns = ServerVersionCompat.knownAtLeast(
+      rawVersion?.toString(),
+      ServerVersionCompat.runsVersion,
+    );
+    if (servesRuns != null) _setServesRuns(servesRuns);
+  }
+
+  void _setServesRuns(bool servesRuns) {
+    // What an older route refused says nothing of the routes this one has.
+    if (servesRuns && _servesRuns != true) {
+      _temporaryChatResumeUnsupportedAt = null;
+    }
+    _servesRuns = servesRuns;
+  }
+
+  /// Open WebUI's web client turns memory on for an account with no setting
+  /// of its own when the server's `features.enable_memories` says so, from
+  /// [ServerVersionCompat.memoryDefaultVersion]; an older one leaves it off.
+  /// The flag reaches only a signed-in read.
+  void _setMemoryDefaultFromConfig(Map<dynamic, dynamic> config) {
+    final features = config['features'];
+    _setMemoryDefault(
+      config['version']?.toString(),
+      features is Map ? features['enable_memories'] : null,
+    );
+  }
+
+  void _setMemoryDefault(String? version, Object? enabled) {
+    final before = serverMemoryDefault;
+    final followsServer = ServerVersionCompat.knownAtLeast(
+      version,
+      ServerVersionCompat.memoryDefaultVersion,
+    );
+    // An answer whose version cannot be told is followed as an older
+    // server's, as the app's saved copy of it will be on the next launch.
+    if (followsServer != true) {
+      _memoryDefault = false;
+    } else if (enabled is bool) {
+      _memoryDefault = enabled;
+    }
+    if (serverMemoryDefault != before && !_memoryDefaultChanges.isClosed) {
+      _memoryDefaultChanges.add(null);
     }
   }
 
@@ -1525,6 +1765,14 @@ abstract class _ApiServiceBase {
   // Widened from Map<String, CancelToken> to support both legacy CancelToken
   // cancellation and new abort-handle cancellation from sendMessageSession.
   final Map<String, Future<void> Function()> _streamCancelActions = {};
+
+  // The sends under way whose completion request is not registered yet, by
+  // answer id, and whether a Stop has reached each ([beginSend]).
+  final Map<String, bool> _sendsUnderWay = {};
+
+  // The stops of a chat's tasks under way, by chat id
+  // ([holdingChatCompletions]).
+  final Map<String, Set<Future<void>>> _chatStopsUnderWay = {};
   // -----------------------------------------------------------------------
   // Payload construction (shared by legacy and new transport-aware path)
   // -----------------------------------------------------------------------
@@ -1560,8 +1808,13 @@ abstract class _ApiServiceBase {
     Map<String, dynamic>? variables,
     List<Map<String, dynamic>>? files,
     List<ChatCompletionTarget>? messageIds,
+    String? regenerationMessageId,
+    String? continuedMessageId,
+    bool queue = false,
     _ChatRequestMetadataFormat metadataFormat =
         _ChatRequestMetadataFormat.modernV09,
+    bool includeClientModelFields = true,
+    bool memoryDefault = false,
   }) {
     bool isImageFile(Map<String, dynamic> file) {
       if (file['type'] == 'image') {
@@ -1755,15 +2008,14 @@ abstract class _ApiServiceBase {
     // Include model_item with real server routing data (pipe, actions,
     // filters, etc.). This is critical for pipe models which need
     // model_item.pipe to be routed to the pipe function on the backend.
-    if (modelItem != null) {
+    if (modelItem != null && includeClientModelFields) {
       data['model_item'] = modelItem;
     }
 
     // Feature flags via 'features' object (not top-level params).
     // Mirror the web client by always sending the base feature flags, even
     // when disabled, so pipes receive a stable request shape.
-    final uiMemorySettings = userSettings?['ui'] as Map<String, dynamic>?;
-    final bool memoryEnabled = uiMemorySettings?['memory'] == true;
+    final memoryEnabled = memorySettingIn(userSettings) ?? memoryDefault;
 
     final features = <String, dynamic>{
       'voice': isVoiceMode,
@@ -1783,7 +2035,7 @@ abstract class _ApiServiceBase {
       _traceApi('Code interpreter enabled in streaming request');
     }
     if (memoryEnabled) {
-      _traceApi('Memory enabled in streaming request (from user settings)');
+      _traceApi('Memory enabled in streaming request');
     }
 
     // Template variables for prompt substitution ({{USER_NAME}}, etc.)
@@ -1810,9 +2062,11 @@ abstract class _ApiServiceBase {
       // own tool-calling mode, so it is deliberately not applied a second time.
     }
 
-    data['tool_servers'] = toolServers ?? <Map<String, dynamic>>[];
-    if (toolServers != null && toolServers.isNotEmpty) {
-      _traceApi('Including tool_servers in request (${toolServers.length})');
+    if (includeClientModelFields) {
+      data['tool_servers'] = toolServers ?? <Map<String, dynamic>>[];
+      if (toolServers != null && toolServers.isNotEmpty) {
+        _traceApi('Including tool_servers in request (${toolServers.length})');
+      }
     }
 
     if (allFiles.isNotEmpty) {
@@ -1861,6 +2115,7 @@ abstract class _ApiServiceBase {
         // message object.
         data['parent_id'] = parentId;
         data['user_message'] = userMessage ?? <String, dynamic>{};
+        if (queue) data['queue'] = true;
       case _ChatRequestMetadataFormat.legacyPreV09:
         // OpenWebUI <0.9 expects the full message under `parent_message`,
         // while `parent_id` points at the current user message id.
@@ -1871,6 +2126,13 @@ abstract class _ApiServiceBase {
         if (userMessage != null) {
           data['parent_message'] = userMessage;
         }
+    }
+    if (regenerationMessageId != null) {
+      data['regeneration_message_id'] = regenerationMessageId;
+    }
+    // Continue Response: the server appends to this stored answer.
+    if (continuedMessageId != null) {
+      data['assistant_message_id'] = continuedMessageId;
     }
 
     data['background_tasks'] = backgroundTasks ?? <String, dynamic>{};
@@ -1886,25 +2148,29 @@ abstract class _ApiServiceBase {
     return data;
   }
 
-  bool _isUnsupportedModernChatMetadataError(String error) {
+  /// Whether [error] refuses one of [fields] as a field the request may not
+  /// carry, as a strict server or provider words it.
+  bool _refusesRequestField(String error, List<String> fields) {
     final normalized = error.toLowerCase();
-    if (!normalized.contains('user_message')) {
+    if (!fields.any(normalized.contains)) {
       return false;
     }
 
     return normalized.contains('unsupported') ||
         normalized.contains('extra_forbidden') ||
         normalized.contains('extra inputs') ||
-        normalized.contains('not permitted');
+        normalized.contains('not permitted') ||
+        normalized.contains('unrecognized');
   }
 
   /// Reply [messageId] of saved chat [chatId] as the server holds it, or null
   /// when the chat does not hold it.
   Future<Map<String, dynamic>?> _readSavedReply(
     String chatId,
-    String messageId,
-  ) async {
-    final chat = await getChatRaw(chatId);
+    String messageId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    final chat = await getChatRaw(chatId, authSnapshot: authSnapshot);
     final history = chat?['chat'] is Map ? chat!['chat']['history'] : null;
     final messages = history is Map ? history['messages'] : null;
     final candidate = messages is Map ? messages[messageId] : null;
@@ -1937,6 +2203,7 @@ abstract class _ApiServiceBase {
     required String messageId,
     String? sessionId,
     required Future<void> Function() abort,
+    ApiAuthSnapshot? authSnapshot,
   }) {
     var cancelled = false;
     Timer? pause;
@@ -1956,10 +2223,14 @@ abstract class _ApiServiceBase {
       var missing = 0;
       var finished = false;
       for (var read = 0; ; read++) {
-        if (read > 0) await sleep(_heldReplyPollDelay(read));
+        if (read > 0 && !cancelled) await sleep(_heldReplyPollDelay(read));
         if (cancelled) return;
         try {
-          final reply = await _readSavedReply(chatId, messageId);
+          final reply = await _readSavedReply(
+            chatId,
+            messageId,
+            authSnapshot: authSnapshot,
+          );
           if (cancelled) return;
           if (_savedReplyFinished(reply)) {
             finished = true;
@@ -1988,9 +2259,30 @@ abstract class _ApiServiceBase {
       if (wake != null && !wake.isCompleted) wake.complete();
     }
 
+    // The client closed now: nothing it reads can arrive, so the wait ends
+    // rather than reading on until its limit.
+    void abandon() {
+      if (cancelled) return;
+      stopWaiting();
+      body.addError(const HeldReplyAbandoned());
+      unawaited(body.close());
+    }
+
     body = StreamController<List<int>>(
-      onListen: () => unawaited(wait()),
-      onCancel: stopWaiting,
+      onListen: () {
+        // Closed before anything listened (shutdown cut it while the caller
+        // was still preparing): nothing it could read will arrive.
+        if (_closedNow) {
+          abandon();
+          return;
+        }
+        _heldReplyWaits.add(abandon);
+        unawaited(wait().whenComplete(() => _heldReplyWaits.remove(abandon)));
+      },
+      onCancel: () {
+        _heldReplyWaits.remove(abandon);
+        stopWaiting();
+      },
     );
     DebugLogger.warning(
       'held-completion-awaiting-saved-reply',
@@ -2064,12 +2356,18 @@ abstract class _ApiServiceBase {
     String? sessionId,
     String? conversationId,
     required Future<void> Function() abort,
+    required bool viaTether,
+    ApiAuthSnapshot? authSnapshot,
   }) async {
     final chatId = conversationId?.trim();
     if (chatId != null && chatId.isNotEmpty && !chatId.startsWith('local:')) {
       Map<String, dynamic>? reply;
       try {
-        reply = await _readSavedReply(chatId, messageId);
+        reply = await _readSavedReply(
+          chatId,
+          messageId,
+          authSnapshot: authSnapshot,
+        );
       } catch (e) {
         DebugLogger.warning(
           'error-status-reply-read-failed',
@@ -2103,7 +2401,7 @@ abstract class _ApiServiceBase {
         error.trim() == TemporaryChatUnavailable.serverDetail) {
       throw const TemporaryChatNeedsConnectionException();
     }
-    throw ChatCompletionHttpException(status, error);
+    throw ChatCompletionHttpException(status, error, viaTether: viaTether);
   }
 
   /// Classifies a fully-parsed JSON body as taskSocket or jsonCompletion.
@@ -2115,8 +2413,14 @@ abstract class _ApiServiceBase {
     required Future<void> Function() abort,
   }) {
     // A multi-model request returns one task per answer, in request order.
+    // Open WebUI 0.14.0 names them runs, and an answer that does is from
+    // one, whatever a read of the server's version came to: its Stop then
+    // goes to the run routes.
+    if (json.containsKey('run_ids') || json.containsKey('run_id')) {
+      _setServesRuns(true);
+    }
     final taskIds = <String>[];
-    final rawTaskIds = json['task_ids'];
+    final rawTaskIds = json['run_ids'] ?? json['task_ids'];
     if (rawTaskIds is List) {
       for (final raw in rawTaskIds) {
         final id = raw?.toString().trim() ?? '';
@@ -2124,8 +2428,9 @@ abstract class _ApiServiceBase {
       }
     }
     final String? taskId;
-    if (json['task_id'] != null) {
-      taskId = json['task_id'].toString();
+    final rawTaskId = json['run_id'] ?? json['task_id'];
+    if (rawTaskId != null) {
+      taskId = rawTaskId.toString();
       if (taskIds.isEmpty) taskIds.add(taskId);
     } else {
       taskId = taskIds.isEmpty ? null : taskIds.first;
@@ -2146,6 +2451,11 @@ abstract class _ApiServiceBase {
       );
     }
 
+    if (json['queued'] == true) {
+      _traceApi('classifyChatCompletionResponse → held by the server');
+      throw const ChatCompletionHeld();
+    }
+
     _traceApi('classifyChatCompletionResponse → jsonCompletion');
     return ChatCompletionSession.jsonCompletion(
       messageId: messageId,
@@ -2158,17 +2468,33 @@ abstract class _ApiServiceBase {
   // Internal helpers for response classification
   // -----------------------------------------------------------------------
 
-  /// Attempts to decode a non-2xx response body into a human-readable
-  /// error string.
+  /// The words of an error answer to a completion request: its `error`, or
+  /// FastAPI's `detail`. A provider's error that Open WebUI passes through
+  /// keeps its words under `error.message`; any other object is kept as JSON.
+  ///
+  /// The refusal's relay to one of the user's devices is read from what this
+  /// returns ([ChatCompletionHttpException.relay]), so a body whose code
+  /// (`tether_interrupted`) names a relay failure its words do not, or names
+  /// another than its words do, stays whole: the code decides.
   Future<String> _decodeChatCompletionError(Response<ResponseBody> resp) async {
     try {
       final bytes = await _collectBytes(resp.data!.stream);
       final text = utf8.decode(bytes, allowMalformed: true);
       final json = _tryParseJsonMap(text);
-      if (json != null) {
-        return json['error']?.toString() ?? json['detail']?.toString() ?? text;
+      if (json == null) return text;
+      final reason = json['error'] ?? json['detail'];
+      final words = switch (reason) {
+        null => text,
+        String() => reason,
+        {'message': final String message} when message.trim().isNotEmpty =>
+          message,
+        Map() || List() => jsonEncode(reason),
+        _ => reason.toString(),
+      };
+      if (tetherRelayFailureOf(json) != tetherRelayFailureOf(words)) {
+        return text;
       }
-      return text;
+      return words;
     } catch (_) {
       return 'status ${resp.statusCode}';
     }
@@ -2455,4 +2781,17 @@ List<Map<String, dynamic>> _coerceRawMapList(Object? data) {
     }
   }
   return rows;
+}
+
+/// The JSON in a body taken as bytes ([ResponseType.bytes]), or null when
+/// it is not JSON; anything else is given back as it is. A change's answer
+/// is taken this way: an answer that came is the change's outcome, whatever
+/// its body holds.
+Object? _jsonInBytes(Object? body) {
+  if (body is! List<int>) return body;
+  try {
+    return jsonDecode(utf8.decode(body));
+  } on FormatException {
+    return null;
+  }
 }

@@ -1,11 +1,16 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -17,7 +22,6 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
-import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:hive_ce/hive.dart';
@@ -49,6 +53,43 @@ final class _Auth extends AuthStateManager {
   }
 }
 
+/// Storage whose strict read of the saved servers can be held.
+final class _Storage extends OptimizedStorageService {
+  _Storage({
+    required super.secureStorage,
+    required super.boxes,
+    required super.workerManager,
+  });
+
+  /// Holds the next strict read until completed, when set; [reading]
+  /// completes as it arrives.
+  Completer<void>? strictGate;
+  final reading = Completer<void>();
+
+  @override
+  Future<List<ServerConfig>> getServerConfigsStrict() async {
+    final gate = strictGate;
+    strictGate = null;
+    if (gate != null) {
+      reading.complete();
+      await gate.future;
+    }
+    return super.getServerConfigsStrict();
+  }
+}
+
+/// The Hermes connection, off until a test sets one up.
+final class _Hermes extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig();
+
+  void setUp() => state = const HermesConfig(
+    enabled: true,
+    baseUrl: 'https://hermes.example.com/v1',
+    apiKey: 'test-key',
+  );
+}
+
 final class _Accounts extends OpenWebUiAccountsController {
   _Accounts(super.ref, this.storage);
 
@@ -60,6 +101,7 @@ final class _Accounts extends OpenWebUiAccountsController {
   Future<OpenWebUiAccountChangeResult> switchTo(
     String accountId, {
     bool force = false,
+    bool Function()? stillFrom,
   }) async {
     if (failSwitches) throw StateError('switch failed');
     switches.add(accountId);
@@ -70,7 +112,7 @@ final class _Accounts extends OpenWebUiAccountsController {
 
 void main() {
   late Directory tempDir;
-  late OptimizedStorageService storage;
+  late _Storage storage;
   late WorkerManager workers;
   late InMemorySecureKeyValueStore secure;
   late ProviderContainer container;
@@ -100,7 +142,7 @@ void main() {
     await PreferencesStore.ensureInitialized();
     workers = WorkerManager(maxConcurrentTasks: 1);
     secure = InMemorySecureKeyValueStore();
-    storage = OptimizedStorageService(
+    storage = _Storage(
       secureStorage: InMemorySecureKeyValueStore(),
       boxes: boxes,
       workerManager: workers,
@@ -126,6 +168,7 @@ void main() {
         ),
         accountChangeReplyGuardProvider.overrideWithValue(() => replying),
         accountChangeStopRepliesProvider.overrideWithValue(() {}),
+        hermesConfigProvider.overrideWith(_Hermes.new),
       ],
     );
     await container.read(authStateManagerProvider.future);
@@ -159,6 +202,43 @@ void main() {
       PrimaryAccountRef(PrimaryAccountKind.libreChat, libreChatAccount.id),
     );
     check(PrimarySwitchIntent.read()).isNull();
+  });
+
+  group('beside a Hermes agent', () {
+    setUp(
+      () => (container.read(hermesConfigProvider.notifier) as _Hermes).setUp(),
+    );
+
+    List<SidebarTabId> tabs() =>
+        visibleSidebarTabs(container.read(sidebarTabAvailabilityProvider));
+
+    /// Puts LibreChat in charge, reading the servers again after the park
+    /// as the real one does.
+    Future<void> useLibreChat() async {
+      await switcher().useLibreChat(libreChatAccount.id);
+      container.invalidate(activeServerProvider);
+    }
+
+    test('LibreChat in charge keeps its Chats tab', () async {
+      await useLibreChat();
+      // Open WebUI is parked: no Open WebUI account is active.
+      check(await container.read(activeServerProvider.future)).isNull();
+      check(container.read(hermesOnlyModeProvider)).isFalse();
+      check(tabs()).deepEquals([SidebarTabId.chats, SidebarTabId.hermes]);
+    });
+
+    test(
+      'Hermes chosen while LibreChat waits has the sidebar to itself',
+      () async {
+        await useLibreChat();
+        await container
+            .read(preferredBackendProvider.notifier)
+            .set(PreferredBackend.hermes);
+        check(await container.read(activeServerProvider.future)).isNull();
+        check(container.read(hermesOnlyModeProvider)).isTrue();
+        check(tabs()).deepEquals([SidebarTabId.hermes]);
+      },
+    );
   });
 
   test('back to Open WebUI takes its session up again', () async {
@@ -352,6 +432,72 @@ void main() {
       PreferredBackend.owui,
     );
     check(PrimarySwitchIntent.read()).isNull();
+  });
+
+  test('a sign-out hands the tab over only if no switch took it meanwhile',
+      () async {
+    await switcher().useLibreChat(libreChatAccount.id);
+    await container
+        .read(libreChatAccountsProvider)
+        .saveSignedIn(
+          server: server,
+          session: const LibreChatSession(
+            accessToken: 'b',
+            user: LibreChatUser(id: 'lc-other', name: 'Other'),
+          ),
+          activate: false,
+        );
+    // Open WebUI is asked for, and waits on its saved servers.
+    final gate = storage.strictGate = Completer<void>();
+    final toOpenWebUi = switcher().useOpenWebUi('owui');
+    await storage.reading.future;
+
+    final handingOver = signOutOfLibreChatAndHandOver(
+      container,
+      libreChatAccount.id,
+    );
+    await pumpEventQueue();
+    gate.complete();
+    await toOpenWebUi;
+
+    check(await handingOver).isFalse();
+    check(container.read(primaryAccountProvider)).equals(
+      const PrimaryAccountRef(PrimaryAccountKind.openWebUi, 'owui'),
+    );
+  });
+
+  test('a sign-out hands the tab to the next account when the one it picked '
+      'is gone by its turn', () async {
+    await switcher().useLibreChat(libreChatAccount.id);
+    final other = await container
+        .read(libreChatAccountsProvider)
+        .saveSignedIn(
+          server: server,
+          session: const LibreChatSession(
+            accessToken: 'b',
+            user: LibreChatUser(id: 'lc-other', name: 'Other'),
+          ),
+          activate: false,
+        );
+    // A switch to an account that is not there holds the queue meanwhile.
+    final gate = storage.strictGate = Completer<void>();
+    final missing = switcher().useOpenWebUi('missing');
+    await storage.reading.future;
+
+    final handingOver = signOutOfLibreChatAndHandOver(
+      container,
+      libreChatAccount.id,
+    );
+    await pumpEventQueue();
+    // The other LibreChat account goes before the handover's turn.
+    await container.read(libreChatRegistryProvider.notifier).remove(other.id);
+    gate.complete();
+    check(await missing).equals(PrimarySwitchResult.unknownAccount);
+
+    check(await handingOver).isTrue();
+    check(container.read(primaryAccountProvider)).equals(
+      const PrimaryAccountRef(PrimaryAccountKind.openWebUi, 'owui'),
+    );
   });
 
   group('routing at startup', () {

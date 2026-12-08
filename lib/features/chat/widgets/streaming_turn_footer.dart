@@ -12,6 +12,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/chat/providers/streaming_haptic_memory.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
@@ -110,7 +111,7 @@ class _StreamingTurnFooterState extends ConsumerState<StreamingTurnFooter> {
     );
     final showThinkingLabel =
         shouldShow &&
-        shouldShowThinkingLabel(
+        assistantShowsThinkingLabel(
           message: widget.message,
           hasStreamedContent: hasStreamedContent,
         );
@@ -213,22 +214,4 @@ class _StreamingTurnFooterState extends ConsumerState<StreamingTurnFooter> {
 @visibleForTesting
 bool shouldShowStreamingTurnFooter({required ChatMessage message}) {
   return chatTurnPhaseShowsRunningFooter(chatTurnPhaseForMessage(message));
-}
-
-/// Whether the running footer spells out "Thinking…": only while the reply
-/// has nothing else on screen. Text, a visible status row, files, or code
-/// runs each say more than the label would, and a streamed reasoning block
-/// arrives as content with its own "Thinking…" header.
-@visibleForTesting
-bool shouldShowThinkingLabel({
-  required ChatMessage message,
-  required bool hasStreamedContent,
-}) {
-  if (hasStreamedContent || message.content.trim().isNotEmpty) return false;
-  if (message.statusHistory.any((update) => update.hidden != true)) {
-    return false;
-  }
-  if (message.files?.isNotEmpty ?? false) return false;
-  if (message.codeExecutions.isNotEmpty) return false;
-  return true;
 }

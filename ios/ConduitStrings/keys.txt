@@ -1,0 +1,122 @@
+# The app_en.arb keys native iPhone screens use. After changing this list or
+# a listed string, run `dart run tool/generate_ios_strings.dart` and commit
+# what it writes. Renaming or removing a listed key in the ARB files fails
+# that run, and CI.
+
+# Archived chats: the screen and its rows
+# (ios/ConduitScreens, standing for the sidebar's Archived section in
+# lib/features/navigation/widgets/chats_drawer.dart).
+archived
+archivedChatsEmpty
+failedToLoadChats
+retry
+untitled
+onDevice
+chatUnreadState
+chatWaitingForApproval
+chatComparisonSlotResponding
+
+# The debug placeholder screen (ios/Runner/NativePlaceholderScreen.swift).
+noResults
+
+# Archived chats: a row's menu
+# (lib/shared/utils/conversation_context_menu.dart).
+unarchive
+pin
+unpin
+shareChat
+rename
+generateTitle
+markAsUnread
+libreChatDuplicateChat
+move
+newFolder
+noFolder
+delete
+
+# Archived chats: the menu's dialogs and the errors they show. The move and
+# share sheets are screens of their own and bring their strings with them.
+deleteChatTitle
+deleteChatMessage
+renameChat
+enterChatName
+folderName
+create
+save
+cancel
+errorMessage
+ok
+failedToUpdateArchive
+failedToUpdatePin
+failedToDeleteChat
+failedToRenameChat
+failedToMarkChatUnread
+failedToMoveChat
+failedToCreateFolder
+libreChatCopyFailed
+generateTitleNone
+generateTitleFailed
+
+# The chat list in the native drawer (ios/ConduitScreens/ChatListScreen.swift,
+# standing for lib/features/navigation/widgets/chats_drawer.dart and the
+# sidebar's bar and tabs). Its rows also use the Archived chats keys above.
+sidebarChatsTab
+sidebarHermesTab
+sidebarNotesTab
+sidebarTerminalTab
+sidebarChannelsTab
+sidebarSyncingChats
+settingsTitle
+newChat
+pinned
+folders
+recent
+sharedBadge
+noConversationsYet
+account
+chatListSectionExpanded
+chatListSectionCollapsed
+
+# The chat list's search, row actions and Archived panel
+# (lib/features/navigation/widgets/sidebar_page.dart's search field and
+# button, conversation_context_menu.dart's Archive, the panel's back button).
+searchConversations
+close
+archive
+back
+
+# The Hermes sessions list in the native drawer
+# (ios/ConduitScreens/HermesSessionsScreen.swift, standing for
+# lib/features/hermes/widgets/hermes_sessions_tab.dart and
+# hermes_session_tile.dart): its sections, states, search notes, a row's
+# menu, its dialogs and what they say.
+hermesConversationsTitle
+hermesNoConversationsMessage
+hermesConversationsLoadError
+hermesScheduledRunsHidden
+hermesShowScheduledRunsAction
+hermesArchivedLoadError
+hermesSearchTitlesOnlyNoServerSearch
+hermesSearchTitlesOnlyUnreachable
+hermesSessionUntitled
+hermesSessionHide
+hermesSessionHiddenNotice
+hermesSessionFork
+hermesSessionForkFailed
+hermesSessionRenameTitle
+hermesSessionNameHint
+hermesSessionRenameFailed
+hermesSessionDeleteTitle
+hermesSessionDeleteMessage
+hermesSessionDeleteFailed
+hermesSessionUpdateFailed
+
+# The chat list's folder menu and the Folders header's New Folder
+# (chats_drawer.dart's _buildFolderActions, its move sheet and prompts).
+moveFolder
+topLevel
+deleteFolderTitle
+deleteFolderMessage
+failedToRenameFolder
+failedToMoveFolder
+failedToDeleteFolder

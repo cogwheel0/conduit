@@ -321,6 +321,111 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.2",
+      "title": "Nouveautés",
+      "intro": "Bonjour ! Les notifications push arrivent : les réponses terminées, les messages des canaux et les tâches Hermes parviennent à votre téléphone quand Conduit est fermé, chiffrés sur votre propre serveur pour que personne en chemin ne puisse les lire. L'authentification unique peut utiliser des clés d'accès via le navigateur du système, Open WebUI 0.13.4 fonctionne, et chaque page de réglages s'ouvre désormais dans les Réglages eux-mêmes.",
+      "bullets": [
+        {
+          "text": "Notifications push : activez-les dans Réglages > Notifications > Notifications push. Sur Open WebUI 0.11 ou plus récent, un admin installe une fois la fonction open source Conduit Push avec Configurer, ou vous pouvez utiliser Demander à l'admin. Recevez les réponses terminées et en échec, des Chats lancés dans Conduit ou de Tous mes chats, ainsi que les messages des canaux. Chaque compte affiche son état, une correction en un toucher et une notification de test, et Android peut utiliser Google ou UnifiedPush. Un toucher ouvre le bon compte, et l'option Rappels d'agenda vous prévient de vos événements Open WebUI même app fermée.",
+          "icon": "direct"
+        },
+        {
+          "text": "Connexion : l'authentification unique d'Open WebUI peut passer par le navigateur du système, pour que les clés d'accès et les clés de sécurité fonctionnent. Configurez-la dans les réglages avancés en ajoutant un serveur, ou depuis la page du serveur dans Comptes. Il faut Open WebUI 0.8 ou plus récent et un client que votre admin enregistre pour Conduit, et la session se renouvelle toute seule. La connexion indique désormais quand le serveur est injoignable ou met trop de temps à répondre, et sur Android, Conduit fait confiance à un serveur dont le certificat vient d'une autorité que vous avez installée.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes : installez le plugin Conduit en un toucher depuis le tableau de bord Hermes, ou copiez sa commande, pour recevoir des notifications push de vos réponses, et activez M'avertir sur une tâche planifiée pour savoir quand elle livre. La connexion à un Desktop Gateway vous ramène dans Conduit et se renouvelle d'elle-même. Désactivez Afficher les exécutions planifiées dans les réglages Hermes pour que les exécutions ne remplissent plus votre liste de chats. Les photos fonctionnent tout de suite dans un nouveau chat, et Annuler le dernier échange, Régénérer et Modifier fonctionnent après Garder le modèle actuel.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Open WebUI 0.13.4 : l'app fonctionne sans avertissement de compatibilité, et les chats n'échouent plus avec les fournisseurs stricts. Les modèles, outils et terminaux que vos appareils proposent via Tether sont signalés, et Connexions personnelles indique ce qui y a été déplacé. Les agents de programmation affichent le vrai nom de leur modèle et posent de nouveau leurs questions, les terminaux créés par chat ou par modèle fonctionnent, et les vidéos générées restent telles que le serveur les a enregistrées. Les épinglages et archivages faits ailleurs arrivent dans Conduit, et un message envoyé pendant la réponse d'un autre appareil l'attend au lieu de recevoir une réponse vide.",
+          "icon": "direct"
+        },
+        {
+          "text": "Redémarrages du serveur et hors ligne : si Open WebUI s'arrête au milieu d'une réponse, la réponse se fige avec son texte, Arrêter le conserve, et le serveur reçoit la réponse terminée dès son retour. Un message envoyé entre-temps s'affiche en file d'attente, Arrêter fonctionne pour les comptes standard pendant qu'une réponse attend sa connexion, et un serveur disparu est vérifié toutes les 30 secondes au lieu de toutes les 2 minutes. Les serveurs qui n'autorisent que le polling diffusent les réponses en direct. Un message tout juste envoyé ne disparaît plus, un chat supprimé juste après l'envoi reste supprimé, et les suppressions en masse sur le web atteignent l'app.",
+          "icon": "direct"
+        },
+        {
+          "text": "Réglages : chaque page s'ouvre désormais dans les Réglages, dont Espace de travail, Agent Hermes, Connexions directes, Tâches planifiées, la mémoire, les webhooks et le push, et sur iOS le calendrier. Les Réglages d'Android ont les mêmes pages, lignes et ordre que sur iOS. Sur iPad et tablettes Android, les Réglages affichent leur liste à côté de la page ouverte, comme l'app Réglages de l'iPad. Les écrans encore en anglais dans d'autres langues, comme Espace de travail, les serveurs MCP et les réglages Hermes, sont traduits.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats : choisissez Toute la base de connaissances sous # pour joindre une base entière, et envoyez une pièce jointe sans rien écrire. Sur Android, les images gardent leur qualité au lieu de devenir des JPEG flous. Afficher le nom du modèle dans la zone de message, dans les réglages Discussion, met le nom du modèle dans la zone de message vide. Les suggestions de suivi touchées gardent les outils du chat, un chat enregistré avec beaucoup d'images s'envoie sans longue attente, les apps MCP s'affichent dans le chat sur toute leur hauteur, et l'audio et la vidéo qu'un outil lie sur votre serveur se lisent dans l'app. Les chats directs avec OpenAI peuvent utiliser des outils avec un niveau de raisonnement.",
+          "icon": "polish"
+        },
+        {
+          "text": "Voix et raccourcis : les voix de l'appareil sur Android parlent à la vitesse choisie, de 0,25× à 2×, sans longues pauses en lecture à voix haute. Sur Android, un appel sur haut-parleur ne s'interrompt plus lui-même et le bouton du haut-parleur montre où passe vraiment l'appel. Sur iOS, les réponses d'un appel sont jouées à un volume normal, et Conduit n'apparaît plus dans le menu d'appel de la fiche contact. Android gagne des vignettes dans les Réglages rapides pour un nouveau chat et un appel vocal, et un clavier sur iPad ou iPhone gagne ⌘N, ⌘K, ⌘1 à ⌘5, ⌘, et Échap.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.3",
+      "title": "Nouveautés",
+      "intro": "Bonjour ! Open WebUI 0.13.5 est pris en charge, la liste des chats montre les chats de chaque service pendant qu'ils répondent, et un chat lu reste lu sur vos autres appareils. Les réponses des connexions directes contenant du code s'affichent désormais en continu, et de nombreuses petites corrections arrivent pour la synchronisation, les chats et Hermes.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13.5 : l'app fonctionne sans avertissement de compatibilité, et les terminaux, les agents de programmation, les tâches planifiées et la machine par défaut d'un modèle continuent de fonctionner. Un chat dans un dossier lié à une machine s'exécute sur cette machine, et le choix du terminal l'indique. Les citations numérotées sur toute la conversation ouvrent la bonne source, même celle d'un échange précédent, et un message envoyé pendant qu'une réponse est encore en cours l'attend au lieu d'en lancer une deuxième.",
+          "icon": "direct"
+        },
+        {
+          "text": "Liste des chats : les chats auxquels répondent LibreChat, une connexion directe, un modèle Apple ou Hermes dans Open WebUI indiquent qu'ils répondent, et un chat LibreChat en pause indique qu'il attend votre approbation. Le chat à l'écran reste lu ici et sur vos autres appareils, marquer un chat comme lu ou non lu ne revient plus en arrière un instant, renommer un chat LibreChat ne le marque plus comme non lu, et le compteur de non-lus d'un canal continue d'augmenter avec les notifications désactivées.",
+          "icon": "direct"
+        },
+        {
+          "text": "Synchronisation : changer de mot de passe n'efface plus les brouillons, les notes non synchronisées ni les modifications pas encore envoyées de cet appareil. Une modification de note faite au moment où votre session prenait fin est envoyée après votre prochaine connexion, au lieu d'arrêter la synchronisation de cette note. Renommer un chat n'est plus annulé par un enregistrement déjà en route, et les mises à jour en direct reviennent après une coupure réseau sans redémarrer l'app. Un message vers un service déconnecté ou non configuré indique quoi faire et garde votre brouillon.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chats : Nouveau chat n'arrête plus une réponse qu'une connexion directe, un modèle Apple ou Hermes est encore en train d'écrire, elle se termine dans son propre chat. Sous un onglet de Comparer des modèles, Régénérer refait cette colonne avec son propre modèle. Les chats issus d'importations ou d'autres apps répondent à vos messages et les affichent tout de suite, une première question supprimée reste supprimée, et annuler le dernier échange d'un chat ne laisse plus un écran vide. Un modèle direct ou Hermes que vous avez choisi le reste quand vous changez de compte Open WebUI.",
+          "icon": "polish"
+        },
+        {
+          "text": "Connexions directes : une longue réponse avec du code s'affiche en continu au lieu de se figer jusqu'à doubler de longueur. Les modèles qui envoient une réflexion structurée, comme Mistral Large 4, n'échouent plus, et une erreur de validation du fournisseur indique le champ refusé. Dans les chats directs, Apple et Hermes, ce que vous envoyez quitte aussitôt la zone de message.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes : les chats affichent le titre que leur donne la passerelle et suivent un renommage, et la notification d'une réponse terminée utilise ce titre, ou le nom du bot pour un chat de bot. Les fichiers destinés à un modèle Hermes ne vont que dans ses propres chats, et ne finissent donc jamais sur un serveur Open WebUI. Avec Hermes 0.23 et ultérieur, les chats de bots actifs sont de nouveau mis en évidence, et l'ouverture de l'un d'eux indique pourquoi elle échoue. Sur un Desktop Gateway, un prompt avec un fichier garde son texte et sa pastille de fichier, et annuler le seul échange d'un chat le vide.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Langues et voix : les appels d'outils dans les réponses et les aperçus de contenu web intégré sont dans votre langue au lieu de l'anglais. La détection de la voix pendant la dictée et les appels vocaux travaille beaucoup moins à chaque trame audio, si bien que les longs appels utilisent moins de mémoire.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "Nouveautés",
+      "intro": "Bonjour ! Open WebUI 0.14.0 est pris en charge. Supprimer un dossier garde désormais les chats et les notes qu'il contient, et se déconnecter d'un compte ne déconnecte plus les autres. Les longs chats Hermes s'ouvrent sur leurs messages les plus récents, les appels vocaux ont un bouton Arrêter de parler, et l'app démarre plus vite.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0 : l'app fonctionne sans avertissement de compatibilité. Les réponses, Arrêter, les titres, les tags et les listes de tâches fonctionnent avec les nouvelles routes du serveur, les tâches planifiées peuvent de nouveau être créées et modifiées, et la réponse d'un modèle dans un canal s'affiche au fur et à mesure qu'elle s'écrit. Les notifications de réponse nécessitent la dernière fonction Conduit Push, que les réglages push proposent en mise à jour à votre admin. Les calendriers abonnés sont en lecture seule, comme le veut le serveur.",
+          "icon": "direct"
+        },
+        {
+          "text": "Dossiers et partage : supprimer un dossier depuis la barre latérale garde maintenant les chats et les notes qu'il contient, alors qu'avant ils étaient aussi supprimés sur le serveur. Un chat écrit dans un dossier supprimé avant son envoi arrive sur le serveur hors de tout dossier. Ouverte depuis la barre latérale, la feuille de partage affiche le lien existant d'un chat, et Copier le lien ne le met plus à jour sans le dire. Les chats Open WebUI ont Dupliquer la discussion dans leurs menus.",
+          "icon": "direct"
+        },
+        {
+          "text": "Comptes et mémoire : la déconnexion efface d'abord le compte de cet appareil, si bien que changer de compte ou ajouter un serveur pendant ce temps ne déconnecte plus vos autres comptes, et le compte quitté reste déconnecté. La mémoire suit le réglage par défaut du serveur tant que vous n'avez pas choisi, et la page Mémoire indique quand le serveur a désactivé les mémoires au lieu de charger sans fin. Un compte LibreChat garde son onglet Discussions quand Hermes est aussi configuré.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes : les longs chats s'ouvrent sur leurs messages les plus récents, avec Afficher les précédents pour les plus anciens, et un chat de bot dont le dernier échange est long s'ouvre sans longue attente. La recherche dans l'onglet Hermes trouve maintenant les chats et indique quand seuls les titres peuvent être recherchés. Une réponse qui se termine pendant l'ouverture de son chat s'affiche au lieu de Réflexion… avec Arrêter, et une passerelle injoignable est signalée tout de suite. Une connexion qui se connecte via le tableau de bord peut Passer à Se connecter avec Hermes sans être supprimée.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Voix : les appels ont un bouton Arrêter de parler pendant que l'assistant parle, et sur Android, les appels avec la reconnaissance vocale du serveur continuent d'écouter après le premier échange. Interruption est désactivée avec la reconnaissance vocale du serveur et indique qu'elle nécessite la reconnaissance sur l'appareil. Android marque chaque voix de l'appareil Sur l'appareil ou Nécessite le réseau, et un appel indique quand le mode Économie d'énergie peut bloquer la reconnaissance vocale.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats : l'app démarre plus vite, et les longues réponses demandent moins de calcul pendant leur diffusion et à la fin. Un prompt que vous partagez ou envoyez depuis Raccourcis va dans le nouveau chat au lieu de remplacer le brouillon d'un autre chat. Les connexions directes attendent jusqu'à 30 minutes qu'un modèle local lent commence à répondre. Le texte de la feuille de raisonnement (A réfléchi pendant …) peut être sélectionné et copié. Sur iPhone, le panneau de pièces jointes est aussi haut que le clavier et ses lignes restent lisibles, et sur certains iPhone comme le 13 mini, la barre latérale ne laisse plus d'espace vide à côté de votre avatar. Sur Android, le bouton de profil continue d'ouvrir les Réglages.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

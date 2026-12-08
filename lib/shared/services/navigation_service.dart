@@ -51,6 +51,16 @@ class NavigationService {
     router.routeInformationProvider.addListener(_handleRouteChanged);
   }
 
+  /// Lets go of the router [attachRouter] took, for a test whose router is
+  /// disposed after it: the next test starts with none attached.
+  @visibleForTesting
+  static void detachRouter() {
+    _router?.routeInformationProvider.removeListener(_handleRouteChanged);
+    _router = null;
+    _lastRoute = null;
+    _history.clear();
+  }
+
   static void _handleRouteChanged() {
     final route = _router?.routeInformationProvider.value.uri.toString();
     if (route == _lastRoute) return;
@@ -152,6 +162,16 @@ class NavigationService {
     final router = _router;
     if (router == null) return null;
     return router.routeInformationProvider.value.uri.toString();
+  }
+
+  /// The location of the top-most page, a page pushed through the router
+  /// included: a push leaves [currentRoute] as it was.
+  static String? get topMatchedLocation {
+    final router = _router;
+    if (router == null || router.routerDelegate.currentConfiguration.isEmpty) {
+      return null;
+    }
+    return router.state.matchedLocation;
   }
 
   /// The current folder ID when the active route is `/folder/:id`.

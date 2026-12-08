@@ -143,12 +143,24 @@ Future<void> _writeLibreChatEnvelope(
   if (!_libreChatDatabaseIsCurrent(ref, db)) return;
   _readProvider(ref, conversationsProvider.notifier).updateConversation(
     conversationId,
-    (conversation) => conversation.copyWith(
-      title: title ?? conversation.title,
-      pinned: pinned ?? conversation.pinned,
-      archived: archived ?? conversation.archived,
-      updatedAt: title == null ? conversation.updatedAt : now,
-    ),
+    (conversation) {
+      final read = conversation.lastReadAt;
+      // Dated and read through as the database keeps it.
+      final dated = title != null && now.isAfter(conversation.updatedAt)
+          ? now
+          : conversation.updatedAt;
+      final readThrough =
+          read != null &&
+          !conversation.updatedAt.isAfter(read) &&
+          read.isBefore(dated);
+      return conversation.copyWith(
+        title: title ?? conversation.title,
+        pinned: pinned ?? conversation.pinned,
+        archived: archived ?? conversation.archived,
+        updatedAt: dated,
+        lastReadAt: readThrough ? dated : read,
+      );
+    },
   );
   final active = _readProvider(ref, activeConversationProvider);
   if (_activeConversationMatchesSelection(active, conversationId)) {
@@ -185,6 +197,86 @@ void _drainLibreChat(dynamic ref) {
       );
     }),
   );
+}
+
+/// A change to an Open WebUI chat that waited for the chat while another
+/// account (or another session of it) took charge: made for no account.
+final class OpenWebUiAccountChangedException implements Exception {
+  const OpenWebUiAccountChangedException();
+
+  @override
+  String toString() => 'The Open WebUI account changed';
+}
+
+/// Renames Open WebUI chat [conversationId] to [title] on its server, and
+/// stores the title as the server's own.
+///
+/// In the chat's lock, as a save of the chat is: a save under way finishes
+/// first, so it cannot land after the rename with the title it read before;
+/// and a save queued for later reads the new title from the stored copy,
+/// which it sends whole. Throws [OpenWebUiAccountChangedException] when the
+/// account changed while it waited for the chat, and leaves the stored copy
+/// alone when the server refuses the rename.
+///
+/// Returns whether the account renamed in is still the signed-in one. When
+/// it changed during the request, the rename stands and is stored with that
+/// account's chats, and the caller leaves the new account's alone. [ref] is
+/// read after the request: pass one that outlives the caller's page.
+Future<bool> renameOpenWebUiConversation(
+  dynamic ref,
+  String conversationId,
+  String title,
+) async {
+  final rawId = ChatStorageIdentity.parse(conversationId).rawId;
+  final api = _readProvider(ref, apiServiceProvider);
+  if (api == null) throw StateError('No Open WebUI account is signed in.');
+  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  final database = _readProvider(ref, appDatabaseProvider);
+  final ChatLocks titleLocks = _readProvider(ref, chatTitleLocksProvider);
+  final ChatLocks chatLocks = _readProvider(ref, chatLocksProvider);
+  final Conversations chats = _readProvider(
+    ref,
+    conversationsProvider.notifier,
+  );
+  bool current() =>
+      identical(api, _readProvider(ref, apiServiceProvider)) &&
+      identical(session, _readProvider(ref, openWebUiAuthSessionEpochProvider));
+  // The title is stored where the account keeps its chats, which a switch
+  // to another server closes unless it is leased. One already closing is
+  // another account's turn: the server is not asked.
+  final DatabaseManager databases = _readProvider(ref, databaseManagerProvider);
+  final lease = database == null
+      ? null
+      : databases.tryAcquireLease(database);
+  if (database != null &&
+      lease == null &&
+      databases.serverIdForDatabase(database) != null) {
+    throw const OpenWebUiAccountChangedException();
+  }
+  try {
+    // A title being generated for this chat waits for the rename, and keeps
+    // it.
+    await titleLocks.runExclusive(
+      rawId,
+      () => chatLocks.runExclusive(rawId, () async {
+        if (!current()) throw const OpenWebUiAccountChangedException();
+        await api.updateConversation(rawId, title: title);
+        database?.chatsDao.noteTitleWritten(rawId, title);
+        await database?.chatsDao.updateServerGeneratedTitle(
+          rawId,
+          title,
+          renamedHere: true,
+        );
+        // Shown as stored, in the same turn of the chat's lock: what writes
+        // the chat next, a pull of another device's title, say, shows its
+        // own.
+        if (current()) chats.showTitle(rawId, title);
+      }),
+    );
+  } finally {
+    await lease?.release();
+  }
+  return current();
 }
 
 /// Renames a LibreChat chat: locally at once, on the server when the outbox
@@ -284,15 +376,34 @@ typedef ChatShareLink = ({String shareId, String url});
 ///
 /// Open WebUI chats share at `/s/{id}` on their server; LibreChat chats at
 /// `/share/{id}` under the base their web app is served from.
+///
+/// [unconfirmedShareId] is, for an Open WebUI chat whose link the caller
+/// could not confirm with its server, the share id the caller showed (empty
+/// for none). The server is asked first, and a link other than that one is
+/// handed out as it is: Open WebUI snapshots any link the chat has again,
+/// which would show its recipients newer messages unasked.
 Future<ChatShareLink> shareConversationLink(
   dynamic ref,
-  String conversationId,
-) async {
+  String conversationId, {
+  String? unconfirmedShareId,
+}) async {
   if (_libreChatSelection(ref, conversationId)) {
     return _shareLibreChatConversation(ref, conversationId);
   }
   final api = _readProvider(ref, apiServiceProvider);
   if (api == null) throw StateError('API service not available');
+  if (unconfirmedShareId != null) {
+    final now = await lookUpOpenWebUiShareLink(ref, conversationId);
+    if (!now.confirmed) {
+      throw StateError('The server could not say whether the chat has a link');
+    }
+    if (now.shareId.isNotEmpty && now.shareId != unconfirmedShareId) {
+      return (
+        shareId: now.shareId,
+        url: buildChatShareUrl(serverUrl: api.baseUrl, shareId: now.shareId),
+      );
+    }
+  }
   final shareId = await shareConversation(ref, conversationId);
   if (shareId == null || shareId.isEmpty) {
     throw StateError('Server did not return a share ID');
@@ -379,6 +490,70 @@ Future<String?> lookUpLibreChatShareLink(
     }
     return (await db.chatsDao.getChat(rawId))?.shareId;
   });
+}
+
+/// What a share sheet knows of an Open WebUI chat's link before it offers
+/// anything: [shareId] is empty when the chat has none. [confirmed] is false
+/// when the server could not say, and [shareId] is then the one the chat's
+/// stored copy holds.
+typedef OpenWebUiShareLinkLookup = ({String shareId, bool confirmed});
+
+/// Asks Open WebUI whether chat [conversationId] has a share link, without
+/// publishing or storing anything. The chat list's summary never carries the
+/// link, and the stored copy can lag: making or deleting one leaves the
+/// chat's `updated_at` as it was, so no pull reads the chat again for it.
+/// Open WebUI answers only with the whole chat.
+///
+/// With [timeout], it gives up on a server that has not answered by then.
+/// Throws when another account is in use by the time it has an answer.
+Future<OpenWebUiShareLinkLookup> lookUpOpenWebUiShareLink(
+  dynamic ref,
+  String conversationId, {
+  Duration? timeout,
+}) async {
+  final owner = captureOpenWebUiConversationRead(ref);
+  if (owner == null) return (shareId: '', confirmed: false);
+  final rawId = ChatStorageIdentity.parse(conversationId).rawId;
+  final api = owner.api;
+  String? shareId;
+  var confirmed = false;
+  if (api != null) {
+    try {
+      final request = api.getChatRaw(
+        rawId,
+        authSnapshot: api.captureAuthSnapshot(),
+      );
+      final chat = await (timeout == null ? request : request.timeout(timeout));
+      if (chat != null) {
+        final found = chat['share_id'];
+        shareId = found is String ? found : null;
+        confirmed = true;
+      }
+    } catch (error) {
+      DebugLogger.log(
+        'share-lookup-unanswered',
+        scope: 'chat/share',
+        data: {'error': error.runtimeType.toString()},
+      );
+    }
+  }
+  if (!confirmed) {
+    try {
+      shareId = (await owner.database?.chatsDao.getChat(rawId))?.shareId;
+    } catch (error) {
+      DebugLogger.log(
+        'share-lookup-unstored',
+        scope: 'chat/share',
+        data: {'error': error.runtimeType.toString()},
+      );
+    }
+  }
+  if (!openWebUiConversationReadIsCurrent(ref, owner)) {
+    throw OpenWebUiConversationOwnershipException(
+      OpenWebUiConversationOwnershipFailureReason.changedWhileFetching,
+    );
+  }
+  return (shareId: shareId ?? '', confirmed: confirmed);
 }
 
 /// Deletes [conversationId]'s share link, from Open WebUI or LibreChat.
@@ -498,6 +673,132 @@ Future<void> deleteDirectLocalConversation(
   ).removeConversation(selectionId);
 }
 
+/// Deletes a chat from where it is kept: an on-device chat here, a LibreChat
+/// chat through its outbox, and an Open WebUI chat on its server.
+///
+/// [conversation] is the chat as the caller shows it, when it has one;
+/// otherwise it is found in the list or the open chat by [conversationId].
+///
+/// The chat on screen, when it is the one deleted, is closed and the next
+/// chat starts on the default model, whoever asked: a native screen over
+/// Flutter deletes through the protocol while Flutter keeps the chat open
+/// underneath. Only while it is still the one shown, or nothing is after the
+/// delete closed it: another chat opened meanwhile keeps its messages and
+/// model, and so does one of another LibreChat account that took over.
+Future<void> deleteConversation(
+  dynamic ref,
+  String conversationId, {
+  Conversation? conversation,
+}) async {
+  final identity = ChatStorageIdentity.parse(conversationId);
+  final named =
+      conversation ?? _listedConversationForSelection(ref, conversationId);
+  // A bare id names an on-device chat where the delete below takes it for
+  // one: the open chat is matched by the same rule, never a server chat that
+  // shares the raw id.
+  final onDevice =
+      identity.storage == null &&
+      (identity.rawId.startsWith('direct-local:') ||
+          isDirectLocalConversation(named));
+  bool isDeleted(Conversation? open) => onDevice
+      ? open != null &&
+            isDirectLocalConversation(open) &&
+            open.id == identity.rawId
+      : _activeConversationMatchesSelection(open, conversationId);
+  final wasOpen = isDeleted(_readProvider(ref, activeConversationProvider));
+  final libreChat = _isLibreChatSelection(conversationId, named);
+  final libreChatAccount = _readProvider(ref, activeLibreChatAccountProvider);
+  await _deleteStoredConversation(
+    ref,
+    conversationId,
+    conversation: conversation,
+  );
+  if (libreChat &&
+      _readProvider(ref, activeLibreChatAccountProvider)?.id !=
+          libreChatAccount?.id) {
+    return;
+  }
+  final active = _readProvider(ref, activeConversationProvider);
+  if ((wasOpen && active == null) || isDeleted(active)) {
+    clearSelectedFiltersForConversationBoundary(ref);
+    _readProvider(ref, activeConversationProvider.notifier).clear();
+    _readProvider(ref, chatMessagesProvider.notifier).clearMessages();
+    // Reset to default model for new conversations (fixes #296). A chat
+    // opened before the default resolves keeps its own model.
+    unawaited(
+      restoreDefaultModel(
+        ref,
+        isCurrent: () => _readProvider(ref, activeConversationProvider) == null,
+      ).catchError((Object error, StackTrace stack) {
+        DebugLogger.error(
+          'restore-default-failed',
+          scope: 'chat/delete',
+          error: error,
+          stackTrace: stack,
+        );
+      }),
+    );
+  }
+}
+
+Future<void> _deleteStoredConversation(
+  dynamic ref,
+  String conversationId, {
+  Conversation? conversation,
+}) async {
+  final identity = ChatStorageIdentity.parse(conversationId);
+  final chat =
+      conversation ??
+      _listedConversationForSelection(ref, conversationId) ??
+      _openConversationFor(ref, conversationId);
+  if (identity.storage == ChatStorageKind.directLocal ||
+      (identity.storage == null &&
+          identity.rawId.startsWith('direct-local:')) ||
+      isDirectLocalConversation(chat)) {
+    await deleteDirectLocalConversation(ref, conversationId);
+    return;
+  }
+  if (_isLibreChatSelection(conversationId, chat)) {
+    await deleteLibreChatConversation(ref, conversationId);
+    return;
+  }
+  final api = _readProvider(ref, apiServiceProvider);
+  if (api == null) throw Exception('No API service available');
+  // Revoke first: a thrown DELETE can still mean the server committed and
+  // only its response was lost. A crash must not leave replayable proof for
+  // a remotely deleted conversation. Do not restore proof based on an HTTP
+  // status: 404 already means the chat is absent, while an auth-looking
+  // response may come from an intermediary after an ambiguous upstream
+  // outcome. Losing safe continuity is preferable to authorizing replay
+  // against a deleted or later-reused conversation id.
+  await forgetMixedHermesConversationProvenance(
+    ref,
+    conversation:
+        chat ??
+        withChatStorageProvenance(
+          Conversation(
+            id: identity.rawId,
+            title: '',
+            createdAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+            updatedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+          ),
+          ChatStorageKind.openWebUi,
+        ),
+  );
+  await api.deleteConversation(identity.rawId);
+  _readProvider(
+    ref,
+    conversationsProvider.notifier,
+  ).removeConversation(conversationId);
+}
+
+Conversation? _openConversationFor(dynamic ref, String conversationId) {
+  final active = _readProvider(ref, activeConversationProvider);
+  return _activeConversationMatchesSelection(active, conversationId)
+      ? active
+      : null;
+}
+
 // Pin/Unpin conversation
 Future<void> pinConversation(
   dynamic ref,
@@ -610,10 +911,10 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
     // Every stored mark reaches finishUnread, or later lists stay blocked
     // from this chat's read state.
     var refused = true;
+    Object? shown;
     try {
-      conversations
-        ..showConversationUnread(conversationId)
-        ..refreshFolderConversations();
+      shown = conversations.showConversationUnread(conversationId);
+      conversations.refreshFolderConversations();
       await api.markConversationUnread(rawId);
       refused = false;
     } catch (e) {
@@ -629,7 +930,11 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
           refused: refused,
           previous: previous,
         );
-        if (refused) conversations.refreshFolderConversations();
+        if (refused) {
+          conversations
+            ..forgetConversationUnread(shown)
+            ..refreshFolderConversations();
+        }
       } catch (error, stackTrace) {
         DebugLogger.error(
           'unread-finish-failed',
@@ -643,6 +948,32 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
   } finally {
     await lease?.release();
   }
+}
+
+/// Archives (or unarchives) the Open WebUI chat [conversationId] by [send],
+/// the server's write, and leaves the chat on screen once the server has
+/// taken an archive: the open chat stays until then, so a refused one is left
+/// as it was, picks and all, with nothing to put back and no blank composer
+/// standing in for it meanwhile. Another chat opened or started meanwhile,
+/// with picks of its own, is left alone, and so is the same chat opened under
+/// another account or server. The sidebar's archive and a native screen's
+/// (`chats.setArchived`) both go through it.
+Future<void> archiveOpenWebUiConversation(
+  dynamic ref,
+  String conversationId,
+  bool archived,
+  Future<void> Function() send,
+) async {
+  final shown = _readProvider(ref, activeConversationProvider);
+  final ChatMutationOwnerToken? owner =
+      archived && _activeConversationMatchesSelection(shown, conversationId)
+      ? captureChatMutationOwner(ref, shown)
+      : null;
+  await send();
+  if (owner == null || !chatMutationTokenStillActive(ref, owner)) return;
+  clearSelectedFiltersForConversationBoundary(ref);
+  _readProvider(ref, activeConversationProvider.notifier).clear();
+  _readProvider(ref, chatMessagesProvider.notifier).clearMessages();
 }
 
 // Archive/Unarchive conversation
@@ -659,10 +990,6 @@ Future<void> archiveConversation(
     ref,
     conversationId,
   );
-  final leavingActiveConversation =
-      archived &&
-      _activeConversationMatchesSelection(activeConversation, conversationId);
-
   if (_isLibreChatSelection(conversationId, listedConversation)) {
     await _writeLibreChatEnvelope(ref, conversationId, archived: archived);
     return;
@@ -702,29 +1029,15 @@ Future<void> archiveConversation(
     return;
   }
 
-  // The open chat stays on screen until the server takes the archive: a
-  // refused one leaves it as it was, picks and all, with nothing to put back,
-  // and no blank composer stands in for it meanwhile. Another chat opened or
-  // started meanwhile, with picks of its own, is left alone, and so is the
-  // same chat opened under another account or server.
-  final ChatMutationOwnerToken? archivedOwner = leavingActiveConversation
-      ? captureChatMutationOwner(ref, activeConversation)
-      : null;
-  bool archivedChatStillShown() =>
-      archivedOwner != null && chatMutationTokenStillActive(ref, archivedOwner);
-
   try {
     if (api == null) throw Exception('No API service available');
 
-    await api.archiveConversation(rawId, archived);
-
-    // The chat is gone for good: it leaves the screen and its picks start
-    // again, unless the user has moved on meanwhile.
-    if (leavingActiveConversation && archivedChatStillShown()) {
-      clearSelectedFiltersForConversationBoundary(ref);
-      _readProvider(ref, activeConversationProvider.notifier).clear();
-      _readProvider(ref, chatMessagesProvider.notifier).clearMessages();
-    }
+    await archiveOpenWebUiConversation(
+      ref,
+      conversationId,
+      archived,
+      () => api.archiveConversation(rawId, archived),
+    );
 
     _readProvider(
       ref,

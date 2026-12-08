@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -12,7 +13,10 @@ import 'package:conduit_core/services/moa_completion.dart';
 import 'package:conduit_core/services/openwebui_stream_parser.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing.dart'
+    show FakeOpenWebUiHttpException, FakeOpenWebUiServer;
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 // ---------------------------------------------------------------------------
@@ -169,6 +173,140 @@ class _TimeoutResponse extends _FakeAdapter {
       requestOptions: options,
     );
   }
+}
+
+/// Answers `/api/config` with [version] and [features], the account's
+/// settings with [settings], and each chat completion with the next of
+/// [completions], whose bodies it keeps; anything else gets `{}`.
+class _VersionedServer implements HttpClientAdapter {
+  _VersionedServer({
+    required this.version,
+    required this.completions,
+    this.features = const <String, dynamic>{},
+    this.settings = const <String, dynamic>{},
+    this.held = const <String>{},
+  });
+
+  String? version;
+  final List<_FakeAdapter> completions;
+  final Map<String, dynamic> features;
+  final Map<String, dynamic> settings;
+  // Paths that never answer.
+  final Set<String> held;
+  final completionBodies = <Map<String, dynamic>>[];
+  final paths = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelOnError,
+  ) {
+    paths.add(options.path);
+    if (held.contains(options.path)) return Completer<ResponseBody>().future;
+    final answer = switch (options.path) {
+      '/api/chat/completions' => completions.removeAt(0),
+      '/api/config' => _FakeAdapter.json({
+        'status': true,
+        'version': version,
+        'features': features,
+      }),
+      '/api/v1/users/user/settings' => _FakeAdapter.json(settings),
+      _ => _FakeAdapter.json({}),
+    };
+    if (options.path == '/api/chat/completions') {
+      completionBodies.add(Map<String, dynamic>.from(options.data as Map));
+    }
+    return answer.fetch(options, requestStream, cancelOnError);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// Answers `POST /api/v1/chats/new` from [server], or refuses every create
+/// with [refuseWith].
+class _FakeServerCreateAdapter implements HttpClientAdapter {
+  _FakeServerCreateAdapter(this.server);
+
+  final FakeOpenWebUiServer server;
+  int? refuseWith;
+  final List<Map<String, dynamic>> createBodies = [];
+
+  /// Called as each create is answered, before its answer is returned.
+  void Function()? onAnswered;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelOnError,
+  ) async {
+    final body = Map<String, dynamic>.from(options.data as Map);
+    createBodies.add(body);
+    var status = refuseWith ?? 200;
+    Object payload = const {'detail': 'refused'};
+    if (refuseWith == null) {
+      try {
+        payload = server.createChat(
+          Map<String, dynamic>.from(body['chat'] as Map),
+          folderId: body['folder_id'] as String?,
+        );
+      } on FakeOpenWebUiHttpException catch (e) {
+        status = e.statusCode;
+        payload = {'detail': e.detail};
+      }
+    }
+    onAnswered?.call();
+    return ResponseBody.fromString(
+      jsonEncode(payload),
+      status,
+      headers: {
+        'content-type': ['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// Holds the first `/api/config` read until [releaseFirst], then answers it
+/// for a server with memories on; refuses the second with a 500.
+class _TwoConfigReads implements HttpClientAdapter {
+  final releaseFirst = Completer<void>();
+  final completionBodies = <Map<String, dynamic>>[];
+  var _configReads = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelOnError,
+  ) async {
+    switch (options.path) {
+      case '/api/config':
+        if (_configReads++ == 0) {
+          await releaseFirst.future;
+          return _FakeAdapter.json({
+            'status': true,
+            'version': '0.13.5',
+            'features': {'enable_memories': true},
+          }).fetch(options, requestStream, cancelOnError);
+        }
+        return _FakeAdapter.json({
+          'detail': 'boom',
+        }, statusCode: 500).fetch(options, requestStream, cancelOnError);
+      case '/api/chat/completions':
+        completionBodies.add(Map<String, dynamic>.from(options.data as Map));
+        return _FakeAdapter.json({'task_id': 'task-1', 'status': true})
+            .fetch(options, requestStream, cancelOnError);
+    }
+    return _FakeAdapter.json({}).fetch(options, requestStream, cancelOnError);
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 /// Builds an [ApiService] for testing whose Dio adapter is [adapter].
@@ -647,6 +785,44 @@ void main() {
   // -----------------------------------------------------------------------
   // 1. taskSocket classification from JSON with task_id
   // -----------------------------------------------------------------------
+  group('a chat\'s stops under way', () {
+    // A stop decided on the chat's task list ends every task the account runs
+    // there: a request for the chat goes only once none is under way.
+    test('a completion for the chat waits until every stop under way there '
+        'has ended, though a later one ends first', () {
+      fakeAsync((async) {
+        final adapter = _FakeAdapter.json({
+          'status': true,
+          'task_ids': ['task-next'],
+        });
+        final api = _buildApiServiceForTest(adapter);
+        final first = Completer<void>();
+        final second = Completer<void>();
+        unawaited(api.holdingChatCompletions('chat-1', () => first.future));
+        unawaited(api.holdingChatCompletions('chat-1', () => second.future));
+        second.complete();
+        async.flushMicrotasks();
+
+        unawaited(
+          api.sendMessageSession(
+            messages: const [
+              {'role': 'user', 'content': 'And the ebb?'},
+            ],
+            model: 'tide-model',
+            conversationId: 'chat-1',
+            responseMessageId: 'answer-next',
+          ),
+        );
+        async.elapse(Duration.zero);
+        check(adapter.lastRequest).isNull();
+
+        first.complete();
+        async.elapse(Duration.zero);
+        check(adapter.lastRequest?.path).equals('/api/chat/completions');
+      });
+    });
+  });
+
   group('stopTask', () {
     test('posts to the task route and resolves only when the server reports '
         'the task stopped', () async {
@@ -745,6 +921,8 @@ void main() {
     test('a missing route is reported as unavailable, not retried as a chat '
         'request', () async {
       final adapter = _QueuedFakeAdapter([
+        // The read of the server's version, which says where the route is.
+        _FakeAdapter.json({'version': '0.13.5'}),
         _FakeAdapter.json({'detail': 'Not Found'}, statusCode: 404),
         _FakeAdapter.json({'choices': []}),
       ]);
@@ -758,8 +936,28 @@ void main() {
         ),
       ).throws<MoaCompletionUnavailable>();
       check(adapter.requests.map((request) => request.path)).deepEquals([
+        '/api/config',
         '/api/v1/tasks/moa/completions',
       ]);
+    });
+
+    test('Open WebUI 0.14.0 merges at its system model route', () async {
+      final adapter = _QueuedFakeAdapter([
+        _FakeAdapter.json({'version': '0.14.0'}),
+        _FakeAdapter.json({'detail': 'Not Found'}, statusCode: 404),
+      ]);
+      final api = _buildApiServiceForTest(adapter);
+
+      await check(
+        api.generateMoaCompletion(
+          model: 'gpt-4o',
+          prompt: 'p',
+          responses: const ['a', 'b'],
+        ),
+      ).throws<MoaCompletionUnavailable>();
+      check(adapter.requests.last.path).equals(
+        '/api/v1/system_model/moa/completions',
+      );
     });
 
     test('a refused or failed merge keeps its reason', () async {
@@ -924,6 +1122,85 @@ void main() {
         check(adapter.requests).length.equals(4);
       });
 
+      // Pullfrog 4651773023.
+      test('ends at once when its client is closed now, so nothing waits on '
+          'the server', () {
+        fakeAsync((async) {
+          final adapter = _QueuedFakeAdapter([
+            _TimeoutResponse(),
+            for (var i = 0; i < 5; i++)
+              _FakeAdapter.json(savedChat(reply('Hel', done: false))),
+          ]);
+          final api = _buildApiServiceForTest(adapter);
+          ChatCompletionSession? session;
+          unawaited(
+            api
+                .sendMessageSession(
+                  messages: _minimalMessages,
+                  model: _model,
+                  conversationId: 'chat-1',
+                  responseMessageId: 'reply-1',
+                )
+                .then((value) => session = value),
+          );
+          async.elapse(Duration.zero);
+          Object? ended;
+          unawaited(
+            session!.byteStream!.drain<void>().then(
+              (_) => ended = 'a clean end',
+              onError: (Object error) => ended = error,
+            ),
+          );
+          async.elapse(Duration.zero);
+          // The saved reply was read once, still running.
+          check(adapter.requests).length.equals(2);
+
+          api.closeNow();
+          async.elapse(Duration.zero);
+
+          check(ended).isA<HeldReplyAbandoned>();
+          check(adapter.requests).length.equals(2);
+        });
+      });
+
+      // Greptile 4651926090, Pullfrog 4651927642.
+      test('ends at once when its client was closed before anything '
+          'listened', () {
+        fakeAsync((async) {
+          final adapter = _QueuedFakeAdapter([
+            _TimeoutResponse(),
+            for (var i = 0; i < 5; i++)
+              _FakeAdapter.json(savedChat(reply('Hel', done: false))),
+          ]);
+          final api = _buildApiServiceForTest(adapter);
+          ChatCompletionSession? session;
+          unawaited(
+            api
+                .sendMessageSession(
+                  messages: _minimalMessages,
+                  model: _model,
+                  conversationId: 'chat-1',
+                  responseMessageId: 'reply-1',
+                )
+                .then((value) => session = value),
+          );
+          async.elapse(Duration.zero);
+          api.closeNow();
+
+          Object? ended;
+          unawaited(
+            session!.byteStream!.drain<void>().then(
+              (_) => ended = 'a clean end',
+              onError: (Object error) => ended = error,
+            ),
+          );
+          async.elapse(Duration.zero);
+
+          check(ended).isA<HeldReplyAbandoned>();
+          check(adapter.requests).length.equals(1);
+        });
+      });
+
       test('stops waiting when the session is aborted while its stream is '
           'still drained', () async {
         // A headless caller that gives up aborts the session, but its drain
@@ -1000,6 +1277,36 @@ void main() {
         check(session.abort).isNotNull();
       },
     );
+
+    // Open WebUI 0.14.0 names them runs. Read as a finished answer, the
+    // reply came out empty.
+    test('taskSocket classification from JSON response with run_ids', () async {
+      final adapter = _FakeAdapter.json({
+        'run_ids': ['run-a', 'run-b'],
+        'status': true,
+        'chat_id': 'chat-1',
+      });
+      final api = _buildApiServiceForTest(adapter);
+
+      final session = await api.sendMessageSession(
+        messages: _minimalMessages,
+        model: _model,
+        conversationId: 'chat-1',
+      );
+
+      check(session.transport).equals(ChatCompletionTransport.taskSocket);
+      check(session.taskId).equals('run-a');
+      check(session.taskIds).deepEquals(['run-a', 'run-b']);
+      check(session.jsonPayload).isNull();
+
+      // No read told this client the server's version (the adapter answers
+      // `/api/config` with no version), but an answer naming runs is from a
+      // server whose Stop is a run cancel.
+      await api.stopTasksByChat('chat-1');
+      check(adapter.lastRequest!.path).equals(
+        '/api/v1/chats/chat-1/runs/cancel',
+      );
+    });
 
     test('a multi-model request is ONE POST that lists every answer in order '
         'and keeps every task the server returns', () async {
@@ -1130,6 +1437,32 @@ void main() {
       check(session.transport).equals(ChatCompletionTransport.jsonCompletion);
       check(session.jsonPayload).isNotNull();
       check(session.taskId).isNull();
+    });
+
+    test('a message the server holds behind a running reply is no answer', () async {
+      // Open WebUI 0.13.4 keeps a message sent while a reply in its chat is
+      // still running, and answers it once that reply ends.
+      final adapter = _FakeAdapter.json({
+        'status': true,
+        'queued': true,
+        'chat_id': 'chat-1',
+      });
+      final api = _buildApiServiceForTest(adapter);
+
+      await check(
+        api.sendMessageSession(
+          messages: _minimalMessages,
+          model: _model,
+          conversationId: 'chat-1',
+          responseMessageId: 'assistant-1',
+          sessionIdOverride: 'socket-1',
+        ),
+      ).throws<ChatCompletionHeld>();
+
+      // Nothing streams, so its Stop is not kept: a later Stop of the answer
+      // reaches no request.
+      api.cancelStreamingMessage('assistant-1');
+      check(adapter.lastRequest!.cancelToken!.isCancelled).isFalse();
     });
 
     test('JSON null uses an empty HTTP stream for recovery', () async {
@@ -1292,18 +1625,63 @@ void main() {
         );
       });
 
-      test('still fails when the server saved nothing', () async {
-        final adapter = _QueuedFakeAdapter([
-          _FakeAdapter.json({'detail': 'Model not found'}, statusCode: 400),
-          _FakeAdapter.json(chatWithReply(null)),
-        ]);
+      // Open WebUI passes a provider's own error body through, its words
+      // under `error.message` (routers/openai.py).
+      for (final (body, words) in <(Map<String, dynamic>, String)>[
+        ({'detail': 'Model not found'}, 'Model not found'),
+        (
+          {
+            'error': {
+              'message': 'Maximum context length exceeded',
+              'code': 400,
+            },
+          },
+          'Maximum context length exceeded',
+        ),
+      ]) {
+        test('still fails when the server saved nothing ($body)', () async {
+          final adapter = _QueuedFakeAdapter([
+            _FakeAdapter.json(body, statusCode: 400),
+            _FakeAdapter.json(chatWithReply(null)),
+          ]);
 
-        await check(send(adapter)).throws<Exception>(
-          (it) => it
-              .has((e) => e.toString(), 'message')
-              .contains('Chat completion failed (400): Model not found'),
-        );
-      });
+          await check(send(adapter)).throws<ChatCompletionHttpException>(
+            (it) => it.has((e) => e.detail, 'detail').equals(words),
+          );
+        });
+      }
+
+      // A relay to one of the user's devices that broke is told by its body's
+      // code: the turn may have run there, so it is not sent again by itself.
+      for (final body in <Map<String, dynamic>>[
+        {'error': 'Connection lost', 'code': 'tether_interrupted'},
+        {
+          'error': {'message': 'Connection lost', 'code': 'tether_interrupted'},
+        },
+        // The code decides, though the words name another relay failure.
+        {
+          'error': {
+            'code': 'tether_interrupted',
+            'message': 'Tether is offline.',
+          },
+        },
+      ]) {
+        test('a relay that broke, by its body\'s code ($body)', () async {
+          final adapter = _QueuedFakeAdapter([
+            _FakeAdapter.json(body, statusCode: 502),
+            _FakeAdapter.json(chatWithReply(null)),
+          ]);
+
+          await check(send(adapter)).throws<ChatCompletionHttpException>(
+            (it) => it
+              ..has(
+                (e) => e.relay,
+                'relay',
+              ).equals(TetherRelayFailure.interrupted)
+              ..has((e) => e.mayPassLater, 'mayPassLater').isFalse(),
+          );
+        });
+      }
 
       test('a temporary chat fails without reading any chat', () async {
         final adapter = _QueuedFakeAdapter([
@@ -1704,6 +2082,530 @@ void main() {
           .isA<Map<String, dynamic>>()
           .deepEquals(userMessage2);
       check(cachedLegacyBody.containsKey('user_message')).isFalse();
+    });
+  });
+
+  // Open WebUI 0.13.4 holds a regeneration under a reply still running unless
+  // it names the answer it regenerates. An older server passes the field on
+  // to the provider, which may refuse it. A version not read yet is read
+  // before the request.
+  test('a regeneration names its answer to 0.13.4 and later only', () async {
+    for (final (version, read, named) in const [
+      ('0.13.3', true, false),
+      ('0.13.4', true, true),
+      (null, true, false),
+      ('0.13.4', false, true),
+      ('0.13.3', false, false),
+      (null, false, false),
+    ]) {
+      final server = _VersionedServer(
+        version: version,
+        completions: [
+          _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+        ],
+      );
+      final api = _buildApiServiceForTest(server);
+      if (read) await api.getBackendConfig();
+
+      await api.sendMessageSession(
+        messages: _minimalMessages,
+        model: _model,
+        conversationId: 'chat-1',
+        responseMessageId: 'assistant-2',
+        regenerationMessageId: 'assistant-2',
+      );
+
+      check(
+        server.completionBodies.single['regeneration_message_id'],
+        because: '$version, read before: $read',
+      ).equals(named ? 'assistant-2' : null);
+    }
+  });
+
+  // Open WebUI 0.10.0's web client turns memory on for an account with no
+  // Memory setting of its own when the server enables memories. Older
+  // servers send that flag too, but leave such an account's memory off.
+  test('an account with no Memory setting follows the server on 0.10.0 and '
+      'later, in the request and in Settings', () async {
+    const none = <String, dynamic>{};
+    const off = <String, dynamic>{
+      'ui': {'memory': false},
+    };
+    const on = <String, dynamic>{
+      'ui': {'memory': true},
+    };
+    for (final (version, serverOn, settings, memory) in const [
+      ('0.10.0', true, none, true),
+      ('0.13.5', false, none, false),
+      ('0.13.5', true, off, false),
+      ('0.13.5', false, on, true),
+      ('0.9.6', true, none, false),
+      (null, true, none, false),
+    ]) {
+      final server = _VersionedServer(
+        version: version,
+        features: {'enable_memories': serverOn},
+        settings: settings,
+        completions: [
+          _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+        ],
+      );
+      final because = '$version, server on: $serverOn, $settings';
+
+      // Settings, on a client that has not read the config yet.
+      final shown = await _buildApiServiceForTest(server)
+          .getServerUserSettingsModel();
+      // A send, on a client that has, as the app reads it as each starts.
+      final sender = _buildApiServiceForTest(server);
+      await sender.getBackendConfig();
+      await sender.sendMessageSession(
+        messages: _minimalMessages,
+        model: _model,
+        conversationId: 'chat-1',
+        responseMessageId: 'assistant-2',
+        userSettings: await sender.getUserSettings(),
+      );
+
+      check(shown.memoryEnabled, because: because).equals(memory);
+      check(
+        (server.completionBodies.single['features'] as Map)['memory'],
+        because: because,
+      ).equals(memory ? true : null);
+    }
+  });
+
+  test('with no saved config, a send waits for the config read under way '
+      'rather than making its own', () async {
+    final server = _VersionedServer(
+      version: '0.13.5',
+      features: {'enable_memories': true},
+      completions: [
+        _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+      ],
+    );
+    final api = _buildApiServiceForTest(server);
+
+    final refresh = api.getBackendConfig();
+    await api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+      userSettings: const <String, dynamic>{},
+    );
+    await refresh;
+
+    check((server.completionBodies.single['features'] as Map)['memory'])
+        .equals(true);
+    check(server.paths.where((path) => path == '/api/config')).length.equals(1);
+  });
+
+  test('a send waits for the config answer under way, not the reads after '
+      'it, and at most 5 seconds', () {
+    for (final (held, memory) in const [
+      ({'/api/v1/audio/config'}, true),
+      ({'/api/config'}, null),
+    ]) {
+      fakeAsync((async) {
+        final server = _VersionedServer(
+          version: '0.13.5',
+          features: {'enable_memories': true},
+          held: held,
+          completions: [
+            _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+          ],
+        );
+        final api = _buildApiServiceForTest(server);
+        unawaited(api.getBackendConfig());
+        var sent = false;
+        api
+            .sendMessageSession(
+              messages: _minimalMessages,
+              model: _model,
+              conversationId: 'chat-1',
+              responseMessageId: 'assistant-2',
+              userSettings: const <String, dynamic>{},
+            )
+            .then((_) => sent = true);
+
+        async.elapse(const Duration(seconds: 4));
+        check(sent, because: '$held').equals(memory == true);
+        async.elapse(const Duration(seconds: 2));
+        check(sent, because: '$held').isTrue();
+        check(
+          (server.completionBodies.single['features'] as Map)['memory'],
+          because: '$held',
+        ).equals(memory);
+      });
+    }
+  });
+
+  test('a config answer whose version cannot be told turns a saved memory '
+      'default off', () async {
+    final server = _VersionedServer(
+      version: null,
+      features: {'enable_memories': true},
+      completions: [
+        _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+      ],
+    );
+    final api = _buildApiServiceForTest(server)
+      ..seedMemoryDefault(
+        const BackendConfig(version: '0.13.5', enableMemories: true),
+      );
+
+    await api.getBackendConfig();
+    await api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+      userSettings: const <String, dynamic>{},
+    );
+
+    check(
+      (server.completionBodies.single['features'] as Map).containsKey('memory'),
+    ).isFalse();
+  });
+
+  test('a regeneration that learns an older server version leaves memory '
+      'off', () async {
+    final server = _VersionedServer(
+      version: '0.9.6',
+      features: {'enable_memories': true},
+      completions: [
+        _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+      ],
+    );
+    final api = _buildApiServiceForTest(server)
+      ..seedMemoryDefault(
+        const BackendConfig(version: '0.13.5', enableMemories: true),
+      );
+
+    await api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+      regenerationMessageId: 'assistant-2',
+      userSettings: const <String, dynamic>{},
+    );
+
+    check(server.paths).contains('/api/config');
+    check(
+      (server.completionBodies.single['features'] as Map).containsKey('memory'),
+    ).isFalse();
+  });
+
+  test('a send that waits for a stop under way follows the memory default '
+      'a config read told meanwhile', () async {
+    final server = _VersionedServer(
+      version: '0.9.6',
+      features: {'enable_memories': true},
+      completions: [
+        _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+      ],
+    );
+    final api = _buildApiServiceForTest(server)
+      ..seedMemoryDefault(
+        const BackendConfig(version: '0.13.5', enableMemories: true),
+      );
+    final stop = Completer<void>();
+    unawaited(api.holdingChatCompletions('chat-1', () => stop.future));
+
+    final send = api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+      userSettings: const <String, dynamic>{},
+    );
+    await api.getBackendConfig();
+    stop.complete();
+    await send;
+
+    check(
+      (server.completionBodies.single['features'] as Map).containsKey('memory'),
+    ).isFalse();
+  });
+
+  test('a settings answer that is not settings is refused, and a new '
+      "account's null reads as none", () async {
+    for (final (body, contentType) in const [
+      ('[]', 'application/json'),
+      ('<html>Sign in</html>', 'text/html'),
+    ]) {
+      final api = _buildApiServiceForTest(
+        _FakeAdapter.raw(
+          bytes: utf8.encode(body),
+          headers: {
+            'content-type': [contentType],
+          },
+        ),
+      );
+      await expectLater(
+        api.getUserSettings(),
+        throwsA(isA<DioException>()),
+        reason: body,
+      );
+    }
+    final api = _buildApiServiceForTest(
+      _FakeAdapter.raw(
+        bytes: utf8.encode('null'),
+        headers: {
+          'content-type': ['application/json'],
+        },
+      ),
+    );
+    check(await api.getUserSettings()).isEmpty();
+  });
+
+  test('a send waits for every config read under way, not only the newest '
+      'one', () async {
+    final server = _TwoConfigReads();
+    final api = _buildApiServiceForTest(server);
+
+    final first = api.getBackendConfig();
+    await expectLater(api.getBackendConfig(), throwsA(isA<DioException>()));
+    final send = api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+      userSettings: const <String, dynamic>{},
+    );
+    server.releaseFirst.complete();
+    await first;
+    await send;
+
+    check((server.completionBodies.single['features'] as Map)['memory'])
+        .equals(true);
+  });
+
+  test('settings that could not be read leave memory off', () async {
+    final server = _VersionedServer(
+      version: '0.13.5',
+      features: {'enable_memories': true},
+      completions: [
+        _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+      ],
+    );
+    final api = _buildApiServiceForTest(server);
+    await api.getBackendConfig();
+
+    await api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+    );
+
+    check(
+      (server.completionBodies.single['features'] as Map).containsKey('memory'),
+    ).isFalse();
+  });
+
+  // A continuation's guard has already passed when the request is built: a
+  // read that found an older server then would rewrite the stored chat for
+  // a request that server cannot take.
+  test('a continuation on a client that has not read the config leaves the '
+      'stored chat alone', () async {
+    final server = _VersionedServer(
+      version: '0.8.12',
+      features: {'enable_memories': true},
+      completions: [
+        _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+      ],
+    );
+    final api = _buildApiServiceForTest(server);
+
+    await api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+      continueAnswer: true,
+      userMessage: const {'id': 'user-1', 'role': 'user', 'content': 'hi'},
+      userSettings: const <String, dynamic>{},
+    );
+
+    check(server.paths).deepEquals(['/api/chat/completions']);
+  });
+
+  test('a version that could not be told is read again later', () async {
+    for (final unusable in const [null, 'main']) {
+      final server = _VersionedServer(
+        version: unusable,
+        completions: [
+          _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+          _FakeAdapter.json({'task_id': 'task-2', 'status': true}),
+        ],
+      );
+      final api = _buildApiServiceForTest(server);
+      Future<void> regenerate() => api.sendMessageSession(
+        messages: _minimalMessages,
+        model: _model,
+        conversationId: 'chat-1',
+        responseMessageId: 'assistant-2',
+        regenerationMessageId: 'assistant-2',
+      );
+
+      await regenerate();
+      server.version = '0.13.4';
+      await regenerate();
+
+      check([
+        for (final body in server.completionBodies)
+          body['regeneration_message_id'],
+      ], because: '$unusable').deepEquals([null, 'assistant-2']);
+    }
+  });
+
+  // An account switch does not stop a send: the request itself must refuse
+  // to go as the account that signed in meanwhile.
+  test('a request is not sent as an account that signs in during its version '
+      'read', () async {
+    final inner = _QueuedFakeAdapter([
+      _FakeAdapter.json({
+        'status': true,
+        'version': '0.13.4',
+        'features': <String, dynamic>{},
+      }),
+      _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+    ]);
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'test',
+        name: 'Test Server',
+        url: 'http://localhost:9999',
+      ),
+      workerManager: WorkerManager(),
+      authToken: 'account-a',
+    );
+    api.dio.httpClientAdapter = _HookedAdapter(inner, (options) {
+      if (options.path == '/api/config') api.updateAuthToken('account-b');
+    });
+
+    final failure = await api
+        .sendMessageSession(
+          messages: _minimalMessages,
+          model: _model,
+          conversationId: 'chat-1',
+          responseMessageId: 'assistant-2',
+          regenerationMessageId: 'assistant-2',
+        )
+        .then<Object?>((_) => null, onError: (Object error) => error);
+
+    check([
+      for (final request in inner.requests)
+        (request.path, request.headers['Authorization']),
+    ]).deepEquals([('/api/config', 'Bearer account-a')]);
+    check(failure).isA<ChatCompletionStopped>();
+  });
+
+  // Open WebUI read and removed both before 0.13.4. From 0.13.4 it passes
+  // them through to the provider, and a strict provider refuses the request.
+  group('model_item and tool_servers', () {
+    const modelItem = <String, dynamic>{'id': _model, 'name': 'Test model'};
+    const toolServers = <Map<String, dynamic>>[
+      {'url': 'https://tools.example.test', 'specs': <Object>[]},
+    ];
+    _FakeAdapter accepted() =>
+        _FakeAdapter.json({'task_id': 'task-1', 'status': true});
+
+    Future<ChatCompletionSession> send(ApiService api) =>
+        api.sendMessageSession(
+          messages: _minimalMessages,
+          model: _model,
+          modelItem: modelItem,
+          toolServers: toolServers,
+        );
+
+    test('go to a server before 0.13.4 and not to a later one', () async {
+      for (final (version, carried) in const [
+        ('0.13.3', true),
+        ('0.13.4', false),
+        ('v0.14.0', false),
+      ]) {
+        final server = _VersionedServer(
+          version: version,
+          completions: [accepted()],
+        );
+        final api = _buildApiServiceForTest(server);
+        await api.getBackendConfig();
+
+        await send(api);
+
+        final body = server.completionBodies.single;
+        check(body.containsKey('model_item'), because: version).equals(carried);
+        check(
+          body.containsKey('tool_servers'),
+          because: version,
+        ).equals(carried);
+      }
+    });
+
+    test('a server of unknown version whose provider refuses them is asked '
+        'once more without them, and is not sent them again', () async {
+      final server = _VersionedServer(
+        version: null,
+        completions: [
+          _FakeAdapter.json({
+            'error': {
+              'message': 'model_item: Extra inputs are not permitted',
+              'type': 'invalid_request_error',
+            },
+          }, statusCode: 400),
+          accepted(),
+          accepted(),
+        ],
+      );
+      final api = _buildApiServiceForTest(server);
+
+      final session = await send(api);
+      await send(api);
+
+      check(session.taskId).equals('task-1');
+      check([
+        for (final body in server.completionBodies)
+          (body.containsKey('model_item'), body.containsKey('tool_servers')),
+      ]).deepEquals(const [(true, true), (false, false), (false, false)]);
+    });
+
+    test('two sends refused before the version is known both ask again '
+        'without them', () async {
+      final refused = {
+        'error': {
+          'message': 'model_item: Extra inputs are not permitted',
+          'type': 'invalid_request_error',
+        },
+      };
+      final server = _VersionedServer(
+        version: null,
+        completions: [
+          _FakeAdapter.json(refused, statusCode: 400),
+          _FakeAdapter.json(refused, statusCode: 400),
+          accepted(),
+          accepted(),
+        ],
+      );
+      final api = _buildApiServiceForTest(server);
+
+      final sessions = await Future.wait([send(api), send(api)]);
+
+      check([for (final s in sessions) s.taskId]).deepEquals(const [
+        'task-1',
+        'task-1',
+      ]);
+      check([
+        for (final body in server.completionBodies)
+          (body.containsKey('model_item'), body.containsKey('tool_servers')),
+      ]).deepEquals(const [
+        (true, true),
+        (true, true),
+        (false, false),
+        (false, false),
+      ]);
     });
   });
 
@@ -2195,6 +3097,86 @@ void main() {
   // Conversation persistence payloads
   // -----------------------------------------------------------------------
   group('conversation persistence payloads', () {
+    // A chat started on a folder's page, sent after the folder was deleted:
+    // Open WebUI answers the create 404.
+    test('createConversation into a folder the server no longer has creates '
+        'the chat once, outside any folder', () async {
+      final server = FakeOpenWebUiServer();
+      final adapter = _FakeServerCreateAdapter(server);
+      final api = _buildApiServiceForTest(adapter);
+
+      final created = await api.createConversation(
+        title: 'New Chat',
+        model: 'gpt-4',
+        folderId: 'gone-folder',
+        messages: [
+          ChatMessage(
+            id: 'user-1',
+            role: 'user',
+            content: 'hello',
+            timestamp: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+          ),
+        ],
+      );
+
+      check(created.folderId).isNull();
+      check(server.getChatList()).length.equals(1);
+      final stored = server.getChatById(created.id)!;
+      check(stored['folder_id']).isNull();
+      final history = (stored['chat'] as Map)['history'] as Map;
+      check((history['messages'] as Map)['user-1']['content']).equals('hello');
+    });
+
+    test('createConversation does not send again as another account when '
+        'the session changed while the folder was refused', () async {
+      final server = FakeOpenWebUiServer();
+      final adapter = _FakeServerCreateAdapter(server);
+      final api = _buildApiServiceForTest(adapter)..updateAuthToken('first');
+      adapter.onAnswered = () => api.updateAuthToken('second');
+
+      await check(
+        api.createConversation(
+          title: 'New Chat',
+          folderId: 'gone-folder',
+          messages: [
+            ChatMessage(
+              id: 'user-1',
+              role: 'user',
+              content: 'hello',
+              timestamp: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+            ),
+          ],
+        ),
+      ).throws<DioException>();
+
+      check(adapter.createBodies).length.equals(1);
+      check(server.getChatList()).isEmpty();
+    });
+
+    test('createConversation refused for another reason still fails', () async {
+      final server = FakeOpenWebUiServer()..seedFolder('folder-1');
+      final adapter = _FakeServerCreateAdapter(server)..refuseWith = 403;
+      final api = _buildApiServiceForTest(adapter);
+
+      await check(
+        api.createConversation(
+          title: 'New Chat',
+          folderId: 'folder-1',
+          messages: [
+            ChatMessage(
+              id: 'user-1',
+              role: 'user',
+              content: 'hello',
+              timestamp: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+            ),
+          ],
+        ),
+      ).throws<DioException>();
+
+      check(adapter.createBodies).length.equals(1);
+      check(server.getChatList()).isEmpty();
+    });
+
     test(
       'createConversation omits done for streaming assistant placeholders',
       () async {

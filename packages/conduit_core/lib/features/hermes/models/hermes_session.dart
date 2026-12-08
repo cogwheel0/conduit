@@ -2,6 +2,9 @@ import 'package:conduit_core/features/hermes/utils/hermes_time_parsing.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 
 const int kMaxHermesSessionTitleCharacters = 512;
+
+/// The title a session Hermes has not titled is listed under.
+const String kHermesUntitledSessionTitle = 'Untitled session';
 const int kMaxHermesSessionPreviewCharacters = 4096;
 const int kMaxHermesSessionSourceCharacters = 128;
 
@@ -40,6 +43,19 @@ List<HermesSessionSummary> hermesListedSessions(
   ];
 }
 
+/// What a list names [session]: the title Hermes or the person gave it,
+/// else the first line of its preview (a run from cron or Telegram is often
+/// untitled). Null with neither: the list's own word for an untitled chat.
+String? hermesSessionListTitle(HermesSessionSummary session) {
+  final title = session.title.trim();
+  if (title.isNotEmpty && title != kHermesUntitledSessionTitle) return title;
+  for (final line in (session.preview ?? '').split('\n')) {
+    final trimmed = line.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+  }
+  return null;
+}
+
 /// Lightweight summary of a Hermes server-side session, for the sessions list.
 class HermesSessionSummary {
   const HermesSessionSummary({
@@ -51,6 +67,7 @@ class HermesSessionSummary {
     this.pinned = false,
     this.archived = false,
     this.hidden = false,
+    this.unread,
   });
 
   final String id;
@@ -75,11 +92,17 @@ class HermesSessionSummary {
   /// Left out of every list; reachable only from Hermes settings.
   final bool hidden;
 
+  /// Has news since it was last read, as the gateway keeps read state
+  /// (`last_read_at`). Null when the gateway keeps none: an older one, or
+  /// the API server's list.
+  final bool? unread;
+
   HermesSessionSummary copyWith({
     String? title,
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   }) => HermesSessionSummary(
     id: id,
     title: title ?? this.title,
@@ -89,6 +112,7 @@ class HermesSessionSummary {
     pinned: pinned ?? this.pinned,
     archived: archived ?? this.archived,
     hidden: hidden ?? this.hidden,
+    unread: unread ?? this.unread,
   );
 
   /// Parses one session object from `GET /api/sessions`, or null when it has no
@@ -115,7 +139,7 @@ class HermesSessionSummary {
 
     return HermesSessionSummary(
       id: id,
-      title: rawTitle ?? 'Untitled session',
+      title: rawTitle ?? kHermesUntitledSessionTitle,
       preview: rawPreview,
       source: validateHermesBoundedString(
         json['source'],
@@ -130,6 +154,11 @@ class HermesSessionSummary {
       pinned: _hermesSessionFlag(json['pinned']),
       archived: _hermesSessionFlag(json['archived']),
       hidden: _hermesSessionFlag(json['hidden']),
+      unread: switch (json['unread']) {
+        true || 1 => true,
+        false || 0 => false,
+        _ => null,
+      },
     );
   }
 }

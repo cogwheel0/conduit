@@ -7,8 +7,10 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show currentUserProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
+import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/notifications/services/notification_prefs_sync.dart';
 import 'package:conduit_core/features/push/models/push_status.dart'
     show PushAndroidTransport;
 import 'package:conduit_core/features/push/models/push_target.dart'
@@ -37,7 +39,10 @@ import '../../shared/theme/theme_providers.dart';
 import '../../shared/utils/ui_utils.dart';
 import '../../shared/widgets/platform_ui/vocabulary.dart';
 import '../../shared/widgets/sign_out_options_dialog.dart';
+import '../auth/widgets/browser_sign_in_settings_sheet.dart'
+    show showServerBrowserSignInSettings;
 import '../chat/providers/text_to_speech_provider.dart';
+import '../notifications/services/calendar_reminder_scheduler.dart';
 import '../notifications/services/local_notification_service.dart';
 import '../profile/widgets/account_actions.dart';
 import '../profile/widgets/stt_language_picker.dart'
@@ -47,7 +52,10 @@ import '../push/widgets/push_target_actions.dart'
 import 'settings_page_module.dart';
 import 'pages/push_page_ids.dart' show pushTargetSignInActionId;
 import 'pages/server_address_settings_pages.dart'
-    show serverAddressesAddAccountActionId, serverAddressesPageId;
+    show
+        serverAddressesAddAccountActionId,
+        serverAddressesPageId,
+        serverBrowserSignInActionId;
 import 'settings_pages.dart';
 
 /// Which Settings an event came from.
@@ -279,6 +287,10 @@ class SettingsController {
         if (context == null || value is! String) return true;
         openAddAccount(context, ref, serverId: value);
         return true;
+      case serverBrowserSignInActionId:
+        if (context == null || value is! String) return true;
+        await showServerBrowserSignInSettings(context, ref, serverId: value);
+        return true;
       case nativeHermesUseActionId:
         if (context == null || value is! String) return true;
         await useHermesConnection(context, ref, value);
@@ -376,33 +388,21 @@ class SettingsController {
   }
 
   /// Mirrors the three Open WebUI-aligned notification prefs to the server when
-  /// toggled from the iOS native sheet. Fire-and-forget: local persistence has
+  /// toggled from the iOS native sheet (core's
+  /// [syncNotificationPrefsToServer]). Fire-and-forget: local persistence has
   /// already succeeded, so a failed sync only loses cross-device parity.
   void _syncNotificationPrefsToServer({
     bool? enabled,
     bool? sound,
     bool? soundAlways,
   }) {
-    final api = ref.read(apiServiceProvider);
-    if (api == null) return;
     unawaited(
-      api
-          .updateUserNotificationSettings(
-            notificationEnabled: enabled,
-            notificationSound: sound,
-            notificationSoundAlways: soundAlways,
-          )
-          .then(
-            (_) {},
-            onError: (Object e, StackTrace st) {
-              DebugLogger.error(
-                'failed to sync notification prefs to server',
-                error: e,
-                stackTrace: st,
-                scope: 'notifications/settings',
-              );
-            },
-          ),
+      syncNotificationPrefsToServer(
+        ref.read(apiServiceProvider),
+        enabled: enabled,
+        sound: sound,
+        soundAlways: soundAlways,
+      ),
     );
   }
 
@@ -578,13 +578,11 @@ class SettingsController {
             .read(toolsListProvider)
             .maybeWhen(data: (v) => v, orElse: () => const <Tool>[]);
         final selectedModel = ref.read(selectedModelProvider);
-        final allowed = <String>{
-          'web',
-          'image',
-          ...tools.map((t) => t.id),
-          ...(selectedModel?.filters ?? const []).map((f) => 'filter:${f.id}'),
-        };
-        if (!allowed.contains(pillId)) return;
+        final offered = quickPillCandidates(
+          tools: tools,
+          filters: selectedModel?.filters ?? const [],
+        );
+        if (!offered.any((pill) => pill.id == pillId)) return;
         final current = List<String>.from(
           ref.read(appSettingsProvider).quickPills,
         );
@@ -682,6 +680,10 @@ class SettingsController {
             }
             await _surface.closeDetail('memory-add');
           }
+        case nativeMemoryRetryId:
+          await ref
+              .read(nativeSheetHydrationServiceProvider)
+              .hydrateDetail('personalization-memory');
         case 'memory-clear-all':
           await _runNativeMemoryAction(
             (memories, owner) => memories.clearAll(owner: owner),
@@ -880,6 +882,16 @@ class SettingsController {
           if (!opened) {
             _showMessage((l10n) => l10n.notificationSystemSettingsOpenFailed);
           }
+        case nativeNotificationCalendarExactId:
+          await ref.read(localNotificationServiceProvider).requestExactReminders();
+          // Moves the scheduled reminders onto exact alarms if it was allowed,
+          // then drops the row.
+          await ref.read(calendarReminderSchedulerProvider).sync();
+          unawaited(
+            ref
+                .read(nativeSheetHydrationServiceProvider)
+                .hydrateDetail(NativeSheetRoutes.notificationSettings),
+          );
         case nativeDeviceSttLanguageId:
           final context = NavigationService.context;
           if (context == null || !context.mounted) return;
@@ -947,6 +959,19 @@ class SettingsController {
             await ref
                 .read(appSettingsProvider.notifier)
                 .setNotificationScheduledEnabled(value);
+          }
+        case 'notification-calendar':
+          if (value is bool) {
+            await ref
+                .read(appSettingsProvider.notifier)
+                .setNotificationCalendarEnabled(value);
+            await ref.read(calendarReminderSchedulerProvider).sync();
+            // The exact-timing row under the switch comes and goes with it.
+            unawaited(
+              ref
+                  .read(nativeSheetHydrationServiceProvider)
+                  .hydrateDetail(NativeSheetRoutes.notificationSettings),
+            );
           }
         case 'transport-auto':
           await ref

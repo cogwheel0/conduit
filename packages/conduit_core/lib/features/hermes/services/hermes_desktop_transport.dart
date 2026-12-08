@@ -62,6 +62,80 @@ final class HermesDesktopRpcException implements Exception {
   String toString() => message;
 }
 
+/// The gateway's reads: a missing answer to one of these loses nothing, and
+/// the same request can simply be made again.
+const Set<String> _hermesDesktopReadMethods = {
+  'client.capabilities',
+  'gateway.ping',
+  'session.checkpoints',
+  'session.history',
+  'session.info',
+  'session.list',
+  'session.queue',
+  'session.resume',
+  'session.search',
+  'session.transcript',
+};
+
+/// Whether an unanswered [method] may still have changed the session, so a
+/// missing answer reads as ambiguous rather than as a refusal that is safe to
+/// repeat. Anything this client does not know to be a read counts: repeating
+/// a send duplicates a turn the gateway may already have run.
+bool hermesDesktopRpcRequestMayChangeSession(String method) =>
+    !_hermesDesktopReadMethods.contains(method);
+
+/// Hermes gateway `session.resume` error code for an unknown session on legacy
+/// dashboard sockets.
+const int kHermesDesktopSessionNotFoundCode = 4007;
+
+const int _kMaxHermesRpcFailureDetailCharacters = 120;
+
+/// Whether [error] is a definitive "session does not exist" reply from Hermes
+/// (`4007` on legacy dashboard sockets, or `not_found` on canonical session
+/// authorities), never a transport blip or another refusal.
+bool isHermesDesktopSessionNotFound(Object error) {
+  if (error is! HermesDesktopRpcException) return false;
+  if (error.deliveryAmbiguous || error.notReady) return false;
+  if (error.code == kHermesDesktopSessionNotFoundCode) return true;
+  final reason = error.reason;
+  if (reason != null) return reason == 'not_found';
+  if (error.code == 4001) {
+    final normalized = error.message.trim().toLowerCase();
+    return normalized == 'not_found' || normalized == 'session not found';
+  }
+  return false;
+}
+
+/// Bounded, control-stripped gateway RPC detail for surfacing in a load-failure
+/// notice, or null when the failure was a transport disconnect/timeout or had
+/// no text.
+String? hermesDesktopRpcFailureDetail(HermesDesktopRpcException error) {
+  if (error.deliveryAmbiguous || error.notReady) return null;
+  final data = error.data;
+  final dataDetail = data is Map && data['detail'] is String
+      ? _sanitizeHermesRpcFailureDetail(data['detail'] as String)
+      : null;
+  final detail = dataDetail ?? _sanitizeHermesRpcFailureDetail(error.message);
+  if (detail == null) return null;
+  final code = error.code;
+  return code == null ? detail : '$detail ($code)';
+}
+
+String? _sanitizeHermesRpcFailureDetail(String raw) {
+  final collapsed = raw
+      .replaceAll(RegExp(r'[\u0000-\u001F\u007F-\u009F\s]+'), ' ')
+      .trim();
+  if (collapsed.isEmpty) return null;
+  final runes = collapsed.runes.toList(growable: false);
+  final truncated = runes.length > _kMaxHermesRpcFailureDetailCharacters
+      ? '${String.fromCharCodes(runes.take(_kMaxHermesRpcFailureDetailCharacters - 1))}\u2026'
+      : collapsed;
+  return validateHermesBoundedString(
+    truncated,
+    maxCharacters: _kMaxHermesRpcFailureDetailCharacters,
+  );
+}
+
 final class HermesDesktopEvent {
   const HermesDesktopEvent({
     required this.type,
@@ -661,7 +735,7 @@ final class HermesDesktopRpcClient {
         ),
       );
     });
-    _pending[id] = _PendingRpc(completer, timer);
+    _pending[id] = _PendingRpc(completer, timer, method);
     try {
       channel.sink.add(
         jsonEncode({
@@ -681,6 +755,39 @@ final class HermesDesktopRpcClient {
     return completer.future.then((value) => value as T);
   }
 
+  /// Fails the request an oversized frame answers, so its caller hears that
+  /// the answer was too large instead of waiting out the request timeout: a
+  /// page can then be asked for again with fewer rows.
+  ///
+  /// Only the frame's own id names its request. A reply that answers a
+  /// request this client already gave up on is dropped, and an event or a
+  /// notification answers none: attributing either to whatever happens to be
+  /// waiting would fail a request the gateway may already have carried out.
+  void _failOversizedFrame(String head) {
+    if (_pending.isEmpty) return;
+    // Only this client's request ids name a request: a row's own numeric id
+    // in the payload is not one.
+    final match = RegExp(r'"id"\s*:\s*"(mobile-\d+)"').firstMatch(head);
+    final key = match?.group(1);
+    if (key == null || !_pending.containsKey(key)) return;
+    final pending = _pending.remove(key);
+    pending?.timer.cancel();
+    // A mutation the gateway may have carried out reads as ambiguous, as a
+    // dropped reply always did: a send must not look like a plain failure
+    // that is safe to send again. A read only has to be asked for again,
+    // with fewer rows.
+    pending?.completer.completeError(
+      hermesDesktopRpcRequestMayChangeSession(pending.method)
+          ? const HermesDesktopRpcException(
+              'Hermes answered too large for this connection.',
+              disconnected: true,
+            )
+          : const HermesResponseTooLargeException(
+              'Hermes gateway frame is too large.',
+            ),
+    );
+  }
+
   void _handleFrame(
     Object? raw,
     WebSocketChannel channel,
@@ -695,6 +802,7 @@ final class HermesDesktopRpcClient {
         source = raw;
       } else if (raw is List<int>) {
         if (raw.length > kMaxHermesDesktopFrameBytes) {
+          _failOversizedFrame(latin1.decode(raw.take(256).toList()));
           throw const HermesResponseTooLargeException(
             'Hermes gateway frame is too large.',
           );
@@ -706,6 +814,7 @@ final class HermesDesktopRpcClient {
       if (source.length > kMaxHermesDesktopFrameCharacters ||
           (source.length * 3 > kMaxHermesDesktopFrameBytes &&
               utf8.encode(source).length > kMaxHermesDesktopFrameBytes)) {
+        _failOversizedFrame(source);
         throw const HermesResponseTooLargeException(
           'Hermes gateway frame is too large.',
         );
@@ -1207,8 +1316,9 @@ final class HermesDesktopRpcClient {
 }
 
 final class _PendingRpc {
-  const _PendingRpc(this.completer, this.timer);
+  const _PendingRpc(this.completer, this.timer, this.method);
 
   final Completer<Object?> completer;
   final Timer timer;
+  final String method;
 }

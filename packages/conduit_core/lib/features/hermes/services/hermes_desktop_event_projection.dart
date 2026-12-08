@@ -215,6 +215,34 @@ bool _projectHermesTurnEvent(
                   )),
         ),
       );
+    // Mixture of agents: the reference models' progress and answers, then
+    // the aggregator, shown in the answer's reasoning as Hermes Desktop
+    // shows them; the aggregator's reply streams as the answer.
+    case 'moa.progress':
+      final done = event.payload['refs_done'];
+      final total = event.payload['refs_total'];
+      if (done is int && total is int) {
+        final label = value('label');
+        add(
+          HermesReasoningDelta(
+            '◇ MoA refs $done/$total${label.isEmpty ? '' : ' — $label'}\n',
+          ),
+        );
+      }
+    case 'moa.phase':
+      if (value('phase') == 'aggregator') {
+        add(const HermesReasoningDelta('◇ MoA aggregating…\n'));
+      }
+    case 'moa.reference':
+      final label = value('label').isEmpty ? 'reference' : value('label');
+      final index = event.payload['index'];
+      final count = event.payload['count'];
+      final header = index is int && count is int && index > 0
+          ? '◇ Reference $index/$count — $label'
+          : '◇ Reference — $label';
+      add(HermesReasoningDelta('$header\n${value('text')}\n\n'));
+    case 'moa.aggregating':
+      break;
     case 'review.summary':
       add(
         HermesToolProgress(

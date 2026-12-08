@@ -74,7 +74,7 @@ List<TtsVoiceOptionData> buildTtsVoiceOptions(
       TtsVoiceOptionData(
         id: id,
         label: ttsVoiceNameFor(l10n, voice),
-        subtitle: ttsVoiceSubtitleFor(voice),
+        subtitle: ttsVoiceSubtitleFor(voice, l10n: l10n),
         voice: voice,
       ),
     );
@@ -138,7 +138,7 @@ TtsVoiceOptionData? findTtsVoiceOption(
       return TtsVoiceOptionData(
         id: ttsVoiceIdFor(engine, voice),
         label: ttsVoiceNameFor(l10n, voice),
-        subtitle: ttsVoiceSubtitleFor(voice),
+        subtitle: ttsVoiceSubtitleFor(voice, l10n: l10n),
         voice: voice,
       );
     }
@@ -194,14 +194,24 @@ String ttsVoiceNameFor(AppLocalizations l10n, Map<String, dynamic> voice) {
   return formatTtsVoiceDisplayName(raw);
 }
 
-String? ttsVoiceSubtitleFor(Map<String, dynamic> voice) {
+String? ttsVoiceSubtitleFor(
+  Map<String, dynamic> voice, {
+  AppLocalizations? l10n,
+}) {
   final languageName = _cleanVoiceValue(voice['languageName']);
   final locale = _cleanVoiceValue(voice['locale'] ?? voice['language']);
   final quality = _cleanVoiceValue(voice['qualityName']);
+  final requiresNetwork = voice['requiresNetwork'];
+  final locality = switch (requiresNetwork) {
+    true => l10n?.ttsVoiceRequiresNetwork ?? 'Requires network',
+    false => l10n?.onDevice ?? 'On device',
+    _ => null,
+  };
   final parts = <String>[
     ?languageName,
     if (languageName == null) ?locale,
     ?quality,
+    ?locality,
     if (voice['isPersonalVoice'] == true) 'Personal Voice',
     if (voice['isNoveltyVoice'] == true) 'Novelty',
   ];

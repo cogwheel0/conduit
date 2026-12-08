@@ -9,7 +9,36 @@
 library;
 
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart'
+    show kHermesStoredPromptMeta;
 import 'package:conduit_core/models/chat_message.dart';
+
+/// Metadata key of the note a chat keeps where the user kept its model over
+/// a switch Hermes held: the prompt before it was never sent.
+const String kHermesModelSwitchKeptKey = 'hermesModelSwitchKept';
+
+/// Whether the user message [messages]`[index]` never reached the session:
+/// its turn ended in the note of a model switch the user kept.
+bool hermesUserTurnNeverSent(List<ChatMessage> messages, int index) {
+  for (var next = index + 1; next < messages.length; next++) {
+    final message = messages[next];
+    if (message.role == 'user') return false;
+    if (message.metadata?[kHermesModelSwitchKeptKey] == true) return true;
+  }
+  return false;
+}
+
+/// How many user messages before [messages]`[index]` the session may hold.
+int hermesSentUserTurnsBefore(List<ChatMessage> messages, int index) {
+  var count = 0;
+  for (var message = 0; message < index; message++) {
+    if (messages[message].role == 'user' &&
+        !hermesUserTurnNeverSent(messages, message)) {
+      count++;
+    }
+  }
+  return count;
+}
 
 /// A transcript row's durable id (`messages.id`), or null without one.
 int? hermesTranscriptRowId(Map<String, dynamic> row) {
@@ -17,8 +46,20 @@ int? hermesTranscriptRowId(Map<String, dynamic> row) {
   return value is int && value > 0 ? value : null;
 }
 
+/// Where a message read from a session keeps its row's durable id
+/// ([hermesTranscriptRowId]), in its metadata.
+const String kHermesRowIdMeta = 'hermesRowId';
+
 /// The index in [transcript] of the row behind the user message
 /// [messages]`[index]`, or null when no row matches it for certain.
+///
+/// A message that was read from the session is the row it was read from,
+/// by that row's id ([kHermesRowIdMeta]), whatever either says now: the
+/// chat shows a prompt sent with files as its words, and the row holds what
+/// Hermes added. Without such a row the text decides, as below, for a
+/// message that was never read or that was sent again since: for a prompt
+/// that shows less than was stored for it, the text its row stored
+/// ([kHermesStoredPromptMeta]), which a plain turn of its words is not.
 ///
 /// [text] is the message as the transcript stores it, when the chat now
 /// shows something else (an edit replaces the text before it is sent).
@@ -34,23 +75,46 @@ int? hermesTranscriptUserRowIndex({
 }) {
   if (index < 0 || index >= messages.length) return null;
   final target = messages[index];
-  if (target.role != 'user') return null;
-  final wanted = (text ?? target.content).trim();
+  if (target.role != 'user' || hermesUserTurnNeverSent(messages, index)) {
+    return null;
+  }
+  // A prompt read with files shows its words: its row held the text kept
+  // beside them, and a row it is sent again as holds that text again.
+  String asStored(ChatMessage message) {
+    final stored = message.metadata?[kHermesStoredPromptMeta];
+    return (stored is String ? stored : message.content).trim();
+  }
+
+  final wanted = text?.trim() ?? asStored(target);
   final userRows = <int>[
     for (var row = 0; row < transcript.length; row++)
       if (hermesTranscriptUserContent(transcript[row]) != null) row,
   ];
   if (userRows.isEmpty) return null;
+  final readFrom = target.metadata?[kHermesRowIdMeta];
+  if (readFrom is int) {
+    for (final row in userRows) {
+      if (hermesTranscriptRowId(transcript[row]) == readFrom) return row;
+    }
+  }
   final userMessages = <int>[
     for (var message = 0; message < messages.length; message++)
-      if (messages[message].role == 'user') message,
+      if (messages[message].role == 'user' &&
+          !hermesUserTurnNeverSent(messages, message))
+        message,
   ];
   final ordinal = userMessages.indexOf(index);
   String typed(int message) =>
-      message == index ? wanted : messages[message].content.trim();
+      message == index ? wanted : asStored(messages[message]);
   String stored(int row) => hermesTranscriptUserContent(transcript[row])!.text;
 
   bool samePlace(int message, int row) {
+    // A message read from this row is in its place, whatever it shows: a
+    // prompt sent with files shows its words, and its row what Hermes added.
+    final from = messages[message].metadata?[kHermesRowIdMeta];
+    if (from is int && hermesTranscriptRowId(transcript[row]) == from) {
+      return true;
+    }
     final content = hermesTranscriptUserContent(transcript[row])!;
     final text = typed(message);
     if (text.isEmpty) return content.hasImages || content.text.isEmpty;
@@ -60,25 +124,49 @@ int? hermesTranscriptUserRowIndex({
         hermesStoredPromptWithoutReferences(content.text) == text;
   }
 
-  // By place, while every earlier turn matches its place too: a prompt on
-  // screen that never reached Hermes, or a stored turn the chat does not
-  // show, shifts every later place.
-  var aligned = ordinal < userRows.length;
-  for (var place = 0; aligned && place <= ordinal; place++) {
-    aligned = samePlace(userMessages[place], userRows[place]);
+  // Anchor ordinal matching from the nearest earlier user message whose
+  // durable row_id is present in [userRows], so turns sent after a tail open
+  // align against the tail instead of index 0.
+  var startMessagePos = 0;
+  var startRowPos = 0;
+  for (var pos = ordinal - 1; pos >= 0; pos--) {
+    final rowId = hermesChatMessageRowId(messages[userMessages[pos]]);
+    if (rowId == null) continue;
+    final rowPos = userRows.indexWhere(
+      (row) => hermesTranscriptRowId(transcript[row]) == rowId,
+    );
+    if (rowPos >= 0) {
+      startMessagePos = pos + 1;
+      startRowPos = rowPos + 1;
+      break;
+    }
+  }
+
+  // By place from the anchor, while every earlier turn since the anchor
+  // matches its place too: a prompt on screen that never reached Hermes, or a
+  // stored turn the chat does not show, shifts every later place.
+  final steps = ordinal - startMessagePos;
+  final targetRowPos = startRowPos + steps;
+  var aligned = targetRowPos < userRows.length;
+  for (var step = 0; aligned && step <= steps; step++) {
+    aligned = samePlace(
+      userMessages[startMessagePos + step],
+      userRows[startRowPos + step],
+    );
   }
   if (aligned) {
-    if (wanted.isNotEmpty) return userRows[ordinal];
+    if (wanted.isNotEmpty) return userRows[targetRowPos];
     // A turn with no text (an image alone) has nothing that tells it apart
     // from another app's image turn at the same place: only the text turn
     // after it, matching its own place, confirms the place.
-    final next = ordinal + 1;
+    final nextMsg = ordinal + 1;
+    final nextRow = targetRowPos + 1;
     final confirmed =
-        next < userMessages.length &&
-        next < userRows.length &&
-        typed(userMessages[next]).isNotEmpty &&
-        samePlace(userMessages[next], userRows[next]);
-    return confirmed ? userRows[ordinal] : null;
+        nextMsg < userMessages.length &&
+        nextRow < userRows.length &&
+        typed(userMessages[nextMsg]).isNotEmpty &&
+        samePlace(userMessages[nextMsg], userRows[nextRow]);
+    return confirmed ? userRows[targetRowPos] : null;
   }
 
   // Places drifted: only an exact text match counts, by occurrence. When the
@@ -147,7 +235,9 @@ final RegExp _kHermesAttachmentLine = RegExp(
 }) {
   if (index < 0 || index >= messages.length) return null;
   var userIndex = index;
-  while (userIndex >= 0 && messages[userIndex].role != 'user') {
+  while (userIndex >= 0 &&
+      (messages[userIndex].role != 'user' ||
+          hermesUserTurnNeverSent(messages, userIndex))) {
     userIndex--;
   }
   if (userIndex < 0) return null;

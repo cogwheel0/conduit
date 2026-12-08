@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
@@ -10,6 +13,7 @@ import '../../themed_sheets.dart';
 import '../../web_content_embed.dart';
 import '../../../theme/theme_extensions.dart';
 import '../compiled_markdown_document.dart';
+import '../markdown_render_gate.dart';
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import '../markdown_config.dart';
@@ -28,12 +32,14 @@ class MarkdownDetailsBlock extends StatefulWidget {
     super.key,
     required this.detailsData,
     this.bodyBuilder,
+    this.mcpAppCacheId,
     this.inlineExpansionStateId,
     this.deferHeavyContent = false,
   });
 
   final CompiledMarkdownDetailsData detailsData;
   final DetailsMarkdownBodyBuilder? bodyBuilder;
+  final String? mcpAppCacheId;
   final String? inlineExpansionStateId;
   final bool deferHeavyContent;
 
@@ -111,7 +117,9 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
       _isInlineExpanded = false;
       _persistInlineExpansionState();
     }
-    if (_isSheetOpen && _sheetContentNeedsRefresh(oldWidget.detailsData)) {
+    if (_isSheetOpen &&
+        (_sheetContentNeedsRefresh(oldWidget.detailsData) ||
+            oldWidget.deferHeavyContent != widget.deferHeavyContent)) {
       _scheduleSheetRefresh();
     }
   }
@@ -265,7 +273,11 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
       context: context,
       isScrollControlled: true,
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width),
-      builder: _buildDetailsBottomSheet,
+      // The sheet's embeds came from the same chat as the block's.
+      builder: (sheetContext) => WebEmbedServerMediaScope.carry(
+        context,
+        _buildDetailsBottomSheet(sheetContext),
+      ),
     ).whenComplete(() {
       _isSheetOpen = false;
     });
@@ -302,6 +314,10 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
                   if (liveBody == null) {
                     return const SizedBox.shrink();
                   }
+                  final copyableText = _isReasoning
+                      ? _detailsData.bodyMarkdown.trim()
+                      : '';
+                  final l10n = AppLocalizations.of(sheetContext)!;
 
                   return Column(
                     children: [
@@ -319,33 +335,44 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
                           ),
                           title: _modalTitle(sheetContext),
                           titleStyle: markdownStyle.sheetTitle,
+                          trailing: copyableText.isNotEmpty
+                              ? _SheetCopyButton(
+                                  text: copyableText,
+                                  copyLabel: l10n.copy,
+                                  copiedLabel: l10n.copiedToClipboard,
+                                )
+                              : null,
                           onClose: () => Navigator.of(sheetContext).pop(),
                         ),
                       ),
                       Expanded(
-                        child: CustomScrollView(
-                          key: _isReasoning
-                              ? const ValueKey<String>(
-                                  'reasoning-details-sheet-body',
-                                )
-                              : null,
-                          controller: controller,
-                          slivers: [
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                Spacing.lg,
-                                Spacing.sm,
-                                Spacing.lg,
-                                Spacing.lg + bottomSafePadding,
-                              ),
-                              sliver: SliverToBoxAdapter(
-                                child: KeyedSubtree(
-                                  key: ValueKey<int>(value),
-                                  child: liveBody,
+                        child: _DetailsSheetSelectionGate(
+                          isSelectionAllowed:
+                              !_isPending && !_deferHeavyContent,
+                          child: CustomScrollView(
+                            key: _isReasoning
+                                ? const ValueKey<String>(
+                                    'reasoning-details-sheet-body',
+                                  )
+                                : null,
+                            controller: controller,
+                            slivers: [
+                              SliverPadding(
+                                padding: EdgeInsets.fromLTRB(
+                                  Spacing.lg,
+                                  Spacing.sm,
+                                  Spacing.lg,
+                                  Spacing.lg + bottomSafePadding,
+                                ),
+                                sliver: SliverToBoxAdapter(
+                                  child: KeyedSubtree(
+                                    key: ValueKey<int>(value),
+                                    child: liveBody,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -413,22 +440,27 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     );
   }
 
+  String _toolName(AppLocalizations l10n) {
+    final name = _detailsData.name.trim();
+    return name.isEmpty ? l10n.markdownDetailsGroupUnnamedTool : name;
+  }
+
   String _headerTitle(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     if (_isToolCall) {
-      final name = _detailsData.name.trim();
-      final safeName = name.isEmpty ? 'tool' : name;
+      final safeName = _toolName(l10n);
       if (_toolCallData.hasEmbeds) {
         return safeName;
       }
       final label = _toolCallLabel;
       if (label != null) return label;
       final status = _detailsData.status;
-      if (status == 'pending') return 'Tool Approval Needed: $safeName';
-      if (status == 'rejected') return 'Denied $safeName';
-      if (!_isPending) return 'View Result from $safeName';
+      if (status == 'pending') return l10n.toolCallApprovalNeeded(safeName);
+      if (status == 'rejected') return l10n.toolCallDenied(safeName);
+      if (!_isPending) return l10n.toolCallViewResult(safeName);
       return status != null && status != 'completed'
-          ? 'Preparing $safeName…'
-          : 'Executing $safeName…';
+          ? l10n.toolCallPreparing(safeName)
+          : l10n.toolCallExecuting(safeName);
     }
 
     if (_isReasoning) {
@@ -436,7 +468,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     }
 
     final summary = _detailsData.summaryText.trim();
-    return summary.isEmpty ? 'Details' : summary;
+    return summary.isEmpty ? l10n.markdownDetailsUntitled : summary;
   }
 
   /// Mirrors ToolCallDisplay.svelte's `displayLabel`: the model's label for
@@ -459,15 +491,20 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
 
   String _modalTitle(BuildContext context) {
     if (_isToolCall) {
-      final name = _detailsData.name.trim();
-      final safeName = name.isEmpty ? 'tool' : name;
       if (_isPending && _detailsData.status != null) {
         return _headerTitle(context);
       }
-      if (_detailsData.status == 'rejected') return 'Denied $safeName';
-      if (_detailsData.status == 'incomplete') return 'Incomplete $safeName';
-      if (!_isPending && _toolCallData.isError) return 'Failed $safeName';
-      return _isPending ? 'Running $safeName…' : 'Used $safeName';
+      final l10n = AppLocalizations.of(context)!;
+      final safeName = _toolName(l10n);
+      final status = _detailsData.status;
+      if (status == 'rejected') return l10n.toolCallDenied(safeName);
+      if (status == 'incomplete') return l10n.toolCallIncomplete(safeName);
+      if (!_isPending && _toolCallData.isError) {
+        return l10n.toolCallFailed(safeName);
+      }
+      return _isPending
+          ? l10n.toolCallRunning(safeName)
+          : l10n.toolCallUsed(safeName);
     }
 
     return _headerTitle(context);
@@ -504,6 +541,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     }
 
     final theme = context.conduitTheme;
+    final l10n = AppLocalizations.of(context)!;
     final markdownStyle = ConduitMarkdownStyle.fromTheme(context);
     var expandedResult = false;
 
@@ -512,7 +550,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
         final children = <Widget>[];
 
         if (data.argumentEntries.isNotEmpty) {
-          children.add(_buildSectionTitle('Input', markdownStyle));
+          children.add(_buildSectionTitle(l10n.toolCallInput, markdownStyle));
           children.add(const SizedBox(height: 6));
           children.add(
             Column(
@@ -546,7 +584,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
             ),
           );
         } else if (data.argumentsCode.isNotEmpty) {
-          children.add(_buildSectionTitle('Input', markdownStyle));
+          children.add(_buildSectionTitle(l10n.toolCallInput, markdownStyle));
           children.add(const SizedBox(height: 6));
           children.add(
             ConduitMarkdown.buildCodeBlock(
@@ -562,7 +600,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
           if (children.isNotEmpty) {
             children.add(const SizedBox(height: Spacing.sm));
           }
-          children.add(_buildSectionTitle('Output', markdownStyle));
+          children.add(_buildSectionTitle(l10n.output, markdownStyle));
           children.add(const SizedBox(height: 6));
 
           if (data.resultCode.isNotEmpty) {
@@ -602,7 +640,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
                     alignment: Alignment.centerLeft,
                   ),
                   child: Text(
-                    'Show All (${resultText.length} characters)',
+                    l10n.toolCallShowAllResult(resultText.length),
                     style: markdownStyle.detailAction,
                   ),
                 ),
@@ -624,7 +662,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
           }
           children.add(
             Text(
-              'Preview will be available after streaming completes.',
+              l10n.toolCallPreviewAfterStreaming,
               style: markdownStyle.detailValue,
             ),
           );
@@ -696,6 +734,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     if (!data.hasEmbeds) {
       return const [];
     }
+    final l10n = AppLocalizations.of(context)!;
 
     return [
       const SizedBox(height: Spacing.xs),
@@ -709,9 +748,8 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
               child: WebContentEmbed(
                 source: data.embedSources[index],
                 argsText: data.argumentsText,
-                previewTitle: 'Embedded Output',
-                previewDescription:
-                    'Load the embedded output preview on demand.',
+                previewTitle: l10n.toolCallEmbeddedOutput,
+                previewDescription: l10n.toolCallEmbeddedOutputDescription,
               ),
             ),
           ],
@@ -721,7 +759,12 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
                 const SizedBox(height: Spacing.sm),
               KeyedSubtree(
                 key: ValueKey('tool-call-mcp-app-$index-${app.binding}'),
-                child: McpAppEmbed(app: app),
+                child: McpAppEmbed(
+                  app: app,
+                  cacheId: widget.mcpAppCacheId == null
+                      ? null
+                      : '${widget.mcpAppCacheId}|embed:$index',
+                ),
               ),
             ],
         ],
@@ -811,4 +854,126 @@ ReasoningHeader resolveReasoningHeader(CompiledMarkdownDetailsData data) {
   }
 
   return const ReasoningHeaderThoughts();
+}
+
+/// Defers [SelectionArea] in a details sheet until the first frame has allowed
+/// any nested [ChunkedBlockColumn] to register on [_renderGate], all chunked
+/// inflation has finished, and the block is no longer receiving live updates.
+class _DetailsSheetSelectionGate extends StatefulWidget {
+  const _DetailsSheetSelectionGate({
+    required this.isSelectionAllowed,
+    required this.child,
+  });
+
+  final bool isSelectionAllowed;
+  final Widget child;
+
+  @override
+  State<_DetailsSheetSelectionGate> createState() =>
+      _DetailsSheetSelectionGateState();
+}
+
+class _DetailsSheetSelectionGateState
+    extends State<_DetailsSheetSelectionGate> {
+  final MarkdownRenderGate _renderGate = MarkdownRenderGate();
+  final GlobalKey _contentKey = GlobalKey();
+  var _initialFrameSettled = false;
+  var _rebuildScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _renderGate.addListener(_scheduleRebuild);
+    _scheduleRebuild(markInitialSettled: true);
+  }
+
+  @override
+  void dispose() {
+    _renderGate
+      ..removeListener(_scheduleRebuild)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _scheduleRebuild({bool markInitialSettled = false}) {
+    if (markInitialSettled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _initialFrameSettled = true);
+      });
+      return;
+    }
+    if (!mounted || _rebuildScheduled) return;
+    _rebuildScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _rebuildScheduled = false;
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scoped = KeyedSubtree(
+      key: _contentKey,
+      child: MarkdownRenderGateScope(gate: _renderGate, child: widget.child),
+    );
+    if (!widget.isSelectionAllowed ||
+        !_initialFrameSettled ||
+        !_renderGate.isComplete) {
+      return scoped;
+    }
+    return SelectionArea(child: scoped);
+  }
+}
+
+class _SheetCopyButton extends StatefulWidget {
+  const _SheetCopyButton({
+    required this.text,
+    required this.copyLabel,
+    required this.copiedLabel,
+  });
+
+  final String text;
+  final String copyLabel;
+  final String copiedLabel;
+
+  @override
+  State<_SheetCopyButton> createState() => _SheetCopyButtonState();
+}
+
+class _SheetCopyButtonState extends State<_SheetCopyButton> {
+  Timer? _resetTimer;
+  var _copied = false;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    _resetTimer?.cancel();
+    setState(() => _copied = true);
+    _resetTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) {
+        setState(() => _copied = false);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    return AdaptiveButton.icon(
+      key: const ValueKey<String>('reasoning-details-sheet-copy'),
+      onPressed: () => unawaited(_copy()),
+      icon: _copied ? Icons.check_rounded : Icons.copy_rounded,
+      iconColor: _copied ? theme.statusPalette.success.base : theme.textSecondary,
+      semanticLabel: _copied ? widget.copiedLabel : widget.copyLabel,
+      style: AdaptiveButtonStyle.plain,
+      size: AdaptiveButtonSize.small,
+    );
+  }
 }

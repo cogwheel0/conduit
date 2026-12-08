@@ -22,6 +22,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 
+import '../../support/fake_time.dart';
+
 void main() {
   const previousConfig = ServerConfig(
     id: 'previous',
@@ -92,6 +94,8 @@ void main() {
         publish: any(named: 'publish'),
         canCommit: any(named: 'canCommit'),
         onRollbackUncertain: any(named: 'onRollbackUncertain'),
+        joins: any(named: 'joins'),
+        onWriting: any(named: 'onWriting'),
       ),
     ).thenAnswer((invocation) async {
       final config = invocation.positionalArguments.single as ServerConfig;
@@ -104,6 +108,8 @@ void main() {
         await releaseFirst.future;
       }
       if (!canCommit()) return false;
+      // As storage does: its first write is announced before publication.
+      (invocation.namedArguments[#onWriting] as void Function()?)?.call();
       await publish();
       publishedServerIds.add(config.id);
       return true;
@@ -983,6 +989,7 @@ void main() {
     when(() => storage.saveLocalUser(null)).thenAnswer((_) async {});
     when(() => storage.saveLocalUserWithAvatar(user, avatarUrl: null))
         .thenAnswer((_) async {});
+    when(() => storage.clearAuthData()).thenAnswer((_) async {});
     _routeConditionalAuthClearToLegacyMock(storage);
     when(
       () => storage.captureServerSessionOwnership(
@@ -1035,7 +1042,9 @@ void main() {
     releaseLogout.complete();
     await logout;
 
-    verifyNever(() => storage.clearAuthData());
+    // The sign-out's own clear, made before it asked the server and so
+    // before the newer sign-in: nothing of that session is cleared after.
+    verify(() => storage.clearAuthData()).called(1);
     final settled = container.read(authStateManagerProvider).requireValue;
     check(settled.status).equals(AuthStatus.authenticated);
     check(settled.token).equals('rotated-session-token');
@@ -1114,7 +1123,9 @@ void main() {
       releaseLogout.complete();
       await logout;
 
-      verifyNever(() => storage.clearAuthData());
+      // The sign-out's own clear, made before it asked the server and so
+      // before the newer sign-in: nothing of that session is cleared after.
+      verify(() => storage.clearAuthData()).called(1);
       final settled = container.read(authStateManagerProvider).requireValue;
       check(settled.status).equals(AuthStatus.error);
       check(settled.token).equals('rotated-session-token');
@@ -1575,7 +1586,9 @@ void main() {
       releaseLogout.complete();
       await logout;
 
-      verifyNever(() => storage.clearAuthData());
+      // The sign-out's own clear, made before it asked the server and so
+      // before the newer sign-in: nothing of that session is cleared after.
+      verify(() => storage.clearAuthData()).called(1);
       final settled = container.read(authStateManagerProvider).requireValue;
       check(settled.status).equals(AuthStatus.authenticated);
       check(settled.token).equals('rotated-session-token');
@@ -1986,14 +1999,16 @@ void main() {
     check(settled.token).isNull();
     check(settled.user).isNull();
     check(settled.isLoading).isFalse();
-    check(container.read(incompleteLogoutFenceProvider)).isTrue();
+    // The clear finished before the server was asked, so nothing is left
+    // to fence: the marker went with it.
+    check(container.read(incompleteLogoutFenceProvider)).isFalse();
     final adapter = _RecordingAdapter();
     api.dio.httpClientAdapter = adapter;
     await api.dio.get<void>('/health');
     check(_hasCookieHeader(adapter.requests.single)).isFalse();
   });
 
-  test(
+  fakeTimeTest(
     'logout settles when a newer authentication attempt stays loading',
     () async {
       SharedPreferences.setMockInitialValues({});
@@ -2066,15 +2081,17 @@ void main() {
         return null;
       });
 
+      // The newer sign-in begins before the sign-out reaches its wait, and
+      // stays loading: the sign-out goes on once the grace is over.
       final logout = notifier.logout();
-      await logoutEntered.future;
       final newerLogin = notifier
           .login('new-user', 'password')
           .then<Object?>((value) => value, onError: (Object error) => error);
       await newerCaptureEntered.future;
+      await logoutEntered.future;
 
       releaseLogout.complete();
-      await logout.timeout(const Duration(seconds: 3));
+      await logout;
 
       final settled = container.read(authStateManagerProvider).requireValue;
       check(settled.isLoading).isFalse();
@@ -2153,7 +2170,9 @@ void main() {
       check(settled.status).equals(AuthStatus.unauthenticated);
       check(settled.token).isNull();
       check(settled.error).isNotNull();
-      verify(() => storage.clearAuthData()).called(2);
+      // Every step is attempted once; a failed clear is finished by the next
+      // start, not tried again here.
+      verify(() => storage.clearAuthData()).called(1);
     },
   );
 
@@ -2889,8 +2908,12 @@ void main() {
         check(
           container.read(authStateManagerProvider).requireValue.isAuthenticated,
         ).isFalse();
+        // The sign-out set its marker after the older sign-in's delayed clear
+        // of it, cleared the session, and cleared the marker, all before
+        // asking the server: nothing is left pending while it answers.
+        verify(() => storage.clearAuthData()).called(1);
         check(PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence))
-            .equals(true);
+            .isNull();
 
         releaseLogout.complete();
         await logout;
@@ -3488,7 +3511,10 @@ void main() {
       role: 'user',
     );
     final storage = _Storage();
-    when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => '');
+    // As storage does: the token a commit saved is the one read back.
+    var savedToken = '';
+    when(() => storage.getAuthTokenStrict())
+        .thenAnswer((_) async => savedToken);
     when(() => storage.getSavedCredentialsStrict())
         .thenAnswer((_) async => null);
     when(() => storage.saveLocalUser(null)).thenAnswer((_) async {});
@@ -3540,6 +3566,7 @@ void main() {
       // As the storage does: a commit no longer owned leaves the account
       // active before it as it was.
       if (!canCommit()) return false;
+      savedToken = invocation.namedArguments[#token] as String;
       await publish();
       published.add(committing.id);
       return true;
@@ -3600,7 +3627,10 @@ void main() {
       role: 'user',
     );
     final storage = _Storage();
-    when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => '');
+    // As storage does: the token a commit saved is the one read back.
+    var savedToken = '';
+    when(() => storage.getAuthTokenStrict())
+        .thenAnswer((_) async => savedToken);
     when(() => storage.getSavedCredentialsStrict())
         .thenAnswer((_) async => null);
     when(() => storage.saveLocalUser(null)).thenAnswer((_) async {});
@@ -3639,6 +3669,7 @@ void main() {
       final publish =
           invocation.namedArguments[#publish] as FutureOr<void> Function();
       if (!canCommit()) return false;
+      savedToken = invocation.namedArguments[#token] as String;
       await publish();
       return true;
     });
@@ -3817,12 +3848,51 @@ final class _SuccessfulAuthApi extends ApiService {
   }
 }
 
-final class _Storage extends Mock implements OptimizedStorageService {}
+final class _Storage extends Mock implements OptimizedStorageService {
+  /// The sign-out's clear, as storage's live path makes it: the marker set,
+  /// the account in use cleared unless a newer session owns it (through
+  /// [clearActiveAccountAuthDataIf], which each test stubs), and the marker
+  /// cleared unless that threw.
+  @override
+  Future<SignOutSessionResult> signOutSession({
+    required String? accountId,
+    required String? token,
+    required bool Function() newerSessionCommitted,
+    required Future<bool> Function() markIncomplete,
+    required Future<bool> Function() retireMarker,
+    bool Function()? markerFound,
+    String? serverId,
+    Future<bool>? webViewPurge,
+    bool byIdIfNotFound = true,
+  }) async {
+    await markIncomplete();
+    try {
+      final cleared = await clearActiveAccountAuthDataIf(
+        canClear: () => !newerSessionCommitted(),
+      );
+      await retireMarker();
+      return (inUse: cleared, token: token, error: null);
+    } catch (error) {
+      return (inUse: true, token: token, error: error);
+    }
+  }
+
+
+  /// The crash recovery's clear, as storage makes it: every saved sign-in
+  /// cleared ([clearAuthData], which each test stubs) while [canClear] says
+  /// the marker is still set.
+  @override
+  Future<bool> clearAuthDataIf({required bool Function() canClear}) {
+    if (!canClear()) return Future.value(false);
+    return clearAuthData().then((_) => true);
+  }
+}
 
 void _routeConditionalAuthClearToLegacyMock(_Storage storage) {
   when(
-    () =>
-        storage.clearActiveAccountAuthDataIf(canClear: any(named: 'canClear')),
+    () => storage.clearActiveAccountAuthDataIf(
+      canClear: any(named: 'canClear'),
+    ),
   ).thenAnswer((invocation) async {
     final canClear = invocation.namedArguments[#canClear] as bool Function();
     if (!canClear()) return false;

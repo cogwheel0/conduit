@@ -12,6 +12,10 @@
 //      package:web. If it can reach dio, drift or conduit_core, then "logic
 //      lives in the core" stops being enforceable by review alone.
 //
+// The protocol's services serve any host, so they stay off Flutter, as the
+// core does, and never reach back into the desktop daemon that hosts them
+// (`packages/conduit_services`).
+//
 // The third keeps the iOS feature bridges portable between hosts:
 //
 //   3. Swift in ios/Runner is either host-agnostic, and depends on the host
@@ -119,15 +123,19 @@ const List<String> _iosHostAgnosticSwift = <String>[
   'ios/Runner/AppIntentBridge.swift',
   'ios/Runner/AppIntentInvocationStore.swift',
   'ios/Runner/BackgroundStreamingHandler.swift',
+  'ios/Runner/BrowserAuthBridge.swift',
   'ios/Runner/ConduitAppIntents.swift',
   'ios/Runner/ConduitBridgeHost.swift',
   'ios/Runner/ConduitCarPlayBridge.swift',
   'ios/Runner/ConduitCarPlaySceneDelegate.swift',
   'ios/Runner/ConduitPlatformApis.g.swift',
   'ios/Runner/CookieBridge.swift',
+  'ios/Runner/FlutterHostChannel.swift',
   'ios/Runner/NativeDropdownBridge.swift',
   'ios/Runner/NativeImageViewerBridge.swift',
   'ios/Runner/NativeIosTtsBridge.swift',
+  'ios/Runner/NativePlaceholderScreen.swift',
+  'ios/Runner/NativeScreenBridge.swift',
   'ios/Runner/NativeSheetBridge.swift',
   'ios/Runner/NativeSheetUIFoundation.swift',
   'ios/Runner/NativeSttBridge.swift',
@@ -136,6 +144,7 @@ const List<String> _iosHostAgnosticSwift = <String>[
   'ios/Runner/NativeTextSelectionMenuBridge.swift',
   'ios/Runner/PccBridge.swift',
   'ios/Runner/PlatformEnvironmentBridge.swift',
+  'ios/Runner/ProtocolProbeBridge.swift',
   'ios/Runner/PushBridge.swift',
   'ios/Runner/RealtimeAudioBridge.swift',
   'ios/Runner/RecordingActivityBridge.swift',
@@ -180,6 +189,16 @@ void main() {
   final violations = <String>[];
 
   violations.addAll(_scanForTransitiveFlutter('packages/conduit_core/lib'));
+  violations.addAll(
+    _scanForTransitiveFlutter('packages/conduit_services/lib'),
+  );
+  violations.addAll(
+    _scan(
+      Directory('packages/conduit_services'),
+      const <String>['package:conduitd/'],
+      'serves any host, so it must not depend on the desktop daemon',
+    ),
+  );
 
   for (final path in _webSafePackages) {
     violations.addAll(

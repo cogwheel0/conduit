@@ -1,0 +1,10 @@
+{
+  "outcome": "confirm",
+  "current": {
+    "provider": "custom",
+    "model": "demo-model"
+  },
+  "warning": "demo-fast has known pricing above the threshold.",
+  "staleTasks": [],
+  "routedTools": []
+}

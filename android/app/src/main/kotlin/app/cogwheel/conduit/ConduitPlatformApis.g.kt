@@ -341,6 +341,146 @@ enum class PlatformKeyboardAttachmentActionKind(val raw: Int) {
   }
 }
 
+/** A native screen Flutter can open: one value per screen moved to native. */
+enum class PlatformNativeScreen(val raw: Int) {
+  /** Debug builds only: proves the way in and out. */
+  PLACEHOLDER(0),
+  /** The sidebar's archived chats, as a screen of their own. */
+  ARCHIVED_CHATS(1);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeScreen? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** How a native screen ended. */
+enum class PlatformNativeScreenExit(val raw: Int) {
+  /**
+   * Not shown: this build or platform has no such screen, or another native
+   * screen is up.
+   */
+  UNAVAILABLE(0),
+  /** The person went back. */
+  CLOSED(1),
+  /** The person picked a chat for Flutter to open, named by `chatId`. */
+  OPEN_CHAT(2),
+  /**
+   * The person asked to share the chat named by `chatId`: Flutter shows its
+   * share sheet for it.
+   */
+  SHARE_CHAT(3);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeScreenExit? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** The activation of the window a native screen covers, as iOS reports it. */
+enum class PlatformSceneActivation(val raw: Int) {
+  FOREGROUND_ACTIVE(0),
+  FOREGROUND_INACTIVE(1),
+  BACKGROUND(2);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformSceneActivation? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** What a native drawer shows: one value per drawer content. */
+enum class PlatformNativeDrawerContent(val raw: Int) {
+  /** The sidebar's Chats history. */
+  CHAT_LIST(0);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeDrawerContent? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** What the drawer asks Flutter to do. */
+enum class PlatformNativeDrawerHandOffKind(val raw: Int) {
+  /** Open the chat named by `id`, as the protocol's `chats.list` gives it. */
+  OPEN_CHAT(0),
+  NEW_CHAT(1),
+  OPEN_SETTINGS(2),
+  /** Open the folder page of the folder named by `id`. */
+  OPEN_FOLDER(3),
+  /**
+   * Open the page of the sidebar destination named by `id`: `hermes`,
+   * `notes`, `terminal` or `channels`.
+   */
+  OPEN_DESTINATION(4),
+  /**
+   * Share the chat named by `id` with the app's share sheet, which shows
+   * once the drawer has gone.
+   */
+  SHARE_CHAT(5),
+  /** Open the Hermes session named by `id`, as `hermes.sessions` gives it. */
+  OPEN_HERMES_SESSION(6),
+  /** Start a chat with Hermes, as the Hermes history's New Chat does. */
+  NEW_HERMES_CHAT(7),
+  /** Show the Scheduled Agents sheet, once the drawer has gone. */
+  OPEN_SCHEDULED_AGENTS(8),
+  /** Open the Bot Chat of the bot named by `id` (its profile name). */
+  OPEN_HERMES_BOT(9),
+  /** Open the Hermes room named by `id`. */
+  OPEN_HERMES_ROOM(10),
+  /** Show the sheet that makes a Hermes room, once the drawer has gone. */
+  NEW_HERMES_ROOM(11);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeDrawerHandOffKind? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** How Flutter took a hand-off. */
+enum class PlatformNativeDrawerHandOffOutcome(val raw: Int) {
+  /** Done: the drawer closes. */
+  COMMITTED(0),
+  /**
+   * Dropped, as when something newer took over: the drawer stays. Settings
+   * is the exception: it waits for the drawer to go before it opens, so
+   * when it is dropped the drawer has already gone.
+   */
+  CANCELLED(1),
+  /**
+   * It did not work, and Flutter shows its usual message, which it draws
+   * under the drawer: the drawer closes so it can be read.
+   */
+  FAILED(2),
+  /** This build does not do it yet: the drawer stays. */
+  UNSUPPORTED(3);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeDrawerHandOffOutcome? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** How a system-browser sign-in ended. */
+enum class PlatformBrowserAuthOutcome(val raw: Int) {
+  SUCCESS(0),
+  CANCELLED(1),
+  UNAVAILABLE(2),
+  FAILED(3);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformBrowserAuthOutcome? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class PlatformBackgroundStreamLease (
   val id: String,
@@ -3880,6 +4020,289 @@ data class PlatformPccStreamEvent (
   }
 }
 
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformNativeScreenRequest (
+  val screen: PlatformNativeScreen
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeScreenRequest {
+      val screen = pigeonVar_list[0] as PlatformNativeScreen
+      return PlatformNativeScreenRequest(screen)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      screen,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeScreenRequest
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.screen, other.screen)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.screen)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeScreenRequest(screen=$screen)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformNativeScreenResult (
+  val exit: PlatformNativeScreenExit,
+  /**
+   * The chat to open, for [PlatformNativeScreenExit.openChat], or to share,
+   * for [PlatformNativeScreenExit.shareChat]: an id as the protocol's
+   * `chats.list` gives it.
+   */
+  val chatId: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeScreenResult {
+      val exit = pigeonVar_list[0] as PlatformNativeScreenExit
+      val chatId = pigeonVar_list[1] as String?
+      return PlatformNativeScreenResult(exit, chatId)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      exit,
+      chatId,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeScreenResult
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.exit, other.exit) && ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.exit)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.chatId)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeScreenResult(exit=$exit, chatId=$chatId)"
+  }
+}
+
+/**
+ * What Flutter shows under the drawer, which the drawer marks.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformNativeDrawerShown (
+  /** The chat open in Flutter, as the protocol's `chats.list` names it. */
+  val chatId: String? = null,
+  /** The folder whose page Flutter shows. */
+  val folderId: String? = null,
+  /** The destination page Flutter shows, one of [destinations]. */
+  val destination: String? = null,
+  /**
+   * The sidebar's destinations besides its chats, in its order, by the
+   * core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
+   */
+  val destinations: List<String>,
+  /**
+   * The histories the sidebar has, in its order: `chats` and `hermes`
+   * with an account and Hermes, `chats` alone without Hermes, `hermes`
+   * alone while Hermes is the only backend. The switcher shows with two.
+   */
+  val histories: List<String>,
+  /** The Hermes room Flutter shows, which the Rooms section marks. */
+  val roomId: String? = null,
+  /**
+   * The history the sliding sidebar shows, `chats` or `hermes`
+   * (`sidebarSelectedHistoryTabProvider`): the drawer's switcher shows the
+   * same, with Hermes among [destinations].
+   */
+  val history: String,
+  /**
+   * The sidebar profile button's image, as its native glass button draws
+   * it: the account's photo or initials centred on a 44 pt canvas (PNG).
+   * Null while it loads, or with no account to show.
+   */
+  val profileImage: ByteArray? = null,
+  /**
+   * What the page pushed aside looks like, as the sliding sidebar draws
+   * it: the corner radius it reaches when open (the screen's), the page's
+   * colour behind those corners and under its veil, and its text's colour,
+   * toward which the veil greys and in which its edge is drawn (ARGB).
+   */
+  val pageCornerRadius: Double,
+  val pageColor: Long,
+  val pageTextColor: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeDrawerShown {
+      val chatId = pigeonVar_list[0] as String?
+      val folderId = pigeonVar_list[1] as String?
+      val destination = pigeonVar_list[2] as String?
+      val destinations = pigeonVar_list[3] as List<String>
+      val histories = pigeonVar_list[4] as List<String>
+      val roomId = pigeonVar_list[5] as String?
+      val history = pigeonVar_list[6] as String
+      val profileImage = pigeonVar_list[7] as ByteArray?
+      val pageCornerRadius = pigeonVar_list[8] as Double
+      val pageColor = pigeonVar_list[9] as Long
+      val pageTextColor = pigeonVar_list[10] as Long
+      return PlatformNativeDrawerShown(chatId, folderId, destination, destinations, histories, roomId, history, profileImage, pageCornerRadius, pageColor, pageTextColor)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      chatId,
+      folderId,
+      destination,
+      destinations,
+      histories,
+      roomId,
+      history,
+      profileImage,
+      pageCornerRadius,
+      pageColor,
+      pageTextColor,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeDrawerShown
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.folderId, other.folderId) && ConduitPlatformApisPigeonUtils.deepEquals(this.destination, other.destination) && ConduitPlatformApisPigeonUtils.deepEquals(this.destinations, other.destinations) && ConduitPlatformApisPigeonUtils.deepEquals(this.histories, other.histories) && ConduitPlatformApisPigeonUtils.deepEquals(this.roomId, other.roomId) && ConduitPlatformApisPigeonUtils.deepEquals(this.history, other.history) && ConduitPlatformApisPigeonUtils.deepEquals(this.profileImage, other.profileImage) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageCornerRadius, other.pageCornerRadius) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.chatId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.folderId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destination)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destinations)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.histories)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.roomId)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.history)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.profileImage)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageCornerRadius)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageColor)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageTextColor)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeDrawerShown(chatId=$chatId, folderId=$folderId, destination=$destination, destinations=$destinations, histories=$histories, roomId=$roomId, history=$history, profileImage=${profileImage?.contentToString()}, pageCornerRadius=$pageCornerRadius, pageColor=$pageColor, pageTextColor=$pageTextColor)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformNativeDrawerRequest (
+  val content: PlatformNativeDrawerContent,
+  /**
+   * Flutter's layout direction: the drawer comes from the trailing edge in
+   * a right-to-left language.
+   */
+  val rightToLeft: Boolean,
+  val shown: PlatformNativeDrawerShown
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeDrawerRequest {
+      val content = pigeonVar_list[0] as PlatformNativeDrawerContent
+      val rightToLeft = pigeonVar_list[1] as Boolean
+      val shown = pigeonVar_list[2] as PlatformNativeDrawerShown
+      return PlatformNativeDrawerRequest(content, rightToLeft, shown)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      content,
+      rightToLeft,
+      shown,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeDrawerRequest
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.content, other.content) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.shown, other.shown)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.content)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.rightToLeft)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.shown)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeDrawerRequest(content=$content, rightToLeft=$rightToLeft, shown=$shown)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformNativeDrawerHandOff (
+  val kind: PlatformNativeDrawerHandOffKind,
+  val id: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeDrawerHandOff {
+      val kind = pigeonVar_list[0] as PlatformNativeDrawerHandOffKind
+      val id = pigeonVar_list[1] as String?
+      return PlatformNativeDrawerHandOff(kind, id)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      kind,
+      id,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformNativeDrawerHandOff
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.kind, other.kind) && ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.kind)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.id)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformNativeDrawerHandOff(kind=$kind, id=$id)"
+  }
+}
+
 /**
  * One end-to-end-encrypted push subscription: a P-256 key pair and auth
  * secret kept by the platform (Keychain on iOS, Keystore-wrapped on Android),
@@ -4172,6 +4595,126 @@ data class PlatformPushTap (
     return "PlatformPushTap(scope=$scope, payloadJson=$payloadJson)"
   }
 }
+
+/**
+ * A sign-in page to open in the system browser, and the redirect that ends
+ * it. The redirect is matched exactly: scheme, host (empty when the redirect
+ * has none, as `com.googleusercontent.apps.<id>:/oauth2redirect` does) and
+ * path.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlatformBrowserAuthRequest (
+  val authorizationUrl: String,
+  val callbackScheme: String,
+  val callbackHost: String,
+  val callbackPath: String,
+  /** Asks the browser not to share cookies with its other sessions. */
+  val preferEphemeralSession: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformBrowserAuthRequest {
+      val authorizationUrl = pigeonVar_list[0] as String
+      val callbackScheme = pigeonVar_list[1] as String
+      val callbackHost = pigeonVar_list[2] as String
+      val callbackPath = pigeonVar_list[3] as String
+      val preferEphemeralSession = pigeonVar_list[4] as Boolean
+      return PlatformBrowserAuthRequest(authorizationUrl, callbackScheme, callbackHost, callbackPath, preferEphemeralSession)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      authorizationUrl,
+      callbackScheme,
+      callbackHost,
+      callbackPath,
+      preferEphemeralSession,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformBrowserAuthRequest
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.authorizationUrl, other.authorizationUrl) && ConduitPlatformApisPigeonUtils.deepEquals(this.callbackScheme, other.callbackScheme) && ConduitPlatformApisPigeonUtils.deepEquals(this.callbackHost, other.callbackHost) && ConduitPlatformApisPigeonUtils.deepEquals(this.callbackPath, other.callbackPath) && ConduitPlatformApisPigeonUtils.deepEquals(this.preferEphemeralSession, other.preferEphemeralSession)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.authorizationUrl)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.callbackScheme)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.callbackHost)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.callbackPath)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.preferEphemeralSession)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformBrowserAuthRequest(authorizationUrl=$authorizationUrl, callbackScheme=$callbackScheme, callbackHost=$callbackHost, callbackPath=$callbackPath, preferEphemeralSession=$preferEphemeralSession)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PlatformBrowserAuthResult (
+  val outcome: PlatformBrowserAuthOutcome,
+  /** The redirect the browser ended on, for [PlatformBrowserAuthOutcome.success]. */
+  val callbackUrl: String? = null,
+  /**
+   * Why the sign-in did not finish: `presentation_failed`, `no_browser`,
+   * `start_failed`, `unexpected_callback`, `auth_tab_required`,
+   * `superseded` or `invalid_request`.
+   */
+  val errorCode: String? = null,
+  /**
+   * The browser surface used: `web_authentication_session` (iOS),
+   * `auth_tab`, `custom_tabs` or `external_browser` (Android).
+   */
+  val channel: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlatformBrowserAuthResult {
+      val outcome = pigeonVar_list[0] as PlatformBrowserAuthOutcome
+      val callbackUrl = pigeonVar_list[1] as String?
+      val errorCode = pigeonVar_list[2] as String?
+      val channel = pigeonVar_list[3] as String?
+      return PlatformBrowserAuthResult(outcome, callbackUrl, errorCode, channel)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      outcome,
+      callbackUrl,
+      errorCode,
+      channel,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlatformBrowserAuthResult
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.outcome, other.outcome) && ConduitPlatformApisPigeonUtils.deepEquals(this.callbackUrl, other.callbackUrl) && ConduitPlatformApisPigeonUtils.deepEquals(this.errorCode, other.errorCode) && ConduitPlatformApisPigeonUtils.deepEquals(this.channel, other.channel)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.outcome)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.callbackUrl)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.errorCode)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.channel)
+    return result
+  }
+  override fun toString(): String {
+    return "PlatformBrowserAuthResult(outcome=$outcome, callbackUrl=$callbackUrl, errorCode=$errorCode, channel=$channel)"
+  }
+}
 private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -4221,333 +4764,403 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
         }
       }
       138.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundStreamLease.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformNativeScreen.ofRaw(it.toInt())
         }
       }
       139.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundStartRequest.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformNativeScreenExit.ofRaw(it.toInt())
         }
       }
       140.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundStopRequest.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformSceneActivation.ofRaw(it.toInt())
         }
       }
       141.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundKeepAliveRequest.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformNativeDrawerContent.ofRaw(it.toInt())
         }
       }
       142.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundAudioSessionOwnerRequest.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformNativeDrawerHandOffKind.ofRaw(it.toInt())
         }
       }
       143.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformServiceFailureEvent.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformNativeDrawerHandOffOutcome.ofRaw(it.toInt())
         }
       }
       144.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformTimeLimitWarningEvent.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformBrowserAuthOutcome.ofRaw(it.toInt())
         }
       }
       145.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformStreamsSuspendingEvent.fromList(it)
+          PlatformBackgroundStreamLease.fromList(it)
         }
       }
       146.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundTaskExtendedEvent.fromList(it)
+          PlatformBackgroundStartRequest.fromList(it)
         }
       }
       147.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformAppIntentImagePayload.fromList(it)
+          PlatformBackgroundStopRequest.fromList(it)
         }
       }
       148.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformAppIntentResponse.fromList(it)
+          PlatformBackgroundKeepAliveRequest.fromList(it)
         }
       }
       149.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativePasteImageItem.fromList(it)
+          PlatformBackgroundAudioSessionOwnerRequest.fromList(it)
         }
       }
       150.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativePastePayload.fromList(it)
+          PlatformServiceFailureEvent.fromList(it)
         }
       }
       151.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformKeyboardAttachmentActionConfig.fromList(it)
+          PlatformTimeLimitWarningEvent.fromList(it)
         }
       }
       152.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformKeyboardAttachmentConfig.fromList(it)
+          PlatformStreamsSuspendingEvent.fromList(it)
         }
       }
       153.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformKeyboardAttachmentActionEvent.fromList(it)
+          PlatformBackgroundTaskExtendedEvent.fromList(it)
         }
       }
       154.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformKeyboardAttachmentVisibilityEvent.fromList(it)
+          PlatformAppIntentImagePayload.fromList(it)
         }
       }
       155.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformRect.fromList(it)
+          PlatformAppIntentResponse.fromList(it)
         }
       }
       156.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformDropdownOption.fromList(it)
+          PlatformNativePasteImageItem.fromList(it)
         }
       }
       157.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformImageViewerItem.fromList(it)
+          PlatformNativePastePayload.fromList(it)
         }
       }
       158.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformImageViewerRequest.fromList(it)
+          PlatformKeyboardAttachmentActionConfig.fromList(it)
         }
       }
       159.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformDropdownRequest.fromList(it)
+          PlatformKeyboardAttachmentConfig.fromList(it)
         }
       }
       160.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetOption.fromList(it)
+          PlatformKeyboardAttachmentActionEvent.fromList(it)
         }
       }
       161.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetTheme.fromList(it)
+          PlatformKeyboardAttachmentVisibilityEvent.fromList(it)
         }
       }
       162.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetItem.fromList(it)
+          PlatformRect.fromList(it)
         }
       }
       163.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetRowAction.fromList(it)
+          PlatformDropdownOption.fromList(it)
         }
       }
       164.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetLink.fromList(it)
+          PlatformImageViewerItem.fromList(it)
         }
       }
       165.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetSection.fromList(it)
+          PlatformImageViewerRequest.fromList(it)
         }
       }
       166.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeEditProfileSheetConfig.fromList(it)
+          PlatformDropdownRequest.fromList(it)
         }
       }
       167.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeProfileSheetUser.fromList(it)
+          PlatformNativeSheetOption.fromList(it)
         }
       }
       168.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetDetail.fromList(it)
+          PlatformNativeSheetTheme.fromList(it)
         }
       }
       169.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetMonthCalendar.fromList(it)
+          PlatformNativeSheetItem.fromList(it)
         }
       }
       170.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetCalendarMark.fromList(it)
+          PlatformNativeSheetRowAction.fromList(it)
         }
       }
       171.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetSearch.fromList(it)
+          PlatformNativeSheetLink.fromList(it)
         }
       }
       172.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeProfileSheetConfig.fromList(it)
+          PlatformNativeSheetSection.fromList(it)
         }
       }
       173.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetModelOption.fromList(it)
+          PlatformNativeEditProfileSheetConfig.fromList(it)
         }
       }
       174.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetModelSelectorRequest.fromList(it)
+          PlatformNativeProfileSheetUser.fromList(it)
         }
       }
       175.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetModelControl.fromList(it)
+          PlatformNativeSheetDetail.fromList(it)
         }
       }
       176.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetOptionsSelectorRequest.fromList(it)
+          PlatformNativeSheetMonthCalendar.fromList(it)
         }
       }
       177.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetAlertAction.fromList(it)
+          PlatformNativeSheetCalendarMark.fromList(it)
         }
       }
       178.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetAlertRequest.fromList(it)
+          PlatformNativeSheetSearch.fromList(it)
         }
       }
       179.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformWebSignInRequest.fromList(it)
+          PlatformNativeProfileSheetConfig.fromList(it)
         }
       }
       180.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetDatePickerRequest.fromList(it)
+          PlatformNativeSheetModelOption.fromList(it)
         }
       }
       181.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetTextEditorRequest.fromList(it)
+          PlatformNativeSheetModelSelectorRequest.fromList(it)
         }
       }
       182.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetResultRequest.fromList(it)
+          PlatformNativeSheetModelControl.fromList(it)
         }
       }
       183.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetApplyDetailPatchRequest.fromList(it)
+          PlatformNativeSheetOptionsSelectorRequest.fromList(it)
         }
       }
       184.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetControlChangedEvent.fromList(it)
+          PlatformNativeSheetAlertAction.fromList(it)
         }
       }
       185.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetDetailAppearedEvent.fromList(it)
+          PlatformNativeSheetAlertRequest.fromList(it)
         }
       }
       186.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetModelPinToggledEvent.fromList(it)
+          PlatformWebSignInRequest.fromList(it)
         }
       }
       187.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetReasoningEffortChangedEvent.fromList(it)
+          PlatformNativeSheetDatePickerRequest.fromList(it)
         }
       }
       188.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetModelControlChangedEvent.fromList(it)
+          PlatformNativeSheetTextEditorRequest.fromList(it)
         }
       }
       189.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeEditProfileCommittedEvent.fromList(it)
+          PlatformNativeSheetResultRequest.fromList(it)
         }
       }
       190.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetActionResult.fromList(it)
+          PlatformNativeSheetApplyDetailPatchRequest.fromList(it)
         }
       }
       191.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccStatus.fromList(it)
+          PlatformNativeSheetControlChangedEvent.fromList(it)
         }
       }
       192.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccImage.fromList(it)
+          PlatformNativeSheetDetailAppearedEvent.fromList(it)
         }
       }
       193.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccMessage.fromList(it)
+          PlatformNativeSheetModelPinToggledEvent.fromList(it)
         }
       }
       194.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccToolDefinition.fromList(it)
+          PlatformNativeSheetReasoningEffortChangedEvent.fromList(it)
         }
       }
       195.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccToolCall.fromList(it)
+          PlatformNativeSheetModelControlChangedEvent.fromList(it)
         }
       }
       196.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccToolResult.fromList(it)
+          PlatformNativeEditProfileCommittedEvent.fromList(it)
         }
       }
       197.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccCompletionRequest.fromList(it)
+          PlatformNativeSheetActionResult.fromList(it)
         }
       }
       198.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccStreamEvent.fromList(it)
+          PlatformPccStatus.fromList(it)
         }
       }
       199.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushSubscription.fromList(it)
+          PlatformPccImage.fromList(it)
         }
       }
       200.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushToken.fromList(it)
+          PlatformPccMessage.fromList(it)
         }
       }
       201.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushConfig.fromList(it)
+          PlatformPccToolDefinition.fromList(it)
         }
       }
       202.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPushMessage.fromList(it)
+          PlatformPccToolCall.fromList(it)
         }
       }
       203.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPccToolResult.fromList(it)
+        }
+      }
+      204.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPccCompletionRequest.fromList(it)
+        }
+      }
+      205.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPccStreamEvent.fromList(it)
+        }
+      }
+      206.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeScreenRequest.fromList(it)
+        }
+      }
+      207.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeScreenResult.fromList(it)
+        }
+      }
+      208.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeDrawerShown.fromList(it)
+        }
+      }
+      209.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeDrawerRequest.fromList(it)
+        }
+      }
+      210.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformNativeDrawerHandOff.fromList(it)
+        }
+      }
+      211.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPushSubscription.fromList(it)
+        }
+      }
+      212.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPushToken.fromList(it)
+        }
+      }
+      213.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPushConfig.fromList(it)
+        }
+      }
+      214.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPushMessage.fromList(it)
+        }
+      }
+      215.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
           PlatformPushTap.fromList(it)
+        }
+      }
+      216.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformBrowserAuthRequest.fromList(it)
+        }
+      }
+      217.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlatformBrowserAuthResult.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -4591,268 +5204,324 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
         stream.write(137)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformBackgroundStreamLease -> {
+      is PlatformNativeScreen -> {
         stream.write(138)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformBackgroundStartRequest -> {
+      is PlatformNativeScreenExit -> {
         stream.write(139)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformBackgroundStopRequest -> {
+      is PlatformSceneActivation -> {
         stream.write(140)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformBackgroundKeepAliveRequest -> {
+      is PlatformNativeDrawerContent -> {
         stream.write(141)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformBackgroundAudioSessionOwnerRequest -> {
+      is PlatformNativeDrawerHandOffKind -> {
         stream.write(142)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformServiceFailureEvent -> {
+      is PlatformNativeDrawerHandOffOutcome -> {
         stream.write(143)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformTimeLimitWarningEvent -> {
+      is PlatformBrowserAuthOutcome -> {
         stream.write(144)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformStreamsSuspendingEvent -> {
+      is PlatformBackgroundStreamLease -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is PlatformBackgroundTaskExtendedEvent -> {
+      is PlatformBackgroundStartRequest -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is PlatformAppIntentImagePayload -> {
+      is PlatformBackgroundStopRequest -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is PlatformAppIntentResponse -> {
+      is PlatformBackgroundKeepAliveRequest -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is PlatformNativePasteImageItem -> {
+      is PlatformBackgroundAudioSessionOwnerRequest -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is PlatformNativePastePayload -> {
+      is PlatformServiceFailureEvent -> {
         stream.write(150)
         writeValue(stream, value.toList())
       }
-      is PlatformKeyboardAttachmentActionConfig -> {
+      is PlatformTimeLimitWarningEvent -> {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is PlatformKeyboardAttachmentConfig -> {
+      is PlatformStreamsSuspendingEvent -> {
         stream.write(152)
         writeValue(stream, value.toList())
       }
-      is PlatformKeyboardAttachmentActionEvent -> {
+      is PlatformBackgroundTaskExtendedEvent -> {
         stream.write(153)
         writeValue(stream, value.toList())
       }
-      is PlatformKeyboardAttachmentVisibilityEvent -> {
+      is PlatformAppIntentImagePayload -> {
         stream.write(154)
         writeValue(stream, value.toList())
       }
-      is PlatformRect -> {
+      is PlatformAppIntentResponse -> {
         stream.write(155)
         writeValue(stream, value.toList())
       }
-      is PlatformDropdownOption -> {
+      is PlatformNativePasteImageItem -> {
         stream.write(156)
         writeValue(stream, value.toList())
       }
-      is PlatformImageViewerItem -> {
+      is PlatformNativePastePayload -> {
         stream.write(157)
         writeValue(stream, value.toList())
       }
-      is PlatformImageViewerRequest -> {
+      is PlatformKeyboardAttachmentActionConfig -> {
         stream.write(158)
         writeValue(stream, value.toList())
       }
-      is PlatformDropdownRequest -> {
+      is PlatformKeyboardAttachmentConfig -> {
         stream.write(159)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetOption -> {
+      is PlatformKeyboardAttachmentActionEvent -> {
         stream.write(160)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetTheme -> {
+      is PlatformKeyboardAttachmentVisibilityEvent -> {
         stream.write(161)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetItem -> {
+      is PlatformRect -> {
         stream.write(162)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetRowAction -> {
+      is PlatformDropdownOption -> {
         stream.write(163)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetLink -> {
+      is PlatformImageViewerItem -> {
         stream.write(164)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetSection -> {
+      is PlatformImageViewerRequest -> {
         stream.write(165)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeEditProfileSheetConfig -> {
+      is PlatformDropdownRequest -> {
         stream.write(166)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeProfileSheetUser -> {
+      is PlatformNativeSheetOption -> {
         stream.write(167)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetDetail -> {
+      is PlatformNativeSheetTheme -> {
         stream.write(168)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetMonthCalendar -> {
+      is PlatformNativeSheetItem -> {
         stream.write(169)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetCalendarMark -> {
+      is PlatformNativeSheetRowAction -> {
         stream.write(170)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetSearch -> {
+      is PlatformNativeSheetLink -> {
         stream.write(171)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeProfileSheetConfig -> {
+      is PlatformNativeSheetSection -> {
         stream.write(172)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetModelOption -> {
+      is PlatformNativeEditProfileSheetConfig -> {
         stream.write(173)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetModelSelectorRequest -> {
+      is PlatformNativeProfileSheetUser -> {
         stream.write(174)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetModelControl -> {
+      is PlatformNativeSheetDetail -> {
         stream.write(175)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetOptionsSelectorRequest -> {
+      is PlatformNativeSheetMonthCalendar -> {
         stream.write(176)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetAlertAction -> {
+      is PlatformNativeSheetCalendarMark -> {
         stream.write(177)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetAlertRequest -> {
+      is PlatformNativeSheetSearch -> {
         stream.write(178)
         writeValue(stream, value.toList())
       }
-      is PlatformWebSignInRequest -> {
+      is PlatformNativeProfileSheetConfig -> {
         stream.write(179)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetDatePickerRequest -> {
+      is PlatformNativeSheetModelOption -> {
         stream.write(180)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetTextEditorRequest -> {
+      is PlatformNativeSheetModelSelectorRequest -> {
         stream.write(181)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetResultRequest -> {
+      is PlatformNativeSheetModelControl -> {
         stream.write(182)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetApplyDetailPatchRequest -> {
+      is PlatformNativeSheetOptionsSelectorRequest -> {
         stream.write(183)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetControlChangedEvent -> {
+      is PlatformNativeSheetAlertAction -> {
         stream.write(184)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetDetailAppearedEvent -> {
+      is PlatformNativeSheetAlertRequest -> {
         stream.write(185)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetModelPinToggledEvent -> {
+      is PlatformWebSignInRequest -> {
         stream.write(186)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetReasoningEffortChangedEvent -> {
+      is PlatformNativeSheetDatePickerRequest -> {
         stream.write(187)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetModelControlChangedEvent -> {
+      is PlatformNativeSheetTextEditorRequest -> {
         stream.write(188)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeEditProfileCommittedEvent -> {
+      is PlatformNativeSheetResultRequest -> {
         stream.write(189)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetActionResult -> {
+      is PlatformNativeSheetApplyDetailPatchRequest -> {
         stream.write(190)
         writeValue(stream, value.toList())
       }
-      is PlatformPccStatus -> {
+      is PlatformNativeSheetControlChangedEvent -> {
         stream.write(191)
         writeValue(stream, value.toList())
       }
-      is PlatformPccImage -> {
+      is PlatformNativeSheetDetailAppearedEvent -> {
         stream.write(192)
         writeValue(stream, value.toList())
       }
-      is PlatformPccMessage -> {
+      is PlatformNativeSheetModelPinToggledEvent -> {
         stream.write(193)
         writeValue(stream, value.toList())
       }
-      is PlatformPccToolDefinition -> {
+      is PlatformNativeSheetReasoningEffortChangedEvent -> {
         stream.write(194)
         writeValue(stream, value.toList())
       }
-      is PlatformPccToolCall -> {
+      is PlatformNativeSheetModelControlChangedEvent -> {
         stream.write(195)
         writeValue(stream, value.toList())
       }
-      is PlatformPccToolResult -> {
+      is PlatformNativeEditProfileCommittedEvent -> {
         stream.write(196)
         writeValue(stream, value.toList())
       }
-      is PlatformPccCompletionRequest -> {
+      is PlatformNativeSheetActionResult -> {
         stream.write(197)
         writeValue(stream, value.toList())
       }
-      is PlatformPccStreamEvent -> {
+      is PlatformPccStatus -> {
         stream.write(198)
         writeValue(stream, value.toList())
       }
-      is PlatformPushSubscription -> {
+      is PlatformPccImage -> {
         stream.write(199)
         writeValue(stream, value.toList())
       }
-      is PlatformPushToken -> {
+      is PlatformPccMessage -> {
         stream.write(200)
         writeValue(stream, value.toList())
       }
-      is PlatformPushConfig -> {
+      is PlatformPccToolDefinition -> {
         stream.write(201)
         writeValue(stream, value.toList())
       }
-      is PlatformPushMessage -> {
+      is PlatformPccToolCall -> {
         stream.write(202)
         writeValue(stream, value.toList())
       }
-      is PlatformPushTap -> {
+      is PlatformPccToolResult -> {
         stream.write(203)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPccCompletionRequest -> {
+        stream.write(204)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPccStreamEvent -> {
+        stream.write(205)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeScreenRequest -> {
+        stream.write(206)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeScreenResult -> {
+        stream.write(207)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeDrawerShown -> {
+        stream.write(208)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeDrawerRequest -> {
+        stream.write(209)
+        writeValue(stream, value.toList())
+      }
+      is PlatformNativeDrawerHandOff -> {
+        stream.write(210)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPushSubscription -> {
+        stream.write(211)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPushToken -> {
+        stream.write(212)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPushConfig -> {
+        stream.write(213)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPushMessage -> {
+        stream.write(214)
+        writeValue(stream, value.toList())
+      }
+      is PlatformPushTap -> {
+        stream.write(215)
+        writeValue(stream, value.toList())
+      }
+      is PlatformBrowserAuthRequest -> {
+        stream.write(216)
+        writeValue(stream, value.toList())
+      }
+      is PlatformBrowserAuthResult -> {
+        stream.write(217)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -5635,6 +6304,353 @@ interface NativeImageViewerHostApi {
   }
 }
 /**
+ * Native screens over the Flutter view. iOS debug builds show them; release
+ * builds and Android answer [PlatformNativeScreenExit.unavailable].
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface NativeScreenHostApi {
+  /**
+   * Completes once the screen has gone, saying how, so Flutter acts after
+   * it is off screen.
+   */
+  fun present(request: PlatformNativeScreenRequest, callback: (Result<PlatformNativeScreenResult>) -> Unit)
+  /**
+   * Takes the screen shown away at once, if there is one: Flutter has gone
+   * somewhere else underneath. Its `present` then completes as closed.
+   */
+  fun dismiss()
+
+  companion object {
+    /** The codec used by NativeScreenHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+    /** Sets up an instance of `NativeScreenHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: NativeScreenHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeScreenHostApi.present$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as PlatformNativeScreenRequest
+            api.present(requestArg) { result: Result<PlatformNativeScreenResult> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeScreenHostApi.dismiss$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.dismiss()
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/**
+ * What iOS says while a native screen covers Flutter's view. Flutter's own
+ * lifecycle then follows its view, which is out of the window, so it neither
+ * says the app is in front nor hears it leave.
+ *
+ * Generated class from Pigeon that represents Flutter messages that can be called from Kotlin.
+ */
+class NativeScreenFlutterApi(private val binaryMessenger: BinaryMessenger, private val messageChannelSuffix: String = "") {
+  companion object {
+    /** The codec used by NativeScreenFlutterApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+  }
+  /** The window's activation changed while a native screen covers it. */
+  fun sceneActivationChanged(activationArg: PlatformSceneActivation, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeScreenFlutterApi.sceneActivationChanged$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(activationArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+}
+/**
+ * A native drawer over the live Flutter view, iOS only. Flutter keeps its
+ * view in the window and keeps drawing; it recognises the opening drag
+ * (it alone knows which of its own views own a sideways drag) and streams
+ * it here, and the drawer finishes or cancels the movement on release.
+ * Builds without native screens and Android answer `false` to `open` and
+ * `dragStarted` and ignore the rest.
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface NativeDrawerHostApi {
+  /**
+   * Slides the drawer in. False when it cannot show now: this build has
+   * none, or something is presented over Flutter.
+   */
+  fun open(request: PlatformNativeDrawerRequest): Boolean
+  /**
+   * Flutter's opening drag began: the drawer appears, closed, to follow it.
+   * False as for [open].
+   */
+  fun dragStarted(request: PlatformNativeDrawerRequest): Boolean
+  /**
+   * The drag is [offset] points toward open from where it began. The touch
+   * happened at [touchMicros] on the clock of iOS's touch timestamps, or 0
+   * in a release build, which measures nothing.
+   */
+  fun dragMoved(offset: Double, touchMicros: Long)
+  /**
+   * The drag ended, moving at [velocity] points a second toward open: the
+   * drawer settles open or closed.
+   */
+  fun dragEnded(velocity: Double)
+  /** Slides the drawer away, if it is up: Flutter went somewhere else. */
+  fun close()
+  /** What Flutter shows changed while the drawer is up. */
+  fun update(shown: PlatformNativeDrawerShown)
+
+  companion object {
+    /** The codec used by NativeDrawerHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+    /** Sets up an instance of `NativeDrawerHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: NativeDrawerHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDrawerHostApi.open$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as PlatformNativeDrawerRequest
+            val wrapped: List<Any?> = try {
+              listOf(api.open(requestArg))
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragStarted$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as PlatformNativeDrawerRequest
+            val wrapped: List<Any?> = try {
+              listOf(api.dragStarted(requestArg))
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragMoved$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val offsetArg = args[0] as Double
+            val touchMicrosArg = args[1] as Long
+            val wrapped: List<Any?> = try {
+              api.dragMoved(offsetArg, touchMicrosArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDrawerHostApi.dragEnded$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val velocityArg = args[0] as Double
+            val wrapped: List<Any?> = try {
+              api.dragEnded(velocityArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDrawerHostApi.close$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.close()
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDrawerHostApi.update$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val shownArg = args[0] as PlatformNativeDrawerShown
+            val wrapped: List<Any?> = try {
+              api.update(shownArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/** Generated class from Pigeon that represents Flutter messages that can be called from Kotlin. */
+class NativeDrawerFlutterApi(private val binaryMessenger: BinaryMessenger, private val messageChannelSuffix: String = "") {
+  companion object {
+    /** The codec used by NativeDrawerFlutterApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+  }
+  /**
+   * Asks Flutter to act, then acts on the answer
+   * ([PlatformNativeDrawerHandOffOutcome]).
+   */
+  fun handOff(requestArg: PlatformNativeDrawerHandOff, callback: (Result<PlatformNativeDrawerHandOffOutcome>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.handOff$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(requestArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else if (it[0] == null) {
+          callback(Result.failure(FlutterError("null-error", "Flutter api returned null value for non-null return value.", "")))
+        } else {
+          val output = it[0] as PlatformNativeDrawerHandOffOutcome
+          callback(Result.success(output))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  /** The drawer has gone, or did not show after all. */
+  fun closed(callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.closed$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(null) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  /**
+   * The drawer shows the archived chats, or no longer does. They page into
+   * the chat list the app's sidebar shares: while they show, the sidebar
+   * leaves that list's archived chats as they are, and sets them back after.
+   */
+  fun archivedShown(shownArg: Boolean, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.archivedShown$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(shownArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  /**
+   * The drawer's switcher picked [history], `chats` or `hermes`: the
+   * sidebar shows it from now on, in the drawer and without it.
+   */
+  fun historySelected(historyArg: String, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.historySelected$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(historyArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+}
+/**
  * Android only. Writes images to the shared Pictures collection.
  *
  * Generated interface from Pigeon that represents a handler of messages from Flutter.
@@ -5681,6 +6697,46 @@ interface ImageGalleryHostApi {
                 reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
               } else {
                 reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(null))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/**
+ * Android only. The certificate authorities the user installed in Settings,
+ * each as PEM text.
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface UserCertificatesHostApi {
+  /** Async so the host reads the store off its main thread. */
+  fun userCaCertificates(callback: (Result<List<String>>) -> Unit)
+
+  companion object {
+    /** The codec used by UserCertificatesHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+    /** Sets up an instance of `UserCertificatesHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: UserCertificatesHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.UserCertificatesHostApi.userCaCertificates$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.userCaCertificates{ result: Result<List<String>> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
               }
             }
           }
@@ -6840,6 +7896,71 @@ class PushFlutterApi(private val binaryMessenger: BinaryMessenger, private val m
         }
       } else {
         callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+}
+/**
+ * iOS and Android. Runs a sign-in page in the system browser, where
+ * passkeys and security keys work, and returns the redirect it ends on.
+ * The host ends every sign-in with a [PlatformBrowserAuthResult]; only a
+ * failure of the channel itself throws, as a `PlatformException`.
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface BrowserAuthHostApi {
+  /**
+   * Completes when the browser reaches the redirect, is dismissed, or
+   * fails. Starting another sign-in ends this one as `superseded`.
+   */
+  fun authenticate(request: PlatformBrowserAuthRequest, callback: (Result<PlatformBrowserAuthResult>) -> Unit)
+  /** Ends the sign-in in progress as cancelled, if any. */
+  fun cancel()
+
+  companion object {
+    /** The codec used by BrowserAuthHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      ConduitPlatformApisPigeonCodec()
+    }
+    /** Sets up an instance of `BrowserAuthHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: BrowserAuthHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.BrowserAuthHostApi.authenticate$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as PlatformBrowserAuthRequest
+            api.authenticate(requestArg) { result: Result<PlatformBrowserAuthResult> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.BrowserAuthHostApi.cancel$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.cancel()
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
       }
     }
   }

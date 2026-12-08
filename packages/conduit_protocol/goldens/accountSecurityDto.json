@@ -1,0 +1,11 @@
+{
+  "apiKeyOffered": true,
+  "hasApiKey": true,
+  "apiKeyShownOnce": false,
+  "twoStep": {
+    "enabled": true,
+    "required": true,
+    "recoveryCodesRemaining": 8
+  },
+  "twoStepUnread": false
+}

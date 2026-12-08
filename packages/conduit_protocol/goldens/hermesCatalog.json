@@ -1,0 +1,33 @@
+{
+  "skills": [
+    {
+      "name": "review"
+    }
+  ],
+  "toolsets": [
+    {
+      "name": "web",
+      "label": "",
+      "enabled": true,
+      "tools": []
+    }
+  ],
+  "commands": [
+    {
+      "name": "bg",
+      "description": "Run a prompt in the background",
+      "skill": false,
+      "action": "background",
+      "argumentMode": "text",
+      "aliases": [
+        "background"
+      ]
+    },
+    {
+      "name": "packing-list",
+      "description": "Packs a bag",
+      "skill": true,
+      "aliases": []
+    }
+  ]
+}
