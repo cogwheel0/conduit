@@ -2584,5 +2584,5 @@
   "desktopAdminServerDefault": "服务器默认值",
   "desktopAdminLimitInvalid": "请输入大于 0 的整数，或留空。",
   "desktopAdminSettingsAskEncryptedTitle": "要结束所有人的加密对话吗？",
-  "desktopAdminSettingsAskEncrypted": "所有人进行中的加密对话都会结束。服务器不保留其任何内容。"
+  "desktopAdminSettingsAskEncrypted": "任何进行中的加密对话都会对所有人结束。服务器不保留其任何内容。"
 }

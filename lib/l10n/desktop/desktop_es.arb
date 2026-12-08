@@ -2584,5 +2584,5 @@
   "desktopAdminServerDefault": "Valor del servidor",
   "desktopAdminLimitInvalid": "Escribe un número entero mayor que 0 o deja el campo vacío.",
   "desktopAdminSettingsAskEncryptedTitle": "¿Terminar las conversaciones cifradas de todos?",
-  "desktopAdminSettingsAskEncrypted": "Terminan las conversaciones cifradas en curso de todos. El servidor no guarda nada de su contenido."
+  "desktopAdminSettingsAskEncrypted": "Cualquier conversación cifrada en curso termina para todos. El servidor no guarda nada de su contenido."
 }

@@ -2584,5 +2584,5 @@
   "desktopAdminServerDefault": "Výchozí serveru",
   "desktopAdminLimitInvalid": "Zadejte celé číslo větší než 0, nebo pole ponechte prázdné.",
   "desktopAdminSettingsAskEncryptedTitle": "Ukončit šifrované konverzace všech?",
-  "desktopAdminSettingsAskEncrypted": "Probíhající šifrované konverzace všech skončí. Server z jejich obsahu nic neuchovává."
+  "desktopAdminSettingsAskEncrypted": "Každá probíhající šifrovaná konverzace skončí pro všechny. Server z jejího obsahu nic neuchovává."
 }

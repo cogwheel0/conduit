@@ -2584,5 +2584,5 @@
   "desktopAdminServerDefault": "Domyślna serwera",
   "desktopAdminLimitInvalid": "Wpisz liczbę całkowitą większą od 0 lub pozostaw pole puste.",
   "desktopAdminSettingsAskEncryptedTitle": "Zakończyć szyfrowane rozmowy wszystkich?",
-  "desktopAdminSettingsAskEncrypted": "Trwające szyfrowane rozmowy wszystkich zostaną zakończone. Serwer nie przechowuje niczego z ich treści."
+  "desktopAdminSettingsAskEncrypted": "Każda trwająca rozmowa szyfrowana zakończy się dla wszystkich. Serwer nie przechowuje niczego z jej treści."
 }

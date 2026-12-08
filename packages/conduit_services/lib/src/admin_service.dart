@@ -695,7 +695,6 @@ final class AdminService {
     ApiService api,
     ApiAuthSnapshot snapshot,
   ) async {
-    final asking = openWebUiAdminSettingsAsking(config);
     final settings = [
       for (final MapEntry(:key, :value) in openWebUiAdminSettingsShown(
         config,
@@ -703,7 +702,7 @@ final class AdminService {
         AdminSetting(
           key: key,
           value: _settingValue(value),
-          asksWhen: switch (asking[key]) {
+          asksWhen: switch (openWebUiAdminSettingAsksWhen[key]) {
             final asks? => _settingValue(asks),
             null => null,
           },

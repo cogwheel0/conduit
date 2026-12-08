@@ -1062,6 +1062,33 @@ void main() {
     check(read.settings[3].value).equals(const AdminSettingValue(text: ''));
     check(read.groups.map((g) => g.name))
         .deepEquals(['anchor watch', 'Night Shift']);
+    // Turning Channels or Encrypted Channels off asks first whatever the
+    // other holds: the other can change elsewhere before Save.
+    for (final (channels, encrypted) in [
+      (true, true),
+      (true, false),
+      (false, true),
+      (false, false),
+    ]) {
+      owui.answer('GET', settingsPath, 200, {
+        ...adminConfig(),
+        'ENABLE_CHANNELS': channels,
+        'ENABLE_ENCRYPTED_CHANNELS': encrypted,
+      });
+      final read = await admin.settings(
+        const AdminSettingsQuery(accountId: _account),
+      );
+      check(
+        because: 'channels $channels, encrypted $encrypted',
+        {
+          for (final s in read.settings)
+            if (s.key.contains('CHANNELS')) s.key: s.asksWhen,
+        },
+      ).deepEquals({
+        'ENABLE_CHANNELS': const AdminSettingValue(flag: false),
+        'ENABLE_ENCRYPTED_CHANNELS': const AdminSettingValue(flag: false),
+      });
+    }
     groupsOffered = false;
     container.invalidate(openWebUiAdminGroupsOfferedProvider);
     owui.asked.clear();

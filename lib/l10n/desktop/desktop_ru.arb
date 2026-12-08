@@ -2584,5 +2584,5 @@
   "desktopAdminServerDefault": "По умолчанию сервера",
   "desktopAdminLimitInvalid": "Введите целое число больше 0 или оставьте поле пустым.",
   "desktopAdminSettingsAskEncryptedTitle": "Завершить зашифрованные беседы у всех?",
-  "desktopAdminSettingsAskEncrypted": "Идущие зашифрованные беседы у всех завершатся. Сервер не хранит ничего из их содержимого."
+  "desktopAdminSettingsAskEncrypted": "Любая идущая зашифрованная беседа завершится для всех. Сервер не хранит ничего из её содержимого."
 }

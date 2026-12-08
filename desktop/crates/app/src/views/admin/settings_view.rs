@@ -244,8 +244,8 @@ impl AdminWindow {
 
     /// Check Again after a save left settings not known: a read that keeps
     /// the draft and settles each of them.
-    fn check_settings(&mut self, cx: &mut Context<Self>) {
-        let Some(edit) = self.settings.check_again() else {
+    fn check_settings(&mut self, page: Page, cx: &mut Context<Self>) {
+        let Some(edit) = self.settings.check_again(page) else {
             return;
         };
         let call = cx.background_spawn(self.rpc(cx).call::<methods::AdminSettingsCheck>(&edit));
@@ -537,7 +537,7 @@ impl AdminWindow {
             SettingsNotice::NotKnown(keys) => l.desktop_admin_settings_not_known(&labels(keys, &l)),
         });
         let check = view.clone();
-        let check_offered = s.check_offered();
+        let check_offered = s.check_offered(page);
         let (revert, save) = (view.clone(), view);
         let buttons = div()
             .flex()
@@ -601,7 +601,8 @@ impl AdminWindow {
                                 )
                                 .on_click(Rc::new(
                                     move |_, _, cx| {
-                                        let _ = check.update(cx, |v, cx| v.check_settings(cx));
+                                        let _ =
+                                            check.update(cx, |v, cx| v.check_settings(page, cx));
                                     },
                                 )),
                             )

@@ -2584,5 +2584,5 @@
   "desktopAdminServerDefault": "Predvolené servera",
   "desktopAdminLimitInvalid": "Zadajte celé číslo väčšie ako 0 alebo pole nechajte prázdne.",
   "desktopAdminSettingsAskEncryptedTitle": "Ukončiť šifrované konverzácie všetkých?",
-  "desktopAdminSettingsAskEncrypted": "Prebiehajúce šifrované konverzácie všetkých sa skončia. Server z ich obsahu nič neuchováva."
+  "desktopAdminSettingsAskEncrypted": "Každá prebiehajúca šifrovaná konverzácia sa skončí pre všetkých. Server z jej obsahu nič neuchováva."
 }

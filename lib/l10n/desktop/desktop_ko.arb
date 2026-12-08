@@ -2584,5 +2584,5 @@
   "desktopAdminServerDefault": "서버 기본값",
   "desktopAdminLimitInvalid": "0보다 큰 정수를 입력하거나 비워 두세요.",
   "desktopAdminSettingsAskEncryptedTitle": "모든 사람의 암호화된 대화를 끝낼까요?",
-  "desktopAdminSettingsAskEncrypted": "진행 중인 모든 사람의 암호화된 대화가 끝납니다. 서버는 대화 내용을 전혀 보관하지 않습니다."
+  "desktopAdminSettingsAskEncrypted": "진행 중인 암호화된 대화는 모두 모든 사람에게서 끝납니다. 서버는 대화 내용을 전혀 보관하지 않습니다."
 }
