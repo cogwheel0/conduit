@@ -2644,5 +2644,12 @@
   "desktopAdminServerDefault": "Domyślna serwera",
   "desktopAdminLimitInvalid": "Wpisz liczbę całkowitą większą od 0 lub pozostaw pole puste.",
   "desktopAdminSettingsAskEncryptedTitle": "Zakończyć szyfrowane rozmowy wszystkich?",
-  "desktopAdminSettingsAskEncrypted": "Każda trwająca rozmowa szyfrowana zakończy się dla wszystkich. Serwer nie przechowuje niczego z jej treści."
+  "desktopAdminSettingsAskEncrypted": "Każda trwająca rozmowa szyfrowana zakończy się dla wszystkich. Serwer nie przechowuje niczego z jej treści.",
+  "desktopAdminAddModelEllipsis": "Dodaj model…",
+  "desktopAdminModelNotAvailable": "{id} (niedostępny)",
+  "desktopAdminDefaultModelsHelp": "Nowe czaty zaczynają się od tych modeli, chyba że grupa danej osoby ma własne modele domyślne.",
+  "desktopAdminPinnedModelsHelp": "Przypięte na pasku bocznym każdego, kto nie przypiął własnych modeli.",
+  "desktopAdminModelsNone": "Brak",
+  "desktopAdminGroupDefaultModelsNone": "Używa domyślnych modeli serwera.",
+  "desktopAdminGroupDefaultModelsHelp": "Członkowie zaczynają nowe czaty od tych modeli; przy kilku takich grupach obowiązują modele grupy najgłębszej. Zapisanie zmiany ponownie łączy otwarte aplikacje wszystkich członków."
 }

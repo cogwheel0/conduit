@@ -2644,5 +2644,12 @@
   "desktopAdminServerDefault": "Standard des Servers",
   "desktopAdminLimitInvalid": "Gib eine ganze Zahl über 0 ein oder lass das Feld leer.",
   "desktopAdminSettingsAskEncryptedTitle": "Verschlüsselte Unterhaltungen aller beenden?",
-  "desktopAdminSettingsAskEncrypted": "Jede laufende verschlüsselte Unterhaltung endet für alle. Der Server bewahrt nichts von ihrem Inhalt auf."
+  "desktopAdminSettingsAskEncrypted": "Jede laufende verschlüsselte Unterhaltung endet für alle. Der Server bewahrt nichts von ihrem Inhalt auf.",
+  "desktopAdminAddModelEllipsis": "Modell hinzufügen…",
+  "desktopAdminModelNotAvailable": "{id} (nicht verfügbar)",
+  "desktopAdminDefaultModelsHelp": "Neue Chats beginnen mit diesen Modellen, außer die Gruppe der Person hat eigene Standardmodelle.",
+  "desktopAdminPinnedModelsHelp": "In der Seitenleiste aller angeheftet, die keine eigenen Modelle angeheftet haben.",
+  "desktopAdminModelsNone": "Keine",
+  "desktopAdminGroupDefaultModelsNone": "Nutzt die Standardmodelle des Servers.",
+  "desktopAdminGroupDefaultModelsHelp": "Mitglieder beginnen neue Chats mit diesen Modellen; bei mehreren solchen Gruppen gelten die der tiefsten Gruppe. Das Sichern einer Änderung verbindet die geöffneten Apps aller Mitglieder neu."
 }

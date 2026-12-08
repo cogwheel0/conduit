@@ -2644,5 +2644,12 @@
   "desktopAdminServerDefault": "サーバーの既定値",
   "desktopAdminLimitInvalid": "0 より大きい整数を入力するか、空欄のままにしてください。",
   "desktopAdminSettingsAskEncryptedTitle": "全員の暗号化された会話を終了しますか？",
-  "desktopAdminSettingsAskEncrypted": "進行中の暗号化された会話は、すべての人について終了します。サーバーはその内容を一切保存していません。"
+  "desktopAdminSettingsAskEncrypted": "進行中の暗号化された会話は、すべての人について終了します。サーバーはその内容を一切保存していません。",
+  "desktopAdminAddModelEllipsis": "モデルを追加…",
+  "desktopAdminModelNotAvailable": "{id}（利用不可）",
+  "desktopAdminDefaultModelsHelp": "新しいチャットはこれらのモデルで始まります。その人のグループに独自の既定モデルがある場合を除きます。",
+  "desktopAdminPinnedModelsHelp": "自分でモデルを固定していない全員のサイドバーに固定されます。",
+  "desktopAdminModelsNone": "なし",
+  "desktopAdminGroupDefaultModelsNone": "サーバーの既定モデルを使います。",
+  "desktopAdminGroupDefaultModelsHelp": "メンバーはこれらのモデルで新しいチャットを始めます。該当するグループが複数ある場合は、最も深いグループのものが使われます。変更を保存すると、全メンバーの開いているアプリが再接続されます。"
 }

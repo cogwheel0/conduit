@@ -18,6 +18,7 @@ pub mod groups;
 mod groups_view;
 mod import;
 mod import_view;
+mod model_list_view;
 mod permission_labels;
 pub mod permissions;
 pub mod settings;
@@ -82,6 +83,9 @@ enum Section {
     General,
     /// Settings › Authentication: who may sign up, from the admin config.
     Authentication,
+    /// Settings › Models: the default and pinned models, from the models
+    /// config.
+    Models,
 }
 
 impl Section {
@@ -90,11 +94,13 @@ impl Section {
         match self {
             Section::General => Some(settings::Page::General),
             Section::Authentication => Some(settings::Page::Authentication),
+            Section::Models => Some(settings::Page::Models),
             Section::Users | Section::Groups => None,
         }
     }
 
-    /// The section as fresh reads go: both settings pages show one read.
+    /// The section as fresh reads go: General and Authentication show one
+    /// read; Models its own.
     fn read_as(self) -> Section {
         match self {
             Section::General => Section::Authentication,
@@ -113,6 +119,7 @@ struct Freshness {
     users_behind: bool,
     groups_behind: bool,
     settings_behind: bool,
+    models_behind: bool,
 }
 
 /// The sections the sidebar offers, in order.
@@ -123,6 +130,7 @@ fn sections(groups: bool) -> &'static [Section] {
             Section::Groups,
             Section::General,
             Section::Authentication,
+            Section::Models,
         ]
     } else {
         &[Section::Users]
@@ -144,7 +152,12 @@ impl Freshness {
     /// section was shown); otherwise the other section is behind.
     fn change_ended(&mut self, made_in: Section, shown: Section) -> bool {
         let (made_in, shown) = (made_in.read_as(), shown.read_as());
-        for section in [Section::Users, Section::Groups, Section::Authentication] {
+        for section in [
+            Section::Users,
+            Section::Groups,
+            Section::Authentication,
+            Section::Models,
+        ] {
             if section != made_in && section != shown {
                 self.mark_behind(section);
             }
@@ -159,6 +172,7 @@ impl Freshness {
             Section::Users => self.users_behind = true,
             Section::Groups => self.groups_behind = true,
             Section::General | Section::Authentication => self.settings_behind = true,
+            Section::Models => self.models_behind = true,
         }
     }
 
@@ -168,6 +182,7 @@ impl Freshness {
             Section::Users => &mut self.users_behind,
             Section::Groups => &mut self.groups_behind,
             Section::General | Section::Authentication => &mut self.settings_behind,
+            Section::Models => &mut self.models_behind,
         })
     }
 }
@@ -189,6 +204,13 @@ pub struct AdminWindow {
     /// Settings › Authentication: the admin config and the draft over it.
     settings: SettingsState,
     _settings: Option<Task<()>>,
+    /// The models config's read or check out (its own, so neither object's
+    /// call ends the other's).
+    _models_settings: Option<Task<()>>,
+    /// The account's models as last read (the model lists' names and Add
+    /// Model…); none until read.
+    models: Option<conduit_protocol::ModelList>,
+    _models: Option<Task<()>>,
     /// The page's text fields, mirrored into [`SettingsState`] as typed.
     /// The settings pages' text fields, by setting.
     settings_fields: Vec<(&'static str, Entity<InputState>)>,
@@ -311,7 +333,7 @@ impl AdminWindow {
                     this.settings.admin_back();
                     // Every Groups and Settings read out was dropped: read
                     // again now if shown, else when next shown.
-                    for section in [Section::Groups, Section::Authentication] {
+                    for section in [Section::Groups, Section::Authentication, Section::Models] {
                         if this.section.read_as() == section {
                             this.refresh_section(section, cx);
                         } else {
@@ -477,6 +499,9 @@ impl AdminWindow {
             groups: GroupsState::new(account_id.clone()),
             settings: SettingsState::new(account_id),
             _settings: None,
+            _models_settings: None,
+            models: None,
+            _models: None,
             settings_fields,
             settings_scroll: gpui_kit::ScrollHandle::new(),
             group_tab: GroupTab::General,
@@ -524,7 +549,27 @@ impl AdminWindow {
             picker_revealed: None,
         };
         this.read_list(cx);
+        this.read_models(cx);
         this
+    }
+
+    /// The account's models, for the model lists' names and Add Model…:
+    /// read when the window opens, and again on entering Models while none
+    /// came.
+    fn read_models(&mut self, cx: &mut Context<Self>) {
+        let call = cx.background_spawn(self.rpc(cx).call::<conduit_protocol::methods::ModelsList>(
+            &conduit_protocol::ModelListQuery::default(),
+        ));
+        self._models = Some(cx.spawn(async move |this, cx| {
+            let result = call.await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(list) => this.models = Some(list),
+                    Err(e) => log::warn!("models.list: {}", e.code.as_str()),
+                }
+                cx.notify();
+            });
+        }));
     }
 
     fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
@@ -1181,6 +1226,7 @@ impl Render for AdminWindow {
                                     Section::Groups => l.desktop_admin_groups(),
                                     Section::General => l.desktop_admin_general(),
                                     Section::Authentication => l.desktop_admin_authentication(),
+                                    Section::Models => l.desktop_model_menu(),
                                 },
                                 1,
                                 t.metrics.body + 2.,
@@ -1292,8 +1338,13 @@ impl AdminWindow {
             if section == Section::Groups && self.groups.groups().is_empty() {
                 self.read_groups(cx);
             }
-            if section.page().is_some() && self.settings.reads_on_entry() {
-                self.read_settings(cx);
+            if let Some(page) = section.page()
+                && self.settings.reads_on_entry(page)
+            {
+                self.read_settings(page.object(), cx);
+            }
+            if section == Section::Models && self.models.is_none() {
+                self.read_models(cx);
             }
             // Back on Access: an entry to it.
             self.read_access(cx);
@@ -1335,7 +1386,12 @@ impl AdminWindow {
                 let request = self.users.detail_request();
                 self.read_detail(request, cx);
             }
-            Section::General | Section::Authentication => self.read_settings(cx),
+            Section::General | Section::Authentication => {
+                self.read_settings(conduit_protocol::AdminSettingsObject::Config, cx)
+            }
+            Section::Models => {
+                self.read_settings(conduit_protocol::AdminSettingsObject::Models, cx)
+            }
         }
     }
 
@@ -1437,6 +1493,16 @@ impl AdminWindow {
                         conduit_components::assets::IconName::Lock,
                         Section::Authentication,
                         4,
+                        key,
+                        view.clone(),
+                        t,
+                    ))
+                    .child(self.section_tab(
+                        "admin-section-models",
+                        l.desktop_model_menu(),
+                        conduit_components::assets::IconName::Bot,
+                        Section::Models,
+                        5,
                         key,
                         view,
                         t,
@@ -2420,11 +2486,19 @@ mod tests {
         let flag = |on: bool| AdminSettingValue {
             flag: Some(on),
             text: None,
+            ids: None,
         };
         view.update(vcx, |v, _| {
-            let (g, _) = v.settings.request(v.groups.next_read()).unwrap();
+            let (g, _) = v
+                .settings
+                .request(
+                    conduit_protocol::AdminSettingsObject::Config,
+                    v.groups.next_read(),
+                )
+                .unwrap();
             let read = AdminSettings {
                 account_id: "a".into(),
+                object: conduit_protocol::AdminSettingsObject::Config,
                 settings: ["ENABLE_SIGNUP", "ENABLE_NOTES"]
                     .into_iter()
                     .map(|key| AdminSetting {
@@ -3392,12 +3466,12 @@ mod tests {
 
     #[test]
     fn a_change_that_ended_makes_every_older_read_stale_in_every_section() {
-        use Section::{Authentication, General, Groups, Users};
+        use Section::{Authentication, General, Groups, Models, Users};
         // (changes ended, each with where it was made and what was on
         // screen then; section shown next) → read now at the end, read
         // again when shown
         type Ended = (Section, Section);
-        let rows: [(&[Ended], Section, bool, bool); 13] = [
+        let rows: [(&[Ended], Section, bool, bool); 16] = [
             (&[], Users, false, false),
             (&[(Groups, Groups)], Users, false, true),
             (&[(Groups, Groups)], Groups, false, false),
@@ -3418,6 +3492,11 @@ mod tests {
             (&[(General, Authentication)], Authentication, false, false),
             (&[(Groups, Groups)], General, false, true),
             (&[(Users, General)], Authentication, true, false),
+            // Models reads its own object: a settings save on General
+            // leaves it behind, and one on Models leaves General behind.
+            (&[(General, General)], Models, false, true),
+            (&[(Models, Models)], General, false, true),
+            (&[(Models, Models)], Models, false, false),
         ];
         for (ended, shown, now, again) in rows {
             let mut f = Freshness::default();
@@ -3438,17 +3517,19 @@ mod tests {
 
     #[test]
     fn groups_and_settings_are_offered_only_while_the_server_is_not_known_to_be_too_old() {
-        use Section::{Authentication, General, Groups, Users};
+        use Section::{Authentication, General, Groups, Models, Users};
         // (groups offered, asked for) → shown, the tabs
         let rows = [
-            (true, Groups, Groups, 4),
-            (true, Users, Users, 4),
-            (true, General, General, 4),
-            (true, Authentication, Authentication, 4),
+            (true, Groups, Groups, 5),
+            (true, Users, Users, 5),
+            (true, General, General, 5),
+            (true, Authentication, Authentication, 5),
+            (true, Models, Models, 5),
             (false, Groups, Users, 1),
             (false, Users, Users, 1),
             (false, General, Users, 1),
             (false, Authentication, Users, 1),
+            (false, Models, Users, 1),
         ];
         for (offered, asked, shown, tabs) in rows {
             assert_eq!(shown_section(asked, offered), shown, "{offered} {asked:?}");

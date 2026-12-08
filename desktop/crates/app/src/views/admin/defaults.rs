@@ -394,6 +394,7 @@ mod tests {
             member_count: 1,
             updated_at: 100,
             custom_permissions: false,
+            default_models: vec![],
         }
     }
 

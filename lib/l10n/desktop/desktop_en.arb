@@ -8432,5 +8432,19 @@
   "desktopAdminSettingsAskEncryptedTitle": "End Everyone’s Encrypted Conversations?",
   "@desktopAdminSettingsAskEncryptedTitle": {"description": "Admin Panel › Settings › General: title of the question before a Save that turns Channels or Encrypted Channels off while the server holds that switch on; Cancel is the default."},
   "desktopAdminSettingsAskEncrypted": "Any encrypted conversation in progress ends for everyone. The server keeps none of their content.",
-  "@desktopAdminSettingsAskEncrypted": {"description": "Admin Panel › Settings › General: the question's line before a Save that turns Channels or Encrypted Channels off while the server holds that switch on: any encrypted conversation in progress ends, for everyone (there may be none), and the server keeps none of their content (say nothing about what people's apps keep)."}
+  "@desktopAdminSettingsAskEncrypted": {"description": "Admin Panel › Settings › General: the question's line before a Save that turns Channels or Encrypted Channels off while the server holds that switch on: any encrypted conversation in progress ends, for everyone (there may be none), and the server keeps none of their content (say nothing about what people's apps keep)."},
+  "desktopAdminAddModelEllipsis": "Add Model…",
+  "@desktopAdminAddModelEllipsis": {"description": "Admin Panel › Settings › Models: and a group's General tab: the button that opens a menu of the account's models to add one to the list (it opens a menu, hence the ellipsis)."},
+  "desktopAdminModelNotAvailable": "{id} (not available)",
+  "@desktopAdminModelNotAvailable": {"description": "Admin Panel › Settings › Models: and a group's General tab: a row for a stored model id the account's model list doesn't have; it is kept until removed. {id} is the model's id as stored.", "placeholders": {"id": {"type": "String", "example": "model-lark"}}},
+  "desktopAdminDefaultModelsHelp": "New chats start with these models, unless the person’s group has default models of its own.",
+  "@desktopAdminDefaultModelsHelp": {"description": "Admin Panel › Settings › Models: under Default Models: new chats start with these models, unless the person's group has default models of its own (a group's defaults replace these for its members)."},
+  "desktopAdminPinnedModelsHelp": "Pinned in the sidebar of everyone who hasn’t pinned models of their own.",
+  "@desktopAdminPinnedModelsHelp": {"description": "Admin Panel › Settings › Models: under Pinned Models: these are pinned in the sidebar of everyone who hasn't pinned models of their own."},
+  "desktopAdminModelsNone": "None",
+  "@desktopAdminModelsNone": {"description": "Admin Panel › Settings › Models: the only row of an empty model list (no model in it)."},
+  "desktopAdminGroupDefaultModelsNone": "Uses the server’s default models.",
+  "@desktopAdminGroupDefaultModelsNone": {"description": "Admin Panel › Groups › a group › General: the only row of the group's Default Models while it has none: its members use the server's default models."},
+  "desktopAdminGroupDefaultModelsHelp": "Members start new chats with these models; in several such groups, the deepest group’s are used. Saving a change reconnects every member’s open apps.",
+  "@desktopAdminGroupDefaultModelsHelp": {"description": "Admin Panel › Groups › a group › General: under the group's Default Models: members start new chats with these; with several such groups, the deepest group's are used; saving a change disconnects every member's open apps, which reconnect."}
 }

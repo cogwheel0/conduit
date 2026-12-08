@@ -9,11 +9,14 @@
 //! | saving | `saving` | nothing else changes in the window; a read out is dropped, the save's answer brings the settings |
 //! | checking | `checking` | Check Again's answer (or failure) counts for its page's draft as asked, and for nothing once that page's draft changed or a save went out or ended since; a read asked meanwhile replaces the check |
 //!
-//! One read and one draft serve both pages (General, Authentication), so a
-//! change on either survives a switch between them and the window's close
-//! asks over both; each page's Save sends and its Revert drops only that
-//! page's changes. What a page says (its notice, Check Again) is its own: a
-//! save or a check on one page never changes the other's.
+//! General and Authentication show one read of the admin config; Models
+//! shows the models config, another object, read and saved on its own (its
+//! fresh read, changed elsewhere, not stored and not known are decided
+//! against it). One draft holds every page's changes, so a change survives
+//! a switch between pages and the window's close asks over all of them;
+//! each page's Save sends and its Revert drops only that page's changes.
+//! What a page says (its notice, Check Again) is its own: a save or a check
+//! on one page never changes the other's.
 //!
 //! Each change keeps the value shown when it was made (`seen`): a save is
 //! refused, with nothing sent, when the server no longer holds it. The
@@ -25,8 +28,8 @@ use std::collections::BTreeMap;
 
 use conduit_protocol::{
     AdminGroupRef, AdminReadFailure, AdminRefusal, AdminSettingChange, AdminSettingValue,
-    AdminSettings, AdminSettingsEdit, AdminSettingsOutcome, AdminSettingsQuery,
-    AdminSettingsResult,
+    AdminSettings, AdminSettingsEdit, AdminSettingsObject, AdminSettingsOutcome,
+    AdminSettingsQuery, AdminSettingsResult,
 };
 
 /// The settings pages, each with its own Save and Revert.
@@ -34,7 +37,11 @@ use conduit_protocol::{
 pub enum Page {
     General,
     Authentication,
+    Models,
 }
+
+/// The settings on the Models page: the models config's.
+const MODELS: [&str; 2] = ["DEFAULT_MODELS", "DEFAULT_PINNED_MODELS"];
 
 /// The settings on the Authentication page; every other is General's.
 const AUTHENTICATION: [&str; 7] = [
@@ -64,16 +71,40 @@ impl Page {
         match self {
             Page::General => 0,
             Page::Authentication => 1,
+            Page::Models => 2,
         }
+    }
+
+    /// The object the page shows.
+    pub fn object(self) -> AdminSettingsObject {
+        match self {
+            Page::Models => AdminSettingsObject::Models,
+            Page::General | Page::Authentication => AdminSettingsObject::Config,
+        }
+    }
+}
+
+/// An object's place in the per-object fields.
+fn at(object: AdminSettingsObject) -> usize {
+    match object {
+        // A version-matched daemon names no other.
+        AdminSettingsObject::Config | AdminSettingsObject::Unknown => 0,
+        AdminSettingsObject::Models => 1,
     }
 }
 
 pub fn page_of(key: &str) -> Page {
     if AUTHENTICATION.contains(&key) {
         Page::Authentication
+    } else if MODELS.contains(&key) {
+        Page::Models
     } else {
         Page::General
     }
+}
+
+fn object_of(key: &str) -> AdminSettingsObject {
+    page_of(key).object()
 }
 
 /// One setting changed in the draft.
@@ -160,9 +191,10 @@ pub struct SettingsState {
     pub not_admin: bool,
     /// Another pane's change is out (set by the window each draw).
     pub busy_elsewhere: bool,
-    /// The settings as last read.
-    pub read: Option<AdminSettings>,
-    pub said: Option<ReadSaid>,
+    /// Each object as last read, by [`at`].
+    reads: [Option<AdminSettings>; 2],
+    /// What each object's page says about its latest read, by [`at`].
+    saids: [Option<ReadSaid>; 2],
     /// The groups' names as last read, and whether the latest read of the
     /// settings read them too (a pick needs names that are current).
     names: Vec<AdminGroupRef>,
@@ -179,17 +211,17 @@ pub struct SettingsState {
     /// for.
     checking: Option<(Page, u64, u64)>,
     changes: BTreeMap<String, Change>,
-    /// The read out, by the window's counter (0: none).
-    generation: u64,
+    /// Each object's read out, by the window's counter (0: none), by [`at`].
+    generations: [u64; 2],
     /// Bumped by every edit of each page's draft, by [`Page::at`].
-    edits: [u64; 2],
+    edits: [u64; 3],
     /// Bumped when a change in the window ends.
     ended: u64,
     pub saving: bool,
     /// The settings of the save out, or of the latest save.
     sent: Vec<String>,
     /// What each page says after its save or check, by [`Page::at`].
-    notices: [Option<SettingsNotice>; 2],
+    notices: [Option<SettingsNotice>; 3],
     /// The page whose save is out, or was last.
     saving_page: Page,
 }
@@ -200,20 +232,20 @@ impl SettingsState {
             account_id,
             not_admin: false,
             busy_elsewhere: false,
-            read: None,
-            said: None,
+            reads: [None, None],
+            saids: [None, None],
             names: vec![],
             groups_current: false,
             elsewhere: BTreeMap::new(),
             check_pending: vec![],
             checking: None,
             changes: BTreeMap::new(),
-            generation: 0,
-            edits: [0; 2],
+            generations: [0; 2],
+            edits: [0; 3],
             ended: 0,
             saving: false,
             sent: vec![],
-            notices: [None, None],
+            notices: [None, None, None],
             saving_page: Page::Authentication,
         }
     }
@@ -221,6 +253,16 @@ impl SettingsState {
     /// The notice said on `page`.
     pub fn notice_on(&self, page: Page) -> Option<&SettingsNotice> {
         self.notices[page.at()].as_ref()
+    }
+
+    /// `object` as last read.
+    pub fn read_of(&self, object: AdminSettingsObject) -> Option<&AdminSettings> {
+        self.reads[at(object)].as_ref()
+    }
+
+    /// What `object`'s page says about its latest read.
+    pub fn said_of(&self, object: AdminSettingsObject) -> Option<ReadSaid> {
+        self.saids[at(object)]
     }
 
     /// Whether `key`'s value in the draft can't be sent: a limit that isn't
@@ -239,27 +281,39 @@ impl SettingsState {
         self.changes.iter().filter(move |(k, _)| page_of(k) == page)
     }
 
-    /// Whether entering the page reads it: each entry, unless a draft is
-    /// open (then only Try Again or a save brings a read), a save is out,
-    /// or the admin role is gone.
-    pub fn reads_on_entry(&self) -> bool {
-        !self.not_admin && !self.saving && !self.unsaved()
+    /// Whether entering `page` reads its object: each entry, unless a draft
+    /// of that object is open (then only Try Again or a save brings a
+    /// read), a save is out, or the admin role is gone.
+    pub fn reads_on_entry(&self, page: Page) -> bool {
+        let object = page.object();
+        !self.not_admin && !self.saving && !self.changes.keys().any(|k| object_of(k) == object)
     }
 
-    /// A read numbered by the window's counter; none while a save is out
-    /// (its answer brings the settings) or once the admin role is gone.
-    pub fn request(&mut self, generation: u64) -> Option<(u64, AdminSettingsQuery)> {
+    /// A read of `object` numbered by the window's counter; none while a
+    /// save is out (its answer brings the settings) or once the admin role
+    /// is gone.
+    pub fn request(
+        &mut self,
+        object: AdminSettingsObject,
+        generation: u64,
+    ) -> Option<(u64, AdminSettingsQuery)> {
         if self.not_admin || self.saving {
             return None;
         }
-        // The window keeps one of a read and a check: a check out is
-        // replaced, and Check Again is offered again.
-        self.checking = None;
-        self.generation = generation;
+        // The window keeps one of a read and a check of an object: a check
+        // out is replaced, and Check Again is offered again.
+        if self
+            .checking
+            .is_some_and(|(page, _, _)| page.object() == object)
+        {
+            self.checking = None;
+        }
+        self.generations[at(object)] = generation;
         Some((
             generation,
             AdminSettingsQuery {
                 account_id: self.account_id.clone(),
+                object,
             },
         ))
     }
@@ -267,17 +321,23 @@ impl SettingsState {
     /// A read that ended without an answer (the session went): nothing is
     /// out any more.
     pub fn read_ended(&mut self, generation: u64) {
-        if generation == self.generation {
-            self.generation = 0;
+        for out in &mut self.generations {
+            if *out == generation {
+                *out = 0;
+            }
         }
     }
 
     /// A read's answer; false when an older ask's, or another account's.
     pub fn adopt(&mut self, generation: u64, reply: AdminSettings) -> bool {
-        if generation == 0 || generation != self.generation || reply.account_id != self.account_id {
+        let object = at(reply.object);
+        if generation == 0
+            || generation != self.generations[object]
+            || reply.account_id != self.account_id
+        {
             return false;
         }
-        self.generation = 0;
+        self.generations[object] = 0;
         self.take_read(reply, &[]);
         true
     }
@@ -287,7 +347,7 @@ impl SettingsState {
     pub fn check_offered(&self, page: Page) -> bool {
         matches!(self.notice_on(page), Some(SettingsNotice::NotKnown(_)))
             && self.check_pending.iter().any(|key| page_of(key) == page)
-            && self.read.is_some()
+            && self.read_of(page.object()).is_some()
             && !self.saving
             && self.checking.is_none()
             && !self.not_admin
@@ -316,10 +376,12 @@ impl SettingsState {
             return None;
         }
         self.checking = Some((page, self.edits[page.at()], self.ended));
-        // A read out is replaced by the check, whose answer brings one.
-        self.generation = 0;
+        // A read out of the object is replaced by the check, whose answer
+        // brings one.
+        self.generations[at(page.object())] = 0;
         Some(AdminSettingsEdit {
             account_id: self.account_id.clone(),
+            object: page.object(),
             changes,
         })
     }
@@ -344,13 +406,13 @@ impl SettingsState {
         if !self.check_still_good(page, edits, ended) {
             return true;
         }
-        let read = result
-            .read
-            .filter(|r| r.account_id == self.account_id && r.failure.is_none());
+        let read = result.read.filter(|r| {
+            r.account_id == self.account_id && r.object == page.object() && r.failure.is_none()
+        });
         let (Some(read), AdminSettingsOutcome::Made | AdminSettingsOutcome::NotStored) =
             (read, result.outcome)
         else {
-            self.said = Some(ReadSaid::Failed(AdminReadFailure::Unreachable));
+            self.saids[at(page.object())] = Some(ReadSaid::Failed(AdminReadFailure::Unreachable));
             return true;
         };
         let left = result.not_stored;
@@ -383,7 +445,7 @@ impl SettingsState {
         if let Some((page, edits, ended)) = self.checking.take()
             && self.check_still_good(page, edits, ended)
         {
-            self.said = Some(ReadSaid::Failed(AdminReadFailure::Unreachable));
+            self.saids[at(page.object())] = Some(ReadSaid::Failed(AdminReadFailure::Unreachable));
         }
     }
 
@@ -396,7 +458,11 @@ impl SettingsState {
     /// the change on it: a Save then writes over a value the admin was
     /// shown. A value that can't be drawn is neither shown nor based on.
     fn show_server(&mut self, key: &str, now: AdminSettingValue) {
-        let drawable = now.flag.is_some() != now.text.is_some();
+        let drawable = [now.flag.is_some(), now.text.is_some(), now.ids.is_some()]
+            .into_iter()
+            .filter(|some| *some)
+            .count()
+            == 1;
         if let (true, Some(change)) = (drawable, self.changes.get_mut(key)) {
             change.seen = now.clone();
             self.elsewhere.insert(key.to_string(), now);
@@ -429,19 +495,23 @@ impl SettingsState {
     /// value changed on the server since is refused at the next save, never
     /// written over unseen.
     fn take_read(&mut self, reply: AdminSettings, show: &[String]) {
+        let object = reply.object;
         match reply.failure {
             Some(f) => {
                 if f == AdminReadFailure::NotAdmin {
                     self.not_admin = true;
                 }
                 // What was read before stays, the draft over it.
-                self.said = Some(ReadSaid::Failed(f));
+                self.saids[at(object)] = Some(ReadSaid::Failed(f));
             }
             None => {
-                self.said = reply.groups_unread.then_some(ReadSaid::GroupsUnread);
-                self.groups_current = !reply.groups_unread;
-                if self.groups_current {
-                    self.names = reply.groups.clone();
+                self.saids[at(object)] = reply.groups_unread.then_some(ReadSaid::GroupsUnread);
+                // Only the admin config's read brings the groups.
+                if object == AdminSettingsObject::Config {
+                    self.groups_current = !reply.groups_unread;
+                    if self.groups_current {
+                        self.names = reply.groups.clone();
+                    }
                 }
                 let held = |key: &str| {
                     reply
@@ -451,10 +521,16 @@ impl SettingsState {
                         .map(|s| s.value.clone())
                 };
                 // A change to a setting no longer drawn goes with it, and one
-                // the server now holds is no change.
-                self.changes.retain(|key, change| match held(key) {
-                    Some(now) => now != change.value,
-                    None => false,
+                // the server now holds is no change; the other object's
+                // changes aren't this read's to judge.
+                self.changes.retain(|key, change| {
+                    if object_of(key) != object {
+                        return true;
+                    }
+                    match held(key) {
+                        Some(now) => now != change.value,
+                        None => false,
+                    }
                 });
                 // The settings named, and every one whose server value is
                 // already shown: a later read brings that value up to date.
@@ -463,7 +539,7 @@ impl SettingsState {
                     .chain(self.elsewhere.keys())
                     .filter_map(|key| held(key).map(|now| (key.clone(), now)))
                     .collect();
-                self.read = Some(reply);
+                self.reads[at(object)] = Some(reply);
                 for (key, now) in shown {
                     self.show_server(&key, now);
                 }
@@ -481,8 +557,7 @@ impl SettingsState {
     }
 
     fn held(&self, key: &str) -> Option<AdminSettingValue> {
-        self.read
-            .as_ref()?
+        self.read_of(object_of(key))?
             .settings
             .iter()
             .find(|s| s.key == key)
@@ -497,7 +572,7 @@ impl SettingsState {
     /// Whether the Default Group can be picked now: editable, with the
     /// groups' names from the latest read.
     pub fn group_pickable(&self) -> bool {
-        self.editable() && self.groups_current
+        self.editable(Page::Authentication) && self.groups_current
     }
 
     /// Whether a row's pop-up menu is enabled: the Default Group's only
@@ -508,7 +583,7 @@ impl SettingsState {
         if key == "DEFAULT_GROUP_ID" {
             self.group_pickable()
         } else {
-            self.editable()
+            self.editable(page_of(key))
         }
     }
 
@@ -535,15 +610,16 @@ impl SettingsState {
             .map(|g| g.name.clone())
     }
 
-    /// Whether the draft can be edited now.
-    pub fn editable(&self) -> bool {
-        self.read.is_some() && !self.saving && !self.not_admin
+    /// Whether `page`'s draft can be edited now: its object read, nothing
+    /// out.
+    pub fn editable(&self, page: Page) -> bool {
+        self.read_of(page.object()).is_some() && !self.saving && !self.not_admin
     }
 
     /// Sets `key` in the draft; false when nothing changed (not editable,
     /// not drawn, or already that value).
     pub fn set(&mut self, key: &str, value: AdminSettingValue) -> bool {
-        if !self.editable() {
+        if !self.editable(page_of(key)) {
             return false;
         }
         let Some(held) = self.held(key) else {
@@ -567,6 +643,45 @@ impl SettingsState {
         self.notices[page.at()] = None;
         self.tidy();
         true
+    }
+
+    /// `key`'s model ids as drawn (the draft's, else the server's).
+    pub fn ids(&self, key: &str) -> Vec<String> {
+        self.value(key).and_then(|v| v.ids).unwrap_or_default()
+    }
+
+    /// Adds `id` at the end of `key`'s list, once; false when it is there
+    /// already or the page can't be edited.
+    pub fn add_id(&mut self, key: &str, id: &str) -> bool {
+        let mut ids = self.ids(key);
+        if ids.iter().any(|i| i == id) {
+            return false;
+        }
+        ids.push(id.to_string());
+        self.set(key, id_list(ids))
+    }
+
+    /// Moves `id` one place up (`by` −1) or down (+1) in `key`'s list, by
+    /// the id, so a move asked for one id never lands on another after the
+    /// list changed; false when it isn't there or can't move that way.
+    pub fn move_id(&mut self, key: &str, id: &str, by: isize) -> bool {
+        let mut ids = self.ids(key);
+        let Some(from) = ids.iter().position(|i| i == id) else {
+            return false;
+        };
+        let Some(to) = from.checked_add_signed(by).filter(|to| *to < ids.len()) else {
+            return false;
+        };
+        ids.swap(from, to);
+        self.set(key, id_list(ids))
+    }
+
+    /// Removes `id` from `key`'s list; false when it isn't there.
+    pub fn remove_id(&mut self, key: &str, id: &str) -> bool {
+        let mut ids = self.ids(key);
+        let before = ids.len();
+        ids.retain(|i| i != id);
+        ids.len() != before && self.set(key, id_list(ids))
     }
 
     pub fn unsaved(&self) -> bool {
@@ -598,7 +713,7 @@ impl SettingsState {
     /// the settings read, a change on the page and none that can't be sent,
     /// no change out anywhere in the window.
     fn save_of(&self, page: Page) -> Option<AdminSettingsEdit> {
-        if self.read.is_none()
+        if self.read_of(page.object()).is_none()
             || self.on_page(page).next().is_none()
             || self.on_page(page).any(|(key, _)| self.invalid(key))
             || self.saving
@@ -609,6 +724,7 @@ impl SettingsState {
         }
         Some(AdminSettingsEdit {
             account_id: self.account_id.clone(),
+            object: page.object(),
             changes: self
                 .on_page(page)
                 .map(|(key, c)| AdminSettingChange {
@@ -632,7 +748,7 @@ impl SettingsState {
     ///
     /// [`AdminSetting::asks_when`]: conduit_protocol::AdminSetting
     pub fn asks(&self, page: Page) -> Vec<Ask> {
-        let Some(read) = self.read.as_ref() else {
+        let Some(read) = self.read_of(page.object()) else {
             return vec![];
         };
         let mut asks: Vec<Ask> = read
@@ -686,8 +802,9 @@ impl SettingsState {
             }
         }
         self.saving = true;
-        // A read out is older than the save: its answer is dropped.
-        self.generation = 0;
+        // A read out of the object is older than the save: its answer is
+        // dropped.
+        self.generations[at(page.object())] = 0;
         self.sent = edit.changes.iter().map(|c| c.key.clone()).collect();
         self.notices[page.at()] = None;
         self.saving_page = page;
@@ -701,7 +818,10 @@ impl SettingsState {
         }
         self.saving = false;
         self.ended += 1;
-        let read = result.read.filter(|r| r.account_id == self.account_id);
+        let object = self.saving_page.object();
+        let read = result
+            .read
+            .filter(|r| r.account_id == self.account_id && r.object == object);
         let read_ok = read.as_ref().is_some_and(|r| r.failure.is_none());
         self.notices[self.saving_page.at()] = match result.outcome {
             AdminSettingsOutcome::Made => Some(SettingsNotice::Saved),
@@ -802,9 +922,11 @@ impl SettingsState {
     /// again from the start, the draft kept.
     pub fn admin_back(&mut self) {
         self.not_admin = false;
-        self.generation = 0;
-        if self.said == Some(ReadSaid::Failed(AdminReadFailure::NotAdmin)) {
-            self.said = None;
+        self.generations = [0; 2];
+        for said in &mut self.saids {
+            if *said == Some(ReadSaid::Failed(AdminReadFailure::NotAdmin)) {
+                *said = None;
+            }
         }
     }
 
@@ -831,6 +953,14 @@ impl SettingsState {
     }
 }
 
+fn id_list(ids: Vec<String>) -> AdminSettingValue {
+    AdminSettingValue {
+        flag: None,
+        text: None,
+        ids: Some(ids),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -842,6 +972,7 @@ mod tests {
         AdminSettingValue {
             flag: Some(on),
             text: None,
+            ids: None,
         }
     }
 
@@ -849,12 +980,14 @@ mod tests {
         AdminSettingValue {
             flag: None,
             text: Some(t.into()),
+            ids: None,
         }
     }
 
     fn settings(signup: bool, role: &str, contact: bool) -> AdminSettings {
         AdminSettings {
             account_id: ACCOUNT.into(),
+            object: AdminSettingsObject::Config,
             settings: vec![
                 AdminSetting {
                     key: "ENABLE_SIGNUP".into(),
@@ -900,7 +1033,7 @@ mod tests {
 
     fn read(signup: bool, role: &str) -> SettingsState {
         let mut s = SettingsState::new(ACCOUNT.into());
-        let (g, _) = s.request(1).unwrap();
+        let (g, _) = s.request(AdminSettingsObject::Config, 1).unwrap();
         assert!(s.adopt(g, settings(signup, role, false)));
         s
     }
@@ -990,7 +1123,7 @@ mod tests {
         s.set("DEFAULT_USER_ROLE", text("user"));
         // A read that shows the role changed elsewhere keeps the change and
         // what was seen, so the save is refused rather than written over.
-        let (g, _) = s.request(2).unwrap();
+        let (g, _) = s.request(AdminSettingsObject::Config, 2).unwrap();
         assert!(s.adopt(g, settings(false, "admin", false)));
         let edit = s.start_save(Page::Authentication, None).unwrap();
         assert_eq!(edit.changes.len(), 1);
@@ -1022,7 +1155,7 @@ mod tests {
         assert_eq!(edit.changes.len(), 3);
         // Turning a setting off, or one the server already holds, doesn't ask.
         let mut on = SettingsState::new(ACCOUNT.into());
-        let (g, _) = on.request(3).unwrap();
+        let (g, _) = on.request(AdminSettingsObject::Config, 3).unwrap();
         on.adopt(g, settings(true, "admin", true));
         on.set("ENABLE_SIGNUP", flag(false));
         on.set("SHOW_ADMIN_DETAILS", flag(false));
@@ -1129,10 +1262,14 @@ mod tests {
     fn a_late_answer_changes_nothing_it_was_not_asked_about() {
         let mut s = read(false, "pending");
         // A read asked before a save started is dropped when it answers.
-        let (old, _) = s.request(2).unwrap();
+        let (old, _) = s.request(AdminSettingsObject::Config, 2).unwrap();
         s.set("DEFAULT_GROUP_ID", text("g-crew"));
         s.start_save(Page::Authentication, None);
-        assert_eq!(s.request(3), None, "no read while a save is out");
+        assert_eq!(
+            s.request(AdminSettingsObject::Config, 3),
+            None,
+            "no read while a save is out"
+        );
         assert!(!s.adopt(old, settings(true, "admin", true)));
         assert_eq!(s.value("ENABLE_SIGNUP"), Some(flag(false)));
         // Another account's answer, or an answer with no save out, is dropped.
@@ -1142,8 +1279,8 @@ mod tests {
         assert!(s.adopt_save(result(AdminSettingsOutcome::Made)));
         assert!(!s.adopt_save(result(AdminSettingsOutcome::Made)));
         // An older read answering after a newer one is dropped.
-        let (first, _) = s.request(4).unwrap();
-        let (second, _) = s.request(5).unwrap();
+        let (first, _) = s.request(AdminSettingsObject::Config, 4).unwrap();
+        let (second, _) = s.request(AdminSettingsObject::Config, 5).unwrap();
         assert!(!s.adopt(first, settings(true, "admin", true)));
         assert!(s.adopt(second, settings(false, "user", false)));
         assert_eq!(s.value("DEFAULT_USER_ROLE"), Some(text("user")));
@@ -1153,23 +1290,23 @@ mod tests {
     fn a_read_keeps_the_draft_and_fails_without_unreading() {
         let mut s = read(false, "pending");
         s.set("DEFAULT_GROUP_ID", text("g-crew"));
-        let (g, _) = s.request(2).unwrap();
+        let (g, _) = s.request(AdminSettingsObject::Config, 2).unwrap();
         let mut failed = settings(false, "pending", false);
         failed.failure = Some(AdminReadFailure::Unreachable);
         assert!(s.adopt(g, failed));
         assert_eq!(
-            s.said,
+            s.said_of(AdminSettingsObject::Config),
             Some(ReadSaid::Failed(AdminReadFailure::Unreachable))
         );
         assert_eq!(s.value("DEFAULT_GROUP_ID"), Some(text("g-crew")));
         // The server now holds the very value: no change any more.
-        let (g, _) = s.request(3).unwrap();
+        let (g, _) = s.request(AdminSettingsObject::Config, 3).unwrap();
         let mut same = settings(false, "pending", false);
         same.settings[2].value = text("g-crew");
         assert!(s.adopt(g, same));
         assert!(!s.unsaved());
         // Not an admin: said by the read.
-        let (g, _) = s.request(4).unwrap();
+        let (g, _) = s.request(AdminSettingsObject::Config, 4).unwrap();
         let mut gone = settings(false, "pending", false);
         gone.failure = Some(AdminReadFailure::NotAdmin);
         assert!(s.adopt(g, gone));
@@ -1217,7 +1354,10 @@ mod tests {
         );
         assert_eq!(s.value("ENABLE_SIGNUP"), Some(flag(true)));
         assert!(!s.unsaved());
-        assert_eq!(s.said, Some(ReadSaid::GroupsUnread));
+        assert_eq!(
+            s.said_of(AdminSettingsObject::Config),
+            Some(ReadSaid::GroupsUnread)
+        );
         // And the switch can be drafted back.
         assert!(s.set("ENABLE_SIGNUP", flag(false)));
         assert!(s.save_offered(Page::Authentication));
@@ -1292,27 +1432,27 @@ mod tests {
         for (reply, said) in rows {
             let mut s = read(false, "pending");
             s.set("DEFAULT_GROUP_ID", text("g-crew"));
-            let (g, _) = s.request(2).unwrap();
+            let (g, _) = s.request(AdminSettingsObject::Config, 2).unwrap();
             assert!(s.adopt(g, reply));
-            assert_eq!(s.said, said, "{said:?}");
+            assert_eq!(s.said_of(AdminSettingsObject::Config), said, "{said:?}");
             // The draft is kept, and the values shown are the last read.
             assert_eq!(s.value("DEFAULT_GROUP_ID"), Some(text("g-crew")));
             assert_eq!(s.value("ENABLE_SIGNUP"), Some(flag(false)));
             // Only the newest outcome is said: a good read clears it.
-            let (g, _) = s.request(3).unwrap();
+            let (g, _) = s.request(AdminSettingsObject::Config, 3).unwrap();
             assert!(s.adopt(g, settings(false, "pending", false)));
-            assert_eq!(s.said, None);
+            assert_eq!(s.said_of(AdminSettingsObject::Config), None);
             assert!(s.group_pickable());
         }
         // The first read failing: nothing to draw, said.
         let mut s = SettingsState::new(ACCOUNT.into());
-        let (g, _) = s.request(1).unwrap();
+        let (g, _) = s.request(AdminSettingsObject::Config, 1).unwrap();
         let mut f = settings(false, "pending", false);
         f.failure = Some(AdminReadFailure::Unreachable);
         assert!(s.adopt(g, f));
-        assert!(s.read.is_none());
+        assert!(s.reads[0].is_none());
         assert_eq!(
-            s.said,
+            s.said_of(AdminSettingsObject::Config),
             Some(ReadSaid::Failed(AdminReadFailure::Unreachable))
         );
     }
@@ -1320,20 +1460,23 @@ mod tests {
     #[test]
     fn the_page_reads_on_each_entry_unless_a_draft_is_open() {
         let mut s = SettingsState::new(ACCOUNT.into());
-        assert!(s.reads_on_entry(), "never read");
-        let (g, _) = s.request(1).unwrap();
+        assert!(s.reads_on_entry(Page::Authentication), "never read");
+        let (g, _) = s.request(AdminSettingsObject::Config, 1).unwrap();
         s.adopt(g, settings(false, "pending", false));
-        assert!(s.reads_on_entry(), "read, nothing changed");
+        assert!(
+            s.reads_on_entry(Page::Authentication),
+            "read, nothing changed"
+        );
         s.set("ENABLE_SIGNUP", flag(true));
         assert!(
-            !s.reads_on_entry(),
+            !s.reads_on_entry(Page::Authentication),
             "a draft open: only Try Again or a save"
         );
         s.start_save(Page::Authentication, None);
-        assert!(!s.reads_on_entry(), "a save out");
+        assert!(!s.reads_on_entry(Page::Authentication), "a save out");
         s.adopt_save(result(AdminSettingsOutcome::Made));
         s.not_admin = true;
-        assert!(!s.reads_on_entry(), "not an admin");
+        assert!(!s.reads_on_entry(Page::Authentication), "not an admin");
     }
 
     #[test]
@@ -1398,7 +1541,7 @@ mod tests {
         ];
         for (named, left, notice) in rows {
             let mut s = read(false, "pending");
-            s.read.as_mut().unwrap().settings.push(AdminSetting {
+            s.reads[0].as_mut().unwrap().settings.push(AdminSetting {
                 key: "PENDING_USER_OVERLAY_TITLE".into(),
                 value: text(""),
                 asks_when: None,
@@ -1489,7 +1632,7 @@ mod tests {
         s.check_failed();
         assert_eq!(s.changed(), vec!["ADMIN_EMAIL".to_string()]);
         assert_eq!(
-            s.said,
+            s.said_of(AdminSettingsObject::Config),
             Some(ReadSaid::Failed(AdminReadFailure::Unreachable))
         );
         assert!(
@@ -1514,7 +1657,7 @@ mod tests {
         // should it still come, is dropped.
         let mut s = not_known();
         s.check_again(Page::Authentication).unwrap();
-        assert!(s.request(8).is_some());
+        assert!(s.request(AdminSettingsObject::Config, 8).is_some());
         assert!(
             s.check_offered(Page::Authentication),
             "Check Again offered after the read"
@@ -1529,7 +1672,7 @@ mod tests {
             s.notice_on(Page::Authentication),
             Some(SettingsNotice::NotKnown(_))
         ));
-        let (g, _) = s.request(9).unwrap();
+        let (g, _) = s.request(AdminSettingsObject::Config, 9).unwrap();
         let mut held = settings(false, "pending", false);
         held.settings[4].value = text("office@example.test");
         assert!(s.adopt(g, held));
@@ -1556,7 +1699,7 @@ mod tests {
 
     fn read_both() -> SettingsState {
         let mut s = SettingsState::new(ACCOUNT.into());
-        let (g, _) = s.request(1).unwrap();
+        let (g, _) = s.request(AdminSettingsObject::Config, 1).unwrap();
         assert!(s.adopt(g, with_general(settings(false, "pending", false))));
         s
     }
@@ -1571,19 +1714,191 @@ mod tests {
         read
     }
 
+    fn ids(list: &[&str]) -> AdminSettingValue {
+        AdminSettingValue {
+            flag: None,
+            text: None,
+            ids: Some(list.iter().map(|i| i.to_string()).collect()),
+        }
+    }
+
+    /// The models config as read: these default models, none pinned.
+    fn models_read(defaults: &[&str]) -> AdminSettings {
+        AdminSettings {
+            account_id: ACCOUNT.into(),
+            object: AdminSettingsObject::Models,
+            settings: vec![
+                AdminSetting {
+                    key: "DEFAULT_MODELS".into(),
+                    value: ids(defaults),
+                    asks_when: None,
+                },
+                AdminSetting {
+                    key: "DEFAULT_PINNED_MODELS".into(),
+                    value: ids(&[]),
+                    asks_when: None,
+                },
+            ],
+            groups: vec![],
+            groups_unread: false,
+            failure: None,
+        }
+    }
+
+    /// Both objects read: the admin config as [`read_both`], the models
+    /// config with `defaults`.
+    fn read_all(defaults: &[&str]) -> SettingsState {
+        let mut s = read_both();
+        let (g, _) = s.request(AdminSettingsObject::Models, 2).unwrap();
+        assert!(s.adopt(g, models_read(defaults)));
+        s
+    }
+
     /// A page's save left its one change not known.
     fn not_known_on(page: Page) -> (SettingsState, &'static str) {
         let (key, value) = match page {
             Page::General => ("WEBUI_URL", text("")),
             Page::Authentication => ("ADMIN_EMAIL", text("office@example.test")),
+            Page::Models => ("DEFAULT_MODELS", ids(&["model-heron"])),
         };
-        let mut s = read_both();
+        let mut s = read_all(&["model-lark"]);
         s.set(key, value);
         s.start_save(page, None).unwrap();
         let mut r = result(AdminSettingsOutcome::Unknown);
         r.not_known = vec![key.into()];
         assert!(s.adopt_save(r));
         (s, key)
+    }
+
+    #[test]
+    fn the_models_page_is_its_own_object_read_saved_and_told_apart_from_the_admin_config() {
+        use Page::{General, Models};
+        let mut s = read_all(&["model-lark"]);
+        assert!(s.set("WEBUI_URL", text("")));
+        assert!(s.set("DEFAULT_MODELS", ids(&["model-lark", "model-heron"])));
+        // Entering a page reads its object unless that object has a draft.
+        assert!(!s.reads_on_entry(Models));
+        assert!(!s.reads_on_entry(General));
+        let mut models_only = read_all(&["model-lark"]);
+        models_only.set("DEFAULT_MODELS", ids(&[]));
+        assert!(models_only.reads_on_entry(General));
+        // A read of the admin config judges only its own settings: the
+        // models change stays.
+        let (g, _) = s.request(AdminSettingsObject::Config, 5).unwrap();
+        assert!(s.adopt(g, with_general(settings(false, "pending", false))));
+        assert_eq!(s.ids("DEFAULT_MODELS"), ["model-lark", "model-heron"]);
+        // The models config's read failing is said on Models only.
+        let (g, _) = s.request(AdminSettingsObject::Models, 6).unwrap();
+        let mut failed = models_read(&[]);
+        failed.failure = Some(AdminReadFailure::Unreachable);
+        assert!(s.adopt(g, failed));
+        assert_eq!(
+            s.said_of(AdminSettingsObject::Models),
+            Some(ReadSaid::Failed(AdminReadFailure::Unreachable))
+        );
+        assert_eq!(s.said_of(AdminSettingsObject::Config), None);
+        // Models' Save sends its object and its change only.
+        let edit = s.start_save(Models, None).unwrap();
+        assert_eq!(edit.object, AdminSettingsObject::Models);
+        let keys: Vec<&str> = edit.changes.iter().map(|c| c.key.as_str()).collect();
+        assert_eq!(keys, ["DEFAULT_MODELS"]);
+        // Its answer brings a models read; one of the other object isn't
+        // taken for it.
+        let mut wrong = result(AdminSettingsOutcome::Made);
+        wrong.read = Some(with_general(settings(false, "pending", false)));
+        assert!(s.adopt_save(wrong));
+        assert_eq!(s.changed(), ["DEFAULT_MODELS", "WEBUI_URL"]);
+        s.start_save(Models, None).unwrap();
+        let mut made = result(AdminSettingsOutcome::Made);
+        made.read = Some(models_read(&["model-lark", "model-heron"]));
+        assert!(s.adopt_save(made));
+        assert_eq!(s.changed(), ["WEBUI_URL"]);
+        assert_eq!(s.notice_on(Models), Some(&SettingsNotice::Saved));
+        assert_eq!(s.notice_on(General), None);
+        // Check Again asks about the page's object.
+        let (mut s, _) = not_known_on(Models);
+        assert_eq!(
+            s.check_again(Models).unwrap().object,
+            AdminSettingsObject::Models
+        );
+    }
+
+    #[test]
+    fn a_model_list_is_edited_by_id_so_a_move_or_remove_never_lands_on_another() {
+        let mut s = read_all(&["model-lark", "model-wren", "model-heron"]);
+        // (step, done, the list after)
+        type Step = fn(&mut SettingsState) -> bool;
+        let rows: [(&str, Step, bool, &[&str]); 8] = [
+            (
+                "heron up",
+                |s| s.move_id("DEFAULT_MODELS", "model-heron", -1),
+                true,
+                &["model-lark", "model-heron", "model-wren"],
+            ),
+            (
+                "lark up, already first",
+                |s| s.move_id("DEFAULT_MODELS", "model-lark", -1),
+                false,
+                &["model-lark", "model-heron", "model-wren"],
+            ),
+            (
+                "wren down, already last",
+                |s| s.move_id("DEFAULT_MODELS", "model-wren", 1),
+                false,
+                &["model-lark", "model-heron", "model-wren"],
+            ),
+            (
+                "lark removed",
+                |s| s.remove_id("DEFAULT_MODELS", "model-lark"),
+                true,
+                &["model-heron", "model-wren"],
+            ),
+            // Asked for an id no longer there (the list changed under it):
+            // nothing else moves or goes.
+            (
+                "lark moved after it went",
+                |s| s.move_id("DEFAULT_MODELS", "model-lark", 1),
+                false,
+                &["model-heron", "model-wren"],
+            ),
+            (
+                "lark removed again",
+                |s| s.remove_id("DEFAULT_MODELS", "model-lark"),
+                false,
+                &["model-heron", "model-wren"],
+            ),
+            (
+                "wren added again",
+                |s| s.add_id("DEFAULT_MODELS", "model-wren"),
+                false,
+                &["model-heron", "model-wren"],
+            ),
+            (
+                "kite added",
+                |s| s.add_id("DEFAULT_MODELS", "model-kite"),
+                true,
+                &["model-heron", "model-wren", "model-kite"],
+            ),
+        ];
+        for (label, step, done, after) in rows {
+            assert_eq!(step(&mut s), done, "{label}");
+            assert_eq!(s.ids("DEFAULT_MODELS"), after, "{label}");
+        }
+        // Put back as the server holds it: no change.
+        s.remove_id("DEFAULT_MODELS", "model-kite");
+        s.move_id("DEFAULT_MODELS", "model-heron", 1);
+        s.add_id("DEFAULT_MODELS", "model-lark");
+        s.move_id("DEFAULT_MODELS", "model-lark", -1);
+        s.move_id("DEFAULT_MODELS", "model-lark", -1);
+        assert_eq!(
+            s.ids("DEFAULT_MODELS"),
+            ["model-lark", "model-wren", "model-heron"]
+        );
+        assert!(!s.unsaved());
+        // Nothing edits while a save is out.
+        s.add_id("DEFAULT_PINNED_MODELS", "model-lark");
+        s.start_save(Page::Models, None).unwrap();
+        assert!(!s.add_id("DEFAULT_PINNED_MODELS", "model-wren"));
     }
 
     #[test]
@@ -1690,7 +2005,11 @@ mod tests {
             since(&mut s);
             s.check_failed();
             let failed = Some(ReadSaid::Failed(AdminReadFailure::Unreachable));
-            assert_eq!(s.said == failed, said, "{label}");
+            assert_eq!(
+                s.said_of(AdminSettingsObject::Config) == failed,
+                said,
+                "{label}"
+            );
         }
         // The check's answer after an edit on the other page still settles
         // this page's setting.
@@ -1765,7 +2084,7 @@ mod tests {
                 asks_when: Some(flag(false)),
             });
             let mut s = SettingsState::new(ACCOUNT.into());
-            let (g, _) = s.request(1).unwrap();
+            let (g, _) = s.request(AdminSettingsObject::Config, 1).unwrap();
             assert!(s.adopt(g, r));
             s
         };
@@ -1851,7 +2170,7 @@ mod tests {
         for (typed, ok) in rows {
             let mut s = read_both();
             // Some text first, so the empty row is a change too.
-            s.read.as_mut().unwrap().settings[6].value = text("8000");
+            s.reads[0].as_mut().unwrap().settings[6].value = text("8000");
             s.set("ENABLE_SIGNUP", flag(true));
             assert!(s.set("TOOL_OUTPUT_MAX_CHARS", text(typed)), "{typed:?}");
             assert_eq!(s.invalid("TOOL_OUTPUT_MAX_CHARS"), !ok, "{typed:?}");
@@ -1873,7 +2192,7 @@ mod tests {
         assert_eq!(s.on_server("DEFAULT_USER_ROLE"), Some(text("admin")));
         // Changed again on the server; the next read shows that value and
         // the retry is based on it.
-        let (g, _) = s.request(5).unwrap();
+        let (g, _) = s.request(AdminSettingsObject::Config, 5).unwrap();
         assert!(s.adopt(g, settings(false, "pending", false)));
         assert_eq!(s.on_server("DEFAULT_USER_ROLE"), Some(text("pending")));
         assert_eq!(
@@ -1885,7 +2204,7 @@ mod tests {
             text("pending")
         );
         // The server now holds the draft's value: no change, no note.
-        let (g, _) = s.request(6).unwrap();
+        let (g, _) = s.request(AdminSettingsObject::Config, 6).unwrap();
         assert!(s.adopt(g, settings(false, "user", false)));
         assert!(!s.unsaved());
         assert_eq!(s.on_server("DEFAULT_USER_ROLE"), None);
@@ -1902,7 +2221,7 @@ mod tests {
             (
                 "groups unread",
                 |s| {
-                    let (g, _) = s.request(9).unwrap();
+                    let (g, _) = s.request(AdminSettingsObject::Config, 9).unwrap();
                     s.adopt(g, groups_unread(settings(false, "pending", false)));
                 },
                 "DEFAULT_GROUP_ID",
@@ -1912,7 +2231,7 @@ mod tests {
             (
                 "groups unread",
                 |s| {
-                    let (g, _) = s.request(9).unwrap();
+                    let (g, _) = s.request(AdminSettingsObject::Config, 9).unwrap();
                     s.adopt(g, groups_unread(settings(false, "pending", false)));
                 },
                 "DEFAULT_USER_ROLE",

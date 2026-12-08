@@ -2644,5 +2644,12 @@
   "desktopAdminServerDefault": "По умолчанию сервера",
   "desktopAdminLimitInvalid": "Введите целое число больше 0 или оставьте поле пустым.",
   "desktopAdminSettingsAskEncryptedTitle": "Завершить зашифрованные беседы у всех?",
-  "desktopAdminSettingsAskEncrypted": "Любая идущая зашифрованная беседа завершится для всех. Сервер не хранит ничего из её содержимого."
+  "desktopAdminSettingsAskEncrypted": "Любая идущая зашифрованная беседа завершится для всех. Сервер не хранит ничего из её содержимого.",
+  "desktopAdminAddModelEllipsis": "Добавить модель…",
+  "desktopAdminModelNotAvailable": "{id} (недоступна)",
+  "desktopAdminDefaultModelsHelp": "Новые чаты начинаются с этих моделей, если у группы человека нет своих моделей по умолчанию.",
+  "desktopAdminPinnedModelsHelp": "Закреплены на боковой панели у всех, кто не закрепил свои модели.",
+  "desktopAdminModelsNone": "Нет",
+  "desktopAdminGroupDefaultModelsNone": "Использует модели сервера по умолчанию.",
+  "desktopAdminGroupDefaultModelsHelp": "Участники начинают новые чаты с этих моделей; при нескольких таких группах действуют модели самой глубокой. Сохранение изменения переподключает открытые приложения всех участников."
 }

@@ -2644,5 +2644,12 @@
   "desktopAdminServerDefault": "服务器默认值",
   "desktopAdminLimitInvalid": "请输入大于 0 的整数，或留空。",
   "desktopAdminSettingsAskEncryptedTitle": "要结束所有人的加密对话吗？",
-  "desktopAdminSettingsAskEncrypted": "任何进行中的加密对话都会对所有人结束。服务器不保留其任何内容。"
+  "desktopAdminSettingsAskEncrypted": "任何进行中的加密对话都会对所有人结束。服务器不保留其任何内容。",
+  "desktopAdminAddModelEllipsis": "添加模型…",
+  "desktopAdminModelNotAvailable": "{id}（不可用）",
+  "desktopAdminDefaultModelsHelp": "新聊天会使用这些模型开始，除非此人所在的群组有自己的默认模型。",
+  "desktopAdminPinnedModelsHelp": "固定在所有未自行固定模型的用户的侧边栏中。",
+  "desktopAdminModelsNone": "无",
+  "desktopAdminGroupDefaultModelsNone": "使用服务器的默认模型。",
+  "desktopAdminGroupDefaultModelsHelp": "成员会使用这些模型开始新聊天；属于多个此类群组时，使用层级最深的群组的模型。保存更改会使每位成员已打开的应用重新连接。"
 }
