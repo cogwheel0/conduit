@@ -1,6 +1,7 @@
 // lib/src/core/vad_iterator.dart
 // ignore_for_file: avoid_print
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:vad/src/core/vad_event.dart';
@@ -56,6 +57,10 @@ class VadIterator {
 
   /// Whether the user is currently speaking
   bool _speaking = false;
+
+  Completer<void>? _drainCompleter;
+  int _generation = 0;
+  bool _released = false;
 
   /// Number of frames since the last speech event
   int _redemptionCounter = 0;
@@ -184,11 +189,19 @@ class VadIterator {
       _byteData = ByteData.view(_byteBuffer.buffer);
     }
     _totalFramesProcessed = 0;
+    _generation++;
     _inference.model.resetState();
   }
 
   /// Release model resources and cleanup memory
   Future<void> release() async {
+    if (_released) return;
+    _released = true;
+    _generation++;
+    final pending = _drainCompleter?.future;
+    if (pending != null) {
+      await pending;
+    }
     await _inference.release();
   }
 
@@ -197,9 +210,12 @@ class VadIterator {
     _onVadEvent = callback;
   }
 
-  /// Process raw audio data bytes and emit VAD events
-  Future<void> processAudioData(Uint8List data) async {
-    if (data.isEmpty) return;
+  /// Process raw audio data bytes and emit VAD events.
+  ///
+  /// Incoming chunks are buffered synchronously and drained single-flight so
+  /// async model inference never overlaps across frames.
+  Future<void> processAudioData(Uint8List data) {
+    if (data.isEmpty || _released) return Future.value();
 
     final available = _byteEnd - _byteStart;
     final needed = available + data.length;
@@ -223,14 +239,33 @@ class VadIterator {
     _byteBuffer.setRange(_byteEnd, _byteEnd + data.length, data);
     _byteEnd += data.length;
 
-    while (_byteEnd - _byteStart >= _frameByteCount) {
-      final frameData = _decodeFrame(_byteStart);
-      _byteStart += _frameByteCount;
-      if (_byteStart == _byteEnd) {
-        _byteStart = 0;
-        _byteEnd = 0;
+    if (_drainCompleter != null) {
+      return _drainCompleter!.future;
+    }
+    if (_byteEnd - _byteStart < _frameByteCount) {
+      return Future.value();
+    }
+    final completer = Completer<void>();
+    _drainCompleter = completer;
+    _drainBufferedFrames(completer);
+    return completer.future;
+  }
+
+  Future<void> _drainBufferedFrames(Completer<void> completer) async {
+    try {
+      while (!_released && _byteEnd - _byteStart >= _frameByteCount) {
+        final generation = _generation;
+        final frameData = _decodeFrame(_byteStart);
+        _byteStart += _frameByteCount;
+        if (_byteStart == _byteEnd) {
+          _byteStart = 0;
+          _byteEnd = 0;
+        }
+        await _processFrame(frameData, generation);
       }
-      await _processFrame(frameData);
+    } finally {
+      _drainCompleter = null;
+      completer.complete();
     }
   }
 
@@ -243,7 +278,7 @@ class VadIterator {
     return frame;
   }
 
-  Future<void> _processFrame(Float32List data) async {
+  Future<void> _processFrame(Float32List data, int generation) async {
     if (data.length != _frameSamples) {
       _log(
           'VadIteratorImpl: Unexpected frame size: ${data.length}, expected: $_frameSamples');
@@ -254,6 +289,7 @@ class VadIterator {
 
     try {
       final speechProb = await _runModelInference(data);
+      if (_released || generation != _generation) return;
 
       if (_speaking && speechProb < _negativeSpeechThreshold && _isDebug) {
         print(

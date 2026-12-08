@@ -226,10 +226,10 @@ jobs:
     # One tag releases every OS: a Windows or Linux configuration that would
     # stop the release stops this build before it starts.
     needs: winlinux-config
-    # Apple silicon with Xcode 26 or later (FoundationModels needs the
-    # macOS 26 SDK; the app still runs from macOS 14). The repository
-    # variable DESKTOP_MACOS_RUNNER overrides the image.
-    runs-on: ${{ vars.DESKTOP_MACOS_RUNNER || 'macos-26' }}
+    # Apple silicon with Xcode 27 (macOS 27 SDK; the app still runs from
+    # macOS 14). The repository variable DESKTOP_MACOS_RUNNER overrides the
+    # image.
+    runs-on: ${{ vars.DESKTOP_MACOS_RUNNER || 'xcode-27' }}
     timeout-minutes: 150
     concurrency:
       group: release-desktop-build-${{ github.event_name == 'workflow_dispatch' && 'dry-run' || github.ref_name }}

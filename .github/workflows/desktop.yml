@@ -367,10 +367,10 @@ jobs:
     name: Workspace (macOS)
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (needs.changes.outputs.macos != 'false' && needs.changes.outputs.workspace != 'false')) }}
-    # Apple silicon with Xcode 26 or later: the app links FoundationModels
-    # (macOS 26 SDK) weakly. The same image as the bundle job and the
-    # release; DESKTOP_MACOS_RUNNER overrides it for all three.
-    runs-on: ${{ vars.DESKTOP_MACOS_RUNNER || 'macos-26' }}
+    # Apple silicon with Xcode 27 (macOS 27 SDK) for the complete Apple
+    # On-Device engine; still runs on Xcode 26 if DESKTOP_MACOS_RUNNER
+    # overrides it. The same image as the bundle job and the release.
+    runs-on: ${{ vars.DESKTOP_MACOS_RUNNER || 'xcode-27' }}
     timeout-minutes: 90
     env:
       # The gallery's accessibility test opens real windows.
@@ -488,7 +488,7 @@ jobs:
     name: Release bundle (rehearsal, ad hoc) + smoke
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.bundle != 'false') }}
-    runs-on: ${{ vars.DESKTOP_MACOS_RUNNER || 'macos-26' }}
+    runs-on: ${{ vars.DESKTOP_MACOS_RUNNER || 'xcode-27' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
