@@ -14,6 +14,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         durableCompareSend,
         durableSend,
         webSearchEnabledProvider;
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart'
+    show contextAttachmentsProvider;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show chatDraftQueueProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
@@ -463,6 +465,25 @@ void main() {
       );
       expect(provider.requests, hasLength(asked));
 
+      // Asked for as the app's open chat, the same: never started in the
+      // scope, and not in the app's chat while the scope answers.
+      await expectLater(
+        turns.send(
+          SendTurn(
+            chatId: chatId,
+            model: model,
+            text: 'Asked as the open chat',
+            openChat: true,
+          ),
+        ),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+              .having((e) => e.args['reason'], 'reason', isNull),
+        ),
+      );
+      expect(provider.requests, hasLength(asked));
+
       // A send for the app's open chat, which the app leaves while the send
       // waits for its model: the chat is no longer the one it was asked for,
       // whatever still answers there.
@@ -492,6 +513,33 @@ void main() {
             e.payload['messageId'] == first.assistantMessageId,
       );
       await turns.settled(chatId);
+    });
+
+    test('a window\'s Regenerate in the app\'s open chat leaves what is '
+        'attached to the app\'s next message alone', () async {
+      final chatId = await chatOpenInApp('first');
+      final answerId = runtime.container.read(chatMessagesProvider).last.id;
+      show(<String>[chatId]);
+      // Attached in the app's composer, for a message not yet sent.
+      runtime.container
+          .read(contextAttachmentsProvider.notifier)
+          .addNote(noteId: 'note-tides', displayName: 'Tide notes');
+
+      final accepted = await turns.regenerate(
+        RegenerateTurn(chatId: chatId, messageId: answerId, model: model),
+      );
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+
+      expect(
+        runtime.container
+            .read(contextAttachmentsProvider)
+            .map((a) => a.displayName),
+        <String>['Tide notes'],
+      );
     });
 
     test('the app\'s open chat is not held for its agent cards: the app shows '

@@ -1534,6 +1534,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         imageGeneration: request.imageGeneration,
         codeInterpreter: request.codeInterpreter,
         toolIds: request.toolIds,
+        keepContext: session.root,
       );
       if (request.withoutReasoningEffort) {
         // "Automatic" clears the local pick and, for a model that was sent
@@ -1730,6 +1731,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         imageGeneration: request.imageGeneration,
         codeInterpreter: request.codeInterpreter,
         toolIds: request.toolIds,
+        keepContext: session.root,
       );
       return await _run(
         session,
@@ -3319,6 +3321,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           temporary: chatId == null
               ? temporary
               : this.temporary.contains(chatId),
+          keepContext: session.root,
         );
       }
       if (chatId == null && folderId != null && folderId.isNotEmpty) {
@@ -5464,6 +5467,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (chatId != null) {
       final busy = _sessionOf(chatId);
       if (busy != null && !busy.root && _busy(busy)) {
+        // A send for the app's open chat runs in the app's chat or not at
+        // all: refused here as the scope itself would refuse it, so it can
+        // never start in the scope should that go idle first.
+        if (openChat) {
+          throw const RpcError(
+            code: ConduitErrorCodes.conflict,
+            debugMessage: 'that chat is already generating',
+          );
+        }
         busy.linger?.cancel();
         busy.holds++;
         return busy;
@@ -6031,6 +6043,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     List<String>? toolIds,
     List<String>? filterIds,
     bool? temporary,
+    bool keepContext = false,
   }) {
     scope.read(isManualModelSelectionProvider.notifier).set(true);
     scope.read(selectedModelProvider.notifier).set(model, allowHidden: true);
@@ -6049,7 +6062,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (filterIds != null) {
       scope.read(selectedFilterIdsProvider.notifier).set(filterIds);
     }
-    scope.read(contextAttachmentsProvider.notifier).clear();
+    // A scope's tray holds only what a request left there. The app's holds
+    // what its composer attached for a message not yet sent ([keepContext]):
+    // only a send takes that.
+    if (!keepContext) scope.read(contextAttachmentsProvider.notifier).clear();
     if (temporary != null) {
       scope.read(temporaryChatEnabledProvider.notifier).set(temporary);
     }
