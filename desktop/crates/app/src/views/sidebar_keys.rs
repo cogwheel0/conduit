@@ -16,7 +16,7 @@
 
 use std::collections::BTreeSet;
 
-use super::sidebar_model::{SidebarItem, TopRow};
+use super::sidebar_model::{ListGroup, SidebarItem, TopRow};
 use crate::stores::navigation::{Area, AreaItem, Selection};
 
 /// A row the keyboard can stand on.
@@ -32,6 +32,10 @@ pub enum KeyRow {
     Archived,
     /// An area's heading.
     Area(Area),
+    /// The Models or Folders heading.
+    Group(ListGroup),
+    /// A pinned model (Return starts a chat with it), by id.
+    Model(String),
     /// An item of an area other than Chats.
     Item(AreaItem),
     /// An area's Show All (or Show Less) row.
@@ -56,12 +60,15 @@ impl KeyRow {
             SidebarItem::LoadMoreArchived => Some(Self::LoadMoreArchived),
             SidebarItem::Archived { .. } => Some(Self::Archived),
             SidebarItem::AreaHeader { area, .. } => Some(Self::Area(*area)),
+            SidebarItem::GroupHeader { group, .. } => Some(Self::Group(*group)),
+            SidebarItem::Model(model) => Some(Self::Model(model.id.clone())),
             SidebarItem::AreaRow(row) => Some(Self::Item(row.item.clone())),
             SidebarItem::ShowAll { area, .. } => Some(Self::ShowAll(*area)),
             SidebarItem::HermesArchived { .. } => Some(Self::HermesArchived),
             SidebarItem::HermesConnection { .. } => Some(Self::HermesConnection),
             SidebarItem::HermesScheduledHidden { .. } => Some(Self::HermesScheduledHidden),
             SidebarItem::Header(_)
+            | SidebarItem::Hairline
             | SidebarItem::HermesGroup { .. }
             | SidebarItem::Hint(_)
             | SidebarItem::AreaHint { .. }
@@ -95,6 +102,8 @@ impl KeyRow {
             (Self::LoadMoreArchived, SidebarItem::LoadMoreArchived) => true,
             (Self::Archived, SidebarItem::Archived { .. }) => true,
             (Self::Area(a), SidebarItem::AreaHeader { area, .. }) => a == area,
+            (Self::Group(g), SidebarItem::GroupHeader { group, .. }) => g == group,
+            (Self::Model(id), SidebarItem::Model(model)) => model.id == *id,
             (Self::Item(i), SidebarItem::AreaRow(row)) => *i == row.item,
             (Self::ShowAll(a), SidebarItem::ShowAll { area, .. }) => a == area,
             (Self::HermesArchived, SidebarItem::HermesArchived { .. }) => true,
@@ -163,6 +172,9 @@ pub enum ListMove {
     Toggle(String),
     /// The area opens or closes, the cursor staying on its heading.
     ToggleArea(Area),
+    /// The Models or Folders section opens or closes, the cursor staying
+    /// on its heading.
+    ToggleGroup(ListGroup),
     /// The cursor goes to a top row.
     Top(TopRow),
     /// Nothing to do (the edge of the list).
@@ -181,6 +193,26 @@ pub fn index_of(rows: &[SidebarItem], cursor: &KeyRow) -> Option<usize> {
     rows.iter().position(|r| cursor.is(r))
 }
 
+/// The row Go › `area` (⌘1…) puts the keyboard on: the area's heading;
+/// for Chats with no Chats heading listed (every chat is in a folder), the
+/// Folders heading, the chats' own section (the caller opens it); with no
+/// headings at all (a lone section, shown bare), the first row. `None`
+/// when the area has no place in the list.
+pub fn go_landing(rows: &[SidebarItem], area: Area) -> Option<usize> {
+    if let Some(ix) = index_of(rows, &KeyRow::Area(area)) {
+        return Some(ix);
+    }
+    if area == Area::Chats
+        && let Some(ix) = index_of(rows, &KeyRow::Group(ListGroup::Folders))
+    {
+        return Some(ix);
+    }
+    if rows.iter().any(is_heading) {
+        return None;
+    }
+    rows.iter().position(|r| KeyRow::of(r).is_some())
+}
+
 /// The row the cursor starts on when the list takes focus: what the main
 /// window shows when it is listed, else the first row.
 pub fn initial_cursor(rows: &[SidebarItem], open: Option<&KeyRow>) -> Option<KeyRow> {
@@ -190,7 +222,12 @@ pub fn initial_cursor(rows: &[SidebarItem], open: Option<&KeyRow>) -> Option<Key
             rows.iter().filter_map(KeyRow::of).find(|k| {
                 matches!(
                     k,
-                    KeyRow::Chat(_) | KeyRow::Folder(_) | KeyRow::Area(_) | KeyRow::Item(_)
+                    KeyRow::Chat(_)
+                        | KeyRow::Folder(_)
+                        | KeyRow::Area(_)
+                        | KeyRow::Group(_)
+                        | KeyRow::Item(_)
+                        | KeyRow::Model(_)
                 )
             })
         })
@@ -211,11 +248,35 @@ pub fn selection_row(
     open.cloned()
 }
 
-/// The heading of the area row `at` is in, when areas have headings.
+/// Whether `item` heads a section of the list (an area, Models, Folders).
+fn is_heading(item: &SidebarItem) -> bool {
+    matches!(
+        item,
+        SidebarItem::AreaHeader { .. } | SidebarItem::GroupHeader { .. }
+    )
+}
+
+/// What opening or closing the section headed by `item` does, if it is a
+/// heading.
+fn toggle_of(item: &SidebarItem) -> Option<ListMove> {
+    match item {
+        SidebarItem::AreaHeader { area, .. } => Some(ListMove::ToggleArea(*area)),
+        SidebarItem::GroupHeader { group, .. } => Some(ListMove::ToggleGroup(*group)),
+        _ => None,
+    }
+}
+
+fn heading_open(item: &SidebarItem) -> bool {
+    matches!(
+        item,
+        SidebarItem::AreaHeader { expanded: true, .. }
+            | SidebarItem::GroupHeader { expanded: true, .. }
+    )
+}
+
+/// The heading of the section row `at` is in, when sections have headings.
 fn heading_of(rows: &[SidebarItem], at: usize) -> Option<usize> {
-    rows[..at]
-        .iter()
-        .rposition(|r| matches!(r, SidebarItem::AreaHeader { .. }))
+    rows[..at].iter().rposition(is_heading)
 }
 
 /// Where `key` takes the cursor from row `at` (none yet: from outside the
@@ -254,13 +315,12 @@ pub fn navigate(rows: &[SidebarItem], at: Option<usize>, key: ListKey) -> ListMo
             SidebarItem::Folder { depth: d, .. } => next
                 .filter(|&n| depth(&rows[n]) > *d)
                 .map_or(ListMove::Stay, ListMove::Cursor),
-            SidebarItem::AreaHeader {
-                area,
-                expanded: false,
-            } => ListMove::ToggleArea(*area),
-            // Into an open area: its first row.
-            SidebarItem::AreaHeader { .. } => next
-                .filter(|&n| !matches!(rows[n], SidebarItem::AreaHeader { .. }))
+            row if is_heading(row) && !heading_open(row) => {
+                toggle_of(row).unwrap_or(ListMove::Stay)
+            }
+            // Into an open section: its first row.
+            row if is_heading(row) => next
+                .filter(|&n| !is_heading(&rows[n]))
                 .map_or(ListMove::Stay, ListMove::Cursor),
             _ => ListMove::Stay,
         },
@@ -270,11 +330,8 @@ pub fn navigate(rows: &[SidebarItem], at: Option<usize>, key: ListKey) -> ListMo
                 expanded: true,
                 ..
             } => ListMove::Toggle(folder.id.clone()),
-            SidebarItem::AreaHeader {
-                area,
-                expanded: true,
-            } => ListMove::ToggleArea(*area),
-            SidebarItem::AreaHeader { .. } => ListMove::Stay,
+            row if is_heading(row) && heading_open(row) => toggle_of(row).unwrap_or(ListMove::Stay),
+            row if is_heading(row) => ListMove::Stay,
             row if depth(row) > 0 => {
                 let want = depth(row) - 1;
                 rows[..at]
@@ -516,15 +573,23 @@ mod tests {
         }
     }
 
-    /// Pinned: p1 / Folders: garden (open) › seeds (closed), g1 / Today: t1, t2
+    /// [Folders] garden (open) › seeds (closed), g1 / [Chats] Pinned: p1 /
+    /// Today: t1, t2
     fn rows() -> Vec<SidebarItem> {
         vec![
-            SidebarItem::Header(Section::Pinned),
-            chat("p1", 0),
-            SidebarItem::Header(Section::Folders),
+            SidebarItem::GroupHeader {
+                group: ListGroup::Folders,
+                expanded: true,
+            },
             folder("garden", 0, true),
             folder("seeds", 1, false),
             chat("g1", 1),
+            SidebarItem::AreaHeader {
+                area: Area::Chats,
+                expanded: true,
+            },
+            SidebarItem::Header(Section::Pinned),
+            chat("p1", 0),
             SidebarItem::Header(Section::Date(DateBucket::Today)),
             chat("t1", 0),
             chat("t2", 0),
@@ -535,13 +600,15 @@ mod tests {
     #[test]
     fn arrows_skip_headers_and_stop_at_the_ends() {
         let r = rows();
-        assert_eq!(navigate(&r, Some(1), ListKey::Down), ListMove::Cursor(3));
-        assert_eq!(navigate(&r, Some(5), ListKey::Down), ListMove::Cursor(7));
-        assert_eq!(navigate(&r, Some(7), ListKey::Up), ListMove::Cursor(5));
-        assert_eq!(navigate(&r, Some(8), ListKey::Down), ListMove::Stay);
-        assert_eq!(navigate(&r, Some(1), ListKey::Up), ListMove::Stay);
-        assert_eq!(navigate(&r, Some(5), ListKey::Home), ListMove::Cursor(1));
-        assert_eq!(navigate(&r, Some(5), ListKey::End), ListMove::Cursor(8));
+        // The sections' headings are stops; Chats' own headers are not.
+        assert_eq!(navigate(&r, Some(3), ListKey::Down), ListMove::Cursor(4));
+        assert_eq!(navigate(&r, Some(4), ListKey::Down), ListMove::Cursor(6));
+        assert_eq!(navigate(&r, Some(6), ListKey::Down), ListMove::Cursor(8));
+        assert_eq!(navigate(&r, Some(8), ListKey::Up), ListMove::Cursor(6));
+        assert_eq!(navigate(&r, Some(9), ListKey::Down), ListMove::Stay);
+        assert_eq!(navigate(&r, Some(0), ListKey::Up), ListMove::Stay);
+        assert_eq!(navigate(&r, Some(3), ListKey::Home), ListMove::Cursor(0));
+        assert_eq!(navigate(&r, Some(3), ListKey::End), ListMove::Cursor(9));
     }
 
     /// The hidden-runs row is a stop for the arrows (Return shows the
@@ -563,8 +630,8 @@ mod tests {
     #[test]
     fn from_outside_the_list_down_starts_at_the_top_and_up_at_the_bottom() {
         let r = rows();
-        assert_eq!(navigate(&r, None, ListKey::Down), ListMove::Cursor(1));
-        assert_eq!(navigate(&r, None, ListKey::Up), ListMove::Cursor(8));
+        assert_eq!(navigate(&r, None, ListKey::Down), ListMove::Cursor(0));
+        assert_eq!(navigate(&r, None, ListKey::Up), ListMove::Cursor(9));
         assert_eq!(navigate(&[], None, ListKey::Down), ListMove::Stay);
     }
 
@@ -573,30 +640,46 @@ mod tests {
         let r = rows();
         // An open folder closes; a closed one opens.
         assert_eq!(
-            navigate(&r, Some(3), ListKey::Left),
+            navigate(&r, Some(1), ListKey::Left),
             ListMove::Toggle("garden".into())
         );
         assert_eq!(
-            navigate(&r, Some(4), ListKey::Right),
+            navigate(&r, Some(2), ListKey::Right),
             ListMove::Toggle("seeds".into())
         );
         // A row inside a folder goes up to it.
-        assert_eq!(navigate(&r, Some(5), ListKey::Left), ListMove::Cursor(3));
-        assert_eq!(navigate(&r, Some(4), ListKey::Left), ListMove::Cursor(3));
+        assert_eq!(navigate(&r, Some(3), ListKey::Left), ListMove::Cursor(1));
+        assert_eq!(navigate(&r, Some(2), ListKey::Left), ListMove::Cursor(1));
         // → on an open folder steps into it.
-        assert_eq!(navigate(&r, Some(3), ListKey::Right), ListMove::Cursor(4));
-        // A top-level chat has nowhere to go sideways.
-        assert_eq!(navigate(&r, Some(7), ListKey::Left), ListMove::Stay);
-        assert_eq!(navigate(&r, Some(7), ListKey::Right), ListMove::Stay);
+        assert_eq!(navigate(&r, Some(1), ListKey::Right), ListMove::Cursor(2));
+        // A top-level chat goes up to its section's heading; → does nothing.
+        assert_eq!(navigate(&r, Some(6), ListKey::Left), ListMove::Cursor(4));
+        assert_eq!(navigate(&r, Some(6), ListKey::Right), ListMove::Stay);
+        // The Folders heading closes and steps in as an area's does.
+        assert_eq!(
+            navigate(&r, Some(0), ListKey::Left),
+            ListMove::ToggleGroup(ListGroup::Folders)
+        );
+        assert_eq!(navigate(&r, Some(0), ListKey::Right), ListMove::Cursor(1));
+        let mut closed = r.clone();
+        closed[0] = SidebarItem::GroupHeader {
+            group: ListGroup::Folders,
+            expanded: false,
+        };
+        assert_eq!(
+            navigate(&closed, Some(0), ListKey::Right),
+            ListMove::ToggleGroup(ListGroup::Folders)
+        );
+        assert_eq!(navigate(&closed, Some(0), ListKey::Left), ListMove::Stay);
     }
 
     #[test]
     fn the_arrows_select_a_folder_without_opening_it() {
         let r = rows();
-        // ↓ from the pinned chat lands on the open Garden folder, then the
-        // closed Seeds: both selected as they are, neither toggled.
-        assert_eq!(navigate(&r, Some(1), ListKey::Down), ListMove::Cursor(3));
-        assert_eq!(navigate(&r, Some(3), ListKey::Down), ListMove::Cursor(4));
+        // ↓ from the Folders heading lands on the open Garden folder, then
+        // the closed Seeds: both selected as they are, neither toggled.
+        assert_eq!(navigate(&r, Some(0), ListKey::Down), ListMove::Cursor(1));
+        assert_eq!(navigate(&r, Some(1), ListKey::Down), ListMove::Cursor(2));
         let seeds = KeyRow::Folder("seeds".into());
         let t1 = KeyRow::Chat("t1".into());
         assert_eq!(
@@ -694,12 +777,20 @@ mod tests {
         let r = rows();
         let any = |_: &str| true;
         // From the open chat (no anchor yet) up to the pinned chat: every
-        // chat row between, folders and headers passed over.
+        // chat row between, headers passed over.
         assert_eq!(
             pick(&r, None, Some("t1"), None, "p1", Pick::Range, &any),
             Picked::Many {
-                chats: set(&["g1", "p1", "t1"]),
+                chats: set(&["p1", "t1"]),
                 anchor: "t1".into()
+            }
+        );
+        // From a folder's chat across the Chats heading, Pinned and Today.
+        assert_eq!(
+            pick(&r, None, Some("g1"), None, "t2", Pick::Range, &any),
+            Picked::Many {
+                chats: set(&["g1", "p1", "t1", "t2"]),
+                anchor: "g1".into()
             }
         );
         // A range replaces what was picked; ⌘⇧ adds to it.
@@ -715,7 +806,7 @@ mod tests {
                 &any
             ),
             Picked::Many {
-                chats: set(&["g1", "t1"]),
+                chats: set(&["g1", "p1", "t1"]),
                 anchor: "g1".into()
             }
         );
@@ -723,10 +814,10 @@ mod tests {
             pick(&r, Some(&picked), Some("t2"), Some("g1"), "t1", Pick::AddRange, &any),
             Picked::Many { chats, .. } if chats == set(&["g1", "p1", "t1", "t2"])
         ));
-        // Another user's chat is never picked.
+        // Another user's chat is never picked, though the range runs over it.
         let not_g1 = |id: &str| id != "g1";
         assert_eq!(
-            chat_range(&r, "p1", "t2", &not_g1),
+            chat_range(&r, "g1", "t2", &not_g1),
             vec!["p1".to_string(), "t1".into(), "t2".into()]
         );
         assert_eq!(chat_range(&r, "gone", "t2", &any), vec!["t2".to_string()]);
@@ -736,16 +827,16 @@ mod tests {
     #[test]
     fn next_and_previous_chat_follow_the_list_and_wrap() {
         let r = rows();
-        // p1, g1, t1, t2: folders and headers passed over.
-        assert_eq!(step_chat(&r, Some("p1"), true).as_deref(), Some("g1"));
-        assert_eq!(step_chat(&r, Some("g1"), true).as_deref(), Some("t1"));
-        assert_eq!(step_chat(&r, Some("t2"), true).as_deref(), Some("p1"));
-        assert_eq!(step_chat(&r, Some("p1"), false).as_deref(), Some("t2"));
-        assert_eq!(step_chat(&r, Some("t1"), false).as_deref(), Some("g1"));
+        // g1, p1, t1, t2: folders and headers passed over.
+        assert_eq!(step_chat(&r, Some("g1"), true).as_deref(), Some("p1"));
+        assert_eq!(step_chat(&r, Some("p1"), true).as_deref(), Some("t1"));
+        assert_eq!(step_chat(&r, Some("t2"), true).as_deref(), Some("g1"));
+        assert_eq!(step_chat(&r, Some("g1"), false).as_deref(), Some("t2"));
+        assert_eq!(step_chat(&r, Some("t1"), false).as_deref(), Some("p1"));
         // A new chat (none open): the first, or the last going back.
-        assert_eq!(step_chat(&r, None, true).as_deref(), Some("p1"));
+        assert_eq!(step_chat(&r, None, true).as_deref(), Some("g1"));
         assert_eq!(step_chat(&r, None, false).as_deref(), Some("t2"));
-        assert_eq!(step_chat(&r, Some("gone"), true).as_deref(), Some("p1"));
+        assert_eq!(step_chat(&r, Some("gone"), true).as_deref(), Some("g1"));
         assert_eq!(step_chat(&[], None, true), None);
     }
 
@@ -758,11 +849,77 @@ mod tests {
         );
         assert_eq!(
             initial_cursor(&r, Some(&KeyRow::Chat("gone".into()))),
-            Some(KeyRow::Chat("p1".into()))
+            Some(KeyRow::Group(ListGroup::Folders))
         );
-        assert_eq!(index_of(&r, &KeyRow::Folder("seeds".into())), Some(4));
+        assert_eq!(index_of(&r, &KeyRow::Folder("seeds".into())), Some(2));
         assert_eq!(ListKey::from_key("down"), Some(ListKey::Down));
         assert_eq!(ListKey::from_key("j"), None);
+    }
+
+    /// Where Go › an area lands, for each shape the list takes.
+    #[test]
+    fn go_lands_inside_its_own_section() {
+        let heading = |area: Area| SidebarItem::AreaHeader {
+            area,
+            expanded: true,
+        };
+        let group = |group: ListGroup, expanded: bool| SidebarItem::GroupHeader { group, expanded };
+        let model = SidebarItem::Model(
+            serde_json::from_value(serde_json::json!({"id": "kestrel", "name": "Kestrel"}))
+                .unwrap(),
+        );
+        let models = [group(ListGroup::Models, true), model];
+        let listed = [
+            &models[..],
+            &[group(ListGroup::Folders, true), folder("garden", 0, false)],
+            &[heading(Area::Chats), chat("c1", 0)],
+        ]
+        .concat();
+        let filed_open = [
+            &models[..],
+            &[heading(Area::Notes)],
+            &[group(ListGroup::Folders, true), folder("garden", 0, false)],
+        ]
+        .concat();
+        let filed_closed = [&models[..], &[group(ListGroup::Folders, false)]].concat();
+        let bare = vec![chat("c1", 0), chat("c2", 0)];
+        let table: [(&str, &[SidebarItem], Area, Option<KeyRow>); 6] = [
+            (
+                "Chats listed",
+                &listed,
+                Area::Chats,
+                Some(KeyRow::Area(Area::Chats)),
+            ),
+            (
+                "every chat filed, Folders open, Models and Notes above",
+                &filed_open,
+                Area::Chats,
+                Some(KeyRow::Group(ListGroup::Folders)),
+            ),
+            (
+                "every chat filed, Folders closed",
+                &filed_closed,
+                Area::Chats,
+                Some(KeyRow::Group(ListGroup::Folders)),
+            ),
+            (
+                "a lone section, bare",
+                &bare,
+                Area::Chats,
+                Some(KeyRow::Chat("c1".into())),
+            ),
+            (
+                "another area's heading",
+                &filed_open,
+                Area::Notes,
+                Some(KeyRow::Area(Area::Notes)),
+            ),
+            ("an area not listed", &listed, Area::Hermes, None),
+        ];
+        for (shape, rows, area, want) in table {
+            let got = go_landing(rows, area).and_then(|ix| KeyRow::of(&rows[ix]));
+            assert_eq!(got, want, "{shape}");
+        }
     }
 
     /// [Chats] c1 / [Notes] n1, Show All / [Calendar] (closed)
@@ -889,6 +1046,79 @@ mod tests {
             navigate_all(&[NewChat], &r, Some(&KeyRow::Top(Notes)), ListKey::Down),
             ListMove::Top(NewChat)
         );
+        // Every section in Open WebUI's order, one run of ↓ from the top
+        // rows to the last chat and ↑ all the way back: the hairline
+        // between channel groups and Chats' own headers are passed over.
+        use crate::views::sidebar_model::AreaRow;
+        let item = |item: AreaItem| {
+            SidebarItem::AreaRow(AreaRow {
+                item,
+                title: String::new(),
+                updated_at_ms: None,
+                unread: 0,
+                pinned: false,
+                session: None,
+                icon: None,
+                dimmed: false,
+                bot: None,
+                room: None,
+            })
+        };
+        let open = |area: Area| SidebarItem::AreaHeader {
+            area,
+            expanded: true,
+        };
+        let full = vec![
+            SidebarItem::GroupHeader {
+                group: ListGroup::Models,
+                expanded: true,
+            },
+            SidebarItem::Model(
+                serde_json::from_value(serde_json::json!({"id": "kestrel", "name": "Kestrel"}))
+                    .unwrap(),
+            ),
+            open(Area::Notes),
+            item(AreaItem::Note("n1".into())),
+            open(Area::Channels),
+            item(AreaItem::Channel("c1".into())),
+            SidebarItem::Hairline,
+            item(AreaItem::Channel("d1".into())),
+            SidebarItem::GroupHeader {
+                group: ListGroup::Folders,
+                expanded: true,
+            },
+            folder("garden", 0, false),
+            open(Area::Chats),
+            SidebarItem::Header(Section::Pinned),
+            chat("p1", 0),
+        ];
+        let walk = [
+            KeyRow::Top(NewChat),
+            KeyRow::Top(Notes),
+            KeyRow::Top(Calendar),
+            KeyRow::Group(ListGroup::Models),
+            KeyRow::Model("kestrel".into()),
+            KeyRow::Area(Area::Notes),
+            KeyRow::Item(AreaItem::Note("n1".into())),
+            KeyRow::Area(Area::Channels),
+            KeyRow::Item(AreaItem::Channel("c1".into())),
+            KeyRow::Item(AreaItem::Channel("d1".into())),
+            KeyRow::Group(ListGroup::Folders),
+            KeyRow::Folder("garden".into()),
+            KeyRow::Area(Area::Chats),
+            KeyRow::Chat("p1".into()),
+        ];
+        let land = |m: ListMove| match m {
+            ListMove::Top(t) => Some(KeyRow::Top(t)),
+            ListMove::Cursor(ix) => KeyRow::of(&full[ix]),
+            _ => None,
+        };
+        for pair in walk.windows(2) {
+            let down = navigate_all(&top, &full, Some(&pair[0]), ListKey::Down);
+            assert_eq!(land(down).as_ref(), Some(&pair[1]), "↓ from {:?}", pair[0]);
+            let up = navigate_all(&top, &full, Some(&pair[1]), ListKey::Up);
+            assert_eq!(land(up).as_ref(), Some(&pair[0]), "↑ from {:?}", pair[1]);
+        }
     }
 
     #[test]

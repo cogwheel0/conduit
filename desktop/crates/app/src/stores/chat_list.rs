@@ -44,7 +44,7 @@ use super::rpc::Rpc;
 use super::session::Route;
 use super::toasts::Retry;
 use crate::views::sidebar_model::{
-    SidebarSections, build_sidebar, folder_path_to, more_archived, with_folder_contents,
+    SidebarSections, build_sidebar, more_archived, with_folder_contents,
 };
 
 /// How long sidebar search waits after the last keystroke.
@@ -598,21 +598,6 @@ impl ChatListStore {
             self.fetch_folder(id, cx);
         }
         self.changed(cx);
-    }
-
-    /// Opens the folders around `chat_id`, so the open chat shows as open.
-    /// Returns whether anything was opened.
-    pub fn reveal_chat(&mut self, chat_id: &str, cx: &mut Context<Self>) -> bool {
-        let Some(sections) = self.sections(chrono::Local::now()) else {
-            return false;
-        };
-        match folder_path_to(chat_id, &sections.folders) {
-            Some(path) if !path.iter().all(|id| self.is_expanded(id)) => {
-                self.reveal_folders(&path, cx);
-                true
-            }
-            _ => false,
-        }
     }
 
     fn fetch_folder(&mut self, folder_id: String, cx: &mut Context<Self>) {

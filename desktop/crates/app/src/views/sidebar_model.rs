@@ -21,8 +21,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Weekday};
 use conduit_protocol::{
-    ChannelSummary, ChatList, ChatSearchHit, ChatSummary, FolderSummary, HermesBotDto,
-    HermesRoomDto, HermesRooms, HermesSessionDto, HermesSessions, NoteSummary, TerminalServerDto,
+    ChannelKind, ChannelSummary, ChatList, ChatSearchHit, ChatSummary, FolderSummary, HermesBotDto,
+    HermesRoomDto, HermesRooms, HermesSessionDto, HermesSessions, ModelSummary, NoteSummary,
+    TerminalServerDto,
 };
 
 use crate::stores::navigation::{Area, AreaItem, WorkspaceSection};
@@ -266,7 +267,6 @@ pub fn with_folder_contents(
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Section {
     Pinned,
-    Folders,
     /// A date section of the unfiled chats.
     Date(DateBucket),
     /// Search hits, replacing the list while a query is typed.
@@ -278,7 +278,6 @@ impl Section {
     pub fn key(&self) -> String {
         match self {
             Self::Pinned => "chats.pinned".into(),
-            Self::Folders => "chats.folders".into(),
             Self::Date(DateBucket::Today) => "chats.date.today".into(),
             Self::Date(DateBucket::Yesterday) => "chats.date.yesterday".into(),
             Self::Date(DateBucket::Previous7Days) => "chats.date.previous7".into(),
@@ -300,6 +299,34 @@ impl Section {
     /// or closed: the date sections, which the phone draws without one.
     pub fn quiet_chevron(&self) -> bool {
         matches!(self, Self::Date(_))
+    }
+}
+
+/// A section of the list that is not an area of its own: the models pinned
+/// in the picker, and the folders, each a sibling of the chats as Open
+/// WebUI's sidebar has them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ListGroup {
+    Models,
+    Folders,
+}
+
+impl ListGroup {
+    /// The name its open or closed state is kept under. Folders keeps the
+    /// key it had as a section of Chats, so a closed one stays closed.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Models => "models",
+            Self::Folders => "chats.folders",
+        }
+    }
+
+    /// Its element and AccessKit id.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Models => "models",
+            Self::Folders => "folders",
+        }
     }
 }
 
@@ -597,6 +624,16 @@ pub enum SidebarItem {
         area: Area,
         expanded: bool,
     },
+    /// The Models or Folders heading, a sibling of the areas' headings.
+    GroupHeader {
+        group: ListGroup,
+        expanded: bool,
+    },
+    /// A model pinned in the picker: it starts a new chat with it.
+    Model(ModelSummary),
+    /// The rule between a section's groups (Channels' channels, group
+    /// conversations and direct messages), as Open WebUI draws it.
+    Hairline,
     /// An item of an area other than Chats.
     AreaRow(AreaRow),
     /// After an area's first [`AREA_FIRST`] items: Show All, or Show Less
@@ -662,15 +699,15 @@ pub enum SidebarItem {
     },
 }
 
-/// `rows` with the new-folder row in its place: first in its parent's
-/// folder (which `rows` shows open), or first under the Folders heading,
-/// which is added after the pinned chats when there is none yet. `None`
-/// when the parent is not listed open.
+/// The folder rows (`rows`, [`folder_rows`]) with the new-folder row in
+/// its place: first in its parent's folder (which `rows` shows open), or
+/// first of all at the top level. `None` when the parent is not listed
+/// open.
 pub fn with_new_folder(
     mut rows: Vec<SidebarItem>,
     parent: Option<&str>,
 ) -> Option<Vec<SidebarItem>> {
-    match parent {
+    let (at, draft) = match parent {
         Some(id) => {
             let (ix, depth) = rows.iter().enumerate().find_map(|(ix, r)| match r {
                 SidebarItem::Folder {
@@ -681,47 +718,35 @@ pub fn with_new_folder(
                 } if folder.id == id => Some((ix, *depth)),
                 _ => None,
             })?;
-            rows.insert(
+            (
                 ix + 1,
                 SidebarItem::NewFolder {
                     parent: Some(id.to_string()),
                     depth: depth + 1,
                 },
-            );
+            )
         }
-        None => {
-            let draft = SidebarItem::NewFolder {
+        None => (
+            0,
+            SidebarItem::NewFolder {
                 parent: None,
                 depth: 0,
-            };
-            match rows
-                .iter()
-                .position(|r| *r == SidebarItem::Header(Section::Folders))
-            {
-                Some(ix) => rows.insert(ix + 1, draft),
-                None => {
-                    // After the pinned chats: before the first row of any
-                    // other section, or at the end.
-                    let at = rows
-                        .iter()
-                        .position(|r| {
-                            !matches!(
-                                r,
-                                SidebarItem::Header(Section::Pinned) | SidebarItem::Chat { .. }
-                            )
-                        })
-                        .unwrap_or(rows.len());
-                    // An empty list's hint goes: the new folder is a row.
-                    if matches!(rows.get(at), Some(SidebarItem::Hint(_))) {
-                        rows.remove(at);
-                    }
-                    rows.insert(at, draft);
-                    rows.insert(at, SidebarItem::Header(Section::Folders));
-                }
-            }
-        }
-    }
+            },
+        ),
+    };
+    rows.insert(at, draft);
     Some(rows)
+}
+
+/// The Chats rows beside a folder being named ([`with_new_folder`]): an
+/// empty list's "No conversations yet" goes, as the new folder is a row.
+/// Chats, and a list still loading, syncing or failed, stay.
+pub fn beside_new_folder(chats: Vec<SidebarItem>) -> Vec<SidebarItem> {
+    if matches!(chats[..], [SidebarItem::Hint(Hint::NoChats)]) {
+        vec![]
+    } else {
+        chats
+    }
 }
 
 impl SidebarItem {
@@ -810,18 +835,53 @@ pub fn area_rows(area: Area, lists: &AreaLists, all: bool, archived: bool) -> Ve
                 ..AreaRow::of(AreaItem::Note(n.id.clone()))
             })
         }
-        Area::Channels => listed(area, lists.channels, all, missing(area), |c| AreaRow {
-            // A direct message is titled by the people in it.
-            title: if c.title.trim().is_empty() {
-                c.name.clone()
-            } else {
-                c.title.clone()
-            },
-            unread: if c.muted { 0 } else { c.unread },
-            icon: Some(crate::views::channels::channel_icon(c)),
-            dimmed: c.muted,
-            ..AreaRow::of(AreaItem::Channel(c.id.clone()))
-        }),
+        // Every channel, as Open WebUI lists them: channels, then group
+        // conversations, then direct messages, a hairline between.
+        Area::Channels => {
+            let hint = match lists.channels {
+                None => Some(missing(area)),
+                Some([]) => Some(AreaHint::Empty),
+                Some(_) => None,
+            };
+            if let Some(hint) = hint {
+                return vec![SidebarItem::AreaHint { area, hint }];
+            }
+            let channels = lists.channels.unwrap_or_default();
+            let group = |c: &ChannelSummary| match c.kind {
+                ChannelKind::Group => 1,
+                ChannelKind::Dm => 2,
+                _ => 0,
+            };
+            let mut out = vec![];
+            for g in 0..3 {
+                let rows: Vec<SidebarItem> = channels
+                    .iter()
+                    .filter(|c| group(c) == g)
+                    .map(|c| {
+                        SidebarItem::AreaRow(AreaRow {
+                            // A direct message is titled by the people in it.
+                            title: if c.title.trim().is_empty() {
+                                c.name.clone()
+                            } else {
+                                c.title.clone()
+                            },
+                            unread: if c.muted { 0 } else { c.unread },
+                            icon: Some(crate::views::channels::channel_icon(c)),
+                            dimmed: c.muted,
+                            ..AreaRow::of(AreaItem::Channel(c.id.clone()))
+                        })
+                    })
+                    .collect();
+                if rows.is_empty() {
+                    continue;
+                }
+                if !out.is_empty() {
+                    out.push(SidebarItem::Hairline);
+                }
+                out.extend(rows);
+            }
+            out
+        }
         Area::Hermes => {
             // The phone's Hermes tab: the connection in use (its switcher),
             // Scheduled Agents, the bots, the rooms, then the conversations
@@ -948,33 +1008,86 @@ fn hermes_groups(lists: &AreaLists) -> Vec<SidebarItem> {
     out
 }
 
-/// The sidebar's rows for `areas`: with more than one, each under its
-/// heading, a closed one's rows left out (as Finder's sidebar closes a
-/// section); with one, its rows alone, as the list was before areas (a
-/// Direct setup has Chats only, Hermes alone its sessions). `chats` are the
-/// Chats area's rows.
+/// What the Chats area's side of the list holds, apart: the pinned models,
+/// the folder tree, and the chats (Pinned, the dates, Load More,
+/// Archived; or a search's hits, or a hint).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChatParts {
+    pub models: Vec<SidebarItem>,
+    pub folders: Vec<SidebarItem>,
+    pub chats: Vec<SidebarItem>,
+}
+
+/// A section of the list, an area or a [`ListGroup`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Group(ListGroup),
+    Area(Area),
+}
+
+/// The sidebar's rows: the sections in Open WebUI's order (Models, Notes,
+/// Channels, Folders, Chats), then Hermes; with more than one, each under
+/// its heading, a closed one's rows left out (as Finder's sidebar closes
+/// a section); with one, its rows alone, as the list was before sections
+/// (a Direct setup has Chats only, Hermes alone its sessions). A section
+/// with nothing to list (no pinned model, no folder) is left out; Chats
+/// too, when it holds nothing and there are folders. `collapsed` answers
+/// by key.
 pub fn compose(
     areas: &[Area],
-    chats: Vec<SidebarItem>,
+    parts: ChatParts,
     mut rows_of: impl FnMut(Area) -> Vec<SidebarItem>,
-    collapsed: impl Fn(Area) -> bool,
+    collapsed: impl Fn(&str) -> bool,
 ) -> Vec<SidebarItem> {
-    match areas {
-        [] | [Area::Chats] => chats,
-        [only] => rows_of(*only),
+    let ChatParts {
+        models,
+        folders,
+        chats,
+    } = parts;
+    let has = |a: Area| areas.contains(&a);
+    let with_chats = has(Area::Chats);
+    let mut order = vec![];
+    if with_chats && !models.is_empty() {
+        order.push(Part::Group(ListGroup::Models));
+    }
+    for area in [Area::Notes, Area::Channels] {
+        if has(area) {
+            order.push(Part::Area(area));
+        }
+    }
+    if with_chats && !folders.is_empty() {
+        order.push(Part::Group(ListGroup::Folders));
+    }
+    if with_chats && (!chats.is_empty() || folders.is_empty()) {
+        order.push(Part::Area(Area::Chats));
+    }
+    if has(Area::Hermes) {
+        order.push(Part::Area(Area::Hermes));
+    }
+    let (mut models, mut folders, mut chats) = (Some(models), Some(folders), Some(chats));
+    let mut rows = |part: Part| match part {
+        Part::Group(ListGroup::Models) => models.take().unwrap_or_default(),
+        Part::Group(ListGroup::Folders) => folders.take().unwrap_or_default(),
+        Part::Area(Area::Chats) => chats.take().unwrap_or_default(),
+        Part::Area(area) => rows_of(area),
+    };
+    match order.as_slice() {
+        [] => chats.take().unwrap_or_default(),
+        [only] => rows(*only),
         _ => {
-            let mut chats = Some(chats);
             let mut out = vec![];
-            for &area in areas {
-                let expanded = !collapsed(area);
-                out.push(SidebarItem::AreaHeader { area, expanded });
-                if !expanded {
-                    continue;
-                }
-                if area == Area::Chats {
-                    out.extend(chats.take().unwrap_or_default());
-                } else {
-                    out.extend(rows_of(area));
+            for &part in &order {
+                let key = match part {
+                    Part::Group(g) => g.key(),
+                    Part::Area(a) => a.id(),
+                };
+                let expanded = !collapsed(key);
+                out.push(match part {
+                    Part::Group(group) => SidebarItem::GroupHeader { group, expanded },
+                    Part::Area(area) => SidebarItem::AreaHeader { area, expanded },
+                });
+                if expanded {
+                    out.extend(rows(part));
                 }
             }
             out
@@ -982,13 +1095,45 @@ pub fn compose(
     }
 }
 
-/// The flat rows for `sections`, folders opened as `expanded` says.
-/// Within an open folder its subfolders come first, then its chats.
-pub fn flatten(
-    sections: &SidebarSections,
-    expanded: &BTreeSet<String>,
-    list: &ChatList,
-) -> Vec<SidebarItem> {
+/// The pinned models' rows, in the picker's order.
+pub fn model_rows(models: &[ModelSummary]) -> Vec<SidebarItem> {
+    models.iter().cloned().map(SidebarItem::Model).collect()
+}
+
+/// The folder tree's rows, folders opened as `expanded` says. Within an
+/// open folder its subfolders come first, then its chats.
+pub fn folder_rows(sections: &SidebarSections, expanded: &BTreeSet<String>) -> Vec<SidebarItem> {
+    fn walk(
+        nodes: &[FolderNode],
+        depth: usize,
+        expanded: &BTreeSet<String>,
+        out: &mut Vec<SidebarItem>,
+    ) {
+        for node in nodes {
+            let open = expanded.contains(&node.folder.id);
+            out.push(SidebarItem::Folder {
+                folder: node.folder.clone(),
+                depth,
+                expanded: open,
+                count: node.total_chats(),
+            });
+            if open {
+                walk(&node.children, depth + 1, expanded, out);
+                out.extend(node.chats.iter().map(|c| SidebarItem::Chat {
+                    chat: c.clone(),
+                    depth: depth + 1,
+                }));
+            }
+        }
+    }
+    let mut out = vec![];
+    walk(&sections.folders, 0, expanded, &mut out);
+    out
+}
+
+/// The Chats section's rows for `sections`: Pinned, the dates, Load More,
+/// Archived (the folders are [`folder_rows`]').
+pub fn flatten(sections: &SidebarSections, list: &ChatList) -> Vec<SidebarItem> {
     let mut out = vec![];
     if !sections.pinned.is_empty() {
         out.push(SidebarItem::Header(Section::Pinned));
@@ -996,33 +1141,6 @@ pub fn flatten(
             chat: c.clone(),
             depth: 0,
         }));
-    }
-    if !sections.folders.is_empty() {
-        out.push(SidebarItem::Header(Section::Folders));
-        fn walk(
-            nodes: &[FolderNode],
-            depth: usize,
-            expanded: &BTreeSet<String>,
-            out: &mut Vec<SidebarItem>,
-        ) {
-            for node in nodes {
-                let open = expanded.contains(&node.folder.id);
-                out.push(SidebarItem::Folder {
-                    folder: node.folder.clone(),
-                    depth,
-                    expanded: open,
-                    count: node.total_chats(),
-                });
-                if open {
-                    walk(&node.children, depth + 1, expanded, out);
-                    out.extend(node.chats.iter().map(|c| SidebarItem::Chat {
-                        chat: c.clone(),
-                        depth: depth + 1,
-                    }));
-                }
-            }
-        }
-        walk(&sections.folders, 0, expanded, &mut out);
     }
     for (bucket, chats) in &sections.recent {
         out.push(SidebarItem::Header(Section::Date(*bucket)));
@@ -1440,7 +1558,7 @@ mod tests {
         pinned.pinned = true;
         let l = list(vec![pinned, chat("now")], vec![]);
         let sections = build_sidebar(&l, &now());
-        let rows = flatten(&sections, &BTreeSet::new(), &l);
+        let rows = flatten(&sections, &l);
         let closed = collapse(rows, |s| *s == Section::Pinned);
         let shown: Vec<String> = closed
             .iter()
@@ -1459,7 +1577,7 @@ mod tests {
         pinned.pinned = true;
         let l = list(vec![pinned, chat("now")], vec![]);
         let sections = build_sidebar(&l, &now());
-        let rows = flatten(&sections, &BTreeSet::new(), &l);
+        let rows = flatten(&sections, &l);
         let today = Section::Date(DateBucket::Today);
         let closed = collapse(rows, |s| *s == today);
         let chats: Vec<&str> = closed
@@ -1470,7 +1588,7 @@ mod tests {
             })
             .collect();
         assert_eq!(chats, ["p"], "Today's chats are hidden under its header");
-        for s in [Section::Pinned, Section::Folders, today] {
+        for s in [Section::Pinned, today] {
             assert!(s.collapsible(), "{s:?}");
         }
         assert!(!Section::Results.collapsible());
@@ -1524,7 +1642,7 @@ mod tests {
         l.archived_count = 1;
         let sections = build_sidebar(&l, &now());
 
-        let closed = flatten(&sections, &BTreeSet::new(), &l);
+        let closed = flatten(&sections, &l);
         assert_eq!(
             closed
                 .iter()
@@ -1543,8 +1661,6 @@ mod tests {
             [
                 "[Pinned]",
                 "p@0",
-                "[Folders]",
-                "Outer (2)",
                 "[Date(Today)]",
                 "today@0",
                 "more",
@@ -1552,8 +1668,30 @@ mod tests {
             ]
         );
 
+        // The folders are a section of their own: closed, the top level.
+        let folder_ids = |open: &BTreeSet<String>| -> Vec<String> {
+            folder_rows(&sections, open)
+                .iter()
+                .filter_map(|i| match i {
+                    SidebarItem::Folder {
+                        folder,
+                        depth,
+                        count,
+                        ..
+                    } => Some(format!("{}#{depth} ({count})", folder.id)),
+                    SidebarItem::Chat { chat, depth } => Some(format!("{}@{depth}", chat.id)),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(folder_ids(&BTreeSet::new()), ["outer#0 (2)"]);
         let open: BTreeSet<String> = ["outer".to_string(), "inner".to_string()].into();
-        let rows = flatten(&sections, &open, &l);
+        // Subfolders before the folder's own chats.
+        assert_eq!(
+            folder_ids(&open),
+            ["outer#0 (2)", "inner#1 (1)", "deep@2", "top@1"]
+        );
+        let rows = flatten(&sections, &l);
         let ids: Vec<String> = rows
             .iter()
             .filter_map(|i| match i {
@@ -1562,15 +1700,11 @@ mod tests {
                 _ => None,
             })
             .collect();
-        // Subfolders before the folder's own chats.
-        assert_eq!(
-            ids,
-            ["p@0", "outer#0", "inner#1", "deep@2", "top@1", "today@0"]
-        );
+        assert_eq!(ids, ["p@0", "today@0"]);
 
         l.archived_visible = true;
         let sections = build_sidebar(&l, &now());
-        let rows = flatten(&sections, &BTreeSet::new(), &l);
+        let rows = flatten(&sections, &l);
         assert_eq!(rows.last().and_then(SidebarItem::chat_id), Some("old"));
     }
 
@@ -1587,7 +1721,7 @@ mod tests {
         let mut l = list(vec![chat("today"), old, kept], vec![]);
         l.archived_visible = true;
         let last = |l: &ChatList| {
-            let rows = flatten(&build_sidebar(l, &now()), &BTreeSet::new(), l);
+            let rows = flatten(&build_sidebar(l, &now()), l);
             rows.last().cloned()
         };
 
@@ -1639,7 +1773,7 @@ mod tests {
         let merged = with_folder_contents(&l, &contents);
         let sections = build_sidebar(&merged, &now());
         let open = BTreeSet::from(["s".to_string()]);
-        let rows = flatten(&sections, &open, &merged);
+        let rows = folder_rows(&sections, &open);
         let in_folder: Vec<(&str, usize, bool)> = rows
             .iter()
             .filter_map(|r| match r {
@@ -1708,15 +1842,11 @@ mod tests {
         let l = list(vec![chat("a")], vec![garden]);
         let now = chrono::Local::now();
         let open: BTreeSet<String> = ["garden".to_string()].into();
-        let rows = flatten(&build_sidebar(&l, &now), &open, &l);
-        // At the top level: first under the Folders heading.
+        let rows = folder_rows(&build_sidebar(&l, &now), &open);
+        // At the top level: first of the folders.
         let top = with_new_folder(rows.clone(), None).unwrap();
-        let at = top
-            .iter()
-            .position(|r| *r == SidebarItem::Header(Section::Folders))
-            .unwrap();
         assert_eq!(
-            top[at + 1],
+            top[0],
             SidebarItem::NewFolder {
                 parent: None,
                 depth: 0
@@ -1737,14 +1867,15 @@ mod tests {
         );
         // A closed or unknown parent: nowhere to show it.
         assert!(with_new_folder(rows, Some("elsewhere")).is_none());
-        // No folders yet: a Folders heading is added for it, before the
-        // dated chats.
-        let bare = list(vec![chat("a")], vec![]);
-        let rows = flatten(&build_sidebar(&bare, &now), &BTreeSet::new(), &bare);
-        let first = with_new_folder(rows, None).unwrap();
-        assert_eq!(first[0], SidebarItem::Header(Section::Folders));
-        assert!(matches!(first[1], SidebarItem::NewFolder { .. }));
-        assert!(matches!(first[2], SidebarItem::Header(Section::Date(_))));
+        // No folders yet: the row alone, which brings the Folders section.
+        let first = with_new_folder(vec![], None).unwrap();
+        assert!(matches!(first[..], [SidebarItem::NewFolder { .. }]));
+        // Beside it, only an empty list's hint goes.
+        assert!(beside_new_folder(vec![SidebarItem::Hint(Hint::NoChats)]).is_empty());
+        for kept in [Hint::Loading, Hint::Syncing, Hint::Failed] {
+            let rows = vec![SidebarItem::Hint(kept)];
+            assert_eq!(beside_new_folder(rows.clone()), rows);
+        }
     }
 
     // Areas
@@ -1762,6 +1893,11 @@ mod tests {
                 SidebarItem::AreaHeader { area, expanded } => {
                     format!("[{}{}]", area.id(), if *expanded { "" } else { " closed" })
                 }
+                SidebarItem::GroupHeader { group, expanded } => {
+                    format!("[{}{}]", group.id(), if *expanded { "" } else { " closed" })
+                }
+                SidebarItem::Model(m) => format!("model {}", m.id),
+                SidebarItem::Folder { folder, .. } => format!("folder {}", folder.id),
                 SidebarItem::AreaRow(row) => format!("{:?}", row.item),
                 SidebarItem::ShowAll { all, .. } => format!("show all {all}"),
                 SidebarItem::AreaHint { hint, .. } => format!("{hint:?}"),
@@ -1813,6 +1949,53 @@ mod tests {
         assert_eq!(
             labels(&area_rows(Area::Channels, &none, false, false)),
             ["Empty"]
+        );
+        // Channels list every one, no Show All, as Open WebUI's: channels,
+        // then group conversations, then direct messages, whatever order
+        // the server gave, a hairline between groups that hold any.
+        let channel = |id: &str, kind: &str| -> ChannelSummary {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": id, "kind": kind,
+            }))
+            .unwrap()
+        };
+        let mixed = [
+            channel("dm1", "dm"),
+            channel("c1", "standard"),
+            channel("g1", "group"),
+            channel("c2", "standard"),
+            channel("dm2", "dm"),
+            channel("c3", "standard"),
+            channel("g2", "group"),
+        ];
+        let lists = AreaLists {
+            channels: Some(&mixed),
+            ..Default::default()
+        };
+        let rows = labels(&area_rows(Area::Channels, &lists, false, false));
+        assert_eq!(
+            rows,
+            [
+                r#"Channel("c1")"#,
+                r#"Channel("c2")"#,
+                r#"Channel("c3")"#,
+                "Hairline",
+                r#"Channel("g1")"#,
+                r#"Channel("g2")"#,
+                "Hairline",
+                r#"Channel("dm1")"#,
+                r#"Channel("dm2")"#,
+            ]
+        );
+        // A group with none leaves no hairline of its own.
+        let no_groups = [channel("dm1", "dm"), channel("c1", "standard")];
+        let lists = AreaLists {
+            channels: Some(&no_groups),
+            ..Default::default()
+        };
+        assert_eq!(
+            labels(&area_rows(Area::Channels, &lists, false, false)),
+            [r#"Channel("c1")"#, "Hairline", r#"Channel("dm1")"#]
         );
     }
 
@@ -2143,37 +2326,179 @@ mod tests {
         assert!(matches!((heading, hint), (Some(h), Some(e)) if e == h + 1));
     }
 
+    /// The list's sections for each setup, in Open WebUI's order: Models,
+    /// Notes, Channels, Folders, Chats, then Hermes. A section with nothing
+    /// to list has no heading, and a lone section shows its rows bare.
     #[test]
-    fn areas_compose_under_headings_and_a_lone_area_has_none() {
+    fn each_setup_lists_its_sections_in_open_webuis_order() {
+        use crate::stores::areas::visible_areas;
+        use conduit_protocol::Capabilities;
+        let models = model_rows(&[serde_json::from_value(serde_json::json!({
+            "id": "kestrel", "name": "Kestrel", "pinned": true,
+        }))
+        .unwrap()]);
+        let folders = vec![SidebarItem::Folder {
+            folder: folder("garden", "Garden", None),
+            depth: 0,
+            expanded: false,
+            count: 0,
+        }];
         let chats = vec![SidebarItem::Header(Section::Pinned), chat_item("c1")];
-        let channels = [];
+        let parts = |m: bool, f: bool, c: bool| ChatParts {
+            models: if m { models.clone() } else { vec![] },
+            folders: if f { folders.clone() } else { vec![] },
+            chats: if c { chats.clone() } else { vec![] },
+        };
+        let pinned = [conduit_protocol::NoteSummary {
+            pinned: true,
+            ..note("p1")
+        }];
+        let unpinned = [note("n1")];
+        let channels: [ChannelSummary; 1] =
+            [serde_json::from_value(serde_json::json!({"id": "c1", "name": "c1"})).unwrap()];
         let lists = AreaLists {
             channels: Some(&channels),
             ..Default::default()
         };
-        let rows_of = |a: Area| area_rows(a, &lists, false, false);
-        // Direct, or no capabilities yet: the chats as they were.
-        assert_eq!(
-            labels(&compose(&[Area::Chats], chats.clone(), rows_of, |_| false)),
-            ["<Pinned>", "c1"]
+        let admin = Capabilities {
+            notes: true,
+            channels: true,
+            terminal: true,
+            workspace: true,
+            calendar: true,
+            ..Default::default()
+        };
+        // Notes on, but nothing pinned; no channels.
+        let plain = Capabilities {
+            notes: true,
+            calendar: true,
+            ..Default::default()
+        };
+        let both = Capabilities {
+            hermes: true,
+            ..admin.clone()
+        };
+        let hermes_only = Capabilities {
+            hermes: true,
+            hermes_only: true,
+            ..Default::default()
+        };
+        // LibreChat in charge and Direct only report no Open WebUI areas.
+        let chats_only = Capabilities::default();
+        type Row<'a> = (
+            &'a str,
+            &'a Capabilities,
+            &'a [conduit_protocol::NoteSummary],
+            ChatParts,
+            Vec<&'a str>,
         );
-        // Hermes alone: its sessions, no heading.
-        assert_eq!(
-            labels(&compose(&[Area::Hermes], chats.clone(), rows_of, |_| false)),
-            ["Loading"]
+        let everything = vec![
+            "[models]",
+            "model kestrel",
+            "[notes]",
+            r#"Note("p1")"#,
+            "[channels]",
+            r#"Channel("c1")"#,
+            "[folders]",
+            "folder garden",
+            "[chats]",
+            "<Pinned>",
+            "c1",
+        ];
+        let table: Vec<Row> = vec![
+            (
+                "admin with everything",
+                &admin,
+                &pinned,
+                parts(true, true, true),
+                everything.clone(),
+            ),
+            (
+                "nothing pinned, no channels, no folders",
+                &plain,
+                &unpinned,
+                parts(false, false, true),
+                vec!["<Pinned>", "c1"],
+            ),
+            (
+                "LibreChat with a pinned model",
+                &chats_only,
+                &[],
+                parts(true, false, true),
+                vec!["[models]", "model kestrel", "[chats]", "<Pinned>", "c1"],
+            ),
+            (
+                "Direct only",
+                &chats_only,
+                &[],
+                parts(false, false, true),
+                vec!["<Pinned>", "c1"],
+            ),
+            (
+                "both, with Hermes",
+                &both,
+                &pinned,
+                parts(true, true, true),
+                [everything.as_slice(), &["[hermes]", "Loading"]].concat(),
+            ),
+            (
+                "Hermes only",
+                &hermes_only,
+                &[],
+                parts(true, true, true),
+                vec!["Loading"],
+            ),
+            (
+                "folders and no other chat",
+                &plain,
+                &unpinned,
+                parts(false, true, false),
+                vec!["folder garden"],
+            ),
+        ];
+        for (setup, caps, notes, parts, want) in table {
+            let areas = list_areas(&visible_areas(caps), Some(notes));
+            let lists = AreaLists {
+                notes: Some(notes),
+                ..lists
+            };
+            let rows = compose(
+                &areas,
+                parts,
+                |a| area_rows(a, &lists, false, false),
+                |_| false,
+            );
+            assert_eq!(labels(&rows), want, "{setup}");
+        }
+        // A closed section keeps its heading, by its key: Folders' is the
+        // one it had inside Chats.
+        let areas = list_areas(&visible_areas(&admin), Some(&pinned));
+        let lists = AreaLists {
+            notes: Some(&pinned),
+            ..lists
+        };
+        let rows = compose(
+            &areas,
+            parts(true, true, true),
+            |a| area_rows(a, &lists, false, false),
+            |key| key == "chats.folders" || key == "models",
         );
-        let areas = [Area::Chats, Area::Channels, Area::Hermes];
         assert_eq!(
-            labels(&compose(&areas, chats.clone(), rows_of, |a| a == Area::Hermes)),
+            labels(&rows),
             [
+                "[models closed]",
+                "[notes]",
+                r#"Note("p1")"#,
+                "[channels]",
+                r#"Channel("c1")"#,
+                "[folders closed]",
                 "[chats]",
                 "<Pinned>",
                 "c1",
-                "[channels]",
-                "Empty",
-                "[hermes closed]",
             ]
         );
+        assert_eq!(ListGroup::Folders.key(), "chats.folders");
+        assert_eq!(ListGroup::Models.key(), "models");
         // Every area keeps its own key, and the Chats sections theirs.
         assert_eq!(Section::Pinned.key(), "chats.pinned");
         assert_eq!(
