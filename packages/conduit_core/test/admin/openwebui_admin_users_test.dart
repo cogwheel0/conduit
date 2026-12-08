@@ -33,23 +33,30 @@ void main() {
   });
 
   test('groups are offered to an admin unless the server is known to be '
-      'older than 0.12', () {
-    // (admin, the active server, whose config, its version) → offered
-    final rows = <(bool, String?, String?, String?, bool)>[
-      (true, 's1', 's1', '0.12.0', true),
-      (true, 's1', 's1', '0.13.5', true),
-      (true, 's1', 's1', '0.11.4', false),
-      // Not read yet, or read for another server: not known to be older.
-      (true, 's1', null, null, true),
-      (true, 's1', 's2', '0.11.4', true),
-      (true, null, 's1', '0.11.4', true),
-      // A version this app can't read: not known to be older.
-      (true, 's1', 's1', 'nightly', true),
-      (false, 's1', 's1', '0.13.5', false),
+      'older than 0.12; a group change is said to unassign tasks only on a '
+      'server known to be 0.14 or newer', () {
+    // (admin, the active server, whose config, its version) → (offered,
+    // unassigns tasks: null when not known)
+    final rows = <(bool, String?, String?, String?, bool, bool?)>[
+      (true, 's1', 's1', '0.12.0', true, false),
+      (true, 's1', 's1', '0.13.5', true, false),
+      (true, 's1', 's1', '0.14.0', true, true),
+      (true, 's1', 's1', '0.14.1-dev', true, true),
+      (true, 's1', 's1', '0.11.4', false, false),
+      // Not read yet, or read for another server: not known to be older,
+      // nor whether it unassigns.
+      (true, 's1', null, null, true, null),
+      (true, 's1', 's2', '0.14.0', true, null),
+      (true, null, 's1', '0.14.0', true, null),
+      // A version this app can't read: the same.
+      (true, 's1', 's1', 'nightly', true, null),
+      (false, 's1', 's1', '0.13.5', false, false),
     ];
-    for (final (admin, active, configFor, version, offered) in rows) {
+    for (final (admin, active, configFor, version, offered, unassigns)
+        in rows) {
+      final because = '$admin $active $configFor $version';
       check(
-        because: '$admin $active $configFor $version',
+        because: because,
         openWebUiAdminGroupsOffered(
           panel: admin,
           activeServerId: active,
@@ -57,6 +64,14 @@ void main() {
           version: version,
         ),
       ).equals(offered);
+      check(
+        because: because,
+        openWebUiGroupChangesUnassignTasks(
+          activeServerId: active,
+          configServerId: configFor,
+          version: version,
+        ),
+      ).equals(unassigns);
     }
   });
 

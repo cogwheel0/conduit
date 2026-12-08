@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.129.0"
+public let protocolVersion = "1.130.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -2062,21 +2062,29 @@ public struct AdminGroupList: Codable, Equatable, Sendable, CustomStringConverti
 
   public var accountId: String
   public var groups: [AdminGroup]
+  /// Whether this server (Open WebUI 0.14.0 and later, known) unassigns
+  /// folder tasks when a group change takes edit access away: a parent
+  /// move, a member's removal or a group's deletion. False when the
+  /// version isn't known.
+  public var unassignsTasks: Bool
   public var failure: AdminReadFailure?
 
   public init(
     accountId: String,
     groups: [AdminGroup] = [],
+    unassignsTasks: Bool = false,
     failure: AdminReadFailure? = nil
   ) {
     self.accountId = accountId
     self.groups = groups
+    self.unassignsTasks = unassignsTasks
     self.failure = failure
   }
 
   private enum CodingKeys: String, CodingKey {
     case accountId
     case groups
+    case unassignsTasks
     case failure
   }
 
@@ -2084,6 +2092,7 @@ public struct AdminGroupList: Codable, Equatable, Sendable, CustomStringConverti
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.accountId = try container.decode(String.self, forKey: .accountId)
     self.groups = try container.decodeIfPresent([AdminGroup].self, forKey: .groups) ?? []
+    self.unassignsTasks = try container.decodeIfPresent(Bool.self, forKey: .unassignsTasks) ?? false
     self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
   }
 
@@ -2091,6 +2100,7 @@ public struct AdminGroupList: Codable, Equatable, Sendable, CustomStringConverti
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.accountId, forKey: .accountId)
     try container.encode(self.groups, forKey: .groups)
+    try container.encode(self.unassignsTasks, forKey: .unassignsTasks)
     try container.encodeIfPresent(self.failure, forKey: .failure)
   }
 }

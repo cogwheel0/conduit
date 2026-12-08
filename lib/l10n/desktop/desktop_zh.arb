@@ -2656,5 +2656,6 @@
   "desktopAdminDefaultModelsHelp": "新聊天会使用这些模型开始。群组的默认模型会为其成员取代它们，而个人自己的默认模型会取代两者。",
   "desktopAdminPinnedModelsHelp": "Open WebUI 网页版会将这些模型固定在所有未自行固定模型的用户的侧边栏中。",
   "desktopAdminModelsNone": "无",
-  "desktopAdminGroupDefaultModelsHelp": "没有自己默认模型的成员会使用这些模型开始新聊天。成员属于多个设有默认模型的群组（包括上级群组）时，使用层级最深的群组的模型；若没有，则使用服务器的。保存更改会断开每位成员已打开的应用的连接。"
+  "desktopAdminGroupDefaultModelsHelp": "没有自己默认模型的成员会使用这些模型开始新聊天。成员属于多个设有默认模型的群组（包括上级群组）时，使用层级最深的群组的模型；若没有，则使用服务器的。保存更改会断开每位成员已打开的应用的连接。",
+  "desktopAdminGroupChangeUnassignsTasks": "因此更改而无法再编辑某个文件夹的人，将被取消该文件夹中任务的指派，且不会收到通知。"
 }

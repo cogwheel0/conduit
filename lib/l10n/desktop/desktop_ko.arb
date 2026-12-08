@@ -2656,5 +2656,6 @@
   "desktopAdminDefaultModelsHelp": "새 채팅은 이 모델로 시작합니다. 그룹의 기본 모델은 해당 멤버에게 이 모델을 대신하고, 본인의 기본 모델은 둘 다를 대신합니다.",
   "desktopAdminPinnedModelsHelp": "Open WebUI 웹 앱은 직접 모델을 고정하지 않은 모든 사용자의 사이드바에 이 모델을 고정합니다.",
   "desktopAdminModelsNone": "없음",
-  "desktopAdminGroupDefaultModelsHelp": "자신의 기본 모델이 없는 멤버는 이 모델로 새 채팅을 시작합니다. 기본 모델이 있는 그룹(상위 그룹 포함)에 여러 개 속한 멤버는 가장 깊은 그룹의 모델을 쓰고, 그런 그룹이 없으면 서버의 모델을 씁니다. 변경을 저장하면 모든 멤버의 열린 앱 연결이 끊어집니다."
+  "desktopAdminGroupDefaultModelsHelp": "자신의 기본 모델이 없는 멤버는 이 모델로 새 채팅을 시작합니다. 기본 모델이 있는 그룹(상위 그룹 포함)에 여러 개 속한 멤버는 가장 깊은 그룹의 모델을 쓰고, 그런 그룹이 없으면 서버의 모델을 씁니다. 변경을 저장하면 모든 멤버의 열린 앱 연결이 끊어집니다.",
+  "desktopAdminGroupChangeUnassignsTasks": "이 변경으로 폴더를 더 이상 편집할 수 없게 된 사람은 그 폴더의 작업 담당에서 제외되며, 이 사실을 알림받지 않습니다."
 }

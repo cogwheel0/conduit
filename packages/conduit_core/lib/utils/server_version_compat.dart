@@ -122,6 +122,12 @@ class ServerVersionCompat {
   /// answers a hint of it (`sk-…abcd`) where an older server answers the key.
   static const String apiKeyShownOnceVersion = '0.14.0';
 
+  /// The first Open WebUI release that unassigns folder tasks when a group
+  /// change takes edit access away: a parent move, a member's removal or a
+  /// group's deletion clears each task's assignee who can no longer edit its
+  /// folder (`refresh_group_sessions`, `unassign_tasks_without_access`).
+  static const String groupChangeUnassignsTasksVersion = '0.14.0';
+
   /// Whether [rawVersion] is [minimum] or newer, or null when [rawVersion]
   /// cannot be read. For a choice that must not guess either way.
   static bool? knownAtLeast(String? rawVersion, String minimum) {
