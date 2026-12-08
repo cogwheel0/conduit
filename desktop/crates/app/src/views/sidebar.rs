@@ -4502,14 +4502,27 @@ impl SidebarView {
             return;
         };
         self.show_history(History::Chats, cx);
-        self.reveal(chat_id.to_string(), cx);
+        // Search lists what it found, without the row the field is drawn
+        // in: left first, as renaming a Hermes session leaves it.
+        self.end_search(window, cx);
         self.rebuild_if_needed(cx);
+        let listed = |s: &Self| {
+            s.rows
+                .iter()
+                .any(|r| matches!(r, SidebarItem::Chat { chat, .. } if chat.id == chat_id))
+        };
+        // A row already listed is renamed where it is, nothing opened
+        // around it. Otherwise its section and the folders around it open.
+        if !listed(self) {
+            self.reveal(chat_id.to_string(), cx);
+            self.rebuild_if_needed(cx);
+            self.pending_reveal = None;
+        }
         // No row to draw the field in: nothing, rather than a field nobody
         // sees with the keyboard in it.
-        if !self.rows.iter().any(|r| r.chat_id() == Some(chat_id)) {
+        if !listed(self) {
             return;
         }
-        self.pending_reveal = None;
         self.reveal_row(|r| r.chat_id() == Some(chat_id));
         self.edit_name(
             NameTarget::Chat(chat_id.to_string()),
@@ -7234,6 +7247,33 @@ mod selection_tests {
             assert_eq!(s.name_target(), Some(&NameTarget::Chat("c30".into())));
         });
         assert!(rows.iter().any(|r| r.contains("\"c30\"")), "{rows:?}");
+    }
+
+    /// Rename on the open account chat during a search, from Hermes's
+    /// side: search lists what it found, in rows that draw no name field,
+    /// so it is left first and the field is in the chat's own row.
+    #[gpui_kit::test]
+    fn rename_during_a_search_leaves_it_for_the_chats_row(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = two_histories(cx);
+        stores.navigation.update(vcx, |n, cx| n.open("c4", cx));
+        vcx.run_until_parked();
+        view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+        stores
+            .chat_list
+            .update(vcx, |c, cx| c.set_query("chat", cx));
+        drawn(&view, vcx);
+        view.update_in(vcx, |s, window, cx| s.start_rename("c4", window, cx));
+        let rows = drawn(&view, vcx);
+        assert!(!stores.chat_list.read_with(vcx, |c, _| c.is_searching()));
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.shown_history(cx), Some(History::Chats));
+            assert_eq!(s.name_target(), Some(&NameTarget::Chat("c4".into())));
+        });
+        assert!(
+            rows.iter()
+                .any(|r| r.starts_with("Chat") && r.contains("\"c4\"")),
+            "{rows:?}"
+        );
     }
 
     /// Select Chats… on the open account chat from Hermes's side: the
