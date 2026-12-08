@@ -277,4 +277,78 @@ mod tests {
                 .contains("chats.date.today")
         );
     }
+
+    /// The list's sections read a file as 0.2.0 wrote it and as 0.2.1
+    /// writes it the same way: Folders, now a section beside Chats, is
+    /// closed by the key it was closed by inside Chats; Chats and Notes
+    /// keep theirs; Models, new, starts open.
+    #[gpui_kit::test]
+    fn the_sections_read_older_files_as_they_meant(cx: &mut TestAppContext) {
+        use crate::stores::navigation::Area;
+        use crate::views::sidebar_model::{ChatParts, ListGroup, SidebarItem, compose};
+        let folder: conduit_protocol::FolderSummary =
+            serde_json::from_value(serde_json::json!({"id": "garden", "name": "Garden"})).unwrap();
+        let chat: conduit_protocol::ChatSummary = serde_json::from_value(
+            serde_json::json!({"id": "c1", "title": "c1", "updatedAtMs": 0}),
+        )
+        .unwrap();
+        let model: conduit_protocol::ModelSummary =
+            serde_json::from_value(serde_json::json!({"id": "kestrel", "name": "Kestrel"}))
+                .unwrap();
+        // 0.2.0 kept the Folders sub-section's state under `chats.folders`
+        // and had areas still listed (Terminal) as sections; main's file
+        // (0.2.1) adds the workspace section opened last.
+        let files = [
+            r#"{"accounts": {"account:a": {
+                "collapsed": ["chats.folders", "notes", "terminal"],
+                "showAll": ["channels"]}}}"#,
+            r#"{"accounts": {"account:a": {
+                "collapsed": ["chats.folders", "notes"],
+                "showAll": [], "workspace": "prompts"}}}"#,
+        ];
+        for old in files {
+            let temp = crate::temp_dir_for_test();
+            let path = temp.path().join("sidebar-sections.json");
+            std::fs::write(&path, old).unwrap();
+            let store = cx.new(|_| SectionsStore::load(Some(path.clone())));
+            store.update(cx, |s, cx| s.set_scope("account:a".into(), cx));
+            let headings = store.read_with(cx, |s, _| {
+                compose(
+                    &[Area::Chats, Area::Notes],
+                    ChatParts {
+                        models: vec![SidebarItem::Model(model.clone())],
+                        folders: vec![SidebarItem::Folder {
+                            folder: folder.clone(),
+                            depth: 0,
+                            expanded: false,
+                            count: 0,
+                        }],
+                        chats: vec![SidebarItem::Chat {
+                            chat: chat.clone(),
+                            depth: 0,
+                        }],
+                    },
+                    |_| vec![],
+                    |key| s.is_collapsed(key),
+                )
+                .into_iter()
+                .filter_map(|r| match r {
+                    SidebarItem::GroupHeader { group, expanded } => Some((group.id(), expanded)),
+                    SidebarItem::AreaHeader { area, expanded } => Some((area.id(), expanded)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+            });
+            assert_eq!(
+                headings,
+                [
+                    (ListGroup::Models.id(), true),
+                    ("notes", false),
+                    (ListGroup::Folders.id(), false),
+                    ("chats", true),
+                ],
+                "{old}"
+            );
+        }
+    }
 }
