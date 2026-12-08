@@ -370,22 +370,6 @@ impl MainWindow {
         if !self.shows_main(cx) {
             return;
         }
-        self.open_new_chat(temporary, window, cx);
-        // With Hermes beside the account, New Chat makes the shown
-        // history's kind of chat, as the phone's does: a Hermes agent's
-        // on Hermes's side, the account's own model on the other. The
-        // composer applies it once it is on the new chat with that
-        // chat's list, never under the chat open before.
-        if let Some(history) = self.sidebar.read(cx).shown_history(cx) {
-            let store = self.chat_pane.read(cx).composer.read(cx).composer.clone();
-            let hermes = history == crate::views::sidebar_model::History::Hermes;
-            store.update(cx, |c, cx| c.want_history_model(hermes, cx));
-        }
-    }
-
-    /// A new chat, the composer focused: New Chat's, and a pinned model's
-    /// (whose own pick is the person's, never the shown history's).
-    fn open_new_chat(&mut self, temporary: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.stores
             .navigation
             .update(cx, |n, cx| n.new_chat(temporary, cx));
@@ -404,7 +388,7 @@ impl MainWindow {
         if !self.shows_main(cx) {
             return;
         }
-        self.open_new_chat(false, window, cx);
+        self.new_chat(false, window, cx);
         let store = self.chat_pane.read(cx).composer.read(cx).composer.clone();
         let id = model_id.to_string();
         // The pin is the model the message goes to: a one-message `@` model
@@ -2216,26 +2200,13 @@ mod chat_menu_tests {
         });
     }
 
-    /// With Hermes beside the account, New Chat makes the shown history's
-    /// kind of chat (a Hermes agent's on Hermes's side, the account's own
-    /// model on the other), and a Go number shows its own history: Go ›
-    /// Chats the account's, Go › Hermes Hermes's on its first row.
+    /// With Hermes beside the account, a Go number shows its own history:
+    /// Go › Chats the account's, Go › Hermes Hermes's on its first row.
     #[gpui_kit::test]
-    fn new_chat_and_go_follow_the_history_shown(cx: &mut TestAppContext) {
+    fn go_shows_its_own_history(cx: &mut TestAppContext) {
         use crate::views::sidebar_keys::KeyRow;
         use crate::views::sidebar_model::History;
-        use conduit_protocol::methods;
         let daemon = chats();
-        daemon.returns::<methods::ModelsList>(
-            serde_json::from_value(serde_json::json!({
-                "models": [
-                    {"id": "kestrel", "name": "Kestrel"},
-                    {"id": "hermes:agent:default", "name": "Hermes"},
-                ],
-                "selectedId": "kestrel", "defaultId": "kestrel",
-            }))
-            .unwrap(),
-        );
         let (stores, view, vcx) = bench(&daemon, cx);
         stores.session.update(vcx, |s, cx| {
             s.system_capabilities = Some(conduit_protocol::Capabilities {
@@ -2255,104 +2226,6 @@ mod chat_menu_tests {
         });
         vcx.run_until_parked();
         let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
-        let picked = |daemon: &FakeDaemon| {
-            daemon
-                .calls::<methods::ModelsSelect>()
-                .last()
-                .map(|p| p["id"].as_str().unwrap_or_default().to_string())
-        };
-        let list = |selected: &str| -> conduit_protocol::ModelList {
-            serde_json::from_value(serde_json::json!({
-                "models": [
-                    {"id": "kestrel", "name": "Kestrel"},
-                    {"id": "hermes:agent:default", "name": "Hermes"},
-                ],
-                "selectedId": selected, "defaultId": "kestrel",
-            }))
-            .unwrap()
-        };
-        // The picks asked since `from`, as (model, chat): New Chat's pick
-        // names no chat; a pick under an open chat's id would be stored on
-        // that chat.
-        let picks_since = |from: usize| -> Vec<(String, Option<String>)> {
-            daemon.calls::<methods::ModelsSelect>()[from..]
-                .iter()
-                .map(|p| {
-                    (
-                        p["id"].as_str().unwrap_or_default().to_string(),
-                        p.get("chatId").and_then(|c| c.as_str()).map(String::from),
-                    )
-                })
-                .collect()
-        };
-        // A Hermes session open (its chat's pick a Hermes agent), then the
-        // account's side by hand and New Chat: the new chat takes the
-        // account's default, and the session's pick is left alone.
-        daemon.returns::<methods::ModelsList>(list("hermes:agent:default"));
-        stores.navigation.update(vcx, |n, cx| {
-            n.open_item(
-                crate::stores::navigation::AreaItem::HermesSession("s1".into()),
-                cx,
-            )
-        });
-        vcx.run_until_parked();
-        let from = daemon.calls::<methods::ModelsSelect>().len();
-        sidebar.update(vcx, |s, cx| s.show_history(History::Chats, cx));
-        view.update_in(vcx, |v, window, cx| v.new_chat(false, window, cx));
-        vcx.run_until_parked();
-        assert_eq!(picks_since(from), [("kestrel".to_string(), None)]);
-        // An account chat open (its pick the account's), then Hermes's side
-        // and New Chat: a Hermes agent on the new chat, nothing stored on
-        // the account chat.
-        daemon.returns::<methods::ModelsList>(list("kestrel"));
-        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
-        vcx.run_until_parked();
-        let from = daemon.calls::<methods::ModelsSelect>().len();
-        sidebar.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
-        view.update_in(vcx, |v, window, cx| v.new_chat(false, window, cx));
-        vcx.run_until_parked();
-        assert_eq!(
-            picks_since(from),
-            [("hermes:agent:default".to_string(), None)]
-        );
-        // A pinned model chosen (an explicit choice) from an account chat on
-        // the account's side, its new chat's list slow: the person's pick
-        // only; New Chat's side pick is never asked for it. The daemon keeps
-        // New Chat's pick, so its list names what was picked last.
-        let new_chats_pick = std::sync::Arc::new(std::sync::Mutex::new("kestrel".to_string()));
-        let kept = new_chats_pick.clone();
-        daemon.on::<methods::ModelsSelect>(move |p| {
-            let id = p["id"].as_str().unwrap_or_default().to_string();
-            if p.get("chatId").is_none_or(|c| c.is_null()) {
-                *kept.lock().unwrap() = id.clone();
-            }
-            Ok(serde_json::to_value(list(&id)).unwrap())
-        });
-        let kept = new_chats_pick.clone();
-        daemon.on::<methods::ModelsList>(move |p| {
-            let selected = if p.get("chatId").is_none_or(|c| c.is_null()) {
-                kept.lock().unwrap().clone()
-            } else {
-                "kestrel".to_string()
-            };
-            Ok(serde_json::to_value(list(&selected)).unwrap())
-        });
-        stores.navigation.update(vcx, |n, cx| n.open("chat-b", cx));
-        vcx.run_until_parked();
-        sidebar.update(vcx, |s, cx| s.show_history(History::Chats, cx));
-        let from = daemon.calls::<methods::ModelsSelect>().len();
-        let slow = daemon.hold::<methods::ModelsList>();
-        view.update_in(vcx, |v, window, cx| {
-            v.new_chat_with_model("hermes:agent:default", window, cx)
-        });
-        vcx.run_until_parked();
-        drop(slow);
-        vcx.run_until_parked();
-        assert_eq!(
-            picks_since(from),
-            [("hermes:agent:default".to_string(), None)]
-        );
-        let _ = picked;
         // Go › Hermes (⌘2: Chats, Hermes): Hermes's list, its first row;
         // Go › Chats (⌘1): the account's again.
         view.update_in(vcx, |v, window, cx| v.go_to_section(2, window, cx));

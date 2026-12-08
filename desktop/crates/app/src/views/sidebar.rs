@@ -1462,9 +1462,10 @@ impl SidebarView {
             .unwrap_or((0., None));
         self.cursor = cursor;
         self.pending_offset = Some(offset);
-        // A side with no row kept gets one once its rows are built, if the
-        // list has the keyboard (rule B: never otherwise).
-        self.place_cursor = self.cursor.is_none();
+        // Once its rows are built, if the list has the keyboard (rule B:
+        // never otherwise): the kept row while it is still listed, else
+        // the row focus would start on.
+        self.place_cursor = true;
         self.hovered = None;
         self.end_selection(cx);
         cx.notify();
@@ -7113,10 +7114,14 @@ mod selection_tests {
 
     /// A switch with the keyboard in the list leaves it on a row of the
     /// side shown (the row focus would start on), so VoiceOver hears one;
-    /// without the keyboard in the list, no row is chosen (rule B).
+    /// without the keyboard in the list, no row is chosen (rule B). A side
+    /// comes back on its kept row while that row is still listed, and on
+    /// another once it is gone.
     #[gpui_kit::test]
     fn a_switch_with_the_keyboard_in_the_list_leaves_it_on_a_row(cx: &mut TestAppContext) {
-        let (_stores, view, vcx) = two_histories(cx);
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
         view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
         drawn(&view, vcx);
         view.read_with(vcx, |s, _| {
@@ -7138,11 +7143,46 @@ mod selection_tests {
                 s.rows
             )
         });
+        view.update(vcx, |s, cx| s.show_history(History::Chats, cx));
+        drawn(&view, vcx);
+        view.update(vcx, |s, cx| {
+            s.cursor = Some(KeyRow::Chat("c3".into()));
+            s.show_history(History::Hermes, cx)
+        });
+        drawn(&view, vcx);
+        view.update(vcx, |s, cx| s.show_history(History::Chats, cx));
+        drawn(&view, vcx);
+        view.read_with(vcx, |s, _| {
+            assert_eq!(s.cursor(), Some(&KeyRow::Chat("c3".into())), "still listed")
+        });
+        // c3 deleted elsewhere while Hermes's side shows.
+        view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+        drawn(&view, vcx);
+        let now = Local::now().timestamp_millis();
+        let chats: Vec<_> = (0..40)
+            .filter(|n| *n != 3)
+            .map(|n| serde_json::json!({"id": format!("c{n}"), "title": format!("Chat {n}"), "updatedAtMs": now - n}))
+            .collect();
+        daemon.returns::<methods::ChatsList>(
+            serde_json::from_value(serde_json::json!({"chats": chats})).unwrap(),
+        );
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        view.update(vcx, |s, cx| s.show_history(History::Chats, cx));
+        drawn(&view, vcx);
+        view.read_with(vcx, |s, _| {
+            let cursor = s.cursor().cloned();
+            assert_ne!(cursor, Some(KeyRow::Chat("c3".into())), "a row gone");
+            assert!(
+                cursor.is_some_and(|c| matches!(c, KeyRow::Top(_)) || index_of(&s.rows, &c).is_some()),
+                "{:?}",
+                s.cursor()
+            );
+        });
     }
 
     /// The top rows are shared: opening one's page (every note) from
-    /// Hermes's side leaves Hermes's list, and New Chat after it a Hermes
-    /// chat; a single note is the account's.
+    /// Hermes's side leaves Hermes's list; a single note is the account's.
     #[gpui_kit::test]
     fn a_shared_top_row_leaves_the_history_shown(cx: &mut TestAppContext) {
         let (stores, view, vcx) = two_histories(cx);

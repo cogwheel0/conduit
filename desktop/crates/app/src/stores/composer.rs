@@ -524,29 +524,6 @@ fn is_hermes_agent(model: &ModelSummary) -> bool {
     model.id.starts_with("hermes:agent:")
 }
 
-/// The model a New Chat takes from `list` for the history the sidebar shows
-/// (with Hermes beside the account), when the one it has is the other
-/// history's: on Hermes's side a Hermes agent (the first the picker
-/// offers), on the account's side the account's default, else the first
-/// of its own models. `None` when the pick already belongs, or there is
-/// nothing to pick.
-pub fn model_for_history(list: &ModelList, hermes: bool) -> Option<String> {
-    let belongs = |id: &str| id.starts_with("hermes:agent:") == hermes;
-    if list.selected_id.as_deref().is_some_and(belongs) {
-        return None;
-    }
-    let default = list
-        .default_id
-        .as_deref()
-        .filter(|id| !hermes && belongs(id));
-    default
-        .into_iter()
-        .chain(list.featured_ids.iter().map(String::as_str))
-        .chain(list.models.iter().map(|m| m.id.as_str()))
-        .find(|id| belongs(id))
-        .map(String::from)
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComposerEvent {
     /// A file could not be added or uploaded.
@@ -611,10 +588,6 @@ pub struct ComposerStore {
     /// follow the options of the chat and model on screen, and a folder's
     /// fixed machine its own new chat, never another's.
     options_for: Option<OptionsKey>,
-    /// New Chat asked for the model of the history the sidebar shows
-    /// (`true`: Hermes's), applied once this composer is on the new chat
-    /// with that chat's own list ([`Self::want_history_model`]).
-    history_model: Option<bool>,
     /// Whether the Hermes gateway takes files, and what it was asked for:
     /// the gateway round and the Hermes model the message goes to. Any
     /// other key, or no answer yet, is unknown ([`Self::hermes_files`]).
@@ -834,7 +807,6 @@ impl ComposerStore {
             models_for: None,
             list_failed: None,
             options_for: None,
-            history_model: None,
             gateway_round: 0,
             hermes_files_for: None,
             hermes_files_answer: GatewayFiles::Asking,
@@ -1513,9 +1485,6 @@ impl ComposerStore {
         self.models = Some(list);
         self.models_for = Some(query);
         self.list_failed = None;
-        // New Chat's history pick, now that the new chat's list is here:
-        // before anything held goes, which goes by the model picked.
-        self.apply_history_model(cx);
         self.follow_model_options(cx);
         self.release_held(cx);
         cx.notify();
@@ -1539,37 +1508,7 @@ impl ComposerStore {
     }
 
     /// `models.select`: the daemon keeps it with the account.
-    /// New Chat for a history (`hermes`: Hermes's): the new chat takes that
-    /// history's kind of model ([`model_for_history`]). Applied only once
-    /// the composer is on the new chat and shows the new chat's own list,
-    /// so the pick is never sent under the chat open before; until then it
-    /// waits (the switch, or the list, comes after). An opened chat drops it.
-    pub fn want_history_model(&mut self, hermes: bool, cx: &mut Context<Self>) {
-        self.history_model = Some(hermes);
-        self.apply_history_model(cx);
-    }
-
-    fn apply_history_model(&mut self, cx: &mut Context<Self>) {
-        let Some(hermes) = self.history_model else {
-            return;
-        };
-        let query = self.list_query();
-        if query.chat_id.is_some() || self.models_for.as_ref() != Some(&query) {
-            return;
-        }
-        self.history_model = None;
-        if let Some(id) = self
-            .models
-            .as_ref()
-            .and_then(|list| model_for_history(list, hermes))
-        {
-            self.select_model(&id, cx);
-        }
-    }
-
     pub fn select_model(&mut self, id: &str, cx: &mut Context<Self>) {
-        // A pick made by hand wins over New Chat's side pick still waiting.
-        self.history_model = None;
         // A pick wins over a folder's default, including one still being
         // looked up.
         self.draft_model = None;
@@ -2335,11 +2274,7 @@ impl ComposerStore {
     /// folder model still out: until then the models shown may be the last
     /// chat's.
     fn models_settled(&self) -> bool {
-        self.list_answered()
-            && self.selecting.is_none()
-            && !self.draft_model_out
-            // New Chat's side pick still to land on the new chat.
-            && (self.history_model.is_none() || self.chat_id().is_some())
+        self.list_answered() && self.selecting.is_none() && !self.draft_model_out
     }
 
     /// Whether the next message is known to go to Hermes: a Hermes session's
@@ -3520,10 +3455,6 @@ impl ComposerStore {
         // Another folder's new chat: settings saved on this one stay
         // behind (a temporary switch in the same folder keeps them).
         let opened = key.as_ref().is_some_and(|k| k.chat_id.is_some());
-        // New Chat's history pick is a new chat's alone.
-        if opened {
-            self.history_model = None;
-        }
         let elsewhere = self
             .params_owner
             .as_ref()
@@ -3829,8 +3760,6 @@ impl ComposerStore {
     /// asked are dropped when they arrive.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.scope += 1;
-        // New Chat's side pick was the last account's.
-        self.history_model = None;
         self.followed_chat = None;
         self.forget_models();
         self.draft_round += 1;
@@ -8706,317 +8635,6 @@ mod tests {
     /// A new Hermes chat whose own models are still out is not asked about
     /// with the model the last chat selected: a file waits for this chat's
     /// models, and the gateway is asked for its own.
-    /// New Chat on Hermes's side, a file added before the new chat's list
-    /// arrives: the list names the account's model, yet the file never goes
-    /// to the account's server; the side's pick lands first and the file
-    /// goes where a Hermes chat's files go.
-    #[gpui_kit::test]
-    fn a_file_added_before_the_sides_pick_goes_where_the_pick_says(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::DraftsGet>(Draft::default());
-        kestrel_and_hermes(&daemon);
-        hermes_files_for_agent(&daemon, "hermes:agent:default");
-        let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
-        let rpc = daemon.rpc();
-        let store = cx.new(|_| {
-            ComposerStore::new(rpc, Some(routed_uploader(asked.clone()))).with_converter(None)
-        });
-        store.update(cx, |s, cx| {
-            s.switch_draft(Some(key(Some("c1"))), "", cx);
-            s.refresh_models(cx);
-        });
-        cx.run_until_parked();
-        let list = daemon.hold::<methods::ModelsList>();
-        let tides = a_file("Tide table.txt");
-        store.update(cx, |s, cx| {
-            s.want_history_model(true, cx);
-            s.switch_new_chat(None, false, "", cx);
-            s.add_paths(std::slice::from_ref(&tides), cx);
-        });
-        cx.run_until_parked();
-        assert!(
-            asked.lock().unwrap().is_empty(),
-            "nothing goes before the list"
-        );
-        drop(list);
-        cx.run_until_parked();
-        assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
-        assert_eq!(sent_to(&asked, UploadTo::HermesGateway), ["Tide table.txt"]);
-    }
-
-    /// Another account while New Chat's side pick waits: the pick was the
-    /// last account's, and the new account's list leaves its model alone.
-    #[gpui_kit::test]
-    fn another_account_drops_new_chats_side_pick(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::DraftsGet>(Draft::default());
-        kestrel_and_hermes(&daemon);
-        let rpc = daemon.rpc();
-        let store = cx.new(|_| ComposerStore::new(rpc, None));
-        store.update(cx, |s, cx| {
-            s.switch_draft(Some(key(Some("c1"))), "", cx);
-            s.refresh_models(cx);
-        });
-        cx.run_until_parked();
-        store.update(cx, |s, cx| {
-            // Still on the last chat: the pick waits for the new one.
-            s.want_history_model(true, cx);
-            s.reset(cx);
-            s.switch_new_chat(None, false, "", cx);
-        });
-        cx.run_until_parked();
-        assert!(
-            daemon.calls::<methods::ModelsSelect>().is_empty(),
-            "{:?}",
-            daemon.calls::<methods::ModelsSelect>()
-        );
-    }
-
-    /// New Chat's side pick, from "New Chat was pressed on a side" to "the
-    /// pick landed or was dropped", one row per moment it can meet. Each row
-    /// starts on a saved chat `c1`, asks for Hermes's side (unless it says
-    /// otherwise) and records every pick asked of the daemon, as
-    /// `model@chat` (`-` for none) with `~temporary`. Files held meanwhile:
-    /// [`a_file_added_before_the_sides_pick_goes_where_the_pick_says`]; an
-    /// account switch: [`another_account_drops_new_chats_side_pick`].
-    #[gpui_kit::test]
-    fn new_chats_side_pick_lands_once_or_is_dropped(cx: &mut TestAppContext) {
-        type Step = fn(&FakeDaemon, &Entity<ComposerStore>, &mut TestAppContext);
-        fn list(ids: &[&str], selected: &str) -> ModelList {
-            ModelList {
-                models: ids.iter().map(|id| model(id, id)).collect(),
-                selected_id: Some(selected.into()),
-                revision: 1,
-                ..Default::default()
-            }
-        }
-        fn both() -> ModelList {
-            list(&["kestrel", "hermes:agent:default"], "kestrel")
-        }
-        fn new_chat(hermes: bool) -> impl Fn(&Entity<ComposerStore>, &mut TestAppContext) {
-            move |store, cx| {
-                store.update(cx, |s, cx| {
-                    s.want_history_model(hermes, cx);
-                    s.switch_new_chat(None, false, "", cx);
-                });
-                cx.run_until_parked();
-            }
-        }
-        let rows: Vec<(&str, Step, Vec<&str>)> = vec![
-            (
-                "the list arrives with the side's model",
-                |d, s, cx| {
-                    d.once::<methods::ModelsList>(Ok(both()));
-                    new_chat(true)(s, cx);
-                },
-                vec!["hermes:agent:default@-"],
-            ),
-            (
-                "the list arrives without the side's model (Hermes off or switched): dropped",
-                |d, s, cx| {
-                    d.once::<methods::ModelsList>(Ok(list(&["kestrel"], "kestrel")));
-                    new_chat(true)(s, cx);
-                    // A later list with it changes nothing: the pick is gone.
-                    d.once::<methods::ModelsList>(Ok(both()));
-                    s.update(cx, |s, cx| s.refresh_models(cx));
-                    cx.run_until_parked();
-                },
-                vec![],
-            ),
-            (
-                "the list arrives empty: dropped",
-                |d, s, cx| {
-                    d.once::<methods::ModelsList>(Ok(ModelList::default()));
-                    new_chat(true)(s, cx);
-                },
-                vec![],
-            ),
-            (
-                "the list read fails, then is read again (Send, a reconnect)",
-                |d, s, cx| {
-                    d.once::<methods::ModelsList>(Err(conduit_daemon::protocol::error(
-                        "rpc.timeout",
-                        "slow",
-                    )));
-                    new_chat(true)(s, cx);
-                    d.once::<methods::ModelsList>(Ok(both()));
-                    s.update(cx, |s, cx| s.refresh_models(cx));
-                    cx.run_until_parked();
-                },
-                vec!["hermes:agent:default@-"],
-            ),
-            (
-                "a second list after the pick landed: once only",
-                |d, s, cx| {
-                    d.once::<methods::ModelsList>(Ok(both()));
-                    new_chat(true)(s, cx);
-                    d.once::<methods::ModelsList>(Ok(both()));
-                    s.update(cx, |s, cx| s.refresh_models(cx));
-                    cx.run_until_parked();
-                },
-                vec!["hermes:agent:default@-"],
-            ),
-            (
-                "New Chat again on the same side: the pick belongs",
-                |d, s, cx| {
-                    d.once::<methods::ModelsList>(Ok(both()));
-                    new_chat(true)(s, cx);
-                    s.update(cx, |s, cx| {
-                        if let Some(l) = &mut s.models {
-                            l.selected_id = Some("hermes:agent:default".into());
-                        }
-                        s.want_history_model(true, cx)
-                    });
-                    cx.run_until_parked();
-                },
-                vec!["hermes:agent:default@-"],
-            ),
-            (
-                "New Chat again on the other side before the list: the last side's",
-                |d, s, cx| {
-                    d.once::<methods::ModelsList>(Ok(list(
-                        &["kestrel", "hermes:agent:default"],
-                        "hermes:agent:default",
-                    )));
-                    let held = d.hold::<methods::ModelsList>();
-                    new_chat(true)(s, cx);
-                    s.update(cx, |s, cx| s.want_history_model(false, cx));
-                    drop(held);
-                    cx.run_until_parked();
-                },
-                vec!["kestrel@-"],
-            ),
-            (
-                "a saved chat opened before the list: dropped",
-                |d, s, cx| {
-                    let held = d.hold::<methods::ModelsList>();
-                    new_chat(true)(s, cx);
-                    s.update(cx, |s, cx| s.switch_draft(Some(key(Some("c2"))), "", cx));
-                    drop(held);
-                    cx.run_until_parked();
-                    // Nor on a later new chat's list.
-                    d.once::<methods::ModelsList>(Ok(both()));
-                    s.update(cx, |s, cx| s.switch_new_chat(None, false, "", cx));
-                    cx.run_until_parked();
-                },
-                vec![],
-            ),
-            (
-                "a model picked by hand first: the hand's pick only",
-                |d, s, cx| {
-                    let held = d.hold::<methods::ModelsList>();
-                    new_chat(true)(s, cx);
-                    s.update(cx, |s, cx| s.select_model("kestrel", cx));
-                    drop(held);
-                    cx.run_until_parked();
-                },
-                vec!["kestrel@-"],
-            ),
-            (
-                "a temporary new chat: its own pick, never New Chat's",
-                |d, s, cx| {
-                    d.once::<methods::ModelsList>(Ok(both()));
-                    s.update(cx, |s, cx| {
-                        s.want_history_model(true, cx);
-                        s.switch_new_chat(None, true, "", cx);
-                    });
-                    cx.run_until_parked();
-                },
-                vec!["hermes:agent:default@-~temporary"],
-            ),
-            (
-                "the account's side, a Hermes agent New Chat's pick",
-                |d, s, cx| {
-                    d.once::<methods::ModelsList>(Ok(list(
-                        &["kestrel", "hermes:agent:default"],
-                        "hermes:agent:default",
-                    )));
-                    new_chat(false)(s, cx);
-                },
-                vec!["kestrel@-"],
-            ),
-        ];
-        for (case, step, want) in rows {
-            let daemon = FakeDaemon::new();
-            daemon.returns::<methods::DraftsGet>(Draft::default());
-            daemon.returns::<methods::ModelsList>(list(&["kestrel"], "kestrel"));
-            daemon.on::<methods::ModelsSelect>(|p| {
-                Ok(json!({"models": [], "selectedId": p["id"], "revision": 9}))
-            });
-            let rpc = daemon.rpc();
-            let store = cx.new(|_| ComposerStore::new(rpc, None));
-            store.update(cx, |s, cx| {
-                s.switch_draft(Some(key(Some("c1"))), "", cx);
-                s.refresh_models(cx);
-            });
-            cx.run_until_parked();
-            step(&daemon, &store, cx);
-            let picks: Vec<String> = daemon
-                .calls::<methods::ModelsSelect>()
-                .iter()
-                .map(|p| {
-                    format!(
-                        "{}@{}{}",
-                        p["id"].as_str().unwrap_or_default(),
-                        p.get("chatId").and_then(|c| c.as_str()).unwrap_or("-"),
-                        if p["temporary"].as_bool() == Some(true) {
-                            "~temporary"
-                        } else {
-                            ""
-                        }
-                    )
-                })
-                .collect();
-            assert_eq!(picks, want, "{case}");
-        }
-    }
-
-    /// New Chat's model for the history the sidebar shows: kept when it
-    /// belongs, else a Hermes agent on Hermes's side, the account's default
-    /// (or its first own model) on the other.
-    #[test]
-    fn a_new_chat_takes_a_model_of_the_history_shown() {
-        let list = |selected: &str, default: Option<&str>| -> ModelList {
-            serde_json::from_value(serde_json::json!({
-                "models": [
-                    {"id": "kestrel", "name": "Kestrel"},
-                    {"id": "wren", "name": "Wren"},
-                    {"id": "hermes:agent:default", "name": "Hermes"},
-                ],
-                "featuredIds": ["wren", "hermes:agent:default"],
-                "selectedId": selected,
-                "defaultId": default,
-            }))
-            .unwrap()
-        };
-        let pick = |l: &ModelList, hermes| model_for_history(l, hermes);
-        assert_eq!(pick(&list("kestrel", None), false), None, "it belongs");
-        assert_eq!(
-            pick(&list("kestrel", None), true).as_deref(),
-            Some("hermes:agent:default")
-        );
-        assert_eq!(pick(&list("hermes:agent:default", None), true), None);
-        assert_eq!(
-            pick(&list("hermes:agent:default", Some("kestrel")), false).as_deref(),
-            Some("kestrel"),
-            "the account's default"
-        );
-        assert_eq!(
-            pick(&list("hermes:agent:default", None), false).as_deref(),
-            Some("wren"),
-            "the picker's first own model"
-        );
-        assert_eq!(
-            pick(
-                &list("hermes:agent:default", Some("hermes:agent:default")),
-                false
-            )
-            .as_deref(),
-            Some("wren"),
-            "a Hermes default is not the account's"
-        );
-    }
-
     #[gpui_kit::test]
     fn a_new_hermes_chats_files_wait_for_its_own_model(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
