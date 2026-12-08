@@ -373,6 +373,21 @@ impl MainWindow {
         self.stores
             .navigation
             .update(cx, |n, cx| n.new_chat(temporary, cx));
+        // With Hermes beside the account, New Chat makes the shown
+        // history's kind of chat, as the phone's does: a Hermes agent's
+        // on Hermes's side, the account's own model on the other.
+        if let Some(history) = self.sidebar.read(cx).shown_history(cx) {
+            let store = self.chat_pane.read(cx).composer.read(cx).composer.clone();
+            let hermes = history == crate::views::sidebar_model::History::Hermes;
+            if let Some(id) = store
+                .read(cx)
+                .models
+                .as_ref()
+                .and_then(|list| crate::stores::composer::model_for_history(list, hermes))
+            {
+                store.update(cx, |c, cx| c.select_model(&id, cx));
+            }
+        }
         self.chat_pane
             .update(cx, |p, cx| p.focus_composer(window, cx));
     }
@@ -2197,6 +2212,86 @@ mod chat_menu_tests {
         composer.read_with(vcx, |c, _| {
             assert!(c.mention.is_none(), "the @ model would answer instead");
             assert!(c.compare_with.is_empty(), "a comparison would answer too");
+        });
+    }
+
+    /// With Hermes beside the account, New Chat makes the shown history's
+    /// kind of chat (a Hermes agent's on Hermes's side, the account's own
+    /// model on the other), and a Go number shows its own history: Go ›
+    /// Chats the account's, Go › Hermes Hermes's on its first row.
+    #[gpui_kit::test]
+    fn new_chat_and_go_follow_the_history_shown(cx: &mut TestAppContext) {
+        use crate::views::sidebar_keys::KeyRow;
+        use crate::views::sidebar_model::History;
+        use conduit_protocol::methods;
+        let daemon = chats();
+        daemon.returns::<methods::ModelsList>(
+            serde_json::from_value(serde_json::json!({
+                "models": [
+                    {"id": "kestrel", "name": "Kestrel"},
+                    {"id": "hermes:agent:default", "name": "Hermes"},
+                ],
+                "selectedId": "kestrel", "defaultId": "kestrel",
+            }))
+            .unwrap(),
+        );
+        let (stores, view, vcx) = bench(&daemon, cx);
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                hermes: true,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        stores.areas.update(vcx, |a, cx| {
+            a.adopt_hermes(
+                serde_json::from_value(serde_json::json!({"sessions": [
+                    {"id": "s1", "chatId": "local:hermes_s1", "title": "Ferry times"},
+                ]}))
+                .unwrap(),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        let picked = |daemon: &FakeDaemon| {
+            daemon
+                .calls::<methods::ModelsSelect>()
+                .last()
+                .map(|p| p["id"].as_str().unwrap_or_default().to_string())
+        };
+        // Hermes's side: a Hermes agent.
+        sidebar.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+        view.update_in(vcx, |v, window, cx| v.new_chat(false, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(picked(&daemon).as_deref(), Some("hermes:agent:default"));
+        // The account's side, while a Hermes agent is New Chat's pick: the
+        // account's default.
+        view.update(vcx, |v, cx| {
+            let composer = v.chat_pane.read(cx).composer.read(cx).composer.clone();
+            composer.update(cx, |c, _| {
+                if let Some(list) = &mut c.models {
+                    list.selected_id = Some("hermes:agent:default".into());
+                }
+            })
+        });
+        sidebar.update(vcx, |s, cx| s.show_history(History::Chats, cx));
+        view.update_in(vcx, |v, window, cx| v.new_chat(false, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(picked(&daemon).as_deref(), Some("kestrel"));
+        // Go › Hermes (⌘2: Chats, Hermes): Hermes's list, its first row;
+        // Go › Chats (⌘1): the account's again.
+        view.update_in(vcx, |v, window, cx| v.go_to_section(2, window, cx));
+        vcx.run_until_parked();
+        sidebar.read_with(vcx, |s, cx| {
+            assert_eq!(s.shown_history(cx), Some(History::Hermes));
+            let first = s.rows().iter().find_map(KeyRow::of);
+            assert_eq!(s.cursor().cloned(), first, "{:?}", s.rows());
+        });
+        view.update_in(vcx, |v, window, cx| v.go_to_section(1, window, cx));
+        vcx.run_until_parked();
+        sidebar.read_with(vcx, |s, cx| {
+            assert_eq!(s.shown_history(cx), Some(History::Chats));
         });
     }
 

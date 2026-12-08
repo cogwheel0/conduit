@@ -1028,6 +1028,9 @@ pub struct SidebarFrame {
     search: Option<AnyElement>,
     /// Drawn between search and the body (the selection bar).
     banner: Option<AnyElement>,
+    /// Drawn at the bottom left, above the account row (the history
+    /// switcher): it never scrolls.
+    bottom_bar: Option<AnyElement>,
     sync: SyncState,
     account: Account,
     on_toggle: Option<ClickHandler>,
@@ -1052,6 +1055,7 @@ impl SidebarFrame {
             top_rows: None,
             search: None,
             banner: None,
+            bottom_bar: None,
             sync,
             account,
             on_toggle: None,
@@ -1070,6 +1074,11 @@ impl SidebarFrame {
     }
     pub fn banner(mut self, banner: Option<AnyElement>) -> Self {
         self.banner = banner;
+        self
+    }
+    /// A control at the bottom left, above the account row.
+    pub fn bottom_bar(mut self, bar: Option<AnyElement>) -> Self {
+        self.bottom_bar = bar;
         self
     }
     pub fn on_toggle(mut self, h: ClickHandler) -> Self {
@@ -1336,6 +1345,11 @@ impl RenderOnce for SidebarFrame {
             .child(div().flex_none().h(px(1.)).when(self.overflows, |d| {
                 d.bg(with_alpha(r.sidebar_text, if t.dark { 0.16 } else { 0.10 }))
             }))
+            // Inside the account row's gutters, at its leading edge, as
+            // the phone's history tabs sit at its sidebar's bottom left.
+            .when_some(self.bottom_bar, |d, bar| {
+                d.child(div().flex_none().px(px(16.)).pt(px(8.)).flex().child(bar))
+            })
             .child(
                 div()
                     .flex_none()

@@ -13,7 +13,7 @@
 //! Forward; a note saved and a channel made appear on `notes.changed` and
 //! `channels.changed`; Scheduled Tasks waits for Settings' Advanced, as on
 //! the phone; and Hermes switched on and off adds and takes away its
-//! section (`capabilities.changed`).
+//! history beside the account's, with the switcher (`capabilities.changed`).
 //! Screenshots in light and dark, and AccessKit checks of the headings.
 
 use std::path::Path;
@@ -33,7 +33,7 @@ use crate::smoke::current_route;
 use crate::stores::navigation::{Area, AreaItem, Selection, WorkspaceSection};
 use crate::stores::session::Route;
 use crate::views::sidebar_keys::{KeyRow, ListKey};
-use crate::views::sidebar_model::{AREA_FIRST, SidebarItem, TopRow};
+use crate::views::sidebar_model::{AREA_FIRST, History, SidebarItem, TopRow};
 
 /// The sidebar's rows, as drawn last.
 fn rows(cx: &mut App) -> Vec<SidebarItem> {
@@ -618,63 +618,45 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                 "Hermes switched on",
                 call::<methods::HermesSaveSettings>(&edit(true), cx).await,
             );
-            let added = wait_until(cx, Duration::from_secs(30), |cx| {
-                headings(cx).iter().any(|(a, _)| *a == Area::Hermes)
-            })
-            .await;
-            pass &= ok(
-                "Hermes's section appears after Chats (capabilities.changed)",
-                added
-                    && cx.update(|cx| {
-                        let h: Vec<Area> = headings(cx).iter().map(|(a, _)| *a).collect();
-                        let chats = h.iter().position(|a| *a == Area::Chats);
-                        chats.and_then(|i| h.get(i + 1)).copied()
-                    }) == Some(Area::Hermes),
-            );
-            // Its rows as the phone's tab has them: the connection in use
-            // atop (the switcher, which comes with the connection list a
-            // moment after the section), Scheduled Agents above the chats
-            // when the connection runs them, Hidden Chats last. Go to a
-            // section once they are in.
-            let hermes_rows = |cx: &mut App| -> Vec<SidebarItem> {
-                rows(cx)
-                    .into_iter()
-                    .skip_while(|r| {
-                        !matches!(
-                            r,
-                            SidebarItem::AreaHeader {
-                                area: Area::Hermes,
-                                ..
-                            }
-                        )
-                    })
-                    .skip(1)
-                    .take_while(|r| !matches!(r, SidebarItem::AreaHeader { .. }))
-                    .collect()
+            // A history of its own: the switcher at the bottom left picks
+            // it; the account's list holds no Hermes heading.
+            let shown = |cx: &mut App| -> Option<History> {
+                cx.try_global::<AppState>()
+                    .and_then(|s| s.main_view.clone())
+                    .and_then(|v| v.read(cx).sidebar.read(cx).shown_history(cx))
             };
-            let switcher = wait_until(cx, Duration::from_secs(30), |cx| {
-                matches!(
-                    hermes_rows(cx).first(),
-                    Some(SidebarItem::HermesConnection { .. })
-                )
-            })
-            .await;
-            pass &= ok("the connection in use heads Hermes's section", switcher);
+            let added = wait_until(cx, Duration::from_secs(30), |cx| shown(cx).is_some()).await;
+            pass &= ok(
+                "Hermes is a history beside the account's, not a section after its chats \
+                 (capabilities.changed)",
+                added
+                    && cx.update(shown) == Some(History::Chats)
+                    && !cx.update(headings).iter().any(|(a, _)| *a == Area::Hermes),
+            );
+            // Go › Hermes: its list, bare, as the phone's tab has it: the
+            // connection in use atop (which comes with the connection list
+            // a moment after), Scheduled Agents above the chats when the
+            // connection runs them, Hidden Chats last.
             in_main(cx, |mw, window, cx| {
                 mw.sidebar
                     .update(cx, |s, cx| s.go_to_area(Area::Hermes, window, cx))
             });
-            settle(cx, 800).await;
-            let in_view = in_main(cx, |mw, _, cx| {
-                mw.sidebar
-                    .read(cx)
-                    .row_near_top(&KeyRow::Area(Area::Hermes))
-            });
+            let switcher = wait_until(cx, Duration::from_secs(30), |cx| {
+                matches!(rows(cx).first(), Some(SidebarItem::HermesConnection { .. }))
+            })
+            .await;
             pass &= ok(
-                "Go to a section brings its heading to the top",
-                in_view == Some(true),
+                "Go › Hermes shows Hermes's list, the connection in use atop",
+                switcher && cx.update(shown) == Some(History::Hermes),
             );
-            let laid = cx.update(hermes_rows);
+            settle(cx, 800).await;
+            let laid = cx.update(rows);
+            pass &= ok(
+                "Hermes's list has no heading of its own",
+                !laid
+                    .iter()
+                    .any(|r| matches!(r, SidebarItem::AreaHeader { .. })),
+            );
             let at = |want: &dyn Fn(&AreaItem) -> bool| {
                 laid.iter().position(|r| r.area_item().is_some_and(want))
             };
@@ -688,7 +670,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                 },
             );
             pass &= ok(
-                "Hidden Chats closes the section",
+                "Hidden Chats closes the list",
                 laid.last().and_then(SidebarItem::area_item) == Some(&AreaItem::HermesHidden),
             );
             shoot_main(dir, "sections-hermes", cx).await;
@@ -697,10 +679,13 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                 call::<methods::HermesSaveSettings>(&edit(false), cx).await,
             );
             let gone = wait_until(cx, Duration::from_secs(30), |cx| {
-                !headings(cx).iter().any(|(a, _)| *a == Area::Hermes)
+                shown(cx).is_none()
+                    && !rows(cx)
+                        .iter()
+                        .any(|r| matches!(r, SidebarItem::HermesConnection { .. }))
             })
             .await;
-            pass &= ok("and goes when it is off", gone);
+            pass &= ok("and goes when it is off, with the switcher", gone);
         }
         _ => pass &= ok("FAKE_HERMES_URL and FAKE_HERMES_KEY in the env file", false),
     }

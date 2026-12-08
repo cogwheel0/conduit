@@ -5,7 +5,8 @@
 //! area's own sections (`chats.pinned`, `chats.date.today`). A key no
 //! section answers to any more (an area that became a top row) is kept as
 //! it is and means nothing. Beside them, the workspace section and the
-//! terminal server the top rows last opened. Each account
+//! terminal server the top rows last opened, and the history the list
+//! showed last (with Hermes beside the account). Each account
 //! (an Open WebUI account by id; the Direct, Hermes and demo setups by
 //! kind) keeps its own, as the phone keeps each account's tab. Saved a
 //! moment after a change, so a run of clicks writes once.
@@ -33,6 +34,10 @@ pub struct SectionState {
     /// The terminal server last opened (the Terminal row opens it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal: Option<String>,
+    /// The history the list showed last (`chats` or `hermes`), with Hermes
+    /// set up beside the account; none (an older file): the chats.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history: Option<String>,
 }
 
 /// The file: each account's sections, by scope.
@@ -138,6 +143,21 @@ impl SectionsStore {
     /// The terminal server last opened, by id.
     pub fn last_terminal(&self) -> Option<&str> {
         self.state().and_then(|s| s.terminal.as_deref())
+    }
+
+    /// The history the list showed last, by id.
+    pub fn last_history(&self) -> Option<&str> {
+        self.state().and_then(|s| s.history.as_deref())
+    }
+
+    /// Remembers the history the list shows, for this account.
+    pub fn set_last_history(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.scope.is_empty() || self.last_history() == Some(id) {
+            return;
+        }
+        let state = self.file.accounts.entry(self.scope.clone()).or_default();
+        state.history = Some(id.to_string());
+        self.changed(cx);
     }
 
     /// Workspace section `id` was opened. Nothing is kept before the
@@ -255,6 +275,8 @@ mod tests {
             assert!(s.is_collapsed("chats.pinned") && s.is_collapsed("notes"));
             assert!(s.shows_all("channels"));
             assert_eq!(s.last_workspace(), None);
+            assert_eq!(s.last_history(), None, "an older file: the chats");
+            s.set_last_history("hermes", cx);
             s.set_last_workspace("prompts", cx);
             s.set_last_terminal("box", cx);
             s.set_scope("direct".into(), cx);
@@ -271,6 +293,8 @@ mod tests {
         assert_eq!(keys(&a.show_all), ["automations", "channels", "notes"]);
         assert_eq!(a.workspace.as_deref(), Some("prompts"));
         assert_eq!(a.terminal.as_deref(), Some("box"));
+        assert_eq!(a.history.as_deref(), Some("hermes"));
+        assert_eq!(again.file.accounts["direct"].history, None);
         assert!(
             again.file.accounts["direct"]
                 .collapsed

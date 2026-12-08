@@ -524,6 +524,29 @@ fn is_hermes_agent(model: &ModelSummary) -> bool {
     model.id.starts_with("hermes:agent:")
 }
 
+/// The model a New Chat takes from `list` for the history the sidebar shows
+/// (with Hermes beside the account), when the one it has is the other
+/// history's: on Hermes's side a Hermes agent (the first the picker
+/// offers), on the account's side the account's default, else the first
+/// of its own models. `None` when the pick already belongs, or there is
+/// nothing to pick.
+pub fn model_for_history(list: &ModelList, hermes: bool) -> Option<String> {
+    let belongs = |id: &str| id.starts_with("hermes:agent:") == hermes;
+    if list.selected_id.as_deref().is_some_and(belongs) {
+        return None;
+    }
+    let default = list
+        .default_id
+        .as_deref()
+        .filter(|id| !hermes && belongs(id));
+    default
+        .into_iter()
+        .chain(list.featured_ids.iter().map(String::as_str))
+        .chain(list.models.iter().map(|m| m.id.as_str()))
+        .find(|id| belongs(id))
+        .map(String::from)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComposerEvent {
     /// A file could not be added or uploaded.
@@ -8635,6 +8658,52 @@ mod tests {
     /// A new Hermes chat whose own models are still out is not asked about
     /// with the model the last chat selected: a file waits for this chat's
     /// models, and the gateway is asked for its own.
+    /// New Chat's model for the history the sidebar shows: kept when it
+    /// belongs, else a Hermes agent on Hermes's side, the account's default
+    /// (or its first own model) on the other.
+    #[test]
+    fn a_new_chat_takes_a_model_of_the_history_shown() {
+        let list = |selected: &str, default: Option<&str>| -> ModelList {
+            serde_json::from_value(serde_json::json!({
+                "models": [
+                    {"id": "kestrel", "name": "Kestrel"},
+                    {"id": "wren", "name": "Wren"},
+                    {"id": "hermes:agent:default", "name": "Hermes"},
+                ],
+                "featuredIds": ["wren", "hermes:agent:default"],
+                "selectedId": selected,
+                "defaultId": default,
+            }))
+            .unwrap()
+        };
+        let pick = |l: &ModelList, hermes| model_for_history(l, hermes);
+        assert_eq!(pick(&list("kestrel", None), false), None, "it belongs");
+        assert_eq!(
+            pick(&list("kestrel", None), true).as_deref(),
+            Some("hermes:agent:default")
+        );
+        assert_eq!(pick(&list("hermes:agent:default", None), true), None);
+        assert_eq!(
+            pick(&list("hermes:agent:default", Some("kestrel")), false).as_deref(),
+            Some("kestrel"),
+            "the account's default"
+        );
+        assert_eq!(
+            pick(&list("hermes:agent:default", None), false).as_deref(),
+            Some("wren"),
+            "the picker's first own model"
+        );
+        assert_eq!(
+            pick(
+                &list("hermes:agent:default", Some("hermes:agent:default")),
+                false
+            )
+            .as_deref(),
+            Some("wren"),
+            "a Hermes default is not the account's"
+        );
+    }
+
     #[gpui_kit::test]
     fn a_new_hermes_chats_files_wait_for_its_own_model(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();

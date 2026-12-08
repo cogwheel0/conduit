@@ -26,7 +26,7 @@ use conduit_protocol::{
     TerminalServerDto,
 };
 
-use crate::stores::navigation::{Area, AreaItem, WorkspaceSection};
+use crate::stores::navigation::{Area, AreaItem, Selection, WorkspaceSection};
 
 /// The date section a chat sits under, as the phone groups its chats (and
 /// Notes its notes): Today, Yesterday, Previous 7 Days, Previous 30 Days,
@@ -430,6 +430,104 @@ pub fn top_rows(areas: &[Area]) -> Vec<TopRow> {
                 .filter(|row| row.area().is_some_and(|a| areas.contains(&a))),
         )
         .collect()
+}
+
+/// A history the list can show: the account's chats (Open WebUI, LibreChat
+/// or Direct) or Hermes's sessions. With both set up the list shows one at
+/// a time, as the phone's sidebar does, and a switcher picks it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum History {
+    Chats,
+    Hermes,
+}
+
+impl History {
+    /// Its stored name (the sections file's `history`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Chats => "chats",
+            Self::Hermes => "hermes",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        [Self::Chats, Self::Hermes]
+            .into_iter()
+            .find(|h| h.id() == id)
+    }
+
+    /// The other history.
+    pub fn other(self) -> Self {
+        match self {
+            Self::Chats => Self::Hermes,
+            Self::Hermes => Self::Chats,
+        }
+    }
+
+    /// The history `selection` belongs to: a Hermes session (or its chat)
+    /// and Hermes's other rows are Hermes's; a chat, a note and a channel
+    /// the account's. A new chat and the top rows' panes belong to neither.
+    pub fn of_selection(selection: &Selection) -> Option<Self> {
+        match selection {
+            Selection::Chat(id) if crate::stores::areas::is_hermes_chat(id) => Some(Self::Hermes),
+            Selection::Chat(_) => Some(Self::Chats),
+            Selection::New { .. } => None,
+            Selection::Area(item) => match item.area() {
+                Area::Hermes => Some(Self::Hermes),
+                Area::Notes | Area::Channels => Some(Self::Chats),
+                _ => None,
+            },
+        }
+    }
+}
+
+/// The histories `areas` holds, from the core's tab rule as the capabilities
+/// carry it (`visibleSidebarTabIds`: Chats unless Hermes is the only
+/// backend, Hermes while it is set up).
+pub fn histories(areas: &[Area]) -> Vec<History> {
+    let mut out = vec![];
+    if areas.contains(&Area::Chats) {
+        out.push(History::Chats);
+    }
+    if areas.contains(&Area::Hermes) {
+        out.push(History::Hermes);
+    }
+    out
+}
+
+/// The history the list shows: none to choose with one or none; else the
+/// one chosen last in this window (a switch, or the history of what was
+/// opened), else the history of what is on screen, else the one this
+/// account showed last, else the account's chats.
+pub fn shown_history(
+    histories: &[History],
+    chosen: Option<History>,
+    on_screen: Option<History>,
+    remembered: Option<History>,
+) -> Option<History> {
+    if histories.len() < 2 {
+        return None;
+    }
+    [chosen, on_screen, remembered]
+        .into_iter()
+        .flatten()
+        .find(|h| histories.contains(h))
+        .or(Some(History::Chats))
+}
+
+/// The areas the list holds while `shown` is the history it shows: the
+/// account's side leaves Hermes out, Hermes's side is Hermes alone (shown
+/// bare, as in a Hermes-only setup). With no switcher, `areas` as they are.
+pub fn history_areas(areas: &[Area], shown: Option<History>) -> Vec<Area> {
+    match shown {
+        None => areas.to_vec(),
+        Some(History::Chats) => areas
+            .iter()
+            .copied()
+            .filter(|a| *a != Area::Hermes)
+            .collect(),
+        Some(History::Hermes) => vec![Area::Hermes],
+    }
 }
 
 /// The areas the scrolling list holds: those no top row stands for, and
@@ -2509,6 +2607,180 @@ mod tests {
             .key(),
             "chats.date.2025-03"
         );
+    }
+
+    /// With an account (or LibreChat, or Direct) and Hermes both set up,
+    /// the list shows one history at a time: the account's side holds
+    /// every section but Hermes, Hermes's side its rows alone, bare. One
+    /// history: no switcher, the list as it was.
+    #[test]
+    fn each_setup_has_its_histories_and_each_side_its_rows() {
+        use crate::stores::areas::visible_areas;
+        use conduit_protocol::Capabilities;
+        let admin = Capabilities {
+            notes: true,
+            channels: true,
+            ..Default::default()
+        };
+        let with = |c: &Capabilities| Capabilities {
+            hermes: true,
+            ..c.clone()
+        };
+        let hermes_only = Capabilities {
+            hermes: true,
+            hermes_only: true,
+            ..Default::default()
+        };
+        let chats_only = Capabilities::default();
+        use History::*;
+        let table: [(&str, Capabilities, Vec<History>); 5] = [
+            ("Open WebUI", admin.clone(), vec![Chats]),
+            ("Open WebUI and Hermes", with(&admin), vec![Chats, Hermes]),
+            ("LibreChat or Direct", chats_only.clone(), vec![Chats]),
+            (
+                "LibreChat or Direct, and Hermes",
+                with(&chats_only),
+                vec![Chats, Hermes],
+            ),
+            ("Hermes only", hermes_only, vec![Hermes]),
+        ];
+        for (setup, caps, want) in table {
+            assert_eq!(histories(&visible_areas(&caps)), want, "{setup}");
+        }
+        // What each side lists, for an account with Hermes beside it.
+        let channels: [ChannelSummary; 1] =
+            [serde_json::from_value(serde_json::json!({"id": "c1", "name": "c1"})).unwrap()];
+        let lists = AreaLists {
+            channels: Some(&channels),
+            ..Default::default()
+        };
+        let areas = list_areas(&visible_areas(&with(&admin)), None);
+        let side = |shown: Option<History>| {
+            labels(&compose(
+                &history_areas(&areas, shown),
+                ChatParts {
+                    models: vec![],
+                    folders: vec![],
+                    chats: vec![SidebarItem::Header(Section::Pinned), chat_item("c1")],
+                },
+                |a| area_rows(a, &lists, false, false),
+                |_| false,
+            ))
+        };
+        assert_eq!(
+            side(Some(Chats)),
+            [
+                "[channels]",
+                r#"Channel("c1")"#,
+                "[chats]",
+                "<Pinned>",
+                "c1"
+            ]
+        );
+        // Hermes's rows bare: the switcher names the side.
+        assert_eq!(side(Some(Hermes)), ["Loading"]);
+        // No switcher (one history): every area, as before.
+        assert_eq!(
+            side(None),
+            [
+                "[channels]",
+                r#"Channel("c1")"#,
+                "[chats]",
+                "<Pinned>",
+                "c1",
+                "[hermes]",
+                "Loading"
+            ]
+        );
+    }
+
+    /// Which history shows: the one chosen last here (a switch, or what
+    /// was opened), else that of what is on screen, else the account's
+    /// last, else its chats; nothing with one history.
+    #[test]
+    fn the_history_shown_is_chosen_then_on_screen_then_remembered() {
+        use History::*;
+        let both = [Chats, Hermes];
+        type Row = (
+            &'static str,
+            Option<History>,
+            Option<History>,
+            Option<History>,
+            Option<History>,
+        );
+        let table: [Row; 7] = [
+            (
+                "nothing known: the account's chats",
+                None,
+                None,
+                None,
+                Some(Chats),
+            ),
+            ("an older file (no key)", None, None, None, Some(Chats)),
+            ("remembered", None, None, Some(Hermes), Some(Hermes)),
+            (
+                "the chat on screen beats the file",
+                None,
+                Some(Chats),
+                Some(Hermes),
+                Some(Chats),
+            ),
+            (
+                "a Hermes session on screen",
+                None,
+                Some(Hermes),
+                None,
+                Some(Hermes),
+            ),
+            (
+                "a switch beats what is on screen",
+                Some(Hermes),
+                Some(Chats),
+                None,
+                Some(Hermes),
+            ),
+            (
+                "a switch beats the file",
+                Some(Chats),
+                None,
+                Some(Hermes),
+                Some(Chats),
+            ),
+        ];
+        for (case, chosen, on_screen, remembered, want) in table {
+            assert_eq!(
+                shown_history(&both, chosen, on_screen, remembered),
+                want,
+                "{case}"
+            );
+        }
+        // One history (or none): no switcher, whatever was kept.
+        assert_eq!(
+            shown_history(&[Chats], Some(Hermes), None, Some(Hermes)),
+            None
+        );
+        assert_eq!(shown_history(&[Hermes], None, None, None), None);
+        // What belongs to which side.
+        let of = |s: Selection| History::of_selection(&s);
+        assert_eq!(of(Selection::Chat("c1".into())), Some(Chats));
+        assert_eq!(of(Selection::Chat("local:hermes_s1".into())), Some(Hermes));
+        assert_eq!(
+            of(Selection::Area(AreaItem::HermesSession("s1".into()))),
+            Some(Hermes)
+        );
+        assert_eq!(
+            of(Selection::Area(AreaItem::HermesBot("b".into()))),
+            Some(Hermes)
+        );
+        assert_eq!(
+            of(Selection::Area(AreaItem::Channel("c".into()))),
+            Some(Chats)
+        );
+        assert_eq!(of(Selection::Area(AreaItem::Note("n".into()))), Some(Chats));
+        assert_eq!(of(Selection::Area(AreaItem::Calendar)), None);
+        assert_eq!(of(Selection::New { temporary: false }), None);
+        assert_eq!(History::from_id(Hermes.id()), Some(Hermes));
+        assert_eq!(History::from_id("elsewhere"), None);
     }
 
     /// Each setup's top rows, list sections and Go sections (⌘1…), from
