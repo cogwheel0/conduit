@@ -322,7 +322,9 @@ public final class HermesSessionsModel: ObservableObject {
     listAgain = true
     guard listing == nil else { return }
     listing = Task {
-      while listAgain {
+      // One queued before a switch of connection waits for its end, which
+      // lists anew.
+      while listAgain, !switching {
         listAgain = false
         await listOnce()
       }
@@ -347,7 +349,7 @@ public final class HermesSessionsModel: ObservableObject {
     readJobsAgain = true
     guard scheduling == nil else { return }
     scheduling = Task {
-      while readJobsAgain {
+      while readJobsAgain, !switching {
         readJobsAgain = false
         let asking = askStatusAgain || status == nil
         askStatusAgain = false

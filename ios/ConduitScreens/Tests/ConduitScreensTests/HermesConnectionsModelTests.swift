@@ -346,6 +346,31 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     XCTAssertEqual(ids(model), ["header:conversations", "session:x"])
   }
 
+  func testReadsQueuedBeforeAPickAreNotSentWhileItSwitches() async {
+    let model = await opened("a")
+    host.hold(Methods.HermesSessions.self)
+    host.hold(Methods.HermesStatus.self)
+    // A read of each on its way, and another of each queued behind it.
+    host.send(.hermesChanged(HermesChanged(connection: "other")), named: "hermes.changed")
+    await settle()
+    host.send(.hermesChanged(HermesChanged(connection: "other")), named: "hermes.changed")
+    await settle()
+    let asked = host.calls.count
+
+    model.connectionSwitching()
+    host.release(Methods.HermesSessions.self)
+    host.release(Methods.HermesStatus.self)
+    await settle()
+    XCTAssertEqual(host.calls.count, asked, "the queued reads wait for the switch to end")
+    XCTAssertEqual(ids(model), [], "the last connection's rows do not come back")
+    XCTAssertEqual(model.content, .loading)
+
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("x")]))
+    model.connectionChanged()
+    await model.settled()
+    XCTAssertEqual(ids(model), ["header:conversations", "session:x"])
+  }
+
   func testASearchShowingIsAskedAgainWithoutTheLastConnectionsHits() async {
     let model = await opened("a")
     host.answer(
