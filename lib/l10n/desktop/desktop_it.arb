@@ -2648,5 +2648,11 @@
   "desktopAdminServerDefault": "Predefinito del server",
   "desktopAdminLimitInvalid": "Inserisci un numero intero maggiore di 0 o lascia il campo vuoto.",
   "desktopAdminSettingsAskEncryptedTitle": "Chiudere le conversazioni cifrate di tutti?",
-  "desktopAdminSettingsAskEncrypted": "Ogni conversazione cifrata in corso viene chiusa per tutti. Il server non ne conserva alcun contenuto."
+  "desktopAdminSettingsAskEncrypted": "Ogni conversazione cifrata in corso viene chiusa per tutti. Il server non ne conserva alcun contenuto.",
+  "desktopAdminAddModelEllipsis": "Aggiungi modello…",
+  "desktopAdminModelNotAvailable": "{id} (non disponibile)",
+  "desktopAdminDefaultModelsHelp": "Le nuove chat iniziano con questi modelli. I modelli predefiniti di un gruppo li sostituiscono per i suoi membri, e il modello predefinito di una persona sostituisce entrambi.",
+  "desktopAdminPinnedModelsHelp": "L’app web di Open WebUI li fissa nella barra laterale di chi non ha fissato modelli propri.",
+  "desktopAdminModelsNone": "Nessuno",
+  "desktopAdminGroupDefaultModelsHelp": "I membri senza un modello predefinito proprio iniziano le nuove chat con questi. Per un membro di più gruppi con modelli predefiniti, gruppi superiori compresi, valgono quelli del gruppo più interno; senza nessuno, quelli del server. Salvare una modifica disconnette le app aperte di ogni membro."
 }

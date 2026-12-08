@@ -11430,7 +11430,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "share": "members",
   "memberCount": 3,
   "updatedAt": 1796452828,
-  "customPermissions": true
+  "customPermissions": true,
+  "defaultModels": [
+    "model-lark",
+    "model-wren"
+  ]
 }''',
 
   'adminGroupListQuery': r'''
@@ -11448,7 +11452,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "groupDescription": "",
       "memberCount": 0,
       "updatedAt": 0,
-      "customPermissions": false
+      "customPermissions": false,
+      "defaultModels": []
     },
     {
       "id": "group-2",
@@ -11458,7 +11463,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "share": "noOne",
       "memberCount": 0,
       "updatedAt": 0,
-      "customPermissions": false
+      "customPermissions": false,
+      "defaultModels": []
     }
   ]
 }''',
@@ -11479,7 +11485,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "groupDescription": "",
     "memberCount": 0,
     "updatedAt": 0,
-    "customPermissions": false
+    "customPermissions": false,
+    "defaultModels": []
   }
 }''',
 
@@ -11505,6 +11512,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "key": "tools",
       "value": true
     }
+  ],
+  "defaultModels": [
+    "model-heron"
   ]
 }''',
 
@@ -11722,7 +11732,10 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'adminSettingValue': r'''
 {
-  "text": "user"
+  "ids": [
+    "model-lark",
+    "model-wren"
+  ]
 }''',
 
   'adminSetting': r'''
@@ -11738,12 +11751,20 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'adminSettingsQuery': r'''
 {
-  "accountId": "account-1"
+  "accountId": "account-1",
+  "object": "models"
+}''',
+
+  'adminModelRef': r'''
+{
+  "id": "model-lark",
+  "name": "Lark"
 }''',
 
   'adminSettings': r'''
 {
   "accountId": "account-1",
+  "object": "config",
   "settings": [
     {
       "key": "DEFAULT_USER_ROLE",
@@ -11767,7 +11788,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "Harbour Crew"
     }
   ],
-  "groupsUnread": false
+  "groupsUnread": false,
+  "serverModels": [],
+  "serverModelsUnread": false
 }''',
 
   'adminSettingChange': r'''
@@ -11784,6 +11807,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   'adminSettingsEdit': r'''
 {
   "accountId": "account-1",
+  "object": "config",
   "changes": [
     {
       "key": "ADMIN_EMAIL",
@@ -11809,9 +11833,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "notKnown": [],
   "read": {
     "accountId": "account-1",
+    "object": "models",
     "settings": [],
     "groups": [],
-    "groupsUnread": true
+    "groupsUnread": false,
+    "serverModels": [
+      {
+        "id": "model-lark",
+        "name": "Lark"
+      }
+    ],
+    "serverModelsUnread": false
   }
 }''',
 
@@ -11830,7 +11862,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "groupDescription": "",
       "memberCount": 0,
       "updatedAt": 0,
-      "customPermissions": false
+      "customPermissions": false,
+      "defaultModels": []
     }
   },
   "droppedUserIds": [

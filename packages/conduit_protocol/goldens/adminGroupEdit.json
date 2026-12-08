@@ -10,5 +10,8 @@
       "key": "tools",
       "value": true
     }
+  ],
+  "defaultModels": [
+    "model-heron"
   ]
 }

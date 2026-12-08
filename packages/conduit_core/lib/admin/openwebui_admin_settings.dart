@@ -30,7 +30,24 @@ enum OpenWebUiAdminSettingKind {
   /// The server's public address: free text, sent as typed, empty as `''`
   /// (the server takes no null for it).
   url,
+
+  /// Model ids, in order: stored as one comma-joined string, read as the
+  /// server's readers split it (trimmed, empties dropped), each once.
+  modelIds,
 }
+
+/// The objects the admin settings come from, each read and saved whole on
+/// its own route: the admin config (`/api/v1/auths/admin/config`) and the
+/// models config (`/api/v1/configs/models`). A save changes one of them.
+enum OpenWebUiAdminSettingsObject { config, models }
+
+/// The object [key] belongs to.
+OpenWebUiAdminSettingsObject openWebUiAdminSettingObject(String key) =>
+    _modelsKeys.contains(key)
+    ? OpenWebUiAdminSettingsObject.models
+    : OpenWebUiAdminSettingsObject.config;
+
+const Set<String> _modelsKeys = {'DEFAULT_MODELS', 'DEFAULT_PINNED_MODELS'};
 
 /// The admin settings Conduit edits in Open WebUI's admin config
 /// (`GET/POST /api/v1/auths/admin/config`), by the server's own field
@@ -68,6 +85,8 @@ const Map<String, OpenWebUiAdminSettingKind> openWebUiAdminSettingKinds = {
   'ENABLE_USER_STATUS': OpenWebUiAdminSettingKind.flag,
   'RESPONSE_WATERMARK': OpenWebUiAdminSettingKind.text,
   'WEBUI_URL': OpenWebUiAdminSettingKind.url,
+  'DEFAULT_MODELS': OpenWebUiAdminSettingKind.modelIds,
+  'DEFAULT_PINNED_MODELS': OpenWebUiAdminSettingKind.modelIds,
 };
 
 /// The value of a setting that, when a save turns it to that value, asks
@@ -130,6 +149,10 @@ enum OpenWebUiAdminSettingProblem {
 
   /// A channel response mode the server doesn't take.
   responseMode,
+
+  /// A model id that is empty or holds a comma (the list is stored
+  /// comma-joined, so it couldn't be read back).
+  modelId,
 }
 
 /// The settings Conduit edits, from an admin config read: each one the
@@ -143,6 +166,9 @@ Map<String, Object> openWebUiAdminSettingsShown(Map<String, Object?> read) => {
 
 Object _shown(OpenWebUiAdminSettingKind kind, Object? raw) => switch (kind) {
   OpenWebUiAdminSettingKind.flag => raw == true,
+  OpenWebUiAdminSettingKind.modelIds => _ids(
+    raw is String ? raw.split(',') : (raw is List ? raw : const []),
+  ),
   _ => raw is String ? raw : (raw == null ? '' : '$raw'),
 };
 
@@ -154,6 +180,12 @@ OpenWebUiAdminSettingProblem? openWebUiAdminSettingProblem(
 ) {
   final kind = openWebUiAdminSettingKinds[key];
   if (kind == null) return OpenWebUiAdminSettingProblem.unknownKey;
+  if (kind == OpenWebUiAdminSettingKind.modelIds) {
+    if (value is! List<String>) return OpenWebUiAdminSettingProblem.wrongKind;
+    return value.any((id) => id.trim().isEmpty || id.contains(','))
+        ? OpenWebUiAdminSettingProblem.modelId
+        : null;
+  }
   if ((kind == OpenWebUiAdminSettingKind.flag) != (value is bool) ||
       (value is! bool && value is! String)) {
     return OpenWebUiAdminSettingProblem.wrongKind;
@@ -194,7 +226,7 @@ Set<String> openWebUiAdminSettingsChangedElsewhere(
   final now = openWebUiAdminSettingsShown(fresh);
   return {
     for (final MapEntry(:key, :value) in seen.entries)
-      if (now[key] != value) key,
+      if (!_same(now[key], value)) key,
   };
 }
 
@@ -240,6 +272,7 @@ Object? _sent(OpenWebUiAdminSettingKind kind, Object value) => switch (kind) {
   OpenWebUiAdminSettingKind.responseMode ||
   OpenWebUiAdminSettingKind.url => value,
   OpenWebUiAdminSettingKind.limit => _limit((value as String).trim()),
+  OpenWebUiAdminSettingKind.modelIds => _ids(value as List).join(','),
   OpenWebUiAdminSettingKind.group => (value as String).trim(),
   OpenWebUiAdminSettingKind.text => (value as String).isEmpty ? null : value,
   OpenWebUiAdminSettingKind.email =>
@@ -257,10 +290,32 @@ Set<String> openWebUiAdminSettingsNotAsSent(
   final now = openWebUiAdminSettingsShown(after);
   return {
     for (final MapEntry(:key, :value) in changes.entries)
-      if (now[key] != _shownSent(openWebUiAdminSettingKinds[key]!, value)) key,
+      if (!_same(now[key], _shownSent(openWebUiAdminSettingKinds[key]!, value)))
+        key,
   };
 }
 
 /// [value] as a read shows it once the server stored it as sent.
 Object _shownSent(OpenWebUiAdminSettingKind kind, Object value) =>
     _shown(kind, _sent(kind, value));
+
+/// [raw]'s ids as the server's readers take them: trimmed, empties
+/// dropped, each once (its first place kept).
+List<String> _ids(List<Object?> raw) => [
+  ...{
+    for (final id in raw)
+      if (id is String && id.trim().isNotEmpty) id.trim(),
+  },
+];
+
+/// Two shown values are the same: lists by their items in order.
+bool _same(Object? a, Object? b) {
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+  return a == b;
+}

@@ -531,7 +531,17 @@ void main() {
         final child =
             Map<String, dynamic>.from(_groupFixture('group_child') as Map)
               ..['data'] = {
-                'config': {'share': 'friends-of-friends'},
+                'config': {
+                  'share': 'friends-of-friends',
+                  'default_models': [
+                    'model-lark',
+                    ' model-wren ',
+                    7,
+                    '',
+                    '  ',
+                    'model-lark',
+                  ],
+                },
               }
               ..['permissions'] = {
                 'chat': {'edit': false},
@@ -547,8 +557,23 @@ void main() {
         check(night.share).isNull();
         check(night.customPermissions).isFalse();
         check(night.memberCount).equals(1);
+        // Default models: the ids the group stores, trimmed, each once in
+        // its first place, anything else dropped (as the server takes them);
+        // none when it stores none. Its data stays as read.
+        check(night.defaultModels).deepEquals(['model-lark', 'model-wren']);
+        check(groups.first.defaultModels).isEmpty();
         check(night.data).deepEquals({
-          'config': {'share': 'friends-of-friends'},
+          'config': {
+            'share': 'friends-of-friends',
+            'default_models': [
+              'model-lark',
+              ' model-wren ',
+              7,
+              '',
+              '  ',
+              'model-lark',
+            ],
+          },
         });
         server.answer('GET', '/api/v1/groups/id/gone', 404, {
           'detail': "We could not find what you're looking for :/",
@@ -679,6 +704,51 @@ void main() {
                       'default_models': ['model-lark'],
                     },
                     'badge': 'harbour',
+                  },
+                },
+              ),
+              (
+                // The server merges `data.config` onto the stored one: the
+                // rest of it goes back as read, the list replaced.
+                'default models',
+                () => api.updateAdminGroup(
+                  'g1',
+                  name: 'Night Shift',
+                  description: '',
+                  defaultModels: ['model-heron', 'model-lark'],
+                  data: const {
+                    'config': {
+                      'share': 'members',
+                      'default_models': ['model-lark'],
+                    },
+                  },
+                  authSnapshot: snapshot,
+                ),
+                {
+                  'name': 'Night Shift',
+                  'description': '',
+                  'data': {
+                    'config': {
+                      'share': 'members',
+                      'default_models': ['model-heron', 'model-lark'],
+                    },
+                  },
+                },
+              ),
+              (
+                'default models cleared',
+                () => api.updateAdminGroup(
+                  'g1',
+                  name: 'Night Shift',
+                  description: '',
+                  defaultModels: const [],
+                  authSnapshot: snapshot,
+                ),
+                {
+                  'name': 'Night Shift',
+                  'description': '',
+                  'data': {
+                    'config': {'default_models': <String>[]},
                   },
                 },
               ),

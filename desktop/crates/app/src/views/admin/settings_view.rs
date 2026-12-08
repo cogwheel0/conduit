@@ -16,13 +16,15 @@ use conduit_components::views::kit::{
     Button, Switch, bare_input, field_frame, grouped_section, setting_row_notes,
 };
 use conduit_protocol::{
-    AdminReadFailure, AdminSettingValue, AdminSettings, AdminSettingsResult, methods,
+    AdminReadFailure, AdminSettingValue, AdminSettings, AdminSettingsObject, AdminSettingsResult,
+    methods,
 };
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Context, Entity, Role, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, App, Context, Entity, Role, SharedString, Task, Window, div, px};
 
-use super::settings::{Ask, Page, ReadSaid, SettingsNotice};
+use super::model_list_view;
+use super::settings::{Ask, Page, ReadSaid, SettingsNotice, page_of};
 use super::{AdminWindow, Section, message_pane, session_ended};
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -53,6 +55,10 @@ const WEBUI_URL: &str = "WEBUI_URL";
 const ROLE_MENU: &str = "admin-settings-role";
 const GROUP_MENU: &str = "admin-settings-group";
 const MODE_MENU: &str = "admin-settings-response-mode";
+/// The Add Model… menus' prefix; the setting's key follows.
+const ADD_MODEL_MENU: &str = "admin-settings-add-model-";
+const DEFAULT_MODELS: &str = "DEFAULT_MODELS";
+const PINNED_MODELS: &str = "DEFAULT_PINNED_MODELS";
 
 /// The settings typed into, each with a field of its own.
 pub(super) const TEXT_FIELDS: [&str; 10] = [
@@ -115,6 +121,8 @@ const LIMITS: [&str; 4] = [SKILL_READ, SKILL_PREVIEW, CHAT_READ, TOOL_OUTPUT];
 /// A row's label, as the page draws it and a notice names it.
 fn label(key: &str, l: &L10n) -> String {
     match key {
+        DEFAULT_MODELS => l.server_default_models_label(),
+        PINNED_MODELS => l.desktop_pinned_models(),
         SIGN_UPS => l.desktop_admin_allow_sign_ups(),
         DEFAULT_ROLE => l.desktop_admin_default_role(),
         DEFAULT_GROUP => l.desktop_admin_default_group(),
@@ -223,6 +231,7 @@ fn text(t: &str) -> AdminSettingValue {
     AdminSettingValue {
         flag: None,
         text: Some(t.to_string()),
+        ids: None,
     }
 }
 
@@ -230,16 +239,31 @@ fn flag(on: bool) -> AdminSettingValue {
     AdminSettingValue {
         flag: Some(on),
         text: None,
+        ids: None,
     }
 }
 
+/// The Add Model… menu of a model list setting, by the setting.
+fn add_menu(key: &str) -> String {
+    format!("{ADD_MODEL_MENU}{key}")
+}
+
 impl AdminWindow {
-    /// Reads the settings (on first showing the page, after a change
+    /// Reads `object`'s settings (on first showing its page, after a change
     /// elsewhere, Try Again). An answer to an older read is dropped.
-    pub(super) fn read_settings(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn read_settings(&mut self, object: AdminSettingsObject, cx: &mut Context<Self>) {
         let generation = self.groups.next_read();
-        let request = self.settings.request(generation);
+        let request = self.settings.request(object, generation);
         self.send_settings_read(request, cx);
+    }
+
+    /// A settings call's task slot: one per object, so a read of one never
+    /// ends the other's.
+    fn settings_task(&mut self, object: AdminSettingsObject) -> &mut Option<Task<()>> {
+        match object {
+            AdminSettingsObject::Models => &mut self._models_settings,
+            _ => &mut self._settings,
+        }
     }
 
     /// Check Again after a save left settings not known: a read that keeps
@@ -249,7 +273,7 @@ impl AdminWindow {
             return;
         };
         let call = cx.background_spawn(self.rpc(cx).call::<methods::AdminSettingsCheck>(&edit));
-        self._settings = Some(cx.spawn(async move |this, cx| {
+        *self.settings_task(page.object()) = Some(cx.spawn(async move |this, cx| {
             let result = call.await;
             let _ = this.update(cx, |this, cx| {
                 match result {
@@ -276,7 +300,7 @@ impl AdminWindow {
             return;
         };
         let call = cx.background_spawn(self.rpc(cx).call::<methods::AdminSettingsGet>(&query));
-        self._settings = Some(cx.spawn(async move |this, cx| {
+        *self.settings_task(query.object) = Some(cx.spawn(async move |this, cx| {
             let result = call.await;
             let _ = this.update(cx, |this, cx| {
                 let reply = match result {
@@ -289,9 +313,12 @@ impl AdminWindow {
                         }
                         AdminSettings {
                             account_id: query.account_id.clone(),
+                            object: query.object,
                             settings: vec![],
                             groups: vec![],
                             groups_unread: false,
+                            server_models: vec![],
+                            server_models_unread: false,
                             failure: Some(AdminReadFailure::Unreachable),
                         }
                     }
@@ -322,6 +349,12 @@ impl AdminWindow {
         choice: &SettingsChoice,
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Some(key) = choice.menu.strip_prefix(ADD_MODEL_MENU) {
+            if self.settings.add_id(key, &choice.value) {
+                cx.notify();
+            }
+            return true;
+        }
         let key = match choice.menu.as_str() {
             ROLE_MENU => DEFAULT_ROLE,
             GROUP_MENU => DEFAULT_GROUP,
@@ -416,11 +449,9 @@ impl AdminWindow {
                 let made_in = match page {
                     Page::General => Section::General,
                     Page::Authentication => Section::Authentication,
+                    Page::Models => Section::Models,
                 };
-                if this.ended_in(made_in) {
-                    let shown = this.section;
-                    this.refresh_section(shown, cx);
-                }
+                let refresh = this.ended_in(made_in);
                 match result {
                     Ok(result) => {
                         this.settings.adopt_save(result);
@@ -429,6 +460,19 @@ impl AdminWindow {
                         log::warn!("admin.settings.save: {}", e.code.as_str());
                         this.settings.save_failed();
                     }
+                }
+                // Only now, the save settled: no settings read starts while
+                // one is out, and a page of the other object entered
+                // meanwhile has nothing else to read it (the save's answer
+                // brings only its own object).
+                if refresh {
+                    let shown = this.section;
+                    this.refresh_section(shown, cx);
+                }
+                // The server's models, held back while the save was out,
+                // for a model list on screen.
+                if this.model_list_shown() {
+                    this.ask_catalog(cx);
                 }
                 cx.notify();
             });
@@ -462,8 +506,9 @@ impl AdminWindow {
         let l = cx.l10n().clone();
         let t = cx.conduit().clone();
         let view = cx.entity().downgrade();
-        if self.settings.read.is_none() {
-            return match self.settings.said {
+        let object = page.object();
+        if self.settings.read_of(object).is_none() {
+            return match self.settings.said_of(object) {
                 Some(_) => {
                     let again = view.clone();
                     message_pane(
@@ -471,7 +516,7 @@ impl AdminWindow {
                         Some((
                             l.desktop_try_again(),
                             Rc::new(move |_, _, cx| {
-                                let _ = again.update(cx, |v, cx| v.read_settings(cx));
+                                let _ = again.update(cx, |v, cx| v.read_settings(object, cx));
                             }),
                         )),
                         &t,
@@ -485,11 +530,12 @@ impl AdminWindow {
         let sections = match page {
             Page::General => self.general_sections(window, cx),
             Page::Authentication => self.authentication_sections(window, cx),
+            Page::Models => self.models_sections(cx),
         };
         let s = &self.settings;
 
         // What the page says about its latest read, with Try Again.
-        let said = match s.said {
+        let said = match s.said_of(object) {
             Some(ReadSaid::Failed(_)) => Some(l.desktop_admin_settings_read_again_failed()),
             Some(ReadSaid::GroupsUnread) => Some(l.desktop_admin_settings_groups_unread()),
             None => None,
@@ -516,7 +562,7 @@ impl AdminWindow {
                     Button::new("admin-settings-try-again", l.desktop_try_again())
                         .disabled(saving)
                         .on_click(Rc::new(move |_, _, cx| {
-                            let _ = again.update(cx, |v, cx| v.read_settings(cx));
+                            let _ = again.update(cx, |v, cx| v.read_settings(object, cx));
                         })),
                 )
         });
@@ -642,7 +688,7 @@ impl AdminWindow {
                 label(key, &l),
                 on,
             )
-            .disabled(!s.editable())
+            .disabled(!s.editable(page_of(key)))
             .on_click(Rc::new(move |_, _, cx| {
                 let _ = toggle.update(cx, |v, cx| v.toggle_setting(key, cx));
             })),
@@ -663,12 +709,106 @@ impl AdminWindow {
         let field = text_field(
             self.settings_field(key),
             &name,
-            !self.settings.editable(),
+            !self.settings.editable(page_of(key)),
             width,
             window,
             cx,
         );
         setting_row_notes(name.clone(), notes, field, cx)
+    }
+
+    /// Settings › Models: the default models and the pinned models, each an
+    /// ordered list edited in place.
+    fn models_sections(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let l = cx.l10n().clone();
+        let locked = !self.settings.editable(Page::Models);
+        let models = self.settings.catalog();
+        let mut sections = vec![];
+        // Under a read of the page that failed, the page's own Try Again.
+        if self.settings.said_of(AdminSettingsObject::Models).is_none() {
+            let again = cx.entity().downgrade();
+            sections.extend(model_list_view::unread_line(
+                "admin-settings-models",
+                models,
+                self.settings.saving,
+                Rc::new(move |cx| {
+                    let _ =
+                        again.update(cx, |v, cx| v.read_settings(AdminSettingsObject::Models, cx));
+                }),
+                cx,
+            ));
+        }
+        for (key, help) in [
+            (DEFAULT_MODELS, l.desktop_admin_default_models_help()),
+            (PINNED_MODELS, l.desktop_admin_pinned_models_help()),
+        ] {
+            if !self.settings.shows(key) {
+                continue;
+            }
+            let ids = self.settings.ids(key);
+            let (moves, removes) = (cx.entity().downgrade(), cx.entity().downgrade());
+            let actions = model_list_view::RowActions {
+                on_move: Rc::new(move |id, by, cx| {
+                    let _ = moves.update(cx, |v, cx| {
+                        if v.settings.move_id(key, id, by) {
+                            cx.notify();
+                        }
+                    });
+                }),
+                on_remove: Rc::new(move |id, cx| {
+                    let _ = removes.update(cx, |v, cx| {
+                        if v.settings.remove_id(key, id) {
+                            cx.notify();
+                        }
+                    });
+                }),
+            };
+            let mut rows = model_list_view::rows(
+                &format!("admin-settings-{key}"),
+                &ids,
+                models,
+                locked,
+                &actions,
+                &l,
+                cx,
+            );
+            if ids.is_empty() {
+                rows.push(
+                    setting_row_notes(l.desktop_admin_models_none(), vec![], div(), cx)
+                        .into_any_element(),
+                );
+            }
+            let add =
+                div()
+                    .w_full()
+                    .px(px(12.))
+                    .py(px(8.))
+                    .flex()
+                    .child(model_list_view::add_button(
+                        &add_menu(key),
+                        &ids,
+                        models,
+                        locked,
+                        &l,
+                    ));
+            rows.push(self.server_line(key, add, cx));
+            // The list as one group named for it: the section title isn't in
+            // the accessibility tree, and both lists hold an Add Model….
+            sections.push(
+                div()
+                    .id(SharedString::from(format!("admin-settings-{key}-list")))
+                    .role(Role::Group)
+                    .aria_label(SharedString::from(label(key, &l)))
+                    .child(grouped_section(
+                        Some(label(key, &l).into()),
+                        rows,
+                        Some(help.into()),
+                        cx,
+                    ))
+                    .into_any_element(),
+            );
+        }
+        sections
     }
 
     /// Settings › General: Features, Limits, Server.
@@ -763,7 +903,8 @@ impl AdminWindow {
         };
         let l = cx.l10n();
         let t = cx.conduit();
-        let line = l.desktop_admin_settings_now_on_server(&server_value(key, &now, s, l));
+        let line =
+            l.desktop_admin_settings_now_on_server(&server_value(key, &now, s, s.catalog(), l));
         div()
             .flex()
             .flex_col()
@@ -930,8 +1071,19 @@ fn server_value(
     key: &str,
     v: &AdminSettingValue,
     s: &super::settings::SettingsState,
+    models: super::settings::Catalog<'_>,
     l: &L10n,
 ) -> String {
+    if let Some(ids) = &v.ids {
+        if ids.is_empty() {
+            return l.desktop_admin_models_none();
+        }
+        return ids
+            .iter()
+            .map(|id| model_list_view::model_label(id, models, l))
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
     if let Some(on) = v.flag {
         return if on {
             l.switch_on_label()

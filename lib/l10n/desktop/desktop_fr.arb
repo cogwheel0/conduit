@@ -2648,5 +2648,11 @@
   "desktopAdminServerDefault": "Valeur du serveur",
   "desktopAdminLimitInvalid": "Saisissez un nombre entier supérieur à 0, ou laissez le champ vide.",
   "desktopAdminSettingsAskEncryptedTitle": "Mettre fin aux conversations chiffrées de tout le monde ?",
-  "desktopAdminSettingsAskEncrypted": "Toute conversation chiffrée en cours prend fin pour tout le monde. Le serveur n’en conserve aucun contenu."
+  "desktopAdminSettingsAskEncrypted": "Toute conversation chiffrée en cours prend fin pour tout le monde. Le serveur n’en conserve aucun contenu.",
+  "desktopAdminAddModelEllipsis": "Ajouter un modèle…",
+  "desktopAdminModelNotAvailable": "{id} (indisponible)",
+  "desktopAdminDefaultModelsHelp": "Les nouvelles discussions commencent avec ces modèles. Les modèles par défaut d’un groupe les remplacent pour ses membres, et le modèle par défaut propre à une personne remplace les deux.",
+  "desktopAdminPinnedModelsHelp": "L’application web d’Open WebUI les épingle dans la barre latérale de toute personne qui n’a pas épinglé ses propres modèles.",
+  "desktopAdminModelsNone": "Aucun",
+  "desktopAdminGroupDefaultModelsHelp": "Les membres sans modèle par défaut propre commencent leurs nouvelles discussions avec ceux-ci. Pour un membre de plusieurs groupes ayant des modèles par défaut, groupes parents compris, ceux du groupe le plus profond s’appliquent ; sans aucun, ceux du serveur. Enregistrer une modification déconnecte les apps ouvertes de chaque membre."
 }
