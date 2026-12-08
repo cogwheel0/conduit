@@ -2,6 +2,7 @@
 // ignore_for_file: public_member_api_docs, avoid_print
 
 // Dart imports:
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -35,6 +36,7 @@ class SileroV5Model implements VadModel {
   OrtValue? _stateOrt;
   bool _stateNeedsReset = true;
   bool _released = false;
+  Future<void> _serial = Future<void>.value();
 
   SileroV5Model._(
     this._session,
@@ -115,7 +117,11 @@ class SileroV5Model implements VadModel {
   }
 
   @override
-  Future<SpeechProbabilities> process(Float32List frame) async {
+  Future<SpeechProbabilities> process(Float32List frame) {
+    return _serialized(() => _processSerialized(frame));
+  }
+
+  Future<SpeechProbabilities> _processSerialized(Float32List frame) async {
     if (_released) {
       throw StateError('SileroV5Model has been released');
     }
@@ -204,14 +210,28 @@ class SileroV5Model implements VadModel {
   }
 
   @override
-  Future<void> release() async {
-    if (_released) return;
+  Future<void> release() {
+    if (_released) return _serial;
     _released = true;
-    final state = _stateOrt;
-    _stateOrt = null;
-    await _disposeQuietly(state);
-    await _disposeQuietly(_srOrt);
-    await _session.close();
+    return _serialized(() async {
+      final state = _stateOrt;
+      _stateOrt = null;
+      await _disposeQuietly(state);
+      await _disposeQuietly(_srOrt);
+      await _session.close();
+    });
+  }
+
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _serial = _serial.whenComplete(() async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
   }
 
   static Future<void> _disposeQuietly(OrtValue? value) async {
