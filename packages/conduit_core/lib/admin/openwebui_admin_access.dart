@@ -65,6 +65,35 @@ bool openWebUiAdminGroupsOffered({
   );
 }
 
+/// Whether a group change that takes edit access away (a parent move, a
+/// member's removal, a group's deletion) also unassigns folder tasks from
+/// the people who lose it: only on a server known, by a config read for
+/// [activeServerId], to be [ServerVersionCompat.groupChangeUnassignsTasksVersion]
+/// or newer. Unlike the gates that fail open, an unknown version says
+/// nothing, so no sentence claims what an older server doesn't do.
+bool openWebUiGroupChangesUnassignTasks({
+  required String? activeServerId,
+  required String? configServerId,
+  required String? version,
+}) =>
+    activeServerId != null &&
+    configServerId == activeServerId &&
+    ServerVersionCompat.knownAtLeast(
+          version,
+          ServerVersionCompat.groupChangeUnassignsTasksVersion,
+        ) ==
+        true;
+
+/// [openWebUiGroupChangesUnassignTasks] for the account in use.
+final openWebUiGroupChangesUnassignTasksProvider = Provider<bool>((ref) {
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  return openWebUiGroupChangesUnassignTasks(
+    activeServerId: ref.watch(activeServerProvider).asData?.value?.id,
+    configServerId: config?.serverId,
+    version: config?.version,
+  );
+});
+
 /// The permission switches hidden with their server feature, for the
 /// account in use ([openWebUiPermissionsHidden]).
 final openWebUiPermissionsHiddenProvider = Provider<Set<(String, String)>>(

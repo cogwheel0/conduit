@@ -2603,7 +2603,25 @@ void main() {
   });
 
   test('a group made, deleted, and given members: each read back, and an '
-      'add names the people the server dropped', () async {
+      'add names the people the server dropped; the list says whether such '
+      'changes unassign tasks', () async {
+    // Only a server known to be 0.14.0 or newer unassigns tasks on a group
+    // change; a version not read says nothing.
+    owui.answer('GET', '/api/v1/groups/', 200, [group('g-new')]);
+    for (final (version, unassigns) in <(String?, bool)>[
+      ('0.14.0', true),
+      ('0.13.5', false),
+      (null, false),
+    ]) {
+      _Config.served = BackendConfig(serverId: _account, version: version);
+      container.invalidate(backendConfigProvider);
+      await container.read(backendConfigProvider.future);
+      final list = await admin.listGroups(
+        const AdminGroupListQuery(accountId: _account),
+      );
+      check(because: '$version', list.groups).length.equals(1);
+      check(because: '$version', list.unassignsTasks).equals(unassigns);
+    }
     owui.answer('POST', '/api/v1/groups/create', 200, group('g-new'));
     owui.answer('GET', '/api/v1/groups/id/g-new', 200, group('g-new'));
     final created = await admin.createGroup(

@@ -2655,5 +2655,6 @@
   "desktopAdminDefaultModelsHelp": "Nové chaty začínají s těmito modely. Výchozí modely skupiny je pro její členy nahrazují a vlastní výchozí model dané osoby nahrazuje obojí.",
   "desktopAdminPinnedModelsHelp": "Webová aplikace Open WebUI je připne do postranního panelu každému, kdo si nepřipnul vlastní modely.",
   "desktopAdminModelsNone": "Žádné",
-  "desktopAdminGroupDefaultModelsHelp": "Členové bez vlastního výchozího modelu začínají nové chaty s těmito. U člena více skupin s výchozími modely, včetně nadřazených, platí modely nejhlubší skupiny; bez nich modely serveru. Uložení změny odpojí otevřené aplikace všech členů."
+  "desktopAdminGroupDefaultModelsHelp": "Členové bez vlastního výchozího modelu začínají nové chaty s těmito. U člena více skupin s výchozími modely, včetně nadřazených, platí modely nejhlubší skupiny; bez nich modely serveru. Uložení změny odpojí otevřené aplikace všech členů.",
+  "desktopAdminGroupChangeUnassignsTasks": "Lidé, kteří kvůli této změně už nemohou upravovat složku, přestanou být přiřazeni k jejím úkolům a nedozví se o tom."
 }

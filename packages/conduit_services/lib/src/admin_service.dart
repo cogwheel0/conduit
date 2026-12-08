@@ -352,6 +352,9 @@ final class AdminService {
       return AdminGroupList(
         accountId: q.accountId,
         groups: [for (final g in groups) _group(g)],
+        unassignsTasks: _container.read(
+          openWebUiGroupChangesUnassignTasksProvider,
+        ),
       );
     } on OpenWebUiAdminException catch (e) {
       _stillIn(q.accountId, session, api, snapshot);

@@ -2655,5 +2655,6 @@
   "desktopAdminDefaultModelsHelp": "Neue Chats beginnen mit diesen Modellen. Die Standardmodelle einer Gruppe ersetzen sie für ihre Mitglieder, und das eigene Standardmodell einer Person ersetzt beide.",
   "desktopAdminPinnedModelsHelp": "Die Web-App von Open WebUI heftet diese in der Seitenleiste aller an, die keine eigenen Modelle angeheftet haben.",
   "desktopAdminModelsNone": "Keine",
-  "desktopAdminGroupDefaultModelsHelp": "Mitglieder ohne eigenes Standardmodell beginnen neue Chats mit diesen. Ist ein Mitglied in mehreren Gruppen mit Standardmodellen, übergeordnete eingeschlossen, gelten die der tiefsten Gruppe; ohne solche die des Servers. Das Sichern einer Änderung trennt die geöffneten Apps aller Mitglieder."
+  "desktopAdminGroupDefaultModelsHelp": "Mitglieder ohne eigenes Standardmodell beginnen neue Chats mit diesen. Ist ein Mitglied in mehreren Gruppen mit Standardmodellen, übergeordnete eingeschlossen, gelten die der tiefsten Gruppe; ohne solche die des Servers. Das Sichern einer Änderung trennt die geöffneten Apps aller Mitglieder.",
+  "desktopAdminGroupChangeUnassignsTasks": "Wer durch diese Änderung einen Ordner nicht mehr bearbeiten kann, wird von dessen Aufgaben abgezogen und nicht benachrichtigt."
 }
