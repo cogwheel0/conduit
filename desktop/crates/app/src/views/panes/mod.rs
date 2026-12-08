@@ -30,12 +30,11 @@ use conduit_components::theme::ConduitTheme;
 use conduit_components::views::focus::ControlExt as _;
 use conduit_components::views::kit::{IconButton, heading};
 use conduit_components::views::shell::toolbar_capsule;
-use conduit_components::window::{
-    TOOLBAR_HEIGHT, TRAFFIC_LIGHTS_WIDTH, leading_room, trailing_room,
-};
+use conduit_components::window::{TOOLBAR_HEIGHT, leading_room, trailing_room};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FontWeight, Role, SharedString, Subscription, Window, div, px,
+    AnyElement, App, Context, ElementId, Entity, FontWeight, Role, SharedString, Subscription,
+    Window, div, px,
 };
 
 use crate::actions::ToggleSidebar;
@@ -43,6 +42,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::AreaItem;
+use crate::stores::session::CapabilitiesRead;
 use crate::views::main_window::SidebarReveal;
 use crate::views::notes::area::NotesArea;
 use crate::views::sidebar::{area_label, item_icon, item_title};
@@ -204,6 +204,95 @@ impl AreaPane {
     }
 }
 
+impl AreaPane {
+    /// What the pane shows for `item` now, the selection following (not a
+    /// step of history) so the pane, its switcher and the sidebar agree:
+    /// * a workspace section the account may no longer manage (Back to it
+    ///   after its permission went) shows as the Workspace row would open
+    ///   it;
+    /// * the workspace waiting for its sections shows the section once they
+    ///   are known;
+    /// * Terminal's page with nothing to open shows the server once one can.
+    fn settled_item(&self, item: AreaItem, cx: &mut Context<Self>) -> AreaItem {
+        let shown = match &item {
+            AreaItem::Workspace(section) => {
+                let allowed = crate::stores::areas::workspace_sections(
+                    &self.stores.session.read(cx).capabilities(),
+                );
+                crate::views::sidebar_model::workspace_target(Some(*section), &allowed)
+                    .map(AreaItem::Workspace)
+            }
+            AreaItem::WorkspaceSections => {
+                crate::views::sidebar::workspace_shown(&self.stores, cx).map(AreaItem::Workspace)
+            }
+            AreaItem::TerminalServers => {
+                match crate::views::sidebar::terminal_state(&self.stores, cx) {
+                    crate::views::sidebar_model::TerminalRow::Opens(id) => {
+                        Some(AreaItem::Terminal(id))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        match shown {
+            Some(shown) if shown != item => {
+                let navigation = self.stores.navigation.clone();
+                let from = item.clone();
+                let to = shown.clone();
+                cx.defer(move |cx| navigation.update(cx, |n, cx| n.replace_item(&from, to, cx)));
+                shown
+            }
+            _ => item,
+        }
+    }
+}
+
+/// A destination's page while it has nothing to show, in its old sidebar
+/// section's words: being read, could not be read (Try Again), or nothing
+/// to open.
+pub fn state_page(
+    id: &'static str,
+    text: String,
+    retry: Option<conduit_components::views::kit::ClickHandler>,
+    t: &ConduitTheme,
+    l: &L10n,
+) -> AnyElement {
+    let r = t.roles;
+    div()
+        .id("area-pane-body")
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(10.))
+        .px(px(32.))
+        .pb(px(TOOLBAR_HEIGHT))
+        .child(
+            div()
+                .id(id)
+                .role(Role::Status)
+                .aria_label(SharedString::from(text.clone()))
+                .max_w(px(480.))
+                .text_center()
+                .text_size(px(t.metrics.control))
+                .text_color(r.text_subtle)
+                .child(SharedString::from(text)),
+        )
+        .when_some(retry, |d, retry| {
+            d.child(
+                conduit_components::views::kit::Button::new(
+                    ElementId::Name(format!("{id}-retry").into()),
+                    l.desktop_try_again(),
+                )
+                .on_click(retry),
+            )
+        })
+        .into_any_element()
+}
+
 /// `item`'s title, from the account's lists ("Untitled" until listed).
 pub fn title_of(item: &AreaItem, stores: &Stores, cx: &App) -> String {
     let areas = stores.areas.read(cx);
@@ -231,6 +320,8 @@ pub fn title_of(item: &AreaItem, stores: &Stores, cx: &App) -> String {
             .or_else(|| Some(id.clone())),
         AreaItem::AllNotes
         | AreaItem::Workspace(_)
+        | AreaItem::WorkspaceSections
+        | AreaItem::TerminalServers
         | AreaItem::Calendar
         | AreaItem::Automations => None,
     };
@@ -288,6 +379,7 @@ impl Render for AreaPane {
             self.room = None;
             return div().size_full().bg(r.content).into_any_element();
         };
+        let item = self.settled_item(item, cx);
         let returning = self.last_item.as_ref() == Some(&item);
         self.last_item = Some(item.clone());
         channels::sync(self, Some(&item), window, cx);
@@ -354,6 +446,30 @@ impl Render for AreaPane {
                 Some(pane) => terminal::pane(pane),
                 None => placeholder(&item, &title, &t, &l),
             },
+            // Waiting for the sections the account may manage; or there
+            // are none after all (the row has gone too).
+            // Says it is loading only while the read is out: a failed read
+            // says so, and Try Again asks again.
+            AreaItem::WorkspaceSections => {
+                let session = self.stores.session.read(cx);
+                if !session.capabilities().workspace {
+                    state_page("workspace-none", l.workspace_denied(), None, &t, &l)
+                } else if session.capabilities_read() == CapabilitiesRead::Failed {
+                    let session = self.stores.session.downgrade();
+                    state_page(
+                        "workspace-failed",
+                        l.desktop_action_failed(),
+                        Some(Rc::new(move |_, _, cx| {
+                            let _ = session.update(cx, |s, cx| s.refresh_capabilities(cx));
+                        })),
+                        &t,
+                        &l,
+                    )
+                } else {
+                    state_page("workspace-loading", l.loading_short(), None, &t, &l)
+                }
+            }
+            AreaItem::TerminalServers => terminal::servers_state(&self.stores, &t, &l, cx),
             AreaItem::Calendar => {
                 calendar::pane(&mut self.calendar, returning, &self.stores, window, cx)
                     .into_any_element()
@@ -380,6 +496,20 @@ impl Render for AreaPane {
         let blocks = style.is_some();
         let gnome = style == Some(ChromeStyle::Gnome);
         let trailing_pad = trailing_room(reveal >= 1., cx);
+        // The centred title (and the workspace's switcher) keeps clear of
+        // the controls at both ends.
+        // GNOME's toggle (its 34-pt capsule) after window buttons on the
+        // leading side can reach past the lights' inset.
+        let leading_end = if gnome { inset + 34. } else { 0. };
+        let centre = workspace::centre_inset(leading_end, trailing_pad);
+        let switcher = match &item {
+            AreaItem::Workspace(section) => {
+                let content = f32::from(window.viewport_size().width) - covered;
+                let room = content - 2. * centre;
+                workspace::switcher(&self.stores, *section, room, window, cx)
+            }
+            _ => None,
+        };
         let keys = conduit_components::views::focus::hints(cx);
         let room_actions = match &item {
             AreaItem::HermesRoom(id) => Some(crate::views::hermes_room::toolbar_actions(
@@ -431,15 +561,15 @@ impl Render for AreaPane {
                         .absolute()
                         .top_0()
                         .bottom_0()
-                        .left(px(TRAFFIC_LIGHTS_WIDTH + 48.))
-                        .right(px(TRAFFIC_LIGHTS_WIDTH + 48.))
+                        .left(px(centre))
+                        .right(px(centre))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(match &item {
+                        .child(match (&item, switcher) {
                             // A room names itself with its bots' faces and who
                             // is at work; a click opens Room Info.
-                            AreaItem::HermesRoom(id) => div()
+                            (AreaItem::HermesRoom(id), _) => div()
                                 .when(blocks, |d| d.occlude())
                                 .child(crate::views::hermes_room::toolbar_title(
                                     &self.stores,
@@ -447,6 +577,11 @@ impl Render for AreaPane {
                                     &t,
                                     cx,
                                 ))
+                                .into_any_element(),
+                            // The workspace's sections, the one shown chosen.
+                            (_, Some(switcher)) => div()
+                                .when(blocks, |d| d.occlude())
+                                .child(switcher)
                                 .into_any_element(),
                             _ => div()
                                 .id("area-pane-title")

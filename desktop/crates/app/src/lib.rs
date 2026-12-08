@@ -1270,6 +1270,7 @@ fn with_active_window(cx: &mut App, f: impl FnOnce(&mut gpui_kit::Window) + 'sta
 
 fn register_actions(cx: &mut App) {
     views::chat::remote_image::register(cx);
+    views::panes::workspace::register(cx);
     // Once the key's own update has finished (see `close_admin`).
     cx.on_action(|_: &Quit, cx| cx.defer(quit_app));
     cx.on_action(|_: &About, cx| open_settings(Some(Tab::About), cx));

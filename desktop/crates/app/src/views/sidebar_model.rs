@@ -323,6 +323,165 @@ pub enum Hint {
     Failed,
 }
 
+/// A fixed row at the top of the sidebar, above the search field: New
+/// Chat, then the destinations the account may use, as Open WebUI's and
+/// Hermes Desktop's sidebars lead with them. They never scroll.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TopRow {
+    NewChat,
+    /// Every note: the notes list pane.
+    Notes,
+    /// One row for the workspace: the section last opened.
+    Workspace,
+    Calendar,
+    ScheduledTasks,
+    /// A terminal server's pane: the one last opened.
+    Terminal,
+}
+
+impl TopRow {
+    /// The destinations, in the order the rows show them.
+    pub const DESTINATIONS: [Self; 5] = [
+        Self::Notes,
+        Self::Workspace,
+        Self::Calendar,
+        Self::ScheduledTasks,
+        Self::Terminal,
+    ];
+
+    /// The area whose capability shows the row (New Chat has none).
+    pub fn area(self) -> Option<Area> {
+        match self {
+            Self::NewChat => None,
+            Self::Notes => Some(Area::Notes),
+            Self::Workspace => Some(Area::Workspace),
+            Self::Calendar => Some(Area::Calendar),
+            Self::ScheduledTasks => Some(Area::Automations),
+            Self::Terminal => Some(Area::Terminal),
+        }
+    }
+
+    pub fn of_area(area: Area) -> Option<Self> {
+        Self::DESTINATIONS
+            .into_iter()
+            .find(|row| row.area() == Some(area))
+    }
+
+    /// The row whose pane shows `item`, when a top row's does (a note the
+    /// Notes section does not list is the Notes row's).
+    pub fn of_item(item: &AreaItem) -> Option<Self> {
+        match item {
+            AreaItem::AllNotes | AreaItem::Note(_) => Some(Self::Notes),
+            AreaItem::Workspace(_) | AreaItem::WorkspaceSections => Some(Self::Workspace),
+            AreaItem::Calendar => Some(Self::Calendar),
+            AreaItem::Automations => Some(Self::ScheduledTasks),
+            AreaItem::Terminal(_) | AreaItem::TerminalServers => Some(Self::Terminal),
+            _ => None,
+        }
+    }
+
+    /// Its element and AccessKit id.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::NewChat => "new-chat",
+            Self::Notes => "notes",
+            Self::Workspace => "workspace",
+            Self::Calendar => "calendar",
+            Self::ScheduledTasks => "scheduled-tasks",
+            Self::Terminal => "terminal",
+        }
+    }
+}
+
+/// The top rows for the areas the account may use: New Chat always, then
+/// each destination whose area shows.
+pub fn top_rows(areas: &[Area]) -> Vec<TopRow> {
+    std::iter::once(TopRow::NewChat)
+        .chain(
+            TopRow::DESTINATIONS
+                .into_iter()
+                .filter(|row| row.area().is_some_and(|a| areas.contains(&a))),
+        )
+        .collect()
+}
+
+/// The areas the scrolling list holds: those no top row stands for, and
+/// Notes while a note is pinned (its section lists pinned notes only, as
+/// Open WebUI's does; every note is the Notes row's).
+pub fn list_areas(areas: &[Area], notes: Option<&[NoteSummary]>) -> Vec<Area> {
+    let pinned = notes.is_some_and(|n| n.iter().any(|n| n.pinned));
+    areas
+        .iter()
+        .copied()
+        .filter(|area| match area {
+            Area::Notes => pinned,
+            Area::Workspace | Area::Calendar | Area::Automations | Area::Terminal => false,
+            Area::Chats | Area::Hermes | Area::Channels => true,
+        })
+        .collect()
+}
+
+/// The section the Workspace row opens: the one last opened while the
+/// account may still manage it, else the first it may.
+pub fn workspace_target(
+    remembered: Option<WorkspaceSection>,
+    allowed: &[WorkspaceSection],
+) -> Option<WorkspaceSection> {
+    remembered
+        .filter(|s| allowed.contains(s))
+        .or_else(|| allowed.first().copied())
+}
+
+/// The terminal server the Terminal row opens: the one last opened while
+/// it is listed, else the first. A server that needs a saved chat is the
+/// composer's only: the page opens a terminal outside any chat.
+pub fn terminal_target(
+    terminals: Option<&[TerminalServerDto]>,
+    remembered: Option<&str>,
+) -> Option<String> {
+    let page: Vec<&TerminalServerDto> = terminals
+        .into_iter()
+        .flatten()
+        .filter(|t| !t.requires_saved_chat)
+        .collect();
+    remembered
+        .and_then(|id| page.iter().find(|t| t.id == id))
+        .or_else(|| page.first())
+        .map(|t| t.id.clone())
+}
+
+/// What the Terminal row can do now, as the old Terminal section showed
+/// it: open a server, or say the list is being read, could not be read,
+/// or holds no server the page can open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TerminalRow {
+    Opens(String),
+    Reading,
+    /// The list could not be read (and none is held): Try Again.
+    Failed,
+    /// Listed, but every server needs a saved chat (the composer's only),
+    /// or there are none: the old section's empty line.
+    NoneToOpen,
+}
+
+/// [`TerminalRow`] for the servers listed (`None`: not read yet),
+/// whether the last read failed, and the server opened last.
+pub fn terminal_row(
+    terminals: Option<&[TerminalServerDto]>,
+    failed: bool,
+    remembered: Option<&str>,
+) -> TerminalRow {
+    // A server the list holds opens, whatever the last read did; with none
+    // to open, a failed read says so (and Try Again asks again), even over
+    // a list kept from before.
+    match terminal_target(terminals, remembered) {
+        Some(id) => TerminalRow::Opens(id),
+        None if failed => TerminalRow::Failed,
+        None if terminals.is_some() => TerminalRow::NoneToOpen,
+        None => TerminalRow::Reading,
+    }
+}
+
 /// How many items a long area lists before its Show All row, as Finder's
 /// and Mail's sidebars keep a long section short.
 pub const AREA_FIRST: usize = 5;
@@ -394,11 +553,8 @@ pub struct AreaLists<'a> {
     pub hermes_connection: Option<(&'a str, usize)>,
     /// The connection runs scheduled agents: their row.
     pub hermes_jobs: bool,
-    pub terminals: Option<&'a [TerminalServerDto]>,
     /// The areas whose list could not be read.
     pub failed: &'a [Area],
-    /// The workspace sections the account may manage.
-    pub workspace: &'a [WorkspaceSection],
     /// Hermes's Bot Mode bots (none: no Bots group).
     pub bots: &'a [HermesBotDto],
     /// Hermes's Group Chats (`None`, or not available: no Rooms group).
@@ -642,17 +798,18 @@ pub fn area_rows(area: Area, lists: &AreaLists, all: bool, archived: bool) -> Ve
     };
     match area {
         Area::Chats => vec![],
-        // All Notes first, as Mail's All Inboxes: the list pane, with
-        // search and the time groups. It shows while the list loads or is
-        // empty too, where New Note is.
-        Area::Notes => std::iter::once(SidebarItem::AreaRow(AreaRow::of(AreaItem::AllNotes)))
-            .chain(listed(area, lists.notes, all, missing(area), |n| AreaRow {
+        // The pinned notes, as Open WebUI's Notes section: every note is
+        // the Notes row's (the list pane).
+        Area::Notes => {
+            let pinned: Option<Vec<&NoteSummary>> =
+                lists.notes.map(|n| n.iter().filter(|n| n.pinned).collect());
+            listed(area, pinned.as_deref(), all, missing(area), |n| AreaRow {
                 title: n.title.clone(),
                 updated_at_ms: Some(n.updated_at_ms),
-                pinned: n.pinned,
+                pinned: true,
                 ..AreaRow::of(AreaItem::Note(n.id.clone()))
-            }))
-            .collect(),
+            })
+        }
         Area::Channels => listed(area, lists.channels, all, missing(area), |c| AreaRow {
             // A direct message is titled by the people in it.
             title: if c.title.trim().is_empty() {
@@ -665,21 +822,6 @@ pub fn area_rows(area: Area, lists: &AreaLists, all: bool, archived: bool) -> Ve
             dimmed: c.muted,
             ..AreaRow::of(AreaItem::Channel(c.id.clone()))
         }),
-        Area::Terminal => {
-            // The page opens a terminal outside any chat: one that needs a
-            // saved chat is the composer's only.
-            let page: Option<Vec<&TerminalServerDto>> = lists
-                .terminals
-                .map(|t| t.iter().filter(|t| !t.requires_saved_chat).collect());
-            listed(area, page.as_deref(), all, missing(area), |t| AreaRow {
-                title: if t.name.trim().is_empty() {
-                    t.id.clone()
-                } else {
-                    t.name.clone()
-                },
-                ..AreaRow::of(AreaItem::Terminal(t.id.clone()))
-            })
-        }
         Area::Hermes => {
             // The phone's Hermes tab: the connection in use (its switcher),
             // Scheduled Agents, the bots, the rooms, then the conversations
@@ -756,13 +898,8 @@ pub fn area_rows(area: Area, lists: &AreaLists, all: bool, archived: bool) -> Ve
             out.push(SidebarItem::AreaRow(AreaRow::of(AreaItem::HermesHidden)));
             out
         }
-        Area::Workspace => lists
-            .workspace
-            .iter()
-            .map(|s| SidebarItem::AreaRow(AreaRow::of(AreaItem::Workspace(*s))))
-            .collect(),
-        Area::Calendar => vec![SidebarItem::AreaRow(AreaRow::of(AreaItem::Calendar))],
-        Area::Automations => vec![SidebarItem::AreaRow(AreaRow::of(AreaItem::Automations))],
+        // Top rows, not sections of the list ([`list_areas`]).
+        Area::Workspace | Area::Calendar | Area::Automations | Area::Terminal => vec![],
     }
 }
 
@@ -1637,18 +1774,19 @@ mod tests {
 
     #[test]
     fn a_long_area_lists_its_first_items_then_show_all() {
-        let notes: Vec<_> = (0..7).map(|i| note(&format!("n{i}"))).collect();
+        let notes: Vec<_> = (0..7)
+            .map(|i| conduit_protocol::NoteSummary {
+                pinned: true,
+                ..note(&format!("n{i}"))
+            })
+            .collect();
         let lists = AreaLists {
             notes: Some(&notes),
             ..Default::default()
         };
         let first = area_rows(Area::Notes, &lists, false, false);
-        // All Notes, the first few, Show All.
-        assert_eq!(first.len(), 1 + AREA_FIRST + 1);
-        assert_eq!(
-            first[0],
-            SidebarItem::AreaRow(AreaRow::of(AreaItem::AllNotes))
-        );
+        // The first few, Show All.
+        assert_eq!(first.len(), AREA_FIRST + 1);
         assert_eq!(
             first.last(),
             Some(&SidebarItem::ShowAll {
@@ -1657,7 +1795,7 @@ mod tests {
             })
         );
         let all = area_rows(Area::Notes, &lists, true, false);
-        assert_eq!(all.len(), 1 + 7 + 1, "every note, then Show Less");
+        assert_eq!(all.len(), 7 + 1, "every note, then Show Less");
         // Nothing listed yet, or nothing at all: a hint.
         assert_eq!(
             labels(&area_rows(
@@ -1679,6 +1817,24 @@ mod tests {
     }
 
     #[test]
+    fn the_notes_section_lists_pinned_notes_only() {
+        let pinned = |id: &str| conduit_protocol::NoteSummary {
+            pinned: true,
+            ..note(id)
+        };
+        let notes = [pinned("p1"), note("n1"), pinned("p2"), note("n2")];
+        let lists = AreaLists {
+            notes: Some(&notes),
+            ..Default::default()
+        };
+        // All notes are the Notes row's: the section holds the pinned ones.
+        assert_eq!(
+            labels(&area_rows(Area::Notes, &lists, false, false)),
+            [r#"Note("p1")"#, r#"Note("p2")"#]
+        );
+    }
+
+    #[test]
     fn an_area_whose_list_failed_offers_try_again() {
         let failed = AreaLists {
             failed: &[Area::Channels, Area::Hermes],
@@ -1687,11 +1843,6 @@ mod tests {
         for area in [Area::Channels, Area::Hermes] {
             assert_eq!(labels(&area_rows(area, &failed, false, false)), ["Failed"]);
         }
-        // All Notes leads the section whatever its list does.
-        assert_eq!(
-            labels(&area_rows(Area::Notes, &failed, false, false)),
-            ["AllNotes", "Loading"]
-        );
         // A list still held shows, whatever the last read did.
         let held = AreaLists {
             channels: Some(&[]),
@@ -1713,21 +1864,50 @@ mod tests {
             requires_saved_chat,
             device: false,
         };
-        let both = [terminal("box", false), terminal("per-chat", true)];
+        let both = [
+            terminal("per-chat", true),
+            terminal("box", false),
+            terminal("lab", false),
+        ];
         let only_chats = [terminal("per-chat", true)];
-        let rows = |terminals: &[TerminalServerDto]| {
-            labels(&area_rows(
-                Area::Terminal,
-                &AreaLists {
-                    terminals: Some(terminals),
-                    ..Default::default()
-                },
-                false,
-                false,
-            ))
-        };
-        assert_eq!(rows(&both), [r#"Terminal("box")"#]);
-        assert_eq!(rows(&only_chats), ["Empty"]);
+        // The first the page can open, or the one opened last.
+        assert_eq!(terminal_target(Some(&both), None).as_deref(), Some("box"));
+        assert_eq!(
+            terminal_target(Some(&both), Some("lab")).as_deref(),
+            Some("lab")
+        );
+        assert_eq!(
+            terminal_target(Some(&both), Some("per-chat")).as_deref(),
+            Some("box")
+        );
+        assert_eq!(
+            terminal_target(Some(&both), Some("gone")).as_deref(),
+            Some("box")
+        );
+        assert_eq!(terminal_target(Some(&only_chats), None), None);
+        assert_eq!(terminal_target(None, Some("box")), None);
+        // What the row says when there is nothing to open, as the old
+        // section did: reading, Try Again, or its empty line.
+        assert_eq!(
+            terminal_row(Some(&both), false, Some("lab")),
+            TerminalRow::Opens("lab".into())
+        );
+        assert_eq!(terminal_row(None, false, None), TerminalRow::Reading);
+        assert_eq!(terminal_row(None, true, Some("box")), TerminalRow::Failed);
+        assert_eq!(
+            terminal_row(Some(&only_chats), false, None),
+            TerminalRow::NoneToOpen
+        );
+        // A failed refresh over a kept list with nothing to open: the
+        // failure, not "none".
+        assert_eq!(
+            terminal_row(Some(&only_chats), true, None),
+            TerminalRow::Failed
+        );
+        assert_eq!(
+            terminal_row(Some(&both), true, None),
+            TerminalRow::Opens("box".into())
+        );
     }
 
     #[test]
@@ -1966,9 +2146,9 @@ mod tests {
     #[test]
     fn areas_compose_under_headings_and_a_lone_area_has_none() {
         let chats = vec![SidebarItem::Header(Section::Pinned), chat_item("c1")];
-        let workspace = [WorkspaceSection::Prompts];
+        let channels = [];
         let lists = AreaLists {
-            workspace: &workspace,
+            channels: Some(&channels),
             ..Default::default()
         };
         let rows_of = |a: Area| area_rows(a, &lists, false, false);
@@ -1982,16 +2162,16 @@ mod tests {
             labels(&compose(&[Area::Hermes], chats.clone(), rows_of, |_| false)),
             ["Loading"]
         );
-        let areas = [Area::Chats, Area::Workspace, Area::Calendar];
+        let areas = [Area::Chats, Area::Channels, Area::Hermes];
         assert_eq!(
-            labels(&compose(&areas, chats.clone(), rows_of, |a| a == Area::Calendar)),
+            labels(&compose(&areas, chats.clone(), rows_of, |a| a == Area::Hermes)),
             [
                 "[chats]",
                 "<Pinned>",
                 "c1",
-                "[workspace]",
-                "Workspace(Prompts)",
-                "[calendar closed]",
+                "[channels]",
+                "Empty",
+                "[hermes closed]",
             ]
         );
         // Every area keeps its own key, and the Chats sections theirs.
@@ -2004,6 +2184,160 @@ mod tests {
             .key(),
             "chats.date.2025-03"
         );
+    }
+
+    /// Each setup's top rows, list sections and Go sections (⌘1…), from
+    /// the capabilities the daemon reports for it. Go keeps 0.2.0's order
+    /// (the areas' own), so each number names what it named before.
+    #[test]
+    fn each_setup_has_its_top_rows_list_and_go_sections() {
+        use crate::stores::areas::visible_areas;
+        use TopRow::*;
+        use conduit_protocol::Capabilities;
+        let admin = Capabilities {
+            notes: true,
+            channels: true,
+            terminal: true,
+            workspace: true,
+            workspace_models: true,
+            calendar: true,
+            scheduled_tasks: true,
+            ..Default::default()
+        };
+        // An Open WebUI user without Notes, Workspace or the terminal.
+        let user = Capabilities {
+            channels: true,
+            calendar: true,
+            ..Default::default()
+        };
+        let both = Capabilities {
+            hermes: true,
+            ..admin.clone()
+        };
+        let hermes_only = Capabilities {
+            hermes: true,
+            hermes_only: true,
+            ..Default::default()
+        };
+        // LibreChat in charge and Direct only report no Open WebUI areas.
+        let chats_only = Capabilities::default();
+        let pinned = [conduit_protocol::NoteSummary {
+            pinned: true,
+            ..note("p1")
+        }];
+        let unpinned = [note("n1")];
+        type Row<'a> = (&'a str, &'a Capabilities, Vec<TopRow>, Vec<Area>, Vec<Area>);
+        let table: Vec<Row> = vec![
+            (
+                "admin",
+                &admin,
+                vec![
+                    NewChat,
+                    Notes,
+                    Workspace,
+                    Calendar,
+                    ScheduledTasks,
+                    Terminal,
+                ],
+                vec![Area::Chats, Area::Channels],
+                vec![
+                    Area::Chats,
+                    Area::Notes,
+                    Area::Terminal,
+                    Area::Channels,
+                    Area::Workspace,
+                    Area::Calendar,
+                    Area::Automations,
+                ],
+            ),
+            (
+                "user",
+                &user,
+                vec![NewChat, Calendar],
+                vec![Area::Chats, Area::Channels],
+                vec![Area::Chats, Area::Channels, Area::Calendar],
+            ),
+            (
+                "both",
+                &both,
+                vec![
+                    NewChat,
+                    Notes,
+                    Workspace,
+                    Calendar,
+                    ScheduledTasks,
+                    Terminal,
+                ],
+                vec![Area::Chats, Area::Hermes, Area::Channels],
+                vec![
+                    Area::Chats,
+                    Area::Hermes,
+                    Area::Notes,
+                    Area::Terminal,
+                    Area::Channels,
+                    Area::Workspace,
+                    Area::Calendar,
+                    Area::Automations,
+                ],
+            ),
+            (
+                "hermes only",
+                &hermes_only,
+                vec![NewChat],
+                vec![Area::Hermes],
+                vec![Area::Hermes],
+            ),
+            (
+                "librechat or direct",
+                &chats_only,
+                vec![NewChat],
+                vec![Area::Chats],
+                vec![Area::Chats],
+            ),
+        ];
+        for (setup, caps, top, list, go) in table {
+            let areas = visible_areas(caps);
+            assert_eq!(top_rows(&areas), top, "{setup}: top rows");
+            assert_eq!(list_areas(&areas, Some(&unpinned)), list, "{setup}: list");
+            assert_eq!(areas, go, "{setup}: Go");
+            assert!(go.len() <= crate::actions::GO_SECTIONS, "{setup}: ⌘9");
+        }
+        // The Notes section shows while a note is pinned, after Chats.
+        let areas = visible_areas(&admin);
+        assert_eq!(
+            list_areas(&areas, Some(&pinned)),
+            [Area::Chats, Area::Notes, Area::Channels]
+        );
+        assert_eq!(list_areas(&areas, None), [Area::Chats, Area::Channels]);
+        // Each destination stands for its area, and its pane's items.
+        for row in TopRow::DESTINATIONS {
+            assert_eq!(TopRow::of_area(row.area().unwrap()), Some(row));
+        }
+        assert_eq!(TopRow::of_item(&AreaItem::AllNotes), Some(Notes));
+        assert_eq!(
+            TopRow::of_item(&AreaItem::Workspace(WorkspaceSection::Tools)),
+            Some(Workspace)
+        );
+        assert_eq!(
+            TopRow::of_item(&AreaItem::Terminal("box".into())),
+            Some(Terminal)
+        );
+        assert_eq!(TopRow::of_item(&AreaItem::Channel("c".into())), None);
+    }
+
+    #[test]
+    fn the_workspace_row_opens_the_last_section_the_account_may_still_manage() {
+        use WorkspaceSection::*;
+        assert_eq!(workspace_target(Some(Tools), &[Models, Tools]), Some(Tools));
+        // No longer allowed, or none yet: the first allowed.
+        assert_eq!(
+            workspace_target(Some(Skills), &[Prompts, Tools]),
+            Some(Prompts)
+        );
+        assert_eq!(workspace_target(None, &[Knowledge]), Some(Knowledge));
+        assert_eq!(workspace_target(Some(Tools), &[]), None);
+        assert_eq!(WorkspaceSection::from_id(Tools.id()), Some(Tools));
+        assert_eq!(WorkspaceSection::from_id("calendar"), None);
     }
 
     fn chat_item(id: &str) -> SidebarItem {
