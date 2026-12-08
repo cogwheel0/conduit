@@ -598,8 +598,11 @@ final class HermesAdminService {
     final live = _container.read(hermesApiServiceProvider);
     final editsActive = edit.id != null && edit.id == active.connectionId;
     // A token refresh while listing lands with the connection it belongs
-    // to, and only while the form still matches it.
-    final writeCredentials = _config.credentialsWriterFor(saved);
+    // to, and only while the form still matches it. A client of its own
+    // (over another route than the live one, say) takes turns renewing with
+    // the connection's other clients, so it never re-sends a spent token.
+    final tokens = _config.tokenAccessFor(saved);
+    final sharesTokens = hermesDesktopConnectionMatches(saved, draft);
     final coordinator = HermesDesktopConnectionCoordinator(
       openExternalUrl: _container.read(openExternalUrlProvider),
       dashboardBridgeFactory: _container.read(
@@ -616,13 +619,15 @@ final class HermesAdminService {
           _ => null,
         },
         onCredentialsChanged: (credentials) async {
-          if (!hermesDesktopConnectionMatches(saved, draft)) {
+          if (!sharesTokens) {
             throw StateError(
               'Save the Hermes server before refreshing its sign-in.',
             );
           }
-          await writeCredentials(credentials);
+          await tokens.write(credentials);
         },
+        readStoredTokens: sharesTokens ? tokens.read : null,
+        guardTokens: sharesTokens ? tokens.guard : null,
       );
       if (listed.isEmpty) {
         return HermesProfiles(issue: HermesProfileListIssue.empty.name);

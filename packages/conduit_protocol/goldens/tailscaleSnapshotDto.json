@@ -3,7 +3,8 @@
     "enabled": true,
     "controlUrl": "",
     "hostname": "conduit-mac",
-    "hasAuthKey": false
+    "hasAuthKey": false,
+    "hasSavedNode": false
   },
   "status": {
     "state": "needs_login",

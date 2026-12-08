@@ -2117,6 +2117,86 @@ void main() {
     },
   );
 
+  // Over another route the live client cannot answer for the draft, so the
+  // probe's client takes turns with the live one's renewal rather than
+  // spend the refresh token it is spending.
+  test('a test over a new route waits for the renewal in use', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final sent = <String>[];
+    final renewing = Completer<void>();
+    final release = Completer<void>();
+    server.listen((request) async {
+      request.response.headers.contentType = ContentType.json;
+      switch (request.uri.path) {
+        case '/api/status':
+          request.response.write('{"auth_required":true}');
+        case '/auth/native/refresh':
+          final body = jsonDecode(await utf8.decodeStream(request)) as Map;
+          final refreshToken = body['refresh_token'] as String;
+          if (sent.contains(refreshToken)) {
+            sent.add(refreshToken);
+            request.response.statusCode = HttpStatus.unauthorized;
+            break;
+          }
+          sent.add(refreshToken);
+          renewing.complete();
+          await release.future;
+          request.response.write(
+            jsonEncode({
+              'access_token': 'access-$refreshToken-next',
+              'refresh_token': '$refreshToken-next',
+              'expires_at': DateTime.utc(2100).millisecondsSinceEpoch ~/ 1000,
+            }),
+          );
+        default:
+          request.response.statusCode = HttpStatus.notFound;
+      }
+      await request.response.close();
+    });
+    _seedConnections([
+      _profile(_a, 'Alpha', 'http://127.0.0.1:${server.port}').copyWith(
+        mode: HermesBackendMode.desktopGateway,
+        desktopAuthKind: HermesDesktopAuthKind.nativePkce,
+      ),
+    ], active: _a);
+    final secrets = _Secrets({
+      'hermes_desktop_credentials_v1:$_a': jsonEncode(
+        HermesDesktopCredentials(
+          nativeTokens: HermesDesktopTokenSet(
+            accessToken: 'access-refresh-0',
+            refreshToken: 'refresh-0',
+            expiresAt: DateTime.utc(2020),
+          ),
+        ).toJson(),
+      ),
+    });
+    final container = await _ready(secrets);
+    addTearDown(container.dispose);
+    final live =
+        container.read(hermesApiServiceProvider)! as HermesDesktopApiService;
+    final liveHealth = live.health();
+    await renewing.future;
+
+    final probing = container
+        .read(hermesConnectionGatewayProvider)
+        .probe(
+          container
+              .read(hermesConfigProvider)
+              .copyWith(tailscaleRouting: ServerTailscaleRouting.always),
+        );
+    release.complete();
+    await Future.wait([liveHealth, probing]);
+
+    check(sent).deepEquals(['refresh-0']);
+    final stored = HermesDesktopCredentials.fromJson(
+      jsonDecode(
+        (await secrets.read(key: 'hermes_desktop_credentials_v1:$_a'))!,
+      ),
+    );
+    check(stored.nativeTokens?.refreshToken).equals('refresh-0-next');
+  });
+
   test('maps a session identity back to its saved connection', () async {
     _seedConnections([
       _profile(_a, 'Alpha', 'https://alpha.example'),

@@ -605,8 +605,7 @@ Widget buildTerminalPreviewWebView(
             historyUrl: WebUri.uri(seed.url),
           ),
     initialSettings: settings,
-    onReceivedHttpAuthRequest: (_, challenge) async =>
-        handleTailscaleWebViewProxyAuth(challenge),
+    onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
     initialUserScripts: UnmodifiableListView([
       for (final source in terminalPreviewUserScripts(host.preview.navigator))
         UserScript(

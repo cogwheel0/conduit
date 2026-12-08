@@ -232,8 +232,7 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
                     useShouldOverrideUrlLoading: true,
                     userAgent: _userAgent,
                   ),
-                  onReceivedHttpAuthRequest: (_, challenge) async =>
-                      handleTailscaleWebViewProxyAuth(challenge),
+                  onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
                   shouldOverrideUrlLoading: _onNavigation,
                   onLoadStart: _onLoadStart,
                   onLoadStop: (_, _) {

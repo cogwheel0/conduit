@@ -442,7 +442,7 @@ impl Render for TailscalePane {
                     .into_any_element(),
             );
         }
-        if cfg.enabled || st.state == "connected" || cfg.has_auth_key {
+        if cfg.enabled || st.state == "connected" || cfg.has_auth_key || cfg.has_saved_node {
             let ts_logout = self.stores.tailscale.clone();
             action_buttons.push(
                 Button::new("tailscale-logout", l10n.tailscale_sign_out_button())

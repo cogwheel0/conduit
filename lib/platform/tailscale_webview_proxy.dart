@@ -129,22 +129,46 @@ Future<void> _syncWebViewProxy(
   }
 }
 
+/// Answers a web view's authentication challenge with the loopback proxy's
+/// credentials when the challenge is the proxy's own.
+Future<HttpAuthResponse?> answerTailscaleProxyChallenge(
+  InAppWebViewController controller,
+  URLAuthenticationChallenge challenge,
+) async {
+  final page = defaultTargetPlatform == TargetPlatform.android
+      ? await controller.getUrl()
+      : null;
+  return handleTailscaleWebViewProxyAuth(
+    challenge,
+    pageUrl: page == null ? null : Uri.tryParse(page.toString()),
+  );
+}
+
 /// Answers HTTP 407 proxy authentication challenges from Android/iOS WebViews
 /// targeting Conduit's authenticated loopback `tsnet` proxy.
 ///
 /// Returns null when [challenge] is not for Conduit's active loopback proxy.
+@visibleForTesting
 HttpAuthResponse? handleTailscaleWebViewProxyAuth(
   URLAuthenticationChallenge challenge, {
   TailscaleRouter? router,
+  Uri? pageUrl,
 }) {
   final space = challenge.protectionSpace;
   final ourRealm = space.realm == 'conduit-tailscale';
   if (space.proxyType == null && !ourRealm) return null;
-  // Android gives the page's port, not the proxy's; the loopback host the
-  // router still requires is what no page's own server can claim.
-  final port = defaultTargetPlatform == TargetPlatform.android && ourRealm
-      ? null
-      : space.port;
+  // Android says neither which port asked nor whether it was a proxy: a
+  // page's own server on loopback can name the realm as well (the proxy
+  // tells anyone who connects). The proxy asks while a page elsewhere
+  // loads, so a challenge while the page itself is on loopback is refused.
+  final android = defaultTargetPlatform == TargetPlatform.android;
+  if (android && ourRealm && space.proxyType == null) {
+    final pageHost = pageUrl?.host ?? '';
+    if (pageHost.isNotEmpty && TailscaleRouter.isLoopbackHost(pageHost)) {
+      return null;
+    }
+  }
+  final port = android && ourRealm ? null : space.port;
   if (port == null && !ourRealm) return null;
   final activeRouter = router ?? TailscaleRouter.instance;
   final creds = activeRouter.credentialsForProxy(space.host, port);

@@ -56,7 +56,7 @@ and the master key in the Keychain item `app.cogwheel.conduit.desktop`.
 | Rust | rustup; `desktop/rust-toolchain.toml` pins 1.99.1 |
 | Flutter / Dart | as in [BUILDING.md](BUILDING.md); `dart build cli` builds conduitd |
 | CMake | 3.16 or newer, for the whisper library (`CMAKE=/path/to/cmake` if it is not on `PATH`; `WHISPER_SOURCE_DIR` builds from a whisper.cpp checkout instead of fetching the pinned tag) |
-| Go | Go 1.27.4+ (matching `native/tailscale/go.mod`) for the inbuilt Tailscale library (`native/tailscale/build.sh macos`). Required for `bundle.sh --release`; other builds leave inbuilt Tailscale out without it, or with `--skip-tailscale` |
+| Go | Go 1.27.4+ (matching `native/tailscale/go.mod`) for the inbuilt Tailscale library (`native/tailscale/build.sh macos`). Required for `bundle.sh --release`; other builds leave inbuilt Tailscale out without it. `--skip-tailscale` reuses a library an earlier build made, and leaves Tailscale out only when there is none |
 | Python 3 | the notices generator, the native strings and the appcast summary |
 | cargo-about 0.9 | for the bundle's third-party notices: `cargo install cargo-about --locked --features cli --version 0.9.3` |
 | llvm-tools (optional) | `rustup component add llvm-tools`: `bundle.sh` strips with its `rust-objcopy`, and with Apple's `strip` without it ([RELEASING-DESKTOP.md](RELEASING-DESKTOP.md#stripping-and-dsyms)) |

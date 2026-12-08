@@ -165,6 +165,7 @@ final class TailscaleService {
         controlUrl: config.controlUrl,
         hostname: config.hostname,
         hasAuthKey: config.hasAuthKey,
+        hasSavedNode: config.hasSavedNode,
       ),
       status: TailscaleStatusDto(
         state: status.state.wireValue,

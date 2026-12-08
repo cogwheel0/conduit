@@ -213,8 +213,14 @@ class TailscalePeerPickerButton extends ConsumerWidget {
       onPressed: enabled
           ? () async {
               final url = await showTailscalePeerPicker(context, ref);
-              if (!context.mounted || !enabled) return;
-              if (url != null && url.isNotEmpty) onPeerUrlSelected(url);
+              if (!context.mounted) return;
+              // The form as it is now, not as it was when the picker opened:
+              // it may have started checking or saving its address since.
+              final current = context.widget as TailscalePeerPickerButton;
+              if (!current.enabled) return;
+              if (url != null && url.isNotEmpty) {
+                current.onPeerUrlSelected(url);
+              }
             }
           : null,
     );

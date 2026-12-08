@@ -529,7 +529,8 @@ impl HermesConnectionSheet {
     }
 
     /// Who reading the profiles asks as: the address, the sign-in and its
-    /// token, the headers (the phone's `_authDraftIdentity`).
+    /// token, the headers (the phone's `_authDraftIdentity`), and the
+    /// Tailscale route it is read through.
     fn profiles_asker(&self, cx: &App) -> String {
         let headers: Vec<String> = self
             .headers
@@ -543,8 +544,9 @@ impl HermesConnectionSheet {
             })
             .collect();
         format!(
-            "{}\u{0}{}\u{0}{}\u{0}{}",
+            "{}\u{0}{}\u{0}{}\u{0}{}\u{0}{}",
             forms::normalize_url(&forms::text(&self.url, cx)).unwrap_or_default(),
+            self.tailscale_routing,
             self.auth.kind(),
             if self.auth == Auth::Token {
                 forms::raw(&self.token, cx)
@@ -696,6 +698,18 @@ impl HermesConnectionSheet {
             l.desktop_optional()
         };
         forms::set_hint(&self.memory_key, hint, cx);
+    }
+
+    /// A route chosen: the profiles are read again through it.
+    pub fn choose_tailscale_routing(
+        &mut self,
+        mode: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.tailscale_routing = mode;
+        self.profiles_changed(window, cx);
+        cx.notify();
     }
 
     pub fn clear_memory_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1888,10 +1902,9 @@ impl Render for HermesConnectionSheet {
                         false,
                         {
                             let this = cx.entity().downgrade();
-                            Rc::new(move |mode: String, _: &mut Window, cx: &mut App| {
+                            Rc::new(move |mode: String, window: &mut Window, cx: &mut App| {
                                 let _ = this.update(cx, |s, cx| {
-                                    s.tailscale_routing = mode;
-                                    cx.notify();
+                                    s.choose_tailscale_routing(mode, window, cx)
                                 });
                             })
                         },
@@ -2537,6 +2550,36 @@ mod tests {
         vcx.update(|_, cx| {
             let s = sheet.read(cx);
             assert_eq!(s.profile, "research", "the refresh undid the pick");
+            assert_eq!(s.profiles.names, ["default", "research"]);
+        });
+    }
+
+    /// A route chosen while the profiles are read drops that answer and
+    /// reads them again through the new route.
+    #[gpui_kit::test]
+    fn a_route_chosen_during_a_profile_read_reads_again(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.once::<methods::HermesConnectionsProfiles>(Err(conduit_protocol::RpcError::new(
+            conduit_protocol::ErrorCode::Internal,
+        )));
+        daemon.returns::<methods::HermesConnectionsProfiles>(
+            serde_json::from_value(json!({"profiles": ["default", "research"]})).unwrap(),
+        );
+        let held = daemon.hold::<methods::HermesConnectionsProfiles>();
+        let sheet = open_b(&stores, vcx, "nativePkce");
+        on_sheet(vcx, &sheet, |s, w, cx| {
+            s.choose_tailscale_routing("always".into(), w, cx)
+        });
+        drop(held);
+        vcx.run_until_parked();
+        vcx.executor().advance_clock(PROFILES_SETTLE);
+        vcx.run_until_parked();
+        let asks = daemon.calls::<methods::HermesConnectionsProfiles>();
+        assert_eq!(asks.len(), 2, "the profiles were not read again");
+        assert_eq!(asks[1]["tailscaleRouting"], json!("always"));
+        vcx.update(|_, cx| {
+            let s = sheet.read(cx);
+            assert_eq!(s.profiles.issue, None, "the old route's answer shows");
             assert_eq!(s.profiles.names, ["default", "research"]);
         });
     }

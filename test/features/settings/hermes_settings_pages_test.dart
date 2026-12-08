@@ -16,6 +16,7 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -773,6 +774,30 @@ void main() {
       ).isFalse();
     });
 
+    test('answering after the route changed picks nothing, and the profiles '
+        'are listed again over the new route', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final blockedHttp = HttpOverrides.current;
+      HttpOverrides.global = _RealHttpOverrides();
+      addTearDown(() => HttpOverrides.global = blockedHttp);
+      final gateway = await _OpenGateway.start();
+      addTearDown(gateway.close);
+      final (editor, dashboard, refreshing) = await openWhileListing(gateway);
+      final listingsBefore = dashboard.listings;
+
+      final rerouting = editor.module.handleChange(
+        _row('tailscale-routing', _work),
+        ServerTailscaleRouting.always.storageValue,
+        _l10n,
+      );
+      dashboard.release.complete();
+      await refreshing;
+      await rerouting;
+
+      check(dashboard.listings).equals(listingsBefore + 1);
+      check(editor.row(_row('profile', _work))?.value).equals('travel');
+    });
+
     test('a closed browser leaves nothing listing, and lists again', () async {
       TestWidgetsFlutterBinding.ensureInitialized();
       final blockedHttp = HttpOverrides.current;
@@ -1064,6 +1089,84 @@ void main() {
       await rig.settleIo();
     }
     await tester.runAsync(() => opening);
+  });
+
+  // Over another route the live client cannot list the profiles, so a
+  // client of its own does: it takes turns with the live client's renewal
+  // rather than spend the refresh token that renewal is spending.
+  testWidgets('a listing over a new route waits for the renewal in use', (
+    tester,
+  ) async {
+    final blockedHttp = HttpOverrides.current;
+    HttpOverrides.global = _RealHttpOverrides();
+    addTearDown(() => HttpOverrides.global = blockedHttp);
+    final gateway = (await tester.runAsync(_RotatingGateway.start))!;
+    addTearDown(gateway.close);
+    _store(
+      connections: _connections(
+        workBaseUrl: gateway.baseUrl,
+        workDesktop: true,
+      ),
+    );
+    await secrets.write(
+      key: 'hermes_desktop_credentials_v1:$_work',
+      value: jsonEncode(
+        HermesDesktopCredentials(
+          nativeTokens: HermesDesktopTokenSet(
+            accessToken: 'access-refresh-0',
+            refreshToken: 'refresh-0',
+            expiresAt: DateTime.utc(2020),
+          ),
+        ).toJson(),
+      ),
+    );
+    final rig = await _pump(tester, secrets: secrets);
+    await rig.settle(
+      rig.container
+          .read(hermesConfigProvider.notifier)
+          .setActiveConnection(_work),
+    );
+
+    // Opening the editor lists the profiles through the live client, which
+    // renews the expired tokens; the gateway holds the renewal.
+    final opening = rig.module.hydrate(hermesConnectionPageId(_work), _l10n);
+    for (var i = 0; i < 100 && !gateway.refreshing.isCompleted; i++) {
+      await rig.settleIo();
+    }
+    check(gateway.refreshing.isCompleted).isTrue();
+
+    final rerouting = rig.module.handleChange(
+      _row('tailscale-routing', _work),
+      ServerTailscaleRouting.always.storageValue,
+      _l10n,
+    );
+    for (var i = 0; i < 5; i++) {
+      await rig.settleIo();
+    }
+    gateway.release.complete();
+    // None once the sign-in is cleared, as a refused renewal clears it.
+    Future<String?> storedRefreshToken() async {
+      final stored = await secrets.read(
+        key: 'hermes_desktop_credentials_v1:$_work',
+      );
+      if (stored == null) return null;
+      return HermesDesktopCredentials.fromJson(jsonDecode(stored))
+          .nativeTokens
+          ?.refreshToken;
+    }
+
+    for (var i = 0; i < 100 && await storedRefreshToken() != 'refresh-1'; i++) {
+      await rig.settleIo();
+    }
+
+    check(gateway.refreshTokens).deepEquals(['refresh-0']);
+    check(await storedRefreshToken()).equals('refresh-1');
+
+    await tester.runAsync(gateway.close);
+    for (var i = 0; i < 10; i++) {
+      await rig.settleIo();
+    }
+    await tester.runAsync(() => Future.wait([opening, rerouting]));
   });
 
   testWidgets('a save that finishes after the editor was left is harmless', (
@@ -1788,6 +1891,9 @@ final class _RotatingGateway {
   final Completer<void> release = Completer<void>();
   final Set<String> _spent = <String>{};
 
+  /// Every refresh token sent, spent or not.
+  final List<String> refreshTokens = <String>[];
+
   String get baseUrl => 'http://127.0.0.1:${_server.port}';
 
   Future<void> _handle(HttpRequest request) async {
@@ -1798,6 +1904,7 @@ final class _RotatingGateway {
       case '/auth/native/refresh':
         final body = jsonDecode(await utf8.decodeStream(request)) as Map;
         final refreshToken = body['refresh_token'] as String;
+        refreshTokens.add(refreshToken);
         if (!_spent.add(refreshToken)) {
           request.response.statusCode = HttpStatus.unauthorized;
           break;

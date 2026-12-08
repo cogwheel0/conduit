@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/settings/pages/tailscale_settings_pages.dart';
+import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -138,15 +139,76 @@ void main() {
   });
 
   test('a change the device cannot store says so and keeps the key', () async {
+    final rig = _Rig(secrets: _RefusingSecrets());
+    await rig.module.hydrate(NativeSheetRoutes.tailscale, rig.l10n);
+    String? footer() => rig.page.sections
+        .firstWhere((s) => s.items.any((i) => i.id == tailscaleSaveRowId))
+        .footer;
+
+    await rig.change(tailscaleAuthKeyRowId, 'tskey-auth-1');
+    await rig.change(tailscaleSaveRowId, true);
+
+    expect(footer(), contains(rig.l10n.errorMessage));
+    expect(rig.row(tailscaleAuthKeyRowId).value, 'tskey-auth-1');
+    expect(rig.row(tailscaleSaveRowId).pending, isFalse);
+
+    await rig.change(tailscaleClearAuthKeyRowId, true);
+    expect(footer(), contains(rig.l10n.errorMessage));
+
+    rig.module.pageLeft(NativeSheetRoutes.tailscale);
+  });
+
+  test('a page left while Tailscale starts is not drawn', () async {
+    final secrets = _HeldSecrets();
+    final rig = _Rig(secrets: secrets);
+
+    final opening = rig.module.hydrate(NativeSheetRoutes.tailscale, rig.l10n);
+    rig.module.pageLeft(NativeSheetRoutes.tailscale);
+    secrets.held.complete();
+    await opening;
+
+    expect(rig.page.sections, isEmpty);
+  });
+
+  test('a key typed on an earlier visit is not saved on a later one', () async {
+    final queue = _Queue();
+    final rig = _Rig(controller: queue);
+    await rig.module.hydrate(NativeSheetRoutes.tailscale, rig.l10n);
+    // A key typed then waits its turn behind a slower change.
+    queue.queued = 1;
+
+    // Left, and opened again, before that turn came.
+    rig.module.pageLeft(NativeSheetRoutes.tailscale);
+    await rig.module.hydrate(NativeSheetRoutes.tailscale, rig.l10n);
+    queue.handling = 1;
+    await rig.change(tailscaleAuthKeyRowId, 'tskey-abandoned');
+    queue.handling = null;
+    await rig.change(tailscaleSaveRowId, true);
+
+    expect(
+      rig.container.read(tailscaleControllerProvider).config.hasAuthKey,
+      isFalse,
+    );
+    rig.module.pageLeft(NativeSheetRoutes.tailscale);
+  });
+}
+
+/// The Tailscale page as Flutter Settings drives it, over [secrets].
+final class _Rig {
+  _Rig({SecureKeyValueStore? secrets, SettingsController? controller}) {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     final previousIosOverride = NativeSheetBridge.instance.debugIsIOSOverride;
     NativeSheetBridge.instance.debugIsIOSOverride = false;
     final runtime = _FakeTailscaleRuntime();
-    final container = ProviderContainer(
+    container = ProviderContainer(
       overrides: [
-        secureStorageProvider.overrideWithValue(_RefusingSecrets()),
+        secureStorageProvider.overrideWithValue(
+          secrets ?? InMemorySecureKeyValueStore(),
+        ),
         tailscaleRuntimePortProvider.overrideWithValue(runtime),
         tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
+        if (controller != null)
+          settingsControllerProvider.overrideWithValue(controller),
       ],
     );
     addTearDown(() {
@@ -155,40 +217,40 @@ void main() {
       runtime.dispose();
       PreferencesStore.debugReset();
     });
-    final l10n = AppLocalizationsEn();
     container.read(settingsPagesProvider.notifier).register([
       NativeSheetDetailConfig(
         id: NativeSheetRoutes.tailscale,
         title: l10n.tailscaleTitle,
       ),
     ]);
-    final module = container.read(
-      Provider((ref) => TailscaleSettingsPages(ref)),
-    );
-    await module.hydrate(NativeSheetRoutes.tailscale, l10n);
-    NativeSheetItemConfig row(String id) => container
-        .read(settingsPagesProvider)[NativeSheetRoutes.tailscale]!
-        .sections
-        .expand((s) => s.items)
-        .firstWhere((i) => i.id == id);
-    String? footer() => container
-        .read(settingsPagesProvider)[NativeSheetRoutes.tailscale]!
-        .sections
-        .firstWhere((s) => s.items.any((i) => i.id == tailscaleSaveRowId))
-        .footer;
+    module = container.read(Provider((ref) => TailscaleSettingsPages(ref)));
+  }
 
-    await module.handleChange(tailscaleAuthKeyRowId, 'tskey-auth-1', l10n);
-    await module.handleChange(tailscaleSaveRowId, true, l10n);
+  late final ProviderContainer container;
+  late final TailscaleSettingsPages module;
+  final l10n = AppLocalizationsEn();
 
-    expect(footer(), contains(l10n.errorMessage));
-    expect(row(tailscaleAuthKeyRowId).value, 'tskey-auth-1');
-    expect(row(tailscaleSaveRowId).pending, isFalse);
+  NativeSheetDetailConfig get page =>
+      container.read(settingsPagesProvider)[NativeSheetRoutes.tailscale]!;
 
-    await module.handleChange(tailscaleClearAuthKeyRowId, true, l10n);
-    expect(footer(), contains(l10n.errorMessage));
+  NativeSheetItemConfig row(String id) =>
+      page.sections.expand((s) => s.items).firstWhere((i) => i.id == id);
 
-    module.pageLeft(NativeSheetRoutes.tailscale);
-  });
+  Future<void> change(String id, Object? value) =>
+      module.handleChange(id, value, l10n);
+}
+
+/// The Settings row queue as far as a page reads it: how many changes have
+/// joined it, and which one is handled now.
+final class _Queue extends SettingsController {
+  int queued = 0;
+  int? handling;
+
+  @override
+  int get controlsQueued => queued;
+
+  @override
+  int? get controlHandled => handling;
 }
 
 /// Secure storage that refuses every write.
@@ -200,4 +262,15 @@ final class _RefusingSecrets extends InMemorySecureKeyValueStore {
   @override
   Future<void> delete({required String key}) async =>
       throw StateError('secure storage unavailable');
+}
+
+/// Secure storage whose reads wait for [held].
+final class _HeldSecrets extends InMemorySecureKeyValueStore {
+  final held = Completer<void>();
+
+  @override
+  Future<String?> read({required String key}) async {
+    await held.future;
+    return super.read(key: key);
+  }
 }

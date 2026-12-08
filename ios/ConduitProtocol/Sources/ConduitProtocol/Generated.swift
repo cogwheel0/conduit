@@ -40075,17 +40075,22 @@ public struct TailscaleConfigDto: Codable, Equatable, Sendable {
   public var controlUrl: String
   public var hostname: String
   public var hasAuthKey: Bool
+  /// Whether a node's keys are saved (as after a browser sign-in), so
+  /// signing out can remove them while Tailscale is off.
+  public var hasSavedNode: Bool
 
   public init(
     enabled: Bool = false,
     controlUrl: String = "",
     hostname: String = "",
-    hasAuthKey: Bool = false
+    hasAuthKey: Bool = false,
+    hasSavedNode: Bool = false
   ) {
     self.enabled = enabled
     self.controlUrl = controlUrl
     self.hostname = hostname
     self.hasAuthKey = hasAuthKey
+    self.hasSavedNode = hasSavedNode
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -40093,6 +40098,7 @@ public struct TailscaleConfigDto: Codable, Equatable, Sendable {
     case controlUrl
     case hostname
     case hasAuthKey
+    case hasSavedNode
   }
 
   public init(from decoder: Decoder) throws {
@@ -40101,6 +40107,7 @@ public struct TailscaleConfigDto: Codable, Equatable, Sendable {
     self.controlUrl = try container.decodeIfPresent(String.self, forKey: .controlUrl) ?? ""
     self.hostname = try container.decodeIfPresent(String.self, forKey: .hostname) ?? ""
     self.hasAuthKey = try container.decodeIfPresent(Bool.self, forKey: .hasAuthKey) ?? false
+    self.hasSavedNode = try container.decodeIfPresent(Bool.self, forKey: .hasSavedNode) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -40109,6 +40116,7 @@ public struct TailscaleConfigDto: Codable, Equatable, Sendable {
     try container.encode(self.controlUrl, forKey: .controlUrl)
     try container.encode(self.hostname, forKey: .hostname)
     try container.encode(self.hasAuthKey, forKey: .hasAuthKey)
+    try container.encode(self.hasSavedNode, forKey: .hasSavedNode)
   }
 }
 

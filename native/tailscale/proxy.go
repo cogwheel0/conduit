@@ -104,6 +104,9 @@ func (p *localTailscaleProxy) Close() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		closeErr = p.server.Shutdown(ctx)
+		// Shutdown gives up after the timeout without closing a response a
+		// client stopped reading; Close ends whatever is left.
+		_ = p.server.Close()
 		_ = p.listener.Close()
 
 		p.tunnelsMu.Lock()

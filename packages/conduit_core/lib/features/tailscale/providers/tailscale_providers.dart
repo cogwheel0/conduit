@@ -79,7 +79,15 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
 
   /// Loads persisted Tailscale config from storage and auto-connects if enabled.
   Future<void> bootstrap() {
-    return _bootstrapFuture ??= _runBootstrap();
+    final running = _bootstrapFuture;
+    if (running != null) return running;
+    final run = _runBootstrap();
+    _bootstrapFuture = run;
+    // A failed read is not kept: the next call tries again.
+    run.catchError((Object _) {
+      if (identical(_bootstrapFuture, run)) _bootstrapFuture = null;
+    });
+    return run;
   }
 
   Future<void> _runBootstrap() async {
@@ -217,7 +225,10 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
       var saved = const <String, String>{};
       try {
         saved = await storage.readStateStore();
-      } catch (_) {}
+      } catch (error) {
+        // Unread, any saved keys stay registered with the tailnet.
+        tailnetError = error.toString();
+      }
       if (saved.isNotEmpty) {
         await _startNode(state.config);
         if (state.status.state == TailscaleConnectionState.error) {
@@ -255,7 +266,11 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
       );
       return;
     }
-    final nextConfig = state.config.copyWith(enabled: false, hasAuthKey: false);
+    final nextConfig = state.config.copyWith(
+      enabled: false,
+      hasAuthKey: false,
+      hasSavedNode: false,
+    );
     await storage.saveConfig(nextConfig);
     if (_disposed) return;
 
@@ -274,12 +289,55 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     );
   }
 
+  /// Before the app wipes all its data: the node stops and its pending state
+  /// writes land, so none writes node keys back into the emptied storage.
+  Future<void> stopForWipe() async {
+    await bootstrap();
+    await _serialized(() async {
+      _nodeGeneration++;
+      await ref.read(tailscaleRuntimePortProvider).stop();
+      await ref.read(tailscaleStorageProvider).settled();
+    });
+  }
+
+  /// After the wipe: nothing saved remains, so Tailscale starts over off.
+  void resetAfterWipe() {
+    if (_disposed) return;
+    ref.read(tailscaleStorageProvider).forgetCache();
+    final runtime = ref.read(tailscaleRuntimePortProvider);
+    _setSnapshot(
+      TailscaleSnapshot(
+        config: const TailscaleConfig(),
+        status: runtime.isAvailable
+            ? const TailscaleStatus()
+            : const TailscaleStatus.unavailable(),
+        initialized: true,
+      ),
+    );
+  }
+
+  /// When the wipe did not happen after all: a node that was on starts again.
+  Future<void> resumeAfterSkippedWipe() => _serialized(() async {
+    if (!_disposed && state.config.enabled) await _startNode(state.config);
+  });
+
   /// Requests a fresh status & peer snapshot from the native `tsnet` node.
   Future<TailscaleStatus> refreshStatus() async {
     await bootstrap();
     final runtime = ref.read(tailscaleRuntimePortProvider);
     if (!runtime.isAvailable) {
       return const TailscaleStatus.unavailable();
+    }
+    // A node that failed to start has no status to read: Retry starts it.
+    if (state.config.enabled &&
+        state.status.state == TailscaleConnectionState.error) {
+      await _serialized(() async {
+        if (state.config.enabled &&
+            state.status.state == TailscaleConnectionState.error) {
+          await _startNode(state.config);
+        }
+      });
+      return state.status;
     }
     final generation = _nodeGeneration;
     final refreshed = await runtime.refreshStatus();
@@ -306,11 +364,15 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     await runtime.stop();
     await storage.settled();
     final Map<String, String> initialState;
+    final String authKey;
+    final String cacheDir;
     try {
-      initialState = await storage.readStateStore();
-    } catch (error) {
       // Starting on an empty state would register a new device and overwrite
-      // the saved one.
+      // the saved one, so an unreadable state stops the start.
+      initialState = await storage.readStateStore();
+      authKey = await storage.readAuthKey() ?? '';
+      cacheDir = await ref.read(tailscaleCacheDirProvider)() ?? '';
+    } catch (error) {
       if (_disposed) return;
       _setSnapshot(
         state.copyWith(
@@ -322,9 +384,6 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
       );
       return;
     }
-    final authKey = await storage.readAuthKey() ?? '';
-    final cacheDirProvider = ref.read(tailscaleCacheDirProvider);
-    final cacheDir = await cacheDirProvider() ?? '';
     if (_disposed) return;
 
     final hostname = config.hostname.trim().isNotEmpty
@@ -409,8 +468,16 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
       // Failures are logged by the storage queue.
       case TailscaleStateWriteEvent(:final key, :final valueBase64):
         storage.writeStateEntry(key, valueBase64).ignore();
+        if (valueBase64.isNotEmpty && !state.config.hasSavedNode) {
+          _setSnapshot(
+            state.copyWith(config: state.config.copyWith(hasSavedNode: true)),
+          );
+        }
       case TailscaleStateClearEvent():
         storage.clearStateStore().ignore();
+        _setSnapshot(
+          state.copyWith(config: state.config.copyWith(hasSavedNode: false)),
+        );
     }
   }
 

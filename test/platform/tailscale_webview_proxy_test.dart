@@ -35,9 +35,20 @@ void main() {
     final answer = handleTailscaleWebViewProxyAuth(
       challenge('127.0.0.1'),
       router: router,
+      pageUrl: Uri.parse('https://sso.tail1234.ts.net/login'),
     );
     expect(answer?.username, 'u-session');
     expect(answer?.password, 'p-secret');
+    // A page served from loopback (another app on the phone, reached by a
+    // redirect) can name the realm too: it gets nothing.
+    expect(
+      handleTailscaleWebViewProxyAuth(
+        challenge('127.0.0.1'),
+        router: router,
+        pageUrl: Uri.parse('http://127.0.0.1:8080/'),
+      ),
+      isNull,
+    );
     // The realm alone is not enough: a page's own server can name it.
     expect(
       handleTailscaleWebViewProxyAuth(

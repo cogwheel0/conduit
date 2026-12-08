@@ -105,10 +105,17 @@ final class HermesDesktopConnectionCoordinator {
   final BrowserAuthPort? browserAuth;
   final HermesDashboardBridgeFactory? dashboardBridgeFactory;
 
+  /// [config]'s profiles, through [service] when given, else a client of
+  /// its own. Such a client renewing a saved connection's tokens takes
+  /// [readStoredTokens] and [guardTokens] from that connection (the config
+  /// controller's `tokenAccessFor`), so it takes turns with the live client
+  /// rather than spend a refresh token the live one is spending.
   Future<List<String>> profiles(
     HermesConfig config, {
     HermesDesktopApiService? service,
     HermesDesktopCredentialsWriter? onCredentialsChanged,
+    HermesDesktopTokensReader? readStoredTokens,
+    HermesDesktopTokenGuard? guardTokens,
   }) {
     if (service != null) return service.listProfiles();
     if (config.desktopCredentials?.nativeTokens != null &&
@@ -119,6 +126,8 @@ final class HermesDesktopConnectionCoordinator {
       config,
       (temporary) => temporary.listProfiles(),
       onCredentialsChanged: onCredentialsChanged,
+      readStoredTokens: readStoredTokens,
+      guardTokens: guardTokens,
     );
   }
 
@@ -151,6 +160,8 @@ final class HermesDesktopConnectionCoordinator {
     HermesConfig config,
     Future<T> Function(HermesDesktopApiService service) operation, {
     HermesDesktopCredentialsWriter? onCredentialsChanged,
+    HermesDesktopTokensReader? readStoredTokens,
+    HermesDesktopTokenGuard? guardTokens,
   }) async {
     // Every request from a draft sends its credentials (access headers at
     // least): never unencrypted unasked.
@@ -161,6 +172,8 @@ final class HermesDesktopConnectionCoordinator {
       browserAuth: browserAuth,
       dashboardBridgeFactory: dashboardBridgeFactory,
       onCredentialsChanged: onCredentialsChanged,
+      readStoredTokens: readStoredTokens,
+      guardTokens: guardTokens,
     );
     try {
       return await operation(service);

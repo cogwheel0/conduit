@@ -174,6 +174,7 @@ final class TailscaleConfig {
     this.controlUrl = '',
     this.hostname = '',
     this.hasAuthKey = false,
+    this.hasSavedNode = false,
   });
 
   final bool enabled;
@@ -189,17 +190,23 @@ final class TailscaleConfig {
   /// Whether a reusable/one-shot auth key is currently saved in secure storage.
   final bool hasAuthKey;
 
+  /// Whether a node's keys are saved, as after a browser sign-in: signing out
+  /// can remove them while Tailscale is off.
+  final bool hasSavedNode;
+
   TailscaleConfig copyWith({
     bool? enabled,
     String? controlUrl,
     String? hostname,
     bool? hasAuthKey,
+    bool? hasSavedNode,
   }) {
     return TailscaleConfig(
       enabled: enabled ?? this.enabled,
       controlUrl: controlUrl ?? this.controlUrl,
       hostname: hostname ?? this.hostname,
       hasAuthKey: hasAuthKey ?? this.hasAuthKey,
+      hasSavedNode: hasSavedNode ?? this.hasSavedNode,
     );
   }
 
@@ -210,7 +217,8 @@ final class TailscaleConfig {
         other.enabled == enabled &&
         other.controlUrl == controlUrl &&
         other.hostname == hostname &&
-        other.hasAuthKey == hasAuthKey;
+        other.hasAuthKey == hasAuthKey &&
+        other.hasSavedNode == hasSavedNode;
   }
 
   @override
@@ -219,6 +227,7 @@ final class TailscaleConfig {
     controlUrl,
     hostname,
     hasAuthKey,
+    hasSavedNode,
   );
 }
 

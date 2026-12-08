@@ -12,6 +12,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -121,9 +122,15 @@ final _authKeyField = find.byWidgetPredicate(
 String _authKeyText(WidgetTester tester) =>
     tester.widget<EditableText>(_authKeyField).controller.text;
 
-/// The Tailscale settings page over [secrets]; Tailscale is off.
-Future<void> _pumpPage(WidgetTester tester, _Secrets secrets) async {
-  PreferencesStore.debugOverride(InMemoryKeyValueStore());
+/// The Tailscale settings page over [secrets] and the settings stored in
+/// [preferences]; with none, Tailscale is off.
+Future<void> _pumpPage(
+  WidgetTester tester,
+  _Secrets secrets, {
+  Map<String, Object?> preferences = const {},
+  bool settle = true,
+}) async {
+  PreferencesStore.debugOverride(InMemoryKeyValueStore({...preferences}));
   addTearDown(PreferencesStore.debugReset);
   tester.view.physicalSize = const Size(1200, 3000);
   tester.view.devicePixelRatio = 1;
@@ -137,30 +144,36 @@ Future<void> _pumpPage(WidgetTester tester, _Secrets secrets) async {
       tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
     ]),
   );
-  await tester.pumpAndSettle();
+  if (settle) await tester.pumpAndSettle();
 }
 
-/// A form holding the device picker, while [shown], with a route standing
-/// in for the Tailscale settings page.
+/// A form holding the device picker, while [shown] and taking a pick while
+/// [enabled], with a route standing in for the Tailscale settings page.
 Future<ProviderContainer> _pumpPicker(
   WidgetTester tester,
   _FakeTailscaleRuntime runtime, {
   _Secrets? secrets,
   ValueNotifier<bool>? shown,
+  ValueNotifier<bool>? enabled,
+  List<String>? picked,
 }) async {
   PreferencesStore.debugOverride(InMemoryKeyValueStore());
   addTearDown(PreferencesStore.debugReset);
   addTearDown(runtime.dispose);
   final visible = shown ?? ValueNotifier<bool>(true);
+  final accepting = enabled ?? ValueNotifier<bool>(true);
   final router = GoRouter(
     routes: [
       GoRoute(
         path: '/',
         builder: (_, _) => Scaffold(
-          body: ValueListenableBuilder<bool>(
-            valueListenable: visible,
-            builder: (_, show, _) => show
-                ? TailscalePeerPickerButton(onPeerUrlSelected: (_) {})
+          body: ListenableBuilder(
+            listenable: Listenable.merge([visible, accepting]),
+            builder: (_, _) => visible.value
+                ? TailscalePeerPickerButton(
+                    enabled: accepting.value,
+                    onPeerUrlSelected: (url) => picked?.add(url),
+                  )
                 : const SizedBox.shrink(),
           ),
         ),
@@ -192,6 +205,32 @@ Future<ProviderContainer> _pumpPicker(
   );
   await tester.pump();
   return ProviderScope.containerOf(tester.element(find.byType(Scaffold)));
+}
+
+/// The native device list, which [answer] picks from; returns the lists
+/// shown, as they are shown.
+List<PlatformNativeSheetOptionsSelectorRequest> _mockDeviceList(
+  Future<String?> Function(PlatformNativeSheetOptionsSelectorRequest list)
+  answer,
+) {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final channel = BasicMessageChannel<Object?>(
+    'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentOptionsSelector',
+    NativeSheetHostApi.pigeonChannelCodec,
+  );
+  final shown = <PlatformNativeSheetOptionsSelectorRequest>[];
+  messenger.setMockDecodedMessageHandler<Object?>(channel, (message) async {
+    final list =
+        (message! as List<Object?>).single!
+            as PlatformNativeSheetOptionsSelectorRequest;
+    shown.add(list);
+    return <Object?>[await answer(list)];
+  });
+  addTearDown(
+    () => messenger.setMockDecodedMessageHandler<Object?>(channel, null),
+  );
+  return shown;
 }
 
 /// The iOS native controls, with the Flutter fallbacks of iOS 26's drawn.
@@ -313,6 +352,69 @@ void main() {
       expect(_authKeyText(tester), 'tskey-auth-2');
     });
 
+    testWidgets('nothing is saved before the stored settings fill the form', (
+      tester,
+    ) async {
+      const headscale = 'https://headscale.example';
+      final secrets = _Secrets()..holdReads = Completer<void>();
+      await _pumpPage(
+        tester,
+        secrets,
+        preferences: {PreferenceKeys.tailscaleControlUrl: headscale},
+        settle: false,
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Save settings'));
+      secrets.holdReads!.complete();
+      await tester.pumpAndSettle();
+      expect(
+        PreferencesStore.getString(PreferenceKeys.tailscaleControlUrl),
+        headscale,
+      );
+
+      // Filled in, an address cleared on purpose is saved cleared.
+      await tester.enterText(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is EditableText && widget.controller.text == headscale,
+        ),
+        '',
+      );
+      await tester.tap(find.text('Save settings'));
+      await tester.pumpAndSettle();
+      expect(
+        PreferencesStore.getString(PreferenceKeys.tailscaleControlUrl),
+        '',
+      );
+    });
+
+    testWidgets('signing out drops a key typed since, unless it fails', (
+      tester,
+    ) async {
+      final secrets = _Secrets();
+      await _pumpPage(
+        tester,
+        secrets,
+        preferences: {PreferenceKeys.tailscaleEnabled: true},
+      );
+      Future<void> signOut() async {
+        await tester.tap(find.text('Sign out & reset node'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Sign out & reset node').last);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.enterText(_authKeyField, 'tskey-auth-1');
+      secrets.refuseWrites = true;
+      await signOut();
+      expect(_authKeyText(tester), 'tskey-auth-1');
+
+      secrets.refuseWrites = false;
+      await signOut();
+      expect(_authKeyText(tester), '');
+    });
+
     testWidgets('leaving while a save is under way is quiet', (tester) async {
       final secrets = _Secrets();
       await _pumpPage(tester, secrets);
@@ -352,26 +454,50 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a device picked once the form stopped taking one is dropped', (
+      tester,
+    ) async {
+      _useIOS();
+      const homelab = 'https://homelab.demo.ts.net';
+      var answer = Completer<void>()..complete();
+      final lists = _mockDeviceList((_) async {
+        await answer.future;
+        return homelab;
+      });
+      final enabled = ValueNotifier<bool>(true);
+      final picked = <String>[];
+      final container = await _pumpPicker(
+        tester,
+        _FakeTailscaleRuntime(),
+        enabled: enabled,
+        picked: picked,
+      );
+      await container
+          .read(tailscaleControllerProvider.notifier)
+          .updateConfig(enabled: true);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Pick from Tailscale'));
+      await tester.pumpAndSettle();
+      expect(picked, [homelab]);
+
+      // The form starts checking its address while the list is open.
+      answer = Completer<void>();
+      await tester.tap(find.text('Pick from Tailscale'));
+      await tester.pumpAndSettle();
+      expect(lists, hasLength(2));
+      enabled.value = false;
+      await tester.pump();
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect(picked, [homelab]);
+    });
+
     testWidgets('on iOS lists the devices a refresh found', (tester) async {
       _useIOS();
       final runtime = _FakeTailscaleRuntime()
         ..refreshed = _connected(const [_homelab, _nas]);
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final channel = BasicMessageChannel<Object?>(
-        'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentOptionsSelector',
-        NativeSheetHostApi.pigeonChannelCodec,
-      );
-      PlatformNativeSheetOptionsSelectorRequest? shownList;
-      messenger.setMockDecodedMessageHandler<Object?>(channel, (message) async {
-        shownList =
-            (message! as List<Object?>).single!
-                as PlatformNativeSheetOptionsSelectorRequest;
-        return <Object?>[null];
-      });
-      addTearDown(
-        () => messenger.setMockDecodedMessageHandler<Object?>(channel, null),
-      );
+      final lists = _mockDeviceList((_) async => null);
       final container = await _pumpPicker(tester, runtime);
       await container
           .read(tailscaleControllerProvider.notifier)
@@ -382,7 +508,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        shownList!.options.map((option) => option.id),
+        lists.single.options.map((option) => option.id),
         containsAll(<String>[
           'https://homelab.demo.ts.net',
           'https://nas.demo.ts.net',

@@ -1607,8 +1607,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
             useShouldOverrideUrlLoading: true,
             sharedCookiesEnabled: true,
           ),
-          onReceivedHttpAuthRequest: (_, challenge) async =>
-              handleTailscaleWebViewProxyAuth(challenge),
+          onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
           onWebViewCreated: (controller) {
             if (mounted) {
               setState(() {

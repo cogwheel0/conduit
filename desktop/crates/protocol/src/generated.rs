@@ -16827,6 +16827,10 @@ pub struct TailscaleConfigDto {
     pub hostname: String,
     #[serde(default)]
     pub has_auth_key: bool,
+    /// Whether a node's keys are saved (as after a browser sign-in), so
+    /// signing out can remove them while Tailscale is off.
+    #[serde(default)]
+    pub has_saved_node: bool,
 }
 
 /// Live runtime status of Conduit's embedded Tailscale (`tsnet`) node.

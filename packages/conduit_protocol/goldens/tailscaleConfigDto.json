@@ -2,5 +2,6 @@
   "enabled": true,
   "controlUrl": "https://headscale.example.com",
   "hostname": "conduit-mac",
-  "hasAuthKey": true
+  "hasAuthKey": true,
+  "hasSavedNode": false
 }

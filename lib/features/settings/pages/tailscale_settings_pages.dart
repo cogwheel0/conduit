@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
+import '../settings_controller.dart';
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 
@@ -75,7 +76,11 @@ NativeSheetDetailConfig buildTailscaleSettingsPage(
       status.state == TailscaleConnectionState.connecting ||
       status.state == TailscaleConnectionState.stopping;
   final hasAuthUrl = status.authUrl != null && status.authUrl!.isNotEmpty;
-  final showSignOut = config.enabled || status.isConnected || config.hasAuthKey;
+  final showSignOut =
+      config.enabled ||
+      status.isConnected ||
+      config.hasAuthKey ||
+      config.hasSavedNode;
 
   final statusFooterParts = <String>[
     status.nativeAvailable
@@ -289,6 +294,22 @@ class TailscaleSettingsPages extends SettingsPageModule {
   bool _open = false;
   bool _redrawQueued = false;
 
+  /// Bumped as each visit ends: a hydration still starting Tailscale then
+  /// neither follows nor draws the page left.
+  int _visit = 0;
+
+  /// The row changes queued before this visit began
+  /// ([SettingsController.controlsQueued]): a draft edit among them was made
+  /// on an earlier visit, and is not this one's.
+  int _queuedBeforeVisit = 0;
+
+  static const _draftRows = {
+    tailscaleHostnameRowId,
+    tailscaleControlUrlRowId,
+    tailscaleAuthKeyRowId,
+    tailscaleSaveRowId,
+  };
+
   String _hostnameDraft = '';
   String _controlUrlDraft = '';
   String _authKeyDraft = '';
@@ -306,8 +327,13 @@ class TailscaleSettingsPages extends SettingsPageModule {
   @override
   Future<void> hydrate(String detailId, AppLocalizations l10n) async {
     _l10n = l10n;
+    if (!_open) {
+      _queuedBeforeVisit = _ref.read(settingsControllerProvider).controlsQueued;
+    }
     _open = true;
+    final visit = _visit;
     await _ref.read(tailscaleControllerProvider.notifier).bootstrap();
+    if (visit != _visit) return;
     final snapshot = _ref.read(tailscaleControllerProvider);
     if (!_draftsDirty) {
       _syncDrafts(snapshot.config);
@@ -328,6 +354,7 @@ class TailscaleSettingsPages extends SettingsPageModule {
   }
 
   void _resetSession() {
+    _visit++;
     _open = false;
     _subscription?.close();
     _subscription = null;
@@ -394,6 +421,14 @@ class TailscaleSettingsPages extends SettingsPageModule {
   ) async {
     _l10n = l10n;
     final notifier = _ref.read(tailscaleControllerProvider.notifier);
+    // A draft edit, or a Save of the drafts, made on an earlier visit: its
+    // drafts went with it.
+    final handled = _ref.read(settingsControllerProvider).controlHandled;
+    if (handled != null &&
+        handled <= _queuedBeforeVisit &&
+        _draftRows.contains(id)) {
+      return true;
+    }
 
     switch (id) {
       case tailscaleEnabledRowId:

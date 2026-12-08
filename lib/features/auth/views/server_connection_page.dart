@@ -488,6 +488,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
         '${header.key}\u0000${header.value}',
     ].join('\u0001'),
     _allowSelfSignedCertificates,
+    _tailscaleRouting,
     _mtlsCertificateChainPem,
     _mtlsPrivateKeyPem,
     _mtlsPrivateKeyPasswordController.text,

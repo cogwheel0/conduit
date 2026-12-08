@@ -106,8 +106,8 @@ def bundled(repo: Path, args) -> list[str]:
             section(
                 "Inbuilt Tailscale (Go standard library and modules)",
                 [
-                    "Built into conduitd's lib/libconduit_tailscale.dylib, which bundle.sh includes",
-                    "when Go is installed (always for --release).",
+                    "Built into conduitd's lib/libconduit_tailscale.dylib, in bundles that include",
+                    "inbuilt Tailscale.",
                     "",
                     fence(read(repo / "native/tailscale/THIRD_PARTY_NOTICES.md")),
                 ],

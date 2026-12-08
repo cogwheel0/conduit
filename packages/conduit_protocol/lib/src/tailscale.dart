@@ -35,6 +35,10 @@ abstract class TailscaleConfigDto with _$TailscaleConfigDto {
     @Default('') String controlUrl,
     @Default('') String hostname,
     @Default(false) bool hasAuthKey,
+
+    /// Whether a node's keys are saved (as after a browser sign-in), so
+    /// signing out can remove them while Tailscale is off.
+    @Default(false) bool hasSavedNode,
   }) = _TailscaleConfigDto;
 
   factory TailscaleConfigDto.fromJson(Map<String, dynamic> json) =>

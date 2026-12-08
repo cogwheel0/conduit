@@ -799,8 +799,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
             useShouldOverrideUrlLoading: true,
             userAgent: _buildUserAgent(),
           ),
-          onReceivedHttpAuthRequest: (_, challenge) async =>
-              handleTailscaleWebViewProxyAuth(challenge),
+          onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
           onWebViewCreated: (controller) {
             if (mounted) {
               setState(() {

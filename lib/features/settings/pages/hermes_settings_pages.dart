@@ -1940,6 +1940,11 @@ class HermesSettingsPages extends SettingsPageModule {
         '${headers.map((entry) => '${entry.key.toLowerCase()}=${entry.value}').join('\u0000')}';
   }
 
+  /// What a profile listing answers for: the sign-in, and the route it goes
+  /// by, since one listed over the old route is no answer for the new.
+  String _profileIdentity(_Editor editor, HermesConfig config) =>
+      '${_authIdentity(editor, config)}\u0000${config.tailscaleRouting.name}';
+
   /// The first look at a Desktop Gateway draft: which sign-in its server
   /// recommends, and its profiles.
   Future<void> _startDesktopWork(String key, _Editor editor) async {
@@ -1948,7 +1953,7 @@ class HermesSettingsPages extends SettingsPageModule {
         controller.mode != HermesBackendMode.desktopGateway) {
       return;
     }
-    editor.lastProfileIdentity ??= _authIdentity(
+    editor.lastProfileIdentity ??= _profileIdentity(
       editor,
       controller.buildDraft(_saved(editor)).config,
     );
@@ -1972,7 +1977,7 @@ class HermesSettingsPages extends SettingsPageModule {
       editor.recommendationEpoch++;
       work.add(_recommendAuth(key, editor, force: true));
     }
-    final identity = _authIdentity(
+    final identity = _profileIdentity(
       editor,
       controller.buildDraft(_saved(editor)).config,
     );
@@ -2021,7 +2026,7 @@ class HermesSettingsPages extends SettingsPageModule {
         controller.setDesktopAuthKind(recommended);
         // The profiles listed meanwhile were for the sign-in before, and are
         // dropped: they are listed again for this one.
-        final changed = _authIdentity(
+        final changed = _profileIdentity(
           editor,
           controller.buildDraft(_saved(editor)).config,
         );
@@ -2206,7 +2211,7 @@ class HermesSettingsPages extends SettingsPageModule {
     // can replace the profile the connection keeps, and a token renewal it
     // causes is refused until the connection is the switched one.
     if (await _save(l10n, key, editor)) {
-      editor.lastProfileIdentity = _authIdentity(
+      editor.lastProfileIdentity = _profileIdentity(
         editor,
         controller.buildDraft(_saved(editor)).config,
       );
@@ -2259,13 +2264,16 @@ class HermesSettingsPages extends SettingsPageModule {
         ..profilesError = l10n.hermesProfilesNeedTest;
       return show();
     }
-    final identity = _authIdentity(editor, draft.config);
+    final identity = _profileIdentity(editor, draft.config);
     final editsActive = _editsActive(editor);
     // A token refresh while listing lands with the connection it belongs to,
-    // and only over the tokens this client holds.
-    final writeCredentials = _ref
+    // and only over the tokens this client holds. A client of its own (over
+    // another route than the live one, say) takes turns renewing with the
+    // connection's other clients while the draft is still that connection.
+    final tokens = _ref
         .read(hermesConfigProvider.notifier)
-        .credentialsWriterFor(saved);
+        .tokenAccessFor(saved);
+    final sharesTokens = hermesDesktopConnectionMatches(saved, draft.config);
     final epoch = ++editor.profileEpoch;
     editor
       ..profilesLoading = true
@@ -2291,13 +2299,15 @@ class HermesSettingsPages extends SettingsPageModule {
         // after the editor closed, and the writer refuses once that
         // connection changes.
         onCredentialsChanged: (credentials) async {
-          if (!hermesDesktopConnectionMatches(saved, draft.config)) {
+          if (!sharesTokens) {
             throw StateError(
               'Save the Hermes server before refreshing its sign-in.',
             );
           }
-          await writeCredentials(credentials);
+          await tokens.write(credentials);
         },
+        readStoredTokens: sharesTokens ? tokens.read : null,
+        guardTokens: sharesTokens ? tokens.guard : null,
       );
       if (!editsActive && saved.desktopCredentials?.nativeTokens != null) {
         _trackTokenWork(editor, loading);
@@ -2306,7 +2316,7 @@ class HermesSettingsPages extends SettingsPageModule {
       if (!identical(_editors[key], editor)) return;
       final current = controller.buildDraft(_saved(editor)).config;
       if (epoch != editor.profileEpoch ||
-          _authIdentity(editor, current) != identity) {
+          _profileIdentity(editor, current) != identity) {
         return;
       }
       if (!keepProfile &&
@@ -2323,7 +2333,7 @@ class HermesSettingsPages extends SettingsPageModule {
       if (!identical(_editors[key], editor)) return;
       final current = controller.buildDraft(_saved(editor)).config;
       if (epoch == editor.profileEpoch &&
-          _authIdentity(editor, current) == identity) {
+          _profileIdentity(editor, current) == identity) {
         editor.profilesError = l10n.hermesProfilesNeedSignIn;
       }
     } finally {

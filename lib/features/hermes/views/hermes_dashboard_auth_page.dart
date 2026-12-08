@@ -140,8 +140,7 @@ final class _HermesDashboardAuthPageState
                   useShouldOverrideUrlLoading: true,
                   useShouldInterceptRequest: true,
                 ),
-                onReceivedHttpAuthRequest: (_, challenge) async =>
-                    handleTailscaleWebViewProxyAuth(challenge),
+                onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
                 initialUserScripts: UnmodifiableListView(_policy.userScripts),
                 shouldInterceptRequest: (_, request) =>
                     _policy.interceptSubresource(request),

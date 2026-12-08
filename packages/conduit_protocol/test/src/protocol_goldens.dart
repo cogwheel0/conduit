@@ -1449,7 +1449,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "enabled": true,
   "controlUrl": "https://headscale.example.com",
   "hostname": "conduit-mac",
-  "hasAuthKey": true
+  "hasAuthKey": true,
+  "hasSavedNode": false
 }''',
 
   'tailscaleStatusDto': r'''
@@ -1488,7 +1489,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "enabled": true,
     "controlUrl": "",
     "hostname": "conduit-mac",
-    "hasAuthKey": false
+    "hasAuthKey": false,
+    "hasSavedNode": false
   },
   "status": {
     "state": "needs_login",

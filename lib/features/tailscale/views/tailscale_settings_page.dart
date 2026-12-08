@@ -57,7 +57,9 @@ class _TailscaleSettingsPageState extends ConsumerState<TailscaleSettingsPage> {
   }
 
   Future<void> _saveSettings() async {
-    if (_saving) return;
+    // Before the stored settings fill the form, its empty fields would be
+    // saved over them.
+    if (_saving || !_seeded) return;
     setState(() => _saving = true);
     final typedKey = _authKeyController.text;
     final authKeyInput = typedKey.trim();
@@ -145,12 +147,31 @@ class _TailscaleSettingsPageState extends ConsumerState<TailscaleSettingsPage> {
         AlertAction(
           title: l10n.tailscaleSignOutButton,
           style: AlertActionStyle.destructive,
-          onPressed: () {
-            unawaited(ref.read(tailscaleControllerProvider.notifier).logout());
-          },
+          onPressed: () => unawaited(_signOut()),
         ),
       ],
     );
+  }
+
+  /// Signs out, and drops a key typed since: saved later, it would sign the
+  /// node in again. A local reset that failed keeps it, and says so in the
+  /// status.
+  Future<void> _signOut() async {
+    final typedKey = _authKeyController.text;
+    try {
+      await ref.read(tailscaleControllerProvider.notifier).logout();
+    } catch (error) {
+      DebugLogger.error(
+        'sign-out-failed',
+        scope: 'tailscale/settings',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return;
+    }
+    if (!mounted) return;
+    final status = ref.read(tailscaleControllerProvider).status;
+    if (status.state == TailscaleConnectionState.error) return;
+    _clearAuthKeyField(typedKey);
   }
 
   Future<void> _openAuthUrl(String url) async {
@@ -211,7 +232,10 @@ class _TailscaleSettingsPageState extends ConsumerState<TailscaleSettingsPage> {
               _buildPeersSection(context, l10n, theme, status),
               const SizedBox(height: Spacing.md),
             ],
-            if (config.enabled || status.isConnected || config.hasAuthKey)
+            if (config.enabled ||
+                status.isConnected ||
+                config.hasAuthKey ||
+                config.hasSavedNode)
               AdaptiveButton(
                 label: l10n.tailscaleSignOutButton,
                 style: AdaptiveButtonStyle.plain,
@@ -438,6 +462,7 @@ class _TailscaleSettingsPageState extends ConsumerState<TailscaleSettingsPage> {
             AdaptiveTextField(
               controller: _hostnameController,
               placeholder: l10n.tailscaleHostnameHint,
+              enabled: _seeded,
               autocorrect: false,
               enableSuggestions: false,
             ),
@@ -454,6 +479,7 @@ class _TailscaleSettingsPageState extends ConsumerState<TailscaleSettingsPage> {
             AdaptiveTextField(
               controller: _controlUrlController,
               placeholder: l10n.tailscaleControlUrlHint,
+              enabled: _seeded,
               keyboardType: TextInputType.url,
               autocorrect: false,
               enableSuggestions: false,
@@ -479,6 +505,7 @@ class _TailscaleSettingsPageState extends ConsumerState<TailscaleSettingsPage> {
             AdaptiveTextField(
               controller: _authKeyController,
               placeholder: l10n.tailscaleAuthKeyHint,
+              enabled: _seeded,
               obscureText: true,
               autocorrect: false,
               enableSuggestions: false,
@@ -509,7 +536,7 @@ class _TailscaleSettingsPageState extends ConsumerState<TailscaleSettingsPage> {
             AdaptiveButton(
               label: l10n.tailscaleSaveSettings,
               style: AdaptiveButtonStyle.filled,
-              enabled: !_saving,
+              enabled: _seeded && !_saving,
               onPressed: _saveSettings,
             ),
           ],

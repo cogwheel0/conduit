@@ -29,24 +29,34 @@ final class TailscaleStorage {
     final hostname =
         PreferencesStore.getString(PreferenceKeys.tailscaleHostname) ?? '';
     final authKey = await readAuthKey();
+    bool hasSavedNode;
+    try {
+      hasSavedNode = (await readStateStore()).isNotEmpty;
+    } catch (_) {
+      // Unreadable now, it may still hold keys: offer to remove them.
+      hasSavedNode = true;
+    }
     return TailscaleConfig(
       enabled: enabled,
       controlUrl: controlUrl,
       hostname: hostname,
       hasAuthKey: authKey != null && authKey.isNotEmpty,
+      hasSavedNode: hasSavedNode,
     );
   }
 
   Future<void> saveConfig(TailscaleConfig config) async {
-    await PreferencesStore.put(
+    // Checked: a write the platform refused would leave the next launch
+    // connecting (or not) against what the user chose.
+    await PreferencesStore.putChecked(
       PreferenceKeys.tailscaleEnabled,
       config.enabled,
     );
-    await PreferencesStore.put(
+    await PreferencesStore.putChecked(
       PreferenceKeys.tailscaleControlUrl,
       config.controlUrl.trim(),
     );
-    await PreferencesStore.put(
+    await PreferencesStore.putChecked(
       PreferenceKeys.tailscaleHostname,
       config.hostname.trim(),
     );
@@ -114,23 +124,33 @@ final class TailscaleStorage {
     }
   }
 
-  /// Fails when secure storage refuses the write; the cache follows only
-  /// what was stored.
+  /// The node has accepted the change by the time it reports it, so the
+  /// cache takes it at once (a restart starts from it); storage that
+  /// refuses it is written again, whole, with the next change or on
+  /// [settled]. Fails when this write is refused.
   Future<void> writeStateEntry(String key, String valueBase64) =>
       _enqueue('state-store-write-failed', () async {
         final current = await readStateStore();
         // The node writes an empty value to delete a key.
         if (valueBase64.isEmpty) {
-          if (current.remove(key) == null) return;
+          if (current.remove(key) == null && !_unsaved) return;
         } else {
           current[key] = valueBase64;
         }
-        await _secureStorage.write(
-          key: _stateStoreStorageKey,
-          value: jsonEncode(current),
-        );
         _cachedStateMap = current;
+        await _saveCache();
       });
+
+  bool _unsaved = false;
+
+  Future<void> _saveCache() async {
+    _unsaved = true;
+    await _secureStorage.write(
+      key: _stateStoreStorageKey,
+      value: jsonEncode(_cachedStateMap ?? const <String, String>{}),
+    );
+    _unsaved = false;
+  }
 
   /// Fails when secure storage refuses the delete, so a reset is never
   /// reported while the node keys are still stored.
@@ -138,10 +158,25 @@ final class TailscaleStorage {
       _enqueue('state-store-clear-failed', () async {
         await _secureStorage.delete(key: _stateStoreStorageKey);
         _cachedStateMap = <String, String>{};
+        _unsaved = false;
       });
 
-  /// Completes once every state write queued so far has landed or failed.
-  Future<void> settled() => _writeQueue;
+  /// Completes once every state write queued so far has landed or failed,
+  /// after one more try at saving a change storage refused. Never fails:
+  /// what storage still refuses stays cached for the next try.
+  Future<void> settled() async {
+    await _writeQueue;
+    if (_unsaved) {
+      await _enqueue('state-store-write-failed', _saveCache)
+          .catchError((Object _) {});
+    }
+  }
+
+  /// After the app's own wipe: what was cached is gone from storage too.
+  void forgetCache() {
+    _cachedStateMap = null;
+    _unsaved = false;
+  }
 
   Future<void> _enqueue(String failure, Future<void> Function() change) {
     final run = _writeQueue.then((_) => change());
