@@ -416,6 +416,7 @@ fn ticker(store: Entity<ChatStore>, cx: &mut App) {
                 artifacts: vec![],
                 blocks: vec![text_block(markdown)],
                 tasks: None,
+                change: None,
             });
             store.update(cx, |s, cx| s.on_event(&event, cx));
             cx.background_executor()
@@ -536,6 +537,7 @@ pub fn run(
             artifacts: vec![],
             blocks: vec![text_block("The answer, *finished*.".into())],
             tasks: None,
+            change: None,
         });
         store.update(cx, |s, cx| s.on_event(&event, cx));
         let done = Event::TurnFinished(conduit_protocol::TurnFinished {
@@ -718,6 +720,7 @@ fn shots_run(
                     artifacts: vec![],
                     blocks: vec![text_block(answer[..revealed].to_string())],
                     tasks: None,
+                    change: None,
                 });
                 store.update(cx, |s, cx| s.on_event(&event, cx));
                 rest(16, cx).await;

@@ -112,11 +112,17 @@ public final class HostConnection {
     public var clientName: String
     public var clientVersion: String
     public var locale: String
+    /// What the session asks the host for (`HandshakeRequest.features`);
+    /// nil asks for nothing.
+    public var features: [String]?
 
-    public init(clientName: String, clientVersion: String, locale: String) {
+    public init(
+      clientName: String, clientVersion: String, locale: String, features: [String]? = nil
+    ) {
       self.clientName = clientName
       self.clientVersion = clientVersion
       self.locale = locale
+      self.features = features
     }
   }
 
@@ -311,7 +317,8 @@ public final class HostConnection {
       clientName: identity.clientName,
       clientVersion: identity.clientVersion,
       windowKind: .main,
-      locale: identity.locale
+      locale: identity.locale,
+      features: identity.features
     )
     do {
       let response = try await session.client.call(Methods.SystemHandshake.self, request)

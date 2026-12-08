@@ -71,6 +71,65 @@
       XCTAssertFalse(logged.joined().contains("answer-1"))
     }
 
+    func testFramesCarryingOnlyWhatIsNewAreAssembledAndTheEndSaysHowMuchWas() async {
+      let probe = await started(OpenChat(chatId: "chat-kettle"))
+      func delta(_ offset: Int, _ text: String) {
+        host.send(
+          .turnDelta(
+            TurnDelta(
+              chatId: "chat-kettle", messageId: "answer-1", text: "",
+              append: TextAppend(offset: offset, text: text))),
+          named: "turn.delta")
+      }
+      func blocks(_ change: BlocksChange) {
+        host.send(
+          .turnBlocks(TurnBlocks(chatId: "chat-kettle", messageId: "answer-1", change: change)),
+          named: "turn.blocks")
+      }
+      host.send(
+        .turnStarted(TurnStarted(chatId: "chat-kettle", messageId: "answer-1", model: "m")),
+        named: "turn.started")
+      delta(0, "The kettle")
+      blocks(BlocksChange(from: 0, blocks: [MessageBlockDto(kind: .text, markdown: "The kettle")]))
+      delta(10, " is on 🫖")
+      blocks(BlocksChange(from: 0, grow: TextAppend(offset: 10, text: " is on 🫖")))
+      host.send(
+        .turnCompleted(
+          TurnCompleted(chatId: "chat-kettle", messageId: "answer-1", text: "The kettle is on 🫖")),
+        named: "turn.completed")
+
+      XCTAssertEqual(probe.rows.map(\.textLength), [nil, nil, 10, nil, 19, nil, 19])
+      XCTAssertEqual(probe.rows.map(\.blocks), [nil, nil, nil, 1, nil, 1, nil])
+      XCTAssertEqual(probe.rows.last?.assembled, 19)
+      XCTAssertEqual(logged.last, "turn.completed turn 1 length 19 assembled 19")
+      XCTAssertEqual(subscribed(), [["chat-kettle"]])
+    }
+
+    func testAFrameOutOfStepIsLoggedAndAResetIsAskedForOnce() async {
+      let probe = await started(OpenChat(chatId: "chat-kettle"))
+      func delta(_ offset: Int, _ text: String) {
+        host.send(
+          .turnDelta(
+            TurnDelta(
+              chatId: "chat-kettle", messageId: "answer-1", text: "",
+              append: TextAppend(offset: offset, text: text))),
+          named: "turn.delta")
+      }
+      delta(4, " pot")
+      delta(8, "s")
+      await settle()
+      XCTAssertEqual(probe.rows.map(\.failure), [nil, "outOfStep", "outOfStep"])
+      XCTAssertEqual(logged.last, "turn.delta turn 1 outOfStep")
+      // Subscribing again is how a session asks for every answer from a reset.
+      XCTAssertEqual(subscribed(), [["chat-kettle"], ["chat-kettle"]])
+
+      delta(0, "Tea pots")
+      delta(9, "!")
+      await settle()
+      XCTAssertEqual(probe.rows.map(\.textLength).suffix(2), [8, nil])
+      XCTAssertEqual(subscribed(), [["chat-kettle"], ["chat-kettle"], ["chat-kettle"]])
+    }
+
     func testAnotherOpenChatIsFollowedInsteadAndOthersAnswersAreLeftOut() async {
       let probe = await started(OpenChat(chatId: "chat-kettle"))
 

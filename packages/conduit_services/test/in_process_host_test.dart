@@ -43,6 +43,7 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/scripted_openai.dart';
+import 'support/turn_frames_client.dart';
 
 /// The phone's in-process host over the app's own container, through an
 /// in-memory duplex: sessions as strings, byte routes as frames, as a Swift
@@ -653,6 +654,294 @@ void main() {
     });
   });
 
+  group('a session that asks for only what is new in each frame', () {
+    const chat = 'chat-kettle';
+    late InProcessProtocolHost host;
+    late EventBus events;
+    late _Client phone;
+    late _Client mac;
+    late HandshakeResponse phoneHandshake;
+    late HandshakeResponse macHandshake;
+
+    Future<void> watch(_Client client) => client.ask(
+      ConduitMethods.eventsSubscribe,
+      const EventSubscription(scopes: <String>[chat]).toJson(),
+    );
+
+    setUp(() async {
+      await startApp();
+      (host, _) = await startHost(limit: 4);
+      events = host.services.events;
+      phone = connect(host, 'phone');
+      phoneHandshake = await phone.handshake(
+        features: <String>[ConduitFeatures.turnDeltaAppend, 'not.a.feature'],
+      );
+      mac = connect(host, 'mac');
+      macHandshake = await mac.handshake();
+      await watch(phone);
+      await watch(mac);
+    });
+
+    /// Publishes [payload] as the turn pipeline does, and waits until every
+    /// client has what it was sent of it.
+    Future<void> emit<T>(ConduitEventSpec<T> spec, T payload) async {
+      events.emit(spec, payload, scope: chat);
+      for (final client in [phone, mac]) {
+        await client.heardUpTo(events.lastSeqFor(client.id));
+      }
+    }
+
+    TurnDelta delta(String text, {String id = 'answer-1'}) =>
+        TurnDelta(chatId: chat, messageId: id, text: text);
+
+    MessageBlockDto text(String markdown) =>
+        MessageBlockDto(kind: MessageBlockKind.text, markdown: markdown);
+
+    TurnBlocks blocks(List<MessageBlockDto> blocks) =>
+        TurnBlocks(chatId: chat, messageId: 'answer-1', blocks: blocks);
+
+    /// The payload of the last [event] [client] heard.
+    Map<String, dynamic> lastOf(_Client client, String event) =>
+        client.events.lastWhere((e) => e.event == event).payload;
+
+    List<Map<String, dynamic>> wholeBlocks(List<MessageBlockDto> blocks) => [
+      for (final block in blocks) encodeDto(block),
+    ];
+
+    test('it is told so, and its frames add up to the whole answer every '
+        'time; a session that did not ask gets them as published', () async {
+      check(phoneHandshake.features)
+          .isNotNull()
+          .deepEquals(<String>[ConduitFeatures.turnDeltaAppend]);
+      check(macHandshake.features).isNull();
+
+      final steps = <(String, List<MessageBlockDto>)>[
+        ('The kettle', [text('The kettle')]),
+        ('The kettle is on', [text('The kettle is on')]),
+        // A rewrite: the provider replaced the text with something shorter.
+        ('A kettle', [text('A kettle')]),
+        (
+          'A kettle whistles',
+          [
+            const MessageBlockDto(
+              kind: MessageBlockKind.status,
+              summary: 'Boiling',
+            ),
+            text('A kettle whistles'),
+          ],
+        ),
+        (
+          'A kettle whistles loudly',
+          [
+            const MessageBlockDto(
+              kind: MessageBlockKind.status,
+              summary: 'Boiling',
+            ),
+            text('A kettle whistles loudly'),
+          ],
+        ),
+      ];
+      for (final (whole, parsed) in steps) {
+        await emit(ConduitEventSpecs.turnDelta, delta(whole));
+        await emit(ConduitEventSpecs.turnBlocks, blocks(parsed));
+        check(phone.frames.text('answer-1')).equals(whole);
+        check(phone.frames.blocks('answer-1'))
+            .isNotNull()
+            .deepEquals(wholeBlocks(parsed));
+        // Byte for byte what was published.
+        check(lastOf(mac, ConduitEvents.turnDelta))
+            .deepEquals(encodeDto(delta(whole)));
+        check(lastOf(mac, ConduitEvents.turnBlocks))
+            .deepEquals(encodeDto(blocks(parsed)));
+      }
+      check(phone.outOfStep).isEmpty();
+      final sent = [
+        for (final e in phone.events)
+          if (e.event == ConduitEvents.turnDelta) TurnDelta.fromJson(e.payload),
+      ];
+      check(sent.map((d) => d.text)).every((it) => it.equals(''));
+      check(sent.map((d) => d.append?.offset).toList())
+          .deepEquals(<int>[0, 10, 0, 8, 17]);
+      final lastBlocks = TurnBlocks.fromJson(
+        lastOf(phone, ConduitEvents.turnBlocks),
+      );
+      check(lastBlocks.blocks).isEmpty();
+      check(lastBlocks.change).isNotNull().equals(
+        const BlocksChange(
+          from: 1,
+          grow: TextAppend(offset: 17, text: ' loudly'),
+        ),
+      );
+      check(mac.frames.text('answer-1')).equals('A kettle whistles loudly');
+      check(mac.frames.appends).equals(0);
+    });
+
+    test('frames held while it is behind lose nothing: once it catches up, '
+        'one frame carries every word held back', () async {
+      phone.holdAcknowledgements();
+      final words = <String>[];
+      for (var n = 1; n <= 30; n++) {
+        words.add('cup$n');
+        await emit(ConduitEventSpecs.turnDelta, delta(words.join(' ')));
+        await emit(
+          ConduitEventSpecs.turnBlocks,
+          blocks(<MessageBlockDto>[text(words.join(' '))]),
+        );
+      }
+      check(phone.frames.text('answer-1'))
+          .not((it) => it.equals(words.join(' ')));
+      final caughtUp = phone.next((e) => e.event == ConduitEvents.syncStatus);
+      phone.releaseAcknowledgements();
+      events.publish(ConduitEvents.syncStatus);
+      await caughtUp;
+      check(phone.outOfStep).isEmpty();
+      check(phone.frames.text('answer-1')).equals(words.join(' '));
+      check(phone.frames.blocks('answer-1'))
+          .isNotNull()
+          .deepEquals(wholeBlocks([text(words.join(' '))]));
+      final last = TurnDelta.fromJson(
+        phone.events
+            .lastWhere((e) => e.event == ConduitEvents.turnDelta)
+            .payload,
+      );
+      // Not a reset, and more than one word.
+      check(last.append!.offset).isGreaterThan(0);
+      check(last.append!.text.split(' ').length).isGreaterThan(2);
+      phone.expectNumberedWithoutGaps();
+    });
+
+    test('a subscribe starts each answer again from a reset, and two '
+        'sessions at different points each get what continues their '
+        'own', () async {
+      await emit(ConduitEventSpecs.turnDelta, delta('Steep'));
+      await emit(ConduitEventSpecs.turnDelta, delta('Steep for'));
+      final tablet = connect(host, 'tablet');
+      await tablet.handshake(
+        features: <String>[ConduitFeatures.turnDeltaAppend],
+      );
+      await watch(tablet);
+      events.emit(
+        ConduitEventSpecs.turnDelta,
+        delta('Steep for three'),
+        scope: chat,
+      );
+      for (final client in [phone, tablet]) {
+        await client.heardUpTo(events.lastSeqFor(client.id));
+      }
+      TextAppend lastAppend(_Client client) => TurnDelta.fromJson(
+        client.events
+            .lastWhere((e) => e.event == ConduitEvents.turnDelta)
+            .payload,
+      ).append!;
+      check(lastAppend(phone))
+          .equals(const TextAppend(offset: 9, text: ' three'));
+      check(lastAppend(tablet))
+          .equals(const TextAppend(offset: 0, text: 'Steep for three'));
+      // The same session subscribing again starts again too.
+      await watch(phone);
+      await emit(ConduitEventSpecs.turnDelta, delta('Steep for three minutes'));
+      check(lastAppend(phone))
+          .equals(const TextAppend(offset: 0, text: 'Steep for three minutes'));
+      for (final client in [phone, tablet]) {
+        check(client.outOfStep).isEmpty();
+      }
+      await tablet.heardUpTo(events.lastSeqFor(tablet.id));
+      check(tablet.frames.text('answer-1')).equals('Steep for three minutes');
+      check(lastAppend(tablet))
+          .equals(const TextAppend(offset: 15, text: ' minutes'));
+    });
+
+    test("an answer's end goes whole, and what follows under its id starts "
+        'from a reset', () async {
+      await emit(ConduitEventSpecs.turnDelta, delta('Pour'));
+      await emit(ConduitEventSpecs.turnDelta, delta('Pour slowly'));
+      const completed = TurnCompleted(
+        chatId: chat,
+        messageId: 'answer-1',
+        text: 'Pour slowly.',
+      );
+      await emit(ConduitEventSpecs.turnCompleted, completed);
+      check(lastOf(phone, ConduitEvents.turnCompleted))
+          .deepEquals(encodeDto(completed));
+      // Written again under the same id (a continuation).
+      await emit(ConduitEventSpecs.turnDelta, delta('Pour slowly. Again'));
+      check(TurnDelta.fromJson(lastOf(phone, ConduitEvents.turnDelta)).append)
+          .equals(const TextAppend(offset: 0, text: 'Pour slowly. Again'));
+      const failed = TurnFailed(
+        chatId: chat,
+        messageId: 'answer-1',
+        code: ConduitErrorCodes.serverError,
+        partialText: 'Pour slowly. Again',
+      );
+      await emit(ConduitEventSpecs.turnFailed, failed);
+      check(lastOf(phone, ConduitEvents.turnFailed))
+          .deepEquals(encodeDto(failed));
+      check(phone.outOfStep).isEmpty();
+    });
+
+    test('a real answer it subscribes to mid-turn puts together '
+        "turn.completed's text and the whole answer's blocks", () async {
+      final provider = await ScriptedOpenAi.start();
+      addTearDown(provider.close);
+      final saved = await DirectService(runtime.container).save(
+        DirectConnectionEdit(
+          name: 'Scripted',
+          kind: DirectKind.openai,
+          baseUrl: provider.baseUrl,
+          manualModelIds: const <String>['scripted-model'],
+        ),
+      );
+      final model = DirectModelId.encode(
+        saved.connections.single.id,
+        'scripted-model',
+      );
+      final accepted = SendTurnAccepted.fromJson(
+        await phone.ask(
+          ConduitMethods.turnsSend,
+          SendTurn(
+            model: model,
+            text: 'hold:kettle Warm the pot 🫖 first, then café́ cups',
+          ).toJson(),
+        ),
+      );
+      final id = accepted.chatId;
+      bool done(EventEnvelope e) =>
+          e.event == ConduitEvents.turnCompleted && e.scope == id;
+      final phoneDone = phone.next(done);
+      final macDone = mac.next(done);
+      final midTurn = phone.next(
+        (e) => e.event == ConduitEvents.turnBlocks && e.scope == id,
+      );
+      for (final client in [phone, mac]) {
+        await client.ask(
+          ConduitMethods.eventsSubscribe,
+          EventSubscription(scopes: <String>[id]).toJson(),
+        );
+      }
+      await midTurn;
+      provider.release('kettle');
+      final completed = TurnCompleted.fromJson((await phoneDone).payload);
+      await macDone;
+      final answer = accepted.assistantMessageId;
+      check(phone.outOfStep).isEmpty();
+      check(phone.frames.text(answer)).equals(completed.text);
+      check(completed.text).equals('Warm the pot 🫖 first, then café́ cups');
+      final whole = TurnBlocks.fromJson(
+        mac.events
+            .lastWhere((e) => e.event == ConduitEvents.turnBlocks)
+            .payload,
+      );
+      check(phone.frames.blocks(answer))
+          .isNotNull()
+          .deepEquals(wholeBlocks(whole.blocks));
+      check(
+        phone.events
+            .where((e) => e.event == ConduitEvents.turnDelta)
+            .map((e) => TurnDelta.fromJson(e.payload).append),
+      ).every((it) => it.isNotNull());
+    });
+  });
+
   group('byte routes over frames', () {
     late HttpServer site;
     late Uint8List picture;
@@ -1250,6 +1539,11 @@ final class _Client {
       peer,
       onEvent: (envelope) {
         events.add(envelope);
+        try {
+          frames.take(envelope.event, envelope.payload);
+        } on StateError catch (error) {
+          outOfStep.add('${envelope.event} ${error.message}');
+        }
         _heard.add(envelope);
       },
     );
@@ -1263,6 +1557,12 @@ final class _Client {
   late final InProcessSession session;
   late final json_rpc.Peer peer;
   final List<EventEnvelope> events = <EventEnvelope>[];
+
+  /// Each answer as this client puts it together from its frames.
+  final TurnFramesClient frames = TurnFramesClient();
+
+  /// Frames that did not continue what [frames] held.
+  final List<String> outOfStep = <String>[];
   final StreamController<EventEnvelope> _heard =
       StreamController<EventEnvelope>.broadcast(sync: true);
   Completer<void>? _acknowledged;
@@ -1297,6 +1597,12 @@ final class _Client {
     await _heard.stream.firstWhere((e) => e.seq >= sent);
   }
 
+  /// Waits until the client has every event up to [seq].
+  Future<void> heardUpTo(int seq) async {
+    if (seq == 0 || (events.isNotEmpty && events.last.seq >= seq)) return;
+    await _heard.stream.firstWhere((e) => e.seq >= seq);
+  }
+
   /// The next event that passes [test], from now on.
   Future<EventEnvelope> next(bool Function(EventEnvelope) test) =>
       _heard.stream.firstWhere(test);
@@ -1317,18 +1623,20 @@ final class _Client {
   Future<Map<String, dynamic>> ask(String method, [Object? params]) async =>
       (await peer.sendRequest(method, params) as Map).cast<String, dynamic>();
 
-  Future<HandshakeResponse> handshake() async => HandshakeResponse.fromJson(
-    await ask(
-      ConduitMethods.systemHandshake,
-      const HandshakeRequest(
-        protocolVersion: kConduitProtocolVersion,
-        clientName: 'test',
-        clientVersion: '0.0.0',
-        windowKind: WindowKind.main,
-        locale: 'en',
-      ).toJson(),
-    ),
-  );
+  Future<HandshakeResponse> handshake({List<String>? features}) async =>
+      HandshakeResponse.fromJson(
+        await ask(
+          ConduitMethods.systemHandshake,
+          HandshakeRequest(
+            protocolVersion: kConduitProtocolVersion,
+            clientName: 'test',
+            clientVersion: '0.0.0',
+            windowKind: WindowKind.main,
+            locale: 'en',
+            features: features,
+          ).toJson(),
+        ),
+      );
 
   void expectNumberedWithoutGaps() {
     check(events.map((e) => e.seq))
