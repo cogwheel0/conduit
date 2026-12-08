@@ -199,10 +199,17 @@ jobs:
 
   build-ios:
     name: Build iOS
-    runs-on: macos-26
+    # GitHub's macOS 27 Apple Silicon runner image is labelled `xcode-27`.
+    runs-on: xcode-27
     needs: generate-release-notes
     permissions:
       contents: write
+    env:
+      # Work around download.onnxruntime.ai serving a mismatched *.azureedge.net
+      # TLS certificate (microsoft/onnxruntime#34408) by staging onnxruntime-c
+      # from Microsoft's signed NuGet package for both `pod install` and
+      # `flutter build ios`.
+      ORT_C_LOCAL_POD_PATH: ${{ runner.temp }}/onnxruntime-c
 
     steps:
         #1 Checkout Repository
@@ -261,6 +268,7 @@ jobs:
               done
           - name: Install CocoaPods
             run: |
+              tool/prepare_onnxruntime_ios_pod.sh "$ORT_C_LOCAL_POD_PATH"
               cd ios
               pod install --verbose
 

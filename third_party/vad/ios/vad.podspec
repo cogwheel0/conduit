@@ -19,7 +19,7 @@ VAD is a cross-platform Voice Activity Detection system, allowing Flutter applic
   # `../src/*` so that the C sources can be shared among all target platforms.
   s.source           = { :path => '.' }
   s.dependency 'Flutter'
-  s.dependency 'onnxruntime-objc', '1.22.0'
+  s.dependency 'onnxruntime-c', '1.22.0'
   s.platform = :ios, '15.1'
   s.static_framework = true
 

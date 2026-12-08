@@ -41,6 +41,9 @@ Smaller changes:
   recording cost hundreds of MB at once.
 - `pubspec.yaml` declares `record: ^7.1.1`, the version Conduit builds
   against, so the app no longer needs a `record` override.
+- `ios/vad.podspec` depends directly on `onnxruntime-c` (`1.22.0`) instead of
+  `onnxruntime-objc`, since `vad` reaches ONNX Runtime strictly through Dart
+  FFI (`_OrtGetApiBase`) and compiles no Objective-C wrapper code.
 
 ## Why
 

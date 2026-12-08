@@ -36,6 +36,12 @@ target 'Runner' do
   use_frameworks! :linkage => :dynamic
   use_modular_headers!
 
+  # Allow supplying a locally prepared onnxruntime-c pod when
+  # download.onnxruntime.ai is unreachable (microsoft/onnxruntime#34408).
+  if ENV['ORT_C_LOCAL_POD_PATH'] && !ENV['ORT_C_LOCAL_POD_PATH'].empty?
+    pod 'onnxruntime-c', :path => ENV['ORT_C_LOCAL_POD_PATH']
+  end
+
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
 
   target 'RunnerTests' do
