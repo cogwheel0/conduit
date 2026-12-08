@@ -679,6 +679,23 @@ impl gpui_kit::Focusable for NotesList {
     }
 }
 
+/// What All Notes shows before its rows: the notes, that they are being
+/// read, or that the read failed (Try Again) while none are held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Notes,
+    Loading,
+    Failed,
+}
+
+pub fn shown_state(loaded: bool, failed: bool) -> Shown {
+    match (loaded, failed) {
+        (true, _) => Shown::Notes,
+        (false, true) => Shown::Failed,
+        (false, false) => Shown::Loading,
+    }
+}
+
 impl Render for NotesList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.conduit().clone();
@@ -743,7 +760,45 @@ impl Render for NotesList {
                     )))
                     .on_click(new_note.clone()),
             );
-        let body = if !loaded {
+        let shown = shown_state(
+            loaded,
+            self.stores
+                .areas
+                .read(cx)
+                .failed
+                .contains(&crate::stores::navigation::Area::Notes),
+        );
+        let body = if shown == Shown::Failed {
+            // The notes could not be read (and none are held): the old
+            // Notes section's line and its Try Again, not "Loading" for ever.
+            let areas = self.stores.areas.downgrade();
+            div()
+                .id("notes-failed")
+                .flex_1()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .id("notes-failed-text")
+                        .role(gpui_kit::Role::Status)
+                        .aria_label(SharedString::from(l.failed_to_load_notes()))
+                        .text_color(r.text_subtle)
+                        .child(l.failed_to_load_notes()),
+                )
+                .child(
+                    Button::new("notes-retry", l.desktop_try_again()).on_click(Rc::new(
+                        move |_, _, cx| {
+                            let _ = areas.update(cx, |a, cx| {
+                                a.refresh(crate::stores::navigation::Area::Notes, cx)
+                            });
+                        },
+                    )),
+                )
+                .into_any_element()
+        } else if shown == Shown::Loading {
             div()
                 .flex_1()
                 .flex()
@@ -839,6 +894,16 @@ mod tests {
             "section": section,
         }))
         .unwrap()
+    }
+
+    /// A first read that failed says so (with Try Again) instead of
+    /// "Loading notes" for ever; notes held stay shown whatever a later read
+    /// did.
+    #[test]
+    fn all_notes_says_a_failed_read_failed() {
+        assert_eq!(shown_state(false, true), Shown::Failed);
+        assert_eq!(shown_state(false, false), Shown::Loading);
+        assert_eq!(shown_state(true, true), Shown::Notes);
     }
 
     /// A note in a time group this build does not know (from a newer

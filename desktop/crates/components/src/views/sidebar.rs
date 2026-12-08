@@ -1016,19 +1016,21 @@ fn section(
         .children(rows)
 }
 
-/// The sidebar's chrome around a body: the header (traffic-light inset,
-/// toggle and New Chat), the search field, the sync caption and the
-/// account footer. Without handlers the controls do nothing (the gallery).
+/// The sidebar's chrome around a body: the header (traffic-light inset and
+/// toggle), the fixed rows above the search field (New Chat, the
+/// destinations), the search field, the sync caption and the account
+/// footer. Without handlers the controls do nothing (the gallery).
 #[derive(IntoElement)]
 pub struct SidebarFrame {
     body: AnyElement,
+    /// Drawn between the header and search: they never scroll.
+    top_rows: Option<AnyElement>,
     search: Option<AnyElement>,
     /// Drawn between search and the body (the selection bar).
     banner: Option<AnyElement>,
     sync: SyncState,
     account: Account,
     on_toggle: Option<ClickHandler>,
-    on_new_chat: Option<ClickHandler>,
     on_search: Option<ClickHandler>,
     /// The search field holds a query: an ⓧ that clears it takes the
     /// shortcut hint's place (NSSearchField's cancel button).
@@ -1047,12 +1049,12 @@ impl SidebarFrame {
     pub fn new(body: impl IntoElement, sync: SyncState, account: Account) -> Self {
         Self {
             body: body.into_any_element(),
+            top_rows: None,
             search: None,
             banner: None,
             sync,
             account,
             on_toggle: None,
-            on_new_chat: None,
             on_search: None,
             on_clear_search: None,
             on_account: None,
@@ -1074,8 +1076,9 @@ impl SidebarFrame {
         self.on_toggle = Some(h);
         self
     }
-    pub fn on_new_chat(mut self, h: ClickHandler) -> Self {
-        self.on_new_chat = Some(h);
+    /// The rows above the search field.
+    pub fn top_rows(mut self, rows: impl IntoElement) -> Self {
+        self.top_rows = Some(rows.into_any_element());
         self
     }
     pub fn on_search(mut self, h: ClickHandler) -> Self {
@@ -1220,11 +1223,6 @@ impl RenderOnce for SidebarFrame {
         if let Some(h) = self.on_toggle {
             toggle = toggle.on_click(h);
         }
-        let mut new_chat = IconButton::new("new-chat", IconName::SquarePen, st.new_chat.clone())
-            .shortcut(keys.new_chat.clone());
-        if let Some(h) = self.on_new_chat {
-            new_chat = new_chat.on_click(h);
-        }
         let mut settings =
             IconButton::new("open-settings", IconName::Settings, st.settings.clone())
                 .shortcut(keys.settings.clone());
@@ -1248,10 +1246,9 @@ impl RenderOnce for SidebarFrame {
                 .gap(px(2.))
                 .child(div().flex_1())
                 .child(toggle)
-                .child(new_chat)
                 .into_any_element(),
             // ☰ (drawn over the window's corner) in the traffic lights'
-            // place, the toggle after it, New Chat at the end.
+            // place, the toggle after it.
             Some(c) if c.style == ChromeStyle::Windows => {
                 chrome::header_drag("sidebar-titlebar", Some(c.style), window, cx)
                     .h(px(TOOLBAR_HEIGHT))
@@ -1262,11 +1259,10 @@ impl RenderOnce for SidebarFrame {
                     .pr(px(10.))
                     .child(div().occlude().child(toggle))
                     .child(div().flex_1())
-                    .child(div().occlude().child(new_chat))
                     .into_any_element()
             }
-            // libadwaita's sidebar header bar: New Chat, the app's name,
-            // the primary menu; the toggle is the content's.
+            // libadwaita's sidebar header bar: the app's name, the primary
+            // menu; the toggle is the content's.
             Some(c) => chrome::header_drag("sidebar-titlebar", Some(c.style), window, cx)
                 .relative()
                 .h(px(TOOLBAR_HEIGHT))
@@ -1275,8 +1271,6 @@ impl RenderOnce for SidebarFrame {
                 .items_center()
                 .pl(px(c.rooms(true).start.max(chrome::layout::CHROME_EDGE)))
                 .pr(px(chrome::layout::CHROME_EDGE))
-                // Not a press on the header bar (a drag, a double-click).
-                .child(div().occlude().child(new_chat))
                 .child(
                     div()
                         .flex_1()
@@ -1309,6 +1303,7 @@ impl RenderOnce for SidebarFrame {
             .rounded_tl(px(corners.top_left))
             .rounded_bl(px(corners.bottom_left))
             .child(header)
+            .children(self.top_rows)
             .child(div().flex_none().px(px(10.)).pb(px(6.)).child(search))
             .children(self.banner)
             .child(

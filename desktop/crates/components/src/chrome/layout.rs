@@ -121,7 +121,8 @@ pub struct Placement {
     /// ☰.
     pub main_menu: Slot,
     pub sidebar_toggle: Slot,
-    pub new_chat: Slot,
+    /// `None` while the sidebar shows: New Chat is its first row then.
+    pub new_chat: Option<Slot>,
     /// The window controls the layout puts at the start, and at the end.
     pub start_controls: Slot,
     pub end_controls: Slot,
@@ -131,7 +132,8 @@ impl Placement {
     pub fn of(style: ChromeStyle, sidebar_shown: bool) -> Self {
         use {Edge::*, Header::*};
         // Without the sidebar the content's header takes everything; New
-        // Chat goes to its end, as the Mac's toolbar takes it.
+        // Chat goes to its end, as the Mac's toolbar takes it. With the
+        // sidebar, New Chat is the sidebar's first row, in no header.
         if !sidebar_shown {
             return Self {
                 main_menu: Slot(
@@ -142,27 +144,27 @@ impl Placement {
                     },
                 ),
                 sidebar_toggle: Slot(Content, Start),
-                new_chat: Slot(Content, End),
+                new_chat: Some(Slot(Content, End)),
                 start_controls: Slot(Content, Start),
                 end_controls: Slot(Content, End),
             };
         }
         match style {
-            // ☰ in the traffic lights' place, the toggle after it, New
-            // Chat at the sidebar header's end, as the Mac has them.
+            // ☰ in the traffic lights' place, the toggle after it, as the
+            // Mac has them.
             ChromeStyle::Windows => Self {
                 main_menu: Slot(Sidebar, Start),
                 sidebar_toggle: Slot(Sidebar, Start),
-                new_chat: Slot(Sidebar, End),
+                new_chat: None,
                 start_controls: Slot(Sidebar, Start),
                 end_controls: Slot(Content, End),
             },
-            // libadwaita's split view: New Chat, the app's name and the
-            // primary menu over the sidebar; the toggle leads the content.
+            // libadwaita's split view: the app's name and the primary menu
+            // over the sidebar; the toggle leads the content.
             ChromeStyle::Gnome => Self {
                 main_menu: Slot(Sidebar, End),
                 sidebar_toggle: Slot(Content, Start),
-                new_chat: Slot(Sidebar, Start),
+                new_chat: None,
                 start_controls: Slot(Sidebar, Start),
                 end_controls: Slot(Content, End),
             },
@@ -396,20 +398,21 @@ mod tests {
         let shown = Placement::of(ChromeStyle::Windows, true);
         assert_eq!(shown.main_menu, SIDEBAR_START);
         assert_eq!(shown.sidebar_toggle, SIDEBAR_START);
-        assert_eq!(shown.new_chat, SIDEBAR_END);
+        // New Chat is the sidebar's first row: in no header.
+        assert_eq!(shown.new_chat, None);
         assert_eq!(shown.end_controls, CONTENT_END);
         let hidden = Placement::of(ChromeStyle::Windows, false);
         assert_eq!(hidden.main_menu, CONTENT_START);
         assert_eq!(hidden.sidebar_toggle, CONTENT_START);
         // As on the Mac: the toolbar takes New Chat at its end.
-        assert_eq!(hidden.new_chat, CONTENT_END);
+        assert_eq!(hidden.new_chat, Some(CONTENT_END));
         assert_eq!(hidden.end_controls, CONTENT_END);
     }
 
     #[test]
     fn gnome_keeps_the_toggle_in_the_chat_header_and_moves_the_menu_there_when_hidden() {
         let shown = Placement::of(ChromeStyle::Gnome, true);
-        assert_eq!(shown.new_chat, SIDEBAR_START);
+        assert_eq!(shown.new_chat, None);
         assert_eq!(shown.main_menu, SIDEBAR_END);
         assert_eq!(shown.sidebar_toggle, CONTENT_START);
         // Controls the layout puts at the start sit in the sidebar's header
@@ -419,7 +422,7 @@ mod tests {
         let hidden = Placement::of(ChromeStyle::Gnome, false);
         assert_eq!(hidden.main_menu, CONTENT_END);
         assert_eq!(hidden.sidebar_toggle, CONTENT_START);
-        assert_eq!(hidden.new_chat, CONTENT_END);
+        assert_eq!(hidden.new_chat, Some(CONTENT_END));
         assert_eq!(hidden.start_controls, CONTENT_START);
         assert_eq!(hidden.end_controls, CONTENT_END);
     }

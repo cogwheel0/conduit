@@ -1,16 +1,19 @@
 //! `--e2e sections`: the sidebar's areas, on the seeded server.
 //!
 //! Signs in to the local Open WebUI (seven notes, three channels, an admin
-//! who manages every workspace section), then: the sections appear in the
-//! phone's order under their headings, as `system.capabilities` says; the
-//! notes list pinned first and stops at Show All; a channel shows its
-//! unread count; a heading closes its section and the state is written per
-//! account; the arrow keys cross the sections and ← and → close and open
-//! them; `conduit://note` and `conduit://channel` open the item's pane; Go
-//! › a section and Back and Forward; a note saved and a channel made
-//! appear on `notes.changed` and `channels.changed`; Scheduled Tasks waits
-//! for Settings' Advanced, as on the phone; and Hermes switched on and off
-//! adds and takes away its section (`capabilities.changed`).
+//! who manages every workspace section), then: New Chat and the
+//! destinations (Notes, Workspace, Calendar, Scheduled Tasks, Terminal) are
+//! the rows above the search field, and Chats, the pinned notes and
+//! Channels the list's sections under their headings, as
+//! `system.capabilities` says; a channel shows its unread count; a heading
+//! closes its section and the state is written per account; the arrow keys
+//! cross the sections, ← and → close and open them, and ↑ from the list's
+//! first row reaches the top rows; `conduit://note` and `conduit://channel`
+//! open the item's pane; Go › a destination or section and Back and
+//! Forward; a note saved and a channel made appear on `notes.changed` and
+//! `channels.changed`; Scheduled Tasks waits for Settings' Advanced, as on
+//! the phone; and Hermes switched on and off adds and takes away its
+//! section (`capabilities.changed`).
 //! Screenshots in light and dark, and AccessKit checks of the headings.
 
 use std::path::Path;
@@ -30,7 +33,7 @@ use crate::smoke::current_route;
 use crate::stores::navigation::{Area, AreaItem, Selection, WorkspaceSection};
 use crate::stores::session::Route;
 use crate::views::sidebar_keys::{KeyRow, ListKey};
-use crate::views::sidebar_model::{AREA_FIRST, SidebarItem};
+use crate::views::sidebar_model::{AREA_FIRST, SidebarItem, TopRow};
 
 /// The sidebar's rows, as drawn last.
 fn rows(cx: &mut App) -> Vec<SidebarItem> {
@@ -54,15 +57,25 @@ fn headings(cx: &mut App) -> Vec<(Area, bool)> {
         .collect()
 }
 
-/// The items listed in `area`, in order (All Notes, which opens the list
-/// pane, is no item of the list).
+/// The items listed in `area`, in order.
 fn items(area: Area, cx: &mut App) -> Vec<AreaItem> {
     rows(cx)
         .iter()
         .filter_map(SidebarItem::area_item)
-        .filter(|i| i.area() == area && **i != AreaItem::AllNotes)
+        .filter(|i| i.area() == area)
         .cloned()
         .collect()
+}
+
+/// The rows above the search field.
+fn top(cx: &mut App) -> Vec<TopRow> {
+    let Some(view) = cx
+        .try_global::<AppState>()
+        .and_then(|s| s.main_view.clone())
+    else {
+        return vec![];
+    };
+    view.read(cx).sidebar.read(cx).top(cx)
 }
 
 fn selection(cx: &mut App) -> Selection {
@@ -151,21 +164,14 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     // ── Scheduled tasks wait for Settings' Advanced, as on the phone ──
     // The seed's server offers a terminal (owui.sh's "Build box").
     let without = [
-        Area::Chats,
-        Area::Notes,
-        Area::Terminal,
-        Area::Channels,
-        Area::Workspace,
-        Area::Calendar,
+        TopRow::NewChat,
+        TopRow::Notes,
+        TopRow::Workspace,
+        TopRow::Calendar,
+        TopRow::Terminal,
     ];
-    let gated = wait_until(cx, Duration::from_secs(60), move |cx| {
-        headings(cx).iter().map(|(a, _)| *a).collect::<Vec<_>>() == without
-    })
-    .await;
-    pass &= ok(
-        "with Advanced off there is no Scheduled Tasks section",
-        gated,
-    );
+    let gated = wait_until(cx, Duration::from_secs(60), move |cx| top(cx) == without).await;
+    pass &= ok("with Advanced off there is no Scheduled Tasks row", gated);
     cx.update(|cx| {
         let settings = cx.global::<AppState>().stores.app_settings.clone();
         settings.update(cx, |s, cx| {
@@ -179,8 +185,9 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         })
     });
 
-    // ── Sections, as the capabilities say ─────────────────────────────
-    // The seed's server offers a terminal (owui.sh's "Build box").
+    // ── Top rows and sections, as the capabilities say ────────────────
+    // The seed's server offers a terminal (owui.sh's "Build box"), and
+    // pins notes.
     let expected = [
         Area::Chats,
         Area::Notes,
@@ -190,13 +197,24 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         Area::Calendar,
         Area::Automations,
     ];
+    let rows_expected = [
+        TopRow::NewChat,
+        TopRow::Notes,
+        TopRow::Workspace,
+        TopRow::Calendar,
+        TopRow::ScheduledTasks,
+        TopRow::Terminal,
+    ];
+    let listed = [Area::Chats, Area::Notes, Area::Channels];
     let shown = wait_until(cx, Duration::from_secs(60), |cx| {
-        headings(cx).iter().map(|(a, _)| *a).collect::<Vec<_>>() == expected
+        top(cx) == rows_expected
+            && headings(cx).iter().map(|(a, _)| *a).collect::<Vec<_>>() == listed
     })
     .await;
     let now: Vec<Area> = cx.update(|cx| headings(cx).iter().map(|(a, _)| *a).collect());
+    let now_top = cx.update(top);
     pass &= ok(
-        &format!("an Open WebUI admin's sections in the phone's order ({now:?})"),
+        &format!("an Open WebUI admin's top rows ({now_top:?}) and sections ({now:?})"),
         shown,
     );
     let caps = cx.update(|cx| {
@@ -222,33 +240,21 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         }),
     );
 
-    // Notes: pinned first, the first few, then Show All.
-    let note_count: usize = inputs
-        .get("OWUI_NOTE_COUNT")
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(7);
-    let listed = wait_until(cx, Duration::from_secs(60), |cx| {
-        items(Area::Notes, cx).len() == AREA_FIRST.min(note_count)
-    })
-    .await;
-    pass &= ok("the notes list their first few", listed);
-    // Pins arrive with the sync, a moment after the first list.
-    let first_two = wait_until(cx, Duration::from_secs(30), |cx| {
+    // Notes: the section lists the pinned notes only (pins arrive with the
+    // sync, a moment after the first list).
+    let pinned_only = wait_until(cx, Duration::from_secs(60), |cx| {
+        let listed = items(Area::Notes, cx);
         let store = cx.global::<AppState>().stores.areas.read(cx);
-        let notes: Vec<_> = store.notes.iter().flatten().collect();
-        notes.len() >= 2 && notes.iter().take(2).all(|n| n.pinned)
+        let pinned = store.notes.iter().flatten().filter(|n| n.pinned).count();
+        pinned >= 2
+            && listed.len() == AREA_FIRST.min(pinned)
+            && listed.iter().all(|i| match i {
+                AreaItem::Note(id) => store.note(id).is_some_and(|n| n.pinned),
+                _ => false,
+            })
     })
     .await;
-    pass &= ok("pinned notes come first", first_two);
-    pass &= ok(
-        "a long section ends in Show All",
-        cx.update(|cx| {
-            rows(cx).contains(&SidebarItem::ShowAll {
-                area: Area::Notes,
-                all: false,
-            })
-        }),
-    );
+    pass &= ok("the Notes section lists the pinned notes only", pinned_only);
     // Channels: the group with unread messages says how many.
     let unread_wanted: i64 = inputs
         .get("OWUI_CHANNEL_UNREAD")
@@ -266,10 +272,24 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     })
     .await;
     pass &= ok("a channel shows its unread count", unread);
+    // A fresh profile has opened no section yet: the row opens the first
+    // an admin may manage, Models.
+    in_main(cx, |mw, window, cx| {
+        mw.sidebar
+            .update(cx, |s, cx| s.activate_top(TopRow::Workspace, window, cx))
+    });
+    let opened = wait_until(cx, Duration::from_secs(10), |cx| {
+        selection(cx) == Selection::Area(AreaItem::Workspace(WorkspaceSection::Models))
+    })
+    .await;
+    let now = cx.update(selection);
     pass &= ok(
-        "the workspace lists every section an admin manages",
-        cx.update(|cx| items(Area::Workspace, cx))
-            == WorkspaceSection::ALL.map(AreaItem::Workspace).to_vec(),
+        &format!("the Workspace row opens Models on a fresh profile ({now:?})"),
+        opened,
+    );
+    pass &= ok(
+        "the workspace's sections leave the list",
+        cx.update(|cx| items(Area::Workspace, cx)).is_empty() && WorkspaceSection::ALL.len() == 5,
     );
     settle(cx, 600).await;
     shoot_main(dir, "sections", cx).await;
@@ -290,37 +310,22 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         "the sections are headings that say they are open",
         has(&controls, "Heading", "Chats [collapsed]")
             && has(&controls, "Heading", "Notes [expanded]")
-            && has(&controls, "Heading", "Channels [expanded]")
-            && has(&controls, "Heading", "Scheduled Tasks [expanded]"),
+            && has(&controls, "Heading", "Channels [expanded]"),
     );
     pass &= ok(
-        "an area's rows are labelled tree items",
-        has(&controls, "TreeItem", "Garden plan for spring")
-            && has(&controls, "TreeItem", "3 unread")
-            && has(&controls, "TreeItem", "Show All"),
+        "the top rows and an area's rows are labelled tree items",
+        has(&controls, "Tree", "Quick Access")
+            && has(&controls, "TreeItem", "New Chat")
+            && has(&controls, "TreeItem", "Scheduled Tasks")
+            && has(&controls, "TreeItem", "Garden plan for spring")
+            && has(&controls, "TreeItem", "3 unread"),
     );
-
-    // Show All, then Show Less.
-    in_main(cx, |mw, _, cx| {
-        mw.sidebar
-            .update(cx, |s, cx| s.toggle_show_all(Area::Notes, cx))
-    });
-    let all = wait_until(cx, Duration::from_secs(5), |cx| {
-        items(Area::Notes, cx).len() == note_count
-    })
-    .await;
-    pass &= ok("Show All lists every note", all);
-    shoot_main(dir, "sections-show-all", cx).await;
-    in_main(cx, |mw, _, cx| {
-        mw.sidebar
-            .update(cx, |s, cx| s.toggle_show_all(Area::Notes, cx))
-    });
 
     // ── A heading closes its section, kept per account ────────────────
     in_main(cx, |mw, _, cx| {
         mw.sidebar.update(cx, |s, cx| {
             s.toggle_area(Area::Notes, cx);
-            s.toggle_area(Area::Workspace, cx);
+            s.toggle_area(Area::Channels, cx);
         })
     });
     let closed = wait_until(cx, Duration::from_secs(5), |cx| {
@@ -330,7 +335,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("a heading closes its section", closed);
     let written = wait_until(cx, Duration::from_secs(5), |cx| {
         let text = sections_file(cx);
-        text.contains("\"notes\"") && text.contains("\"workspace\"") && text.contains("account:")
+        text.contains("\"notes\"") && text.contains("\"channels\"") && text.contains("account:")
     })
     .await;
     pass &= ok("what is closed is written for this account", written);
@@ -351,17 +356,17 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
 
     // ── The keyboard crosses the sections ─────────────────────────────
-    // From the section under Notes: Terminal on the seeded server.
+    // From the section under Notes: Channels, closed.
     in_main(cx, |mw, window, cx| {
         mw.sidebar
-            .update(cx, |s, cx| s.go_to_area(Area::Terminal, window, cx))
+            .update(cx, |s, cx| s.go_to_area(Area::Channels, window, cx))
     });
     settle(cx, 300).await;
     pass &= ok(
         "Go to a section puts the keyboard on its heading",
-        cx.update(cursor) == Some(KeyRow::Area(Area::Terminal)),
+        cx.update(cursor) == Some(KeyRow::Area(Area::Channels)),
     );
-    // ↑ from Terminal: the closed Notes heading (its rows are hidden).
+    // ↑ from Channels: the closed Notes heading (its rows are hidden).
     press(main, "up", cx);
     settle(cx, 200).await;
     pass &= ok(
@@ -377,11 +382,14 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     press(main, "right", cx);
     settle(cx, 300).await;
     let on_note = cx.update(cursor);
-    // Its first row is All Notes, which opens the notes list.
+    // Its first row is a pinned note, which opens.
     pass &= ok(
         &format!("→ again steps into it, and its first row opens ({on_note:?})"),
-        on_note == Some(KeyRow::Item(AreaItem::AllNotes))
-            && cx.update(selection) == Selection::Area(AreaItem::AllNotes),
+        matches!(&on_note, Some(KeyRow::Item(AreaItem::Note(_))))
+            && on_note.as_ref().and_then(|k| match k {
+                KeyRow::Item(item) => Some(Selection::Area(item.clone())),
+                _ => None,
+            }) == Some(cx.update(selection)),
     );
     press(main, "left", cx);
     settle(cx, 200).await;
@@ -414,6 +422,33 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         &format!("↓ from the chats' last row reaches the Notes heading ({above:?})"),
         above.is_some_and(|k| !matches!(k, KeyRow::Area(_)))
             && cx.update(cursor) == Some(KeyRow::Area(Area::Notes)),
+    );
+    // ↑ from the list's first row: the last top row, whose pane opens.
+    in_main(cx, |mw, window, cx| {
+        mw.sidebar
+            .update(cx, |s, cx| s.go_to_area(Area::Chats, window, cx))
+    });
+    settle(cx, 200).await;
+    press(main, "up", cx);
+    settle(cx, 300).await;
+    pass &= ok(
+        "↑ from the list's first row reaches the top rows",
+        cx.update(cursor) == Some(KeyRow::Top(TopRow::Terminal))
+            && matches!(cx.update(selection), Selection::Area(AreaItem::Terminal(_))),
+    );
+    let up_ax = ax(main, "sections-top-row-focus", dir, cx).await;
+    pass &= ok(
+        "the screen reader's focus follows ↑ onto the Terminal row",
+        up_ax
+            .iter()
+            .any(|c| c.starts_with("TreeItem:Terminal") && c.contains("focused")),
+    );
+    press(main, "home", cx);
+    settle(cx, 200).await;
+    pass &= ok(
+        "Home goes to New Chat, which waits for Return",
+        cx.update(cursor) == Some(KeyRow::Top(TopRow::NewChat))
+            && matches!(cx.update(selection), Selection::Area(AreaItem::Terminal(_))),
     );
     shoot_main(dir, "sections-keyboard", cx).await;
 
@@ -474,8 +509,24 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     cx.update(|cx| dispatch(Box::new(crate::actions::GoToSection { index: 1 }), main, cx));
     settle(cx, 300).await;
     pass &= ok(
-        "⌘1 goes to the first section",
+        "⌘1 goes to the first section, Chats, as in 0.2.0",
         cx.update(cursor) == Some(KeyRow::Area(Area::Chats)),
+    );
+    // Notes keeps ⌘2 and opens every note, with the keyboard (and the
+    // screen reader's focus) on its row.
+    cx.update(|cx| dispatch(Box::new(crate::actions::GoToSection { index: 2 }), main, cx));
+    settle(cx, 300).await;
+    pass &= ok(
+        "⌘2 opens every note, the keyboard on the Notes row",
+        cx.update(cursor) == Some(KeyRow::Top(TopRow::Notes))
+            && cx.update(selection) == Selection::Area(AreaItem::AllNotes),
+    );
+    let go_ax = ax(main, "sections-go-notes", dir, cx).await;
+    pass &= ok(
+        "the screen reader's focus is on the Notes row",
+        go_ax
+            .iter()
+            .any(|c| c.starts_with("TreeItem:Notes") && c.contains("focused")),
     );
 
     // ── Lists follow notes.changed and channels.changed ───────────────
@@ -632,8 +683,8 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     // Open everything again for whoever runs next on this profile.
     in_main(cx, |mw, _, cx| {
         mw.sidebar.update(cx, |s, cx| {
-            if s.area_collapsed(Area::Workspace, cx) {
-                s.toggle_area(Area::Workspace, cx);
+            if s.area_collapsed(Area::Channels, cx) {
+                s.toggle_area(Area::Channels, cx);
             }
             if s.area_collapsed(Area::Notes, cx) {
                 s.toggle_area(Area::Notes, cx);
