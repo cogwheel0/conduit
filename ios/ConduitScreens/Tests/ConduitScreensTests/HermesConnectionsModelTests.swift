@@ -195,6 +195,14 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
   override func setUp() async throws {
     host = FakeHost()
     clock = FakeClock()
+    // A server without jobs, unless a test offers them: no Scheduled Agents.
+    host.answer(Methods.HermesStatus.self, status(jobs: false, connection: "first"))
+  }
+
+  private func status(jobs: Bool, connection: String) -> HermesStatus {
+    HermesStatus(
+      configured: true, reachable: true, capabilities: HermesCapabilitiesDto(jobs: jobs),
+      connection: connection)
   }
 
   private func settle() async {
@@ -238,6 +246,31 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     await model.settled()
     XCTAssertEqual(model.content, .rows)
     XCTAssertEqual(ids(model), ["header:conversations", "session:x"])
+  }
+
+  /// The schedules are the connection's too: read again with the list, not
+  /// left saying what the last connection had until a pull.
+  func testTheSchedulesAreReadAgainForTheNewConnection() async {
+    host.answer(Methods.HermesStatus.self, status(jobs: true, connection: "first"))
+    host.answer(
+      Methods.HermesJobs.self,
+      HermesJobs(jobs: [HermesJobDto(id: "a", name: "Tide report", enabled: true)]))
+    let model = await opened("a")
+    guard case .scheduledAgents(let before)? = model.row("scheduledAgents") else {
+      return XCTFail("no Scheduled Agents row")
+    }
+    XCTAssertEqual(before, HermesSchedulesSummary(kind: .active, active: 1, total: 1))
+
+    host.answer(Methods.HermesStatus.self, status(jobs: true, connection: "second"))
+    host.answer(Methods.HermesJobs.self, HermesJobs())
+    model.connectionChanged()
+    await model.settled()
+    await settle()
+
+    guard case .scheduledAgents(let after)? = model.row("scheduledAgents") else {
+      return XCTFail("no Scheduled Agents row")
+    }
+    XCTAssertEqual(after.kind, HermesSchedulesSummary.Kind.none)
   }
 
   func testASearchShowingIsAskedAgainWithoutTheLastConnectionsHits() async {

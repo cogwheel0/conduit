@@ -402,6 +402,8 @@ public final class HermesSessionsModel: ObservableObject {
     publish()
     relist()
     searchAgainSoon()
+    // Its schedules are the connection's too.
+    readSchedules(askingStatus: true)
   }
 
   private func listOnce() async {
