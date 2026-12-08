@@ -2045,6 +2045,7 @@
   "desktopStatusPlaceholder": "Was beschäftigt dich?",
   "desktopSetStatus": "Status festlegen",
   "desktopClearStatus": "Status löschen",
+  "desktopSetStatusEllipsis": "Status festlegen…",
   "desktopStatusUpdated": "Status aktualisiert.",
   "desktopPinnedModels": "Angeheftete Modelle",
   "desktopNewChatWithModel": "Neuer Chat mit {model}",

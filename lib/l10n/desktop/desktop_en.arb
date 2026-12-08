@@ -6907,6 +6907,10 @@
   "@desktopClearStatus": {
     "description": "Button in the desktop app's Settings › Profile › Status that removes the account's status."
   },
+  "desktopSetStatusEllipsis": "Set Status…",
+  "@desktopSetStatusEllipsis": {
+    "description": "Item in the desktop app's account menu (the account at the bottom of the sidebar) for an account with no status: opens Settings › Profile, where the status is set. Title Case, with an ellipsis as it opens a window."
+  },
   "desktopStatusUpdated": "Status updated.",
   "@desktopStatusUpdated": {
     "description": "Note under the desktop app's Settings › Profile › Status after the status was set or cleared."

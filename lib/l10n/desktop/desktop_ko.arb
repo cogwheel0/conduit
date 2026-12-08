@@ -2045,6 +2045,7 @@
   "desktopStatusPlaceholder": "무슨 생각을 하고 있나요?",
   "desktopSetStatus": "상태 설정",
   "desktopClearStatus": "상태 지우기",
+  "desktopSetStatusEllipsis": "상태 설정…",
   "desktopStatusUpdated": "상태를 업데이트했습니다.",
   "desktopPinnedModels": "고정된 모델",
   "desktopNewChatWithModel": "{model}(으)로 새 채팅",
