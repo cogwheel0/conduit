@@ -283,7 +283,14 @@ fn note_status_editable(stores: &Stores, asked_for: Option<String>, editable: bo
 
 /// Reads whether the Open WebUI account in charge may set a status.
 fn read_status_editable(stores: &Stores, cx: &mut App) {
-    if setup(stores, cx) != MenuSetup::OpenWebUi {
+    read_status_editable_tries(stores, 2, cx);
+}
+
+/// A read that fails while its account is still in charge is asked once
+/// more: right after launch or a switch, the daemon's session can settle
+/// under the first read ("the account changed while the profile was read").
+fn read_status_editable_tries(stores: &Stores, tries: u8, cx: &mut App) {
+    if tries == 0 || setup(stores, cx) != MenuSetup::OpenWebUi {
         return;
     }
     let asked_for = stores.accounts.read(cx).in_charge_id();
@@ -297,7 +304,14 @@ fn read_status_editable(stores: &Stores, cx: &mut App) {
         Ok(profile) => {
             cx.update(|cx| note_status_editable(&stores, asked_for, profile.status_editable, cx))
         }
-        Err(e) => log::info!("profile.get for the account menu: {e}"),
+        Err(e) => {
+            log::info!("profile.get for the account menu: {e}");
+            cx.update(|cx| {
+                if stores.accounts.read(cx).in_charge_id() == asked_for {
+                    read_status_editable_tries(&stores, tries - 1, cx);
+                }
+            });
+        }
     })
     .detach();
 }
@@ -735,6 +749,32 @@ mod tests {
             a.accounts().iter().map(|a| a.id.clone()).collect()
         });
         assert_eq!(ids, ["a", "b"], "Avery was signed out from a stale menu");
+    }
+
+    /// A read that fails while the account it was asked for is still in
+    /// charge is asked once more: at launch the daemon's session settles
+    /// under the first read ("the account changed while the profile was
+    /// read"), and the menu's first opening then lacked Set Status….
+    #[gpui_kit::test]
+    fn a_read_that_fails_under_a_settling_session_is_asked_again(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::ProfileGet>(Err(conduit_daemon::protocol::error(
+            "auth.sessionExpired",
+            "the account changed while the profile was read",
+        )));
+        daemon.on::<methods::ProfileGet>(|_| {
+            Ok(serde_json::json!({"id": "u1", "name": "Avery", "email": "",
+                                  "role": "admin", "statusEditable": true}))
+        });
+        let (stores, _temp) = setup_two(&daemon, cx);
+        cx.update(|cx| read_status_editable(&stores, cx));
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|cx| status_editable(&stores, cx)),
+            Some(true),
+            "the failed read was never asked again"
+        );
+        assert_eq!(daemon.calls::<methods::ProfileGet>().len(), 2);
     }
 
     /// Set Status… is offered exactly when the server lets the account in
