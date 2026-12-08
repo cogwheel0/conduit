@@ -1808,10 +1808,14 @@ impl SidebarView {
         let hover_id = format!("model-{}", model.id);
         let hovered = self.hovered.as_deref() == Some(hover_id.as_str());
         let fill = selection_fill(t, self.list_focused);
+        // Under the keyboard the selection is the label colour, so the name
+        // and the mark take its ink, as every other row's do.
+        let key_selected = selected && self.list_focused;
+        let ink = on_selection(r.sidebar_text, t, key_selected);
         let mark: AnyElement = match model
             .logo
             .as_deref()
-            .and_then(|id| crate::views::model_logo::logo(id, 14., r.sidebar_text))
+            .and_then(|id| crate::views::model_logo::logo(id, 14., ink))
         {
             Some(svg) => svg.into_any_element(),
             None => conduit_components::views::kit::avatar(
@@ -1822,8 +1826,13 @@ impl SidebarView {
                     .map(String::from)
                     .unwrap_or_default(),
                 16.,
-                r.hover,
-                r.sidebar_text,
+                // The palette's wash would vanish on the inverted fill.
+                if key_selected {
+                    with_alpha(ink, 0.25)
+                } else {
+                    r.hover
+                },
+                ink,
             )
             .into_any_element(),
         };
@@ -1855,7 +1864,7 @@ impl SidebarView {
             .when(hovered && !selected, |d| d.bg(r.hover))
             .when(selected, |d| d.bg(fill))
             .text_size(px(m.control))
-            .text_color(r.sidebar_text)
+            .text_color(ink)
             .child(
                 div()
                     .size(px(16.))
