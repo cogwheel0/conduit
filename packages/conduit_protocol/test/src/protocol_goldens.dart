@@ -3077,6 +3077,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "local:hermes_s1",
   "title": "Plan the trip",
   "preview": "Where to?",
+  "listTitle": "Plan the trip",
   "updatedAtMs": 1767225600000,
   "pinned": true,
   "archived": false,
@@ -3188,7 +3189,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'hermesSessionSearch': r'''
 {
   "query": "ferry",
-  "limit": 20
+  "limit": 20,
+  "matchTitles": false
 }''',
 
   'hermesSessionSearchResults': r'''
@@ -3199,7 +3201,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "chatId": "local:hermes_s6",
       "title": "Ferry times",
       "snippet": "the >>>ferry<<< leaves at nine",
-      "updatedAtMs": 1767225600000
+      "updatedAtMs": 1767225600000,
+      "archived": false
     }
   ],
   "offered": true
@@ -3211,11 +3214,33 @@ const Map<String, String> protocolGoldens = <String, String>{
   "offered": false
 }''',
 
+  'hermesSessionSearchTitles': r'''
+{
+  "query": "ferry",
+  "limit": 20,
+  "matchTitles": true
+}''',
+
+  'hermesSessionSearchTitlesOnly': r'''
+{
+  "hits": [
+    {
+      "sessionId": "s6",
+      "chatId": "local:hermes_s6",
+      "title": "Ferry times",
+      "archived": true
+    }
+  ],
+  "offered": false,
+  "titlesOnly": "unreachable"
+}''',
+
   'hermesSessionSearchHitDto': r'''
 {
   "sessionId": "s7",
   "chatId": "local:hermes_s7",
-  "title": ""
+  "title": "",
+  "archived": false
 }''',
 
   'hermesCheckpointDto': r'''

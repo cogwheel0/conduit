@@ -359,6 +359,15 @@ page shown, and the destinations the core's tab rule offers. Those open the
 sliding sidebar's full pages in either layout, and leave the tab of
 Flutter's sidebar, still built under the drawer, as it was: selecting it
 would set a second list of that destination to work.
+Hermes is not one of those rows but the switcher's other history, as in the
+sliding sidebar. Which history shows is Flutter's
+(`sidebarHistoryTabProvider`, kept in memory), so turning the native list
+off leaves the sidebar on the same one: Flutter tells it with the rest, and
+the switcher tells Flutter (`NativeDrawerFlutterApi.historySelected`),
+keeping its own choice until Flutter reports it back, since a report sent
+meanwhile would flip it for a moment. The Hermes list is read only once its
+history shows: in this shared container `hermes.sessions` asks the gateway
+again each time, as a pull to refresh does.
 
 **No state restoration.** The app restores none of its own screens: after
 iOS ends it in the background, a launch starts at the splash route. A native

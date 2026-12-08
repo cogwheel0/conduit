@@ -319,6 +319,10 @@ enum PlatformNativeDrawerHandOffKind: Int, CaseIterable {
   /// Share the chat named by `id` with the app's share sheet, which shows
   /// once the drawer has gone.
   case shareChat = 5
+  /// Open the Hermes session named by `id`, as `hermes.sessions` gives it.
+  case openHermesSession = 6
+  /// Start a chat with Hermes, as the Hermes history's New Chat does.
+  case newHermesChat = 7
 }
 
 /// How Flutter took a hand-off.
@@ -4093,6 +4097,10 @@ struct PlatformNativeDrawerShown: Hashable, CustomStringConvertible {
   /// The sidebar's destinations besides its chats, in its order, by the
   /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
   var destinations: [String]
+  /// The history the sliding sidebar shows, `chats` or `hermes`
+  /// (`sidebarSelectedHistoryTabProvider`): the drawer's switcher shows the
+  /// same, with Hermes among [destinations].
+  var history: String
   /// The sidebar profile button's image, as its native glass button draws
   /// it: the account's photo or initials centred on a 44 pt canvas (PNG).
   /// Null while it loads, or with no account to show.
@@ -4112,16 +4120,18 @@ struct PlatformNativeDrawerShown: Hashable, CustomStringConvertible {
     let folderId: String? = nilOrValue(pigeonVar_list[1])
     let destination: String? = nilOrValue(pigeonVar_list[2])
     let destinations = pigeonVar_list[3] as! [String]
-    let profileImage: FlutterStandardTypedData? = nilOrValue(pigeonVar_list[4])
-    let pageCornerRadius = pigeonVar_list[5] as! Double
-    let pageColor = pigeonVar_list[6] as! Int64
-    let pageTextColor = pigeonVar_list[7] as! Int64
+    let history = pigeonVar_list[4] as! String
+    let profileImage: FlutterStandardTypedData? = nilOrValue(pigeonVar_list[5])
+    let pageCornerRadius = pigeonVar_list[6] as! Double
+    let pageColor = pigeonVar_list[7] as! Int64
+    let pageTextColor = pigeonVar_list[8] as! Int64
 
     return PlatformNativeDrawerShown(
       chatId: chatId,
       folderId: folderId,
       destination: destination,
       destinations: destinations,
+      history: history,
       profileImage: profileImage,
       pageCornerRadius: pageCornerRadius,
       pageColor: pageColor,
@@ -4134,6 +4144,7 @@ struct PlatformNativeDrawerShown: Hashable, CustomStringConvertible {
       folderId,
       destination,
       destinations,
+      history,
       profileImage,
       pageCornerRadius,
       pageColor,
@@ -4144,7 +4155,7 @@ struct PlatformNativeDrawerShown: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.folderId, rhs.folderId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destination, rhs.destination) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destinations, rhs.destinations) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.profileImage, rhs.profileImage) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageCornerRadius, rhs.pageCornerRadius) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageColor, rhs.pageColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageTextColor, rhs.pageTextColor)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.folderId, rhs.folderId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destination, rhs.destination) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destinations, rhs.destinations) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.history, rhs.history) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.profileImage, rhs.profileImage) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageCornerRadius, rhs.pageCornerRadius) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageColor, rhs.pageColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageTextColor, rhs.pageTextColor)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -4153,6 +4164,7 @@ struct PlatformNativeDrawerShown: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: folderId, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: destination, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: destinations, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: history, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: profileImage, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: pageCornerRadius, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: pageColor, hasher: &hasher)
@@ -4160,7 +4172,7 @@ struct PlatformNativeDrawerShown: Hashable, CustomStringConvertible {
   }
 
   public var description: String {
-    return "PlatformNativeDrawerShown(chatId: \(String(describing: chatId)), folderId: \(String(describing: folderId)), destination: \(String(describing: destination)), destinations: \(String(describing: destinations)), profileImage: \(String(describing: profileImage)), pageCornerRadius: \(String(describing: pageCornerRadius)), pageColor: \(String(describing: pageColor)), pageTextColor: \(String(describing: pageTextColor)))"
+    return "PlatformNativeDrawerShown(chatId: \(String(describing: chatId)), folderId: \(String(describing: folderId)), destination: \(String(describing: destination)), destinations: \(String(describing: destinations)), history: \(String(describing: history)), profileImage: \(String(describing: profileImage)), pageCornerRadius: \(String(describing: pageCornerRadius)), pageColor: \(String(describing: pageColor)), pageTextColor: \(String(describing: pageTextColor)))"
   }
 }
 
@@ -6204,6 +6216,9 @@ protocol NativeDrawerFlutterApiProtocol {
   /// the chat list the app's sidebar shares: while they show, the sidebar
   /// leaves that list's archived chats as they are, and sets them back after.
   func archivedShown(shown shownArg: Bool, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  /// The drawer's switcher picked [history], `chats` or `hermes`: the
+  /// sidebar shows it from now on, in the drawer and without it.
+  func historySelected(history historyArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
 }
 class NativeDrawerFlutterApi: NativeDrawerFlutterApiProtocol {
   private let binaryMessenger: FlutterBinaryMessenger
@@ -6264,6 +6279,26 @@ class NativeDrawerFlutterApi: NativeDrawerFlutterApiProtocol {
     let channelName: String = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.archivedShown\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
     channel.sendMessage([shownArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  /// The drawer's switcher picked [history], `chats` or `hermes`: the
+  /// sidebar shows it from now on, in the drawer and without it.
+  func historySelected(history historyArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.historySelected\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([historyArg] as [Any?]) { response in
       guard let listResponse = response as? [Any?] else {
         completion(.failure(createConnectionError(withChannelName: channelName)))
         return

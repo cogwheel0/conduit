@@ -18,16 +18,29 @@
     /// there is no client, and it says it cannot load). It follows what
     /// `drawer` is told Flutter shows, and hands what it is asked for to
     /// Flutter through it. `signposter` takes the model's and the view's
-    /// intervals (`model.apply`, `view.apply`), for measuring.
+    /// intervals (`model.apply`, `view.apply`), for measuring. The switcher
+    /// draws `historyIcons`, the Flutter tabs' marks, where given.
     public static func make(
       client: ScreenHostClient?,
       drawer: NativeDrawerController,
-      signposter: OSSignposter = .disabled
+      signposter: OSSignposter = .disabled,
+      historyIcons: (chats: UIImage?, hermes: UIImage?) = (nil, nil)
     ) -> UIViewController {
       let model = ChatListModel(client: client, shown: drawer.shown, signposter: signposter)
       model.handOff = { [weak drawer] request in await drawer?.perform(request) ?? .failed }
-      drawer.onShown = { [weak model] shown in model?.shown = shown }
-      let list = ChatListViewController(model: model, applied: ViewApplySignpost(signposter))
+      // The Hermes history, behind the switcher.
+      let history = SidebarHistory(shown: drawer.shown)
+      history.onChoose = { [weak drawer] kind in drawer?.historyChosen(kind.rawValue) }
+      let hermes = HermesSessionsModel(client: client, shownChatId: drawer.shown.chatId)
+      hermes.handOff = model.handOff
+      drawer.onShown = { [weak model, weak hermes, weak history] shown in
+        model?.shown = shown
+        hermes?.shownChatId = shown.chatId
+        history?.show(shown)
+      }
+      let list = ChatListViewController(
+        model: model, applied: ViewApplySignpost(signposter),
+        hermes: HermesHistoryPart(history: history, model: hermes, icons: historyIcons))
       // The app may be set to light or dark whatever the system is.
       model.onAppearance = { [weak list] appearance in
         list?.overrideUserInterfaceStyle = appearance.style.interfaceStyle
@@ -180,13 +193,18 @@
     /// The header of the first section of chats, which sits closer to the
     /// rows above it (`kSidebarFirstSectionTopSpacing`).
     private var firstHeader: String?
+    /// The Hermes history and the switcher to it.
+    private let hermes: HermesHistoryPart
 
-    init(model: ChatListModel, applied: ViewApplySignpost) {
+    init(model: ChatListModel, applied: ViewApplySignpost, hermes: HermesHistoryPart) {
       self.model = model
       self.applied = applied
       colors = ChatListColors(model.palette)
+      self.hermes = hermes
       super.init(nibName: nil, bundle: nil)
     }
+
+    private var hermesShowing: Bool { hermes.showing == .hermes }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
@@ -266,9 +284,14 @@
           Task { await model.openSettings() }
         }, for: .primaryActionTriggered)
       newChat.addAction(
-        UIAction { [weak model] _ in
-          guard let model else { return }
-          Task { await model.newChat() }
+        UIAction { [weak self] _ in
+          guard let self else { return }
+          let (model, hermes) = (self.model, self.hermes.model)
+          if self.hermesShowing {
+            Task { await hermes.newChat() }
+          } else {
+            Task { await model.newChat() }
+          }
         }, for: .primaryActionTriggered)
       searchButton.addAction(
         UIAction { [weak self] _ in self?.toggleSearch() }, for: .primaryActionTriggered)
@@ -283,12 +306,14 @@
       searchField.addAction(
         UIAction { [weak self] _ in
           guard let self else { return }
-          self.model.search(self.searchField.text ?? "")
+          let text = self.searchField.text ?? ""
+          if self.hermesShowing { self.hermes.model.search(text) } else { self.model.search(text) }
         }, for: .editingChanged)
       view.addSubview(profile)
       view.addSubview(searchField)
       view.addSubview(searchButton)
       view.addSubview(newChat)
+      view.addSubview(hermes.switcher)
 
       status.translatesAutoresizingMaskIntoConstraints = false
       view.addSubview(status)
@@ -346,6 +371,7 @@
         .receive(on: RunLoop.main)
         .sink { [weak self] state in self?.announce(state) }
         .store(in: &watching)
+      hermes.attach(to: self, above: collectionView) { [weak self] in self?.historyChanged() }
       restyle()
     }
 
@@ -362,6 +388,7 @@
         searchField.isHidden = true
         profile.isHidden = false
         model.search("")
+        hermes.model.search("")
       } else {
         searchField.isHidden = false
         profile.isHidden = true
@@ -529,6 +556,9 @@
       newChat.frame = CGRect(
         x: rightToLeft ? leading : trailing, y: bounds.height - bottomGap - size, width: size,
         height: size)
+      hermes.switcher.frame = CGRect(
+        x: rightToLeft ? bounds.width - leading - HistorySwitcher.width : leading,
+        y: bounds.height - bottomGap - size, width: HistorySwitcher.width, height: size)
       syncBar.frame = CGRect(
         x: SidebarMetrics.chromeInset, y: top, width: bounds.width - 2 * SidebarMetrics.chromeInset,
         height: 3)
@@ -538,6 +568,7 @@
         collectionView.contentInset = insets
         collectionView.verticalScrollIndicatorInsets = insets
       }
+      hermes.panel.contentInsets = insets
     }
 
     /// The app's palette and language, now and as they change.
@@ -563,6 +594,7 @@
       syncBar.progressTintColor = colors.primary
       syncBar.trackTintColor = colors.guide
       syncBar.accessibilityLabel = strings.sidebarSyncingChats
+      hermes.restyle(strings: strings, colors: colors)
       var snapshot = dataSource.snapshot()
       snapshot.reconfigureItems(snapshot.itemIdentifiers)
       dataSource.apply(snapshot, animatingDifferences: false)
@@ -589,8 +621,8 @@
     /// Timed as a view change too.
     private func showContent() {
       applied.begin()
-      let content = model.content
-      collectionView.isHidden = content != .rows
+      let content = hermesShowing ? .rows : model.content
+      collectionView.isHidden = content != .rows || hermesShowing
       if content == .loading { status.startAnimating() } else { status.stopAnimating() }
       switch content {
       case .failed, .unreachable(canRetry: true):
@@ -602,6 +634,20 @@
       default:
         failed.isHidden = true
       }
+    }
+
+    /// The switcher picked a history, or Flutter reported another: the
+    /// panel shows it, and a search open is closed, as the sliding sidebar
+    /// closes its search on a switch.
+    private func historyChanged() {
+      let showing = hermesShowing
+      guard hermes.panel.view.isHidden == showing else { return }
+      if searchOpen { toggleSearch() }
+      hermes.panel.view.isHidden = !showing
+      if showing { hermes.model.activate() }
+      showContent()
+      let first: Any? = showing ? hermes.panel.view : collectionView
+      UIAccessibility.post(notification: .layoutChanged, argument: first)
     }
 
     /// The sliding sidebar's bar under the top chrome while a sync runs,

@@ -1190,6 +1190,112 @@ void main() {
       });
     }
 
+    testWidgets('a session the native drawer names by id says whether it '
+        'opened, failed or was overtaken', (tester) async {
+      Future<(BuildContext, WidgetRef, ProviderContainer)> pump(
+        _FakeHermesApiService service,
+      ) async {
+        final container = ProviderContainer(
+          retry: (retryCount, error) => null,
+          overrides: [
+            secureStorageProvider.overrideWithValue(
+              FlutterSecureKeyValueStore(),
+            ),
+            hermesApiServiceProvider.overrideWithValue(service),
+            modelsProvider.overrideWith(_FailingModels.new),
+            authStateManagerProvider.overrideWith(
+              _SignedOutAuthStateManager.new,
+            ),
+            reviewerModeProvider.overrideWithValue(false),
+          ],
+        );
+        addTearDown(container.dispose);
+        late BuildContext actionContext;
+        late WidgetRef widgetRef;
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (context, state) => Consumer(
+                builder: (context, ref, child) {
+                  actionContext = context;
+                  widgetRef = ref;
+                  return const Scaffold(body: SizedBox.shrink());
+                },
+              ),
+            ),
+            GoRoute(
+              path: Routes.chat,
+              builder: (context, state) =>
+                  const Scaffold(body: SizedBox.shrink()),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        NavigationService.attachRouter(router);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              routerConfig: router,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        return (actionContext, widgetRef, container);
+      }
+
+      var (context, ref, container) = await pump(_FakeHermesApiService());
+      check(
+        await openHermesSessionById(context, ref, 'session-1'),
+      ).equals(HermesSessionOpenOutcome.opened);
+      check(
+        container.read(activeConversationProvider)?.id,
+      ).equals('local:hermes_session-1');
+      await tester.pumpAndSettle();
+
+      (context, ref, container) = await pump(
+        _FakeHermesApiService(messagesError: StateError('socket closed')),
+      );
+      check(
+        await openHermesSessionById(context, ref, 'session-1'),
+      ).equals(HermesSessionOpenOutcome.failed);
+      await tester.pumpAndSettle();
+
+      final gate = Completer<void>();
+      final held = _FakeHermesApiService(messagesGate: gate);
+      (context, ref, container) = await pump(held);
+      final first = openHermesSessionById(context, ref, 'session-1');
+      await held.messagesStarted.future;
+      final second = openHermesSessionById(context, ref, 'session-2');
+      gate.complete();
+      check(await first).equals(HermesSessionOpenOutcome.overtaken);
+      check(await second).equals(HermesSessionOpenOutcome.opened);
+      await tester.pumpAndSettle();
+
+      // The person went somewhere else while the session was read: it does
+      // not open over that.
+      final waiting = Completer<void>();
+      final slow = _FakeHermesApiService(messagesGate: waiting);
+      (context, ref, container) = await pump(slow);
+      var wanted = true;
+      final late = openHermesSessionById(
+        context,
+        ref,
+        'session-1',
+        stillWanted: () => wanted,
+      );
+      await slow.messagesStarted.future;
+      wanted = false;
+      waiting.complete();
+      check(await late).equals(HermesSessionOpenOutcome.overtaken);
+      check(container.read(activeConversationProvider)).isNull();
+      check(container.read(hermesActiveSessionProvider)).isNull();
+      await tester.pumpAndSettle();
+    });
+
     test('server-provided detail is bounded and stripped of control text', () {
       final message = hermesSessionLoadFailureMessage(
         l10n,

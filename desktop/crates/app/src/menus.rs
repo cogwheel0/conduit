@@ -2190,6 +2190,7 @@ mod tests {
                     chat_id: "local:hermes_s1".into(),
                     title: "Pond plants".into(),
                     preview: None,
+                    list_title: None,
                     updated_at_ms: None,
                     pinned: false,
                     archived: false,

@@ -31,6 +31,10 @@
     /// meanwhile and sets back after. Set by the host.
     public var onArchivedShown: ((Bool) -> Void)?
 
+    /// Told the history the switcher picked, `chats` or `hermes`: the
+    /// choice is Flutter's sidebar's, which it keeps. Set by the host.
+    public var onHistoryChosen: ((String) -> Void)?
+
     /// Told what Flutter shows each time it changes. Set by the content.
     public var onShown: ((DrawerShown) -> Void)?
 
@@ -239,6 +243,9 @@
 
     /// The content shows the archived chats, or no longer does.
     public func archivedShown(_ shown: Bool) { onArchivedShown?(shown) }
+
+    /// The switcher picked history `history`.
+    public func historyChosen(_ history: String) { onHistoryChosen?(history) }
 
     // MARK: Movement
 
