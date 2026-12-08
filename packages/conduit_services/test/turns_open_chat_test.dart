@@ -1,0 +1,474 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:conduit_core/database/database_provider.dart'
+    show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessagesProvider, chatSessionRegistryProvider, durableSend;
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show directModelDiscoveryProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show
+        activeChatIdsProvider,
+        activeConversationProvider,
+        isManualModelSelectionProvider,
+        loadConversationProvider,
+        modelsProvider,
+        selectedModelProvider;
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+import 'support/scripted_openai.dart';
+import 'support/window.dart';
+
+/// The chat the phone app has open, served over the protocol from the app's
+/// own state: a turn started anywhere in the app streams to a window that
+/// shows it, a window's own turn runs in the app's chat, and opening
+/// another chat or changing the account ends what the windows are sent.
+void main() {
+  late Directory temporary;
+  late CoreRuntime runtime;
+  late ScriptedOpenAi provider;
+  late EventBus events;
+  late TurnsService turns;
+  late String model;
+  late List<EventEnvelope> heard;
+  late List<(bool Function(EventEnvelope), Completer<EventEnvelope>)> waiting;
+
+  /// The model the app's composer sends with, picked by hand.
+  Future<void> pickInApp() async {
+    final discovered = await readSettled(
+      runtime.container,
+      directModelDiscoveryProvider.future,
+    );
+    final picked = discovered.models.firstWhere((m) => m.id == model);
+    runtime.container.read(isManualModelSelectionProvider.notifier).set(true);
+    runtime.container
+        .read(selectedModelProvider.notifier)
+        .set(picked, allowHidden: true);
+  }
+
+  setUp(() async {
+    heard = <EventEnvelope>[];
+    waiting = <(bool Function(EventEnvelope), Completer<EventEnvelope>)>[];
+    temporary = Directory.systemTemp.createTempSync('turns-open-chat');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    runtime = await startTestCore(temporary);
+    addTearDown(runtime.dispose);
+    provider = await ScriptedOpenAi.start();
+    addTearDown(provider.close);
+    events = EventBus();
+    events.attach('window', (envelope) {
+      heard.add(envelope);
+      waiting.removeWhere((waiter) {
+        final (test, done) = waiter;
+        if (!test(envelope)) return false;
+        done.complete(envelope);
+        return true;
+      });
+    });
+    turns = TurnsService(runtime.container, events, followsAppChat: true);
+    addTearDown(turns.dispose);
+    final direct = DirectService(runtime.container);
+    await direct.setPreferred(preferred: true);
+    final saved = await direct.save(
+      DirectConnectionEdit(
+        name: 'Scripted',
+        kind: DirectKind.openai,
+        baseUrl: provider.baseUrl,
+        manualModelIds: const <String>['scripted-model'],
+      ),
+    );
+    model = DirectModelId.encode(saved.connections.single.id, 'scripted-model');
+    await pickInApp();
+  });
+
+  /// The first event the window heard, or hears next, that [test] takes.
+  Future<EventEnvelope> hears(bool Function(EventEnvelope) test) {
+    final already = heard.where(test).firstOrNull;
+    if (already != null) return Future<EventEnvelope>.value(already);
+    final done = Completer<EventEnvelope>();
+    waiting.add((test, done));
+    return done.future.timeout(
+      const Duration(seconds: 20),
+      onTimeout: () => throw StateError(
+        'not heard; heard: ${[for (final e in heard) e.event]}',
+      ),
+    );
+  }
+
+  bool Function(EventEnvelope) event(String name, {String? text}) =>
+      (e) =>
+          e.event == name &&
+          (text == null || '${e.payload['text']}'.trim() == text);
+
+  Conversation? openInApp() =>
+      runtime.container.read(activeConversationProvider);
+
+  /// What the app's composer does: a message sent in the chat it has open.
+  Future<void> sendInApp(String text) =>
+      durableSend(runtime.container, text, null);
+
+  /// A chat the app has open, with one answer in it.
+  Future<String> chatOpenInApp(String text) async {
+    await sendInApp(text);
+    return openInApp()!.id;
+  }
+
+  void show(List<String> chats) =>
+      subscribeWindow(events, turns, 'window', chats);
+
+  List<String> heardFor(String messageId) => <String>[
+    for (final e in heard)
+      if (e.payload['messageId'] == messageId) e.event,
+  ];
+
+  group('Direct', () {
+    setUp(() async {
+      await DirectService(runtime.container).setHistory(localOnly: true);
+    });
+
+    test('a turn the app starts in its open chat streams to a window that '
+        'shows it', () async {
+      final chatId = await chatOpenInApp('first');
+      show(<String>[chatId]);
+
+      final running = sendInApp('hold:app Words from the app');
+      final delta = await hears(
+        event(ConduitEvents.turnDelta, text: 'Words from the app'),
+      );
+      final messageId = '${delta.payload['messageId']}';
+      provider.release('app');
+      await running;
+      final completed = TurnCompleted.fromJson(
+        (await hears(event(ConduitEvents.turnCompleted))).payload,
+      );
+
+      expect(completed.chatId, chatId);
+      expect(completed.messageId, messageId);
+      expect(completed.text.trim(), 'Words from the app');
+      final told = heardFor(messageId);
+      expect(told.first, ConduitEvents.turnStarted);
+      expect(told, contains(ConduitEvents.turnBlocks));
+      expect(told.sublist(told.length - 2), <String>[
+        ConduitEvents.turnCompleted,
+        ConduitEvents.turnFinished,
+      ]);
+      // Followed in the app's chat: no copy of it anywhere.
+      expect(
+        runtime.container.read(chatSessionRegistryProvider).scopes,
+        isEmpty,
+      );
+    });
+
+    test('a window\'s send in the open chat runs in the app\'s chat, opening '
+        'no scope of its own', () async {
+      final chatId = await chatOpenInApp('first');
+
+      // Before any window shows it: the request alone finds the app's chat.
+      final accepted = await turns.send(
+        SendTurn(chatId: chatId, model: model, text: 'hold:win From the page'),
+      );
+      expect(accepted.chatId, chatId);
+      expect(
+        runtime.container.read(chatSessionRegistryProvider).scopes,
+        isEmpty,
+      );
+      show(<String>[chatId]);
+      await hears(event(ConduitEvents.turnDelta, text: 'From the page'));
+      // The app's own transcript is the one answering.
+      final answer = runtime.container
+          .read(chatMessagesProvider)
+          .where((m) => m.id == accepted.assistantMessageId)
+          .single;
+      expect(answer.isStreaming, isTrue);
+
+      provider.release('win');
+      final completed = TurnCompleted.fromJson(
+        (await hears(event(ConduitEvents.turnCompleted))).payload,
+      );
+      expect(completed.messageId, accepted.assistantMessageId);
+      expect(openInApp()!.id, chatId);
+      final detail = await ChatsService(
+        runtime.container,
+        events: events,
+      ).get(chatId);
+      expect(detail!.messages.last.content.trim(), 'From the page');
+    });
+
+    test('a window\'s send in the app\'s new chat makes the chat in the '
+        'app', () async {
+      expect(openInApp(), isNull);
+      expect(
+        turns.openChat().chatId,
+        isNull,
+        reason: 'the app shows a new chat',
+      );
+
+      final accepted = await turns.send(
+        SendTurn(model: model, text: 'Hello there', openChat: true),
+      );
+
+      expect(openInApp()?.id, accepted.chatId);
+      expect(
+        runtime.container.read(chatSessionRegistryProvider).scopes,
+        isEmpty,
+      );
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.chatsOpenChanged &&
+            e.payload['chatId'] == accepted.chatId,
+      );
+    });
+
+    test('opening another chat in the app ends what a window showing the '
+        'last one is sent', () async {
+      final other = await chatOpenInApp('another chat');
+      final otherChat = openInApp()!;
+      runtime.container.read(activeConversationProvider.notifier).clear();
+      final chatId = await chatOpenInApp('first');
+      expect(chatId, isNot(other));
+      show(<String>[chatId]);
+
+      final running = sendInApp('hold:left Words so far');
+      final delta = await hears(
+        event(ConduitEvents.turnDelta, text: 'Words so far'),
+      );
+      final messageId = '${delta.payload['messageId']}';
+
+      runtime.container
+          .read(activeConversationProvider.notifier)
+          .set(otherChat);
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.chatsOpenChanged &&
+            e.payload['chatId'] == other,
+      );
+      final toldBefore = heard.length;
+      expect(turns.isRunning(chatId), isFalse);
+
+      provider.release('left');
+      await running;
+      // The app's answer ran on: nothing here stopped it.
+      expect(await provider.heldDone('left'), isTrue);
+      expect(
+        heard
+            .skip(toldBefore)
+            .where((e) => e.payload['messageId'] == messageId)
+            .map((e) => e.event),
+        isEmpty,
+        reason: 'nothing more of the chat no longer open',
+      );
+    });
+  });
+
+  group('Open WebUI', () {
+    late FakeOwuiAuthServer owui;
+    late AuthService auth;
+    late AccountsService accounts;
+
+    Future<void> certified() async {
+      final id = (await accounts.list()).activeAccountId!;
+      final done = Completer<void>();
+      final watch = runtime.container.listen<String?>(
+        openWebUiCertifiedDatabaseServerProvider,
+        (_, next) {
+          if (next == id && !done.isCompleted) done.complete();
+        },
+        fireImmediately: true,
+      );
+      await done.future;
+      watch.close();
+    }
+
+    Future<void> signIn() async {
+      await auth.loginWithPassword(
+        const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+      );
+      await certified();
+    }
+
+    /// The chat the app opens for its next send, once it has one.
+    Future<String> opened() async {
+      final opened = Completer<String>();
+      final watch = runtime.container.listen<Conversation?>(
+        activeConversationProvider,
+        (_, next) {
+          if (next != null && !opened.isCompleted) opened.complete(next.id);
+        },
+        fireImmediately: true,
+      );
+      final chatId = await opened.future;
+      watch.close();
+      return chatId;
+    }
+
+    setUp(() async {
+      owui = await FakeOwuiAuthServer.start(
+        users: const {
+          'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+        },
+      );
+      addTearDown(owui.close);
+      owui.models = const <String>['harbor-model'];
+      accounts = AccountsService(
+        runtime.container,
+        events: events,
+        turns: turns,
+      );
+      addTearDown(accounts.dispose);
+      auth = AuthService(runtime.container);
+      addTearDown(auth.dispose);
+      await accounts.add(
+        AddAccount(
+          server: ServerDraft(name: 'Lab', url: owui.url),
+          force: true,
+        ),
+      );
+      await signIn();
+    });
+
+    test('a turn the app starts in its open chat streams to a window that '
+        'shows it', () async {
+      const chatId = 'chat-glaze';
+      owui.chats.seed(chatId, userId: 'user-ada', title: 'Glaze test');
+      (owui.chats.stored[chatId]!['chat']
+          as Map<String, dynamic>)['history'] = <String, dynamic>{
+        'currentId': 'glaze-a',
+        'messages': <String, dynamic>{
+          'glaze-q': <String, dynamic>{
+            'id': 'glaze-q',
+            'parentId': null,
+            'childrenIds': <String>['glaze-a'],
+            'role': 'user',
+            'content': 'How long should the glaze dry?',
+            'timestamp': 1764000000,
+          },
+          'glaze-a': <String, dynamic>{
+            'id': 'glaze-a',
+            'parentId': 'glaze-q',
+            'childrenIds': <String>[],
+            'role': 'assistant',
+            'content': 'A day.',
+            'model': 'harbor-model',
+            'done': true,
+            'timestamp': 1764000001,
+          },
+        },
+      };
+      await runtime.container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+      final models = await readSettled(
+        runtime.container,
+        modelsProvider.future,
+      );
+      runtime.container
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id == 'harbor-model'));
+      // The app opens the chat, as its sidebar does.
+      runtime.container
+          .read(activeConversationProvider.notifier)
+          .set(
+            await readSettled(
+              runtime.container,
+              loadConversationProvider(chatId).future,
+            ),
+          );
+      show(<String>[chatId]);
+
+      final stream = owui.chats.holdStream = Completer<void>();
+      addTearDown(() {
+        if (!stream.isCompleted) stream.complete();
+      });
+      await sendInApp('And then?');
+      final started = await hears(event(ConduitEvents.turnStarted));
+      final messageId = '${started.payload['messageId']}';
+      expect(started.payload['chatId'], chatId);
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnDelta &&
+            e.payload['messageId'] == messageId &&
+            '${e.payload['text']}'.isNotEmpty,
+      );
+      stream.complete();
+      final completed = TurnCompleted.fromJson(
+        (await hears(event(ConduitEvents.turnCompleted))).payload,
+      );
+
+      // The app's own end of the answer, whose last step (a lookup of the
+      // chat's tasks) must not outlive the test.
+      final idle = Completer<void>();
+      final answering = runtime.container.listen<Set<String>>(
+        activeChatIdsProvider,
+        (_, next) {
+          if (!next.contains(chatId) && !idle.isCompleted) idle.complete();
+        },
+        fireImmediately: true,
+      );
+      await idle.future;
+      answering.close();
+      // And the pull of the chat its end asks for.
+      await runtime.container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+
+      expect(completed.messageId, messageId);
+      expect(completed.text.trim(), owui.chats.answer);
+      expect(heardFor(messageId), contains(ConduitEvents.turnBlocks));
+      expect(heardFor(messageId).last, ConduitEvents.turnFinished);
+      expect(
+        runtime.container.read(chatSessionRegistryProvider).scopes,
+        isEmpty,
+      );
+    });
+
+    test('an account change ends what a window showing the open chat is '
+        'sent', () async {
+      final lists = owui.chats.holdChatLists = Completer<void>();
+      addTearDown(() {
+        if (!lists.isCompleted) lists.complete();
+      });
+      await pickInApp();
+
+      // A Direct answer in a chat Ada's account keeps.
+      final running = sendInApp('hold:acct Still going');
+      final chatId = await opened();
+      show(<String>[chatId]);
+      final delta = await hears(
+        event(ConduitEvents.turnDelta, text: 'Still going'),
+      );
+      final messageId = '${delta.payload['messageId']}';
+
+      await signIn();
+
+      final finished = TurnFinished.fromJson(
+        (await hears(event(ConduitEvents.turnFinished))).payload,
+      );
+      expect(finished.messageId, messageId);
+      expect(finished.code, ConduitErrorCodes.sessionExpired);
+      expect(turns.isRunning(chatId), isFalse);
+      final toldBefore = heard.length;
+      provider.release('acct');
+      await running.then((_) {}, onError: (Object _) {});
+      // The app's answer is the app's to stop: nothing here stopped it.
+      expect(await provider.heldDone('acct'), isTrue);
+      expect(
+        heard
+            .skip(toldBefore)
+            .where((e) => e.payload['messageId'] == messageId)
+            .map((e) => e.event),
+        isEmpty,
+      );
+    });
+  });
+}

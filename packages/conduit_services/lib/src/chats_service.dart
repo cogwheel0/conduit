@@ -207,9 +207,13 @@ abstract interface class ChatTurns {
   /// nothing it pulls lands over a change made after.
   Future<void> settled(String chatId);
 
-  /// The messages of [chatId]'s open scope, as its turns left them; null
-  /// when it has none.
+  /// The messages of [chatId]'s open scope, as its turns left them, or the
+  /// app's own when it is the chat the app has open; null when it has none.
   List<core.ChatMessage>? openMessages(String chatId);
+
+  /// [chatId] as the app has it open, transcript and all; null for any
+  /// chat the app does not have open.
+  Conversation? appConversation(String chatId);
 
   /// The mark a restore left on Hermes chat [chatId]'s stale scope (null
   /// when it is current): a read is adopted only under the mark it began
@@ -839,9 +843,14 @@ final class ChatsService {
     //
     // `loadConversationProvider` is the loader that assembles a full
     // conversation from the database, with the network as a fallback.
-    Conversation? full;
+    // The chat the app has open is what the app shows: its answer still
+    // running, or a temporary chat stored nowhere.
+    Conversation? full = turns?.appConversation(id);
     try {
-      full = await readSettled(_container, loadConversationProvider(id).future);
+      full ??= await readSettled(
+        _container,
+        loadConversationProvider(id).future,
+      );
     } on Object catch (error, stackTrace) {
       // A transcript that will not load is worth showing the envelope for
       // rather than pretending the conversation does not exist.

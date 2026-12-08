@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.128.0",
+  "protocolVersion": "1.130.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -745,6 +745,11 @@
       "name": "chats.setShown",
       "params": "ShownChat",
       "result": "OkResult"
+    },
+    {
+      "name": "chats.open",
+      "params": null,
+      "result": "OpenChat"
     },
     {
       "name": "chats.saveTemporary",
@@ -2561,6 +2566,11 @@
     {
       "name": "chats.changed",
       "payload": "ChatsChanged",
+      "scoped": false
+    },
+    {
+      "name": "chats.openChanged",
+      "payload": "OpenChat",
       "scoped": false
     },
     {

@@ -1404,6 +1404,25 @@ abstract class ChatsChanged with _$ChatsChanged {
       _$ChatsChangedFromJson(json);
 }
 
+/// Reply to `chats.open` and payload of `chats.openChanged`: the chat the
+/// phone app's own interface has open, which a native screen shows rather
+/// than a copy of its own.
+///
+/// While it is open its transcript is the app's, and every turn in it,
+/// whoever started it, streams to the windows subscribed to [chatId] as
+/// any chat's does. `turns.*` naming it act in the app's chat.
+@freezed
+abstract class OpenChat with _$OpenChat {
+  const factory OpenChat({
+    /// Null while the app shows a new chat that has no answer yet: send in
+    /// it with `turns.send` and [SendTurn.openChat].
+    String? chatId,
+  }) = _OpenChat;
+
+  factory OpenChat.fromJson(Map<String, dynamic> json) =>
+      _$OpenChatFromJson(json);
+}
+
 /// Payload of `route.remap`.
 ///
 /// A chat made on this computer -- a direct-connection chat mirrored to

@@ -891,6 +891,10 @@ abstract final class ConduitMethodSpecs {
     params: ShownChat.fromJson,
     result: OkResult.fromJson,
   );
+  static const chatsOpen = ConduitMethodSpec<void, OpenChat>(
+    ConduitMethods.chatsOpen,
+    result: OpenChat.fromJson,
+  );
   static const chatsSaveTemporary = ConduitMethodSpec<ChatRef, ChatForked>(
     ConduitMethods.chatsSaveTemporary,
     params: ChatRef.fromJson,
@@ -3088,6 +3092,7 @@ abstract final class ConduitMethodSpecs {
         chatsCompact,
         chatsMarkUnread,
         chatsSetShown,
+        chatsOpen,
         chatsSaveTemporary,
         chatsRunCode,
         messagesDelete,
@@ -3497,6 +3502,11 @@ abstract final class ConduitEventSpecs {
     payload: ChatsChanged.fromJson,
     scoped: false,
   );
+  static const chatsOpenChanged = ConduitEventSpec<OpenChat>(
+    ConduitEvents.chatsOpenChanged,
+    payload: OpenChat.fromJson,
+    scoped: false,
+  );
   static const accountsChanged = ConduitEventSpec<AccountsChanged>(
     ConduitEvents.accountsChanged,
     payload: AccountsChanged.fromJson,
@@ -3741,6 +3751,7 @@ abstract final class ConduitEventSpecs {
         turnFailed,
         turnFinished,
         chatsChanged,
+        chatsOpenChanged,
         accountsChanged,
         serversChanged,
         notesChanged,
