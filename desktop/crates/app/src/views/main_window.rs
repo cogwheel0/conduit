@@ -1571,6 +1571,98 @@ mod chat_menu_tests {
         assert_eq!(go(2, vcx), chats);
     }
 
+    /// The top rows and the list are one area for moving between areas:
+    /// with the keyboard on a top row, Next Area and Tab leave the sidebar
+    /// (as from the list), Previous Area comes back to that row, and Tab
+    /// from the search field lands on it; from a list row the same.
+    #[gpui_kit::test]
+    fn the_top_rows_and_the_list_are_one_area_for_focus_moves(cx: &mut TestAppContext) {
+        use crate::actions::{MoveFocusToNextArea, MoveFocusToPreviousArea};
+        use crate::stores::navigation::Area;
+        use crate::views::sidebar_keys::KeyRow;
+        use conduit_protocol::Capabilities;
+        let daemon = chats();
+        let (stores, _settings, view, vcx) = bench_with_settings(&daemon, cx);
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(Capabilities {
+                notes: true,
+                calendar: true,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        // Focus listeners hear an active window only.
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        // Where focus is: on a top row, the list, the search field, or
+        // outside the sidebar.
+        let at = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| {
+                let s = sidebar.read(cx);
+                let search = gpui_kit::Focusable::focus_handle(s.search.read(cx), cx);
+                if s.top_focus.is_focused(window) {
+                    "top"
+                } else if s.list_focus.is_focused(window) {
+                    "list"
+                } else if search.is_focused(window) {
+                    "search"
+                } else {
+                    "outside"
+                }
+            })
+        };
+        let step = |action: Box<dyn Action>, vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.update(|window, cx| window.dispatch_action(action, cx));
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        };
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.go_to_top(crate::views::sidebar_model::TopRow::Notes, window, cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(at(vcx), "top");
+        step(Box::new(MoveFocusToNextArea), vcx);
+        assert_eq!(
+            at(vcx),
+            "outside",
+            "Next Area from a top row stayed in the sidebar"
+        );
+        step(Box::new(MoveFocusToPreviousArea), vcx);
+        assert_eq!(at(vcx), "top", "Previous Area came back somewhere else");
+        // Tab and Shift-Tab from a top row: as from the list. (The Notes
+        // row's pane has a stop of its own, its search field.)
+        step(Box::new(crate::actions::FocusNextControl), vcx);
+        assert_eq!(at(vcx), "outside");
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.go_to_top(crate::views::sidebar_model::TopRow::Notes, window, cx)
+        });
+        vcx.run_until_parked();
+        step(Box::new(crate::actions::FocusPreviousControl), vcx);
+        assert_eq!(at(vcx), "search");
+        // Tab from the search field, the cursor on a top row: that row.
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked();
+        assert_eq!(at(vcx), "top", "Tab from search left the cursor's row");
+        // From a list row: out, and back to the list.
+        sidebar.update_in(vcx, |s, window, cx| s.go_to_area(Area::Chats, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(at(vcx), "list");
+        step(Box::new(MoveFocusToNextArea), vcx);
+        assert_eq!(at(vcx), "outside");
+        step(Box::new(MoveFocusToPreviousArea), vcx);
+        assert_eq!(at(vcx), "list");
+        assert!(!matches!(
+            sidebar.read_with(vcx, |s, _| s.cursor().cloned()),
+            Some(KeyRow::Top(_))
+        ));
+    }
+
     /// Back to a workspace section the account may no longer manage shows
     /// the section the Workspace row would open instead, and the selection
     /// (which the switcher marks) says the same.

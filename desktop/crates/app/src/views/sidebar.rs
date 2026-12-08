@@ -113,6 +113,26 @@ use crate::views::forms::host_of;
 use crate::views::privacy;
 use conduit_components::views::focus::ControlExt as _;
 
+/// The top rows' key context: Tab and Shift-Tab there leave the source
+/// list as from the list ([`top_rows_bindings`]).
+pub const SIDEBAR_TOP_ROWS_CONTEXT: &str = "ConduitSidebarTopRows";
+
+/// Tab and Shift-Tab on the top rows, ahead of the window's own Tab.
+pub fn top_rows_bindings() -> [gpui_kit::KeyBinding; 2] {
+    [
+        gpui_kit::KeyBinding::new(
+            "tab",
+            crate::actions::FocusNextControl,
+            Some(SIDEBAR_TOP_ROWS_CONTEXT),
+        ),
+        gpui_kit::KeyBinding::new(
+            "shift-tab",
+            crate::actions::FocusPreviousControl,
+            Some(SIDEBAR_TOP_ROWS_CONTEXT),
+        ),
+    ]
+}
+
 /// A chat-row command, from the context menu or a hover button.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatCommand {
@@ -659,7 +679,19 @@ impl SidebarView {
         // Esc is handled here (`escape_search`): it clears the field, then
         // leaves it, as NSSearchField's.
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let list_focus = cx.focus_handle().tab_stop(true);
         let subscriptions = vec![
+            // Coming into the source list (Tab from the search field,
+            // Previous Area from the pane, a command that focuses it) with
+            // the cursor on a top row: focus goes on to that row's group,
+            // where the screen reader can hear it.
+            cx.on_focus(&list_focus, window, |this, window, cx| {
+                if let Some(KeyRow::Top(row)) = this.cursor
+                    && this.top(cx).contains(&row)
+                {
+                    this.top_focus.clone().focus(window, cx);
+                }
+            }),
             cx.observe(&stores.chat_list, |_, _, cx| cx.notify()),
             cx.observe(&stores.navigation, |_, _, cx| cx.notify()),
             cx.observe(&stores.areas, |this, _, cx| {
@@ -778,7 +810,7 @@ impl SidebarView {
             pending_reveal: None,
             pending_reveal_folder: None,
             pending_new_folder: false,
-            list_focus: cx.focus_handle().tab_stop(true),
+            list_focus,
             top_focus: cx.focus_handle(),
             cursor: None,
             list_focused: false,
@@ -2922,8 +2954,32 @@ impl SidebarView {
         div()
             .id("sidebar-top-rows")
             .role(Role::Tree)
-            .key_context(SIDEBAR_LIST_CONTEXT)
+            .key_context(SIDEBAR_TOP_ROWS_CONTEXT)
             .track_focus(&self.top_focus)
+            // The top rows and the list are one area: Next and Previous
+            // Area, Tab and Shift-Tab go on from the list's place in the
+            // window's order (the top rows' group sits before the search
+            // field in it).
+            .on_action(cx.listener(
+                |this, _: &crate::actions::MoveFocusToNextArea, window, cx| {
+                    this.leave_top_rows(true, window, cx)
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &crate::actions::MoveFocusToPreviousArea, window, cx| {
+                    this.leave_top_rows(false, window, cx)
+                },
+            ))
+            .on_action(
+                cx.listener(|this, _: &crate::actions::FocusNextControl, window, cx| {
+                    this.leave_top_rows(true, window, cx)
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &crate::actions::FocusPreviousControl, window, cx| {
+                    this.leave_top_rows(false, window, cx)
+                },
+            ))
             .on_key_down(
                 cx.listener(|this, ev: &KeyDownEvent, window, cx| this.on_list_key(ev, window, cx)),
             )
@@ -2958,6 +3014,19 @@ impl SidebarView {
         };
         if !owner.is_focused(window) {
             owner.clone().focus(window, cx);
+        }
+    }
+
+    /// Leaves the top rows for the next (or previous) stop after the list,
+    /// as if from the list: the source list is one place in the order.
+    fn leave_top_rows(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // Not the main window's own move as well, from wherever this lands.
+        cx.stop_propagation();
+        self.list_focus.clone().focus(window, cx);
+        if forward {
+            window.focus_next(cx);
+        } else {
+            window.focus_prev(cx);
         }
     }
 
@@ -5235,13 +5304,10 @@ impl Render for SidebarView {
         if focused && !self.list_focused {
             self.ensure_cursor(cx);
         }
-        // Tab into the list with the cursor on a top row (the pane open is
-        // one), or a click on one: focus goes where the cursor is.
-        if focused {
-            let on_top = matches!(self.cursor, Some(KeyRow::Top(_)));
-            if on_top != self.top_focus.is_focused(window) {
-                cx.defer_in(window, |this, window, cx| this.hand_focus(window, cx));
-            }
+        // A click on a list row while the keyboard was on a top row moves
+        // the cursor down there: focus follows it back to the list.
+        if self.top_focus.is_focused(window) && !matches!(self.cursor, Some(KeyRow::Top(_))) {
+            cx.defer_in(window, |this, window, cx| this.hand_focus(window, cx));
         }
         self.list_focused = focused;
         self.selected_row = self.selection(cx);
