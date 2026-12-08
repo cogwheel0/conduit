@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
@@ -308,6 +311,10 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
                   if (liveBody == null) {
                     return const SizedBox.shrink();
                   }
+                  final copyableText = _isReasoning
+                      ? _detailsData.bodyMarkdown.trim()
+                      : '';
+                  final l10n = AppLocalizations.of(sheetContext)!;
 
                   return Column(
                     children: [
@@ -325,33 +332,42 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
                           ),
                           title: _modalTitle(sheetContext),
                           titleStyle: markdownStyle.sheetTitle,
+                          trailing: copyableText.isNotEmpty
+                              ? _SheetCopyButton(
+                                  text: copyableText,
+                                  copyLabel: l10n.copy,
+                                  copiedLabel: l10n.copiedToClipboard,
+                                )
+                              : null,
                           onClose: () => Navigator.of(sheetContext).pop(),
                         ),
                       ),
                       Expanded(
-                        child: CustomScrollView(
-                          key: _isReasoning
-                              ? const ValueKey<String>(
-                                  'reasoning-details-sheet-body',
-                                )
-                              : null,
-                          controller: controller,
-                          slivers: [
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                Spacing.lg,
-                                Spacing.sm,
-                                Spacing.lg,
-                                Spacing.lg + bottomSafePadding,
-                              ),
-                              sliver: SliverToBoxAdapter(
-                                child: KeyedSubtree(
-                                  key: ValueKey<int>(value),
-                                  child: liveBody,
+                        child: SelectionArea(
+                          child: CustomScrollView(
+                            key: _isReasoning
+                                ? const ValueKey<String>(
+                                    'reasoning-details-sheet-body',
+                                  )
+                                : null,
+                            controller: controller,
+                            slivers: [
+                              SliverPadding(
+                                padding: EdgeInsets.fromLTRB(
+                                  Spacing.lg,
+                                  Spacing.sm,
+                                  Spacing.lg,
+                                  Spacing.lg + bottomSafePadding,
+                                ),
+                                sliver: SliverToBoxAdapter(
+                                  child: KeyedSubtree(
+                                    key: ValueKey<int>(value),
+                                    child: liveBody,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -833,4 +849,56 @@ ReasoningHeader resolveReasoningHeader(CompiledMarkdownDetailsData data) {
   }
 
   return const ReasoningHeaderThoughts();
+}
+
+class _SheetCopyButton extends StatefulWidget {
+  const _SheetCopyButton({
+    required this.text,
+    required this.copyLabel,
+    required this.copiedLabel,
+  });
+
+  final String text;
+  final String copyLabel;
+  final String copiedLabel;
+
+  @override
+  State<_SheetCopyButton> createState() => _SheetCopyButtonState();
+}
+
+class _SheetCopyButtonState extends State<_SheetCopyButton> {
+  Timer? _resetTimer;
+  var _copied = false;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    _resetTimer?.cancel();
+    setState(() => _copied = true);
+    _resetTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) {
+        setState(() => _copied = false);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    return AdaptiveButton.icon(
+      key: const ValueKey<String>('reasoning-details-sheet-copy'),
+      onPressed: () => unawaited(_copy()),
+      icon: _copied ? Icons.check_rounded : Icons.copy_rounded,
+      iconColor: _copied ? theme.statusPalette.success.base : theme.textSecondary,
+      semanticLabel: _copied ? widget.copiedLabel : widget.copyLabel,
+      style: AdaptiveButtonStyle.plain,
+      size: AdaptiveButtonSize.small,
+    );
+  }
 }

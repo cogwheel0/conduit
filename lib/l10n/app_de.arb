@@ -5408,5 +5408,7 @@
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
   },
-  "memoryServerOff": "Erinnerungen sind auf diesem Server ausgeschaltet."
+  "memoryServerOff": "Erinnerungen sind auf diesem Server ausgeschaltet.",
+  "ttsVoiceRequiresNetwork": "Erfordert Netzwerk",
+  "voiceCallPowerSaveBlocked": "Der Energiesparmodus blockiert möglicherweise die Spracherkennung auf dem Gerät. Schalte den Energiesparmodus aus oder stelle Sprache-zu-Text auf Server um."
 }

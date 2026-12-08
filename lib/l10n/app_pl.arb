@@ -10014,5 +10014,13 @@
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
   },
-  "memoryServerOff": "Wspomnienia są wyłączone na tym serwerze."
+  "memoryServerOff": "Wspomnienia są wyłączone na tym serwerze.",
+  "ttsVoiceRequiresNetwork": "Wymaga sieci",
+  "@ttsVoiceRequiresNetwork": {
+    "description": "Subtitle badge in the Playback Voice picker when an Android text-to-speech voice requires a network connection."
+  },
+  "voiceCallPowerSaveBlocked": "Tryb oszczędzania energii może blokować rozpoznawanie mowy na urządzeniu. Wyłącz oszczędzanie energii lub przełącz zamianę mowy na tekst na Serwer.",
+  "@voiceCallPowerSaveBlocked": {
+    "description": "Error shown when an Android voice call fails with on-device speech recognition while Power saving mode is active."
+  }
 }

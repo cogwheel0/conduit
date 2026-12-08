@@ -675,6 +675,8 @@ final class HermesDesktopApiService
     ],
     @visibleForTesting
     this.pendingCompactionDeadline = const Duration(minutes: 15),
+    @visibleForTesting
+    this.nativeSignInTimeout = const Duration(minutes: 5),
   }) : _openExternalUrl = openExternalUrl ?? const NullOpenExternalUrlPort(),
        _browserAuth = browserAuth ?? const NullBrowserAuthPort(),
        _readStoredTokens = readStoredTokens,
@@ -736,6 +738,10 @@ final class HermesDesktopApiService
   /// past Hermes' own wait (about ten minutes) its end may never be seen (a
   /// socket down at the time, a runtime id that changed).
   final Duration pendingCompactionDeadline;
+
+  /// How long native PKCE sign-in waits for the browser sheet or loopback
+  /// callback before cancelling the flow instead of hanging indefinitely.
+  final Duration nativeSignInTimeout;
 
   /// Supplies the WebView-backed dashboard bridge, when the host has one.
   final HermesDashboardBridgeFactory? _dashboardBridgeFactory;

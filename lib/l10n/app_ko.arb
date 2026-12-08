@@ -5180,5 +5180,7 @@
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
   },
-  "memoryServerOff": "이 서버에서는 메모리가 꺼져 있습니다."
+  "memoryServerOff": "이 서버에서는 메모리가 꺼져 있습니다.",
+  "ttsVoiceRequiresNetwork": "네트워크 필요",
+  "voiceCallPowerSaveBlocked": "절전 모드가 기기 내 음성 인식을 차단하고 있을 수 있습니다. 절전 모드를 끄거나 음성을 텍스트로 변환을 서버로 전환하세요."
 }

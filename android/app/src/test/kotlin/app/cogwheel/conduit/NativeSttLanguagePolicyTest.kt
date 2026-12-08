@@ -150,4 +150,32 @@ class NativeSttLanguagePolicyTest {
             NativeSttLanguagePolicy.fallbackLocaleIds(null, "en-IN", null)
         )
     }
+
+    @Test
+    fun onDeviceRecognizerErrorsDuringPowerSaveCarryDedicatedCode() {
+        assertEquals(
+            NativeSttLanguagePolicy.POWER_SAVE_ERROR_CODE,
+            NativeSttLanguagePolicy.platformErrorCode(
+                error = 9,
+                usesOnDeviceRecognizer = true,
+                isPowerSaveMode = true
+            )
+        )
+        assertEquals(
+            "ANDROID_SPEECH_9",
+            NativeSttLanguagePolicy.platformErrorCode(
+                error = 9,
+                usesOnDeviceRecognizer = true,
+                isPowerSaveMode = false
+            )
+        )
+        assertEquals(
+            "ANDROID_SPEECH_9",
+            NativeSttLanguagePolicy.platformErrorCode(
+                error = 9,
+                usesOnDeviceRecognizer = false,
+                isPowerSaveMode = true
+            )
+        )
+    }
 }

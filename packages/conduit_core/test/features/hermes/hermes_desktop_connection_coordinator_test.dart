@@ -271,6 +271,25 @@ void main() {
       check(page.body).contains('could not be verified');
       check(gateway.exchangedCodes).isEmpty();
     });
+
+    test('times out and cancels a stalled browser sheet sign-in', () async {
+      final stalledSheet = _StalledSheet();
+      final service = HermesDesktopApiService(
+        config: HermesConfig(
+          enabled: true,
+          baseUrl: gateway.baseUrl,
+          mode: HermesBackendMode.desktopGateway,
+          desktopAuthKind: HermesDesktopAuthKind.nativePkce,
+        ),
+        browserAuth: stalledSheet,
+        nativeSignInTimeout: const Duration(milliseconds: 50),
+      );
+      addTearDown(service.close);
+
+      await check(service.signInNative()).throws<TimeoutException>();
+      check(stalledSheet.cancelled).isTrue();
+      check(gateway.exchangedCodes).isEmpty();
+    });
   });
 
   group('gateway tokens', () {
@@ -958,6 +977,29 @@ final class _Sheet implements BrowserAuthPort {
 
   @override
   Future<void> cancel() async {}
+}
+
+final class _StalledSheet implements BrowserAuthPort {
+  final _pending = Completer<BrowserAuthResult>();
+  var cancelled = false;
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<BrowserAuthResult> authorize(
+    Uri url, {
+    required Uri redirectUri,
+    bool preferEphemeral = false,
+  }) => _pending.future;
+
+  @override
+  Future<void> cancel() async {
+    cancelled = true;
+    if (!_pending.isCompleted) {
+      _pending.complete(const BrowserAuthResult.cancelled());
+    }
+  }
 }
 
 /// A gateway that requires sign-in: answers the token refresh with

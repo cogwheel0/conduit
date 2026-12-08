@@ -91,6 +91,20 @@ internal object NativeSttLanguagePolicy {
         }.distinct()
     }
 
+    const val POWER_SAVE_ERROR_CODE = "ANDROID_SPEECH_POWER_SAVE"
+
+    fun platformErrorCode(
+        error: Int,
+        usesOnDeviceRecognizer: Boolean,
+        isPowerSaveMode: Boolean
+    ): String {
+        return if (usesOnDeviceRecognizer && isPowerSaveMode) {
+            POWER_SAVE_ERROR_CODE
+        } else {
+            "ANDROID_SPEECH_$error"
+        }
+    }
+
     private fun primaryLanguage(localeId: String): String? {
         return localeId
             .trim()

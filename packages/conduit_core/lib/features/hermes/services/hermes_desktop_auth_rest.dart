@@ -243,10 +243,20 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
       }
     });
     try {
-      final result = await _browserAuth.authorize(
-        authorize,
-        redirectUri: appRedirect,
-      );
+      final result = await _browserAuth
+          .authorize(authorize, redirectUri: appRedirect)
+          .timeout(
+            nativeSignInTimeout,
+            onTimeout: () async {
+              try {
+                await _browserAuth.cancel();
+              } catch (_) {}
+              throw TimeoutException(
+                'Hermes sign-in timed out waiting for the local callback.',
+                nativeSignInTimeout,
+              );
+            },
+          );
       if (result.outcome == BrowserAuthOutcome.cancelled) return null;
       // A sheet can end on the app's redirect only after the listener sent
       // it there, which settled the callback first.
@@ -280,7 +290,7 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
         await candidate.response.close();
       }
       throw StateError('Hermes sign-in callback closed.');
-    })().timeout(const Duration(minutes: 5));
+    })().timeout(nativeSignInTimeout);
     // This sign-in's own callback: it signs in only with a code.
     final code = request.uri.queryParameters['code'] ?? '';
     request.response
