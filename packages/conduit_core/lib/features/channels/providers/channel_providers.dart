@@ -451,6 +451,12 @@ class ChannelTypingUsers extends _$ChannelTypingUsers {
   void clear() => state = {};
 }
 
+/// The roots of the threads loaded in each channel. A model's reply names
+/// only itself as it streams, and the thread it is in need not hang under a
+/// message of the channel's loaded page.
+@Riverpod(keepAlive: true)
+Map<String, Set<String>> loadedThreadRoots(Ref ref) => <String, Set<String>>{};
+
 /// Fetches thread replies for a parent message.
 @Riverpod(keepAlive: true)
 class ThreadMessages extends _$ThreadMessages {
@@ -466,6 +472,9 @@ class ThreadMessages extends _$ThreadMessages {
     String channelId,
     String parentMessageId,
   ) async {
+    final roots = ref.read(loadedThreadRootsProvider);
+    (roots[channelId] ??= <String>{}).add(parentMessageId);
+    ref.onDispose(() => roots[channelId]?.remove(parentMessageId));
     _hasMore = true;
     _loadMoreInFlight = false;
     _refreshAfterMutation = false;

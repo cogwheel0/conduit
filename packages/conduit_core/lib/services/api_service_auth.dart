@@ -484,7 +484,8 @@ mixin _AuthApi on _ApiServiceBase {
 
   /// The account's API key, or null when it has none (the server answers
   /// 404). An answer without a key this app can read is a failure, never
-  /// "no key".
+  /// "no key". From [ServerVersionCompat.apiKeyShownOnceVersion] the server
+  /// answers only a hint of the key (`sk-…abcd`), under the same name.
   Future<String?> getApiKey() async {
     try {
       final response = await _dio.get('/api/v1/auths/api_key');
@@ -498,18 +499,27 @@ mixin _AuthApi on _ApiServiceBase {
     }
   }
 
-  /// A new API key, in place of any the account had. Made whatever its
-  /// answer's body says: the key is read back, never taken from here. The
-  /// body is taken as bytes and never decoded, so one that is not JSON
-  /// cannot turn an answered change into one with no answer.
-  Future<void> createApiKey() async {
+  /// A new API key, in place of any the account had: the key, or null when
+  /// the answer carries none this app can read. Made whatever its answer's
+  /// body says. The body is taken as bytes and decoded here, so one that is
+  /// not JSON cannot turn an answered change into one with no answer.
+  Future<String?> createApiKey() async {
+    final Response<dynamic> response;
     try {
-      await _dio.post(
+      response = await _dio.post(
         '/api/v1/auths/api_key',
         options: Options(responseType: ResponseType.bytes),
       );
     } on DioException catch (e) {
       throw _apiKeyError('create', e, changes: true);
+    }
+    try {
+      final body = response.data;
+      return body is List<int>
+          ? _apiKeyFrom(jsonDecode(utf8.decode(body)))
+          : null;
+    } on FormatException {
+      return null;
     }
   }
 

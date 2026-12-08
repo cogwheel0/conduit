@@ -5408,5 +5408,7 @@
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
   },
-  "memoryServerOff": "Les mémoires sont désactivées sur ce serveur."
+  "memoryServerOff": "Les mémoires sont désactivées sur ce serveur.",
+  "ttsVoiceRequiresNetwork": "Nécessite le réseau",
+  "voiceCallPowerSaveBlocked": "Le mode d’économie d’énergie bloque peut-être la reconnaissance vocale sur l’appareil. Désactivez l’économie d’énergie ou passez la reconnaissance vocale sur Serveur."
 }
