@@ -395,6 +395,37 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "Novedades",
+      "intro": "¡Hola! Open WebUI 0.14.0 es compatible. Eliminar una carpeta ahora conserva los chats y las notas que contiene, y cerrar sesión en una cuenta ya no cierra las demás. Los chats largos de Hermes se abren en sus mensajes más recientes, las llamadas de voz tienen un botón Dejar de hablar y la app arranca más rápido.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0: la app funciona sin aviso de compatibilidad. Las respuestas, Detener, los títulos, las etiquetas y las listas de tareas funcionan con las nuevas rutas del servidor, las tareas programadas se pueden volver a crear y editar, y la respuesta de un modelo en un canal crece mientras se escribe. Las notificaciones de respuestas necesitan la última función Conduit Push, que los ajustes de push ofrecen a tu administrador como actualización. Los calendarios suscritos son de solo lectura, como dicta el servidor.",
+          "icon": "direct"
+        },
+        {
+          "text": "Carpetas y compartir: eliminar una carpeta desde la barra lateral ahora conserva los chats y las notas que contiene; antes también se eliminaban en el servidor. Un chat escrito en una carpeta que se eliminó antes de enviarlo llega al servidor fuera de cualquier carpeta. Abierta desde la barra lateral, la hoja de compartir muestra el enlace que ya tiene un chat, así que Copiar enlace ya no lo actualiza sin avisar. Los chats de Open WebUI tienen Duplicar chat en sus menús.",
+          "icon": "direct"
+        },
+        {
+          "text": "Cuentas y memoria: al cerrar sesión, la cuenta se borra primero de este dispositivo, así que cambiar de cuenta o añadir un servidor mientras tanto ya no cierra la sesión de tus otras cuentas, y la cuenta que dejaste sigue con la sesión cerrada. La memoria sigue el valor predeterminado del servidor hasta que elijas tú, y la página Memoria indica cuando el servidor tiene las memorias desactivadas en lugar de quedarse cargando. Una cuenta de LibreChat conserva su pestaña Chats cuando también está configurado Hermes.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: los chats largos se abren en sus mensajes más recientes, con Mostrar anteriores para los más antiguos, y un chat de bot con un último turno largo se abre sin una larga espera. La búsqueda en la pestaña Hermes ahora encuentra chats e indica cuando solo se pueden buscar títulos. Una respuesta que termina mientras se abre su chat aparece en lugar de Pensando... con Detener, y una pasarela inaccesible se indica al momento. Una conexión que inicia sesión mediante el panel puede Cambiar a Iniciar sesión con Hermes sin tener que eliminarla.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Voz: las llamadas tienen un botón Dejar de hablar mientras el asistente habla, y en Android, las llamadas con reconocimiento de voz del servidor siguen escuchando después del primer turno. Interrumpir está desactivado con el reconocimiento de voz del servidor y explica que necesita el reconocimiento en el dispositivo. Android marca cada voz del dispositivo como En el dispositivo o Requiere red, y una llamada avisa cuando el modo de ahorro de energía puede estar bloqueando el reconocimiento de voz.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats: la app arranca más rápido, y las respuestas largas requieren menos procesamiento mientras se transmiten y al terminar. Un prompt que compartes o envías desde Atajos va al chat nuevo en lugar de reemplazar el borrador de otro chat. Las conexiones directas esperan hasta 30 minutos a que un modelo local lento empiece a responder. El texto de la hoja de razonamiento (Pensó durante …) se puede seleccionar y copiar. En iPhone, el panel de adjuntos es tan alto como el teclado y sus filas se leen bien, y en algunos iPhone, como el 13 mini, la barra lateral ya no deja un hueco junto a tu avatar. En Android, el botón de perfil sigue abriendo los Ajustes.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }
