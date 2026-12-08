@@ -36,20 +36,20 @@ void main() {
       'older than 0.12; a group change is said to unassign tasks only on a '
       'server known to be 0.14 or newer', () {
     // (admin, the active server, whose config, its version) → (offered,
-    // unassigns tasks)
-    final rows = <(bool, String?, String?, String?, bool, bool)>[
+    // unassigns tasks: null when not known)
+    final rows = <(bool, String?, String?, String?, bool, bool?)>[
       (true, 's1', 's1', '0.12.0', true, false),
       (true, 's1', 's1', '0.13.5', true, false),
       (true, 's1', 's1', '0.14.0', true, true),
       (true, 's1', 's1', '0.14.1-dev', true, true),
       (true, 's1', 's1', '0.11.4', false, false),
       // Not read yet, or read for another server: not known to be older,
-      // nor known to unassign.
-      (true, 's1', null, null, true, false),
-      (true, 's1', 's2', '0.14.0', true, false),
-      (true, null, 's1', '0.14.0', true, false),
+      // nor whether it unassigns.
+      (true, 's1', null, null, true, null),
+      (true, 's1', 's2', '0.14.0', true, null),
+      (true, null, 's1', '0.14.0', true, null),
       // A version this app can't read: the same.
-      (true, 's1', 's1', 'nightly', true, false),
+      (true, 's1', 's1', 'nightly', true, null),
       (false, 's1', 's1', '0.13.5', false, false),
     ];
     for (final (admin, active, configFor, version, offered, unassigns)

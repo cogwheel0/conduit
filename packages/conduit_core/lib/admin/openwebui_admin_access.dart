@@ -67,25 +67,26 @@ bool openWebUiAdminGroupsOffered({
 
 /// Whether a group change that takes edit access away (a parent move, a
 /// member's removal, a group's deletion) also unassigns folder tasks from
-/// the people who lose it: only on a server known, by a config read for
+/// the people who lose it: on a server known, by a config read for
 /// [activeServerId], to be [ServerVersionCompat.groupChangeUnassignsTasksVersion]
-/// or newer. Unlike the gates that fail open, an unknown version says
-/// nothing, so no sentence claims what an older server doesn't do.
-bool openWebUiGroupChangesUnassignTasks({
+/// or newer. Null when that isn't known (no config read for this server,
+/// or a version this app can't read): unlike the gates that fail open, the
+/// caller then says nothing, so no sentence claims what an older server
+/// doesn't do.
+bool? openWebUiGroupChangesUnassignTasks({
   required String? activeServerId,
   required String? configServerId,
   required String? version,
-}) =>
-    activeServerId != null &&
-    configServerId == activeServerId &&
-    ServerVersionCompat.knownAtLeast(
-          version,
-          ServerVersionCompat.groupChangeUnassignsTasksVersion,
-        ) ==
-        true;
+}) {
+  if (activeServerId == null || configServerId != activeServerId) return null;
+  return ServerVersionCompat.knownAtLeast(
+    version,
+    ServerVersionCompat.groupChangeUnassignsTasksVersion,
+  );
+}
 
 /// [openWebUiGroupChangesUnassignTasks] for the account in use.
-final openWebUiGroupChangesUnassignTasksProvider = Provider<bool>((ref) {
+final openWebUiGroupChangesUnassignTasksProvider = Provider<bool?>((ref) {
   final config = ref.watch(backendConfigProvider).asData?.value;
   return openWebUiGroupChangesUnassignTasks(
     activeServerId: ref.watch(activeServerProvider).asData?.value?.id,
