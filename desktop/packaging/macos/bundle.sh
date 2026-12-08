@@ -647,16 +647,10 @@ do_dmg() {
   ditto "$app" "$stage/Conduit.app"
   ln -s /Applications "$stage/Applications"
   log "creating $(basename "$dmg")"
-  # hdiutil sometimes fails with "Resource busy" on a hosted CI runner (its
-  # disk image service still holds a mount); a later try succeeds.
-  local try
-  for try in 1 2 3; do
-    hdiutil create -quiet -volname "Conduit" -srcfolder "$stage" -fs HFS+ -format ULFO "$dmg" && break
-    [ "$try" -lt 3 ] || die "hdiutil create failed 3 times"
-    warn "hdiutil create failed (try $try of 3); trying again in 10 s"
-    move_aside "$dmg"
-    sleep 10
-  done
+  # A failed try may leave part of the image behind.
+  dmg_aside() { move_aside "$dmg"; }
+  hdiutil_retry --before-retry dmg_aside "create $(basename "$dmg")" \
+    create -volname "Conduit" -srcfolder "$stage" -fs HFS+ -format ULFO "$dmg"
   if [ "$identity" = "-" ]; then
     :
   elif [ "$SIGN_KIND" = development ]; then
