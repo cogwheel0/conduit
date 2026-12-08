@@ -324,6 +324,7 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
     OpenWebUiGroupShare? share,
     Map<String, Object?> data = const <String, Object?>{},
     Map<String, Object?>? permissions,
+    List<String>? defaultModels,
     required ApiAuthSnapshot authSnapshot,
   }) => _adminChange(
     'group-update',
@@ -334,13 +335,14 @@ mixin _AdminGroupsApi on _ApiServiceBase, _AdminUsersApi {
         'description': description,
         if (move) 'parent_group_id': moveTo,
         'permissions': ?permissions,
-        if (share != null)
+        if (share != null || defaultModels != null)
           'data': <String, Object?>{
             ...data,
             'config': <String, Object?>{
               if (data['config'] case final Map<Object?, Object?> config)
                 for (final e in config.entries) '${e.key}': e.value,
-              'share': share.wire,
+              'share': ?share?.wire,
+              'default_models': ?defaultModels,
             },
           },
       },

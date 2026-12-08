@@ -347,6 +347,7 @@ impl PermissionsDraft {
             parent_group_id: None,
             share: None,
             permission_changes,
+            default_models: None,
         })
     }
 }

@@ -9,10 +9,10 @@ use conduit_protocol::{
     AdminGroupListQuery, AdminGroupMember, AdminGroupMemberChange, AdminGroupMembersPage,
     AdminGroupMembersQuery, AdminGroupNew, AdminGroupPermissions, AdminGroupRef, AdminImportFile,
     AdminImportKey, AdminImportPreview, AdminImportRow, AdminImportRowKey, AdminImportRowResult,
-    AdminPasswordChange, AdminPermission, AdminPermissionChange, AdminRoleChange, AdminSetting,
-    AdminSettingChange, AdminSettingValue, AdminSettings, AdminSettingsEdit, AdminSettingsResult,
-    AdminUserDetail, AdminUserEdit, AdminUserNew, AdminUserPage, AdminUserQuery, AdminUserRef,
-    AdminUserRow,
+    AdminModelRef, AdminPasswordChange, AdminPermission, AdminPermissionChange, AdminRoleChange,
+    AdminSetting, AdminSettingChange, AdminSettingValue, AdminSettings, AdminSettingsEdit,
+    AdminSettingsResult, AdminUserDetail, AdminUserEdit, AdminUserNew, AdminUserPage,
+    AdminUserQuery, AdminUserRef, AdminUserRow,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -60,6 +60,10 @@ fn every_admin_type_prints_its_name_and_nothing_else() {
             printed::<AdminUserRef>(json!({"accountId": "a", "userId": "u-nell"})),
         ),
         ("AdminGroupRef", printed::<AdminGroupRef>(group)),
+        (
+            "AdminModelRef",
+            printed::<AdminModelRef>(json!({"id": "model-lark", "name": "Lark"})),
+        ),
         (
             "AdminUserDetail",
             printed::<AdminUserDetail>(detail.clone()),
@@ -336,7 +340,7 @@ fn every_generated_admin_struct_is_redacted() {
         .filter_map(|l| l.strip_prefix("pub struct Admin"))
         .map(|rest| rest.trim_end_matches(" {"))
         .collect();
-    assert_eq!(structs.len(), 47, "{structs:?}");
+    assert_eq!(structs.len(), 48, "{structs:?}");
     for name in structs {
         assert!(
             source.contains(&format!("impl std::fmt::Debug for Admin{name} {{")),

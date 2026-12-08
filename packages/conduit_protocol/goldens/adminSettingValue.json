@@ -1,3 +1,6 @@
 {
-  "text": "user"
+  "ids": [
+    "model-lark",
+    "model-wren"
+  ]
 }

@@ -4005,7 +4005,7 @@
   },
   "desktopOllamaModelsFailed": "This server's models couldn't be listed.",
   "@desktopOllamaModelsFailed": {
-    "description": "Shown when an Ollama server's model list can't be read."
+    "description": "Shown when an Ollama server's model list can't be read; also in the Admin Panel's model lists (Settings › Models, a group's General tab), with Try Again, when the Open WebUI server's models couldn't be read."
   },
   "desktopOllamaInMemory": "In Memory",
   "@desktopOllamaInMemory": {
@@ -8444,5 +8444,17 @@
   "desktopAdminSettingsAskEncryptedTitle": "End Everyone’s Encrypted Conversations?",
   "@desktopAdminSettingsAskEncryptedTitle": {"description": "Admin Panel › Settings › General: title of the question before a Save that turns Channels or Encrypted Channels off while the server holds that switch on; Cancel is the default."},
   "desktopAdminSettingsAskEncrypted": "Any encrypted conversation in progress ends for everyone. The server keeps none of their content.",
-  "@desktopAdminSettingsAskEncrypted": {"description": "Admin Panel › Settings › General: the question's line before a Save that turns Channels or Encrypted Channels off while the server holds that switch on: any encrypted conversation in progress ends, for everyone (there may be none), and the server keeps none of their content (say nothing about what people's apps keep)."}
+  "@desktopAdminSettingsAskEncrypted": {"description": "Admin Panel › Settings › General: the question's line before a Save that turns Channels or Encrypted Channels off while the server holds that switch on: any encrypted conversation in progress ends, for everyone (there may be none), and the server keeps none of their content (say nothing about what people's apps keep)."},
+  "desktopAdminAddModelEllipsis": "Add Model…",
+  "@desktopAdminAddModelEllipsis": {"description": "Admin Panel › Settings › Models: and a group's General tab: the button that opens a menu of the Open WebUI server's models to add one to the list (it opens a menu, hence the ellipsis)."},
+  "desktopAdminModelNotAvailable": "{id} (not available)",
+  "@desktopAdminModelNotAvailable": {"description": "Admin Panel › Settings › Models: and a group's General tab: a row for a stored model id the Open WebUI server doesn't list; it is kept until removed. {id} is the model's id as stored.", "placeholders": {"id": {"type": "String", "example": "model-lark"}}},
+  "desktopAdminDefaultModelsHelp": "New chats start with these models. A group’s default models replace them for its members, and a person’s own default model replaces both.",
+  "@desktopAdminDefaultModelsHelp": {"description": "Admin Panel › Settings › Models: under Default Models: new chats start with these models; a group's default models replace them for its members, and a person's own default model (their own settings) replaces both."},
+  "desktopAdminPinnedModelsHelp": "Open WebUI’s web app pins these in the sidebar of everyone who hasn’t pinned models of their own.",
+  "@desktopAdminPinnedModelsHelp": {"description": "Admin Panel › Settings › Models: under Pinned Models: Open WebUI's web app (not Conduit) pins these in the sidebar of everyone who hasn't pinned models of their own."},
+  "desktopAdminModelsNone": "None",
+  "@desktopAdminModelsNone": {"description": "Admin Panel › Settings › Models: and a group's General tab: the only row of an empty model list (no model in it)."},
+  "desktopAdminGroupDefaultModelsHelp": "Members with no default model of their own start new chats with these. For a member of several groups with default models, parents included, the deepest group’s are used; with none, the server’s. Saving a change disconnects every member’s open apps.",
+  "@desktopAdminGroupDefaultModelsHelp": {"description": "Admin Panel › Groups › a group › General: under the group's Default Models: members with no default model of their own start new chats with these; for a member of several groups with default models (parent groups count), the deepest group's are used, and with none, the server's; saving a change disconnects every member's open apps (the server ends their live connections; say nothing about when they connect again)."}
 }

@@ -2649,5 +2649,11 @@
   "desktopAdminServerDefault": "Valor del servidor",
   "desktopAdminLimitInvalid": "Escribe un número entero mayor que 0 o deja el campo vacío.",
   "desktopAdminSettingsAskEncryptedTitle": "¿Terminar las conversaciones cifradas de todos?",
-  "desktopAdminSettingsAskEncrypted": "Cualquier conversación cifrada en curso termina para todos. El servidor no guarda nada de su contenido."
+  "desktopAdminSettingsAskEncrypted": "Cualquier conversación cifrada en curso termina para todos. El servidor no guarda nada de su contenido.",
+  "desktopAdminAddModelEllipsis": "Añadir modelo…",
+  "desktopAdminModelNotAvailable": "{id} (no disponible)",
+  "desktopAdminDefaultModelsHelp": "Los chats nuevos empiezan con estos modelos. Los modelos predeterminados de un grupo los sustituyen para sus miembros, y el modelo predeterminado propio de una persona sustituye a ambos.",
+  "desktopAdminPinnedModelsHelp": "La app web de Open WebUI los fija en la barra lateral de quien no haya fijado modelos propios.",
+  "desktopAdminModelsNone": "Ninguno",
+  "desktopAdminGroupDefaultModelsHelp": "Los miembros sin modelo predeterminado propio empiezan los chats nuevos con estos. Para un miembro de varios grupos con modelos predeterminados, incluidos los superiores, se usan los del grupo más profundo; sin ninguno, los del servidor. Guardar un cambio desconecta las apps abiertas de cada miembro."
 }
