@@ -54,8 +54,15 @@ public struct HermesSessionLine: Equatable, Sendable {
   public var actions: [HermesRowAction] { hermesRowActions(session) }
 }
 
-/// What the Scheduled Agents row says under its title, as the core's
-/// `hermesSchedulesSummary` decides it for Flutter's row.
+/// Whether the Hermes history offers Scheduled Agents: unless the server
+/// says it has no jobs (`serverSaysJobs` nil while not known). The core's
+/// `hermesJobsOffered`, mirrored, and kept in step with it by the shared
+/// cases in `packages/conduit_core/test/fixtures/hermes_schedules_summary.json`.
+func hermesJobsOffered(_ serverSaysJobs: Bool?) -> Bool { serverSaysJobs ?? true }
+
+/// What the Scheduled Agents row says under its title: the core's
+/// `hermesSchedulesSummary`, mirrored, and kept in step with it by the
+/// shared cases in `hermes_schedules_summary.json`.
 public struct HermesSchedulesSummary: Equatable, Sendable {
   public enum Kind: Equatable, Sendable {
     /// The jobs are on their way, none read yet.
@@ -346,7 +353,7 @@ public final class HermesSessionsModel: ObservableObject {
   }
 
   /// Unless the server says it has none: hidden only then.
-  private var jobsOffered: Bool { status?.capabilities.jobs ?? true }
+  private var jobsOffered: Bool { hermesJobsOffered(status?.capabilities.jobs) }
 
   private func readSchedulesOnce(askingStatus: Bool) async {
     guard let client else { return }

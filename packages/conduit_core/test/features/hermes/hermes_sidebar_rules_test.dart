@@ -13,37 +13,51 @@ import 'package:test/test.dart';
 /// The rules the Hermes history's rows follow in every sidebar: the Flutter
 /// tab's widgets and the native list both read them.
 void main() {
-  group('Scheduled Agents', () {
-    HermesJob job(String id, {bool enabled = true}) =>
-        HermesJob(id: id, prompt: 'Water the seedlings', schedule: '0 9 * * *', enabled: enabled);
-
-    test('show unless the server says it has none', () {
-      check(hermesJobsOffered(null)).isTrue();
-      check(hermesJobsOffered(const HermesCapabilities())).isTrue();
-      check(
-        hermesJobsOffered(const HermesCapabilities(jobs: false)),
-      ).isFalse();
-    });
-
-    test('say what is loading, unavailable, none, or how many are on', () {
-      check(
-        hermesSchedulesSummary(null, loading: true, failed: false).kind,
-      ).equals(HermesSchedulesSummaryKind.loading);
-      check(
-        hermesSchedulesSummary(null, loading: false, failed: true).kind,
-      ).equals(HermesSchedulesSummaryKind.unavailable);
-      check(
-        hermesSchedulesSummary(const [], loading: false, failed: false).kind,
-      ).equals(HermesSchedulesSummaryKind.none);
-      final counted = hermesSchedulesSummary(
-        [job('a'), job('b', enabled: false), job('c')],
-        loading: true,
-        failed: false,
+  test('Scheduled Agents shows and says what it says by the shared cases', () {
+    final file =
+        jsonDecode(
+              File(
+                'test/fixtures/hermes_schedules_summary.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    final cases = (file['cases'] as List).cast<Map<String, dynamic>>();
+    check(cases.length).isGreaterThan(5);
+    for (final testCase in cases) {
+      final offered = testCase['offered'] as bool?;
+      final jobs = (testCase['jobs'] as List?)?.cast<bool>();
+      final summary = hermesSchedulesSummary(
+        jobs == null
+            ? null
+            : [
+                for (final (index, enabled) in jobs.indexed)
+                  HermesJob(
+                    id: 'job-$index',
+                    prompt: 'Water the seedlings',
+                    schedule: '0 9 * * *',
+                    enabled: enabled,
+                  ),
+              ],
+        loading: testCase['loading'] as bool,
+        failed: testCase['failed'] as bool,
       );
-      check(counted.kind).equals(HermesSchedulesSummaryKind.active);
-      check(counted.active).equals(2);
-      check(counted.total).equals(3);
-    });
+      check(
+        because: testCase['name'] as String,
+        (
+          hermesJobsOffered(
+            offered == null ? null : HermesCapabilities(jobs: offered),
+          ),
+          summary.kind.name,
+          summary.active,
+          summary.total,
+        ),
+      ).equals((
+        testCase['shown'] as bool,
+        testCase['kind'] as String,
+        testCase['active'] as int,
+        testCase['total'] as int,
+      ));
+    }
   });
 
   test('a room says when it was last active by the shared cases', () async {

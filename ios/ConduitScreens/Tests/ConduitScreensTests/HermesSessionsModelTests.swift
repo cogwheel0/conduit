@@ -613,6 +613,34 @@ final class HermesSessionsModelTests: XCTestCase {
   }
 }
 
+/// Runs the shared cases of the core's Scheduled Agents rules
+/// (`packages/conduit_core/test/fixtures/hermes_schedules_summary.json`),
+/// the file the core's own test reads.
+final class HermesSchedulesSummaryFixtureTests: XCTestCase {
+  static let fixture = SidebarSectionsFixtureTests.fixture
+    .deletingLastPathComponent()
+    .appendingPathComponent("hermes_schedules_summary.json")
+
+  func testTheSharedCases() throws {
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.fixture))
+    let cases = try XCTUnwrap((file as? [String: Any])?["cases"] as? [[String: Any]])
+    XCTAssertGreaterThan(cases.count, 5, "only \(cases.count) cases")
+    for testCase in cases {
+      let name = testCase["name"] as? String ?? "?"
+      let jobs = (testCase["jobs"] as? [Bool])?.enumerated().map {
+        HermesJobDto(id: "job-\($0.offset)", enabled: $0.element)
+      }
+      let summary = HermesSchedulesSummary(
+        jobs: jobs, loading: testCase["loading"] as? Bool ?? false,
+        failed: testCase["failed"] as? Bool ?? false)
+      XCTAssertEqual(hermesJobsOffered(testCase["offered"] as? Bool), testCase["shown"] as? Bool, name)
+      XCTAssertEqual("\(summary.kind)", testCase["kind"] as? String, name)
+      XCTAssertEqual(summary.active, testCase["active"] as? Int, name)
+      XCTAssertEqual(summary.total, testCase["total"] as? Int, name)
+    }
+  }
+}
+
 @MainActor
 final class SidebarHistoryTests: XCTestCase {
   func testTheSwitcherShowsOnlyWithBothHistories() {
