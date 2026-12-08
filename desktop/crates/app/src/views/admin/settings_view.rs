@@ -792,8 +792,19 @@ impl AdminWindow {
                         &l,
                     ));
             rows.push(self.server_line(key, add, cx));
+            // The list as one group named for it: the section title isn't in
+            // the accessibility tree, and both lists hold an Add Model….
             sections.push(
-                grouped_section(Some(label(key, &l).into()), rows, Some(help.into()), cx)
+                div()
+                    .id(SharedString::from(format!("admin-settings-{key}-list")))
+                    .role(Role::Group)
+                    .aria_label(SharedString::from(label(key, &l)))
+                    .child(grouped_section(
+                        Some(label(key, &l).into()),
+                        rows,
+                        Some(help.into()),
+                        cx,
+                    ))
                     .into_any_element(),
             );
         }

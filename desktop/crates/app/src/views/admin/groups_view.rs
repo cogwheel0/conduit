@@ -1694,7 +1694,13 @@ impl AdminWindow {
             }),
         };
         let models = self.settings.catalog();
-        let mut list = div().flex().flex_col();
+        // One group named for the list, as on the Models page.
+        let mut list = div()
+            .id("admin-group-models-list")
+            .role(Role::Group)
+            .aria_label(SharedString::from(l.server_default_models_label()))
+            .flex()
+            .flex_col();
         if ids.is_empty() {
             list = list.child(
                 div()
