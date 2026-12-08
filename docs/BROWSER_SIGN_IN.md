@@ -138,9 +138,11 @@ them in `scopes_supported`, and uses `access_type=offline` with Google instead.
 If the provider issues no refresh token, sign-in still works, but Conduit asks
 the user to sign in again whenever the Open WebUI session expires.
 
-`groups` is there for Open WebUI's `ENABLE_OAUTH_GROUP_MANAGEMENT` and
-`OAUTH_ALLOWED_ROLES`, which read the user's groups from the token; providers
-such as Authelia release the `groups` claim only for that scope. A provider
+`groups` is there for Open WebUI's `ENABLE_OAUTH_GROUP_MANAGEMENT`, which
+reads the claim `OAUTH_GROUPS_CLAIM` names (default `groups`); providers such
+as Authelia release the `groups` claim only for that scope. Role checks
+(`OAUTH_ALLOWED_ROLES`) read `OAUTH_ROLES_CLAIM` instead, default `roles`: to
+check roles against the user's groups, set `OAUTH_ROLES_CLAIM=groups`. A provider
 that lists `groups` but doesn't allow it for Conduit's client refuses the
 sign-in with `invalid_scope`, so allow `groups` on Conduit's client wherever the
 provider lists it, even if Open WebUI doesn't use groups.
@@ -312,7 +314,7 @@ the authenticator code. That covers browser sign-ins, unless
 | The identity provider rejected the client | Check the client ID, that the client is public, the redirect URI, and PKCE `S256` |
 | Access prohibited | The client ID is missing from `OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS`, or the email domain isn't in `OAUTH_ALLOWED_DOMAINS`, or role management found no allowed role in Conduit's token |
 | The server can't tell which client the token is from | `OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS` is set, but Open WebUI couldn't introspect the token: the provider has no introspection endpoint, or doesn't let Open WebUI's client use it. Allow it (on Keycloak, add the audience mapper in [Keycloak](#keycloak)), or use the in-app sign-in. Unsetting the list accepts tokens from any app (see [Which apps' tokens are accepted](#which-apps-tokens-are-accepted)) |
-| The identity provider couldn't complete the sign-in | If the provider's error is `invalid_scope`, allow `groups` (and `offline_access`, if listed) on Conduit's client: Conduit asks for every one of them the provider lists |
+| The identity provider couldn't complete the sign-in | Conduit doesn't show the provider's error code: look in the provider's log. Either way, check that Conduit's client is allowed `groups` and `offline_access` wherever the provider lists them: Conduit asks for every one it lists, and a provider that doesn't allow one refuses with `invalid_scope` |
 | The token is missing required claims | Release `email` (and `sub`) to Conduit's client |
 | Couldn't find the identity provider | Enter the issuer, or the full discovery URL |
 | The issuer belongs to a different provider | Register Conduit's client on the identity provider Open WebUI uses |
