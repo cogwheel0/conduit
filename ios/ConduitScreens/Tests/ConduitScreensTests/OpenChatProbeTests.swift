@@ -101,8 +101,34 @@
       XCTAssertEqual(probe.rows.map(\.textLength), [nil, nil, 10, nil, 19, nil, 19])
       XCTAssertEqual(probe.rows.map(\.blocks), [nil, nil, nil, 1, nil, 1, nil])
       XCTAssertEqual(probe.rows.last?.assembled, 19)
-      XCTAssertEqual(logged.last, "turn.completed turn 1 length 19 assembled 19")
+      XCTAssertEqual(probe.rows.last?.sameWords, true)
+      XCTAssertEqual(logged.last, "turn.completed turn 1 length 19 assembled 19 same")
       XCTAssertEqual(subscribed(), [["chat-kettle"]])
+    }
+
+    /// The host's last streamed text can end in a newline its final text
+    /// drops: the words are compared, not only how many there are.
+    func testTheEndSaysWhetherTheAssembledWordsAreTheFinalOnes() async {
+      let probe = await started(OpenChat(chatId: "chat-kettle"))
+      func answer(_ id: String, streamed: String, final: String) {
+        host.send(
+          .turnDelta(
+            TurnDelta(
+              chatId: "chat-kettle", messageId: id, text: "",
+              append: TextAppend(offset: 0, text: streamed))),
+          named: "turn.delta")
+        host.send(
+          .turnCompleted(TurnCompleted(chatId: "chat-kettle", messageId: id, text: final)),
+          named: "turn.completed")
+      }
+
+      answer("answer-1", streamed: "The kettle is on.\n", final: "The kettle is on.")
+      XCTAssertEqual(probe.rows.last?.sameWords, true)
+      XCTAssertEqual(logged.last, "turn.completed turn 1 length 17 assembled 18 same")
+
+      answer("answer-2", streamed: "The kettle is on.", final: "The kettle is off")
+      XCTAssertEqual(probe.rows.last?.sameWords, false)
+      XCTAssertEqual(logged.last, "turn.completed turn 2 length 17 assembled 17 differs")
     }
 
     func testAFrameOutOfStepIsLoggedAndAResetIsAskedForOnce() async {

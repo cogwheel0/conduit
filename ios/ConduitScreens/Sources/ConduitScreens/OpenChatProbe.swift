@@ -24,6 +24,10 @@
       /// At an answer's end: its text as put together from the frames, in
       /// UTF-16 code units, to compare with `textLength`.
       public var assembled: Int?
+      /// At an answer's end: whether that text is the final one, but for
+      /// the white space either ends with (the host's last streamed text
+      /// can end in a newline its final text drops).
+      public var sameWords: Bool?
       /// The open chat (`chats.open`, `chats.openChanged`); nil for a new
       /// chat.
       public var chatId: String?
@@ -167,12 +171,15 @@
         record(
           Row(
             event: "turn.completed", turn: e.messageId, textLength: e.text.utf16.count,
-            assembled: frames.textLength(e.messageId)))
+            assembled: frames.textLength(e.messageId),
+            sameWords: frames.text(e.messageId).map { Self.sameWords($0, e.text) }))
       case .turnFailed(let e) where e.chatId == chatId:
         record(
           Row(
             event: "turn.failed", turn: e.messageId, textLength: e.partialText.utf16.count,
-            assembled: frames.textLength(e.messageId), failure: e.code))
+            assembled: frames.textLength(e.messageId),
+            sameWords: frames.text(e.messageId).map { Self.sameWords($0, e.partialText) },
+            failure: e.code))
       // Unscoped: every chat's end reaches every session.
       case .turnFinished(let e) where e.chatId == chatId:
         record(
@@ -213,6 +220,17 @@
       return false
     }
 
+    private static func sameWords(_ a: String, _ b: String) -> Bool {
+      func trimmed(_ text: String) -> Substring {
+        var end = text.endIndex
+        while end > text.startIndex, text[text.index(before: end)].isWhitespace {
+          end = text.index(before: end)
+        }
+        return text[..<end]
+      }
+      return trimmed(a) == trimmed(b)
+    }
+
     private func record(_ row: Row) {
       rows.append(row)
       if rows.count > Self.limit { rows.removeFirst(rows.count - Self.limit) }
@@ -230,6 +248,7 @@
       if let length = row.textLength { parts.append("length \(length)") }
       if let blocks = row.blocks { parts.append("blocks \(blocks)") }
       if let assembled = row.assembled { parts.append("assembled \(assembled)") }
+      if let same = row.sameWords { parts.append(same ? "same" : "differs") }
       if row.event.hasPrefix("chats.") || row.event == "route.remap", row.failure == nil {
         parts.append(row.chatId == nil ? "new chat" : "a chat")
       }
