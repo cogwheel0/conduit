@@ -408,6 +408,19 @@ impl SettingsState {
         let changes = &self.changes;
         self.elsewhere.retain(|key, _| changes.contains_key(key));
         self.check_pending.retain(|key| changes.contains_key(key));
+        // A page says its save couldn't be verified only for settings still
+        // pending a check: one a read settled since (the server holds it, or
+        // the change is gone) leaves the notice, and the notice goes with
+        // the last of them, as Check Again does.
+        let pending = &self.check_pending;
+        for notice in &mut self.notices {
+            if let Some(SettingsNotice::NotKnown(keys)) = notice {
+                keys.retain(|key| pending.contains(key));
+                if keys.is_empty() {
+                    *notice = None;
+                }
+            }
+        }
     }
 
     /// `reply` becomes what the page shows. For the settings in `show`, the
@@ -1507,6 +1520,22 @@ mod tests {
             "Check Again offered after the read"
         );
         assert!(!s.adopt_check(result(AdminSettingsOutcome::Made)));
+
+        // A later read shows the server holds the setting the save left not
+        // known: nothing is left to check, so the page no longer says its
+        // save couldn't be verified.
+        let mut s = not_known();
+        assert!(matches!(
+            s.notice_on(Page::Authentication),
+            Some(SettingsNotice::NotKnown(_))
+        ));
+        let (g, _) = s.request(9).unwrap();
+        let mut held = settings(false, "pending", false);
+        held.settings[4].value = text("office@example.test");
+        assert!(s.adopt(g, held));
+        assert!(!s.unsaved());
+        assert!(!s.check_offered(Page::Authentication));
+        assert_eq!(s.notice_on(Page::Authentication), None);
     }
 
     /// The settings with some of General's too.
