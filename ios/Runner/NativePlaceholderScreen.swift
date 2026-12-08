@@ -144,7 +144,7 @@
       if let turn = row.turn { parts.append("…" + turn.suffix(8)) }
       if let length = row.textLength { parts.append("length \(length)") }
       if let blocks = row.blocks { parts.append("blocks \(blocks)") }
-      if row.event.hasPrefix("chats."), row.failure == nil {
+      if row.event.hasPrefix("chats.") || row.event == "route.remap", row.failure == nil {
         parts.append(row.chatId.map { "…" + $0.suffix(8) } ?? "new chat")
       }
       if let failure = row.failure { parts.append(failure) }

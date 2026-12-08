@@ -107,6 +107,41 @@
       XCTAssertEqual(probe.rows, [])
     }
 
+    func testAChatGivenItsServerIdIsFollowedUnderIt() async {
+      let probe = await started(OpenChat(chatId: "local:kettle"))
+
+      host.send(
+        .routeRemap(RouteRemap(fromId: "local:other", toId: "chat-other")), named: "route.remap")
+      host.send(
+        .routeRemap(RouteRemap(fromId: "local:kettle", toId: "chat-kettle")), named: "route.remap")
+      await settle()
+      host.send(
+        .turnFinished(TurnFinished(chatId: "chat-kettle", messageId: "answer-1", ok: true)),
+        named: "turn.finished")
+
+      XCTAssertEqual(subscribed(), [["local:kettle"], ["chat-kettle"]])
+      XCTAssertEqual(probe.chatId, "chat-kettle")
+      XCTAssertEqual(probe.rows.map(\.event), ["chats.open", "route.remap", "turn.finished"])
+      XCTAssertEqual(logged[1], "route.remap a chat")
+    }
+
+    func testAnOlderOpenReplyDoesNotUndoANewerChange() async {
+      host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-kettle"))
+      host.hold(Methods.ChatsOpen.self)
+      let probe = OpenChatProbe(client: host) { [weak self] in self?.logged.append($0) }
+      Task { await probe.start() }
+      await settle()
+
+      host.send(.chatsOpenChanged(OpenChat(chatId: "chat-garden")), named: "chats.openChanged")
+      await settle()
+      host.release(Methods.ChatsOpen.self)
+      await settle()
+
+      XCTAssertEqual(probe.chatId, "chat-garden")
+      XCTAssertEqual(subscribed(), [["chat-garden"]])
+      XCTAssertEqual(probe.rows.map(\.event), ["chats.openChanged"])
+    }
+
     func testAHostWithNoOpenChatIsRecordedAndNothingIsSubscribed() async {
       host.fail(Methods.ChatsOpen.self, .unsupported)
       let probe = OpenChatProbe(client: host) { [weak self] in self?.logged.append($0) }

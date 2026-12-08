@@ -37,6 +37,9 @@
     private let log: (String) -> Void
     private var token: AnyObject?
     private var ordinals: [String: Int] = [:]
+    /// Bumped by each change of the chat followed: a `chats.open` reply
+    /// asked before one is out of date.
+    private var revision = 0
     private static let limit = 500
 
     public init(client: ScreenHostClient, log: @escaping (String) -> Void) {
@@ -59,13 +62,25 @@
     }
 
     private func follow() async {
+      revision += 1
+      let asked = revision
       do {
         let open = try await client.call(Methods.ChatsOpen.self)
+        guard asked == revision else { return }
         record(Row(event: "chats.open", chatId: open.chatId))
         await subscribe(to: open.chatId)
       } catch {
+        guard asked == revision else { return }
         record(Row(event: "chats.open", failure: Self.code(error)))
       }
+    }
+
+    /// Follows `chatId` from now on: the app opened it, or it moved to its
+    /// server id.
+    private func move(to chatId: String?) {
+      revision += 1
+      self.chatId = chatId
+      Task { await self.subscribe(to: chatId) }
     }
 
     /// A session has one interest set: the followed chat's scope, and the
@@ -115,8 +130,14 @@
             event: "turn.finished", turn: e.messageId,
             failure: e.code ?? (e.queued ? "queued" : e.held ? "held" : nil)))
       case .chatsOpenChanged(let open):
+        move(to: open.chatId)
         record(Row(event: "chats.openChanged", chatId: open.chatId))
-        Task { await self.subscribe(to: open.chatId) }
+      // The app's chat made on this device got its server id: the app keeps
+      // it open (no `chats.openChanged`), and its events come under the new
+      // id from now on.
+      case .routeRemap(let remap) where chatId != nil && remap.fromId == chatId:
+        move(to: remap.toId)
+        record(Row(event: "route.remap", chatId: remap.toId))
       default:
         break
       }
@@ -138,7 +159,7 @@
       }
       if let length = row.textLength { parts.append("length \(length)") }
       if let blocks = row.blocks { parts.append("blocks \(blocks)") }
-      if row.event.hasPrefix("chats."), row.failure == nil {
+      if row.event.hasPrefix("chats.") || row.event == "route.remap", row.failure == nil {
         parts.append(row.chatId == nil ? "new chat" : "a chat")
       }
       if let failure = row.failure { parts.append(failure) }
