@@ -8,5 +8,6 @@
   "desktopAuthKind": "nativePkce",
   "desktopSignedIn": true,
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "usable": true
 }

@@ -332,6 +332,11 @@ a menu-bar item.
   UnifiedPush instead and skip the relay. The Mac app does not use push.
 - Signing out lets you choose what stays behind. Clearing everything clears
   on-device chats too, and fails safely rather than half-deleting.
+- Inbuilt Tailscale is opt-in and off by default. When it is on, Conduit joins
+  your tailnet through an embedded userspace node (`tsnet`), with Tailscale's
+  log uploads compiled out. The node talks to one coordination server
+  (Tailscale's, or a Headscale server you set), to your tailnet's devices, and
+  to the relays that server lists. It keeps its keys in platform secure storage.
 
 Full details in [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
 

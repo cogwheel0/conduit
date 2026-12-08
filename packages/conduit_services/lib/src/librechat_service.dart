@@ -119,8 +119,12 @@ final class LibreChatService {
         outcome: LibreChatProbeOutcome.invalidAddress,
       );
     }
+    final registry = await readSettled(
+      _container,
+      libreChatRegistryProvider.future,
+    );
     final result = await probeLibreChatServer(
-      LibreChatServer(baseUrl: baseUrl),
+      registry.serverAt(baseUrl),
       adapter: _container.read(libreChatHttpAdapterProvider),
     );
     switch (result) {

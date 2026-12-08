@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_gateway_fallbacks.dart'
@@ -276,6 +277,7 @@ final class HermesAdminService {
     desktopAuthKind: profile.desktopAuthKind.name,
     desktopProfile: profile.desktopProfile,
     allowSelfSignedCertificates: profile.allowSelfSignedCertificates,
+    tailscaleRouting: profile.tailscaleRouting.storageValue,
     active: active,
     plainHttp: HermesConfig.plainHttpOrigin(profile.baseUrl) != null,
     hasApiKey: config?.apiKey?.trim().isNotEmpty ?? false,
@@ -333,6 +335,9 @@ final class HermesAdminService {
           ? edit.desktopProfile.trim()
           : 'default',
       allowSelfSignedCertificates: edit.allowSelfSignedCertificates,
+      tailscaleRouting: ServerTailscaleRouting.fromStorage(
+        edit.tailscaleRouting,
+      ),
       plainHttpConsentOrigin: edit.allowPlainHttp
           ? HermesConfig.plainHttpOrigin(edit.baseUrl)
           : null,
@@ -593,8 +598,11 @@ final class HermesAdminService {
     final live = _container.read(hermesApiServiceProvider);
     final editsActive = edit.id != null && edit.id == active.connectionId;
     // A token refresh while listing lands with the connection it belongs
-    // to, and only while the form still matches it.
-    final writeCredentials = _config.credentialsWriterFor(saved);
+    // to, and only while the form still matches it. A client of its own
+    // (over another route than the live one, say) takes turns renewing with
+    // the connection's other clients, so it never re-sends a spent token.
+    final tokens = _config.tokenAccessFor(saved);
+    final sharesTokens = hermesDesktopConnectionMatches(saved, draft);
     final coordinator = HermesDesktopConnectionCoordinator(
       openExternalUrl: _container.read(openExternalUrlProvider),
       dashboardBridgeFactory: _container.read(
@@ -606,19 +614,20 @@ final class HermesAdminService {
         draft,
         service: switch (live) {
           final HermesDesktopApiService service
-              when editsActive &&
-                  hermesDesktopConnectionMatches(saved, draft) =>
+              when editsActive && hermesDesktopClientServes(saved, draft) =>
             service,
           _ => null,
         },
         onCredentialsChanged: (credentials) async {
-          if (!hermesDesktopConnectionMatches(saved, draft)) {
+          if (!sharesTokens) {
             throw StateError(
               'Save the Hermes server before refreshing its sign-in.',
             );
           }
-          await writeCredentials(credentials);
+          await tokens.write(credentials);
         },
+        readStoredTokens: sharesTokens ? tokens.read : null,
+        guardTokens: sharesTokens ? tokens.guard : null,
       );
       if (listed.isEmpty) {
         return HermesProfiles(issue: HermesProfileListIssue.empty.name);

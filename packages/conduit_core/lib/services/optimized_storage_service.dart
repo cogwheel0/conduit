@@ -1700,6 +1700,7 @@ class OptimizedStorageService {
                   label: endpoint.label,
                   allowSelfSignedCertificates:
                       endpoint.allowSelfSignedCertificates,
+                  tailscaleRouting: endpoint.tailscaleRouting,
                 ),
             ],
             // A public client's id and issuer are not secrets; the refresh

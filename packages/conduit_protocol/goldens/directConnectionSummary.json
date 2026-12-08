@@ -12,6 +12,7 @@
   ],
   "manualModelIds": [],
   "allowSelfSignedCertificates": false,
+  "tailscaleRouting": "auto",
   "openRouter": true,
   "ollamaCloud": false,
   "openWebUi": false,

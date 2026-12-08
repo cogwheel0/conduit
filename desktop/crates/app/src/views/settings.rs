@@ -51,6 +51,7 @@ pub mod notifications;
 pub mod personalization;
 pub mod profile;
 pub mod server_sheet;
+pub mod tailscale;
 pub mod user_variables;
 pub mod webhook_editor;
 
@@ -130,6 +131,7 @@ pub enum Tab {
     DataControls,
     Notifications,
     PersonalConnections,
+    Tailscale,
 }
 
 impl Tab {
@@ -141,7 +143,7 @@ impl Tab {
     /// Controls), and last what is about this Mac and the app (Data,
     /// About). Notifications follows Profile, as on the phone, and shows for
     /// every backend (answers notify for all of them).
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Desktop,
         Self::Accounts,
         Self::Profile,
@@ -155,6 +157,7 @@ impl Tab {
         Self::Keyboard,
         Self::Direct,
         Self::Hermes,
+        Self::Tailscale,
         Self::PersonalConnections,
         Self::DataControls,
         Self::Data,
@@ -170,7 +173,7 @@ impl Tab {
             Self::Desktop | Self::Accounts => 0,
             Self::Profile | Self::Notifications | Self::Personalization | Self::Connection => 1,
             Self::Appearance | Self::Chats | Self::Audio | Self::Language | Self::Keyboard => 2,
-            Self::Direct | Self::Hermes => 3,
+            Self::Direct | Self::Hermes | Self::Tailscale => 3,
             Self::PersonalConnections | Self::DataControls => 4,
             Self::Data | Self::About => 5,
         }
@@ -227,6 +230,7 @@ impl Tab {
             Self::DataControls => "data-controls",
             Self::Notifications => "notifications",
             Self::PersonalConnections => "personal-connections",
+            Self::Tailscale => "tailscale",
         }
     }
 
@@ -250,6 +254,7 @@ impl Tab {
             Self::DataControls => IconName::DatabaseBackup,
             Self::Notifications => IconName::Bell,
             Self::PersonalConnections => IconName::Network,
+            Self::Tailscale => IconName::Globe,
         }
     }
 
@@ -272,6 +277,7 @@ impl Tab {
             Self::DataControls => l10n.chat_data_controls_title(),
             Self::Notifications => l10n.notifications_title(),
             Self::PersonalConnections => l10n.personal_connections_title(),
+            Self::Tailscale => l10n.tailscale_title(),
         }
     }
 }
@@ -497,6 +503,7 @@ pub struct SettingsView {
     pub data_controls: Option<Entity<data_controls::DataControlsPane>>,
     pub notifications: Option<Entity<notifications::NotificationsPane>>,
     pub personal_connections: Option<Entity<connections::PersonalConnectionsPane>>,
+    pub tailscale: Option<Entity<tailscale::TailscalePane>>,
     /// About's server rows and links (`settings.about`).
     pub about_info: Option<conduit_protocol::AboutInfo>,
     /// The account the panes above were made for: another one starts them
@@ -585,6 +592,7 @@ impl SettingsView {
             data_controls: None,
             notifications: None,
             personal_connections: None,
+            tailscale: None,
             about_info: None,
             account,
             about_failed: false,
@@ -877,6 +885,17 @@ impl SettingsView {
             .get_or_insert_with(|| {
                 cx.new(|cx| connections::PersonalConnectionsPane::new(stores, window, cx))
             })
+            .clone()
+    }
+
+    fn tailscale_pane(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<tailscale::TailscalePane> {
+        let stores = self.stores.clone();
+        self.tailscale
+            .get_or_insert_with(|| cx.new(|cx| tailscale::TailscalePane::new(stores, window, cx)))
             .clone()
     }
 
@@ -2576,6 +2595,7 @@ impl Render for SettingsView {
                         .into_any_element(),
                 ]
             }
+            Tab::Tailscale => vec![self.tailscale_pane(window, cx).into_any_element()],
         };
         // A pane replacing another fades in over 100 ms, from the frame the
         // button went down (a plain fade, so Reduce Motion keeps it); the

@@ -58,6 +58,9 @@ fn tab_description(tab: Tab) -> &'static str {
         Tab::DataControls => {
             "Settings › Data Controls: export, import and account-wide chat actions."
         }
+        Tab::Tailscale => {
+            "Settings › Tailscale: inbuilt Tailscale status, auth, routing, and tailnet devices."
+        }
     }
 }
 

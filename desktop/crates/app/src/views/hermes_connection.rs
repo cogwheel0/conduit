@@ -143,6 +143,7 @@ struct Form {
     profile: String,
     headers: Vec<(String, String)>,
     self_signed: bool,
+    tailscale_routing: String,
 }
 
 impl Form {
@@ -170,6 +171,11 @@ impl Form {
             profile: pick(&sent.profile, &before.profile, now.profile),
             headers: pick(&sent.headers, &before.headers, now.headers),
             self_signed: pick(&sent.self_signed, &before.self_signed, now.self_signed),
+            tailscale_routing: pick(
+                &sent.tailscale_routing,
+                &before.tailscale_routing,
+                now.tailscale_routing,
+            ),
         }
     }
 }
@@ -221,6 +227,7 @@ pub struct HermesConnectionSheet {
     pub header_error: Option<String>,
     header_error_row: Option<usize>,
     pub self_signed: bool,
+    pub tailscale_routing: String,
     /// The user agreed to send this URL's credentials unencrypted.
     plain_http_ok: Option<String>,
     initial: Form,
@@ -264,6 +271,7 @@ impl HermesConnectionSheet {
             header_error: None,
             header_error_row: None,
             self_signed: false,
+            tailscale_routing: "auto".into(),
             plain_http_ok: None,
             initial: Form::default(),
             busy: false,
@@ -271,6 +279,8 @@ impl HermesConnectionSheet {
             error: None,
             _subscriptions: vec![],
         };
+        this._subscriptions
+            .push(cx.observe(&this.stores.tailscale, |_, _, cx| cx.notify()));
         for input in [
             this.name.clone(),
             this.url.clone(),
@@ -284,6 +294,7 @@ impl HermesConnectionSheet {
             this.desktop = c.mode == "desktop";
             this.auth = Auth::from_kind(&c.desktop_auth_kind);
             this.self_signed = c.allow_self_signed_certificates;
+            this.tailscale_routing = c.tailscale_routing.clone();
             this.profile = c.desktop_profile.clone();
             let (n, u) = (c.name.clone(), c.base_url.clone());
             this.name.update(cx, |i, cx| i.set_value(n, window, cx));
@@ -376,6 +387,7 @@ impl HermesConnectionSheet {
                 .map(|r| (forms::raw(&r.name, cx), forms::raw(&r.value, cx)))
                 .collect(),
             self_signed: self.self_signed,
+            tailscale_routing: self.tailscale_routing.clone(),
         }
     }
 
@@ -496,6 +508,7 @@ impl HermesConnectionSheet {
             legacy_token: (self.desktop && self.auth == Auth::Token && !token.trim().is_empty())
                 .then_some(token),
             allow_self_signed_certificates: self.self_signed,
+            tailscale_routing: self.tailscale_routing.clone(),
             access_headers,
         })
     }
@@ -516,7 +529,8 @@ impl HermesConnectionSheet {
     }
 
     /// Who reading the profiles asks as: the address, the sign-in and its
-    /// token, the headers (the phone's `_authDraftIdentity`).
+    /// token, the headers (the phone's `_authDraftIdentity`), and the
+    /// Tailscale route it is read through.
     fn profiles_asker(&self, cx: &App) -> String {
         let headers: Vec<String> = self
             .headers
@@ -530,8 +544,9 @@ impl HermesConnectionSheet {
             })
             .collect();
         format!(
-            "{}\u{0}{}\u{0}{}\u{0}{}",
+            "{}\u{0}{}\u{0}{}\u{0}{}\u{0}{}",
             forms::normalize_url(&forms::text(&self.url, cx)).unwrap_or_default(),
+            self.tailscale_routing,
             self.auth.kind(),
             if self.auth == Auth::Token {
                 forms::raw(&self.token, cx)
@@ -545,15 +560,19 @@ impl HermesConnectionSheet {
     /// After an edit: the profiles are read again, once the form rests,
     /// when it changed who asks.
     fn profiles_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.desktop || self.profiles_asked.is_none() {
-            return;
-        }
-        if self.profiles_asked.as_deref() == Some(self.profiles_asker(cx).as_str()) {
+        if !self.profiles_stale(cx) {
             return;
         }
         self.profiles_turn += 1;
         let turn = self.profiles_turn;
         self.profiles = Profiles::default();
+        // The API lists none: the read waits for a return to a Gateway,
+        // which reads again whoever asks then (no asker is empty), even one
+        // that asks as the discarded read did.
+        if !self.desktop {
+            self.profiles_asked = Some(String::new());
+            return;
+        }
         let handle = window.window_handle();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             cx.background_executor().timer(PROFILES_SETTLE).await;
@@ -566,6 +585,13 @@ impl HermesConnectionSheet {
             });
         })
         .detach();
+    }
+
+    /// Whether the profiles were read for someone the form no longer asks as.
+    fn profiles_stale(&self, cx: &App) -> bool {
+        self.profiles_asked
+            .as_deref()
+            .is_some_and(|asked| asked != self.profiles_asker(cx))
     }
 
     /// Reads the gateway's profiles for the form (Refresh Profiles), as the
@@ -664,7 +690,9 @@ impl HermesConnectionSheet {
         }
         self.desktop = desktop;
         self.note = None;
-        if self.desktop && self.profiles_asked.is_none() && self.existing.is_some() {
+        if self.desktop
+            && (self.profiles_stale(cx) || self.profiles_asked.is_none() && self.existing.is_some())
+        {
             self.load_profiles(window, cx);
         }
         cx.notify();
@@ -683,6 +711,24 @@ impl HermesConnectionSheet {
             l.desktop_optional()
         };
         forms::set_hint(&self.memory_key, hint, cx);
+    }
+
+    /// A route chosen: the profiles are read again through it.
+    pub fn choose_tailscale_routing(
+        &mut self,
+        mode: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
+            return;
+        }
+        self.tailscale_routing = mode;
+        // A Test's result was for the route it took.
+        self.note = None;
+        self.error = None;
+        self.profiles_changed(window, cx);
+        cx.notify();
     }
 
     pub fn clear_memory_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1534,7 +1580,7 @@ impl Render for HermesConnectionSheet {
         } else {
             derived
         };
-        let details = vec![
+        let mut details = vec![
             forms::field_hinted(
                 l.name(),
                 &self.name,
@@ -1554,8 +1600,31 @@ impl Render for HermesConnectionSheet {
                 cx,
             )
             .into_any_element(),
-            forms::form_row(l.desktop_hermes_mode(), mode, cx).into_any_element(),
         ];
+        if let Some(picker) = crate::views::settings::tailscale::peer_picker_bar(
+            &self.stores,
+            {
+                let url_input = self.url.clone();
+                Rc::new(move |url, window, cx| {
+                    url_input.update(cx, |i, cx| {
+                        i.set_value(url, window, cx);
+                        let handle = gpui_kit::Focusable::focus_handle(i, cx);
+                        window.focus(&handle, cx);
+                    });
+                })
+            },
+            window,
+            cx,
+        ) {
+            details.push(
+                div()
+                    .px(px(12.))
+                    .py(px(6.))
+                    .child(picker)
+                    .into_any_element(),
+            );
+        }
+        details.push(forms::form_row(l.desktop_hermes_mode(), mode, cx).into_any_element());
         let mut auth: Vec<AnyElement> = vec![];
         let has_headers = self.has_headers(cx);
         if self.desktop {
@@ -1846,6 +1915,20 @@ impl Render for HermesConnectionSheet {
                         cx,
                     )
                     .into_any_element(),
+                    crate::views::settings::tailscale::server_routing_row(
+                        "hermes-tailscale-routing",
+                        &self.tailscale_routing,
+                        self.busy,
+                        {
+                            let this = cx.entity().downgrade();
+                            Rc::new(move |mode: String, window: &mut Window, cx: &mut App| {
+                                let _ = this.update(cx, |s, cx| {
+                                    s.choose_tailscale_routing(mode, window, cx)
+                                });
+                            })
+                        },
+                        cx,
+                    ),
                 ],
                 Some(l.hermes_gateway_access_headers_help().into()),
                 cx,
@@ -2486,6 +2569,81 @@ mod tests {
         vcx.update(|_, cx| {
             let s = sheet.read(cx);
             assert_eq!(s.profile, "research", "the refresh undid the pick");
+            assert_eq!(s.profiles.names, ["default", "research"]);
+        });
+    }
+
+    /// A route chosen while the profiles are read drops that answer and
+    /// reads them again through the new route.
+    #[gpui_kit::test]
+    fn a_route_chosen_during_a_profile_read_reads_again(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.once::<methods::HermesConnectionsProfiles>(Err(conduit_protocol::RpcError::new(
+            conduit_protocol::ErrorCode::Internal,
+        )));
+        daemon.returns::<methods::HermesConnectionsProfiles>(
+            serde_json::from_value(json!({"profiles": ["default", "research"]})).unwrap(),
+        );
+        let held = daemon.hold::<methods::HermesConnectionsProfiles>();
+        let sheet = open_b(&stores, vcx, "nativePkce");
+        on_sheet(vcx, &sheet, |s, w, cx| {
+            s.choose_tailscale_routing("always".into(), w, cx)
+        });
+        drop(held);
+        vcx.run_until_parked();
+        vcx.executor().advance_clock(PROFILES_SETTLE);
+        vcx.run_until_parked();
+        let asks = daemon.calls::<methods::HermesConnectionsProfiles>();
+        assert_eq!(asks.len(), 2, "the profiles were not read again");
+        assert_eq!(asks[1]["tailscaleRouting"], json!("always"));
+        vcx.update(|_, cx| {
+            let s = sheet.read(cx);
+            assert_eq!(s.profiles.issue, None, "the old route's answer shows");
+            assert_eq!(s.profiles.names, ["default", "research"]);
+        });
+    }
+
+    /// A route chosen under the API drops the Gateway's pending answer too,
+    /// and back on the Gateway the profiles are read through the new route.
+    #[gpui_kit::test]
+    fn a_route_chosen_under_the_api_reads_again_on_return(cx: &mut gpui_kit::TestAppContext) {
+        routes_chosen_under_the_api_read_again_on_return(cx, &["always"]);
+    }
+
+    /// The same when the route goes back to the one the dropped read took.
+    #[gpui_kit::test]
+    fn a_route_chosen_back_under_the_api_reads_again_on_return(cx: &mut gpui_kit::TestAppContext) {
+        routes_chosen_under_the_api_read_again_on_return(cx, &["always", "auto"]);
+    }
+
+    fn routes_chosen_under_the_api_read_again_on_return(
+        cx: &mut gpui_kit::TestAppContext,
+        routes: &[&str],
+    ) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.once::<methods::HermesConnectionsProfiles>(Err(conduit_protocol::RpcError::new(
+            conduit_protocol::ErrorCode::Internal,
+        )));
+        daemon.returns::<methods::HermesConnectionsProfiles>(
+            serde_json::from_value(json!({"profiles": ["default", "research"]})).unwrap(),
+        );
+        let held = daemon.hold::<methods::HermesConnectionsProfiles>();
+        let sheet = open_b(&stores, vcx, "nativePkce");
+        on_sheet(vcx, &sheet, |s, w, cx| {
+            s.choose_mode(false, w, cx);
+            for route in routes {
+                s.choose_tailscale_routing((*route).into(), w, cx);
+            }
+            s.choose_mode(true, w, cx);
+        });
+        drop(held);
+        vcx.run_until_parked();
+        let asks = daemon.calls::<methods::HermesConnectionsProfiles>();
+        assert_eq!(asks.len(), 2, "the profiles were not read again");
+        assert_eq!(asks[1]["tailscaleRouting"], json!(routes.last().unwrap()));
+        vcx.update(|_, cx| {
+            let s = sheet.read(cx);
+            assert_eq!(s.profiles.issue, None, "the old route's answer shows");
             assert_eq!(s.profiles.names, ["default", "research"]);
         });
     }

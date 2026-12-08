@@ -217,6 +217,7 @@ pub struct DirectView {
     pub clear_private_key: bool,
     pub key_password: Entity<InputState>,
     pub self_signed: bool,
+    pub tailscale_routing: String,
     pub advanced: bool,
     /// Saving.
     pub busy: bool,
@@ -280,7 +281,7 @@ impl DirectView {
                 .auto_grow(3, 8)
                 .placeholder("model-a\nmodel-b")
         });
-        let mut subscriptions = vec![];
+        let mut subscriptions = vec![cx.observe(&stores.tailscale, |_, _, cx| cx.notify())];
         // Return is Save's (while it is on); typing clears the last error.
         for input in [
             &name,
@@ -337,6 +338,7 @@ impl DirectView {
             clear_private_key: false,
             key_password,
             self_signed: false,
+            tailscale_routing: "auto".into(),
             advanced: false,
             busy: false,
             testing: false,
@@ -369,6 +371,7 @@ impl DirectView {
         };
         self.api_mode = c.api_mode;
         self.self_signed = c.allow_self_signed_certificates;
+        self.tailscale_routing = c.tailscale_routing.clone();
         let set = |state: &Entity<InputState>, value: String, window: &mut Window, cx: &mut App| {
             state.update(cx, |s, cx| s.set_value(value, window, cx));
         };
@@ -678,6 +681,7 @@ impl DirectView {
             custom_headers,
             manual_model_ids,
             allow_self_signed_certificates: local && self.self_signed,
+            tailscale_routing: self.tailscale_routing.clone(),
             tags,
             certificate_pem,
             certificate_label,
@@ -962,6 +966,29 @@ impl DirectView {
             )
             .into_any_element(),
         );
+        if let Some(picker) = crate::views::settings::tailscale::peer_picker_bar(
+            &self.stores,
+            {
+                let base_url = self.base_url.clone();
+                Rc::new(move |url, window, cx| {
+                    base_url.update(cx, |i, cx| {
+                        i.set_value(url, window, cx);
+                        let handle = gpui_kit::Focusable::focus_handle(i, cx);
+                        window.focus(&handle, cx);
+                    });
+                })
+            },
+            window,
+            cx,
+        ) {
+            rows.push(
+                div()
+                    .px(px(12.))
+                    .py(px(6.))
+                    .child(picker)
+                    .into_any_element(),
+            );
+        }
         let choices = self.auth_choices();
         let auth = controls::popup(
             MENU_AUTH,
@@ -1163,6 +1190,37 @@ impl DirectView {
             )
             .into_any_element(),
         );
+
+        let ts_routing = {
+            let this = cx.entity().downgrade();
+            Rc::new(move |mode: String, _: &mut Window, cx: &mut App| {
+                let _ = this.update(cx, |s, cx| {
+                    if s.busy || s.testing {
+                        return;
+                    }
+                    s.tailscale_routing = mode;
+                    // A Test's result was for the route it took.
+                    s.note = None;
+                    cx.notify();
+                });
+            })
+        };
+        // Open WebUI keeps only its own fields for the connections it stores.
+        if !self.open_web_ui {
+            groups.push(
+                form_group(
+                    vec![crate::views::settings::tailscale::server_routing_row(
+                        "direct-tailscale-routing",
+                        &self.tailscale_routing,
+                        self.busy || self.testing,
+                        ts_routing,
+                        cx,
+                    )],
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
 
         // The connection's models in the picker.
         groups.push(

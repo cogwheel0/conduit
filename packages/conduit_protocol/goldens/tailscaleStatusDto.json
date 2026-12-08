@@ -1,0 +1,28 @@
+{
+  "state": "connected",
+  "backendState": "Running",
+  "selfIp": "100.64.0.1",
+  "selfIps": [
+    "100.64.0.1"
+  ],
+  "selfDnsName": "conduit-mac.tail1234.ts.net",
+  "selfHostName": "conduit-mac",
+  "tailnetName": "example.ts.net",
+  "magicDnsSuffix": "tail1234.ts.net",
+  "peers": [
+    {
+      "id": "nodekey:sample",
+      "hostName": "homelab",
+      "dnsName": "homelab.tail1234.ts.net",
+      "tailscaleIps": [
+        "100.64.0.2"
+      ],
+      "os": "linux",
+      "online": true,
+      "active": false,
+      "tags": [],
+      "preferredServerUrl": "https://homelab.tail1234.ts.net"
+    }
+  ],
+  "nativeAvailable": true
+}

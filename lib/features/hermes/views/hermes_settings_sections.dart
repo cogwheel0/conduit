@@ -8,6 +8,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/utility_components.dart';
 import '../controllers/hermes_connection_controller.dart';
+import '../../tailscale/widgets/tailscale_peer_picker.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -135,6 +136,11 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
             onTap: () => _controller.setAllowSelfSignedCertificates(
               !_controller.allowSelfSignedCertificates,
             ),
+          ),
+          const SizedBox(height: Spacing.sm),
+          TailscaleServerRoutingSelector(
+            value: _controller.tailscaleRouting,
+            onChanged: _controller.setTailscaleRouting,
           ),
         ],
       ),

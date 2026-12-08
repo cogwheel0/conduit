@@ -27,6 +27,7 @@ abstract class HermesSettings with _$HermesSettings {
     @Default('legacyToken') String desktopAuthKind,
     @Default(false) bool desktopSignedIn,
     @Default(false) bool allowSelfSignedCertificates,
+    @Default('auto') String tailscaleRouting,
 
     /// Whether it is on and has what it needs to be used.
     @Default(false) bool usable,
@@ -54,6 +55,7 @@ abstract class HermesSettingsEdit with _$HermesSettingsEdit {
     /// kind). As the other secrets: null keeps it, empty clears it.
     String? legacyToken,
     @Default(false) bool allowSelfSignedCertificates,
+    @Default('auto') String tailscaleRouting,
 
     /// Saved by onboarding's Hermes choice: Hermes becomes the backend the
     /// app is used through, as the phone's chooser makes it on "Finish

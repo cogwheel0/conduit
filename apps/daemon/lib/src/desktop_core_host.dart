@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/ffi_tailscale_runtime.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/settings_service.dart'
     show AppSettingsHostDefaults;
 import 'package:conduit_services/conduit_services.dart';
@@ -94,6 +97,7 @@ Future<CoreHostBindings> openDesktopCoreHost({
 
   final connectivity = DaemonConnectivity();
   connectivity.start();
+  final tailscaleRuntime = FfiTailscaleRuntime();
   return CoreHostBindings(
     secureStore: secureStore,
     hiveBoxes: boxes.value,
@@ -101,7 +105,14 @@ Future<CoreHostBindings> openDesktopCoreHost({
     worker: const DaemonWorkerPort(),
     connectivity: connectivity,
     reportNetwork: connectivity.report,
+    overrides: [
+      tailscaleRuntimePortProvider.overrideWithValue(tailscaleRuntime),
+      tailscaleCacheDirProvider.overrideWithValue(
+        () async => directories.paths.cache,
+      ),
+    ],
     close: () async {
+      tailscaleRuntime.dispose();
       await connectivity.dispose();
       for (final box in boxes.all) {
         await box.close();
