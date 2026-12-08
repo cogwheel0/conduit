@@ -2599,7 +2599,7 @@
   "desktopAdminUserStatus": "Statut des utilisateurs",
   "desktopAdminUserStatusHelp": "Le statut des utilisateurs est affiché dans l’app.",
   "desktopAdminResponseWatermark": "Filigrane des réponses",
-  "desktopAdminResponseWatermarkHelp": "Ajouté à une réponse quand elle est copiée. Laissez vide pour n’en mettre aucun.",
+  "desktopAdminResponseWatermarkHelp": "L’app web d’Open WebUI l’ajoute à une réponse quand elle y est copiée. Laissez vide pour n’en mettre aucun.",
   "desktopAdminWebUiUrl": "URL de WebUI",
   "desktopAdminWebUiUrlHelp": "L’adresse publique du serveur, utilisée pour les liens dans les notifications.",
   "desktopAdminNoLimit": "Aucune limite",

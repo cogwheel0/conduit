@@ -2599,7 +2599,7 @@
   "desktopAdminUserStatus": "Gebruikersstatus",
   "desktopAdminUserStatusHelp": "De status van mensen wordt in de app getoond.",
   "desktopAdminResponseWatermark": "Watermerk voor antwoorden",
-  "desktopAdminResponseWatermarkHelp": "Wordt aan een antwoord toegevoegd wanneer het wordt gekopieerd. Laat leeg voor geen.",
+  "desktopAdminResponseWatermarkHelp": "De webapp van Open WebUI voegt dit aan een antwoord toe wanneer het daar wordt gekopieerd. Laat leeg voor geen.",
   "desktopAdminWebUiUrl": "WebUI-URL",
   "desktopAdminWebUiUrlHelp": "Het openbare adres van de server, gebruikt voor links in meldingen.",
   "desktopAdminNoLimit": "Geen limiet",

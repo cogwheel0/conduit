@@ -2599,7 +2599,7 @@
   "desktopAdminUserStatus": "Статус пользователя",
   "desktopAdminUserStatusHelp": "Статус пользователей показывается в приложении.",
   "desktopAdminResponseWatermark": "Водяной знак ответов",
-  "desktopAdminResponseWatermarkHelp": "Добавляется к ответу при его копировании. Оставьте пустым, чтобы не добавлять.",
+  "desktopAdminResponseWatermarkHelp": "Веб-приложение Open WebUI добавляет его к ответу при копировании там. Оставьте пустым, чтобы не добавлять.",
   "desktopAdminWebUiUrl": "URL WebUI",
   "desktopAdminWebUiUrlHelp": "Публичный адрес сервера, используемый в ссылках в уведомлениях.",
   "desktopAdminNoLimit": "Без ограничения",

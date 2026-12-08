@@ -2599,7 +2599,7 @@
   "desktopAdminUserStatus": "使用者狀態",
   "desktopAdminUserStatusHelp": "使用者狀態會顯示在應用程式中。",
   "desktopAdminResponseWatermark": "回答浮水印",
-  "desktopAdminResponseWatermarkHelp": "複製回答時附加在末尾。留空則不新增。",
+  "desktopAdminResponseWatermarkHelp": "在 Open WebUI 網頁 App 中複製回答時附加在末尾。留空則不新增。",
   "desktopAdminWebUiUrl": "WebUI URL",
   "desktopAdminWebUiUrlHelp": "伺服器的公開位址，用於通知中的連結。",
   "desktopAdminNoLimit": "不限",

@@ -2599,7 +2599,7 @@
   "desktopAdminUserStatus": "사용자 상태",
   "desktopAdminUserStatusHelp": "사용자 상태가 앱에 표시됩니다.",
   "desktopAdminResponseWatermark": "답변 워터마크",
-  "desktopAdminResponseWatermarkHelp": "답변을 복사할 때 덧붙입니다. 비워 두면 붙이지 않습니다.",
+  "desktopAdminResponseWatermarkHelp": "Open WebUI 웹 앱에서 답변을 복사할 때 덧붙여집니다. 비워 두면 붙이지 않습니다.",
   "desktopAdminWebUiUrl": "WebUI URL",
   "desktopAdminWebUiUrlHelp": "서버의 공개 주소로, 알림의 링크에 사용됩니다.",
   "desktopAdminNoLimit": "제한 없음",
