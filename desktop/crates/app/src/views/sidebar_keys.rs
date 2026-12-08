@@ -193,6 +193,26 @@ pub fn index_of(rows: &[SidebarItem], cursor: &KeyRow) -> Option<usize> {
     rows.iter().position(|r| cursor.is(r))
 }
 
+/// The row Go › `area` (⌘1…) puts the keyboard on: the area's heading;
+/// for Chats with no Chats heading listed (every chat is in a folder), the
+/// Folders heading, the chats' own section (the caller opens it); with no
+/// headings at all (a lone section, shown bare), the first row. `None`
+/// when the area has no place in the list.
+pub fn go_landing(rows: &[SidebarItem], area: Area) -> Option<usize> {
+    if let Some(ix) = index_of(rows, &KeyRow::Area(area)) {
+        return Some(ix);
+    }
+    if area == Area::Chats
+        && let Some(ix) = index_of(rows, &KeyRow::Group(ListGroup::Folders))
+    {
+        return Some(ix);
+    }
+    if rows.iter().any(is_heading) {
+        return None;
+    }
+    rows.iter().position(|r| KeyRow::of(r).is_some())
+}
+
 /// The row the cursor starts on when the list takes focus: what the main
 /// window shows when it is listed, else the first row.
 pub fn initial_cursor(rows: &[SidebarItem], open: Option<&KeyRow>) -> Option<KeyRow> {
@@ -834,6 +854,72 @@ mod tests {
         assert_eq!(index_of(&r, &KeyRow::Folder("seeds".into())), Some(2));
         assert_eq!(ListKey::from_key("down"), Some(ListKey::Down));
         assert_eq!(ListKey::from_key("j"), None);
+    }
+
+    /// Where Go › an area lands, for each shape the list takes.
+    #[test]
+    fn go_lands_inside_its_own_section() {
+        let heading = |area: Area| SidebarItem::AreaHeader {
+            area,
+            expanded: true,
+        };
+        let group = |group: ListGroup, expanded: bool| SidebarItem::GroupHeader { group, expanded };
+        let model = SidebarItem::Model(
+            serde_json::from_value(serde_json::json!({"id": "kestrel", "name": "Kestrel"}))
+                .unwrap(),
+        );
+        let models = [group(ListGroup::Models, true), model];
+        let listed = [
+            &models[..],
+            &[group(ListGroup::Folders, true), folder("garden", 0, false)],
+            &[heading(Area::Chats), chat("c1", 0)],
+        ]
+        .concat();
+        let filed_open = [
+            &models[..],
+            &[heading(Area::Notes)],
+            &[group(ListGroup::Folders, true), folder("garden", 0, false)],
+        ]
+        .concat();
+        let filed_closed = [&models[..], &[group(ListGroup::Folders, false)]].concat();
+        let bare = vec![chat("c1", 0), chat("c2", 0)];
+        let table: [(&str, &[SidebarItem], Area, Option<KeyRow>); 6] = [
+            (
+                "Chats listed",
+                &listed,
+                Area::Chats,
+                Some(KeyRow::Area(Area::Chats)),
+            ),
+            (
+                "every chat filed, Folders open, Models and Notes above",
+                &filed_open,
+                Area::Chats,
+                Some(KeyRow::Group(ListGroup::Folders)),
+            ),
+            (
+                "every chat filed, Folders closed",
+                &filed_closed,
+                Area::Chats,
+                Some(KeyRow::Group(ListGroup::Folders)),
+            ),
+            (
+                "a lone section, bare",
+                &bare,
+                Area::Chats,
+                Some(KeyRow::Chat("c1".into())),
+            ),
+            (
+                "another area's heading",
+                &filed_open,
+                Area::Notes,
+                Some(KeyRow::Area(Area::Notes)),
+            ),
+            ("an area not listed", &listed, Area::Hermes, None),
+        ];
+        for (shape, rows, area, want) in table {
+            let got = go_landing(rows, area).and_then(|ix| KeyRow::of(&rows[ix]));
+            assert_eq!(got, want, "{shape}");
+        }
     }
 
     /// [Chats] c1 / [Notes] n1, Show All / [Calendar] (closed)

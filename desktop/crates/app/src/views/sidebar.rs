@@ -88,8 +88,8 @@ use gpui_kit::{
 
 use super::dates;
 use super::sidebar_keys::{
-    KeyRow, ListKey, ListMove, Pick, Picked, index_of, initial_cursor, navigate, navigate_all,
-    pick, row_of_selection, selection_row,
+    KeyRow, ListKey, ListMove, Pick, Picked, go_landing, index_of, initial_cursor, navigate,
+    navigate_all, pick, row_of_selection, selection_row,
 };
 use super::sidebar_model::{
     AreaHint, AreaLists, AreaRow, ChatParts, DateBucket, HermesGroup, Hint, ListGroup, Section,
@@ -1264,8 +1264,8 @@ impl SidebarView {
     }
 
     /// Go › a section (⌘1…): the area opened and scrolled to, the list
-    /// focused with the keyboard on its heading (on its first row when the
-    /// sidebar shows no headings). The section holding the chat on screen
+    /// focused with the keyboard where [`go_landing`] says (its heading;
+    /// for Chats with every chat filed, the Folders heading, opened). The section holding the chat on screen
     /// puts the keyboard on that chat's row instead, so it stays the
     /// selection.
     pub fn go_to_area(&mut self, area: Area, window: &mut Window, cx: &mut Context<Self>) {
@@ -1274,12 +1274,19 @@ impl SidebarView {
             .sections
             .update(cx, |s, cx| s.set_collapsed(area.id(), false, cx));
         self.rebuild_if_needed(cx);
-        let target = KeyRow::Area(area);
-        let ix = index_of(&self.rows, &target).or_else(|| {
-            self.rows
-                .iter()
-                .position(|r| KeyRow::of(r).is_some_and(|k| !matches!(k, KeyRow::Area(_))))
-        });
+        let ix = go_landing(&self.rows, area);
+        // Chats' own folders, when Go lands there: open, as the area is.
+        if let Some(SidebarItem::GroupHeader {
+            group,
+            expanded: false,
+        }) = ix.and_then(|ix| self.rows.get(ix))
+        {
+            let key = group.key();
+            self.stores
+                .sections
+                .update(cx, |s, cx| s.set_collapsed(key, false, cx));
+            self.rebuild_if_needed(cx);
+        }
         let shown = self.stores.navigation.read(cx).selection();
         let on_screen = (shown.chat_id().is_some() && shown.area() == area)
             .then(|| self.open_row(cx))
@@ -5678,6 +5685,61 @@ mod selection_tests {
         daemon.returns::<methods::ChatsList>(list.clone());
         daemon.returns::<methods::ChatsRename>(list);
         daemon
+    }
+
+    /// Go › Chats with every chat in a folder and a model pinned: the list
+    /// has no Chats heading (nothing is listed under it), so the keyboard
+    /// goes to the folder tree, the chats' own: the Folders heading, open,
+    /// never the Models section above it.
+    #[gpui_kit::test]
+    fn go_to_chats_with_every_chat_filed_lands_on_the_folders(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let now = Local::now().timestamp_millis();
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(
+            serde_json::from_value(serde_json::json!({
+                "chats": [
+                    {"id": "filed", "title": "Sourdough", "updatedAtMs": now,
+                     "folderId": "recipes"},
+                ],
+                "folders": [{"id": "recipes", "name": "Recipes"}],
+            }))
+            .unwrap(),
+        );
+        daemon.returns::<methods::ModelsList>(
+            serde_json::from_value(serde_json::json!({"models": [
+                {"id": "kestrel", "name": "Kestrel", "pinned": true},
+            ]}))
+            .unwrap(),
+        );
+        let (stores, view, vcx) = bench_on(daemon, cx);
+        stores.chat_list.update(vcx, |c, cx| {
+            c.refresh(cx);
+            c.refresh_pinned_models(cx);
+        });
+        vcx.run_until_parked();
+        for folders_closed in [false, true] {
+            stores.sections.update(vcx, |s, cx| {
+                s.set_collapsed(ListGroup::Folders.key(), folders_closed, cx)
+            });
+            vcx.run_until_parked();
+            view.update_in(vcx, |s, window, cx| s.go_to_area(Area::Chats, window, cx));
+            vcx.run_until_parked();
+            view.read_with(vcx, |s, _| {
+                assert_eq!(
+                    s.cursor(),
+                    Some(&KeyRow::Group(ListGroup::Folders)),
+                    "Folders closed: {folders_closed}; rows {:?}",
+                    s.rows
+                )
+            });
+            stores.sections.read_with(vcx, |s, _| {
+                assert!(
+                    !s.is_collapsed(ListGroup::Folders.key()),
+                    "Folders left closed"
+                )
+            });
+        }
     }
 
     /// A chat opened from elsewhere (the palette, a link) inside a closed
