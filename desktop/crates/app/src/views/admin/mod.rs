@@ -373,8 +373,13 @@ impl AdminWindow {
         let settings_fields: Vec<(&'static str, Entity<InputState>)> = settings_view::TEXT_FIELDS
             .iter()
             .map(|key| {
+                // The field's own placeholder: these fields are drawn bare
+                // (`bare_input`), which draws no form hint.
                 let hint = settings_view::placeholder(key, &l);
-                (*key, forms::input(hint, false, window, cx))
+                (
+                    *key,
+                    cx.new(|cx| InputState::new(window, cx).placeholder(hint)),
+                )
             })
             .collect();
         for (key, input) in &settings_fields {
