@@ -9,6 +9,7 @@ import 'package:conduit/shared/widgets/sidebar_layout_contract.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -249,5 +250,32 @@ void main() {
 
     await pumpCover(nativeDrawer: true);
     check(inStrip).isFalse();
+  });
+
+  testWidgets('a popup opened from the keyboard after a tap anchors at the '
+      'middle', (tester) async {
+    late BuildContext page;
+    await pumpDuo(
+      tester,
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              page = context;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+    final bounds = tester.getRect(find.byType(Scaffold));
+
+    // Opened programmatically after a tap on the page: the tap's side.
+    await tester.tapAt(const Offset(800, 300));
+    check(popupAnchorOf(page)).equals(const Offset(800, 300));
+
+    // A key since then opened it: the page's middle.
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+    check(popupAnchorOf(page)).equals(bounds.center);
   });
 }
