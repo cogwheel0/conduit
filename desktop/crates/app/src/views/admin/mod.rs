@@ -3438,11 +3438,13 @@ mod tests {
                 .filter(|p| p["object"] == "models")
                 .count()
         };
+        // Each held save is answered with an error, so the draft stays for
+        // the next row.
+        settings_drafts(&view, vcx, &["ENABLE_NOTES"]);
         for (name, to) in [
             ("Models", Section::Models),
             ("Groups, on General", Section::Groups),
         ] {
-            settings_drafts(&view, vcx, &["ENABLE_NOTES"]);
             let before = models_reads();
             let held = daemon.hold::<AdminSettingsSave>();
             vcx.update(|window, cx| {
