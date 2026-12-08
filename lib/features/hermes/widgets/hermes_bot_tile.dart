@@ -131,6 +131,10 @@ Future<HermesSessionOpenOutcome> openHermesBotChat(
     );
   } catch (error) {
     endHermesOpenUnread(navigation, opening, open.cancelToken);
+    // A refusal that comes after a newer pick is no longer the person's.
+    if (open.cancelToken.isCancelled || stillWanted?.call() == false) {
+      return HermesSessionOpenOutcome.overtaken;
+    }
     DebugLogger.error(
       'open-bot-chat-failed',
       scope: 'hermes/bots',
@@ -154,7 +158,8 @@ Future<HermesSessionOpenOutcome> openHermesBotChat(
 
 /// Opens the bot named [name] on the roster, for the native drawer, which
 /// names it: as [openHermesBotChat], the open claimed before the roster is
-/// read. Null when the roster of the connection in use has no such bot.
+/// read. Null when the roster of the connection in use has no such bot,
+/// or cannot be read, while the bot is still the latest pick.
 Future<HermesSessionOpenOutcome?> openHermesBot(
   BuildContext context,
   WidgetRef ref,
@@ -165,6 +170,7 @@ Future<HermesSessionOpenOutcome?> openHermesBot(
   final opening = ref.read(hermesOpeningSessionIdProvider.notifier);
   final open = navigation.beginOpen();
   final asked = ref.read(hermesApiServiceProvider);
+  bool left() => open.cancelToken.isCancelled || stillWanted?.call() == false;
   List<HermesBot> roster;
   try {
     // The roster read now, never the one held from before a connection
@@ -172,7 +178,7 @@ Future<HermesSessionOpenOutcome?> openHermesBot(
     roster = await ref.read(hermesBotsProvider.future);
   } catch (_) {
     endHermesOpenUnread(navigation, opening, open.cancelToken);
-    return null;
+    return left() ? HermesSessionOpenOutcome.overtaken : null;
   }
   if (!context.mounted) {
     endHermesOpenUnread(navigation, opening, open.cancelToken);
@@ -180,8 +186,7 @@ Future<HermesSessionOpenOutcome?> openHermesBot(
   }
   // Another connection came into use while the roster was read: a bot of
   // this name there is not the one the person picked. A newer pick wins.
-  if (!identical(ref.read(hermesApiServiceProvider), asked) ||
-      open.cancelToken.isCancelled) {
+  if (!identical(ref.read(hermesApiServiceProvider), asked) || left()) {
     endHermesOpenUnread(navigation, opening, open.cancelToken);
     return HermesSessionOpenOutcome.overtaken;
   }

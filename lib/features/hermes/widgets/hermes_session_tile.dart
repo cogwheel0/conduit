@@ -397,7 +397,7 @@ Future<void> openHermesSession(
 );
 
 /// Ends an open that never reached its transcript read (a bot's that gave
-/// way or failed, or one begun and already cancelled). An older session it
+/// way or failed, one begun and already cancelled, or one not admitted). An older session it
 /// cancelled may have left its row's spinner on, since that read ended
 /// while this open was in flight: with no open in flight now the spinner
 /// goes. A newer open in flight keeps the mark, which is its own.
@@ -439,12 +439,12 @@ Future<void> openHermesSessionReading(
   final configController = read(hermesConfigProvider.notifier);
   final admission = configController.captureSessionActionAdmission();
   if (admission == null) {
-    navigation.finishOpen(cancelToken);
+    endHermesOpenUnread(navigation, opening, cancelToken);
     return;
   }
   final service = read(hermesApiServiceProvider);
   if (service == null) {
-    navigation.finishOpen(cancelToken);
+    endHermesOpenUnread(navigation, opening, cancelToken);
     return;
   }
   opening.set(session.id);

@@ -1586,55 +1586,6 @@ void main() {
         l10n.hermesSessionLoadFailedDetail('profile_mismatch (4001)'),
       ).evaluate(),
     ).length.equals(1);
-
-    // Another connection comes into use while the roster is read: a bot of
-    // the same name there is not the one the person picked.
-    final other = _scriptedBotDesktopService(
-      resumeError: const {
-        'code': 4001,
-        'message': 'profile_mismatch',
-        'data': {'reason': 'profile_mismatch'},
-      },
-    );
-    addTearDown(other.close);
-    final inUse = [service];
-    final rosterRead = Completer<void>();
-    final switching = ProviderContainer(
-      retry: (retryCount, error) => null,
-      overrides: [
-        hermesApiServiceProvider.overrideWith((ref) => inUse.single),
-        hermesBotsProvider.overrideWith((ref) async {
-          await rosterRead.future;
-          return [bot];
-        }),
-      ],
-    );
-    addTearDown(switching.dispose);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: switching,
-        child: MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: Consumer(
-              builder: (context, ref, child) {
-                actionContext = context;
-                widgetRef = ref;
-                return const SizedBox.shrink();
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final late = openHermesBot(actionContext, widgetRef, 'researcher');
-    inUse[0] = other;
-    switching.invalidate(hermesApiServiceProvider);
-    rosterRead.complete();
-    await tester.pumpAndSettle();
-    check(await late).equals(HermesSessionOpenOutcome.overtaken);
   });
 
   testWidgets('a Bot Chat that breaks while it opens says so, as the bot '
@@ -1709,8 +1660,13 @@ void main() {
 
     /// A gateway whose bot's picture and roster are read when the test
     /// says, and an app that can open what they resolve. A gateway that
-    /// [refuses] turns the Bot Chat away.
-    Future<void> pump(WidgetTester tester, {bool refuses = false}) async {
+    /// [refuses] turns the Bot Chat away; with [admitsNoOpen] a connection
+    /// edit is under way.
+    Future<void> pump(
+      WidgetTester tester, {
+      bool refuses = false,
+      bool admitsNoOpen = false,
+    }) async {
       picture = Completer<String?>();
       roster = Completer<List<HermesBot>>();
       final service = _scriptedBotDesktopService(
@@ -1731,6 +1687,10 @@ void main() {
             FlutterSecureKeyValueStore(),
           ),
           hermesApiServiceProvider.overrideWith((ref) => inUse.single),
+          if (admitsNoOpen)
+            hermesConfigProvider.overrideWith(
+              () => _AdmitsNoOpen(service.config),
+            ),
           hermesBotAvatarProvider.overrideWith((ref, name) => picture.future),
           hermesBotsProvider.overrideWith((ref) => roster.future),
           modelsProvider.overrideWith(_FailingModels.new),
@@ -1815,6 +1775,66 @@ void main() {
 
       check(await opening).equals(HermesSessionOpenOutcome.failed);
       check(spinning()).isNull();
+    });
+
+    testWidgets('a session row loading, then a bot whose open is not '
+        'admitted: the row stops spinning', (tester) async {
+      await pump(tester, admitsNoOpen: true);
+      picture.complete(null);
+      final row = sessionRowLoads('older-1');
+      final opening = openHermesBotChat(actionContext, widgetRef, bot);
+      sessionRowEnds(row);
+      await tester.pumpAndSettle();
+
+      check(await opening).equals(HermesSessionOpenOutcome.failed);
+      check(spinning()).isNull();
+    });
+
+    testWidgets('a bot whose chat is refused after a newer pick, or once it '
+        'is no longer wanted, gives way without saying so', (tester) async {
+      await pump(tester, refuses: true);
+      final refusal = find.text(
+        AppLocalizationsEn().hermesSessionLoadFailedDetail(
+          'profile_mismatch (4001)',
+        ),
+      );
+      final picked = openHermesBotChat(actionContext, widgetRef, bot);
+      sessionOpenBegins();
+      await tester.pumpAndSettle();
+      check(await picked).equals(HermesSessionOpenOutcome.overtaken);
+      check(refusal.evaluate()).isEmpty();
+
+      final left = openHermesBotChat(
+        actionContext,
+        widgetRef,
+        bot,
+        stillWanted: () => false,
+      );
+      await tester.pumpAndSettle();
+      check(await left).equals(HermesSessionOpenOutcome.overtaken);
+      check(refusal.evaluate()).isEmpty();
+    });
+
+    testWidgets('named by the drawer, a lookup the person has left gives '
+        'way when the roster read fails or has no such bot', (tester) async {
+      await pump(tester);
+      final failed = openHermesBot(actionContext, widgetRef, 'researcher');
+      sessionOpenBegins();
+      roster.completeError(StateError('gateway went away'));
+      await tester.pumpAndSettle();
+      check(await failed).equals(HermesSessionOpenOutcome.overtaken);
+
+      roster = Completer<List<HermesBot>>();
+      container.invalidate(hermesBotsProvider);
+      final missing = openHermesBot(
+        actionContext,
+        widgetRef,
+        'nobody',
+        stillWanted: () => false,
+      );
+      roster.complete([bot]);
+      await tester.pumpAndSettle();
+      check(await missing).equals(HermesSessionOpenOutcome.overtaken);
     });
 
     testWidgets('a session row loading, then the drawer names a bot the '
@@ -2140,9 +2160,9 @@ void main() {
           ),
         ],
       );
+      addTearDown(router.dispose);
       NavigationService.attachRouter(router);
       addTearDown(NavigationService.detachRouter);
-      addTearDown(router.dispose);
 
       final container = ProviderContainer(
         overrides: [
@@ -2435,6 +2455,14 @@ class _BreaksInsideTheOpen extends _FixedHermesConfigController {
 
   @override
   String documentTrustPrincipalId() => throw StateError('socket closed');
+}
+
+/// A connection edit under way: no session action is admitted.
+class _AdmitsNoOpen extends _FixedHermesConfigController {
+  _AdmitsNoOpen(super.initialConfig);
+
+  @override
+  int? captureSessionActionAdmission() => null;
 }
 
 class _SeededSelectedModel extends SelectedModel {
