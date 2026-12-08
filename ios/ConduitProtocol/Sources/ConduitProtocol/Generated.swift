@@ -36410,6 +36410,9 @@ public struct ServerAddressDto: Codable, Equatable, Sendable {
   /// The address the active account reaches the server through now.
   public var inUse: Bool
   public var allowSelfSignedCertificates: Bool
+  /// Inbuilt Tailscale routing for this address: `auto`, `always`, or
+  /// `never`.
+  public var tailscaleRouting: String
   /// The custom headers sent to it, by name; their values stay with the
   /// daemon. The proxy cookie an account keeps here is not one of them.
   public var customHeaderNames: [String]
@@ -36424,6 +36427,7 @@ public struct ServerAddressDto: Codable, Equatable, Sendable {
     label: String? = nil,
     inUse: Bool = false,
     allowSelfSignedCertificates: Bool = false,
+    tailscaleRouting: String = "auto",
     customHeaderNames: [String] = [],
     hasMutualTlsCredentials: Bool = false,
     mtlsCertificateLabel: String? = nil,
@@ -36435,6 +36439,7 @@ public struct ServerAddressDto: Codable, Equatable, Sendable {
     self.label = label
     self.inUse = inUse
     self.allowSelfSignedCertificates = allowSelfSignedCertificates
+    self.tailscaleRouting = tailscaleRouting
     self.customHeaderNames = customHeaderNames
     self.hasMutualTlsCredentials = hasMutualTlsCredentials
     self.mtlsCertificateLabel = mtlsCertificateLabel
@@ -36448,6 +36453,7 @@ public struct ServerAddressDto: Codable, Equatable, Sendable {
     case label
     case inUse
     case allowSelfSignedCertificates
+    case tailscaleRouting
     case customHeaderNames
     case hasMutualTlsCredentials
     case mtlsCertificateLabel
@@ -36462,6 +36468,7 @@ public struct ServerAddressDto: Codable, Equatable, Sendable {
     self.label = try container.decodeIfPresent(String.self, forKey: .label)
     self.inUse = try container.decodeIfPresent(Bool.self, forKey: .inUse) ?? false
     self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
     self.customHeaderNames = try container.decodeIfPresent([String].self, forKey: .customHeaderNames) ?? []
     self.hasMutualTlsCredentials = try container.decodeIfPresent(Bool.self, forKey: .hasMutualTlsCredentials) ?? false
     self.mtlsCertificateLabel = try container.decodeIfPresent(String.self, forKey: .mtlsCertificateLabel)
@@ -36476,6 +36483,7 @@ public struct ServerAddressDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.label, forKey: .label)
     try container.encode(self.inUse, forKey: .inUse)
     try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.customHeaderNames, forKey: .customHeaderNames)
     try container.encode(self.hasMutualTlsCredentials, forKey: .hasMutualTlsCredentials)
     try container.encodeIfPresent(self.mtlsCertificateLabel, forKey: .mtlsCertificateLabel)
@@ -36593,6 +36601,7 @@ public struct ServerAddressForm: Codable, Equatable, Sendable {
   public var url: String
   public var label: String
   public var allowSelfSignedCertificates: Bool
+  public var tailscaleRouting: String
   public var headers: [ServerAddressHeader]
   public var mtlsCertificateChainPem: String?
   public var mtlsCertificateLabel: String?
@@ -36605,6 +36614,7 @@ public struct ServerAddressForm: Codable, Equatable, Sendable {
     url: String = "",
     label: String = "",
     allowSelfSignedCertificates: Bool = false,
+    tailscaleRouting: String = "auto",
     headers: [ServerAddressHeader] = [],
     mtlsCertificateChainPem: String? = nil,
     mtlsCertificateLabel: String? = nil,
@@ -36616,6 +36626,7 @@ public struct ServerAddressForm: Codable, Equatable, Sendable {
     self.url = url
     self.label = label
     self.allowSelfSignedCertificates = allowSelfSignedCertificates
+    self.tailscaleRouting = tailscaleRouting
     self.headers = headers
     self.mtlsCertificateChainPem = mtlsCertificateChainPem
     self.mtlsCertificateLabel = mtlsCertificateLabel
@@ -36629,6 +36640,7 @@ public struct ServerAddressForm: Codable, Equatable, Sendable {
     case url
     case label
     case allowSelfSignedCertificates
+    case tailscaleRouting
     case headers
     case mtlsCertificateChainPem
     case mtlsCertificateLabel
@@ -36643,6 +36655,7 @@ public struct ServerAddressForm: Codable, Equatable, Sendable {
     self.url = try container.decodeIfPresent(String.self, forKey: .url) ?? ""
     self.label = try container.decodeIfPresent(String.self, forKey: .label) ?? ""
     self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
     self.headers = try container.decodeIfPresent([ServerAddressHeader].self, forKey: .headers) ?? []
     self.mtlsCertificateChainPem = try container.decodeIfPresent(String.self, forKey: .mtlsCertificateChainPem)
     self.mtlsCertificateLabel = try container.decodeIfPresent(String.self, forKey: .mtlsCertificateLabel)
@@ -36657,6 +36670,7 @@ public struct ServerAddressForm: Codable, Equatable, Sendable {
     try container.encode(self.url, forKey: .url)
     try container.encode(self.label, forKey: .label)
     try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.headers, forKey: .headers)
     try container.encodeIfPresent(self.mtlsCertificateChainPem, forKey: .mtlsCertificateChainPem)
     try container.encodeIfPresent(self.mtlsCertificateLabel, forKey: .mtlsCertificateLabel)

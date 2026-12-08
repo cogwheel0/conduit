@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../features/auth/providers/unified_auth_providers.dart'
     show authTokenProvider3;
+import '../features/tailscale/models/tailscale_models.dart';
 import '../models/openwebui_registry.dart';
 import '../models/server_config.dart';
 import '../network/conduit_user_agent.dart';
@@ -538,6 +539,7 @@ OpenWebUiEndpoint? editedAddress({
     mtlsPrivateKeyPem: connection.mtlsPrivateKeyPem,
     mtlsPrivateKeyLabel: connection.mtlsPrivateKeyLabel,
     mtlsPrivateKeyPassword: connection.mtlsPrivateKeyPassword,
+    tailscaleRouting: connection.tailscaleRouting,
   );
   final movedElsewhere = origin(stored) != origin(from);
   if (origin(edited) != origin(from)) {
@@ -584,6 +586,7 @@ OpenWebUiEndpoint? editedAddress({
     mtlsPrivateKeyPem: tls.mtlsPrivateKeyPem,
     mtlsPrivateKeyLabel: tls.mtlsPrivateKeyLabel,
     mtlsPrivateKeyPassword: tls.mtlsPrivateKeyPassword,
+    tailscaleRouting: pick((e) => e.tailscaleRouting),
   );
 }
 
@@ -822,6 +825,7 @@ final class ServerAddressDraft {
     this.privateKeyPem,
     this.privateKeyLabel,
     this.privateKeyPassword = '',
+    this.tailscaleRouting = ServerTailscaleRouting.auto,
     this.from,
   }) : headers = {...?headers};
 
@@ -842,6 +846,7 @@ final class ServerAddressDraft {
         privateKeyPem: endpoint.mtlsPrivateKeyPem,
         privateKeyLabel: endpoint.mtlsPrivateKeyLabel,
         privateKeyPassword: endpoint.mtlsPrivateKeyPassword ?? '',
+        tailscaleRouting: endpoint.tailscaleRouting,
       );
 
   /// The saved address this draft began from, which its save tells its
@@ -857,6 +862,7 @@ final class ServerAddressDraft {
   String? privateKeyPem;
   String? privateKeyLabel;
   String privateKeyPassword;
+  ServerTailscaleRouting tailscaleRouting;
 
   bool get hasCertificate => certificatePem?.isNotEmpty ?? false;
   bool get hasPrivateKey => privateKeyPem?.isNotEmpty ?? false;
@@ -888,6 +894,7 @@ final class ServerAddressDraft {
     certificatePem,
     privateKeyPem,
     privateKeyPassword,
+    tailscaleRouting,
   );
 }
 
@@ -1248,6 +1255,7 @@ Future<ServerAddressCheck> checkServerAddressDraft(
       mtlsPrivateKeyPem: draft.privateKeyPem,
       mtlsPrivateKeyLabel: draft.privateKeyLabel,
       mtlsPrivateKeyPassword: draft.normalizedPrivateKeyPassword,
+      tailscaleRouting: draft.tailscaleRouting,
     );
     final registry = await storage.getOpenWebUiRegistryStrict();
     final activeId = await storage.getEffectiveActiveServerId();
@@ -1383,6 +1391,7 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
     mtlsPrivateKeyPem: verified.mtlsPrivateKeyPem,
     mtlsPrivateKeyLabel: verified.mtlsPrivateKeyLabel,
     mtlsPrivateKeyPassword: verified.mtlsPrivateKeyPassword,
+    tailscaleRouting: verified.tailscaleRouting,
   );
   // The proxy sign-in this save keeps, for the account it settles on.
   final capturedSession = <String, String>{

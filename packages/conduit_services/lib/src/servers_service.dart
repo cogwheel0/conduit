@@ -281,6 +281,7 @@ final class ServersService {
     label: endpoint.label,
     inUse: inUse,
     allowSelfSignedCertificates: endpoint.allowSelfSignedCertificates,
+    tailscaleRouting: endpoint.tailscaleRouting.storageValue,
     customHeaderNames: [
       for (final name in endpoint.customHeaders.keys)
         if (!isCapturedSessionHeader(name)) name,
@@ -340,7 +341,10 @@ final class ServersService {
       // otherwise, and send those values over plain http).
       ..url = formatted ?? form.url
       ..label = form.label
-      ..allowSelfSigned = form.allowSelfSignedCertificates;
+      ..allowSelfSigned = form.allowSelfSignedCertificates
+      ..tailscaleRouting = ServerTailscaleRouting.fromStorage(
+        form.tailscaleRouting,
+      );
 
     // Headers in the form's order, each against those before it.
     final kept = draft.headers;

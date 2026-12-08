@@ -27,10 +27,15 @@ import (
 
 const bridgeVersion = "1.0.0"
 
+type nodeEntry struct {
+	node *conduitNode
+	gate *callbackGate
+}
+
 var (
 	nextHandle atomic.Int64
 	nodesMu    sync.RWMutex
-	nodes      = map[int64]*conduitNode{}
+	nodes      = map[int64]nodeEntry{}
 )
 
 func setErrorOut(errOut **C.char, msg string) {
@@ -67,25 +72,27 @@ func conduit_ts_start(
 	}
 
 	handle := nextHandle.Add(1)
-	emit := func(payload string) {
-		if callback == nil {
-			return
+	var invoke func(string)
+	if callback != nil {
+		invoke = func(payload string) {
+			// Ownership of cPayload transfers to the callback receiver, which
+			// must release it with conduit_ts_free_string (required for
+			// Dart's async NativeCallable.listener).
+			cPayload := C.CString(payload)
+			C.invoke_conduit_ts_event_cb(callback, C.int64_t(handle), cPayload)
 		}
-		// Ownership of cPayload transfers to the callback receiver, which
-		// must release it with conduit_ts_free_string (required for
-		// Dart's async NativeCallable.listener).
-		cPayload := C.CString(payload)
-		C.invoke_conduit_ts_event_cb(callback, C.int64_t(handle), cPayload)
 	}
+	gate := newCallbackGate(invoke)
 
-	node, err := startConduitNode(cfg, emit)
+	node, err := startConduitNode(cfg, gate.emit)
 	if err != nil {
+		gate.shut()
 		setErrorOut(errorOut, err.Error())
 		return 0
 	}
 
 	nodesMu.Lock()
-	nodes[handle] = node
+	nodes[handle] = nodeEntry{node: node, gate: gate}
 	nodesMu.Unlock()
 
 	return C.int64_t(handle)
@@ -94,7 +101,7 @@ func conduit_ts_start(
 //export conduit_ts_status
 func conduit_ts_status(handle C.int64_t) *C.char {
 	nodesMu.RLock()
-	node := nodes[int64(handle)]
+	node := nodes[int64(handle)].node
 	nodesMu.RUnlock()
 	if node == nil {
 		return C.CString(`{"type":"status","state":"stopped","backendState":"Stopped","selfIps":[],"proxyPort":0,"peers":[]}`)
@@ -105,14 +112,16 @@ func conduit_ts_status(handle C.int64_t) *C.char {
 //export conduit_ts_logout
 func conduit_ts_logout(handle C.int64_t, errorOut **C.char) C.int32_t {
 	nodesMu.Lock()
-	node := nodes[int64(handle)]
+	entry, ok := nodes[int64(handle)]
 	delete(nodes, int64(handle))
 	nodesMu.Unlock()
 
-	if node == nil {
+	if !ok {
 		return 0
 	}
-	if err := node.logout(); err != nil {
+	err := entry.node.logout()
+	entry.gate.shut()
+	if err != nil {
 		setErrorOut(errorOut, err.Error())
 		return 1
 	}
@@ -122,12 +131,13 @@ func conduit_ts_logout(handle C.int64_t, errorOut **C.char) C.int32_t {
 //export conduit_ts_stop
 func conduit_ts_stop(handle C.int64_t) {
 	nodesMu.Lock()
-	node := nodes[int64(handle)]
+	entry, ok := nodes[int64(handle)]
 	delete(nodes, int64(handle))
 	nodesMu.Unlock()
 
-	if node != nil {
-		node.close()
+	if ok {
+		entry.node.close()
+		entry.gate.shut()
 	}
 }
 

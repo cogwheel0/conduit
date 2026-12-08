@@ -421,6 +421,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "label": "Home network",
   "inUse": true,
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "customHeaderNames": [
     "X-Conduit-Tenant"
   ],
@@ -440,6 +441,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "url": "https://chat.example.com",
       "inUse": true,
       "allowSelfSignedCertificates": false,
+      "tailscaleRouting": "auto",
       "customHeaderNames": [],
       "hasMutualTlsCredentials": false,
       "hasPrivateKeyPassword": false
@@ -450,6 +452,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "label": "Tailnet",
       "inUse": false,
       "allowSelfSignedCertificates": false,
+      "tailscaleRouting": "auto",
       "customHeaderNames": [],
       "hasMutualTlsCredentials": false,
       "hasPrivateKeyPassword": false
@@ -474,6 +477,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "url": "chat.home.example.net:8080",
   "label": "Tailnet",
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "headers": [
     {
       "name": "X-Conduit-Tenant"
@@ -495,6 +499,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "url": "https://chat.example.com",
     "label": "",
     "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
     "headers": [],
     "clearMutualTls": false
   }

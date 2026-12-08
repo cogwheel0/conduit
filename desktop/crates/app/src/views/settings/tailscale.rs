@@ -25,12 +25,15 @@ const ROUTING_MODES: [&str; 2] = ["smart_auto", "all_traffic"];
 /// Per-server routing overrides in the segmented control's order.
 pub const SERVER_ROUTING_MODES: [&str; 3] = ["auto", "always", "never"];
 
+/// Called with the chosen routing mode or the picked device's URL.
+pub type OnPick = Rc<dyn Fn(String, &mut Window, &mut App)>;
+
 /// Reusable per-server Tailscale routing override row (`Automatic` / `Always` /
 /// `Direct only`) for Open WebUI, Direct, and Hermes forms.
 pub fn server_routing_row(
     id: impl Into<SharedString>,
     current: &str,
-    on_select: Rc<dyn Fn(String, &mut Window, &mut App)>,
+    on_select: OnPick,
     cx: &mut App,
 ) -> AnyElement {
     let l10n = cx.l10n().clone();
@@ -58,11 +61,7 @@ pub fn server_routing_row(
 
 /// Renders a compact Tailscale device picker row for Add/Edit Server forms
 /// when inbuilt Tailscale is connected and peers are available.
-pub fn peer_picker_bar(
-    stores: &Stores,
-    on_pick: Rc<dyn Fn(String, &mut Window, &mut App)>,
-    cx: &mut App,
-) -> Option<AnyElement> {
+pub fn peer_picker_bar(stores: &Stores, on_pick: OnPick, cx: &mut App) -> Option<AnyElement> {
     let l10n = cx.l10n().clone();
     let t = cx.conduit().clone();
     let snap = stores.tailscale.read(cx).snapshot.clone();

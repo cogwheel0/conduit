@@ -69,7 +69,9 @@ Future<void> _syncWebViewProxy(
       await controller.setProxyOverride(
         settings: ProxySettings(
           proxyRules: <ProxyRule>[ProxyRule(url: proxyUrl)],
-          bypassRules: useReverseBypass ? matchDomains : excludedDomains,
+          bypassRules: useReverseBypass
+              ? router.webViewProxiedDomains()
+              : excludedDomains,
           reverseBypassEnabled: useReverseBypass,
         ),
       );

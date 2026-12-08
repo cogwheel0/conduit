@@ -208,6 +208,10 @@ abstract class ServerAddressDto with _$ServerAddressDto {
     @Default(false) bool inUse,
     @Default(false) bool allowSelfSignedCertificates,
 
+    /// Inbuilt Tailscale routing for this address: `auto`, `always`, or
+    /// `never`.
+    @Default('auto') String tailscaleRouting,
+
     /// The custom headers sent to it, by name; their values stay with the
     /// daemon. The proxy cookie an account keeps here is not one of them.
     @Default(<String>[]) List<String> customHeaderNames,
@@ -268,6 +272,7 @@ abstract class ServerAddressForm with _$ServerAddressForm {
     @Default('') String url,
     @Default('') String label,
     @Default(false) bool allowSelfSignedCertificates,
+    @Default('auto') String tailscaleRouting,
     @Default(<ServerAddressHeader>[]) List<ServerAddressHeader> headers,
     String? mtlsCertificateChainPem,
     String? mtlsCertificateLabel,

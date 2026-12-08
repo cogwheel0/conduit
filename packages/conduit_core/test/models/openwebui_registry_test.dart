@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -37,6 +38,9 @@ void main() {
           headers: const {'X-Tenant': 'one', 'Cookie': 'proxy=b'},
           mtlsKey: 'key-b',
         ).copyWith(allowSelfSignedCertificates: true),
+        config(
+          'c',
+        ).copyWith(tailscaleRouting: ServerTailscaleRouting.always),
       ];
 
       final registry = OpenWebUiRegistry.empty.mergeServerConfigs(configs);

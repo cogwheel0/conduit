@@ -211,6 +211,23 @@ final class TailscaleRouter {
     return domains.toList(growable: false);
   }
 
+  /// [webViewMatchDomains] for a proxy that cannot also exclude hosts
+  /// (Android's reverse bypass): a [ServerTailscaleRouting.never] host is
+  /// left out, and so is any wildcard that would cover it.
+  List<String> webViewProxiedDomains() {
+    final direct = {
+      for (final entry in _hostOverrides.entries)
+        if (entry.value == ServerTailscaleRouting.never) entry.key,
+    };
+    bool covers(String domain, String host) =>
+        domain == host ||
+        (domain.startsWith('*.') && host.endsWith(domain.substring(1)));
+    return [
+      for (final domain in webViewMatchDomains())
+        if (!direct.any((host) => covers(domain, host))) domain,
+    ];
+  }
+
   /// Domains that WebViews must bypass (loopback, control plane, and servers
   /// explicitly set to [ServerTailscaleRouting.never]).
   List<String> webViewExcludedDomains() {

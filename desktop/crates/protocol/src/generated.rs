@@ -15091,6 +15091,10 @@ pub struct ServerAddressDto {
     pub in_use: bool,
     #[serde(default)]
     pub allow_self_signed_certificates: bool,
+    /// Inbuilt Tailscale routing for this address: `auto`, `always`, or
+    /// `never`.
+    #[serde(default = "default_server_address_dto_tailscale_routing")]
+    pub tailscale_routing: String,
     /// The custom headers sent to it, by name; their values stay with the
     /// daemon. The proxy cookie an account keeps here is not one of them.
     #[serde(default)]
@@ -15103,6 +15107,10 @@ pub struct ServerAddressDto {
     pub mtls_private_key_label: Option<String>,
     #[serde(default)]
     pub has_private_key_password: bool,
+}
+
+fn default_server_address_dto_tailscale_routing() -> String {
+    "auto".to_owned()
 }
 
 /// Reply to `servers.addresses.list`: a saved server's addresses.
@@ -15139,7 +15147,7 @@ pub struct ServerAddressHeader {
 /// What an address's editor holds. Editing a saved address, a null
 /// certificate, key or key password keeps the saved one, and
 /// `clearMutualTls` removes them.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerAddressForm {
     #[serde(default)]
@@ -15148,6 +15156,8 @@ pub struct ServerAddressForm {
     pub label: String,
     #[serde(default)]
     pub allow_self_signed_certificates: bool,
+    #[serde(default = "default_server_address_form_tailscale_routing")]
+    pub tailscale_routing: String,
     #[serde(default)]
     pub headers: Vec<ServerAddressHeader>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -15162,6 +15172,28 @@ pub struct ServerAddressForm {
     pub mtls_private_key_password: Option<String>,
     #[serde(default)]
     pub clear_mutual_tls: bool,
+}
+
+impl Default for ServerAddressForm {
+    fn default() -> Self {
+        Self {
+            url: Default::default(),
+            label: Default::default(),
+            allow_self_signed_certificates: Default::default(),
+            tailscale_routing: default_server_address_form_tailscale_routing(),
+            headers: Default::default(),
+            mtls_certificate_chain_pem: None,
+            mtls_certificate_label: None,
+            mtls_private_key_pem: None,
+            mtls_private_key_label: None,
+            mtls_private_key_password: None,
+            clear_mutual_tls: Default::default(),
+        }
+    }
+}
+
+fn default_server_address_form_tailscale_routing() -> String {
+    "auto".to_owned()
 }
 
 /// Params for `servers.addresses.check`.

@@ -120,6 +120,15 @@ void main() {
           explicitOverride: ServerTailscaleRouting.always,
         ),
       ).isA<TailscaleProxyRoute>();
+
+      // A proxy that cannot exclude (Android's reverse bypass) is given no
+      // Direct only host, nor a wildcard that covers one.
+      check(router.webViewProxiedDomains())
+        ..contains('ai.internal.lan')
+        ..contains('100.64.1.20')
+        ..not((it) => it.contains('homelab.tail1234.ts.net'))
+        ..not((it) => it.contains('*.ts.net'))
+        ..not((it) => it.contains('*.tail1234.ts.net'));
     });
 
     test('returns direct when disabled or disconnected', () {
