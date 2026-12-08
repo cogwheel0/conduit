@@ -93,9 +93,9 @@ use super::sidebar_keys::{
 };
 use super::sidebar_model::{
     AreaHint, AreaLists, AreaRow, ChatParts, DateBucket, HermesGroup, Hint, ListGroup, Section,
-    SidebarItem, TerminalRow, TopRow, area_rows, build_sidebar, collapse, compose, flatten,
-    folder_path_to, folder_rows, list_areas, model_rows, parse_snippet, terminal_row, top_rows,
-    with_new_folder, workspace_target,
+    SidebarItem, TerminalRow, TopRow, area_rows, beside_new_folder, build_sidebar, collapse,
+    compose, flatten, folder_path_to, folder_rows, list_areas, model_rows, parse_snippet,
+    terminal_row, top_rows, with_new_folder, workspace_target,
 };
 use crate::actions::{DeleteChat, FocusComposer, NewChat, OpenSettings, ToggleSidebar};
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -1037,13 +1037,14 @@ impl SidebarView {
         }
         let sections = self.stores.sections.read(cx);
         let (mut folders, chats) = build_rows(store, has_account, &now);
-        let chats = collapse(chats, |s| sections.is_collapsed(&s.key()));
+        let mut chats = collapse(chats, |s| sections.is_collapsed(&s.key()));
         // A folder being made shows where it will go (its parent is open).
         if let Some(parent) = &new_folder
             && !store.is_searching()
             && let Some(with) = with_new_folder(folders.clone(), parent.as_deref())
         {
             folders = with;
+            chats = beside_new_folder(chats);
         }
         // Search lists chats alone; otherwise every section, each under its
         // heading when there is more than one.
@@ -1117,15 +1118,14 @@ impl SidebarView {
         self.rows = Rc::new(rows);
         self.sizes = Rc::new(sizes);
         self.key = Some(key);
-        if let Some((row, within)) = anchor
-            && let Some(ix) = index_of(&self.rows, &row)
+        if let Some(anchor) = anchor
+            && let Some(held) = offset_holding(&self.rows, self.heights(), &anchor)
         {
-            let top: f32 = self.sizes[..ix].iter().map(|s| f32::from(s.height)).sum();
             let scrolled = -f32::from(self.scroll.offset().y);
-            if (top + within - scrolled).abs() > 0.5 {
+            if (held - scrolled).abs() > 0.5 {
                 self.scroll
                     .base_handle()
-                    .set_offset(gpui_kit::point(px(0.), px(-(top + within))));
+                    .set_offset(gpui_kit::point(px(0.), px(-held)));
             }
         }
         if let Some(item) = self.pending_reveal_item.clone()
@@ -1160,24 +1160,15 @@ impl SidebarView {
         }
     }
 
-    /// While the list is scrolled, the first row in sight the keyboard
-    /// could stand on, and how far the list is scrolled past its top.
+    /// The rows' heights, in order.
+    fn heights(&self) -> impl Iterator<Item = f32> + '_ {
+        self.sizes.iter().map(|s| f32::from(s.height))
+    }
+
+    /// While the list is scrolled, the row [`anchor_at`] holds.
     fn scroll_anchor(&self) -> Option<(KeyRow, f32)> {
         let scrolled = -f32::from(self.scroll.offset().y);
-        if scrolled <= 0. {
-            return None;
-        }
-        let mut top = 0.;
-        for (row, size) in self.rows.iter().zip(self.sizes.iter()) {
-            let height = f32::from(size.height);
-            if top + height > scrolled
-                && let Some(key) = KeyRow::of(row)
-            {
-                return Some((key, scrolled - top));
-            }
-            top += height;
-        }
-        None
+        anchor_at(&self.rows, self.heights(), scrolled)
     }
 
     /// Opens the area holding `item` and scrolls to its row.
@@ -1364,13 +1355,13 @@ impl SidebarView {
     fn reveal(&mut self, chat_id: String, cx: &mut Context<Self>) {
         // The section holding it opens: Folders for a chat in a folder,
         // else Chats.
-        let filed = self
+        let path = self
             .stores
             .chat_list
             .read(cx)
             .sections(Local::now())
-            .is_some_and(|s| folder_path_to(&chat_id, &s.folders).is_some());
-        let key = if filed {
+            .and_then(|s| folder_path_to(&chat_id, &s.folders));
+        let key = if path.is_some() {
             ListGroup::Folders.key()
         } else {
             Area::Chats.id()
@@ -1378,9 +1369,11 @@ impl SidebarView {
         self.stores
             .sections
             .update(cx, |s, cx| s.set_collapsed(key, false, cx));
-        self.stores
-            .chat_list
-            .update(cx, |c, cx| c.reveal_chat(&chat_id, cx));
+        if let Some(path) = path {
+            self.stores
+                .chat_list
+                .update(cx, |c, cx| c.reveal_folders(&path, cx));
+        }
         match self.rows.iter().position(|r| r.chat_id() == Some(&chat_id)) {
             Some(ix) => self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest),
             None => self.pending_reveal = Some(chat_id),
@@ -5245,6 +5238,45 @@ fn header_gap(item: &SidebarItem, previous: Option<&SidebarItem>) -> f32 {
     }
 }
 
+/// While the list is scrolled by `scrolled`, the first row in sight the
+/// keyboard could stand on, and how far the list is scrolled past where
+/// that row is drawn: a heading is drawn below the gap its row carries
+/// ([`header_gap`]), and that gap changes with what is above it.
+fn anchor_at(
+    rows: &[SidebarItem],
+    heights: impl Iterator<Item = f32>,
+    scrolled: f32,
+) -> Option<(KeyRow, f32)> {
+    if scrolled <= 0. {
+        return None;
+    }
+    let mut top = 0.;
+    for (ix, (row, height)) in rows.iter().zip(heights).enumerate() {
+        if top + height > scrolled
+            && let Some(key) = KeyRow::of(row)
+        {
+            let previous = ix.checked_sub(1).and_then(|p| rows.get(p));
+            return Some((key, scrolled - top - header_gap(row, previous)));
+        }
+        top += height;
+    }
+    None
+}
+
+/// How far the list is scrolled when `anchor` ([`anchor_at`]) is drawn
+/// where it was, in `rows` as they are now; None when its row is gone.
+fn offset_holding(
+    rows: &[SidebarItem],
+    heights: impl Iterator<Item = f32>,
+    anchor: &(KeyRow, f32),
+) -> Option<f32> {
+    let (row, within) = anchor;
+    let ix = index_of(rows, row)?;
+    let top: f32 = heights.take(ix).sum();
+    let previous = ix.checked_sub(1).and_then(|p| rows.get(p));
+    Some(top + header_gap(&rows[ix], previous) + within)
+}
+
 /// A row's height. Headings carry the gap above them.
 fn row_height(item: &SidebarItem, previous: Option<&SidebarItem>, t: &ConduitTheme) -> f32 {
     let row = t.metrics.row_height + 1.;
@@ -5830,11 +5862,23 @@ mod selection_tests {
         stores
             .chat_list
             .update(vcx, |c, cx| c.set_query("bread", cx));
-        assert!(
-            models(vcx).iter().all(|r| r != "Model"),
-            "{:?}",
-            models(vcx)
-        );
+        view.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        // Anywhere in the results, not only at their top.
+        view.read_with(vcx, |s, _| {
+            assert!(
+                !s.rows.iter().any(|r| matches!(
+                    r,
+                    SidebarItem::Model(_)
+                        | SidebarItem::GroupHeader {
+                            group: ListGroup::Models,
+                            ..
+                        }
+                )),
+                "{:?}",
+                s.rows
+            )
+        });
     }
 
     /// However many models are pinned, each is a row of the list, which
@@ -5877,6 +5921,56 @@ mod selection_tests {
         });
         vcx.run_until_parked();
         assert_eq!(count(vcx), 0, "closed, Models keeps its heading only");
+    }
+
+    /// On an account with nothing yet, the folder being named is the list:
+    /// "No conversations yet" does not stand under it, as it will not once
+    /// the folder is made.
+    #[gpui_kit::test]
+    fn naming_the_first_folder_takes_the_empty_lists_place(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(
+            serde_json::from_value(serde_json::json!({"chats": []})).unwrap(),
+        );
+        let (stores, view, vcx) = bench_on(daemon, cx);
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        let empty = SidebarItem::Hint(Hint::NoChats);
+        view.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        view.read_with(vcx, |s, _| assert!(s.rows.contains(&empty), "{:?}", s.rows));
+        view.update_in(vcx, |s, window, cx| {
+            s.edit_name(
+                NameTarget::NewFolder { parent: None },
+                "Plans".into(),
+                window,
+                cx,
+            );
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |s, _| {
+            assert!(
+                s.rows
+                    .iter()
+                    .any(|r| matches!(r, SidebarItem::NewFolder { .. })),
+                "{:?}",
+                s.rows
+            );
+            assert!(
+                !s.rows.iter().any(|r| *r == empty
+                    || matches!(
+                        r,
+                        SidebarItem::AreaHeader {
+                            area: Area::Chats,
+                            ..
+                        }
+                    )),
+                "{:?}",
+                s.rows
+            );
+        });
     }
 
     /// The pinned models read after the chats, while the list is
@@ -7177,6 +7271,70 @@ mod selection_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A heading the list is scrolled into stays where it is drawn when
+    /// sections come in above it, though it gains the gap a heading has
+    /// under another section; a chat row has no gap and holds the same way.
+    #[test]
+    fn a_held_heading_is_measured_where_it_is_drawn() {
+        const ROW: f32 = 29.;
+        let chat = |id: &str| SidebarItem::Chat {
+            chat: serde_json::from_value(
+                serde_json::json!({"id": id, "title": id, "updatedAtMs": 0}),
+            )
+            .unwrap(),
+            depth: 0,
+        };
+        let folders = SidebarItem::GroupHeader {
+            group: ListGroup::Folders,
+            expanded: true,
+        };
+        let heights = |rows: &[SidebarItem]| -> Vec<f32> {
+            rows.iter()
+                .enumerate()
+                .map(|(ix, row)| match row {
+                    SidebarItem::GroupHeader { .. } => {
+                        let previous = ix.checked_sub(1).and_then(|p| rows.get(p));
+                        SECTION_HEADER_HEIGHT + header_gap(row, previous)
+                    }
+                    _ => ROW,
+                })
+                .collect()
+        };
+        let before = vec![folders.clone(), chat("a"), chat("b")];
+        let after = vec![
+            SidebarItem::GroupHeader {
+                group: ListGroup::Models,
+                expanded: true,
+            },
+            SidebarItem::Model(
+                serde_json::from_value(serde_json::json!({"id": "kestrel", "name": "Kestrel"}))
+                    .unwrap(),
+            ),
+            folders,
+            chat("a"),
+            chat("b"),
+        ];
+        let above = SECTION_HEADER_HEIGHT + ROW;
+        let hold = |scrolled: f32| {
+            let anchor = anchor_at(&before, heights(&before).into_iter(), scrolled)?;
+            offset_holding(&after, heights(&after).into_iter(), &anchor)
+        };
+        // Five points into the Folders heading: past the new sections and
+        // the heading's new gap.
+        assert_eq!(hold(5.), Some(above + AREA_GAP + 5.));
+        // Into the first chat: the heading above it gained the gap too.
+        let into_chat = SECTION_HEADER_HEIGHT + 4.;
+        assert_eq!(hold(into_chat), Some(above + AREA_GAP + into_chat));
+        // At the very top nothing is held: new sections show.
+        assert_eq!(hold(0.), None);
+        // A row no longer listed holds nothing.
+        let anchor = anchor_at(&before, heights(&before).into_iter(), 5.).unwrap();
+        assert_eq!(
+            offset_holding(&after[..2], [0.; 2].into_iter(), &anchor),
+            None
+        );
+    }
 
     #[test]
     fn share_links_use_the_server_address() {

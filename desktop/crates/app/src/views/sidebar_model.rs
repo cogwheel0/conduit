@@ -738,6 +738,17 @@ pub fn with_new_folder(
     Some(rows)
 }
 
+/// The Chats rows beside a folder being named ([`with_new_folder`]): an
+/// empty list's "No conversations yet" goes, as the new folder is a row.
+/// Chats, and a list still loading, syncing or failed, stay.
+pub fn beside_new_folder(chats: Vec<SidebarItem>) -> Vec<SidebarItem> {
+    if matches!(chats[..], [SidebarItem::Hint(Hint::NoChats)]) {
+        vec![]
+    } else {
+        chats
+    }
+}
+
 impl SidebarItem {
     /// The chat a row stands for, if it is one.
     pub fn chat_id(&self) -> Option<&str> {
@@ -1859,6 +1870,12 @@ mod tests {
         // No folders yet: the row alone, which brings the Folders section.
         let first = with_new_folder(vec![], None).unwrap();
         assert!(matches!(first[..], [SidebarItem::NewFolder { .. }]));
+        // Beside it, only an empty list's hint goes.
+        assert!(beside_new_folder(vec![SidebarItem::Hint(Hint::NoChats)]).is_empty());
+        for kept in [Hint::Loading, Hint::Syncing, Hint::Failed] {
+            let rows = vec![SidebarItem::Hint(kept)];
+            assert_eq!(beside_new_folder(rows.clone()), rows);
+        }
     }
 
     // Areas

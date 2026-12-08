@@ -794,10 +794,10 @@ mod tests {
             pick(&r, Some(&picked), Some("t2"), Some("g1"), "t1", Pick::AddRange, &any),
             Picked::Many { chats, .. } if chats == set(&["g1", "p1", "t1", "t2"])
         ));
-        // Another user's chat is never picked.
+        // Another user's chat is never picked, though the range runs over it.
         let not_g1 = |id: &str| id != "g1";
         assert_eq!(
-            chat_range(&r, "p1", "t2", &not_g1),
+            chat_range(&r, "g1", "t2", &not_g1),
             vec!["p1".to_string(), "t1".into(), "t2".into()]
         );
         assert_eq!(chat_range(&r, "gone", "t2", &any), vec!["t2".to_string()]);
