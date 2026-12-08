@@ -845,7 +845,9 @@ final class ChatsService {
     // conversation from the database, with the network as a fallback.
     // The chat the app has open is what the app shows: its answer still
     // running, or a temporary chat stored nowhere.
-    Conversation? full = turns?.appConversation(id);
+    final open = turns?.appConversation(id);
+    final appTemporary = TemporaryChats.isUnstored(open);
+    Conversation? full = open;
     try {
       full ??= await readSettled(
         _container,
@@ -882,7 +884,7 @@ final class ChatsService {
       conversation: conversation,
       queued: queued,
     );
-    final abilities = await _abilities(conversation);
+    final abilities = await _abilities(conversation, temporary: appTemporary);
     if (!account.isCurrent) return null;
     return ChatDetail(
       summary: opened,
@@ -890,6 +892,7 @@ final class ChatsService {
       systemPrompt: prompt == null || prompt.isEmpty ? null : prompt,
       readOnly: opened.readOnly,
       abilities: abilities,
+      temporary: appTemporary,
       shareId: shareId == null || shareId.isEmpty ? null : shareId,
       tasks: chatTaskDtos(conversation.metadata),
     );

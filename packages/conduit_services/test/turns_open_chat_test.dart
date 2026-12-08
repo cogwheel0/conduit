@@ -7,11 +7,17 @@ import 'dart:io';
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatMessagesProvider, chatSessionRegistryProvider, durableSend;
+    show
+        chatMessagesProvider,
+        chatSessionRegistryProvider,
+        continueOpenWebUiAnswer,
+        durableCompareSend,
+        durableSend;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelDiscoveryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeChatIdsProvider,
@@ -19,7 +25,8 @@ import 'package:conduit_core/providers/app_providers.dart'
         isManualModelSelectionProvider,
         loadConversationProvider,
         modelsProvider,
-        selectedModelProvider;
+        selectedModelProvider,
+        temporaryChatEnabledProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -230,6 +237,38 @@ void main() {
       );
     });
 
+    test('a send for the app\'s new chat is refused once the app has opened '
+        'another, and goes nowhere', () async {
+      final other = await chatOpenInApp('another chat');
+      final otherChat = openInApp()!;
+      final transcript = runtime.container.read(chatMessagesProvider);
+      runtime.container.read(activeConversationProvider.notifier).clear();
+      final asked = provider.requests.length;
+
+      // Checked as it is asked; the app opens the other chat while the send
+      // waits for its model.
+      final sending = turns.send(
+        SendTurn(model: model, text: 'Meant for the new chat', openChat: true),
+      );
+      runtime.container
+          .read(activeConversationProvider.notifier)
+          .set(otherChat);
+
+      await expectLater(
+        sending,
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.conflict,
+          ),
+        ),
+      );
+      expect(openInApp()!.id, other);
+      expect(runtime.container.read(chatMessagesProvider), transcript);
+      expect(provider.requests, hasLength(asked));
+    });
+
     test('a host with no app of its own, as the desktop\'s daemon, refuses '
         'the app\'s open chat and changes nothing', () async {
       final chatId = await chatOpenInApp('first');
@@ -362,7 +401,7 @@ void main() {
         },
       );
       addTearDown(owui.close);
-      owui.models = const <String>['harbor-model'];
+      owui.models = const <String>['harbor-model', 'kiln-model'];
       accounts = AccountsService(
         runtime.container,
         events: events,
@@ -380,8 +419,9 @@ void main() {
       await signIn();
     });
 
-    test('a turn the app starts in its open chat streams to a window that '
-        'shows it', () async {
+    /// A stored chat with one question and its answer, which the app opens
+    /// and a window shows, with the app's composer on the chat's model.
+    Future<String> glazeChatOpenInApp() async {
       const chatId = 'chat-glaze';
       owui.chats.seed(chatId, userId: 'user-ada', title: 'Glaze test');
       (owui.chats.stored[chatId]!['chat']
@@ -428,6 +468,32 @@ void main() {
             ),
           );
       show(<String>[chatId]);
+      return chatId;
+    }
+
+    /// The app's own end of its answers in [chatId]: their last step (a
+    /// lookup of the chat's tasks) and the pull it asks for must not outlive
+    /// the test.
+    Future<void> appIdle(String chatId) async {
+      final idle = Completer<void>();
+      final answering = runtime.container.listen<Set<String>>(
+        activeChatIdsProvider,
+        (_, next) {
+          if (!next.contains(chatId) && !idle.isCompleted) idle.complete();
+        },
+        fireImmediately: true,
+      );
+      await idle.future;
+      answering.close();
+      // And the pull of the chat its end asks for.
+      await runtime.container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+    }
+
+    test('a turn the app starts in its open chat streams to a window that '
+        'shows it', () async {
+      final chatId = await glazeChatOpenInApp();
 
       final stream = owui.chats.holdStream = Completer<void>();
       addTearDown(() {
@@ -448,22 +514,7 @@ void main() {
         (await hears(event(ConduitEvents.turnCompleted))).payload,
       );
 
-      // The app's own end of the answer, whose last step (a lookup of the
-      // chat's tasks) must not outlive the test.
-      final idle = Completer<void>();
-      final answering = runtime.container.listen<Set<String>>(
-        activeChatIdsProvider,
-        (_, next) {
-          if (!next.contains(chatId) && !idle.isCompleted) idle.complete();
-        },
-        fireImmediately: true,
-      );
-      await idle.future;
-      answering.close();
-      // And the pull of the chat its end asks for.
-      await runtime.container
-          .read(syncEngineProvider.notifier)
-          .pullChatNow(chatId);
+      await appIdle(chatId);
 
       expect(completed.messageId, messageId);
       expect(completed.text.trim(), owui.chats.answer);
@@ -472,6 +523,125 @@ void main() {
       expect(
         runtime.container.read(chatSessionRegistryProvider).scopes,
         isEmpty,
+      );
+    });
+
+    test('the same answer written again in the app\'s chat is followed '
+        'again', () async {
+      final chatId = await glazeChatOpenInApp();
+      owui.chats.answer = 'Then fire it.';
+
+      for (var round = 1; round <= 2; round++) {
+        await continueOpenWebUiAnswer(runtime.container, 'glaze-a');
+        final completed = await hears(
+          (e) =>
+              e.event == ConduitEvents.turnCompleted &&
+              heard
+                      .where(
+                        (h) =>
+                            h.event == ConduitEvents.turnCompleted &&
+                            h.payload['messageId'] == 'glaze-a',
+                      )
+                      .length ==
+                  round,
+        );
+        expect(completed.payload['messageId'], 'glaze-a');
+        await appIdle(chatId);
+      }
+
+      expect(
+        heard
+            .where(
+              (e) =>
+                  e.event == ConduitEvents.turnStarted &&
+                  e.payload['messageId'] == 'glaze-a',
+            )
+            .length,
+        2,
+      );
+    });
+
+    test('a comparison the app starts streams every answer to a window that '
+        'shows the chat', () async {
+      final chatId = await glazeChatOpenInApp();
+      final models = await readSettled(
+        runtime.container,
+        modelsProvider.future,
+      );
+
+      final answers = await durableCompareSend(
+        runtime.container,
+        'Which glaze, then?',
+        null,
+        models: <Model>[
+          for (final id in const <String>['harbor-model', 'kiln-model'])
+            models.firstWhere((m) => m.id == id),
+        ],
+      );
+      final ids = <String>[for (final a in answers) a.assistantMessageId];
+      final started = TurnStarted.fromJson(
+        (await hears(event(ConduitEvents.turnStarted))).payload,
+      );
+      final finished = TurnFinished.fromJson(
+        (await hears(event(ConduitEvents.turnFinished))).payload,
+      );
+      await appIdle(chatId);
+
+      expect(<String>[started.messageId, ...started.companionIds], ids);
+      expect(finished.messageId, ids.first);
+      // Each answer ends once, before the turn does, and the turn starts
+      // once. (This fake server runs one model of a comparison; the other's
+      // answer ends failed, which is an end all the same. It then writes the
+      // first answer again, which the app shows streaming, so that is
+      // followed again after the turn's end.)
+      bool ends(EventEnvelope e) =>
+          e.event == ConduitEvents.turnCompleted ||
+          e.event == ConduitEvents.turnFailed;
+      final finishedAt = heard.indexWhere(
+        (e) => e.event == ConduitEvents.turnFinished,
+      );
+      for (final id in ids) {
+        final ended = heard.where(
+          (e) => ends(e) && e.payload['messageId'] == id,
+        );
+        expect(ended, hasLength(1), reason: 'answer $id');
+        expect(heard.indexOf(ended.single), lessThan(finishedAt));
+      }
+      expect(
+        heard
+            .take(finishedAt)
+            .where((e) => e.event == ConduitEvents.turnStarted),
+        hasLength(1),
+      );
+    });
+
+    test('the app\'s temporary chat reads as temporary and is saved through '
+        'the app', () async {
+      final chats = ChatsService(runtime.container, events: events)
+        ..turns = turns;
+      addTearDown(chats.dispose);
+      await pickInApp();
+      runtime.container.read(temporaryChatEnabledProvider.notifier).set(true);
+      final chatId = await chatOpenInApp('A passing thought');
+
+      final detail = await chats.get(chatId);
+      expect(detail!.temporary, isTrue);
+      expect(detail.abilities.saveTemporary, isTrue);
+      expect(detail.messages.map((m) => m.role), <String>['user', 'assistant']);
+
+      final saved = await turns.saveTemporary(chatId);
+
+      expect(saved.chatId, isNot(chatId));
+      expect(openInApp()!.id, saved.chatId);
+      expect(owui.chats.stored, contains(saved.chatId));
+      expect(
+        heard.where(
+          (e) =>
+              e.event == ConduitEvents.routeRemap &&
+              e.payload['fromId'] == chatId &&
+              e.payload['toId'] == saved.chatId,
+        ),
+        hasLength(1),
       );
     });
 

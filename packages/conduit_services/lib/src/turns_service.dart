@@ -1031,14 +1031,29 @@ final class TurnsService implements ChatTurns, AddressReplies {
   _Turn? _followAppTurn(_ChatSession session, List<ChatMessage> messages) {
     final chatId = session.chatId;
     if (chatId == null || !_events.watches(chatId)) return null;
-    final answer = messages.lastWhereOrNull(
+    final streaming = messages.lastWhereOrNull(
       (m) => m.role == 'assistant' && m.isStreaming,
     );
     // A LibreChat answer is known by the server's ids once it names them
     // ([_maybeStart]).
-    if (answer == null ||
-        isUnconfirmedLibreChatMessage(answer) ||
-        session.turn?.messageId == answer.id) {
+    if (streaming == null || isUnconfirmedLibreChatMessage(streaming)) {
+      return null;
+    }
+    // A comparison's answers, its first column the turn, as a window's own
+    // comparison is followed ([_maybeStart]).
+    final columns = _comparisonColumns(messages, streaming);
+    final answer = columns.first;
+    // An answer of the turn just followed, still streaming as it was: the
+    // same turn. Written again once it had settled (a continuation), it is a
+    // turn of its own.
+    final last = session.turn;
+    if (last != null &&
+        columns.any(
+          (column) =>
+              column.isStreaming &&
+              last.answers.contains(column.id) &&
+              !last.settled.contains(column.id),
+        )) {
       return null;
     }
     final transport = answer.metadata?['transport'];
@@ -1049,7 +1064,34 @@ final class TurnsService implements ChatTurns, AddressReplies {
       clientOwned:
           transport == kHermesTransport || transport == kDirectTransport,
       transport: transport,
+      companions: columns.skip(1),
     );
+  }
+
+  /// [answer]'s comparison, column by column, when it is one of a Compare
+  /// Models turn's answers; otherwise [answer] alone.
+  static List<ChatMessage> _comparisonColumns(
+    List<ChatMessage> messages,
+    ChatMessage answer,
+  ) {
+    final question = answer.metadata?['parentId']?.toString();
+    if (question == null ||
+        answer.metadata?[kMessageModelIdxMetadataKey] is! int) {
+      return <ChatMessage>[answer];
+    }
+    final columns = <ChatMessage>[
+      for (final m in messages)
+        if (m.role == 'assistant' &&
+            m.metadata?['parentId']?.toString() == question &&
+            m.metadata?[kMessageModelIdxMetadataKey] is int)
+          m,
+    ];
+    columns.sort(
+      (a, b) => (a.metadata![kMessageModelIdxMetadataKey] as int).compareTo(
+        b.metadata![kMessageModelIdxMetadataKey] as int,
+      ),
+    );
+    return columns;
   }
 
   // ---------------------------------------------------------------------------
@@ -2329,7 +2371,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// new id (`route.remap`), which this answers with.
   Future<ChatForked> saveTemporary(String chatId) async {
     final account = AccountScope.capture(_container);
-    if (!temporary.contains(chatId)) {
+    // The app's own temporary chat is saved as the app saves it, its
+    // transcript the app's.
+    final appChat =
+        chatId == _appChatId() &&
+        TemporaryChats.isUnstored(_container.read(activeConversationProvider));
+    if (!temporary.contains(chatId) && !appChat) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'only a temporary chat can be saved',
@@ -2368,7 +2415,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       account.require('the temporary chat was saved');
       _requireOpenWebUi();
       final scope = session.scope.container;
-      _choose(scope, model, temporary: true);
+      // The app's composer keeps its own choices.
+      if (!session.root) _choose(scope, model, temporary: true);
       final outcome = await saveTemporaryChat(scope);
       final saved = session.scope.conversation;
       if (outcome != TemporaryChatSaveOutcome.saved ||
@@ -3622,6 +3670,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _handOffQueued(session);
     final turn = current;
     if (turn == null || turn.finished) {
+      if (turn != null) {
+        for (final id in turn.answers) {
+          if (turn.settled.contains(id)) continue;
+          final answer = _find(session, messages, id);
+          if (answer == null || !answer.isStreaming) turn.settled.add(id);
+        }
+      }
       if (messages.lastOrNull?.isHeldByServer ?? false) {
         session.heldSince ??= _now();
       } else if (session.heldSince != null) {
@@ -3946,6 +4001,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     List<ChatMessage> messages, {
     required bool clientOwned,
     Object? transport,
+    Iterable<ChatMessage> companions = const <ChatMessage>[],
   }) {
     final chatId = session.chatId!;
     final index = messages.indexOf(answer);
@@ -3962,6 +4018,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
       clientOwned: clientOwned,
       transport: transport,
     )..text = answer.content;
+    for (final other in companions) {
+      turn.companions[other.id] = _Companion(streamId: _nextStreamId++)
+        ..text = other.content;
+    }
     session.linger?.cancel();
     session.ended = null;
     session.turn = turn;
@@ -3969,7 +4029,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _remember(turn.messageId);
     _events.emit(
       ConduitEventSpecs.turnStarted,
-      TurnStarted(chatId: chatId, messageId: turn.messageId, model: turn.model),
+      TurnStarted(
+        chatId: chatId,
+        messageId: turn.messageId,
+        model: turn.model,
+        companionIds: turn.companions.keys.toList(growable: false),
+      ),
       scope: chatId,
     );
     turn.ticker = Timer.periodic(
@@ -4593,6 +4658,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     turn.blocksEpoch++;
     _blockParser.releaseStream(turn.streamId);
     if (answer != null) turn.text = answer.content;
+    if (answer != null && !answer.isStreaming) turn.settled.add(answer.id);
     // The whole answer, parsed reusing the worker's closed prefix.
     final blocks = _blocksSync(session, turn, finished: true);
     turn.finished = true;
@@ -4740,10 +4806,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   static bool _isTemporaryConversation(Conversation? conversation) =>
-      conversation != null &&
-      isTemporaryChat(conversation.id) &&
-      chatStorageKindOf(conversation) != ChatStorageKind.openWebUi &&
-      !isNativeHermesConversation(conversation);
+      TemporaryChats.isUnstored(conversation);
 
   void _scheduleLinger(_ChatSession session, {Duration? linger}) {
     session.linger?.cancel();
@@ -5258,8 +5321,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (_moved(chatId) case final moved?) chatId = await moved;
     }
     _refuseDeleted(chatId);
-    // The app's open chat is the app's: never a copy in a scope.
+    // The app's open chat is the app's: never a copy in a scope. A send for
+    // it takes it only while it is the chat the send was asked for: the app
+    // may have opened another during the request's waits.
     if (openChat || (chatId != null && chatId == _appChatId())) {
+      if (openChat && chatId != _appChatId()) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'closed'},
+          debugMessage: 'the app has another chat open',
+        );
+      }
       return _holdAppChat();
     }
     if (chatId == null) return _openSession(null, account);
@@ -6789,6 +6861,13 @@ final class _Turn {
   bool announced = false;
   bool finished = false;
   bool stopped = false;
+
+  /// Its answers, the comparison's others included.
+  Iterable<String> get answers => <String>[messageId, ...companions.keys];
+
+  /// Those of [answers] seen not streaming since the turn finished: one
+  /// streaming after that is written again, a turn of its own.
+  final Set<String> settled = <String>{};
 
   /// An account change closed its chat: it ends as session expired once its
   /// run has stored the words that came ([TurnsService._closeAfterStop]),
