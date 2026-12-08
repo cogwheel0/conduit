@@ -101,8 +101,9 @@ public enum ChatListRow: Equatable, Identifiable, Sendable {
   /// A sidebar destination that opens as Flutter's full page: `hermes`,
   /// `notes`, `terminal` or `channels`.
   case destination(String, selected: Bool)
-  /// A section's header, which opens and closes it.
-  case header(ChatListSection.Kind, open: Bool)
+  /// A section's header, which opens and closes it; `open` is nil while
+  /// it has nothing to close (Folders with no folder yet).
+  case header(ChatListSection.Kind, open: Bool?)
   /// `selected` while Flutter shows its folder page; `guides` nil at the
   /// top of the tree.
   case folder(FolderSummary, depth: Int, open: Bool, selected: Bool, guides: TreeGuides?)
@@ -262,6 +263,9 @@ public final class ChatListModel: ObservableObject {
   /// Chats an archive or delete from here takes off, kept off until it
   /// has answered: put back if it failed.
   private var departing: Set<String> = []
+  /// Folders a delete from here takes off, with everything under them, kept
+  /// off until it has answered: put back if it failed.
+  private var departingFolders: Set<String> = []
 
   /// The search as typed, trimmed, its last answer's hits, and a count of
   /// the searches asked: only the newest one's answer is shown.
@@ -500,6 +504,8 @@ public final class ChatListModel: ObservableObject {
   /// preferences, which the Flutter sidebar shares.
   public func toggleSection(_ kind: ChatListSection.Kind) {
     guard kind.collapsible else { return }
+    // Folders with no folder yet: nothing to close.
+    if case .header(_, open: nil)? = rowsByID["header:\(kind.rawValue)"] { return }
     let open = !(sectionOpen[kind] ?? true)
     sectionOpen[kind] = open
     sectionTaps[kind, default: 0] += 1
@@ -519,7 +525,18 @@ public final class ChatListModel: ObservableObject {
   /// where that fails it stays so on this device, as in the Flutter sidebar.
   public func toggleFolder(_ id: String) {
     guard let list, let folder = list.folders.first(where: { $0.id == id }) else { return }
-    let open = !(folderOpen[id] ?? folder.expanded)
+    setFolder(id, open: !(folderOpen[id] ?? folder.expanded))
+  }
+
+  /// Opens folder `id` of `folders` to show what was just put in it, as
+  /// the Flutter sidebar does.
+  private func expandFolder(_ id: String, of folders: [FolderSummary]) {
+    guard let folder = folders.first(where: { $0.id == id }), !(folderOpen[id] ?? folder.expanded)
+    else { return }
+    setFolder(id, open: true)
+  }
+
+  private func setFolder(_ id: String, open: Bool) {
     folderOpen[id] = open
     republish()
     guard let client else { return }
@@ -747,6 +764,74 @@ public final class ChatListModel: ObservableObject {
     }
   }
 
+  // MARK: Folder actions
+
+  /// A folder named `name` at the top level, or in `parentId`, which opens
+  /// to show it.
+  public func createFolder(named name: String, in parentId: String?) async {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let client, !trimmed.isEmpty else { return }
+    sent += 1
+    let request = sent
+    do {
+      let created = try await client.call(
+        Methods.FoldersCreate.self, CreateFolder(name: trimmed, parentId: parentId))
+      show(created.list, answering: request)
+    } catch {
+      failure = .createFolder
+      return
+    }
+    if let parentId { expandFolder(parentId, of: folders) }
+  }
+
+  public func renameFolder(_ id: String, to name: String) async {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    await changeFolder(failing: .renameFolder) {
+      try await $0.call(Methods.FoldersRename.self, RenameFolder(id: id, name: trimmed))
+    }
+  }
+
+  /// Into folder `parentId`, which opens to show it, or to the top level
+  /// with nil. It keeps its own open state, and its chats.
+  public func moveFolder(_ id: String, to parentId: String?) async {
+    await changeFolder(failing: .moveFolder) { client in
+      let answer = try await client.call(Methods.FoldersMove.self, MoveFolder(id: id, parentId: parentId))
+      // Opened before the answer shows, so the folder never drops out of
+      // view under a closed one, which would forget its chats' read.
+      if let parentId { expandFolder(parentId, of: answer.folders) }
+      return answer
+    }
+  }
+
+  /// Asked once the person has confirmed it. The folder and those under it
+  /// leave at once, with the rows they show; their chats come back where
+  /// the host lists them (out of any folder), or the folders come back if
+  /// the delete is refused.
+  public func deleteFolder(_ id: String) async {
+    departingFolders.insert(id)
+    republish()
+    await changeFolder(failing: .deleteFolder) {
+      try await $0.call(Methods.FoldersDelete.self, FolderRef(folderId: id))
+    }
+    departingFolders.remove(id)
+    republish()
+  }
+
+  /// Runs a folder action and shows the list it answers with.
+  private func changeFolder(
+    failing: ChatActionFailure, _ call: (ScreenHostClient) async throws -> ChatList
+  ) async {
+    guard let client else { return }
+    sent += 1
+    let request = sent
+    do {
+      show(try await call(client), answering: request)
+    } catch {
+      failure = failing
+    }
+  }
+
   /// A copy on its server, which then opens as a picked chat does.
   public func duplicate(_ id: String) async {
     guard let client else { return }
@@ -942,7 +1027,12 @@ public final class ChatListModel: ObservableObject {
       let rows = isOpen(.pinned) ? sorted.pinned.compactMap { line($0, depth: 0, inPinned: true) } : []
       sections.append(section(.pinned, rows))
     }
-    if !sorted.folders.isEmpty {
+    let roots = sorted.folders.filter { !departingFolders.contains($0.folder.id) }
+    let nothing = sorted.pinned.isEmpty && roots.isEmpty && sorted.recent.isEmpty
+      && max(answer.archivedCount, sorted.archived.count) == 0
+    // As the Flutter sidebar: where folders can be made, the header stays
+    // while there are none, to offer New Folder, with nothing to close.
+    if !roots.isEmpty || (answer.foldersEnabled && !nothing) {
       let listed = Dictionary(answer.chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
       var tree: [ChatListRow] = []
       // As `_buildFolderBranchSlivers` in chats_drawer.dart: `ancestors`
@@ -960,8 +1050,9 @@ public final class ChatListModel: ObservableObject {
         let inside = ancestors + [continues]
         let chats = folderChats(filed: node.chats, answered: reads[id]?.answer, listed: listed)
         let loading = chats.isEmpty && (reads[id]?.ask ?? 0) != 0
-        for (index, child) in node.children.enumerated() {
-          let more = index < node.children.count - 1 || !chats.isEmpty || loading
+        let children = node.children.filter { !departingFolders.contains($0.folder.id) }
+        for (index, child) in children.enumerated() {
+          let more = index < children.count - 1 || !chats.isEmpty || loading
           add(child, ancestors: inside, continues: more)
         }
         if loading {
@@ -973,11 +1064,12 @@ public final class ChatListModel: ObservableObject {
         }
       }
       if isOpen(.folders) {
-        for (index, node) in sorted.folders.enumerated() {
-          add(node, ancestors: [], continues: index < sorted.folders.count - 1)
+        for (index, node) in roots.enumerated() {
+          add(node, ancestors: [], continues: index < roots.count - 1)
         }
       }
-      sections.append(section(.folders, tree))
+      let open: Bool? = roots.isEmpty ? nil : isOpen(.folders)
+      sections.append(ChatListSection(kind: .folders, rows: [.header(.folders, open: open)] + tree))
     }
     if !sorted.recent.isEmpty {
       let rows = isOpen(.recent) ? sorted.recent.compactMap { line($0, depth: 0) } : []
@@ -985,7 +1077,7 @@ public final class ChatListModel: ObservableObject {
     }
     // As the Flutter sidebar counts them: those not paged in too.
     let archived = max(answer.archivedCount, sorted.archived.count)
-    if sorted.pinned.isEmpty, sorted.folders.isEmpty, sorted.recent.isEmpty, archived == 0 {
+    if nothing {
       sections.append(ChatListSection(kind: .empty, rows: [.empty]))
     }
     if archived > 0 {

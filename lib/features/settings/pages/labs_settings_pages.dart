@@ -38,7 +38,7 @@ NativeSheetDetailConfig buildLabsPage(
         ),
       ],
     ),
-    // What the unfinished list lacks, under its own switch.
+    // The chat list, under its own switch.
     NativeSheetSectionConfig(
       footer: l10n.labsChatListFooter,
       items: [

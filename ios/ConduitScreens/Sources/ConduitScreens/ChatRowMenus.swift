@@ -5,10 +5,14 @@
 
   /// A chat row's context menu, VoiceOver actions, swipes (on the
   /// full-screen archived chats only) and the prompts they lead to. What a
-  /// row offers is `chatRowActions`; each action goes to `target`.
+  /// row offers is `chatRowActions`; each action goes to `target`. On the
+  /// chat list, folder rows have theirs too (`folderRowActions`).
   @MainActor
   final class ChatRowMenus {
     private weak var target: ChatRowActing?
+    /// What a folder's menu acts on: the chat list's, as the archived
+    /// chats have no folder rows.
+    private weak var folderTarget: ChatListModel?
     weak var presenter: UIViewController?
     var strings = ConduitStrings(languageTag: nil)
     var colors: ChatListColors?
@@ -16,6 +20,7 @@
     init(target: ChatRowActing, presenter: UIViewController) {
       self.target = target
       self.presenter = presenter
+      folderTarget = target as? ChatListModel
     }
 
     // MARK: What a row offers
@@ -223,10 +228,123 @@
       case .duplicate: strings.libreChatCopyFailed
       case .move: strings.failedToMoveChat
       case .createFolder: strings.failedToCreateFolder
+      case .renameFolder: strings.failedToRenameFolder
+      case .moveFolder: strings.failedToMoveFolder
+      case .deleteFolder: strings.failedToDeleteFolder
       case .generateTitle: strings.generateTitleFailed
       case .generateTitleNone: strings.generateTitleNone
       case .refresh: strings.failedToLoadChats
       }
+    }
+
+    // MARK: Folders
+
+    /// A folder row's context menu: `folderRowActions` of it.
+    func folderMenu(_ folder: FolderSummary, _ actions: [FolderRowAction]) -> UIMenu {
+      UIMenu(children: actions.map { action in
+        if action == .move { return folderMoveMenu(folder) }
+        let (title, symbol) = label(action)
+        return UIAction(
+          title: title, image: UIImage(systemName: symbol),
+          attributes: action == .delete ? .destructive : []
+        ) { [weak self] _ in self?.perform(action, folder) }
+      })
+    }
+
+    /// The folder menu as VoiceOver's actions on the folder. Move opens a
+    /// sheet, as a menu cannot.
+    func folderAccessibilityActions(_ folder: FolderSummary, _ actions: [FolderRowAction])
+      -> [UIAccessibilityCustomAction]
+    {
+      actions.map { action in
+        UIAccessibilityCustomAction(name: label(action).title) { [weak self] _ in
+          guard let self else { return false }
+          if action == .move { self.presentFolderMoveSheet(folder) } else { self.perform(action, folder) }
+          return true
+        }
+      }
+    }
+
+    /// New Folder's prompt: at the top level, or in `parentId`.
+    func promptNewFolder(in parentId: String?) {
+      prompt(title: strings.newFolder, placeholder: strings.folderName, text: "", confirm: strings.create) {
+        [weak folderTarget] name in
+        guard let folderTarget else { return }
+        Task { await folderTarget.createFolder(named: name, in: parentId) }
+      }
+    }
+
+    private func label(_ action: FolderRowAction) -> (title: String, symbol: String) {
+      switch action {
+      case .newFolder: (strings.newFolder, "folder.badge.plus")
+      case .rename: (strings.rename, "pencil")
+      case .move: (strings.move, "folder")
+      case .delete: (strings.delete, "trash")
+      }
+    }
+
+    private func perform(_ action: FolderRowAction, _ folder: FolderSummary) {
+      switch action {
+      case .newFolder: promptNewFolder(in: folder.id)
+      case .rename: promptRenameFolder(folder)
+      case .move: presentFolderMoveSheet(folder)
+      case .delete: confirmDeleteFolder(folder.id)
+      }
+    }
+
+    /// Move's choices, as the sidebar's Move Folder sheet lists them: Top
+    /// Level for a folder in another, then `folderMoveTargets`.
+    private func folderMoveChoices(_ folder: FolderSummary) -> [(title: String, symbol: String, act: () -> Void)] {
+      guard let target = folderTarget else { return [] }
+      let id = folder.id
+      var choices: [(String, String, () -> Void)] = []
+      if folder.parentId != nil {
+        choices.append(
+          (strings.topLevel, "folder.badge.minus", { Task { await target.moveFolder(id, to: nil) } }))
+      }
+      for into in folderMoveTargets(folder, in: target.folders) {
+        choices.append(
+          (into.path.joined(separator: " › "), "folder", { Task { await target.moveFolder(id, to: into.id) } }))
+      }
+      return choices
+    }
+
+    private func folderMoveMenu(_ folder: FolderSummary) -> UIMenu {
+      UIMenu(
+        title: strings.moveFolder, image: UIImage(systemName: "folder"),
+        children: folderMoveChoices(folder).map { choice in
+          UIAction(title: choice.title, image: UIImage(systemName: choice.symbol)) { _ in choice.act() }
+        })
+    }
+
+    private func presentFolderMoveSheet(_ folder: FolderSummary) {
+      let sheet = UIAlertController(title: strings.moveFolder, message: nil, preferredStyle: .actionSheet)
+      for choice in folderMoveChoices(folder) {
+        sheet.addAction(UIAlertAction(title: choice.title, style: .default) { _ in choice.act() })
+      }
+      sheet.addAction(UIAlertAction(title: strings.cancel, style: .cancel))
+      present(sheet)
+    }
+
+    private func promptRenameFolder(_ folder: FolderSummary) {
+      prompt(title: strings.rename, placeholder: strings.folderName, text: folder.name, confirm: strings.save) {
+        [weak folderTarget] name in
+        guard let folderTarget, name.trimmingCharacters(in: .whitespacesAndNewlines) != folder.name
+        else { return }
+        Task { await folderTarget.renameFolder(folder.id, to: name) }
+      }
+    }
+
+    private func confirmDeleteFolder(_ id: String) {
+      let alert = UIAlertController(
+        title: strings.deleteFolderTitle, message: strings.deleteFolderMessage, preferredStyle: .alert)
+      alert.addAction(
+        UIAlertAction(title: strings.delete, style: .destructive) { [weak folderTarget] _ in
+          guard let folderTarget else { return }
+          Task { await folderTarget.deleteFolder(id) }
+        })
+      alert.addAction(UIAlertAction(title: strings.cancel, style: .cancel))
+      present(alert)
     }
 
     private func present(_ controller: UIViewController) {

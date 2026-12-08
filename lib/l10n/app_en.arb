@@ -12226,9 +12226,9 @@
   "@labsChatList": {
     "description": "Switch on the Labs page in Settings that makes the sidebar's chat list a native iPhone list in the same drawer. 'Native' means built with the iPhone's own controls."
   },
-  "labsChatListFooter": "Not finished yet: folders can't be renamed, moved or deleted in the native chat list. Turn it off to edit them. While Hermes is your only backend, the sidebar stays as it is.",
+  "labsChatListFooter": "This chat list is new. While Hermes is your only backend, the sidebar stays as it is.",
   "@labsChatListFooter": {
-    "description": "Footer under the Labs page's Native Chat List switch: the native chat list is unfinished because folders cannot yet be renamed, moved or deleted there (a new one is made only while moving a chat), so turning the switch off brings folder editing back; and with Hermes as the only backend the app's own sidebar is kept. 'Hermes' is a product name; keep it."
+    "description": "Footer under the Labs page's Native Chat List switch: the native chat list is new, and with Hermes as the only backend the app's own sidebar is kept. 'Hermes' is a product name; keep it."
   },
   "chatListSectionExpanded": "Expanded",
   "@chatListSectionExpanded": {
