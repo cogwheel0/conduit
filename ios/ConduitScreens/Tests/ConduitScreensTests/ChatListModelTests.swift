@@ -264,6 +264,8 @@ final class ChatListModelTests: XCTestCase {
     XCTAssertEqual(model.changedRows, ["chat:a", "chat:b"])
   }
 
+  /// Hermes is the switcher's other history, as in the sliding sidebar,
+  /// not a row.
   func testDestinationsComeFirstAndTheFolderPageShownIsSelected() async {
     let model = await opened(
       list([chat("r")], folders: [FolderSummary(id: "f", name: "Kites")]),
@@ -271,9 +273,8 @@ final class ChatListModelTests: XCTestCase {
 
     XCTAssertEqual(
       ids(model),
-      ["destination:hermes", "destination:notes", "header:folders", "folder:f", "header:recent", "chat:r"])
+      ["destination:notes", "header:folders", "folder:f", "header:recent", "chat:r"])
     XCTAssertEqual(model.row("destination:notes"), .destination("notes", selected: true))
-    XCTAssertEqual(model.row("destination:hermes"), .destination("hermes", selected: false))
     XCTAssertEqual(
       model.row("folder:f"),
       .folder(FolderSummary(id: "f", name: "Kites"), depth: 0, open: false, selected: true, guides: nil))

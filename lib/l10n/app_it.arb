@@ -5127,7 +5127,7 @@
   },
   "hermesShowScheduledRuns": "Mostra esecuzioni pianificate",
   "hermesShowScheduledRunsDescription": "Ogni esecuzione di un agente pianificato avvia una chat a sé. Disattiva questa opzione per escludere quelle chat dall’elenco di Hermes. Quelle fissate restano.",
-  "hermesScheduledRunsHidden": "{count, plural, =1{1 esecuzione pianificata nascosta} other{{count} esecuzioni pianificate nascoste}}",
+  "hermesScheduledRunsHidden": "{count, plural, one{1 esecuzione pianificata nascosta} other{{count} esecuzioni pianificate nascoste}}",
   "@hermesScheduledRunsHidden": {
     "placeholders": {
       "count": {
@@ -5399,7 +5399,7 @@
   "labsArchivedChats": "Chat archiviate native",
   "labsFooter": "Prova le versioni native di alcune schermate. Potrebbero cambiare o scomparire. Le sessioni Hermes mantengono il proprio elenco Archiviati.",
   "labsChatList": "Elenco chat nativo",
-  "labsChatListFooter": "Questo elenco chat è nuovo. Finché Hermes è il tuo unico backend, la barra laterale resta com’è.",
+  "labsChatListFooter": "Questo elenco chat è nuovo. Nella sua cronologia Hermes mancano ancora «Agenti pianificati», «Bot», «Stanze» e «Cambia connessione»; disattivalo per riaverli. Finché Hermes è il tuo unico backend, la barra laterale resta com’è.",
   "chatListSectionExpanded": "Espanso",
   "chatListSectionCollapsed": "Compresso",
   "archivedChatsEmpty": "Nessuna chat archiviata",

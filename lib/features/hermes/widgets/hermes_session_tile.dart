@@ -79,18 +79,11 @@ class HermesSessionTile extends ConsumerWidget {
     );
   }
 
-  /// Single-line label: the title, falling back to the transcript preview when
-  /// the server left it untitled (e.g. cron/telegram sessions).
-  String _displayTitle(BuildContext context) {
-    final title = session.title.trim();
-    if (title.isNotEmpty && title != 'Untitled session') return title;
-    final preview = session.preview?.trim();
-    if (preview != null && preview.isNotEmpty) return preview;
-    return title.isEmpty
-        ? (AppLocalizations.of(context) ?? AppLocalizationsEn())
-              .hermesSessionUntitled
-        : title;
-  }
+  /// Single-line label, by the lists' rule ([hermesSessionListTitle]).
+  String _displayTitle(BuildContext context) =>
+      hermesSessionListTitle(session) ??
+      (AppLocalizations.of(context) ?? AppLocalizationsEn())
+          .hermesSessionUntitled;
 
   List<ConduitContextMenuAction> _contextMenuActions(
     BuildContext context,
@@ -262,67 +255,62 @@ class HermesSessionTile extends ConsumerWidget {
   }
 }
 
-/// Deletes a Hermes session and tears down its active chat binding.
-///
-/// Clearing both providers prevents the next send from reusing a server-side
-/// session id that no longer exists. Unrelated active chats are left intact.
-Future<void> deleteHermesSession(WidgetRef ref, String sessionId) async {
-  // Supersede an older in-flight open immediately. A newer open is allowed to
-  // finish, but a successful delete below still tears down the same remote
-  // session when the endpoint/principal have not changed.
-  ref.read(hermesSessionNavigationEpochProvider.notifier).bump();
-  final configController = ref.read(hermesConfigProvider.notifier);
-  final admission = configController.captureSessionActionAdmission();
-  if (admission == null) {
-    throw StateError('Hermes connection is changing. Try again.');
-  }
-  final service = ref.read(hermesApiServiceProvider);
-  if (service == null) return;
-  final principalId = configController.documentTrustPrincipalId();
-  final connection = hermesSessionConnectionIdentity(service, principalId);
-  final endpointIdentity = connection.endpointIdentity;
-  final connectionIdentity = connection.connectionIdentity;
-  final deleteCommitted = await ref
-      .read(hermesSessionsProvider.notifier)
-      .delete(sessionId);
-  if (!deleteCommitted) return;
+/// Deletes a Hermes session and leaves its chat where it is the open one
+/// ([deleteHermesSessionLeavingIt]).
+Future<void> deleteHermesSession(WidgetRef ref, String sessionId) =>
+    deleteHermesSessionLeavingIt(ref, sessionId);
 
-  // An endpoint/principal replacement supersedes this completion. Transient
-  // service recreation does not: disabling and re-enabling the same connection
-  // while local trust cleanup settles must still tear down the remotely deleted
-  // session. Likewise, a same-identity open may have won its GET immediately
-  // before this DELETE committed and cannot preserve the now-stale binding.
-  final configuredEndpointIdentity = HermesConfigController.connectionEndpoint(
-    ref.read(hermesConfigProvider).baseUrl,
+/// How an open asked for by id went.
+enum HermesSessionOpenOutcome {
+  opened,
+
+  /// A newer open came first: this one stopped, and says nothing.
+  overtaken,
+
+  /// It did not open; where Hermes said why, the person was told.
+  failed,
+}
+
+/// Opens Hermes session [sessionId] as its row in the sidebar's Hermes list
+/// does, for the native drawer, which names it by id: from the summary the
+/// lists hold, or by its id alone, as a tapped notification opens one. Once
+/// it is read, it opens only while [stillWanted] says so: the person may
+/// have gone somewhere else meanwhile.
+Future<HermesSessionOpenOutcome> openHermesSessionById(
+  BuildContext context,
+  WidgetRef ref,
+  String sessionId, {
+  bool Function()? stillWanted,
+}) async {
+  final listed = [
+    ...?ref.read(hermesSessionsProvider).value,
+    ...?ref.read(hermesArchivedSessionsProvider).value,
+  ];
+  final session =
+      listed.where((session) => session.id == sessionId).firstOrNull ??
+      HermesSessionSummary(id: sessionId, title: '');
+  // The open counts itself in the epoch: one more after it was newer.
+  final ownEpoch = ref.read(hermesSessionNavigationEpochProvider) + 1;
+  var unwanted = false;
+  await openHermesSessionReading(
+    context,
+    ref.read,
+    session,
+    invalidate: ref.invalidate,
+    stillWanted: stillWanted == null
+        ? null
+        : () {
+            unwanted = !stillWanted();
+            return !unwanted;
+          },
   );
-  // Narrow tests may inject a service without also seeding persisted config.
-  // Production config remains authoritative whenever it contains an endpoint.
-  final currentEndpointIdentity =
-      configuredEndpointIdentity ??
-      HermesConfigController.connectionEndpoint(
-        ref.read(hermesApiServiceProvider)?.config.baseUrl ?? '',
-      );
-  if (currentEndpointIdentity != endpointIdentity ||
-      configController.documentTrustPrincipalId() != principalId) {
-    return;
+  if (!context.mounted || unwanted) return HermesSessionOpenOutcome.overtaken;
+  if (ref.read(activeConversationProvider)?.id == 'local:hermes_$sessionId') {
+    return HermesSessionOpenOutcome.opened;
   }
-
-  if (ref.read(hermesActiveSessionProvider) == sessionId) {
-    ref.read(hermesActiveSessionProvider.notifier).set(null);
-  }
-
-  final activeConversation = ref.read(activeConversationProvider);
-  final activeConnectionIdentity =
-      activeConversation?.metadata[kHermesConnectionIdentityMetadataKey];
-  final belongsToDeletedSession =
-      isNativeHermesConversation(activeConversation) &&
-      (activeConversation!.id == 'local:hermes_$sessionId' ||
-          activeConversation.metadata['hermesSessionId'] == sessionId) &&
-      (activeConnectionIdentity == connectionIdentity ||
-          activeConnectionIdentity == null);
-  if (belongsToDeletedSession) {
-    ref.read(activeConversationProvider.notifier).clear();
-  }
+  return ref.read(hermesSessionNavigationEpochProvider) > ownEpoch
+      ? HermesSessionOpenOutcome.overtaken
+      : HermesSessionOpenOutcome.failed;
 }
 
 /// Picks the user-facing message for a failed session open.
@@ -385,6 +373,7 @@ Future<void> openHermesSessionReading(
   HermesBot? bot,
   String? botAvatar,
   List<Map<String, dynamic>>? transcript,
+  bool Function()? stillWanted,
 }) async {
   // Held rather than read again: the tile that started this can leave the
   // tree while the read is pending, and its `ref` cannot be used after.
@@ -520,6 +509,7 @@ Future<void> openHermesSessionReading(
     // with an old endpoint or principal into the newly configured account.
     if (!context.mounted ||
         cancelToken.isCancelled ||
+        stillWanted?.call() == false ||
         openEpoch != read(hermesSessionNavigationEpochProvider) ||
         !configController.sessionActionAdmissionIsCurrent(admission) ||
         !identical(read(hermesApiServiceProvider), service) ||

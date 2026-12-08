@@ -43,6 +43,19 @@ List<HermesSessionSummary> hermesListedSessions(
   ];
 }
 
+/// What a list names [session]: the title Hermes or the person gave it,
+/// else the first line of its preview (a run from cron or Telegram is often
+/// untitled). Null with neither: the list's own word for an untitled chat.
+String? hermesSessionListTitle(HermesSessionSummary session) {
+  final title = session.title.trim();
+  if (title.isNotEmpty && title != kHermesUntitledSessionTitle) return title;
+  for (final line in (session.preview ?? '').split('\n')) {
+    final trimmed = line.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+  }
+  return null;
+}
+
 /// Lightweight summary of a Hermes server-side session, for the sessions list.
 class HermesSessionSummary {
   const HermesSessionSummary({

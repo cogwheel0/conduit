@@ -227,6 +227,12 @@ enum PlatformNativeDrawerHandOffKind {
   /// Share the chat named by `id` with the app's share sheet, which shows
   /// once the drawer has gone.
   shareChat,
+
+  /// Open the Hermes session named by `id`, as `hermes.sessions` gives it.
+  openHermesSession,
+
+  /// Start a chat with Hermes, as the Hermes history's New Chat does.
+  newHermesChat,
 }
 
 /// How Flutter took a hand-off.
@@ -4840,6 +4846,7 @@ class PlatformNativeDrawerShown {
     this.folderId,
     this.destination,
     required this.destinations,
+    required this.history,
     this.profileImage,
     required this.pageCornerRadius,
     required this.pageColor,
@@ -4858,6 +4865,11 @@ class PlatformNativeDrawerShown {
   /// The sidebar's destinations besides its chats, in its order, by the
   /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
   List<String> destinations;
+
+  /// The history the sliding sidebar shows, `chats` or `hermes`
+  /// (`sidebarSelectedHistoryTabProvider`): the drawer's switcher shows the
+  /// same, with Hermes among [destinations].
+  String history;
 
   /// The sidebar profile button's image, as its native glass button draws
   /// it: the account's photo or initials centred on a 44 pt canvas (PNG).
@@ -4880,6 +4892,7 @@ class PlatformNativeDrawerShown {
       folderId,
       destination,
       destinations,
+      history,
       profileImage,
       pageCornerRadius,
       pageColor,
@@ -4898,10 +4911,11 @@ class PlatformNativeDrawerShown {
       folderId: result[1] as String?,
       destination: result[2] as String?,
       destinations: (result[3]! as List<Object?>).cast<String>(),
-      profileImage: result[4] as Uint8List?,
-      pageCornerRadius: result[5]! as double,
-      pageColor: result[6]! as int,
-      pageTextColor: result[7]! as int,
+      history: result[4]! as String,
+      profileImage: result[5] as Uint8List?,
+      pageCornerRadius: result[6]! as double,
+      pageColor: result[7]! as int,
+      pageTextColor: result[8]! as int,
     );
   }
 
@@ -4919,6 +4933,7 @@ class PlatformNativeDrawerShown {
         _deepEquals(folderId, other.folderId) &&
         _deepEquals(destination, other.destination) &&
         _deepEquals(destinations, other.destinations) &&
+        _deepEquals(history, other.history) &&
         _deepEquals(profileImage, other.profileImage) &&
         _deepEquals(pageCornerRadius, other.pageCornerRadius) &&
         _deepEquals(pageColor, other.pageColor) &&
@@ -4931,7 +4946,7 @@ class PlatformNativeDrawerShown {
 
   @override
   String toString() {
-    return 'PlatformNativeDrawerShown(chatId: $chatId, folderId: $folderId, destination: $destination, destinations: $destinations, profileImage: $profileImage, pageCornerRadius: $pageCornerRadius, pageColor: $pageColor, pageTextColor: $pageTextColor)';
+    return 'PlatformNativeDrawerShown(chatId: $chatId, folderId: $folderId, destination: $destination, destinations: $destinations, history: $history, profileImage: $profileImage, pageCornerRadius: $pageCornerRadius, pageColor: $pageColor, pageTextColor: $pageTextColor)';
   }
 }
 
@@ -7330,6 +7345,10 @@ abstract class NativeDrawerFlutterApi {
   /// leaves that list's archived chats as they are, and sets them back after.
   void archivedShown(bool shown);
 
+  /// The drawer's switcher picked [history], `chats` or `hermes`: the
+  /// sidebar shows it from now on, in the drawer and without it.
+  void historySelected(String history);
+
   static void setUp(
     NativeDrawerFlutterApi? api, {
     BinaryMessenger? binaryMessenger,
@@ -7403,6 +7422,31 @@ abstract class NativeDrawerFlutterApi {
           final bool arg_shown = args[0]! as bool;
           try {
             api.archivedShown(arg_shown);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.historySelected$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_history = args[0]! as String;
+          try {
+            api.historySelected(arg_history);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

@@ -5127,7 +5127,7 @@
   },
   "hermesShowScheduledRuns": "Geplante Ausführungen zeigen",
   "hermesShowScheduledRunsDescription": "Jede Ausführung eines geplanten Agenten startet einen eigenen Chat. Schalte dies aus, um diese Chats aus der Hermes-Liste herauszulassen. Angeheftete bleiben.",
-  "hermesScheduledRunsHidden": "{count, plural, =1{1 geplante Ausführung ausgeblendet} other{{count} geplante Ausführungen ausgeblendet}}",
+  "hermesScheduledRunsHidden": "{count, plural, one{1 geplante Ausführung ausgeblendet} other{{count} geplante Ausführungen ausgeblendet}}",
   "@hermesScheduledRunsHidden": {
     "placeholders": {
       "count": {
@@ -5399,7 +5399,7 @@
   "labsArchivedChats": "Native archivierte Chats",
   "labsFooter": "Probiere native Versionen einiger Bildschirme aus. Sie können sich ändern oder wegfallen. Hermes-Sitzungen behalten ihre eigene Liste „Archiviert“.",
   "labsChatList": "Native Chatliste",
-  "labsChatListFooter": "Diese Chatliste ist neu. Solange Hermes dein einziges Backend ist, bleibt die Seitenleiste, wie sie ist.",
+  "labsChatListFooter": "Diese Chatliste ist neu. Im Hermes-Verlauf fehlen noch „Geplante Agenten“, „Bots“, „Räume“ und „Verbindung wechseln“; schalte dies aus, um sie zurückzubekommen. Solange Hermes dein einziges Backend ist, bleibt die Seitenleiste, wie sie ist.",
   "chatListSectionExpanded": "Erweitert",
   "chatListSectionCollapsed": "Reduziert",
   "archivedChatsEmpty": "Keine archivierten Chats",

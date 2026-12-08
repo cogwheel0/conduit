@@ -421,7 +421,11 @@ enum class PlatformNativeDrawerHandOffKind(val raw: Int) {
    * Share the chat named by `id` with the app's share sheet, which shows
    * once the drawer has gone.
    */
-  SHARE_CHAT(5);
+  SHARE_CHAT(5),
+  /** Open the Hermes session named by `id`, as `hermes.sessions` gives it. */
+  OPEN_HERMES_SESSION(6),
+  /** Start a chat with Hermes, as the Hermes history's New Chat does. */
+  NEW_HERMES_CHAT(7);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeDrawerHandOffKind? {
@@ -4109,6 +4113,12 @@ data class PlatformNativeDrawerShown (
    */
   val destinations: List<String>,
   /**
+   * The history the sliding sidebar shows, `chats` or `hermes`
+   * (`sidebarSelectedHistoryTabProvider`): the drawer's switcher shows the
+   * same, with Hermes among [destinations].
+   */
+  val history: String,
+  /**
    * The sidebar profile button's image, as its native glass button draws
    * it: the account's photo or initials centred on a 44 pt canvas (PNG).
    * Null while it loads, or with no account to show.
@@ -4131,11 +4141,12 @@ data class PlatformNativeDrawerShown (
       val folderId = pigeonVar_list[1] as String?
       val destination = pigeonVar_list[2] as String?
       val destinations = pigeonVar_list[3] as List<String>
-      val profileImage = pigeonVar_list[4] as ByteArray?
-      val pageCornerRadius = pigeonVar_list[5] as Double
-      val pageColor = pigeonVar_list[6] as Long
-      val pageTextColor = pigeonVar_list[7] as Long
-      return PlatformNativeDrawerShown(chatId, folderId, destination, destinations, profileImage, pageCornerRadius, pageColor, pageTextColor)
+      val history = pigeonVar_list[4] as String
+      val profileImage = pigeonVar_list[5] as ByteArray?
+      val pageCornerRadius = pigeonVar_list[6] as Double
+      val pageColor = pigeonVar_list[7] as Long
+      val pageTextColor = pigeonVar_list[8] as Long
+      return PlatformNativeDrawerShown(chatId, folderId, destination, destinations, history, profileImage, pageCornerRadius, pageColor, pageTextColor)
     }
   }
   fun toList(): List<Any?> {
@@ -4144,6 +4155,7 @@ data class PlatformNativeDrawerShown (
       folderId,
       destination,
       destinations,
+      history,
       profileImage,
       pageCornerRadius,
       pageColor,
@@ -4158,7 +4170,7 @@ data class PlatformNativeDrawerShown (
       return true
     }
     val other = other as PlatformNativeDrawerShown
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.folderId, other.folderId) && ConduitPlatformApisPigeonUtils.deepEquals(this.destination, other.destination) && ConduitPlatformApisPigeonUtils.deepEquals(this.destinations, other.destinations) && ConduitPlatformApisPigeonUtils.deepEquals(this.profileImage, other.profileImage) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageCornerRadius, other.pageCornerRadius) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.folderId, other.folderId) && ConduitPlatformApisPigeonUtils.deepEquals(this.destination, other.destination) && ConduitPlatformApisPigeonUtils.deepEquals(this.destinations, other.destinations) && ConduitPlatformApisPigeonUtils.deepEquals(this.history, other.history) && ConduitPlatformApisPigeonUtils.deepEquals(this.profileImage, other.profileImage) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageCornerRadius, other.pageCornerRadius) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor)
   }
 
   override fun hashCode(): Int {
@@ -4167,6 +4179,7 @@ data class PlatformNativeDrawerShown (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.folderId)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destination)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destinations)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.history)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.profileImage)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageCornerRadius)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageColor)
@@ -4174,7 +4187,7 @@ data class PlatformNativeDrawerShown (
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeDrawerShown(chatId=$chatId, folderId=$folderId, destination=$destination, destinations=$destinations, profileImage=${profileImage?.contentToString()}, pageCornerRadius=$pageCornerRadius, pageColor=$pageColor, pageTextColor=$pageTextColor)"
+    return "PlatformNativeDrawerShown(chatId=$chatId, folderId=$folderId, destination=$destination, destinations=$destinations, history=$history, profileImage=${profileImage?.contentToString()}, pageCornerRadius=$pageCornerRadius, pageColor=$pageColor, pageTextColor=$pageTextColor)"
   }
 }
 
@@ -6582,6 +6595,27 @@ class NativeDrawerFlutterApi(private val binaryMessenger: BinaryMessenger, priva
     val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.archivedShown$separatedMessageChannelSuffix"
     val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
     channel.send(listOf(shownArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  /**
+   * The drawer's switcher picked [history], `chats` or `hermes`: the
+   * sidebar shows it from now on, in the drawer and without it.
+   */
+  fun historySelected(historyArg: String, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeDrawerFlutterApi.historySelected$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(historyArg)) {
       if (it is List<*>) {
         if (it.size > 1) {
           callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
