@@ -2624,7 +2624,7 @@
   "desktopAdminAppsHelp": "管理员可以将外部应用连接到 Open WebUI。",
   "desktopAdminCalendar": "日历",
   "desktopAdminCalendarHelp": "用户可以使用日历。",
-  "desktopAdminCalendarOff": "日历关闭期间不会发送提醒。在此期间开始的日程，其提醒之后也不会补发。",
+  "desktopAdminCalendarOff": "日历关闭期间，服务器不会发送日程提醒。在此期间到点的提醒可能迟到，也可能不再发送。",
   "desktopAdminAutomations": "自动化",
   "desktopAdminAutomationsHelp": "用户可以创建和运行自动化。",
   "desktopAdminAutomationsOff": "自动化关闭期间不会运行任何内容，Webhook 调用会被拒绝且不会保留。重新开启后，每个已到点的自动化会运行一次。",

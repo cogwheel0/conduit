@@ -2624,7 +2624,7 @@
   "desktopAdminAppsHelp": "Admins können externe Apps mit Open WebUI verbinden.",
   "desktopAdminCalendar": "Kalender",
   "desktopAdminCalendarHelp": "Personen können den Kalender nutzen.",
-  "desktopAdminCalendarOff": "Solange der Kalender aus ist, werden keine Erinnerungen gesendet. Eine Erinnerung an ein Ereignis, das in dieser Zeit beginnt, wird nie gesendet.",
+  "desktopAdminCalendarOff": "Solange der Kalender aus ist, sendet der Server keine Erinnerungen an Ereignisse. Eine, deren Zeit währenddessen verstreicht, kommt möglicherweise verspätet oder gar nicht.",
   "desktopAdminAutomations": "Automatisierungen",
   "desktopAdminAutomationsHelp": "Personen können Automatisierungen anlegen und ausführen.",
   "desktopAdminAutomationsOff": "Solange Automatisierungen aus sind, läuft nichts, und Webhook-Aufrufe werden abgelehnt und nicht aufbewahrt. Danach läuft jede fällig gewordene Automatisierung einmal.",

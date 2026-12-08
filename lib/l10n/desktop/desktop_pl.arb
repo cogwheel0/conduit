@@ -2624,7 +2624,7 @@
   "desktopAdminAppsHelp": "Administratorzy mogą łączyć zewnętrzne aplikacje z Open WebUI.",
   "desktopAdminCalendar": "Kalendarz",
   "desktopAdminCalendarHelp": "Użytkownicy mogą korzystać z kalendarza.",
-  "desktopAdminCalendarOff": "Gdy kalendarz jest wyłączony, alerty nie są wysyłane. Alert dla wydarzenia, które zaczyna się w tym czasie, nie zostanie wysłany nigdy.",
+  "desktopAdminCalendarOff": "Gdy kalendarz jest wyłączony, serwer nie wysyła alertów o wydarzeniach. Alert, którego pora minie w tym czasie, może dotrzeć z opóźnieniem albo wcale.",
   "desktopAdminAutomations": "Automatyzacje",
   "desktopAdminAutomationsHelp": "Użytkownicy mogą tworzyć i uruchamiać automatyzacje.",
   "desktopAdminAutomationsOff": "Gdy automatyzacje są wyłączone, nic się nie uruchamia, a wywołania webhooków są odrzucane i nie są zachowywane. Po włączeniu każda automatyzacja, której termin minął, uruchomi się raz.",

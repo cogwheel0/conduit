@@ -2624,7 +2624,7 @@
   "desktopAdminAppsHelp": "Beheerders kunnen externe apps aan Open WebUI koppelen.",
   "desktopAdminCalendar": "Agenda",
   "desktopAdminCalendarHelp": "Mensen kunnen de agenda gebruiken.",
-  "desktopAdminCalendarOff": "Zolang de agenda uit staat, worden er geen herinneringen verstuurd. Een herinnering voor een afspraak die in die tijd begint, wordt nooit verstuurd.",
+  "desktopAdminCalendarOff": "Zolang de agenda uit staat, verstuurt de server geen herinneringen voor afspraken. Een herinnering waarvan het moment intussen voorbijgaat, kan te laat komen of helemaal niet.",
   "desktopAdminAutomations": "Automatiseringen",
   "desktopAdminAutomationsHelp": "Mensen kunnen automatiseringen maken en uitvoeren.",
   "desktopAdminAutomationsOff": "Zolang automatiseringen uit staan, wordt er niets uitgevoerd, en webhook-aanroepen worden geweigerd en niet bewaard. Staan ze weer aan, dan draait elke automatisering die aan de beurt was één keer.",

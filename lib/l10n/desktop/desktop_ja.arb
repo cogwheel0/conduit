@@ -2624,7 +2624,7 @@
   "desktopAdminAppsHelp": "管理者が外部アプリを Open WebUI に接続できます。",
   "desktopAdminCalendar": "カレンダー",
   "desktopAdminCalendarHelp": "カレンダーを使えます。",
-  "desktopAdminCalendarOff": "カレンダーがオフの間は通知が送られません。その間に始まる予定の通知は、後からも送られません。",
+  "desktopAdminCalendarOff": "カレンダーがオフの間、サーバーは予定の通知を送りません。その間に時刻が過ぎた通知は、遅れて届くか、届かないことがあります。",
   "desktopAdminAutomations": "自動化",
   "desktopAdminAutomationsHelp": "自動化を作成・実行できます。",
   "desktopAdminAutomationsOff": "自動化がオフの間は何も実行されず、Webhook の呼び出しは拒否され、保存もされません。オンに戻すと、時刻が来ていた自動化がそれぞれ 1 回実行されます。",

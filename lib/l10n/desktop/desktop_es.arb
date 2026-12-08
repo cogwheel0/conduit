@@ -2624,7 +2624,7 @@
   "desktopAdminAppsHelp": "Los administradores pueden conectar apps externas a Open WebUI.",
   "desktopAdminCalendar": "Calendario",
   "desktopAdminCalendarHelp": "Las personas pueden usar el calendario.",
-  "desktopAdminCalendarOff": "Mientras el calendario está desactivado no se envían avisos. El aviso de un evento que empieza en ese tiempo no se envía nunca.",
+  "desktopAdminCalendarOff": "Mientras el calendario está desactivado, el servidor no envía avisos de eventos. Uno cuya hora pase entretanto puede llegar tarde o no llegar.",
   "desktopAdminAutomations": "Automatizaciones",
   "desktopAdminAutomationsHelp": "Las personas pueden crear y ejecutar automatizaciones.",
   "desktopAdminAutomationsOff": "Mientras las automatizaciones están desactivadas, no se ejecuta nada, y las llamadas a webhooks se rechazan y no se guardan. Al reactivarlas, cada automatización que venció se ejecuta una vez.",

@@ -2624,7 +2624,7 @@
   "desktopAdminAppsHelp": "管理員可以將外部應用程式連接到 Open WebUI。",
   "desktopAdminCalendar": "行事曆",
   "desktopAdminCalendarHelp": "使用者可以使用行事曆。",
-  "desktopAdminCalendarOff": "行事曆關閉期間不會傳送提醒。在此期間開始的行程，其提醒之後也不會補發。",
+  "desktopAdminCalendarOff": "行事曆關閉期間，伺服器不會傳送行程提醒。在此期間到點的提醒可能延遲，也可能不再傳送。",
   "desktopAdminAutomations": "自動化",
   "desktopAdminAutomationsHelp": "使用者可以建立和執行自動化。",
   "desktopAdminAutomationsOff": "自動化關閉期間不會執行任何內容，Webhook 呼叫會被拒絕且不會保留。重新開啟後，每個已到點的自動化會執行一次。",
