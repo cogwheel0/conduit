@@ -110,3 +110,13 @@ hermesSessionDeleteTitle
 hermesSessionDeleteMessage
 hermesSessionDeleteFailed
 hermesSessionUpdateFailed
+
+# The chat list's folder menu and the Folders header's New Folder
+# (chats_drawer.dart's _buildFolderActions, its move sheet and prompts).
+moveFolder
+topLevel
+deleteFolderTitle
+deleteFolderMessage
+failedToRenameFolder
+failedToMoveFolder
+failedToDeleteFolder

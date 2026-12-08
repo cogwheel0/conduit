@@ -25,9 +25,14 @@ private func list(
   _ chats: [ChatSummary],
   hasMore: Bool = false,
   archived: Int = 0,
-  folders: [FolderSummary] = []
+  folders: [FolderSummary] = [],
+  foldersEnabled: Bool? = nil
 ) -> ChatList {
-  ChatList(chats: chats, hasMore: hasMore, archivedCount: archived, folders: folders)
+  // A list with no folders stands for an account without them, unless the
+  // test says otherwise.
+  ChatList(
+    chats: chats, hasMore: hasMore, archivedCount: archived, folders: folders,
+    foldersEnabled: foldersEnabled ?? !folders.isEmpty)
 }
 
 /// Runs the shared cases of the core's section rule
@@ -1187,5 +1192,321 @@ extension ChatListModelTests {
     await settle()
     XCTAssertEqual(host.count(Methods.ChatsSearch.self), searches + 1)
     XCTAssertEqual(model.searchState, .empty)
+  }
+}
+
+final class FolderRowActionsTests: XCTestCase {
+  private let outer = FolderSummary(id: "outer", name: "Outer")
+  private let inner = FolderSummary(id: "inner", name: "Inner", parentId: "outer")
+  private let deepest = FolderSummary(id: "deep", name: "Deepest", parentId: "inner")
+  private let beside = FolderSummary(id: "beside", name: "Beside", parentId: "outer")
+  private let tides = FolderSummary(id: "tides", name: "tides")
+  private let reef = FolderSummary(id: "reef", name: "Reef", parentId: "tides")
+  private let theirs = FolderSummary(
+    id: "theirs", name: "Atlas", shared: true, ownerName: "Sam", canWrite: false)
+
+  func testAFolderMenuFollowsOwnershipAndTheWriteGrant() {
+    let all = [outer, inner, tides, theirs]
+    XCTAssertEqual(folderRowActions(outer, in: all), [.newFolder, .rename, .move, .delete])
+    // Nowhere to go: at the top level, with no other folder of its own.
+    XCTAssertEqual(folderRowActions(outer, in: [outer, theirs]), [.newFolder, .rename, .delete])
+    // An empty parent is the top level too.
+    var rooted = outer
+    rooted.parentId = ""
+    XCTAssertEqual(folderRowActions(rooted, in: [rooted, theirs]), [.newFolder, .rename, .delete])
+    // A subfolder can always go to the top level.
+    XCTAssertEqual(folderRowActions(inner, in: [outer, inner]), [.newFolder, .rename, .move, .delete])
+    // Another user's folder: a subfolder with a write grant, nothing without.
+    var writable = theirs
+    writable.canWrite = true
+    XCTAssertEqual(folderRowActions(writable, in: all), [.newFolder])
+    XCTAssertEqual(folderRowActions(theirs, in: all), [])
+  }
+
+  func testAFolderMovesNeverIntoItselfADescendantOrAnotherUsersFolder() {
+    var writable = theirs
+    writable.canWrite = true
+    let all = [tides, outer, deepest, inner, beside, reef, writable]
+    // Inner leaves out itself, Deepest under it, Outer (where it is now)
+    // and the shared folder; Outer's other subfolder stays, under its path.
+    // A–Z at each level, whatever the case.
+    XCTAssertEqual(
+      folderMoveTargets(inner, in: all),
+      [
+        ArchivedChatsModel.FolderTarget(id: "beside", path: ["Outer", "Beside"]),
+        ArchivedChatsModel.FolderTarget(id: "tides", path: ["tides"]),
+        ArchivedChatsModel.FolderTarget(id: "reef", path: ["tides", "Reef"]),
+      ])
+    XCTAssertEqual(folderMoveTargets(outer, in: all).map(\.id), ["tides", "reef"])
+    // A cycle the server should never hold does not hang the walk.
+    let looped = [
+      FolderSummary(id: "p", name: "P", parentId: "q"), FolderSummary(id: "q", name: "Q", parentId: "p"),
+      outer,
+    ]
+    XCTAssertEqual(folderMoveTargets(outer, in: looped), [])
+  }
+}
+
+extension ChatListModelTests {
+  func testTheFoldersHeaderOffersNewFolderWhileEmptyWhereFoldersAreAvailable() async {
+    let model = await opened(list([chat("r")], foldersEnabled: true))
+    // As the Flutter sidebar: the header stays with nothing to collapse.
+    XCTAssertEqual(ids(model), ["header:folders", "header:recent", "chat:r"])
+    XCTAssertEqual(model.row("header:folders"), .header(.folders, open: nil))
+    model.toggleSection(.folders)
+    XCTAssertEqual(model.row("header:folders"), .header(.folders, open: nil), "nothing to close")
+    XCTAssertEqual(host.count(Methods.SettingsSetApp.self), 0)
+
+    // An account without folders (LibreChat, on-device chats only) has none.
+    host.answer(Methods.ChatsList.self, list([chat("r")], foldersEnabled: false))
+    changed()
+    await model.settled()
+    XCTAssertEqual(ids(model), ["header:recent", "chat:r"])
+
+    // Nothing at all to list: the empty row alone, as the Flutter sidebar.
+    host.answer(Methods.ChatsList.self, list([], foldersEnabled: true))
+    changed()
+    await model.settled()
+    XCTAssertEqual(ids(model), ["empty"])
+
+    host.answer(Methods.ChatsList.self, list([chat("r")], folders: [FolderSummary(id: "f", name: "Kites")]))
+    changed()
+    await model.settled()
+    XCTAssertEqual(model.row("header:folders"), .header(.folders, open: true))
+  }
+
+  func testNewFolderAndRenameSendTheirCallsAndShowTheirAnswers() async {
+    let kites = FolderSummary(id: "k", name: "Kites")
+    let zebra = FolderSummary(id: "z", name: "Zebra")
+    let model = await opened(list([chat("r")], folders: [kites, zebra]))
+    XCTAssertEqual(ids(model), ["header:folders", "folder:k", "folder:z", "header:recent", "chat:r"])
+
+    // Renamed, it takes its place by its new name.
+    var anchors = zebra
+    anchors.name = "Anchors"
+    host.answer(Methods.FoldersRename.self, list([chat("r")], folders: [kites, anchors]))
+    await model.renameFolder("z", to: "  Anchors ")
+    await model.renameFolder("z", to: "   ")
+    XCTAssertEqual(host.params(Methods.FoldersRename.self), [RenameFolder(id: "z", name: "Anchors")])
+    XCTAssertEqual(ids(model), ["header:folders", "folder:z", "folder:k", "header:recent", "chat:r"])
+
+    // A subfolder opens its parent to show it, and keeps that on the server.
+    let knots = FolderSummary(id: "n", name: "Knots", parentId: "k")
+    host.answer(
+      Methods.FoldersCreate.self,
+      FolderCreated(folder: knots, list: list([chat("r")], folders: [kites, anchors, knots])))
+    var open = kites
+    open.expanded = true
+    host.answer(Methods.FoldersSetExpanded.self, list([chat("r")], folders: [open, anchors, knots]))
+    await model.createFolder(named: " Knots ", in: "k")
+    await settle()
+    XCTAssertEqual(host.params(Methods.FoldersCreate.self), [CreateFolder(name: "Knots", parentId: "k")])
+    XCTAssertEqual(host.params(Methods.FoldersSetExpanded.self), [SetFolderExpanded(id: "k", expanded: true)])
+    XCTAssertEqual(
+      ids(model), ["header:folders", "folder:z", "folder:k", "folder:n", "header:recent", "chat:r"])
+
+    // From the header, at the top level.
+    let reef = FolderSummary(id: "f", name: "Reef")
+    host.answer(
+      Methods.FoldersCreate.self,
+      FolderCreated(folder: reef, list: list([chat("r")], folders: [open, anchors, knots, reef])))
+    await model.createFolder(named: "Reef", in: nil)
+    await settle()
+    XCTAssertEqual(host.params(Methods.FoldersCreate.self).last, CreateFolder(name: "Reef"))
+    XCTAssertEqual(host.count(Methods.FoldersSetExpanded.self), 1)
+    XCTAssertEqual(
+      ids(model),
+      ["header:folders", "folder:z", "folder:k", "folder:n", "folder:f", "header:recent", "chat:r"])
+    XCTAssertNil(model.failure)
+  }
+
+  func testAMovedFolderShowsUnderItsNewParentAndKeepsItsOpenState() async {
+    let kites = FolderSummary(id: "k", name: "Kites")
+    var knots = FolderSummary(id: "n", name: "Knots", expanded: true)
+    // Knots is asked first; Kites, once it opens, holds no chat.
+    host.answer(
+      Methods.ChatsFolder.self, FolderContents(folder: knots, chats: [chat("a", folderId: "n")]),
+      FolderContents(folder: kites))
+    let model = await opened(list([chat("a", folderId: "n"), chat("r")], folders: [kites, knots]))
+    XCTAssertEqual(ids(model), ["header:folders", "folder:k", "folder:n", "chat:n/a", "header:recent", "chat:r"])
+
+    knots.parentId = "k"
+    var open = kites
+    open.expanded = true
+    host.answer(Methods.FoldersMove.self, list([chat("a", folderId: "n"), chat("r")], folders: [kites, knots]))
+    host.answer(Methods.FoldersSetExpanded.self, list([chat("a", folderId: "n"), chat("r")], folders: [open, knots]))
+    await model.moveFolder("n", to: "k")
+    await settle()
+    XCTAssertEqual(host.params(Methods.FoldersMove.self), [MoveFolder(id: "n", parentId: "k")])
+    // Its new parent opens to show it, as in the Flutter sidebar; it stays
+    // open, with its chats, and asks for them no more than it did.
+    XCTAssertEqual(host.params(Methods.FoldersSetExpanded.self), [SetFolderExpanded(id: "k", expanded: true)])
+    XCTAssertEqual(ids(model), ["header:folders", "folder:k", "folder:n", "chat:n/a", "header:recent", "chat:r"])
+    XCTAssertEqual(
+      model.row("folder:n"),
+      .folder(
+        knots, depth: 1, open: true, selected: false,
+        guides: TreeGuides(ancestorsContinue: [false], continues: false)))
+    XCTAssertEqual(host.params(Methods.ChatsFolder.self).map(\.folderId), ["n", "k"])
+
+    // Back to the top level.
+    knots.parentId = nil
+    host.answer(Methods.FoldersMove.self, list([chat("a", folderId: "n"), chat("r")], folders: [open, knots]))
+    await model.moveFolder("n", to: nil)
+    await settle()
+    XCTAssertEqual(host.params(Methods.FoldersMove.self).last, MoveFolder(id: "n", parentId: nil))
+    XCTAssertEqual(host.count(Methods.FoldersSetExpanded.self), 1)
+    XCTAssertEqual(ids(model), ["header:folders", "folder:k", "folder:n", "chat:n/a", "header:recent", "chat:r"])
+    XCTAssertEqual(model.row("folder:n"), .folder(knots, depth: 0, open: true, selected: false, guides: nil))
+
+    // Into a folder under a closed one: the way down to it opens, so it
+    // never drops out of view and its chats are not asked for again.
+    var outer = FolderSummary(id: "o", name: "Outer")
+    var inner = FolderSummary(id: "i", name: "Inner", parentId: "o")
+    let chats = [chat("a", folderId: "n"), chat("r")]
+    host.answer(Methods.ChatsList.self, list(chats, folders: [open, knots, outer, inner]))
+    changed()
+    await model.settled()
+    await settle()
+    knots.parentId = "i"
+    host.answer(Methods.FoldersMove.self, list(chats, folders: [open, knots, outer, inner]))
+    outer.expanded = true
+    inner.expanded = true
+    host.answer(Methods.FoldersSetExpanded.self, list(chats, folders: [open, knots, outer, inner]))
+    host.answer(Methods.ChatsFolder.self, FolderContents(folder: inner))
+    await model.moveFolder("n", to: "i")
+    await settle()
+    XCTAssertEqual(
+      Set(host.params(Methods.FoldersSetExpanded.self).suffix(2).map(\.id)), ["i", "o"])
+    XCTAssertEqual(
+      ids(model),
+      ["header:folders", "folder:k", "folder:o", "folder:i", "folder:n", "chat:n/a", "header:recent", "chat:r"])
+    XCTAssertEqual(host.params(Methods.ChatsFolder.self).filter { $0.folderId == "n" }.count, 1)
+  }
+
+  func testDeletingAFolderTakesItsRowsOffAtOnceAndAFailurePutsThemBack() async {
+    let kites = FolderSummary(id: "k", name: "Kites", expanded: true)
+    let knots = FolderSummary(id: "n", name: "Knots", parentId: "k", expanded: true)
+    let tides = FolderSummary(id: "t", name: "Tides")
+    let chats = [chat("a", folderId: "k"), chat("b", folderId: "n"), chat("r")]
+    // Knots' own answer holds a chat the list never paged in.
+    host.answer(
+      Methods.ChatsFolder.self, FolderContents(folder: kites, chats: [chat("a", folderId: "k")]),
+      FolderContents(folder: knots, chats: [chat("b", folderId: "n"), chat("far", folderId: "n")]))
+    let model = await opened(list(chats, folders: [kites, knots, tides]))
+    let before = [
+      "header:folders", "folder:k", "folder:n", "chat:n/b", "chat:n/far", "chat:k/a", "folder:t",
+      "header:recent", "chat:r",
+    ]
+    XCTAssertEqual(ids(model), before)
+
+    host.hold(Methods.FoldersDelete.self)
+    host.fail(Methods.FoldersDelete.self, .daemonUnavailable)
+    // With the host gone, the folders cannot be read again either.
+    host.fail(Methods.ChatsFolder.self, .daemonUnavailable)
+    let failing = Task { await model.deleteFolder("k") }
+    await settle()
+    XCTAssertEqual(ids(model), ["header:folders", "folder:t", "header:recent", "chat:r"], "gone at once")
+    XCTAssertEqual(
+      model.row("folder:t"), .folder(tides, depth: 0, open: false, selected: false, guides: nil))
+    host.release(Methods.FoldersDelete.self)
+    await failing.value
+    XCTAssertEqual(ids(model), before, "put back")
+    XCTAssertEqual(model.failure, .deleteFolder)
+    XCTAssertEqual(host.params(Methods.FoldersDelete.self), [FolderRef(folderId: "k")])
+
+    // A list shown while a refused delete was out leaves the reads kept for
+    // it as they were, unless it changed a folder's listed chats: that
+    // folder is asked again.
+    host.answer(
+      Methods.ChatsFolder.self, FolderContents(folder: kites, chats: [chat("a", folderId: "k")]))
+    func asks(_ folder: String) -> Int {
+      host.params(Methods.ChatsFolder.self).filter { $0.folderId == folder }.count
+    }
+    for moved in [false, true] {
+      host.hold(Methods.FoldersDelete.self)
+      let (kitesAsked, knotsAsked) = (asks("k"), asks("n"))
+      let overtaken = Task { await model.deleteFolder("k") }
+      await settle()
+      // Unrelated, or with the chat in Kites moved out of it meanwhile.
+      host.answer(
+        Methods.ChatsList.self,
+        list(
+          [chat("a", folderId: moved ? nil : "k"), chat("b", folderId: "n"), chat("r")],
+          folders: [kites, knots, tides]))
+      changed()
+      await model.settled()
+      await settle()
+      host.release(Methods.FoldersDelete.self)
+      await overtaken.value
+      await settle()
+      XCTAssertEqual(asks("k"), kitesAsked + (moved ? 1 : 0))
+      XCTAssertEqual(asks("n"), knotsAsked, "Knots' chats did not change")
+    }
+    // A pull that finished meanwhile makes every answer stale, as it does
+    // for the folders in view.
+    host.answer(Methods.ChatsRefresh.self, list(chats, folders: [kites, knots, tides]))
+    host.hold(Methods.FoldersDelete.self)
+    let (kitesAsked, knotsAsked) = (asks("k"), asks("n"))
+    let pulledOver = Task { await model.deleteFolder("k") }
+    await settle()
+    await model.refresh()
+    await settle()
+    host.release(Methods.FoldersDelete.self)
+    await pulledOver.value
+    await settle()
+    XCTAssertEqual(asks("k"), kitesAsked + 1)
+    XCTAssertEqual(asks("n"), knotsAsked + 1)
+    // Also one whose last read had failed: the pull lets it be read again.
+    host.fail(Methods.ChatsFolder.self, .daemonUnavailable)
+    await model.refresh()
+    await settle()
+    host.answer(
+      Methods.ChatsFolder.self, FolderContents(folder: kites, chats: [chat("a", folderId: "k")]))
+    host.hold(Methods.FoldersDelete.self)
+    let failedAsked = asks("k")
+    let afterFailure = Task { await model.deleteFolder("k") }
+    await settle()
+    await model.refresh()
+    await settle()
+    host.release(Methods.FoldersDelete.self)
+    await afterFailure.value
+    await settle()
+    XCTAssertEqual(asks("k"), failedAsked + 1)
+    host.answer(Methods.ChatsList.self, list(chats, folders: [kites, knots, tides]))
+    changed()
+    await model.settled()
+    await settle()
+
+    // Deleted: its chats go where the server puts them, out of any folder.
+    model.failure = nil
+    host.answer(
+      Methods.FoldersDelete.self,
+      list([chat("a"), chat("b"), chat("r")], folders: [tides]))
+    await model.deleteFolder("k")
+    XCTAssertEqual(ids(model), ["header:folders", "folder:t", "header:recent", "chat:a", "chat:b", "chat:r"])
+    XCTAssertNil(model.failure)
+  }
+
+  func testAFailedFolderActionChangesNothingAndSaysSo() async {
+    let kites = FolderSummary(id: "k", name: "Kites")
+    let tides = FolderSummary(id: "t", name: "Tides")
+    let model = await opened(list([chat("r")], folders: [kites, tides]))
+    let before = ids(model)
+
+    host.fail(Methods.FoldersRename.self, .daemonUnavailable)
+    await model.renameFolder("k", to: "Knots")
+    XCTAssertEqual(model.failure, .renameFolder)
+
+    host.fail(Methods.FoldersMove.self, .notFound)
+    await model.moveFolder("k", to: "t")
+    XCTAssertEqual(model.failure, .moveFolder)
+    XCTAssertEqual(host.count(Methods.FoldersSetExpanded.self), 0, "nothing opened for a failed move")
+
+    host.fail(Methods.FoldersCreate.self, .unsupported)
+    await model.createFolder(named: "Reef", in: "t")
+    XCTAssertEqual(model.failure, .createFolder)
+    XCTAssertEqual(host.count(Methods.FoldersSetExpanded.self), 0)
+    XCTAssertEqual(ids(model), before)
   }
 }

@@ -880,8 +880,10 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a folder deleted from the sidebar keeps its chats, and back '
-      'no longer returns to it', (tester) async {
+  for (final fromMenu in [true, false]) {
+    testWidgets('a folder deleted ${fromMenu ? 'from the sidebar' : 'elsewhere '
+            '(the native list, another device)'} keeps its chats, and back '
+        'no longer returns to it', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -933,6 +935,15 @@ void main() {
     }
 
     await sidebarTestOpenSidebar(tester);
+    if (!fromMenu) {
+      await container.read(foldersProvider.notifier).deleteFolder('paper');
+      await tester.pumpAndSettle();
+      expect(server.getChatById('kept')!['folder_id'], isNull);
+      NavigationService.returnToPreviousPage(fallback: Routes.chat);
+      await tester.pumpAndSettle();
+      expect(NavigationService.currentRoute, Routes.chat);
+      return;
+    }
     final l10n = AppLocalizations.of(tester.element(find.byType(ChatsDrawer)))!;
     final menu = tester.widget<ConduitContextMenu>(
       find
@@ -966,7 +977,8 @@ void main() {
     NavigationService.returnToPreviousPage(fallback: Routes.chat);
     await tester.pumpAndSettle();
     expect(NavigationService.currentRoute, Routes.chat);
-  });
+    });
+  }
 
   testWidgets('destinations close the sidebar and render in the main pane', (
     tester,

@@ -1452,6 +1452,26 @@
       "result": "AdminGroupChangeResult"
     },
     {
+      "name": "admin.import.preview",
+      "params": "AdminImportFile",
+      "result": "AdminImportPreview"
+    },
+    {
+      "name": "admin.import.row",
+      "params": "AdminImportRowKey",
+      "result": "AdminImportRowResult"
+    },
+    {
+      "name": "admin.import.check",
+      "params": "AdminImportRowKey",
+      "result": "AdminImportRowResult"
+    },
+    {
+      "name": "admin.import.cancel",
+      "params": "AdminImportKey",
+      "result": "OkResult"
+    },
+    {
       "name": "automations.list",
       "params": "AutomationQuery",
       "result": "AutomationList"

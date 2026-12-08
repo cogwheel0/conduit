@@ -1157,6 +1157,19 @@ abstract final class ConduitMethods {
   /// Removes direct members from a group.
   static const String adminGroupsRemoveMembers = 'admin.groups.removeMembers';
 
+  /// Reads an import file by its path and holds its rows (passwords
+  /// included) in the daemon only, for the account's session.
+  static const String adminImportPreview = 'admin.import.preview';
+
+  /// Sends one held row (a person added, or one added to the group).
+  static const String adminImportRow = 'admin.import.row';
+
+  /// Looks up whether a row not known was made, before any retry.
+  static const String adminImportCheck = 'admin.import.check';
+
+  /// Drops the held rows.
+  static const String adminImportCancel = 'admin.import.cancel';
+
   // automations.* -- the account's Open WebUI scheduled tasks (core's
   // Automations), behind Settings' Advanced as on the phone.
   static const String automationsPrefix = 'automations.';

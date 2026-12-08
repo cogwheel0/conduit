@@ -11512,6 +11512,74 @@ const Map<String, String> protocolGoldens = <String, String>{
   ]
 }''',
 
+  'adminImportFile': r'''
+{
+  "accountId": "account-1",
+  "path": "/tmp/invented-people.csv",
+  "kind": "members",
+  "groupId": "group-2"
+}''',
+
+  'adminImportRow': r'''
+{
+  "line": 3,
+  "name": "Juniper Vale",
+  "email": "juniper.vale@example.test",
+  "role": "pending",
+  "hasPassword": true,
+  "problem": "duplicateInFile"
+}''',
+
+  'adminImportPreview': r'''
+{
+  "accountId": "account-1",
+  "importId": "import-7",
+  "kind": "users",
+  "rows": [
+    {
+      "line": 2,
+      "name": "Juniper Vale",
+      "email": "juniper.vale@example.test",
+      "role": "user",
+      "hasPassword": true
+    }
+  ]
+}''',
+
+  'adminImportPreviewRefused': r'''
+{
+  "accountId": "account-1",
+  "importId": "",
+  "kind": "users",
+  "rows": [],
+  "failure": "tooManyRows"
+}''',
+
+  'adminImportRowKey': r'''
+{
+  "accountId": "account-1",
+  "importId": "import-7",
+  "line": 2
+}''',
+
+  'adminImportRowResult': r'''
+{
+  "accountId": "account-1",
+  "importId": "import-7",
+  "line": 2,
+  "outcome": "refused",
+  "refusal": "notFound",
+  "retry": true,
+  "notAdmin": false,
+  "groupGone": false
+}''',
+
+  'adminImportKey': r'''
+{
+  "accountId": "account-1",
+  "importId": "import-7"
+}''',
+
   'adminAccessItem': r'''
 {
   "id": "model-3",

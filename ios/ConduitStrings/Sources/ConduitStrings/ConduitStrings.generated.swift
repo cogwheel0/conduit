@@ -95,6 +95,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Smazat tuto konverzaci Hermes? Tuto akci nelze vrátit zpět."),
         "hermesSessionDeleteFailed": .text("Konverzaci se nepodařilo smazat."),
         "hermesSessionUpdateFailed": .text("Tento chat se nepodařilo upravit. Zkuste to znovu."),
+        "moveFolder": .text("Přesunout složku"),
+        "topLevel": .text("Nejvyšší úroveň"),
+        "deleteFolderTitle": .text("Smazat složku"),
+        "deleteFolderMessage": .text("Tato složka a odkazy na její přiřazení budou odstraněny."),
+        "failedToRenameFolder": .text("Složku se nepodařilo přejmenovat"),
+        "failedToMoveFolder": .text("Složku se nepodařilo přesunout"),
+        "failedToDeleteFolder": .text("Složku se nepodařilo smazat"),
       ])
     case "de":
       return (.oneOther, [
@@ -180,6 +187,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Diese Hermes-Unterhaltung löschen? Dies kann nicht rückgängig gemacht werden."),
         "hermesSessionDeleteFailed": .text("Die Unterhaltung konnte nicht gelöscht werden."),
         "hermesSessionUpdateFailed": .text("Dieser Chat konnte nicht aktualisiert werden. Versuche es erneut."),
+        "moveFolder": .text("Ordner verschieben"),
+        "topLevel": .text("Oberste Ebene"),
+        "deleteFolderTitle": .text("Ordner löschen"),
+        "deleteFolderMessage": .text("Dieser Ordner und seine Zuordnungen werden entfernt."),
+        "failedToRenameFolder": .text("Ordner konnte nicht umbenannt werden"),
+        "failedToMoveFolder": .text("Ordner konnte nicht verschoben werden"),
+        "failedToDeleteFolder": .text("Ordner konnte nicht gelöscht werden"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -265,6 +279,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("¿Eliminar esta conversación de Hermes? Esta acción no se puede deshacer."),
         "hermesSessionDeleteFailed": .text("No se pudo eliminar la conversación."),
         "hermesSessionUpdateFailed": .text("No se pudo actualizar este chat. Inténtalo de nuevo."),
+        "moveFolder": .text("Mover carpeta"),
+        "topLevel": .text("Nivel superior"),
+        "deleteFolderTitle": .text("Eliminar carpeta"),
+        "deleteFolderMessage": .text("Esta carpeta y sus referencias de asignación se eliminarán."),
+        "failedToRenameFolder": .text("No se pudo cambiar el nombre de la carpeta"),
+        "failedToMoveFolder": .text("No se pudo mover la carpeta"),
+        "failedToDeleteFolder": .text("No se pudo eliminar la carpeta"),
       ])
     case "fr":
       return (.french, [
@@ -350,6 +371,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Supprimer cette conversation Hermes ? Cette action est irréversible."),
         "hermesSessionDeleteFailed": .text("Impossible de supprimer la conversation."),
         "hermesSessionUpdateFailed": .text("Impossible de mettre à jour cette conversation. Réessayez."),
+        "moveFolder": .text("Déplacer le dossier"),
+        "topLevel": .text("Niveau supérieur"),
+        "deleteFolderTitle": .text("Supprimer le dossier"),
+        "deleteFolderMessage": .text("Ce dossier et ses associations seront supprimés."),
+        "failedToRenameFolder": .text("Impossible de renommer le dossier"),
+        "failedToMoveFolder": .text("Impossible de déplacer le dossier"),
+        "failedToDeleteFolder": .text("Échec de la suppression du dossier"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -435,6 +463,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Eliminare questa conversazione Hermes? Questa azione non può essere annullata."),
         "hermesSessionDeleteFailed": .text("Impossibile eliminare la conversazione."),
         "hermesSessionUpdateFailed": .text("Impossibile aggiornare questa chat. Riprova."),
+        "moveFolder": .text("Sposta cartella"),
+        "topLevel": .text("Livello superiore"),
+        "deleteFolderTitle": .text("Elimina cartella"),
+        "deleteFolderMessage": .text("Questa cartella e le sue associazioni verranno rimosse."),
+        "failedToRenameFolder": .text("Impossibile rinominare la cartella"),
+        "failedToMoveFolder": .text("Impossibile spostare la cartella"),
+        "failedToDeleteFolder": .text("Impossibile eliminare la cartella"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -520,6 +555,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("このHermesの会話を削除しますか？この操作は取り消せません。"),
         "hermesSessionDeleteFailed": .text("会話を削除できませんでした。"),
         "hermesSessionUpdateFailed": .text("このチャットを更新できませんでした。もう一度お試しください。"),
+        "moveFolder": .text("フォルダーを移動"),
+        "topLevel": .text("最上位"),
+        "deleteFolderTitle": .text("フォルダーを削除"),
+        "deleteFolderMessage": .text("このフォルダーとその割り当て参照が削除されます。"),
+        "failedToRenameFolder": .text("フォルダー名を変更できませんでした"),
+        "failedToMoveFolder": .text("フォルダーを移動できませんでした"),
+        "failedToDeleteFolder": .text("フォルダーの削除に失敗しました"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -605,6 +647,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("이 Hermes 대화를 삭제할까요? 이 작업은 취소할 수 없습니다."),
         "hermesSessionDeleteFailed": .text("대화를 삭제할 수 없습니다."),
         "hermesSessionUpdateFailed": .text("이 채팅을 업데이트할 수 없습니다. 다시 시도하세요."),
+        "moveFolder": .text("폴더 이동"),
+        "topLevel": .text("최상위"),
+        "deleteFolderTitle": .text("폴더 삭제"),
+        "deleteFolderMessage": .text("이 폴더와 할당 참조가 제거됩니다."),
+        "failedToRenameFolder": .text("폴더 이름을 변경하지 못했습니다"),
+        "failedToMoveFolder": .text("폴더를 이동하지 못했습니다"),
+        "failedToDeleteFolder": .text("폴더 삭제 실패"),
       ])
     case "nl":
       return (.oneOther, [
@@ -690,6 +739,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Dit Hermes-gesprek verwijderen? Dit kan niet ongedaan worden gemaakt."),
         "hermesSessionDeleteFailed": .text("Het gesprek kon niet worden verwijderd."),
         "hermesSessionUpdateFailed": .text("Deze chat kon niet worden bijgewerkt. Probeer het opnieuw."),
+        "moveFolder": .text("Map verplaatsen"),
+        "topLevel": .text("Bovenste niveau"),
+        "deleteFolderTitle": .text("Map verwijderen"),
+        "deleteFolderMessage": .text("Deze map en zijn toewijzingen worden verwijderd."),
+        "failedToRenameFolder": .text("Kan map niet hernoemen"),
+        "failedToMoveFolder": .text("Kan map niet verplaatsen"),
+        "failedToDeleteFolder": .text("Kan map niet verwijderen"),
       ])
     case "pl":
       return (.polish, [
@@ -775,6 +831,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Usunąć tę rozmowę Hermes? Tej operacji nie można cofnąć."),
         "hermesSessionDeleteFailed": .text("Nie można usunąć rozmowy."),
         "hermesSessionUpdateFailed": .text("Nie można zaktualizować tego czatu. Spróbuj ponownie."),
+        "moveFolder": .text("Przenieś folder"),
+        "topLevel": .text("Poziom główny"),
+        "deleteFolderTitle": .text("Usuń folder"),
+        "deleteFolderMessage": .text("Ten folder i jego przypisania zostaną usunięte."),
+        "failedToRenameFolder": .text("Nie udało się zmienić nazwy folderu"),
+        "failedToMoveFolder": .text("Nie udało się przenieść folderu"),
+        "failedToDeleteFolder": .text("Nie udało się usunąć folderu"),
       ])
     case "ru":
       return (.russian, [
@@ -860,6 +923,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Удалить этот разговор Hermes? Это действие нельзя отменить."),
         "hermesSessionDeleteFailed": .text("Не удалось удалить разговор."),
         "hermesSessionUpdateFailed": .text("Не удалось обновить этот чат. Повторите попытку."),
+        "moveFolder": .text("Переместить папку"),
+        "topLevel": .text("Верхний уровень"),
+        "deleteFolderTitle": .text("Удалить папку"),
+        "deleteFolderMessage": .text("Эта папка и ее ссылки будут удалены."),
+        "failedToRenameFolder": .text("Не удалось переименовать папку"),
+        "failedToMoveFolder": .text("Не удалось переместить папку"),
+        "failedToDeleteFolder": .text("Не удалось удалить папку"),
       ])
     case "sk":
       return (.czech, [
@@ -945,6 +1015,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Odstrániť túto konverzáciu Hermes? Túto akciu nemožno vrátiť späť."),
         "hermesSessionDeleteFailed": .text("Konverzáciu sa nepodarilo odstrániť."),
         "hermesSessionUpdateFailed": .text("Tento chat sa nepodarilo upraviť. Skúste to znova."),
+        "moveFolder": .text("Presunúť priečinok"),
+        "topLevel": .text("Najvyššia úroveň"),
+        "deleteFolderTitle": .text("Odstrániť priečinok"),
+        "deleteFolderMessage": .text("Tento priečinok a odkazy na jeho priradenia budú odstránené."),
+        "failedToRenameFolder": .text("Priečinok sa nepodarilo premenovať"),
+        "failedToMoveFolder": .text("Priečinok sa nepodarilo presunúť"),
+        "failedToDeleteFolder": .text("Priečinok sa nepodarilo odstrániť"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -1030,6 +1107,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("要删除此 Hermes 对话吗？此操作无法撤销。"),
         "hermesSessionDeleteFailed": .text("无法删除对话。"),
         "hermesSessionUpdateFailed": .text("无法更新此聊天。请重试。"),
+        "moveFolder": .text("移动文件夹"),
+        "topLevel": .text("顶层"),
+        "deleteFolderTitle": .text("删除文件夹"),
+        "deleteFolderMessage": .text("此文件夹及其分配引用将被删除。"),
+        "failedToRenameFolder": .text("重命名文件夹失败"),
+        "failedToMoveFolder": .text("移动文件夹失败"),
+        "failedToDeleteFolder": .text("无法删除文件夹"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -1115,6 +1199,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("要刪除此 Hermes 對話嗎？此操作無法復原。"),
         "hermesSessionDeleteFailed": .text("無法刪除對話。"),
         "hermesSessionUpdateFailed": .text("無法更新此聊天。請再試一次。"),
+        "moveFolder": .text("移動資料夾"),
+        "topLevel": .text("頂層"),
+        "deleteFolderTitle": .text("刪除文件夾"),
+        "deleteFolderMessage": .text("此文件夾及其分配引用將被刪除。"),
+        "failedToRenameFolder": .text("重新命名資料夾失敗"),
+        "failedToMoveFolder": .text("移動資料夾失敗"),
+        "failedToDeleteFolder": .text("無法刪除文件夾"),
       ])
     default:
       return (.oneOther, [
@@ -1200,6 +1291,13 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Delete this Hermes conversation? This cannot be undone."),
         "hermesSessionDeleteFailed": .text("Could not delete conversation."),
         "hermesSessionUpdateFailed": .text("Couldn't update this chat. Try again."),
+        "moveFolder": .text("Move Folder"),
+        "topLevel": .text("Top Level"),
+        "deleteFolderTitle": .text("Delete Folder"),
+        "deleteFolderMessage": .text("This folder and its assignment references will be removed."),
+        "failedToRenameFolder": .text("Failed to rename folder"),
+        "failedToMoveFolder": .text("Failed to move folder"),
+        "failedToDeleteFolder": .text("Failed to delete folder"),
       ])
     }
   }
@@ -1287,6 +1385,13 @@ extension ConduitStrings {
     ("hermesSessionDeleteMessage", \.hermesSessionDeleteMessage),
     ("hermesSessionDeleteFailed", \.hermesSessionDeleteFailed),
     ("hermesSessionUpdateFailed", \.hermesSessionUpdateFailed),
+    ("moveFolder", \.moveFolder),
+    ("topLevel", \.topLevel),
+    ("deleteFolderTitle", \.deleteFolderTitle),
+    ("deleteFolderMessage", \.deleteFolderMessage),
+    ("failedToRenameFolder", \.failedToRenameFolder),
+    ("failedToMoveFolder", \.failedToMoveFolder),
+    ("failedToDeleteFolder", \.failedToDeleteFolder),
   ]
 
   /// Archived
@@ -1700,4 +1805,39 @@ extension ConduitStrings {
   ///
   /// Error shown when pinning, archiving or hiding a Hermes chat fails.
   public var hermesSessionUpdateFailed: String { self.table.text("hermesSessionUpdateFailed") }
+
+  /// Move Folder
+  ///
+  /// Title for choosing a destination parent for a folder.
+  public var moveFolder: String { self.table.text("moveFolder") }
+
+  /// Top Level
+  ///
+  /// Option to move a folder to the top level.
+  public var topLevel: String { self.table.text("topLevel") }
+
+  /// Delete Folder
+  ///
+  /// Dialog title asking to confirm deletion of a folder.
+  public var deleteFolderTitle: String { self.table.text("deleteFolderTitle") }
+
+  /// This folder and its assignment references will be removed.
+  ///
+  /// Warning that deleting a folder will remove it and its associations.
+  public var deleteFolderMessage: String { self.table.text("deleteFolderMessage") }
+
+  /// Failed to rename folder
+  ///
+  /// Error shown when renaming a folder fails.
+  public var failedToRenameFolder: String { self.table.text("failedToRenameFolder") }
+
+  /// Failed to move folder
+  ///
+  /// Error shown when moving a folder fails.
+  public var failedToMoveFolder: String { self.table.text("failedToMoveFolder") }
+
+  /// Failed to delete folder
+  ///
+  /// Error notice when deleting a folder fails.
+  public var failedToDeleteFolder: String { self.table.text("failedToDeleteFolder") }
 }

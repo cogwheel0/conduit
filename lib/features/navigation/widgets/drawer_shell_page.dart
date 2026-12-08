@@ -253,6 +253,19 @@ class _SidebarOverlayDismissListenerState
       closeSidebarDrawerIfOverlay(context);
     });
     ref.listen(sidebarHistoryTabProvider, (_, _) => _historyRevision++);
+    // A folder gone from the list, deleted from any sidebar or another
+    // device, is no page for Back to return to.
+    ref.listen(foldersProvider, (previous, next) {
+      final before = previous?.asData?.value;
+      final after = next.asData?.value;
+      if (before == null || after == null) return;
+      final kept = {for (final folder in after) folder.id};
+      for (final folder in before) {
+        if (!kept.contains(folder.id)) {
+          NavigationService.forgetPath('/folder/${folder.id}');
+        }
+      }
+    });
     ref.listen(terminalDisplayFileProvider, (_, _) => _displayRequestedFile());
     ref.listen(
       terminalAvailableServersProvider,

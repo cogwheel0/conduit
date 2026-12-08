@@ -48,9 +48,75 @@ public func chatRowSwipes(_ actions: [ChatRowAction]) -> ChatRowSwipes {
     trailing: actions.contains(.delete) ? .delete : nil)
 }
 
+/// What a folder's row offers, in the order of the sidebar's folder menu
+/// (`_buildFolderActions` in lib/features/navigation/widgets/chats_drawer.dart).
+public enum FolderRowAction: Hashable, Sendable {
+  case newFolder, rename, move, delete
+}
+
+/// The menu of `folder`'s row, among the account's `folders`. Rename, Move
+/// and Delete are the owner's: the server refuses them on another user's
+/// folder, which takes a subfolder only with a write grant
+/// (`FolderSummary.canWrite`). Move shows only where there is somewhere to go.
+public func folderRowActions(_ folder: FolderSummary, in folders: [FolderSummary]) -> [FolderRowAction] {
+  if folder.shared { return folder.canWrite ? [.newFolder] : [] }
+  var actions: [FolderRowAction] = [.newFolder, .rename]
+  if folderIsNested(folder) || !folderMoveTargets(folder, in: folders).isEmpty { actions.append(.move) }
+  actions.append(.delete)
+  return actions
+}
+
+/// Whether `folder` is inside another: the host names the top level with no
+/// parent or an empty one.
+public func folderIsNested(_ folder: FolderSummary) -> Bool {
+  !(folder.parentId ?? "").isEmpty
+}
+
+/// Where `folder` can move, in tree order, A–Z at each level: the account's
+/// own folders but the one it is in now, never itself or a folder under it.
+/// The top level, where it is not there already, is offered beside these.
+public func folderMoveTargets(
+  _ folder: FolderSummary, in folders: [FolderSummary]
+) -> [ArchivedChatsModel.FolderTarget] {
+  let parents = Dictionary(folders.map { ($0.id, $0.parentId) }, uniquingKeysWith: { first, _ in first })
+  func isUnder(_ id: String) -> Bool {
+    var seen: Set<String> = []
+    var cursor = parents[id] ?? nil
+    while let at = cursor, seen.insert(at).inserted {
+      if at == folder.id { return true }
+      cursor = parents[at] ?? nil
+    }
+    return false
+  }
+  let eligible = folders.filter { !$0.shared && $0.id != folder.id && !isUnder($0.id) }
+  let known = Set(eligible.map(\.id))
+  var children: [String?: [FolderSummary]] = [:]
+  for candidate in eligible {
+    let parent = candidate.parentId.flatMap { known.contains($0) ? $0 : nil }
+    children[parent, default: []].append(candidate)
+  }
+  var targets: [ArchivedChatsModel.FolderTarget] = []
+  var seen: Set<String> = []
+  func walk(_ parent: String?, _ path: [String]) {
+    let sorted = (children[parent] ?? []).sorted {
+      $0.name.lowercased() < $1.name.lowercased()
+    }
+    for candidate in sorted where seen.insert(candidate.id).inserted {
+      let here = path + [candidate.name]
+      if candidate.id != folder.parentId {
+        targets.append(ArchivedChatsModel.FolderTarget(id: candidate.id, path: here))
+      }
+      walk(candidate.id, here)
+    }
+  }
+  walk(nil, [])
+  return targets
+}
+
 /// An action on a chat that did not happen, to say so.
 public enum ChatActionFailure: Equatable, Sendable {
   case archive, unarchive, pin, delete, rename, markUnread, duplicate, move, createFolder
+  case renameFolder, moveFolder, deleteFolder
   case generateTitle
   /// A pull to refresh failed with the list already shown.
   case refresh
