@@ -1414,21 +1414,38 @@ extension ChatListModelTests {
     XCTAssertEqual(model.failure, .deleteFolder)
     XCTAssertEqual(host.params(Methods.FoldersDelete.self), [FolderRef(folderId: "k")])
 
-    // A list shown while a refused delete was out is newer than the reads
-    // kept for it: the folders put back are asked again.
+    // A list shown while a refused delete was out leaves the reads kept for
+    // it as they were, unless it changed a folder's listed chats: that
+    // folder is asked again.
     host.answer(
       Methods.ChatsFolder.self, FolderContents(folder: kites, chats: [chat("a", folderId: "k")]))
-    host.hold(Methods.FoldersDelete.self)
-    let asked = host.params(Methods.ChatsFolder.self).filter { $0.folderId == "k" }.count
-    let overtaken = Task { await model.deleteFolder("k") }
-    await settle()
+    func asks(_ folder: String) -> Int {
+      host.params(Methods.ChatsFolder.self).filter { $0.folderId == folder }.count
+    }
+    for moved in [false, true] {
+      host.hold(Methods.FoldersDelete.self)
+      let (kitesAsked, knotsAsked) = (asks("k"), asks("n"))
+      let overtaken = Task { await model.deleteFolder("k") }
+      await settle()
+      // Unrelated, or with the chat in Kites moved out of it meanwhile.
+      host.answer(
+        Methods.ChatsList.self,
+        list(
+          [chat("a", folderId: moved ? nil : "k"), chat("b", folderId: "n"), chat("r")],
+          folders: [kites, knots, tides]))
+      changed()
+      await model.settled()
+      await settle()
+      host.release(Methods.FoldersDelete.self)
+      await overtaken.value
+      await settle()
+      XCTAssertEqual(asks("k"), kitesAsked + (moved ? 1 : 0))
+      XCTAssertEqual(asks("n"), knotsAsked, "Knots' chats did not change")
+    }
+    host.answer(Methods.ChatsList.self, list(chats, folders: [kites, knots, tides]))
     changed()
     await model.settled()
     await settle()
-    host.release(Methods.FoldersDelete.self)
-    await overtaken.value
-    await settle()
-    XCTAssertEqual(host.params(Methods.ChatsFolder.self).filter { $0.folderId == "k" }.count, asked + 1)
 
     // Deleted: its chats go where the server puts them, out of any folder.
     model.failure = nil
