@@ -1,16 +1,39 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
+import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/chunked_block_column.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/details_block_widget.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+Widget _harness(Widget child) => ProviderScope(
+  child: MaterialApp(
+    theme: AppTheme.light(TweakcnThemes.conduit),
+    localizationsDelegates: conduitLocalizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(body: child),
+  ),
+);
+
+String _manyParagraphs(int count) {
+  final buffer = StringBuffer();
+  for (var i = 0; i < count; i++) {
+    buffer.writeln('Paragraph $i with **bold** and `code`.');
+    buffer.writeln();
+  }
+  return buffer.toString();
+}
+
 void main() {
   testWidgets(
-    'reasoning sheet wraps body in SelectionArea and copies thinking text',
+    'reasoning sheet enables selection once settled and copies thinking text',
     (tester) async {
       String? copiedText;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -30,7 +53,7 @@ void main() {
         );
       });
 
-      const thinkingText = 'Step 1: check inputs.\nStep 2: compute result.';
+      const thinkingText = 'Step 1: check inputs.\n\nStep 2: compute result.';
       const detailsData = CompiledMarkdownDetailsData(
         summaryText: 'Thought for 4 seconds',
         bodyMarkdown: thinkingText,
@@ -46,14 +69,13 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light(TweakcnThemes.conduit),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: MarkdownDetailsBlock(
-              detailsData: detailsData,
-              bodyBuilder: (context, data) => Text(data.bodyMarkdown),
+        _harness(
+          MarkdownDetailsBlock(
+            detailsData: detailsData,
+            bodyBuilder: (context, data) => ConduitMarkdownWidget(
+              compiledDocument: compilePreparedMarkdownSync(
+                prepareMarkdownContent(data.bodyMarkdown, streaming: false),
+              ),
             ),
           ),
         ),
@@ -76,6 +98,97 @@ void main() {
 
       // Flush the copy-confirmation reset timer before teardown.
       await tester.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets(
+    'large settled reasoning sheet defers SelectionArea until chunked inflation completes',
+    (tester) async {
+      final bodyMarkdown = _manyParagraphs(
+        markdownChunkedPartInflationThreshold + 32,
+      );
+      final compiled = compilePreparedMarkdownSync(
+        prepareMarkdownContent(bodyMarkdown, streaming: false),
+      );
+      check(
+        compiled.blocks.length,
+      ).isGreaterThan(markdownChunkedPartInflationThreshold);
+
+      final detailsData = CompiledMarkdownDetailsData(
+        summaryText: 'Thought for 9 seconds',
+        bodyMarkdown: bodyMarkdown,
+        bodyStartIndex: 0,
+        hasBody: true,
+        kind: CompiledMarkdownDetailsKind.reasoning,
+        type: 'reasoning',
+        name: '',
+        isDone: true,
+        isPending: false,
+        durationSeconds: 9,
+        hasDuration: true,
+      );
+
+      await tester.pumpWidget(
+        _harness(
+          MarkdownDetailsBlock(
+            detailsData: detailsData,
+            bodyBuilder: (context, data) =>
+                ConduitMarkdownWidget(compiledDocument: compiled),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('Thought for'));
+      // Pump until the tracked sheet route mounts ChunkedBlockColumn (ThemedSheets
+      // defers presentation by one frame for native chrome handoff).
+      await tester.pump();
+      await tester.pump();
+      check(tester.any(find.byType(ChunkedBlockColumn))).isTrue();
+      check(tester.any(find.byType(SelectionArea))).isFalse();
+
+      // Once chunked inflation completes, SelectionArea turns on cleanly.
+      await tester.pumpAndSettle();
+      check(tester.any(find.byType(SelectionArea))).isTrue();
+    },
+  );
+
+  testWidgets(
+    'deferred heavy details sheet keeps SelectionArea off while updating',
+    (tester) async {
+      const detailsData = CompiledMarkdownDetailsData(
+        summaryText: 'Thought for 2 seconds',
+        bodyMarkdown: 'Working through options.',
+        bodyStartIndex: 0,
+        hasBody: true,
+        kind: CompiledMarkdownDetailsKind.reasoning,
+        type: 'reasoning',
+        name: '',
+        isDone: true,
+        isPending: false,
+        durationSeconds: 2,
+        hasDuration: true,
+      );
+
+      await tester.pumpWidget(
+        _harness(
+          MarkdownDetailsBlock(
+            detailsData: detailsData,
+            deferHeavyContent: true,
+            bodyBuilder: (context, data) => ConduitMarkdownWidget(
+              compiledDocument: compilePreparedMarkdownSync(
+                prepareMarkdownContent(data.bodyMarkdown, streaming: false),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('Thought for'));
+      await tester.pumpAndSettle();
+
+      check(tester.any(find.byType(SelectionArea))).isFalse();
     },
   );
 }

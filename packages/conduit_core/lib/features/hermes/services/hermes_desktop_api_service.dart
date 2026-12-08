@@ -677,8 +677,11 @@ final class HermesDesktopApiService
     this.pendingCompactionDeadline = const Duration(minutes: 15),
     @visibleForTesting
     this.nativeSignInTimeout = const Duration(minutes: 5),
+    @visibleForTesting
+    Future<HttpServer> Function()? bindLoopbackServer,
   }) : _openExternalUrl = openExternalUrl ?? const NullOpenExternalUrlPort(),
        _browserAuth = browserAuth ?? const NullBrowserAuthPort(),
+       _bindLoopbackServer = bindLoopbackServer,
        _readStoredTokens = readStoredTokens,
        _guardTokens = guardTokens,
        _dashboardBridgeFactory = dashboardBridgeFactory,
@@ -742,6 +745,8 @@ final class HermesDesktopApiService
   /// How long native PKCE sign-in waits for the browser sheet or loopback
   /// callback before cancelling the flow instead of hanging indefinitely.
   final Duration nativeSignInTimeout;
+
+  final Future<HttpServer> Function()? _bindLoopbackServer;
 
   /// Supplies the WebView-backed dashboard bridge, when the host has one.
   final HermesDashboardBridgeFactory? _dashboardBridgeFactory;

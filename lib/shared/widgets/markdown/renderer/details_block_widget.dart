@@ -13,6 +13,7 @@ import '../../themed_sheets.dart';
 import '../../web_content_embed.dart';
 import '../../../theme/theme_extensions.dart';
 import '../compiled_markdown_document.dart';
+import '../markdown_render_gate.dart';
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import '../markdown_config.dart';
@@ -343,7 +344,9 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
                         ),
                       ),
                       Expanded(
-                        child: SelectionArea(
+                        child: _DetailsSheetSelectionGate(
+                          isSelectionAllowed:
+                              !_isPending && !_deferHeavyContent,
                           child: CustomScrollView(
                             key: _isReasoning
                                 ? const ValueKey<String>(
@@ -849,6 +852,76 @@ ReasoningHeader resolveReasoningHeader(CompiledMarkdownDetailsData data) {
   }
 
   return const ReasoningHeaderThoughts();
+}
+
+/// Defers [SelectionArea] in a details sheet until the first frame has allowed
+/// any nested [ChunkedBlockColumn] to register on [_renderGate], all chunked
+/// inflation has finished, and the block is no longer receiving live updates.
+class _DetailsSheetSelectionGate extends StatefulWidget {
+  const _DetailsSheetSelectionGate({
+    required this.isSelectionAllowed,
+    required this.child,
+  });
+
+  final bool isSelectionAllowed;
+  final Widget child;
+
+  @override
+  State<_DetailsSheetSelectionGate> createState() =>
+      _DetailsSheetSelectionGateState();
+}
+
+class _DetailsSheetSelectionGateState
+    extends State<_DetailsSheetSelectionGate> {
+  final MarkdownRenderGate _renderGate = MarkdownRenderGate();
+  final GlobalKey _contentKey = GlobalKey();
+  var _initialFrameSettled = false;
+  var _rebuildScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _renderGate.addListener(_scheduleRebuild);
+    _scheduleRebuild(markInitialSettled: true);
+  }
+
+  @override
+  void dispose() {
+    _renderGate
+      ..removeListener(_scheduleRebuild)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _scheduleRebuild({bool markInitialSettled = false}) {
+    if (markInitialSettled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _initialFrameSettled = true);
+      });
+      return;
+    }
+    if (!mounted || _rebuildScheduled) return;
+    _rebuildScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _rebuildScheduled = false;
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scoped = KeyedSubtree(
+      key: _contentKey,
+      child: MarkdownRenderGateScope(gate: _renderGate, child: widget.child),
+    );
+    if (!widget.isSelectionAllowed ||
+        !_initialFrameSettled ||
+        !_renderGate.isComplete) {
+      return scoped;
+    }
+    return SelectionArea(child: scoped);
+  }
 }
 
 class _SheetCopyButton extends StatefulWidget {

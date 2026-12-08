@@ -151,7 +151,9 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
     final state = oidcRandomToken();
     final verifier = oidcRandomToken(byteCount: 64);
     final challenge = oidcS256Challenge(verifier);
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final server = _bindLoopbackServer != null
+        ? await _bindLoopbackServer()
+        : await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final redirectUri = Uri.parse('http://127.0.0.1:${server.port}/callback');
     final authorize = _uri('/auth/native/authorize').replace(
       queryParameters: {
@@ -243,20 +245,20 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
       }
     });
     try {
-      final result = await _browserAuth
-          .authorize(authorize, redirectUri: appRedirect)
-          .timeout(
-            nativeSignInTimeout,
-            onTimeout: () async {
-              try {
-                await _browserAuth.cancel();
-              } catch (_) {}
-              throw TimeoutException(
-                'Hermes sign-in timed out waiting for the local callback.',
-                nativeSignInTimeout,
-              );
-            },
-          );
+      final BrowserAuthResult result;
+      try {
+        result = await _browserAuth
+            .authorize(authorize, redirectUri: appRedirect)
+            .timeout(nativeSignInTimeout);
+      } on TimeoutException {
+        try {
+          await _browserAuth.cancel();
+        } catch (_) {}
+        throw TimeoutException(
+          'Hermes sign-in timed out waiting for the local callback.',
+          nativeSignInTimeout,
+        );
+      }
       if (result.outcome == BrowserAuthOutcome.cancelled) return null;
       // A sheet can end on the app's redirect only after the listener sent
       // it there, which settled the callback first.
