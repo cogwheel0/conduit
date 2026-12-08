@@ -8767,6 +8767,9 @@ pub struct HermesSessionSearchHitDto {
     pub snippet: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at_ms: Option<i64>,
+    /// Set aside in the list's Archived row: its menu offers Unarchive.
+    #[serde(default)]
+    pub archived: bool,
 }
 
 /// Reply to `hermes.sessions.search`.

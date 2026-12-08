@@ -152,6 +152,74 @@ void main() {
       expect(mac.hits.map((hit) => hit.sessionId), ['tip-2', 'tip-3']);
     });
 
+    test('a hit says whether its session is archived, found by its text '
+        'or by its title', () async {
+      gateway.rest['GET /api/sessions/search'] = (uri, _) => (
+        200,
+        {
+          'results': [
+            {'session_id': 'tip-4', 'title': 'Old ferry log', 'archived': true},
+            {'session_id': 'tip-5', 'title': 'Ferry fares'},
+          ],
+        },
+      );
+      final found = await hermes.search(
+        const HermesSessionSearch(query: 'ferry', matchTitles: true),
+      );
+      expect({for (final hit in found.hits) hit.sessionId: hit.archived}, {
+        'tip-4': true,
+        'tip-5': false,
+      });
+
+      gateway.rest['GET /api/sessions'] = (uri, _) => (
+        200,
+        {
+          'sessions': uri.queryParameters['archived'] == 'only'
+              ? [
+                  {'id': 'stored-7', 'title': 'Ferry notes', 'archived': true},
+                ]
+              : <Object?>[],
+        },
+      );
+      gateway.rest['GET /api/sessions/search'] = (_, _) =>
+          (404, {'detail': 'Not Found'});
+      await hermes.sessions();
+      final titles = await hermes.search(
+        const HermesSessionSearch(query: 'ferry', matchTitles: true),
+      );
+      expect(titles.hits.single.sessionId, 'stored-7');
+      expect(titles.hits.single.archived, isTrue);
+    });
+
+    test('a title search after a refresh that failed still matches the '
+        'sessions the list last held', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+        {'id': 'stored-2', 'title': 'Tide tables'},
+      ]);
+      gateway.rest['GET /api/sessions/search'] = (_, _) =>
+          (404, {'detail': 'Not Found'});
+      // A failed read gives up at once here, not after Riverpod's retries.
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [hermesApiServiceProvider.overrideWith((ref) => current)],
+      );
+      addTearDown(container.dispose);
+      final hermes = HermesService(container, events: EventBus());
+      addTearDown(hermes.dispose);
+      await hermes.sessions();
+      gateway.rest['GET /api/sessions'] = (_, _) =>
+          (503, {'detail': 'Gateway away'});
+      await expectLater(hermes.sessions(), throwsA(anything));
+
+      final found = await hermes.search(
+        const HermesSessionSearch(query: 'ferry', matchTitles: true),
+      );
+
+      expect(found.titlesOnly, HermesSearchTitlesOnly.noServerSearch);
+      expect(found.hits.map((hit) => hit.sessionId), ['stored-1']);
+    });
+
     test('matches the listed titles where the gateway has no search, when '
         'asked, as the phone does', () async {
       listing([

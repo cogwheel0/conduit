@@ -1607,6 +1607,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         sessionId: 's6',
         chatId: 'local:hermes_s6',
         title: 'Ferry times',
+        archived: true,
       ),
     ],
     titlesOnly: HermesSearchTitlesOnly.unreachable,

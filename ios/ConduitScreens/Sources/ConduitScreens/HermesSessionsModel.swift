@@ -22,6 +22,8 @@ public enum HermesActionFailure: Equatable, Sendable {
   /// Pin, archive or hide, or undoing one.
   case update
   case fork, rename, delete
+  /// A pull to refresh failed with the list already shown.
+  case refresh
 }
 
 /// What an action that did happen has to say: a hidden session is found in
@@ -275,7 +277,8 @@ public final class HermesSessionsModel: ObservableObject {
   }
 
   /// Pull to refresh: Hermes reads its lists again (`hermes.sessions` does
-  /// each time); with a query, the search is asked again.
+  /// each time), then, with a query, the search; a failed read keeps the
+  /// rows and says so.
   public func refresh() async {
     switch connection {
     case .disconnected(.refused), .disconnected(.handshakeFailed):
@@ -284,9 +287,13 @@ public final class HermesSessionsModel: ObservableObject {
     default:
       break
     }
-    guard query.isEmpty else { return await searchNow() }
+    // The lists first, also during a search: a title match reads them.
     relist()
     await settled()
+    // The rows stay, and a failed read does not change them: say it over
+    // them, as the Archived panel does.
+    if loaded, loadError != nil { failure = .refresh }
+    if !query.isEmpty { await searchNow() }
   }
 
   /// Opens or closes Archived, here only, as the Flutter sidebar does.
@@ -593,7 +600,8 @@ public final class HermesSessionsModel: ObservableObject {
           known[hit.sessionId]
           ?? HermesSessionDto(
             id: hit.sessionId, chatId: hit.chatId, title: hit.title,
-            listTitle: hit.title.isEmpty ? nil : hit.title, updatedAtMs: hit.updatedAtMs)
+            listTitle: hit.title.isEmpty ? nil : hit.title, updatedAtMs: hit.updatedAtMs,
+            archived: hit.archived)
         rows.append(line(session, inSearch: true))
       }
     }

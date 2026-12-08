@@ -3201,7 +3201,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "chatId": "local:hermes_s6",
       "title": "Ferry times",
       "snippet": "the >>>ferry<<< leaves at nine",
-      "updatedAtMs": 1767225600000
+      "updatedAtMs": 1767225600000,
+      "archived": false
     }
   ],
   "offered": true
@@ -3226,7 +3227,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "sessionId": "s6",
       "chatId": "local:hermes_s6",
-      "title": "Ferry times"
+      "title": "Ferry times",
+      "archived": true
     }
   ],
   "offered": false,
@@ -3237,7 +3239,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "sessionId": "s7",
   "chatId": "local:hermes_s7",
-  "title": ""
+  "title": "",
+  "archived": false
 }''',
 
   'hermesCheckpointDto': r'''

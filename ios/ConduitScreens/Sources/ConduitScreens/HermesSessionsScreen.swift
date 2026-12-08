@@ -788,6 +788,7 @@
         case .fork: strings.hermesSessionForkFailed
         case .rename: strings.hermesSessionRenameFailed
         case .delete: strings.hermesSessionDeleteFailed
+        case .refresh: strings.hermesConversationsLoadError
         }
       say(message, done: done)
     }

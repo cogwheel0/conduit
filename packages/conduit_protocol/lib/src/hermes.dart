@@ -305,6 +305,9 @@ abstract class HermesSessionSearchHitDto with _$HermesSessionSearchHitDto {
     /// The words around the match, as the gateway's index produced them.
     String? snippet,
     int? updatedAtMs,
+
+    /// Set aside in the list's Archived row: its menu offers Unarchive.
+    @Default(false) bool archived,
   }) = _HermesSessionSearchHitDto;
 
   factory HermesSessionSearchHitDto.fromJson(Map<String, dynamic> json) =>

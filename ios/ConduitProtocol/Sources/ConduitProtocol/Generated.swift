@@ -20812,19 +20812,23 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
   /// The words around the match, as the gateway's index produced them.
   public var snippet: String?
   public var updatedAtMs: Int?
+  /// Set aside in the list's Archived row: its menu offers Unarchive.
+  public var archived: Bool
 
   public init(
     sessionId: String,
     chatId: String,
     title: String = "",
     snippet: String? = nil,
-    updatedAtMs: Int? = nil
+    updatedAtMs: Int? = nil,
+    archived: Bool = false
   ) {
     self.sessionId = sessionId
     self.chatId = chatId
     self.title = title
     self.snippet = snippet
     self.updatedAtMs = updatedAtMs
+    self.archived = archived
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -20833,6 +20837,7 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
     case title
     case snippet
     case updatedAtMs
+    case archived
   }
 
   public init(from decoder: Decoder) throws {
@@ -20842,6 +20847,7 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
     self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
     self.snippet = try container.decodeIfPresent(String.self, forKey: .snippet)
     self.updatedAtMs = try container.decodeIfPresent(Int.self, forKey: .updatedAtMs)
+    self.archived = try container.decodeIfPresent(Bool.self, forKey: .archived) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -20851,6 +20857,7 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
     try container.encode(self.title, forKey: .title)
     try container.encodeIfPresent(self.snippet, forKey: .snippet)
     try container.encodeIfPresent(self.updatedAtMs, forKey: .updatedAtMs)
+    try container.encode(self.archived, forKey: .archived)
   }
 }
 

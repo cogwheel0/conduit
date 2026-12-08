@@ -3,7 +3,8 @@
     {
       "sessionId": "s6",
       "chatId": "local:hermes_s6",
-      "title": "Ferry times"
+      "title": "Ferry times",
+      "archived": true
     }
   ],
   "offered": false,

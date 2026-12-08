@@ -1135,6 +1135,7 @@ final class HermesService {
                   title: hit.title,
                   snippet: hit.snippet,
                   updatedAtMs: hit.updatedAt?.millisecondsSinceEpoch,
+                  archived: hit.archived,
                 ),
           ],
         );
@@ -1150,14 +1151,26 @@ final class HermesService {
   ) async {
     final generation = _serverGeneration;
     final listed = <HermesSessionSummary>[];
-    for (final list in [
-      hermesSessionsProvider.future,
-      hermesArchivedSessionsProvider.future,
+    for (final (future, held) in [
+      (
+        hermesSessionsProvider.future,
+        () => _container.read(hermesSessionsProvider).value,
+      ),
+      (
+        hermesArchivedSessionsProvider.future,
+        () => _container.read(hermesArchivedSessionsProvider).value,
+      ),
     ]) {
       try {
-        listed.addAll(await readSettled(_container, list));
+        listed.addAll(await readSettled(_container, future));
       } on Object {
-        // A list that cannot be read has no titles to match.
+        // A read that failed (offline) leaves the rows the list last held,
+        // which the windows still show: their titles match, while that
+        // list was this connection's (`_rowsOf` on the phone).
+        final rows = held();
+        if (rows != null && identical(hermesSessionListOwner(rows), service)) {
+          listed.addAll(rows);
+        }
       }
     }
     if (generation != _serverGeneration ||
@@ -1181,6 +1194,7 @@ final class HermesService {
             chatId: hermesChatId(session.id),
             title: session.title,
             updatedAtMs: session.updatedAt?.millisecondsSinceEpoch,
+            archived: session.archived,
           ),
       ],
     );

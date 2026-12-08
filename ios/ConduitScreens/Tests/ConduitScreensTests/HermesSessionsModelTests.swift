@@ -389,6 +389,55 @@ final class HermesSessionsModelTests: XCTestCase {
     XCTAssertEqual(ids(model), ["hit:c"])
     model.notice = nil
   }
+
+  /// A hit no list holds is drawn from the hit, archived state included,
+  /// so its menu offers Unarchive.
+  func testAnArchivedHitNoListHoldsOffersUnarchive() async {
+    let model = await opened(HermesSessions(sessions: [session("a")]))
+    var old = hit("old")
+    old.archived = true
+    host.answer(Methods.HermesSessionsSearch.self, HermesSessionSearchResults(hits: [old], offered: true))
+    model.search("ferry")
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(line(model, "hit:old")?.actions, [.unarchive, .hide, .fork, .rename, .delete])
+  }
+
+  /// Pulled during a search, the lists are read again first, then the
+  /// search: a title match reads the lists.
+  func testPullingDuringASearchReadsTheListsThenTheSearch() async {
+    let model = await opened(HermesSessions(sessions: [session("a")]))
+    host.answer(Methods.HermesSessionsSearch.self, HermesSessionSearchResults(hits: [hit("a")], offered: true))
+    model.search("ferry")
+    await settle()
+    clock.advance()
+    await settle()
+    let before = host.calls.count
+
+    await model.refresh()
+
+    XCTAssertEqual(
+      host.calls.dropFirst(before).map(\.method), ["hermes.sessions", "hermes.sessions.search"])
+  }
+
+  /// A pull that fails with the list shown keeps the rows and says so.
+  func testAFailedPullKeepsTheRowsAndSaysSo() async {
+    let model = await opened(HermesSessions(sessions: [session("a")]))
+    host.fail(Methods.HermesSessions.self, .daemonUnavailable)
+
+    await model.refresh()
+
+    XCTAssertEqual(model.content, .rows)
+    XCTAssertEqual(ids(model), ["header:conversations", "session:a"])
+    XCTAssertEqual(model.failure, .refresh)
+
+    // One that works says nothing.
+    model.failure = nil
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("a")]))
+    await model.refresh()
+    XCTAssertNil(model.failure)
+  }
 }
 
 @MainActor
