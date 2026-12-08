@@ -66,7 +66,10 @@ fn the_sidebar_and_palette_are_voiceover_operable() {
         ("Button", "Hide Sidebar"),
         ("Button", "Settings"),
         ("Button", "Sync Now"),
-        ("Button", "Avery Example"),
+        // The account row opens the account menu: a pop-up button (AppKit's
+        // AXPopUpButton, which VoiceOver says opens a menu), named for the
+        // account.
+        ("ComboBox", "Avery Example"),
         ("TreeItem", "Garden"),
         ("TreeItem", "Sourdough starter schedule"),
     ] {
