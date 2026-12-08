@@ -71,12 +71,39 @@ const Map<String, OpenWebUiAdminSettingKind> openWebUiAdminSettingKinds = {
 };
 
 /// The value of a setting that, when a save turns it to that value, asks
-/// first: anyone may then create an account, new accounts are admins, or
-/// everyone signed in (pending accounts too) sees the admin contact.
+/// first: anyone may then create an account, new accounts are admins,
+/// everyone signed in (pending accounts too) sees the admin contact, or
+/// everyone's encrypted conversations in progress end.
 const Map<String, Object> openWebUiAdminSettingAsksWhen = {
   'ENABLE_SIGNUP': true,
   'DEFAULT_USER_ROLE': 'admin',
   'SHOW_ADMIN_DETAILS': true,
+  'ENABLE_CHANNELS': false,
+  'ENABLE_ENCRYPTED_CHANNELS': false,
+};
+
+/// Settings in [openWebUiAdminSettingAsksWhen] that ask only while a read
+/// holds these others on. Encrypted conversations run only while both
+/// Channels and Encrypted Channels are on: with either off the server
+/// admits nobody and ends any session at its next sweep
+/// (`socket/encryption.py` `eligible_users`, `prune`, `sweep`), so turning
+/// the other off ends nothing.
+const Map<String, Set<String>> openWebUiAdminSettingAsksWhileOn = {
+  'ENABLE_CHANNELS': {'ENABLE_ENCRYPTED_CHANNELS'},
+  'ENABLE_ENCRYPTED_CHANNELS': {'ENABLE_CHANNELS'},
+};
+
+/// The settings that ask first with [read] as the server holds it, each
+/// with the value that asks: the ones in [openWebUiAdminSettingAsksWhen]
+/// that the read holds, but for one whose
+/// [openWebUiAdminSettingAsksWhileOn] settings the read doesn't hold on.
+Map<String, Object> openWebUiAdminSettingsAsking(Map<String, Object?> read) => {
+  for (final MapEntry(:key, :value) in openWebUiAdminSettingAsksWhen.entries)
+    if (read.containsKey(key) &&
+        (openWebUiAdminSettingAsksWhileOn[key] ?? const <String>{}).every(
+          (other) => read[other] == true,
+        ))
+      key: value,
 };
 
 /// The admin config's two-step policy fields (`utils/mfa.py`

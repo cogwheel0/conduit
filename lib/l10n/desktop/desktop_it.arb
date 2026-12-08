@@ -2582,5 +2582,7 @@
   "desktopAdminWebUiUrlHelp": "L’indirizzo pubblico del server, usato per i link nelle notifiche.",
   "desktopAdminNoLimit": "Nessun limite",
   "desktopAdminServerDefault": "Predefinito del server",
-  "desktopAdminLimitInvalid": "Inserisci un numero intero maggiore di 0 o lascia il campo vuoto."
+  "desktopAdminLimitInvalid": "Inserisci un numero intero maggiore di 0 o lascia il campo vuoto.",
+  "desktopAdminSettingsAskEncryptedTitle": "Chiudere le conversazioni cifrate di tutti?",
+  "desktopAdminSettingsAskEncrypted": "Le conversazioni cifrate in corso di tutti vengono chiuse. Il server non ne conserva alcun contenuto."
 }

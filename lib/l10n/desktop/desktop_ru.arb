@@ -2582,5 +2582,7 @@
   "desktopAdminWebUiUrlHelp": "Публичный адрес сервера, используемый в ссылках в уведомлениях.",
   "desktopAdminNoLimit": "Без ограничения",
   "desktopAdminServerDefault": "По умолчанию сервера",
-  "desktopAdminLimitInvalid": "Введите целое число больше 0 или оставьте поле пустым."
+  "desktopAdminLimitInvalid": "Введите целое число больше 0 или оставьте поле пустым.",
+  "desktopAdminSettingsAskEncryptedTitle": "Завершить зашифрованные беседы у всех?",
+  "desktopAdminSettingsAskEncrypted": "Идущие зашифрованные беседы у всех завершатся. Сервер не хранит ничего из их содержимого."
 }

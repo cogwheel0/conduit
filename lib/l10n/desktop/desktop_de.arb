@@ -2582,5 +2582,7 @@
   "desktopAdminWebUiUrlHelp": "Die öffentliche Adresse des Servers, für Links in Mitteilungen.",
   "desktopAdminNoLimit": "Keine Grenze",
   "desktopAdminServerDefault": "Standard des Servers",
-  "desktopAdminLimitInvalid": "Gib eine ganze Zahl über 0 ein oder lass das Feld leer."
+  "desktopAdminLimitInvalid": "Gib eine ganze Zahl über 0 ein oder lass das Feld leer.",
+  "desktopAdminSettingsAskEncryptedTitle": "Verschlüsselte Unterhaltungen aller beenden?",
+  "desktopAdminSettingsAskEncrypted": "Die laufenden verschlüsselten Unterhaltungen aller werden beendet. Der Server bewahrt nichts von ihrem Inhalt auf."
 }

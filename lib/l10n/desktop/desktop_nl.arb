@@ -2582,5 +2582,7 @@
   "desktopAdminWebUiUrlHelp": "Het openbare adres van de server, gebruikt voor links in meldingen.",
   "desktopAdminNoLimit": "Geen limiet",
   "desktopAdminServerDefault": "Standaard van de server",
-  "desktopAdminLimitInvalid": "Voer een geheel getal boven 0 in of laat het veld leeg."
+  "desktopAdminLimitInvalid": "Voer een geheel getal boven 0 in of laat het veld leeg.",
+  "desktopAdminSettingsAskEncryptedTitle": "Versleutelde gesprekken van iedereen beëindigen?",
+  "desktopAdminSettingsAskEncrypted": "De versleutelde gesprekken die bezig zijn, eindigen voor iedereen. De server bewaart niets van hun inhoud."
 }

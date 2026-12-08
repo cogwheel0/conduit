@@ -8308,5 +8308,9 @@
   "desktopAdminServerDefault": "Server Default",
   "@desktopAdminServerDefault": {"description": "Admin Panel › Settings › General: shown in an empty skill limit's field: the server's default applies."},
   "desktopAdminLimitInvalid": "Enter a whole number above 0, or leave it empty.",
-  "@desktopAdminLimitInvalid": {"description": "Admin Panel › Settings › General: under a limit's field when what is typed is not a whole number above 0; Save waits until it is, or the field is empty."}
+  "@desktopAdminLimitInvalid": {"description": "Admin Panel › Settings › General: under a limit's field when what is typed is not a whole number above 0; Save waits until it is, or the field is empty."},
+  "desktopAdminSettingsAskEncryptedTitle": "End Everyone’s Encrypted Conversations?",
+  "@desktopAdminSettingsAskEncryptedTitle": {"description": "Admin Panel › Settings › General: title of the question before a Save that turns Channels or Encrypted Channels off while both are on; Cancel is the default."},
+  "desktopAdminSettingsAskEncrypted": "Everyone’s encrypted conversations in progress end. The server keeps none of their content.",
+  "@desktopAdminSettingsAskEncrypted": {"description": "Admin Panel › Settings › General: the question's line before a Save that turns Channels or Encrypted Channels off while both are on: every encrypted conversation in progress ends, for everyone, and the server keeps none of their content (say nothing about what people's apps keep)."}
 }

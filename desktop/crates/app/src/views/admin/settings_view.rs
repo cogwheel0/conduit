@@ -369,6 +369,7 @@ impl AdminWindow {
             Ask::SignUps => l.desktop_admin_settings_ask_sign_ups_title(&server),
             Ask::AdminRole => l.desktop_admin_settings_ask_admin_title(),
             Ask::Contact => l.desktop_admin_settings_ask_contact_title(),
+            Ask::EncryptedChats => l.desktop_admin_settings_ask_encrypted_title(),
         };
         let message = asked
             .asks
@@ -377,6 +378,7 @@ impl AdminWindow {
                 Ask::SignUps => l.desktop_admin_settings_ask_sign_ups(&server),
                 Ask::AdminRole => l.desktop_admin_settings_ask_admin(),
                 Ask::Contact => l.desktop_admin_settings_ask_contact(),
+                Ask::EncryptedChats => l.desktop_admin_settings_ask_encrypted(),
             })
             .collect::<Vec<_>>()
             .join("\n\n");

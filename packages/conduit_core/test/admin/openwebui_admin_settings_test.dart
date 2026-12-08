@@ -124,6 +124,45 @@ void main() {
     },
   );
 
+  test(
+    'turning Channels or Encrypted Channels off asks first only while the '
+    'server holds both on, so encrypted conversations can be in progress',
+    () {
+      // (Channels, Encrypted Channels held) → the settings that ask, and
+      // when. With one off, the other asks nothing; the one held off keeps
+      // its value, which a draft can't turn it to (the server holds it).
+      final rows = <(bool, bool), Map<String, Object>>{
+        (true, true): {
+          'ENABLE_CHANNELS': false,
+          'ENABLE_ENCRYPTED_CHANNELS': false,
+        },
+        (true, false): {'ENABLE_ENCRYPTED_CHANNELS': false},
+        (false, true): {'ENABLE_CHANNELS': false},
+        (false, false): {},
+      };
+      for (final MapEntry(key: (channels, encrypted), value: asking)
+          in rows.entries) {
+        final read = {
+          ..._config(),
+          'ENABLE_CHANNELS': channels,
+          'ENABLE_ENCRYPTED_CHANNELS': encrypted,
+        };
+        check(because: 'channels $channels, encrypted $encrypted', {
+          for (final MapEntry(:key, :value) in openWebUiAdminSettingsAsking(
+            read,
+          ).entries)
+            if (key.contains('CHANNELS')) key: value,
+        }).deepEquals(asking);
+      }
+      // Authentication's ask whatever the server holds.
+      check(openWebUiAdminSettingsAsking(_config()))
+          .containsKey('ENABLE_SIGNUP');
+      // A field the read doesn't hold asks nothing.
+      check(openWebUiAdminSettingsAsking(_config()..remove('ENABLE_SIGNUP')))
+          .not((it) => it.containsKey('ENABLE_SIGNUP'));
+    },
+  );
+
   test('a save is refused for the changed settings the fresh read holds '
       'another value for, and only those', () {
     final fresh = _config(signup: true, role: 'pending');

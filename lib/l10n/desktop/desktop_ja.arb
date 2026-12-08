@@ -2582,5 +2582,7 @@
   "desktopAdminWebUiUrlHelp": "サーバーの公開アドレス。通知内のリンクに使われます。",
   "desktopAdminNoLimit": "上限なし",
   "desktopAdminServerDefault": "サーバーの既定値",
-  "desktopAdminLimitInvalid": "0 より大きい整数を入力するか、空欄のままにしてください。"
+  "desktopAdminLimitInvalid": "0 より大きい整数を入力するか、空欄のままにしてください。",
+  "desktopAdminSettingsAskEncryptedTitle": "全員の暗号化された会話を終了しますか？",
+  "desktopAdminSettingsAskEncrypted": "進行中の全員の暗号化された会話が終了します。サーバーはその内容を一切保存していません。"
 }

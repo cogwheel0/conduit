@@ -2582,5 +2582,7 @@
   "desktopAdminWebUiUrlHelp": "服务器的公开地址，用于通知中的链接。",
   "desktopAdminNoLimit": "不限",
   "desktopAdminServerDefault": "服务器默认值",
-  "desktopAdminLimitInvalid": "请输入大于 0 的整数，或留空。"
+  "desktopAdminLimitInvalid": "请输入大于 0 的整数，或留空。",
+  "desktopAdminSettingsAskEncryptedTitle": "要结束所有人的加密对话吗？",
+  "desktopAdminSettingsAskEncrypted": "所有人进行中的加密对话都会结束。服务器不保留其任何内容。"
 }

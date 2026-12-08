@@ -118,6 +118,10 @@ pub enum Ask {
     AdminRole,
     /// The admin contact shown.
     Contact,
+    /// Channels or Encrypted Channels turned off: everyone's encrypted
+    /// conversations in progress end. One question for either switch, or
+    /// both, since what ends is the same.
+    EncryptedChats,
 }
 
 /// The question before a save: its Yes is good only for the draft it asked
@@ -606,10 +610,12 @@ impl SettingsState {
                 "ENABLE_SIGNUP" => Some(Ask::SignUps),
                 "DEFAULT_USER_ROLE" => Some(Ask::AdminRole),
                 "SHOW_ADMIN_DETAILS" => Some(Ask::Contact),
+                "ENABLE_CHANNELS" | "ENABLE_ENCRYPTED_CHANNELS" => Some(Ask::EncryptedChats),
                 _ => None,
             })
             .collect();
         asks.sort();
+        asks.dedup();
         asks
     }
 
@@ -1513,6 +1519,72 @@ mod tests {
             Some(&SettingsNotice::NotKnown(vec!["WEBUI_URL".into()]))
         );
         assert_eq!(s.check_again().unwrap().changes.len(), 1);
+    }
+
+    #[test]
+    fn turning_channels_off_asks_once_on_its_own_page_with_a_yes_good_for_that_draft() {
+        use Page::{Authentication, General};
+        // Both on on the server: either switch turned off asks, as the read
+        // says (core's rule), and both turned off ask once.
+        let both_on = || {
+            let mut r = with_general(settings(false, "pending", false));
+            r.settings[5].asks_when = Some(flag(false));
+            r.settings.push(AdminSetting {
+                key: "ENABLE_ENCRYPTED_CHANNELS".into(),
+                value: flag(true),
+                asks_when: Some(flag(false)),
+            });
+            let mut s = SettingsState::new(ACCOUNT.into());
+            let (g, _) = s.request(1).unwrap();
+            assert!(s.adopt(g, r));
+            s
+        };
+        // (turned off) → asks
+        let rows: [(&[&str], &[Ask]); 4] = [
+            (&["ENABLE_CHANNELS"], &[Ask::EncryptedChats]),
+            (&["ENABLE_ENCRYPTED_CHANNELS"], &[Ask::EncryptedChats]),
+            (
+                &["ENABLE_CHANNELS", "ENABLE_ENCRYPTED_CHANNELS"],
+                &[Ask::EncryptedChats],
+            ),
+            (&[], &[]),
+        ];
+        for (off, asks) in rows {
+            let mut s = both_on();
+            s.set("WEBUI_URL", text(""));
+            for key in off {
+                assert!(s.set(key, flag(false)));
+            }
+            assert_eq!(s.asks(General), asks, "{off:?}");
+        }
+        // Turned back on, or already off on the server (the read names no
+        // value that asks): nothing asks.
+        let mut s = both_on();
+        s.set("ENABLE_CHANNELS", flag(false));
+        s.set("ENABLE_CHANNELS", flag(true));
+        s.set("WEBUI_URL", text(""));
+        assert!(s.asks(General).is_empty());
+        let mut s = read_both();
+        s.set("ENABLE_CHANNELS", flag(false));
+        assert!(s.asks(General).is_empty());
+        // Each page's Save asks only that page's questions.
+        let mut s = both_on();
+        s.set("ENABLE_SIGNUP", flag(true));
+        s.set("ENABLE_CHANNELS", flag(false));
+        assert_eq!(s.ask(General).unwrap().asks, vec![Ask::EncryptedChats]);
+        assert_eq!(s.ask(Authentication).unwrap().asks, vec![Ask::SignUps]);
+        // The Yes is good only for the draft it asked about.
+        let asked = s.ask(General).unwrap();
+        let mut edited = s.clone();
+        edited.set("WEBUI_URL", text(""));
+        assert_eq!(edited.start_save(General, Some(&asked)), None);
+        let mut ended = s.clone();
+        ended.change_ended();
+        assert_eq!(ended.start_save(General, Some(&asked)), None);
+        assert_eq!(s.clone().start_save(General, None), None);
+        let edit = s.start_save(General, Some(&asked)).unwrap();
+        let keys: Vec<&str> = edit.changes.iter().map(|c| c.key.as_str()).collect();
+        assert_eq!(keys, ["ENABLE_CHANNELS"]);
     }
 
     #[test]

@@ -2582,5 +2582,7 @@
   "desktopAdminWebUiUrlHelp": "Verejná adresa servera, používaná na odkazy v upozorneniach.",
   "desktopAdminNoLimit": "Bez limitu",
   "desktopAdminServerDefault": "Predvolené servera",
-  "desktopAdminLimitInvalid": "Zadajte celé číslo väčšie ako 0 alebo pole nechajte prázdne."
+  "desktopAdminLimitInvalid": "Zadajte celé číslo väčšie ako 0 alebo pole nechajte prázdne.",
+  "desktopAdminSettingsAskEncryptedTitle": "Ukončiť šifrované konverzácie všetkých?",
+  "desktopAdminSettingsAskEncrypted": "Prebiehajúce šifrované konverzácie všetkých sa skončia. Server z ich obsahu nič neuchováva."
 }

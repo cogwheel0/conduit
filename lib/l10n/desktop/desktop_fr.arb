@@ -2582,5 +2582,7 @@
   "desktopAdminWebUiUrlHelp": "L’adresse publique du serveur, utilisée pour les liens dans les notifications.",
   "desktopAdminNoLimit": "Aucune limite",
   "desktopAdminServerDefault": "Valeur du serveur",
-  "desktopAdminLimitInvalid": "Saisissez un nombre entier supérieur à 0, ou laissez le champ vide."
+  "desktopAdminLimitInvalid": "Saisissez un nombre entier supérieur à 0, ou laissez le champ vide.",
+  "desktopAdminSettingsAskEncryptedTitle": "Mettre fin aux conversations chiffrées de tout le monde ?",
+  "desktopAdminSettingsAskEncrypted": "Les conversations chiffrées en cours de tout le monde prennent fin. Le serveur n’en conserve aucun contenu."
 }

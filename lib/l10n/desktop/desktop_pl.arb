@@ -2582,5 +2582,7 @@
   "desktopAdminWebUiUrlHelp": "Publiczny adres serwera, używany w linkach w powiadomieniach.",
   "desktopAdminNoLimit": "Bez limitu",
   "desktopAdminServerDefault": "Domyślna serwera",
-  "desktopAdminLimitInvalid": "Wpisz liczbę całkowitą większą od 0 lub pozostaw pole puste."
+  "desktopAdminLimitInvalid": "Wpisz liczbę całkowitą większą od 0 lub pozostaw pole puste.",
+  "desktopAdminSettingsAskEncryptedTitle": "Zakończyć szyfrowane rozmowy wszystkich?",
+  "desktopAdminSettingsAskEncrypted": "Trwające szyfrowane rozmowy wszystkich zostaną zakończone. Serwer nie przechowuje niczego z ich treści."
 }
