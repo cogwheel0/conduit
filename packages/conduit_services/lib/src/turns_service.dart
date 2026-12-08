@@ -795,8 +795,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // there is taken now, its `turn.started` sent as it is taken.
       var startedNow = false;
       if (chatId == _appChatId()) {
+        final before = _appChat?.turn;
+        _reconcileAppChat();
         final session = _appChat ?? _openAppChat();
-        final before = session.turn;
         _project(session);
         startedNow = !identical(session.turn, before);
       }
@@ -998,9 +999,25 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   _ChatSession _holdAppChat() {
+    _reconcileAppChat();
     final session = _appChat ?? _openAppChat();
     session.holds++;
     return session;
+  }
+
+  /// Keeps the app's session in step with the chat the app has open, after
+  /// anything that may have moved either: ends a session that no longer
+  /// follows that chat (the app opened another, or the send that was to make
+  /// a new chat made none), and opens one when a window shows the open chat,
+  /// so the window hears its turns without asking again.
+  void _reconcileAppChat() {
+    if (!_followsAppChat || _disposed) return;
+    final current = _appChat;
+    if (current != null && !_stillOpen(current)) _endAppChat(current);
+    final open = _appChatId();
+    if (_appChat == null && open != null && _events.watches(open)) {
+      _project(_openAppChat());
+    }
   }
 
   /// Whether [session] still follows the chat the app has open: the same
@@ -1036,15 +1053,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   void _onAppChat(Conversation? previous, Conversation? next) {
     final session = _appChat;
-    if (session != null) {
-      if (!_stillOpen(session)) {
-        _endAppChat(session);
-      } else {
-        if (previous != null && previous.id == next?.id) {
-          _onConversation(session, previous, next);
-        }
-        _project(session);
+    if (session != null && _stillOpen(session)) {
+      if (previous != null && previous.id == next?.id) {
+        _onConversation(session, previous, next);
       }
+      _project(session);
+    } else {
+      _reconcileAppChat();
     }
     if (previous?.id != next?.id &&
         !isActiveConversationInPlaceRemap(_container, previous?.id, next?.id)) {
@@ -3710,6 +3725,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // own listener may not have run yet.
     if (session.root && !_stillOpen(session)) {
       _endAppChat(session);
+      _reconcileAppChat();
       return;
     }
     final messages = session.scope.messages;
@@ -4872,8 +4888,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   void _scheduleLinger(_ChatSession session, {Duration? linger}) {
     session.linger?.cancel();
-    // The app's open chat is followed until the app opens another.
-    if (session.scope.isDisposed || session.root) return;
+    if (session.scope.isDisposed) return;
+    // The app's open chat has no linger: its session lasts while it follows
+    // the chat the app has open, which a send that made no chat ends.
+    if (session.root) {
+      _reconcileAppChat();
+      return;
+    }
     session.linger = Timer(linger ?? lingerAfterTurn, () {
       if (session.holds > 0) return;
       final turn = session.turn;
@@ -5403,6 +5424,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (_moved(chatId) case final moved?) chatId = await moved;
     }
     _refuseDeleted(chatId);
+    // A scope still busy in the chat (a send on its way, an answer told)
+    // keeps the chat's requests until it is done, whether or not the app has
+    // since opened the chat: one chat, one turn at a time.
+    if (chatId != null) {
+      final busy = _sessionOf(chatId);
+      if (busy != null && !busy.root && _busy(busy)) {
+        busy.linger?.cancel();
+        busy.holds++;
+        return busy;
+      }
+    }
     // The app's open chat is the app's: never a copy in a scope. A send for
     // it takes it only while it is the chat the send was asked for: the app
     // may have opened another during the request's waits.

@@ -327,7 +327,6 @@ void main() {
           ),
         );
       });
-      addTearDown(toggled.close);
       final named = await turns
           .send(
             SendTurn(
@@ -338,6 +337,7 @@ void main() {
             ),
           )
           .then<String?>((accepted) => accepted.chatId, onError: (_) => null);
+      toggled.close();
 
       expect(openInApp()!.id, otherChat.id);
       expect(named, isNot(otherChat.id), reason: 'no turn of the other chat');
@@ -351,6 +351,108 @@ void main() {
       );
       provider.release('other');
       await runningOther;
+    });
+
+    test('a send that made no chat leaves nothing behind: the chat the app '
+        'opened takes the next send', () async {
+      final otherId = await chatOpenInApp('another chat');
+      final otherChat = openInApp()!;
+      runtime.container.read(activeConversationProvider.notifier).clear();
+
+      // The app opens the other chat once the send has its turn waiting,
+      // before the send has made its chat (as in the test above); the
+      // send then fails.
+      final toggled = runtime.container.listen<bool>(webSearchEnabledProvider, (
+        _,
+        _,
+      ) {
+        scheduleMicrotask(
+          () => scheduleMicrotask(
+            () => runtime.container
+                .read(activeConversationProvider.notifier)
+                .set(otherChat),
+          ),
+        );
+      });
+      final made = await turns
+          .send(
+            SendTurn(
+              model: model,
+              text: 'Meant for a new chat',
+              openChat: true,
+              webSearch: true,
+            ),
+          )
+          .then<bool>((_) => true, onError: (_) => false);
+      toggled.close();
+      expect(made, isFalse);
+      expect(openInApp()!.id, otherId);
+
+      final next = await turns.send(
+        SendTurn(chatId: otherId, model: model, text: 'Now for this'),
+      );
+      expect(next.chatId, otherId);
+    });
+
+    test('a window that shows a chat the app opens again hears the app\'s '
+        'next answer there', () async {
+      final chatId = await chatOpenInApp('first');
+      final chat = openInApp()!;
+      show(<String>[chatId]);
+      runtime.container.read(activeConversationProvider.notifier).clear();
+      await chatOpenInApp('another chat');
+
+      // The app opens the chat again; the window never stopped showing it.
+      runtime.container.read(activeConversationProvider.notifier).set(chat);
+      final running = sendInApp('hold:again Words again');
+
+      await hears(event(ConduitEvents.turnDelta, text: 'Words again'));
+      provider.release('again');
+      await running;
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnCompleted &&
+            e.payload['chatId'] == chatId,
+      );
+    });
+
+    test('a window\'s second send is refused while a scope still answers in '
+        'a chat the app has since opened', () async {
+      final chatId = await chatOpenInApp('first');
+      final chat = openInApp()!;
+      runtime.container.read(activeConversationProvider.notifier).clear();
+      await chatOpenInApp('another chat');
+      show(<String>[chatId]);
+
+      // Not the app's open chat: told by a scope of its own.
+      final first = await turns.send(
+        SendTurn(chatId: chatId, model: model, text: 'hold:scope Told here'),
+      );
+      await hears(event(ConduitEvents.turnDelta, text: 'Told here'));
+      runtime.container.read(activeConversationProvider.notifier).set(chat);
+      final asked = provider.requests.length;
+
+      await expectLater(
+        turns.send(
+          SendTurn(chatId: chatId, model: model, text: 'A second question'),
+        ),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.conflict,
+          ),
+        ),
+      );
+      expect(provider.requests, hasLength(asked));
+
+      provider.release('scope');
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == first.assistantMessageId,
+      );
+      await turns.settled(chatId);
     });
 
     test('the app\'s open chat is not held for its agent cards: the app shows '
