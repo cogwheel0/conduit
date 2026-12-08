@@ -132,7 +132,9 @@ Future<void> _sendMessageInternal(
       ? resolvedDirectRoute
       : null;
   if (!chatMutationTokenStillActive(ref, sendMutationOwner)) {
-    throw StateError('The conversation changed while preparing the message.');
+    throw ChatSendNotSent(
+      'The conversation changed while preparing the message.',
+    );
   }
   if (resolvedDirectRoute != null &&
       !_directRouteIsStillSelected(ref, resolvedDirectRoute)) {
@@ -229,7 +231,9 @@ Future<void> _sendMessageInternal(
         )
       : null;
   if (!chatMutationTokenStillActive(ref, sendMutationOwner)) {
-    throw StateError('The conversation changed while preparing the message.');
+    throw ChatSendNotSent(
+      'The conversation changed while preparing the message.',
+    );
   }
   if (resolvedDirectRoute != null &&
       !_directRouteIsStillSelected(ref, resolvedDirectRoute)) {
@@ -1058,7 +1062,7 @@ Future<void> _sendMessageInternal(
           : _connectedSocketSessionId(socket);
       // The user may have opened another chat while the socket connected.
       if (!chatMutationTokenStillActive(ref, sendMutationOwner)) {
-        throw StateError(
+        throw ChatSendNotSent(
           'The conversation changed while preparing the message.',
         );
       }
@@ -1288,7 +1292,6 @@ Future<void> _sendMessageInternal(
   String? chatIdForBuffer;
   String? sessionIdForBuffer;
   String? messageIdForBuffer;
-  OpenWebUiCompletionOwner? submittedOpenWebUiOwner;
   try {
     final modelItem = _buildLocalModelItem(
       selectedModel,
@@ -1303,7 +1306,6 @@ Future<void> _sendMessageInternal(
             chatId: submittedConversation.id,
             api: api,
           );
-    submittedOpenWebUiOwner = submittedOwner;
 
     bool ownsOpenWebUiPreflight() => submittedOwner == null
         ? chatMutationTokenStillActive(ref, sendMutationOwner)
@@ -1311,7 +1313,7 @@ Future<void> _sendMessageInternal(
 
     void requireOpenWebUiPreflightOwner() {
       if (!ownsOpenWebUiPreflight()) {
-        throw StateError(
+        throw ChatSendNotSent(
           'The conversation changed while preparing the message.',
         );
       }
@@ -1663,27 +1665,10 @@ Future<void> _sendMessageInternal(
       error: e,
       stackTrace: st,
     );
-    // Convert the assistant placeholder in-place to an error-state
-    // message. This preserves the placeholder's ID and any files that
-    // may have arrived before the error, matching OpenWebUI's same-slot
-    // failure semantics.
-    // Explicit ChatMessage type on closures is required because `ref` is
-    // `dynamic` — without it Dart infers (dynamic) => dynamic at runtime.
-    final ChatMessagesNotifier notifier =
-        ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
-    final ownerStillActive = submittedOpenWebUiOwner != null
-        ? activeOpenWebUiChatIdForMutation(ref, submittedOpenWebUiOwner) != null
-        : chatMutationTokenStillActive(ref, sendMutationOwner);
-    if (ownerStillActive &&
-        sendHandle._owns(
-          ref,
-          ref.read(activeConversationProvider) as Conversation?,
-        )) {
-      notifier.failLastStreamingAssistant(
-        e,
-        assistantMessageId: assistantMessageId,
-      );
-    }
+    // The placeholder ends in place with the error, as every failed send's
+    // does ([recoverFailedChatSend]): by the chat it was made in, not by the
+    // check that may just have failed, or it waits for an answer for ever.
+    recoverFailedChatSend(ref, e, sendHandle);
     // A 401 or 403 here may be a model provider rejecting its API key, which
     // Open WebUI passes through, or the session ending.
     _checkSessionAfterRefusedCompletion(ref, e);
@@ -1773,8 +1758,17 @@ ChatMessageError chatMessageErrorFor(Object e) => ChatMessageError(
   relay: e is ChatCompletionHttpException ? e.relay : null,
 );
 
+/// A send refused while it was prepared, before anything went to a server:
+/// the chat, account or connection it was asked for changed meanwhile, or
+/// its model is not one its chat sends with. Its placeholder ends with
+/// [kMessageNotSentMessage].
+final class ChatSendNotSent extends StateError {
+  ChatSendNotSent(super.message);
+}
+
 /// Returns a user-friendly error description based on the exception.
 String chatErrorContentForException(Object e) {
+  if (e is ChatSendNotSent) return kMessageNotSentMessage;
   if (e is _DirectConversationOwnerUnavailable) {
     return 'This conversation is no longer available.';
   }

@@ -33,6 +33,10 @@
       history.onChoose = { [weak drawer] kind in drawer?.historyChosen(kind.rawValue) }
       let hermes = HermesSessionsModel(client: client, shownChatId: drawer.shown.chatId)
       hermes.handOff = model.handOff
+      // The pill that switches Hermes connections; a switch lists anew.
+      let connections = HermesConnectionsModel(client: client)
+      connections.onSwitching = { [weak hermes] in hermes?.connectionSwitching() }
+      connections.onSwitched = { [weak hermes] in hermes?.connectionChanged() }
       drawer.onShown = { [weak model, weak hermes, weak history] shown in
         model?.shown = shown
         hermes?.shownChatId = shown.chatId
@@ -40,7 +44,8 @@
       }
       let list = ChatListViewController(
         model: model, applied: ViewApplySignpost(signposter),
-        hermes: HermesHistoryPart(history: history, model: hermes, icons: historyIcons))
+        hermes: HermesHistoryPart(history: history, model: hermes, icons: historyIcons),
+        connections: connections)
       // The app may be set to light or dark whatever the system is.
       model.onAppearance = { [weak list] appearance in
         list?.overrideUserInterfaceStyle = appearance.style.interfaceStyle
@@ -198,12 +203,19 @@
     private var firstHeader: String?
     /// The Hermes history and the switcher to it.
     private let hermes: HermesHistoryPart
+    /// Hermes's connections, and the pill that switches between them.
+    private let connections: HermesConnectionsModel
+    private let connectionPill = HermesConnectionPill()
 
-    init(model: ChatListModel, applied: ViewApplySignpost, hermes: HermesHistoryPart) {
+    init(
+      model: ChatListModel, applied: ViewApplySignpost, hermes: HermesHistoryPart,
+      connections: HermesConnectionsModel
+    ) {
       self.model = model
       self.applied = applied
       colors = ChatListColors(model.palette)
       self.hermes = hermes
+      self.connections = connections
       super.init(nibName: nil, bundle: nil)
     }
 
@@ -317,6 +329,12 @@
       view.addSubview(searchButton)
       view.addSubview(newChat)
       view.addSubview(hermes.switcher)
+      connectionPill.onChoose = { [weak connections] id in
+        guard let connections else { return }
+        Task { await connections.choose(id) }
+      }
+      connectionPill.isHidden = true
+      view.addSubview(connectionPill)
 
       status.translatesAutoresizingMaskIntoConstraints = false
       view.addSubview(status)
@@ -373,6 +391,15 @@
         .dropFirst()
         .receive(on: RunLoop.main)
         .sink { [weak self] state in self?.announce(state) }
+        .store(in: &watching)
+      connections.objectWillChange
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in self?.showConnection() }
+        .store(in: &watching)
+      connections.$switchFailed
+        .filter { $0 }
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in self?.saySwitchFailed() }
         .store(in: &watching)
       hermes.attach(to: self, above: collectionView) { [weak self] in self?.historyChanged() }
       restyle()
@@ -472,6 +499,7 @@
         searchField.becomeFirstResponder()
       }
       restyleSearch()
+      showConnection()
       UIAccessibility.post(notification: .layoutChanged, argument: searchOpen ? searchField : searchButton)
     }
 
@@ -643,6 +671,11 @@
       newChat.frame = CGRect(
         x: rightToLeft ? leading : trailing, y: bounds.height - bottomGap - size, width: size,
         height: size)
+      // Between the profile and search buttons, as Flutter centres it.
+      let pillWidth = connectionPill.width(
+        fitting: bounds.width - 2 * (SidebarMetrics.chromeInset + size + SidebarMetrics.gap))
+      connectionPill.frame = CGRect(
+        x: (bounds.width - pillWidth) / 2, y: barY, width: pillWidth, height: size)
       hermes.switcher.frame = CGRect(
         x: rightToLeft ? bounds.width - leading - HistorySwitcher.width : leading,
         y: bounds.height - bottomGap - size, width: HistorySwitcher.width, height: size)
@@ -682,6 +715,7 @@
       syncBar.trackTintColor = colors.guide
       syncBar.accessibilityLabel = strings.sidebarSyncingChats
       hermes.restyle(strings: strings, colors: colors)
+      showConnection()
       var snapshot = dataSource.snapshot()
       snapshot.reconfigureItems(snapshot.itemIdentifiers)
       dataSource.apply(snapshot, animatingDifferences: false)
@@ -731,11 +765,37 @@
       guard hermes.panel.view.isHidden == showing else { return }
       if searchOpen { toggleSearch() }
       hermes.panel.view.isHidden = !showing
-      if showing { hermes.model.activate() }
+      if showing {
+        hermes.model.activate()
+        connections.activate()
+      }
+      showConnection()
       showContent()
       pickStatusBarList()
       let first: Any? = showing ? hermes.panel.view : collectionView
       UIAccessibility.post(notification: .layoutChanged, argument: first)
+    }
+
+    /// The connection pill shows while the Hermes history does, there is
+    /// another connection to switch to, and no search is open, as the
+    /// sliding sidebar's bar has it.
+    private func showConnection() {
+      let shown = hermesShowing && connections.offered && !searchOpen
+      connectionPill.isHidden = !shown
+      guard shown else { return }
+      connectionPill.show(connections, strings: model.strings, colors: colors)
+      view.setNeedsLayout()
+    }
+
+    /// Says a switch did not happen; the pill already names the connection
+    /// still in use.
+    private func saySwitchFailed() {
+      let done: () -> Void = { [weak connections] in connections?.switchFailed = false }
+      guard view.window != nil, presentedViewController == nil else { return done() }
+      let alert = UIAlertController(
+        title: model.strings.hermesSwitchConnectionFailed, message: nil, preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: model.strings.ok, style: .cancel) { _ in done() })
+      present(alert, animated: true)
     }
 
     /// The sliding sidebar's bar under the top chrome while a sync runs,

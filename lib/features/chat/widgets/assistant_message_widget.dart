@@ -1943,6 +1943,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       AssistantErrorWording.directToolLoopNoAnswer =>
         l10n.directToolLoopNoAnswer,
       AssistantErrorWording.heldReplyStillRunning => l10n.heldReplyStillRunning,
+      AssistantErrorWording.channelSendError => l10n.channelSendError,
       AssistantErrorWording.tetherRelayInterrupted =>
         l10n.tetherRelayInterrupted,
       AssistantErrorWording.tetherRelayUnavailable =>
