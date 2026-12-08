@@ -4434,6 +4434,14 @@ impl SidebarView {
                 // The checkboxes are in the account's list (a switch ends
                 // a selection, so first).
                 self.show_history(History::Chats, cx);
+                // Its row is in that list, or the choice is one nobody
+                // sees: a search that did not find it is left, and its
+                // section and the folders around it open.
+                self.rebuild_if_needed(cx);
+                if !self.rows.iter().any(|r| r.chat_id() == Some(id.as_str())) {
+                    self.end_search(window, cx);
+                    self.reveal(id.clone(), cx);
+                }
                 self.selecting = Some(BTreeSet::from([id]));
                 self.checkboxes = true;
                 cx.notify();
@@ -7292,6 +7300,45 @@ mod selection_tests {
         drawn(&view, vcx);
         view.read_with(vcx, |s, cx| {
             assert_eq!(s.shown_history(cx), Some(History::Chats));
+            assert_eq!(s.selecting, Some(BTreeSet::from(["c4".to_string()])));
+        });
+    }
+
+    /// Select Chats… on the open chat while its row is not listed (Chats
+    /// closed beside Folders): the section opens, so the chosen chat's
+    /// checkbox is there to see before Delete… acts on it.
+    #[gpui_kit::test]
+    fn select_chats_opens_the_section_hiding_the_chosen_chat(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        daemon.returns::<methods::ChatsList>(
+            serde_json::from_value(serde_json::json!({
+                "chats": [{"id": "c4", "title": "Chat 4", "updatedAtMs": Local::now().timestamp_millis()}],
+                "folders": [{"id": "f", "name": "Harbour"}],
+            }))
+            .unwrap(),
+        );
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        stores.navigation.update(vcx, |n, cx| n.open("c4", cx));
+        vcx.run_until_parked();
+        view.update(vcx, |s, cx| s.toggle_area(Area::Chats, cx));
+        let listed = |rows: &[String]| {
+            rows.iter()
+                .any(|r| r.starts_with("Chat") && r.contains("\"c4\""))
+        };
+        let rows = drawn(&view, vcx);
+        assert!(!listed(&rows), "Chats is closed: {rows:?}");
+        view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+        drawn(&view, vcx);
+        view.update_in(vcx, |s, window, cx| {
+            s.run("c4", ChatCommand::Select, window, cx)
+        });
+        let rows = drawn(&view, vcx);
+        assert!(listed(&rows), "{rows:?}");
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.shown_history(cx), Some(History::Chats));
+            assert!(!s.area_collapsed(Area::Chats, cx));
             assert_eq!(s.selecting, Some(BTreeSet::from(["c4".to_string()])));
         });
     }
