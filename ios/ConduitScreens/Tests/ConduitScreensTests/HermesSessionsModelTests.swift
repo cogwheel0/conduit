@@ -24,6 +24,23 @@ final class HermesSessionsModelTests: XCTestCase {
     host = FakeHost()
     clock = FakeClock()
     handedOff = []
+    // A server without jobs, unless a test offers them: no Scheduled Agents.
+    host.answer(Methods.HermesStatus.self, status(jobs: false))
+  }
+
+  private func status(jobs: Bool, connection: String? = "first") -> HermesStatus {
+    HermesStatus(
+      configured: true, reachable: true, capabilities: HermesCapabilitiesDto(jobs: jobs),
+      connection: connection)
+  }
+
+  private func job(_ id: String, enabled: Bool = true) -> HermesJobDto {
+    HermesJobDto(id: id, name: "Tide report \(id)", enabled: enabled)
+  }
+
+  private func summary(_ model: HermesSessionsModel) -> HermesSchedulesSummary? {
+    guard case .scheduledAgents(let summary)? = model.row("scheduledAgents") else { return nil }
+    return summary
   }
 
   private func settle() async {
@@ -238,6 +255,119 @@ final class HermesSessionsModelTests: XCTestCase {
     answer?.resume(returning: .committed)
     await opening.value
     XCTAssertEqual(line(model, "session:a")?.opening, false)
+  }
+
+  // MARK: Scheduled Agents
+
+  func testScheduledAgentsSaysLoadingThenHowManyOfTheSchedulesAreOn() async {
+    host.answer(Methods.HermesStatus.self, status(jobs: true))
+    host.hold(Methods.HermesJobs.self)
+    host.answer(
+      Methods.HermesJobs.self,
+      HermesJobs(jobs: [job("a"), job("b", enabled: false), job("c")]))
+    let model = await opened(HermesSessions(sessions: [session("a")]))
+
+    // Above the sessions, as Flutter's tab has it below Bots and Rooms.
+    XCTAssertEqual(ids(model), ["scheduledAgents", "header:conversations", "session:a"])
+    XCTAssertEqual(summary(model), HermesSchedulesSummary(kind: .loading, active: 0, total: 0))
+    host.release(Methods.HermesJobs.self)
+    await settle()
+    XCTAssertEqual(summary(model), HermesSchedulesSummary(kind: .active, active: 2, total: 3))
+    XCTAssertEqual(model.changedRows, ["scheduledAgents"])
+  }
+
+  func testScheduledAgentsWithNoSchedulesOrThatCannotBeReadSaysSo() async {
+    host.answer(Methods.HermesStatus.self, status(jobs: true))
+    host.answer(Methods.HermesJobs.self, HermesJobs())
+    var model = await opened(HermesSessions())
+    XCTAssertEqual(ids(model), ["scheduledAgents", "empty"])
+    XCTAssertEqual(summary(model)?.kind, HermesSchedulesSummary.Kind.none)
+
+    host.fail(Methods.HermesJobs.self, .daemonUnavailable)
+    model = await opened(HermesSessions())
+    XCTAssertEqual(summary(model)?.kind, .unavailable)
+
+    // A read that fails after one that worked keeps what it said.
+    host.answer(Methods.HermesJobs.self, HermesJobs(jobs: [job("a")]))
+    model = await opened(HermesSessions())
+    host.fail(Methods.HermesJobs.self, .daemonUnavailable)
+    await model.refresh()
+    XCTAssertEqual(summary(model), HermesSchedulesSummary(kind: .active, active: 1, total: 1))
+    XCTAssertNil(model.failure, "the pull's sessions were read")
+  }
+
+  /// Hidden only when the server says it has no jobs, as `hermesJobsOffered`
+  /// has it; asked again when another connection comes into use.
+  func testScheduledAgentsIsHiddenWhenTheServerHasNoJobs() async {
+    host.answer(Methods.HermesJobs.self, HermesJobs(jobs: [job("a")]))
+    let model = await opened(HermesSessions(sessions: [session("a")]))
+    XCTAssertEqual(ids(model), ["header:conversations", "session:a"])
+    XCTAssertEqual(host.count(Methods.HermesJobs.self), 0, "no jobs are asked for")
+
+    // A change on the same connection does not ask its status again.
+    host.send(.hermesChanged(HermesChanged(connection: "first")), named: "hermes.changed")
+    await settle()
+    XCTAssertEqual(host.count(Methods.HermesStatus.self), 1)
+
+    host.answer(Methods.HermesStatus.self, status(jobs: true, connection: "second"))
+    host.send(.hermesChanged(HermesChanged(connection: "second")), named: "hermes.changed")
+    await settle()
+    XCTAssertEqual(host.count(Methods.HermesStatus.self), 2)
+    XCTAssertEqual(ids(model), ["scheduledAgents", "header:conversations", "session:a"])
+    XCTAssertEqual(summary(model)?.total, 1)
+
+    // One that cannot be read keeps what the last one said, and the jobs
+    // shown while they are read again.
+    host.fail(Methods.HermesStatus.self, .daemonUnavailable)
+    host.hold(Methods.HermesJobs.self)
+    host.emit(.connected(ChatListModelTests.handshake))
+    await settle()
+    XCTAssertEqual(summary(model), HermesSchedulesSummary(kind: .active, active: 1, total: 1))
+    host.release(Methods.HermesJobs.self)
+    await settle()
+
+    // A search shows its hits alone.
+    host.answer(Methods.HermesSessionsSearch.self, HermesSessionSearchResults(hits: [hit("a")]))
+    model.search("tide")
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(ids(model), ["hit:a"])
+  }
+
+  /// Until the server says it has no jobs, as Flutter's tab assumes them
+  /// while its capabilities are not read.
+  func testScheduledAgentsShowsWhileTheStatusCannotBeRead() async {
+    host.fail(Methods.HermesStatus.self, .daemonUnavailable)
+    host.answer(Methods.HermesJobs.self, HermesJobs(jobs: [job("a")]))
+    let model = await opened(HermesSessions(sessions: [session("a")]))
+    XCTAssertEqual(summary(model)?.total, 1)
+
+    // The pull asks it again.
+    host.answer(Methods.HermesStatus.self, status(jobs: false))
+    await model.refresh()
+    XCTAssertEqual(host.count(Methods.HermesStatus.self), 2)
+    XCTAssertEqual(ids(model), ["header:conversations", "session:a"])
+  }
+
+  func testAPullReadsTheJobsAgain() async {
+    host.answer(Methods.HermesStatus.self, status(jobs: true))
+    host.answer(Methods.HermesJobs.self, HermesJobs(jobs: [job("a")]))
+    let model = await opened(HermesSessions(sessions: [session("a")]))
+    XCTAssertEqual(summary(model)?.total, 1)
+
+    host.answer(Methods.HermesJobs.self, HermesJobs(jobs: [job("a"), job("b", enabled: false)]))
+    await model.refresh()
+
+    XCTAssertEqual(host.count(Methods.HermesJobs.self), 2)
+    XCTAssertEqual(host.count(Methods.HermesStatus.self), 1, "the status is not asked again")
+    XCTAssertEqual(summary(model), HermesSchedulesSummary(kind: .active, active: 1, total: 2))
+  }
+
+  func testScheduledAgentsHandsOffToTheJobsSheet() async {
+    let model = made()
+    await model.openScheduledAgents()
+    XCTAssertEqual(handedOff, [.openScheduledAgents])
   }
 
   func testNewChatStartsAHermesChat() async {

@@ -54,8 +54,50 @@ public struct HermesSessionLine: Equatable, Sendable {
   public var actions: [HermesRowAction] { hermesRowActions(session) }
 }
 
+/// What the Scheduled Agents row says under its title, as the core's
+/// `hermesSchedulesSummary` decides it for Flutter's row.
+public struct HermesSchedulesSummary: Equatable, Sendable {
+  public enum Kind: Equatable, Sendable {
+    /// The jobs are on their way, none read yet.
+    case loading
+    /// They could not be read.
+    case unavailable
+    /// There are none.
+    case none
+    /// `active` of `total` are on.
+    case active
+  }
+
+  public let kind: Kind
+  public let active: Int
+  public let total: Int
+
+  /// For `jobs`, the list last read (nil before one has been), while a read
+  /// is `loading` or after one `failed`: a list read always says what it
+  /// holds.
+  init(jobs: [HermesJobDto]?, loading: Bool, failed: Bool) {
+    guard let jobs else {
+      self.init(kind: failed && !loading ? .unavailable : .loading, active: 0, total: 0)
+      return
+    }
+    if jobs.isEmpty {
+      self.init(kind: .none, active: 0, total: 0)
+    } else {
+      self.init(kind: .active, active: jobs.filter(\.enabled).count, total: jobs.count)
+    }
+  }
+
+  public init(kind: Kind, active: Int, total: Int) {
+    self.kind = kind
+    self.active = active
+    self.total = total
+  }
+}
+
 /// One row of the Hermes sessions list.
 public enum HermesListRow: Equatable, Identifiable, Sendable {
+  /// Scheduled Agents, which opens the jobs sheet.
+  case scheduledAgents(HermesSchedulesSummary)
   /// A section's header with its count; `open` nil for one that does not
   /// open and close, `count` nil for none.
   case header(HermesListSection.Kind, count: Int?, open: Bool?)
@@ -73,6 +115,7 @@ public enum HermesListRow: Equatable, Identifiable, Sendable {
 
   public var id: String {
     switch self {
+    case .scheduledAgents: "scheduledAgents"
     case .header(let kind, _, _): "header:\(kind.rawValue)"
     case .session(let line) where line.inSearch: "hit:\(line.session.id)"
     case .session(let line): "session:\(line.session.id)"
@@ -88,7 +131,7 @@ public enum HermesListRow: Equatable, Identifiable, Sendable {
 /// A section of the Hermes sessions list, in the Flutter sidebar's order.
 public struct HermesListSection: Equatable, Identifiable, Sendable {
   public enum Kind: String, Hashable, Sendable {
-    case pinned, conversations, hiddenRuns, archived, empty, search
+    case scheduledAgents, pinned, conversations, hiddenRuns, archived, empty, search
   }
 
   public let kind: Kind
@@ -98,8 +141,8 @@ public struct HermesListSection: Equatable, Identifiable, Sendable {
 }
 
 /// The sidebar's Hermes history as the native drawer shows it, as the
-/// Flutter sidebar's Hermes tab does (`hermes_sessions_tab.dart`): Pinned,
-/// Conversations, the scheduled runs left out, and Archived, closed until
+/// Flutter sidebar's Hermes tab does (`hermes_sessions_tab.dart`): Scheduled
+/// Agents, Pinned, Conversations, the scheduled runs left out, and Archived, closed until
 /// opened, from `hermes.sessions`, listed again on `hermes.changed`. It is
 /// read once the history first shows (`activate`), so a drawer that shows
 /// only chats asks the gateway nothing. Hermes lists one page, as the
@@ -174,6 +217,16 @@ public final class HermesSessionsModel: ObservableObject {
   private var listing: Task<Void, Never>?
   private var listAgain = false
 
+  /// Scheduled Agents: what `hermes.status` last said (nil: none read yet),
+  /// and the jobs last read.
+  private var status: HermesStatus?
+  private var jobs: [HermesJobDto]?
+  private var jobsLoading = false
+  private var jobsFailed = false
+  private var scheduling: Task<Void, Never>?
+  private var readJobsAgain = false
+  private var askStatusAgain = false
+
   public init(
     client: ScreenHostClient?,
     shownChatId: String? = nil,
@@ -209,7 +262,10 @@ public final class HermesSessionsModel: ObservableObject {
   public func activate() {
     guard !active else { return }
     active = true
-    if connection == .connected { relist() }
+    if connection == .connected {
+      relist()
+      readSchedules(askingStatus: true)
+    }
   }
 
   private func take(_ event: HostConnectionEvent) {
@@ -220,9 +276,13 @@ public final class HermesSessionsModel: ObservableObject {
     case .connected:
       relist()
       searchAgainSoon()
-    case .event(_, .success(.hermesChanged)):
+      readSchedules(askingStatus: true)
+    case .event(_, .success(.hermesChanged(let changed))):
       relist()
       searchAgainSoon()
+      // Whether jobs are offered is the connection's: asked again for
+      // another one only.
+      if changed.connection != status?.connection { readSchedules(askingStatus: true) }
     default:
       break
     }
@@ -258,9 +318,66 @@ public final class HermesSessionsModel: ObservableObject {
     }
   }
 
-  /// Waits for the list on its way, and any it asks for after it.
+  /// Waits for the list on its way, and any it asks for after it, and the
+  /// jobs.
   public func settled() async {
     while let listing { await listing.value }
+    while let scheduling { await scheduling.value }
+  }
+
+  /// Reads the jobs once the ones on their way are in, and first whether
+  /// the server offers them, as Flutter's tab learns it from its
+  /// capabilities (`hermesJobsOffered`): asked again `askingStatus`, or
+  /// when it could not be read.
+  private func readSchedules(askingStatus: Bool = false) {
+    guard client != nil else { return }
+    if askingStatus { askStatusAgain = true }
+    readJobsAgain = true
+    guard scheduling == nil else { return }
+    scheduling = Task {
+      while readJobsAgain {
+        readJobsAgain = false
+        let asking = askStatusAgain || status == nil
+        askStatusAgain = false
+        await readSchedulesOnce(askingStatus: asking)
+      }
+      scheduling = nil
+    }
+  }
+
+  /// Unless the server says it has none: hidden only then.
+  private var jobsOffered: Bool { status?.capabilities.jobs ?? true }
+
+  private func readSchedulesOnce(askingStatus: Bool) async {
+    guard let client else { return }
+    // One that cannot be read keeps what the last one said.
+    if askingStatus, let read = try? await client.call(Methods.HermesStatus.self) {
+      // Another connection's jobs are not this one's.
+      if read.connection != status?.connection {
+        jobs = nil
+        jobsFailed = false
+      }
+      status = read
+    }
+    guard jobsOffered else {
+      republish()
+      return
+    }
+    jobsLoading = true
+    republish()
+    do {
+      let answer = try await client.call(Methods.HermesJobs.self)
+      if answer.listFailed {
+        jobsFailed = true
+      } else {
+        jobs = answer.jobs
+        jobsFailed = false
+      }
+    } catch {
+      jobsFailed = true
+    }
+    jobsLoading = false
+    republish()
   }
 
   private func listOnce() async {
@@ -290,6 +407,7 @@ public final class HermesSessionsModel: ObservableObject {
     }
     // The lists first, also during a search: a title match reads them.
     relist()
+    readSchedules()
     await settled()
     // The rows stay (the list's, or a search's over a list that never
     // loaded), and a failed read does not change them: say it over them,
@@ -330,6 +448,10 @@ public final class HermesSessionsModel: ObservableObject {
   }
 
   public func newChat() async { _ = await perform(.newHermesChat) }
+
+  /// The Scheduled Agents sheet, which Flutter shows once the drawer has
+  /// gone.
+  public func openScheduledAgents() async { _ = await perform(.openScheduledAgents) }
 
   private func perform(_ request: DrawerHandOff) async -> DrawerHandOffOutcome {
     await handOff?(request) ?? .failed
@@ -545,6 +667,15 @@ public final class HermesSessionsModel: ObservableObject {
   /// The sections, as `_sessionSlivers` in hermes_sessions_tab.dart builds
   /// them.
   private func listRows() -> [HermesListSection] {
+    guard list != nil else { return [] }
+    // Above the sessions, as Flutter's tab has it under Bots and Rooms.
+    guard jobsOffered else { return sessionRows() }
+    let summary = HermesSchedulesSummary(jobs: jobs, loading: jobsLoading, failed: jobsFailed)
+    return [HermesListSection(kind: .scheduledAgents, rows: [.scheduledAgents(summary)])]
+      + sessionRows()
+  }
+
+  private func sessionRows() -> [HermesListSection] {
     guard let list else { return [] }
     // A session once, as the later read (the archived one) has it: one that
     // moved between the two reads, or across a page, is listed twice, and
