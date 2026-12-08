@@ -114,6 +114,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Nešifrováno"),
+        "hermesRoomsTitle": .text("Místnosti"),
+        "hermesRoomNew": .text("Nová místnost"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boti", .many: "%1$ld botu", .other: "%1$ld botů"])]),
+        "hermesRoomWorking": .text("pracuje"),
+        "hermesRoomNeedsYou": .text("Čeká na vaši odpověď"),
       ])
     case "de":
       return (.oneOther, [
@@ -218,6 +223,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Nicht verschlüsselt"),
+        "hermesRoomsTitle": .text("Räume"),
+        "hermesRoomNew": .text("Neuer Raum"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Bot", .other: "%1$ld Bots"])]),
+        "hermesRoomWorking": .text("arbeitet"),
+        "hermesRoomNeedsYou": .text("Wartet auf deine Antwort"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -322,6 +332,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Sin cifrar"),
+        "hermesRoomsTitle": .text("Salas"),
+        "hermesRoomNew": .text("Nueva sala"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
+        "hermesRoomWorking": .text("trabajando"),
+        "hermesRoomNeedsYou": .text("Necesita tu respuesta"),
       ])
     case "fr":
       return (.french, [
@@ -426,6 +441,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Non chiffré"),
+        "hermesRoomsTitle": .text("Salons"),
+        "hermesRoomNew": .text("Nouveau salon"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
+        "hermesRoomWorking": .text("au travail"),
+        "hermesRoomNeedsYou": .text("Attend votre réponse"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -530,6 +550,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Non crittografato"),
+        "hermesRoomsTitle": .text("Stanze"),
+        "hermesRoomNew": .text("Nuova stanza"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bot"])]),
+        "hermesRoomWorking": .text("al lavoro"),
+        "hermesRoomNeedsYou": .text("Attende una tua risposta"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -634,6 +659,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("暗号化なし"),
+        "hermesRoomsTitle": .text("ルーム"),
+        "hermesRoomNew": .text("新しいルーム"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld体のボット"])]),
+        "hermesRoomWorking": .text("作業中"),
+        "hermesRoomNeedsYou": .text("あなたの応答待ち"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -738,6 +768,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("암호화되지 않음"),
+        "hermesRoomsTitle": .text("룸"),
+        "hermesRoomNew": .text("새 룸"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "봇 %1$ld개"])]),
+        "hermesRoomWorking": .text("작업 중"),
+        "hermesRoomNeedsYou": .text("답변을 기다리는 중"),
       ])
     case "nl":
       return (.oneOther, [
@@ -842,6 +877,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Niet versleuteld"),
+        "hermesRoomsTitle": .text("Ruimtes"),
+        "hermesRoomNew": .text("Nieuwe ruimte"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
+        "hermesRoomWorking": .text("bezig"),
+        "hermesRoomNeedsYou": .text("Wacht op je antwoord"),
       ])
     case "pl":
       return (.polish, [
@@ -946,6 +986,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Bez szyfrowania"),
+        "hermesRoomsTitle": .text("Pokoje"),
+        "hermesRoomNew": .text("Nowy pokój"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boty", .many: "%1$ld botów", .other: "%1$ld bota"])]),
+        "hermesRoomWorking": .text("pracuje"),
+        "hermesRoomNeedsYou": .text("Czeka na Twoją odpowiedź"),
       ])
     case "ru":
       return (.russian, [
@@ -1050,6 +1095,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Без шифрования"),
+        "hermesRoomsTitle": .text("Комнаты"),
+        "hermesRoomNew": .text("Новая комната"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld бот", .few: "%1$ld бота", .many: "%1$ld ботов", .other: "%1$ld бота"])]),
+        "hermesRoomWorking": .text("работает"),
+        "hermesRoomNeedsYou": .text("Ждёт вашего ответа"),
       ])
     case "sk":
       return (.czech, [
@@ -1154,6 +1204,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Nešifrované"),
+        "hermesRoomsTitle": .text("Miestnosti"),
+        "hermesRoomNew": .text("Nová miestnosť"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boti", .many: "%1$ld bota", .other: "%1$ld botov"])]),
+        "hermesRoomWorking": .text("pracuje"),
+        "hermesRoomNeedsYou": .text("Čaká na vašu odpoveď"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -1258,6 +1313,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("未加密"),
+        "hermesRoomsTitle": .text("房间"),
+        "hermesRoomNew": .text("新建房间"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 个机器人"])]),
+        "hermesRoomWorking": .text("工作中"),
+        "hermesRoomNeedsYou": .text("等待你的回复"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -1362,6 +1422,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("未加密"),
+        "hermesRoomsTitle": .text("房間"),
+        "hermesRoomNew": .text("新增房間"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 個機器人"])]),
+        "hermesRoomWorking": .text("工作中"),
+        "hermesRoomNeedsYou": .text("等待你的回覆"),
       ])
     default:
       return (.oneOther, [
@@ -1466,6 +1531,11 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Not encrypted"),
+        "hermesRoomsTitle": .text("Rooms"),
+        "hermesRoomNew": .text("New Room"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
+        "hermesRoomWorking": .text("working"),
+        "hermesRoomNeedsYou": .text("Needs your answer"),
       ])
     }
   }
@@ -1571,6 +1641,10 @@ extension ConduitStrings {
     ("hermesDesktopGateway", \.hermesDesktopGateway),
     ("hermesModeResponsesApi", \.hermesModeResponsesApi),
     ("hermesNotEncrypted", \.hermesNotEncrypted),
+    ("hermesRoomsTitle", \.hermesRoomsTitle),
+    ("hermesRoomNew", \.hermesRoomNew),
+    ("hermesRoomWorking", \.hermesRoomWorking),
+    ("hermesRoomNeedsYou", \.hermesRoomNeedsYou),
   ]
 
   /// Archived
@@ -2081,4 +2155,31 @@ extension ConduitStrings {
   ///
   /// Marker added to a Hermes connection's summary line when it sends credentials over plain HTTP to another device.
   public var hermesNotEncrypted: String { self.table.text("hermesNotEncrypted") }
+
+  /// Rooms
+  ///
+  /// Title of the Hermes sidebar section listing Group Chats (rooms of several bots).
+  public var hermesRoomsTitle: String { self.table.text("hermesRoomsTitle") }
+
+  /// New Room
+  ///
+  /// Button and sheet title for creating a new Hermes room from bots.
+  public var hermesRoomNew: String { self.table.text("hermesRoomNew") }
+
+  /// {count, plural, one{{count} bot} other{{count} bots}}
+  ///
+  /// How many bots a Hermes room has.
+  public func hermesRoomBotCount(count a1: Int) -> String {
+    self.table.format("hermesRoomBotCount", [a1])
+  }
+
+  /// working
+  ///
+  /// Short status of a bot that is answering right now, after its name.
+  public var hermesRoomWorking: String { self.table.text("hermesRoomWorking") }
+
+  /// Needs your answer
+  ///
+  /// Room status when a bot waits for the user's approval.
+  public var hermesRoomNeedsYou: String { self.table.text("hermesRoomNeedsYou") }
 }

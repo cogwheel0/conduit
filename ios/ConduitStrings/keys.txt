@@ -144,3 +144,12 @@ hermesSwitchConnectionFailed
 hermesDesktopGateway
 hermesModeResponsesApi
 hermesNotEncrypted
+
+# The Hermes list's Rooms section (hermes_rooms_section.dart): its header and
+# "+", each room's "N bots", and what VoiceOver says of a room's marks, in the
+# Mac's words for them.
+hermesRoomsTitle
+hermesRoomNew
+hermesRoomBotCount
+hermesRoomWorking
+hermesRoomNeedsYou

@@ -79,6 +79,13 @@ final class HermesRoomsService implements HermesBotChats {
       _lastList = null;
       if (_listWindows.isNotEmpty) unawaited(_announceList());
     });
+    // The phone's room page reads its room through this container and names
+    // it here; conduitd's windows watch theirs instead.
+    _openRoomWatch = _container.listen<String?>(
+      core.hermesOpenRoomProvider,
+      (_, roomId) => _appShows(roomId),
+      fireImmediately: true,
+    );
   }
 
   final ProviderContainer _container;
@@ -87,9 +94,11 @@ final class HermesRoomsService implements HermesBotChats {
   /// The connection every room request and answer is bound to.
   final HermesConnectionKey connection;
   late final ProviderSubscription<Object?> _connectionWatch;
+  late final ProviderSubscription<String?> _openRoomWatch;
 
   void dispose() {
     _connectionWatch.close();
+    _openRoomWatch.close();
     for (final hold in _unsentHolds.values.toList()) {
       hold.close();
     }
@@ -472,6 +481,32 @@ final class HermesRoomsService implements HermesBotChats {
     return view;
   });
 
+  /// What [_RoomWatch.windows] holds for the room the app itself shows: no
+  /// session's id.
+  static const String _appWindow = '\u0000app';
+
+  String? _appRoom;
+
+  /// The app shows room [roomId] (null: none): it counts as a window that
+  /// shows it, so its reads mark it seen and tell its row, without a timer
+  /// of its own, since the app's page reads it.
+  void _appShows(String? roomId) {
+    final last = _appRoom;
+    _appRoom = roomId;
+    if (last == roomId) return;
+    final left = last == null ? null : _watches[last];
+    if (left != null && left.windows.remove(_appWindow)) _left(left);
+    if (roomId == null || _desktop == null) return;
+    final watch = _watchFor(roomId);
+    if (!watch.windows.add(_appWindow)) return;
+    if (watch.lingering) {
+      watch.lingering = false;
+      watch.timer?.cancel();
+      watch.timer = null;
+    }
+    unawaited(_announceList(fresh: false));
+  }
+
   OkResult unwatch(String sessionId, String roomId) {
     final watch = _watches[roomId];
     if (watch != null && watch.windows.remove(sessionId)) _left(watch);
@@ -571,7 +606,10 @@ final class HermesRoomsService implements HermesBotChats {
         _close(watch);
         return;
       }
-      if (watch.windows.isEmpty || watch.opening > 0) return;
+      // The app's page draws its own room: no window to send it to.
+      if (!watch.windows.any((w) => w != _appWindow) || watch.opening > 0) {
+        return;
+      }
       final view = _snapshot(watch);
       if (view == watch.last) return;
       watch.last = view;

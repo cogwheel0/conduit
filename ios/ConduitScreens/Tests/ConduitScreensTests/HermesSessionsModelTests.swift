@@ -28,6 +28,9 @@ final class HermesSessionsModelTests: XCTestCase {
     host.answer(Methods.HermesStatus.self, status(jobs: false))
     // And without bots, unless a test gives some.
     host.answer(Methods.HermesBotsList.self, HermesBots())
+    // Nor rooms.
+    host.answer(Methods.HermesRoomsList.self, HermesRooms())
+    host.answer(Methods.HermesRoomsUnlist.self, OkResult(ok: true))
   }
 
   private func status(jobs: Bool, connection: String? = "first") -> HermesStatus {
@@ -615,6 +618,287 @@ final class HermesSessionsModelTests: XCTestCase {
     XCTAssertEqual(botLine(model, "a")?.hasPicture, false)
   }
 
+  // MARK: Rooms
+
+  private func member(_ profile: String) -> HermesRoomMemberDto {
+    HermesRoomMemberDto(memberId: "m-\(profile)", profile: profile, handle: profile, name: profile)
+  }
+
+  private func room(
+    _ id: String, members: [String] = ["fern", "moss"], unread: Bool = false, working: Bool = false,
+    needsYou: Bool = false
+  ) -> HermesRoomDto {
+    HermesRoomDto(
+      id: id, name: "Greenhouse \(id)", members: members.map(member), updatedAtMs: 1_767_225_600_000,
+      unread: unread, working: working, needsYou: needsYou)
+  }
+
+  private func roomList(
+    _ rooms: HermesRoomDto..., canCreate: Bool = true, connection: String = "first"
+  ) -> HermesRooms {
+    HermesRooms(
+      available: !rooms.isEmpty || canCreate, canCreate: canCreate, rooms: rooms, connection: connection)
+  }
+
+  private func roomLine(_ model: HermesSessionsModel, _ id: String) -> HermesRoomLine? {
+    guard case .room(let line)? = model.row("room:\(id)") else { return nil }
+    return line
+  }
+
+  /// The history on screen: the drawer up, Hermes showing, the app in front.
+  private func onScreen(_ first: HermesSessions, shownRoom: String? = nil) async -> HermesSessionsModel {
+    host.answer(Methods.HermesSessions.self, first)
+    let model = made()
+    model.shownRoomId = shownRoom
+    model.onScreen = true
+    await model.settled()
+    return model
+  }
+
+  func testRoomsComeAfterBotsWithTheirCountAndAPlusWhenOneCanBeMade() async {
+    host.answer(Methods.HermesStatus.self, status(jobs: true))
+    host.answer(Methods.HermesJobs.self, HermesJobs())
+    host.answer(Methods.HermesBotsList.self, roster(bot("a")))
+    host.answer(Methods.HermesRoomsList.self, roomList(room("r1"), room("r2")))
+    let model = await onScreen(HermesSessions(sessions: [session("s")]))
+    XCTAssertEqual(
+      ids(model),
+      [
+        "header:bots", "bot:a", "header:rooms", "room:r1", "room:r2", "scheduledAgents",
+        "header:conversations", "session:s",
+      ])
+    XCTAssertEqual(model.row("header:rooms"), .header(.rooms, count: 2, open: true, adds: true))
+    XCTAssertEqual(roomLine(model, "r1")?.title, "Greenhouse r1")
+
+    // None yet, but one can be made: the header alone, with no count.
+    host.answer(Methods.HermesRoomsList.self, roomList())
+    await model.refresh()
+    XCTAssertEqual(model.row("header:rooms"), .header(.rooms, count: nil, open: true, adds: true))
+    XCTAssertFalse(ids(model).contains { $0.hasPrefix("room:") })
+
+    // Rooms that cannot be added to: no "+".
+    host.answer(Methods.HermesRoomsList.self, roomList(room("r1"), canCreate: false))
+    await model.refresh()
+    XCTAssertEqual(model.row("header:rooms"), .header(.rooms, count: 1, open: true, adds: false))
+
+    // Neither: a connection without Group Chats, or an API server.
+    host.answer(Methods.HermesRoomsList.self, HermesRooms(connection: "first"))
+    await model.refresh()
+    XCTAssertNil(model.row("header:rooms"))
+
+    // A search shows its hits alone.
+    host.answer(Methods.HermesRoomsList.self, roomList(room("r1")))
+    await model.refresh()
+    host.answer(Methods.HermesSessionsSearch.self, HermesSessionSearchResults(hits: [hit("s")]))
+    model.search("tide")
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(ids(model), ["hit:s"])
+  }
+
+  func testTheRoomsSectionOpensAndClosesAndTheAppsPreferencesKeepIt() async throws {
+    host.answer(Methods.SettingsGetApp.self, AppPreferences(hermesShowRooms: false))
+    host.answer(Methods.HermesRoomsList.self, roomList(room("r1")))
+    let model = await onScreen(HermesSessions(sessions: [session("s")]))
+    XCTAssertEqual(ids(model), ["header:rooms", "header:conversations", "session:s"])
+    XCTAssertEqual(model.row("header:rooms"), .header(.rooms, count: 1, open: false, adds: true))
+    // The section's state is read before the rooms.
+    let methods = host.calls.map(\.method)
+    XCTAssertLessThan(
+      try XCTUnwrap(methods.firstIndex(of: "settings.getApp")),
+      try XCTUnwrap(methods.firstIndex(of: "hermes.rooms.list")))
+
+    model.toggleRooms()
+    XCTAssertEqual(ids(model), ["header:rooms", "room:r1", "header:conversations", "session:s"])
+    model.toggleRooms()
+    await settle()
+    XCTAssertEqual(
+      host.params(Methods.SettingsSetApp.self),
+      [AppPreferencesPatch(hermesShowRooms: true), AppPreferencesPatch(hermesShowRooms: false)])
+
+    // Flutter's sidebar opened it: the app's preferences say so, and Bots,
+    // tapped here meanwhile, keeps what was tapped.
+    host.answer(Methods.SettingsGetApp.self, AppPreferences(hermesShowBots: true, hermesShowRooms: true))
+    host.hold(Methods.SettingsGetApp.self)
+    host.send(.settingsChanged, named: "settings.changed")
+    await settle()
+    model.toggleBots()
+    host.release(Methods.SettingsGetApp.self)
+    await model.settled()
+    XCTAssertEqual(model.row("header:rooms"), .header(.rooms, count: 1, open: true, adds: true))
+  }
+
+  func testARoomRowHasItsBotsFacesItsTintAndTheMacsMarks() async {
+    host.answer(
+      Methods.HermesBotsList.self,
+      HermesBots(
+        available: true,
+        bots: [HermesBotDto(name: "fern", title: "Fern", shape: "cloud", color: "#14b8a6")],
+        connection: "first"))
+    host.answer(
+      Methods.HermesRoomsList.self,
+      roomList(
+        room("r1", members: ["fern", "moss", "kelp", "yew"], unread: true),
+        room("r2", working: true), room("r3", needsYou: true), room("r4", unread: true)))
+    let model = await onScreen(HermesSessions(sessions: [session("s")]), shownRoom: "r4")
+
+    // Up to three faces: a roster bot's own, else a squircle in its profile's colour.
+    XCTAssertEqual(
+      roomLine(model, "r1")?.faces,
+      [
+        HermesFace(shape: .cloud, color: 0x14b8a6),
+        HermesFace(shape: .squircle, color: hermesRoomMemberFaceColor("moss")),
+        HermesFace(shape: .squircle, color: 0xf97316),
+      ])
+    XCTAssertEqual(roomLine(model, "r1")?.unread, true)
+    XCTAssertEqual(roomLine(model, "r1")?.working, false)
+    XCTAssertEqual(roomLine(model, "r2")?.working, true)
+    XCTAssertEqual(roomLine(model, "r2")?.unread, false)
+    XCTAssertEqual(
+      roomLine(model, "r3")?.unread, true, "a bot waiting for an answer, as the Mac marks it")
+    XCTAssertEqual(roomLine(model, "r3")?.needsYou, true)
+    // The room showing is tinted, and not marked unread.
+    XCTAssertEqual(roomLine(model, "r4")?.selected, true)
+    XCTAssertEqual(roomLine(model, "r4")?.unread, false)
+
+    model.shownRoomId = "r1"
+    XCTAssertEqual(roomLine(model, "r1")?.selected, true)
+    XCTAssertEqual(roomLine(model, "r4")?.selected, false)
+    XCTAssertEqual(roomLine(model, "r4")?.unread, true)
+    XCTAssertEqual(model.changedRows, ["room:r1", "room:r4"])
+  }
+
+  func testARoomsFacesShowTheirBotsPictureOnceRead() async {
+    host.answer(Methods.SettingsGetApp.self, AppPreferences(hermesShowBots: false))
+    host.answer(
+      Methods.HermesBotsList.self,
+      roster(bot("fern", picture: true), bot("lark", picture: true)))
+    host.answer(Methods.HermesBotsAvatar.self, HermesBotAvatar(name: "fern", image: Self.picture))
+    host.answer(Methods.HermesRoomsList.self, roomList(room("r1", members: ["fern", "moss"])))
+    let model = await onScreen(HermesSessions(sessions: [session("s")]))
+    XCTAssertEqual(
+      host.params(Methods.HermesBotsAvatar.self).map(\.name), ["fern"],
+      "only the faces shown: Bots is closed")
+    XCTAssertEqual(roomLine(model, "r1")?.faces.first?.picture, "fern")
+    XCTAssertNotNil(model.picture("fern"))
+  }
+
+  func testOpeningARoomAndMakingOneHandThemOff() async {
+    let model = made()
+    let outcome = await model.openRoom("r1")
+    await model.newRoom()
+    XCTAssertEqual(outcome, .committed)
+    XCTAssertTrue(outcome.closesDrawer)
+    XCTAssertEqual(handedOff, [.openHermesRoom("r1"), .newHermesRoom])
+  }
+
+  /// The table in `hermes-r/rooms-states.md`: the host follows the rooms
+  /// only while the history is on screen.
+  func testTheRoomsAreFollowedOnlyWhileTheHistoryIsOnScreen() async {
+    host.answer(Methods.HermesRoomsList.self, roomList(room("r1")))
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("s")]))
+    let model = made()
+    model.activate()
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.HermesRoomsList.self), 0, "not before it is on screen")
+
+    model.onScreen = true
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.HermesRoomsList.self), 1)
+
+    // An announced list shows, and costs no read.
+    host.send(
+      .hermesRoomsListChanged(roomList(room("r1"), room("r2"))), named: "hermes.rooms.listChanged")
+    await model.settled()
+    XCTAssertNotNil(roomLine(model, "r2"))
+    XCTAssertEqual(host.count(Methods.HermesRoomsList.self), 1)
+
+    // A pull, a reconnect and another connection read it.
+    await model.refresh()
+    host.emit(.connected(ChatListModelTests.handshake))
+    await model.settled()
+    host.send(.hermesChanged(HermesChanged(connection: "second")), named: "hermes.changed")
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.HermesRoomsList.self), 4)
+
+    // The drawer closes, the chats show, or the app goes to the background.
+    model.onScreen = false
+    await settle()
+    XCTAssertEqual(host.count(Methods.HermesRoomsUnlist.self), 1)
+    let read = host.count(Methods.HermesRoomsList.self)
+    host.send(.hermesRoomsListChanged(roomList(room("r3"))), named: "hermes.rooms.listChanged")
+    await model.refresh()
+    host.emit(.connected(ChatListModelTests.handshake))
+    host.send(.hermesChanged(HermesChanged(connection: "third")), named: "hermes.changed")
+    model.connectionChanged()
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.HermesRoomsList.self), read, "nothing more is read")
+    XCTAssertEqual(host.count(Methods.HermesRoomsUnlist.self), 1, "told once")
+    XCTAssertNil(roomLine(model, "r3"), "an announcement after it was told is not shown")
+
+    // Back on screen: followed again.
+    model.onScreen = true
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.HermesRoomsList.self), read + 1)
+  }
+
+  /// A read waiting for the section's state when the history leaves the
+  /// screen is not sent, and nothing needs undoing.
+  func testARoomsReadNotYetSentIsNotSentOnceOffScreen() async {
+    host.hold(Methods.SettingsGetApp.self)
+    host.answer(Methods.SettingsGetApp.self, AppPreferences())
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("s")]))
+    let model = made()
+    model.onScreen = true
+    await settle()
+    XCTAssertTrue(host.holding(Methods.SettingsGetApp.self))
+    model.onScreen = false
+    host.release(Methods.SettingsGetApp.self)
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.HermesRoomsList.self), 0)
+    XCTAssertEqual(host.count(Methods.HermesRoomsUnlist.self), 0)
+  }
+
+  func testAFailedRoomsReadKeepsTheRoomsShown() async {
+    host.answer(Methods.HermesRoomsList.self, roomList(room("r1")))
+    let model = await onScreen(HermesSessions(sessions: [session("s")]))
+    host.answer(Methods.HermesRoomsList.self, HermesRooms(failed: true, connection: "first"))
+    await model.refresh()
+    XCTAssertNotNil(roomLine(model, "r1"))
+    host.fail(Methods.HermesRoomsList.self, .daemonUnavailable)
+    await model.refresh()
+    XCTAssertNotNil(roomLine(model, "r1"))
+  }
+
+  // MARK: The sessions' failure
+
+  /// Flutter's tab keeps its sections over its error: the failure is a row
+  /// where the conversations would be, unless nothing is above it.
+  func testSessionsThatCannotBeReadSayItUnderTheSectionsAbove() async {
+    host.fail(Methods.HermesSessions.self, .daemonUnavailable)
+    host.answer(Methods.HermesBotsList.self, roster(bot("a")))
+    let model = made()
+    model.activate()
+    await model.settled()
+    XCTAssertEqual(model.content, .rows)
+    XCTAssertEqual(ids(model), ["header:bots", "bot:a", "sessionsFailed"])
+
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("s")]))
+    model.retry()
+    await model.settled()
+    XCTAssertEqual(ids(model), ["header:bots", "bot:a", "header:conversations", "session:s"])
+  }
+
+  func testSessionsThatCannotBeReadWithNothingAboveSayItOnTheirOwn() async {
+    host.fail(Methods.HermesSessions.self, .daemonUnavailable)
+    let model = made()
+    model.activate()
+    await model.settled()
+    XCTAssertEqual(model.content, .failed(.daemonUnavailable))
+    XCTAssertEqual(ids(model), [])
+  }
+
   // MARK: Search
 
   private func hit(_ id: String) -> HermesSessionSearchHitDto {
@@ -853,6 +1137,31 @@ final class HermesSessionsModelTests: XCTestCase {
   }
 }
 
+/// Runs the shared cases of the core's room activity rule
+/// (`packages/conduit_core/test/fixtures/hermes_room_activity.json`), in
+/// local wall-clock times.
+final class HermesRoomActivityFixtureTests: XCTestCase {
+  static let fixture = SidebarSectionsFixtureTests.fixture
+    .deletingLastPathComponent()
+    .appendingPathComponent("hermes_room_activity.json")
+
+  func testTheSharedCases() throws {
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.fixture))
+    let cases = try XCTUnwrap((file as? [String: Any])?["cases"] as? [[String: Any]])
+    XCTAssertGreaterThan(cases.count, 5, "only \(cases.count) cases")
+    let local = DateFormatter()
+    local.locale = Locale(identifier: "en_US_POSIX")
+    local.timeZone = .current
+    local.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+    for testCase in cases {
+      let name = testCase["name"] as? String ?? "?"
+      let now = try XCTUnwrap(local.date(from: try XCTUnwrap(testCase["now"] as? String)), name)
+      let at = try XCTUnwrap(local.date(from: try XCTUnwrap(testCase["at"] as? String)), name)
+      XCTAssertEqual(hermesRoomActivity(at, now: now).rawValue, testCase["kind"] as? String, name)
+    }
+  }
+}
+
 /// Runs the shared cases of the core's Scheduled Agents rules
 /// (`packages/conduit_core/test/fixtures/hermes_schedules_summary.json`),
 /// the file the core's own test reads.
@@ -983,6 +1292,17 @@ final class HermesBotFaceFixtureTests: XCTestCase {
         testCase["face"] as? String, name)
       XCTAssertEqual(String(format: "%06x", rgb), testCase["rgb"] as? String, name)
       XCTAssertEqual(hermesBotFaceIsDark(rgb), testCase["dark"] as? Bool, name)
+    }
+  }
+
+  func testARoomMemberThatIsNoBotOfTheRosterKeepsOneColour() throws {
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.fixture))
+    let cases = try XCTUnwrap((file as? [String: Any])?["members"] as? [[String: Any]])
+    XCTAssertGreaterThan(cases.count, 6, "only \(cases.count) cases")
+    for testCase in cases {
+      let rgb = hermesRoomMemberFaceColor(try XCTUnwrap(testCase["profile"] as? String))
+      let name = testCase["name"] as? String ?? "?"
+      XCTAssertEqual(String(format: "%06x", rgb), testCase["rgb"] as? String, name)
     }
   }
 

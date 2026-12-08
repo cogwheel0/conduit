@@ -550,6 +550,32 @@ void main() {
     expect(list.rooms.single.unread, isFalse);
   });
 
+  /// The phone's room page reads the room itself, through the shared
+  /// container, and names it in `hermesOpenRoomProvider`: no window watches it.
+  test('the room the app shows is read for its row', () async {
+    var list = await rooms.rooms('w1');
+    script.state = _roomJson(latest: 7, working: true);
+    list = await rooms.rooms('w1');
+    expect(list.rooms.single.unread, isTrue);
+
+    container.read(core.hermesOpenRoomProvider.notifier).set('room-1');
+    await container.read(core.hermesRoomProvider('room-1').notifier).refresh();
+    await _sent();
+    list = await rooms.rooms('w1');
+    expect(list.rooms.single.unread, isFalse, reason: 'read where it shows');
+    expect(list.rooms.single.working, isTrue);
+    expect(changes(), isEmpty, reason: 'no window shows it');
+
+    // Left while its bots work: read until they stop, as a window's room.
+    container.read(core.hermesOpenRoomProvider.notifier).clear('room-1');
+    script.state = _roomJson(latest: 7);
+    await container.read(core.hermesRoomProvider('room-1').notifier).refresh();
+    await _sent();
+    list = await rooms.rooms('w1');
+    expect(list.rooms.single.working, isFalse);
+    expect(list.rooms.single.unread, isFalse);
+  });
+
   test('a window that stops following the list is read for no more', () {
     fakeAsync((async) {
       var reads = 0;
