@@ -178,6 +178,16 @@ pub fn derive_route(inputs: RouteInputs<'_>) -> Route {
     }
 }
 
+/// Where this session's `system.capabilities` read stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CapabilitiesRead {
+    /// Out, or not asked yet.
+    Pending,
+    /// Failed, with no answer held.
+    Failed,
+    Read,
+}
+
 pub struct SessionStore {
     rpc: Rpc,
     accounts: Entity<AccountsStore>,
@@ -192,6 +202,8 @@ pub struct SessionStore {
     pub hermes: Option<HermesSettings>,
     /// `system.capabilities`, once it has answered for this session.
     pub system_capabilities: Option<Capabilities>,
+    /// The last `system.capabilities` read failed (and none has answered).
+    capabilities_failed: bool,
     /// The core's onboarding answer, once confirmed (see the module docs).
     pub needs_onboarding: Option<bool>,
     /// The connect handshake: daemon paths and capabilities.
@@ -271,6 +283,7 @@ impl SessionStore {
             direct: None,
             hermes: None,
             system_capabilities: None,
+            capabilities_failed: false,
             needs_onboarding: None,
             handshake: None,
             handshake_for: None,
@@ -384,6 +397,7 @@ impl SessionStore {
             self.auth = None;
             self.server = None;
             self.system_capabilities = None;
+            self.capabilities_failed = false;
             self._status = None;
             self._recheck = None;
             self._capabilities = None;
@@ -392,20 +406,41 @@ impl SessionStore {
 
     /// Asks `system.capabilities` again (`capabilities.changed`).
     pub fn refresh_capabilities(&mut self, cx: &mut Context<Self>) {
+        if self.capabilities_failed {
+            self.capabilities_failed = false;
+            cx.notify();
+        }
         let call = self.rpc.call::<methods::SystemCapabilities>(&NoParams);
         self._capabilities = Some(self.read(
             call,
             |s, result, cx| match result {
                 Ok(capabilities) => {
+                    s.capabilities_failed = false;
                     if s.system_capabilities.as_ref() != Some(&capabilities) {
                         s.system_capabilities = Some(capabilities);
                         cx.notify();
                     }
                 }
-                Err(e) => log::warn!("system.capabilities: {e}"),
+                Err(e) => {
+                    log::warn!("system.capabilities: {e}");
+                    s.capabilities_failed = true;
+                    cx.notify();
+                }
             },
             cx,
         ));
+    }
+
+    /// Whether this session's `system.capabilities` has answered, is out
+    /// (or not asked yet), or failed with no answer held.
+    pub fn capabilities_read(&self) -> CapabilitiesRead {
+        if self.system_capabilities.is_some() {
+            CapabilitiesRead::Read
+        } else if self.capabilities_failed {
+            CapabilitiesRead::Failed
+        } else {
+            CapabilitiesRead::Pending
+        }
     }
 
     /// A new daemon session: forget everything and ask again. Only a `true`
@@ -422,6 +457,7 @@ impl SessionStore {
         self.direct = None;
         self.hermes = None;
         self.system_capabilities = None;
+        self.capabilities_failed = false;
         self.error = None;
         self.seen_accounts = None;
         self._recheck = None;
@@ -1639,6 +1675,36 @@ pub(crate) mod tests {
             assert!(!s.direct_only(cx));
             assert!(s.hermes_only(cx));
             assert_eq!(s.backend(cx), Some(Backend::Hermes));
+        });
+    }
+
+    /// Whether `system.capabilities` is out, failed or answered: a page
+    /// waiting on it says loading only while it is out.
+    #[gpui_kit::test]
+    fn the_capabilities_read_says_whether_it_is_out_failed_or_answered(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let store = session(cx, &daemon);
+        let held = daemon.hold::<methods::SystemCapabilities>();
+        store.update(cx, |s, cx| s.refresh_capabilities(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.capabilities_read(), CapabilitiesRead::Pending)
+        });
+        drop(held);
+        daemon.once::<methods::SystemCapabilities>(Err(conduit_daemon::protocol::error(
+            "rpc.internal",
+            "the server did not answer",
+        )));
+        store.update(cx, |s, cx| s.refresh_capabilities(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.capabilities_read(), CapabilitiesRead::Failed)
+        });
+        daemon.returns::<methods::SystemCapabilities>(Capabilities::default());
+        store.update(cx, |s, cx| s.refresh_capabilities(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.capabilities_read(), CapabilitiesRead::Read)
         });
     }
 
