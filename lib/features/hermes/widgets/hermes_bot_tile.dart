@@ -104,6 +104,7 @@ Future<HermesSessionOpenOutcome> openHermesBotChat(
   ({int epoch, CancelToken cancelToken})? begun,
 }) async {
   final navigation = ref.read(hermesSessionNavigationEpochProvider.notifier);
+  final opening = ref.read(hermesOpeningSessionIdProvider.notifier);
   final open = begun ?? navigation.beginOpen();
   // The resolve and the open under one handler, as the row's own open was:
   // an open that breaks part-way says so instead of escaping the tap.
@@ -112,7 +113,7 @@ Future<HermesSessionOpenOutcome> openHermesBotChat(
     // A newer pick meanwhile, or a connection edit during the resolve
     // (the id is the last connection's).
     if (chat == null || !context.mounted || open.cancelToken.isCancelled) {
-      navigation.finishOpen(open.cancelToken);
+      endHermesOpenUnread(navigation, opening, open.cancelToken);
       return HermesSessionOpenOutcome.overtaken;
     }
     return await openHermesSessionSaying(
@@ -129,7 +130,7 @@ Future<HermesSessionOpenOutcome> openHermesBotChat(
       begun: open,
     );
   } catch (error) {
-    navigation.finishOpen(open.cancelToken);
+    endHermesOpenUnread(navigation, opening, open.cancelToken);
     DebugLogger.error(
       'open-bot-chat-failed',
       scope: 'hermes/bots',
@@ -161,6 +162,7 @@ Future<HermesSessionOpenOutcome?> openHermesBot(
   bool Function()? stillWanted,
 }) async {
   final navigation = ref.read(hermesSessionNavigationEpochProvider.notifier);
+  final opening = ref.read(hermesOpeningSessionIdProvider.notifier);
   final open = navigation.beginOpen();
   final asked = ref.read(hermesApiServiceProvider);
   List<HermesBot> roster;
@@ -169,23 +171,23 @@ Future<HermesSessionOpenOutcome?> openHermesBot(
     // change: during its rebuild the provider still holds the last one.
     roster = await ref.read(hermesBotsProvider.future);
   } catch (_) {
-    navigation.finishOpen(open.cancelToken);
+    endHermesOpenUnread(navigation, opening, open.cancelToken);
     return null;
   }
   if (!context.mounted) {
-    navigation.finishOpen(open.cancelToken);
+    endHermesOpenUnread(navigation, opening, open.cancelToken);
     return null;
   }
   // Another connection came into use while the roster was read: a bot of
   // this name there is not the one the person picked. A newer pick wins.
   if (!identical(ref.read(hermesApiServiceProvider), asked) ||
       open.cancelToken.isCancelled) {
-    navigation.finishOpen(open.cancelToken);
+    endHermesOpenUnread(navigation, opening, open.cancelToken);
     return HermesSessionOpenOutcome.overtaken;
   }
   final bot = roster.where((bot) => bot.name == name).firstOrNull;
   if (bot == null) {
-    navigation.finishOpen(open.cancelToken);
+    endHermesOpenUnread(navigation, opening, open.cancelToken);
     return null;
   }
   return openHermesBotChat(
