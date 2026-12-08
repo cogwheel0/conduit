@@ -25,11 +25,51 @@ bool assistantAllowsRegenerate({
   required String? answerModel,
 }) => !terminalAgentChat && !isTerminalAgentModelId(answerModel);
 
-/// A question's long-press menu, in order: `edit`, `copy`, `delete`. None
+/// An action in a question's long-press menu.
+enum UserMessageAction {
+  edit,
+  copy,
+  delete;
+
+  /// The action [name] names; an [ArgumentError] for a name no action has.
+  static UserMessageAction fromName(String name) => values.byName(name);
+}
+
+/// An action in an answer's footer. [id] is the name the Message Actions
+/// setting and `messageActionLayout` know it by.
+enum AssistantFooterAction {
+  copy('copy'),
+  tts('tts'),
+  regenerate('regenerate'),
+  retry('retry'),
+  retryWithoutEffort('retry-without-effort'),
+  stopMerge('stop-merge'),
+  merge('merge'),
+  usage('usage'),
+  fork('fork'),
+  hermesBranch('hermes-branch'),
+  hermesUndo('hermes-undo'),
+  share('share'),
+  delete('delete');
+
+  const AssistantFooterAction(this.id);
+
+  final String id;
+
+  /// The action [id] names; an [ArgumentError] for an id no action has.
+  static AssistantFooterAction fromId(String id) {
+    for (final action in values) {
+      if (action.id == id) return action;
+    }
+    throw ArgumentError.value(id, 'id', 'No footer action has this id');
+  }
+}
+
+/// A question's long-press menu, in order: Edit, Copy, Delete. None
 /// while its inline editor is open; a read-only chat offers Copy only.
 /// [allowsEdit] is [chatMessagesEditable], [deletable] is
 /// [chatMessagesDeletable].
-List<String> userMessageActions({
+List<UserMessageAction> userMessageActions({
   required bool editing,
   required bool readOnly,
   required bool allowsEdit,
@@ -37,9 +77,9 @@ List<String> userMessageActions({
 }) {
   if (editing) return const [];
   return [
-    if (!readOnly && allowsEdit) 'edit',
-    'copy',
-    if (!readOnly && deletable) 'delete',
+    if (!readOnly && allowsEdit) UserMessageAction.edit,
+    UserMessageAction.copy,
+    if (!readOnly && deletable) UserMessageAction.delete,
   ];
 }
 
@@ -99,10 +139,10 @@ typedef AssistantFooterFacts = ({
   bool hasShareableText,
 });
 
-/// One footer action: its [id], whether it is [enabled], and for read-aloud
-/// whether it shows Stop ([showsStop]).
+/// One footer action: which [action], whether it is [enabled], and for
+/// read-aloud whether it shows Stop ([showsStop]).
 typedef AssistantFooterActionState = ({
-  String id,
+  AssistantFooterAction action,
   bool enabled,
   bool showsStop,
 });
@@ -110,9 +150,8 @@ typedef AssistantFooterActionState = ({
 /// An answer's footer actions, in the order the footer offers them; the
 /// host lays them out with `messageActionLayout`.
 ///
-/// Ids: `copy`, `tts`, `regenerate` (`retry` on an answer that reads as an
-/// error), `retry-without-effort`, `stop-merge` or `merge`, `usage`, `fork`,
-/// `hermes-branch`, `hermes-undo`, `share`, `delete`.
+/// Regenerate is Retry on an answer that reads as an error, and Merge is Stop
+/// Merging while a merge runs here.
 /// [rejectsReasoningEffort] says the error was the model refusing the
 /// reasoning effort it was sent; it is asked only for an error answer that
 /// can be regenerated.
@@ -145,34 +184,44 @@ List<AssistantFooterActionState> assistantFooterActions(
       isErrorMessage && canRegenerate && rejectsReasoningEffort();
 
   AssistantFooterActionState action(
-    String id, {
+    AssistantFooterAction action, {
     bool enabled = true,
     bool showsStop = false,
-  }) => (id: id, enabled: enabled, showsStop: showsStop);
+  }) => (action: action, enabled: enabled, showsStop: showsStop);
 
   return [
-    action('copy', enabled: facts.responseCompleted && facts.copyAvailable),
+    action(
+      AssistantFooterAction.copy,
+      enabled: facts.responseCompleted && facts.copyAvailable,
+    ),
     if (showTts)
       action(
-        'tts',
+        AssistantFooterAction.tts,
         enabled: showStopState || canStartTts,
         showsStop: showStopState || facts.preparingTts,
       ),
     if (!facts.readOnly && !facts.voiceReply && facts.allowsRegenerate)
-      action(isErrorMessage ? 'retry' : 'regenerate', enabled: canRegenerate),
-    if (canRetryWithoutEffort) action('retry-without-effort'),
+      action(
+        isErrorMessage
+            ? AssistantFooterAction.retry
+            : AssistantFooterAction.regenerate,
+        enabled: canRegenerate,
+      ),
+    if (canRetryWithoutEffort) action(AssistantFooterAction.retryWithoutEffort),
     if (facts.mergeRunningHere)
-      action('stop-merge')
+      action(AssistantFooterAction.stopMerge)
     else if (facts.canMerge)
-      action('merge'),
-    if (facts.hasUsageReport) action('usage'),
-    if (facts.canFork) action('fork'),
+      action(AssistantFooterAction.merge),
+    if (facts.hasUsageReport) action(AssistantFooterAction.usage),
+    if (facts.canFork) action(AssistantFooterAction.fork),
     // Hermes branches from the reply it stores, not an older version shown
     // in its place.
-    if (facts.hermesBranch && !facts.previewingVersion) action('hermes-branch'),
-    if (facts.hermesUndo) action('hermes-undo'),
+    if (facts.hermesBranch && !facts.previewingVersion)
+      action(AssistantFooterAction.hermesBranch),
+    if (facts.hermesUndo) action(AssistantFooterAction.hermesUndo),
     if (facts.hasShareableText)
-      action('share', enabled: facts.responseCompleted),
-    if (!facts.readOnly && facts.deleteAvailable) action('delete'),
+      action(AssistantFooterAction.share, enabled: facts.responseCompleted),
+    if (!facts.readOnly && facts.deleteAvailable)
+      action(AssistantFooterAction.delete),
   ];
 }

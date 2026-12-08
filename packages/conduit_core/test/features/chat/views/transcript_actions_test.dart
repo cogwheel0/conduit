@@ -49,14 +49,32 @@ void main() {
         ), rejectsReasoningEffort: () => f['rejectsReasoningEffort'] as bool);
         check([
           for (final action in actions)
-            {
-              'id': action.id,
-              'enabled': action.enabled,
-              'stop': action.showsStop,
-            },
-        ]).deepEquals(testCase['expected'] as List<dynamic>);
+            (action.action, action.enabled, action.showsStop),
+        ]).deepEquals([
+          for (final expected in _list(testCase['expected']))
+            (
+              AssistantFooterAction.fromId(expected['id'] as String),
+              expected['enabled'] as bool,
+              expected['stop'] as bool,
+            ),
+        ]);
       });
     }
+  });
+
+  group('action names', () {
+    test('a footer action id that does not exist is rejected', () {
+      check(() => AssistantFooterAction.fromId('delte'))
+          .throws<ArgumentError>();
+    });
+    test('a question menu action that does not exist is rejected', () {
+      check(() => UserMessageAction.fromName('paste')).throws<ArgumentError>();
+    });
+    test('every footer action id names its action', () {
+      for (final action in AssistantFooterAction.values) {
+        check(AssistantFooterAction.fromId(action.id)).equals(action);
+      }
+    });
   });
 
   group('message gates', () {
@@ -86,7 +104,10 @@ void main() {
             allowsEdit: testCase['allowsEdit'] as bool,
             deletable: testCase['deletable'] as bool,
           ),
-        ).deepEquals(testCase['expected'] as List<dynamic>);
+        ).deepEquals([
+          for (final name in testCase['expected'] as List<dynamic>)
+            UserMessageAction.fromName(name as String),
+        ]);
       });
     }
   });

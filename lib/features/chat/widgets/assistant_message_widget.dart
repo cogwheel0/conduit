@@ -2936,9 +2936,9 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
     final actions = <_AssistantFooterAction>[
       for (final state in states)
-        switch (state.id) {
-          'copy' => _AssistantFooterAction(
-            id: 'copy',
+        switch (state.action) {
+          AssistantFooterAction.copy => _AssistantFooterAction(
+            id: AssistantFooterAction.copy.id,
             icon: _showCopied
                 ? (Platform.isIOS ? CupertinoIcons.checkmark : Icons.check)
                 : Platform.isIOS
@@ -2949,8 +2949,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
             sfSymbol: _showCopied ? 'checkmark' : _copySymbol,
             playsOwnFeedback: true,
           ),
-          'tts' => _AssistantFooterAction(
-            id: 'tts',
+          AssistantFooterAction.tts => _AssistantFooterAction(
+            id: AssistantFooterAction.tts.id,
             icon: state.showsStop ? stopIcon : listenIcon,
             label: state.showsStop ? l10n.ttsStop : l10n.ttsListen,
             onTap: state.enabled
@@ -2958,15 +2958,18 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                 : null,
             sfSymbol: state.showsStop ? 'stop.fill' : 'speaker.wave.2',
           ),
-          'regenerate' || 'retry' => _AssistantFooterAction(
-            id: state.id,
+          AssistantFooterAction.regenerate ||
+          AssistantFooterAction.retry => _AssistantFooterAction(
+            id: state.action.id,
             icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
-            label: state.id == 'retry' ? l10n.retry : l10n.regenerate,
+            label: state.action == AssistantFooterAction.retry
+                ? l10n.retry
+                : l10n.regenerate,
             onTap: state.enabled ? _regenerate : null,
             sfSymbol: 'arrow.clockwise',
           ),
-          'retry-without-effort' => _AssistantFooterAction(
-            id: 'retry-without-effort',
+          AssistantFooterAction.retryWithoutEffort => _AssistantFooterAction(
+            id: AssistantFooterAction.retryWithoutEffort.id,
             icon: Platform.isIOS
                 ? CupertinoIcons.slash_circle
                 : Icons.highlight_off,
@@ -2974,16 +2977,16 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
             onTap: () => unawaited(_retryWithoutReasoningEffort()),
             sfSymbol: 'slash.circle',
           ),
-          'stop-merge' => _AssistantFooterAction(
-            id: 'stop-merge',
+          AssistantFooterAction.stopMerge => _AssistantFooterAction(
+            id: AssistantFooterAction.stopMerge.id,
             icon: Platform.isIOS ? CupertinoIcons.stop_fill : Icons.stop,
             label: l10n.chatMergeStopAction,
             onTap: () =>
                 unawaited(ref.read(comparisonMergeProvider.notifier).cancel()),
             sfSymbol: 'stop.fill',
           ),
-          'merge' => _AssistantFooterAction(
-            id: 'merge',
+          AssistantFooterAction.merge => _AssistantFooterAction(
+            id: AssistantFooterAction.merge.id,
             icon: Platform.isIOS
                 ? CupertinoIcons.arrow_merge
                 : Icons.merge_type,
@@ -2991,8 +2994,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
             onTap: () => unawaited(_mergeResponses(comparisonGroup!)),
             sfSymbol: 'arrow.triangle.merge',
           ),
-          'usage' => _AssistantFooterAction(
-            id: 'usage',
+          AssistantFooterAction.usage => _AssistantFooterAction(
+            id: AssistantFooterAction.usage.id,
             icon: Platform.isIOS ? CupertinoIcons.info : Icons.info_outline,
             label: l10n.usageInfo,
             // The popover points at the Info button, or at More when Info is
@@ -3007,8 +3010,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
             ),
             sfSymbol: 'info.circle',
           ),
-          'fork' => _AssistantFooterAction(
-            id: 'fork',
+          AssistantFooterAction.fork => _AssistantFooterAction(
+            id: AssistantFooterAction.fork.id,
             icon: Platform.isIOS
                 ? CupertinoIcons.arrow_branch
                 : Icons.call_split,
@@ -3021,8 +3024,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
             ),
             sfSymbol: 'arrow.triangle.branch',
           ),
-          'hermes-branch' => _AssistantFooterAction(
-            id: 'hermes-branch',
+          AssistantFooterAction.hermesBranch => _AssistantFooterAction(
+            id: AssistantFooterAction.hermesBranch.id,
             icon: Platform.isIOS
                 ? CupertinoIcons.arrow_branch
                 : Icons.call_split,
@@ -3031,8 +3034,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                 unawaited(branchHermesChatFromMessage(context, ref, messageId)),
             sfSymbol: 'arrow.triangle.branch',
           ),
-          'hermes-undo' => _AssistantFooterAction(
-            id: 'hermes-undo',
+          AssistantFooterAction.hermesUndo => _AssistantFooterAction(
+            id: AssistantFooterAction.hermesUndo.id,
             icon: Platform.isIOS
                 ? CupertinoIcons.arrow_uturn_left
                 : Icons.undo_rounded,
@@ -3040,16 +3043,15 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
             onTap: () => unawaited(undoLastHermesTurnInChat(context)),
             sfSymbol: 'arrow.uturn.backward',
           ),
-          'share' => _AssistantFooterAction(
-            id: 'share',
+          AssistantFooterAction.share => _AssistantFooterAction(
+            id: AssistantFooterAction.share.id,
             icon: Platform.isIOS ? CupertinoIcons.share : Icons.share_outlined,
             label: l10n.shareSystemSheet,
             onTap: state.enabled ? () => unawaited(_shareResponse()) : null,
             sfSymbol: 'square.and.arrow.up',
           ),
-          // 'delete'
-          _ => _AssistantFooterAction(
-            id: 'delete',
+          AssistantFooterAction.delete => _AssistantFooterAction(
+            id: AssistantFooterAction.delete.id,
             icon: Platform.isIOS ? CupertinoIcons.delete : Icons.delete_outline,
             label: l10n.delete,
             onTap: widget.onDelete,

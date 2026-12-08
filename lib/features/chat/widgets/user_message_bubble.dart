@@ -777,14 +777,14 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     final l10n = AppLocalizations.of(context)!;
 
     return [
-      for (final id in userMessageActions(
+      for (final action in userMessageActions(
         editing: _isEditing,
         readOnly: widget.readOnly,
         allowsEdit: widget.allowsEdit,
         deletable: widget.onDelete != null,
       ))
-        switch (id) {
-          'edit' => ConduitContextMenuAction(
+        switch (action) {
+          UserMessageAction.edit => ConduitContextMenuAction(
             cupertinoIcon: CupertinoIcons.pencil,
             sfSymbol: 'pencil',
             materialIcon: Icons.edit_outlined,
@@ -792,7 +792,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
             onBeforeClose: () => ConduitHaptics.selectionClick(),
             onSelected: () async => _startInlineEdit(),
           ),
-          'delete' => ConduitContextMenuAction(
+          UserMessageAction.delete => ConduitContextMenuAction(
             cupertinoIcon: CupertinoIcons.delete,
             sfSymbol: 'trash',
             materialIcon: Icons.delete_outline,
@@ -803,8 +803,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
               widget.onDelete?.call();
             },
           ),
-          // 'copy'
-          _ => ConduitContextMenuAction(
+          UserMessageAction.copy => ConduitContextMenuAction(
             cupertinoIcon: CupertinoIcons.square_on_square,
             sfSymbol: 'square.on.square',
             materialIcon: Icons.content_copy,
