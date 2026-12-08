@@ -142,6 +142,12 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     required String? authKey,
     required bool clearAuthKey,
   }) async {
+    // The wipe is emptying storage: a key saved now would outlive it.
+    if (_heldForWipe) {
+      throw StateError(
+        'Tailscale settings cannot change while app data is cleared.',
+      );
+    }
     final storage = ref.read(tailscaleStorageProvider);
     final previous = state.config;
 

@@ -492,10 +492,11 @@ mod macos {
 
         /// Keeps an open window's proxy current: a node that restarts
         /// serves its proxy on another port with other credentials, which
-        /// the settings applied when the window opened no longer name.
+        /// the settings applied when the window opened no longer name, and
+        /// one that connects after the window opened has a proxy to give it.
         pub fn follow(
             target_url: String,
-            applied: TailscaleWebViewProxyDto,
+            applied: Option<TailscaleWebViewProxyDto>,
             cx: &mut gpui_kit::Context<gpui_webview::WebView>,
         ) {
             let Some(store) = cx
@@ -516,11 +517,11 @@ mod macos {
                         let Some(cfg) = fetching.await else {
                             return;
                         };
-                        if *applied.borrow() == cfg {
+                        if applied.borrow().as_ref() == Some(&cfg) {
                             return;
                         }
                         let _ = webview.update(cx, |webview, _| apply(webview.raw(), &cfg));
-                        *applied.borrow_mut() = cfg;
+                        *applied.borrow_mut() = Some(cfg);
                     },
                 )
                 .detach();
@@ -678,9 +679,9 @@ mod macos {
                 crate::shell::web_media::guard(webview.raw());
                 if let Some(cfg) = tailscale_proxy_cfg.as_ref() {
                     tailscale_proxy::apply(webview.raw(), cfg);
-                    tailscale_proxy::follow(start.clone(), cfg.clone(), cx);
                     let _ = webview.raw().load_url(&start);
                 }
+                tailscale_proxy::follow(start.clone(), tailscale_proxy_cfg.clone(), cx);
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -892,9 +893,9 @@ mod macos {
                 crate::shell::web_media::guard(webview.raw());
                 if let Some(cfg) = tailscale_proxy_cfg.as_ref() {
                     tailscale_proxy::apply(webview.raw(), cfg);
-                    tailscale_proxy::follow(start.clone(), cfg.clone(), cx);
                     let _ = webview.raw().load_url(&start);
                 }
+                tailscale_proxy::follow(start.clone(), tailscale_proxy_cfg.clone(), cx);
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -1080,9 +1081,9 @@ mod macos {
                 crate::shell::web_media::guard(webview.raw());
                 if let Some(cfg) = tailscale_proxy_cfg.as_ref() {
                     tailscale_proxy::apply(webview.raw(), cfg);
-                    tailscale_proxy::follow(plan.login_url.clone(), cfg.clone(), cx);
                     let _ = webview.raw().load_url(&plan.login_url);
                 }
+                tailscale_proxy::follow(plan.login_url.clone(), tailscale_proxy_cfg.clone(), cx);
                 webview
             });
             cx.new(|_| SsoWindow {

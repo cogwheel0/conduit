@@ -43,6 +43,11 @@ func TestLocalTailscaleProxyHTTPForwardAndStripsProxyAuth(t *testing.T) {
 		w.Header().Set("X-Backend", "tailnet")
 		w.Header().Set("Connection", "X-Temporary")
 		w.Header().Set("X-Temporary", "this hop only")
+		if r.URL.Path == "/empty" {
+			// No body, and a trailer it never announced.
+			w.Header().Set(http.TrailerPrefix+"X-Late", "unannounced")
+			return
+		}
 		w.Header().Set("Trailer", "X-Checksum")
 		_, _ = w.Write([]byte("ok:" + r.URL.Path))
 		w.Header().Set("X-Checksum", "c0ffee")
@@ -104,6 +109,16 @@ func TestLocalTailscaleProxyHTTPForwardAndStripsProxyAuth(t *testing.T) {
 	}
 	if got := resp.Trailer.Get("X-Late"); got != "unannounced" {
 		t.Fatalf("trailer X-Late = %q, want unannounced", got)
+	}
+
+	empty, err := client.Get("http://homelab.tail1234.ts.net:8080/empty")
+	if err != nil {
+		t.Fatalf("client.Get empty: %v", err)
+	}
+	defer empty.Body.Close()
+	_, _ = io.ReadAll(empty.Body)
+	if got := empty.Trailer.Get("X-Late"); got != "unannounced" {
+		t.Fatalf("empty body: trailer X-Late = %q, want unannounced", got)
 	}
 }
 

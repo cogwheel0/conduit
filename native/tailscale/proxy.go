@@ -266,6 +266,11 @@ func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request)
 		// to tell the client its body is incomplete.
 		panic(http.ErrAbortHandler)
 	}
+	if len(resp.Trailer) > 0 {
+		// Chunked from here on: a response with no body would otherwise be
+		// sent with a zero length, and its trailers dropped.
+		http.NewResponseController(w).Flush()
+	}
 	for k, vals := range resp.Trailer {
 		if len(resp.Trailer) != announced {
 			k = http.TrailerPrefix + k

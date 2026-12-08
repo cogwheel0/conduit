@@ -483,6 +483,11 @@ void main() {
     await controller.refreshStatus();
     check(because: 'Retry started it', runtime.starts.length).equals(1);
     check(runtime.running).isFalse();
+    // Nor is a key saved into the storage the wipe is emptying.
+    await check(
+      controller.updateConfig(authKey: 'tskey-auth-example'),
+    ).throws<StateError>();
+    check(await secureStore.read(key: 'tailscale_auth_key_v1')).isNull();
 
     await controller.resumeAfterSkippedWipe();
     check(runtime.starts.length).equals(2);
