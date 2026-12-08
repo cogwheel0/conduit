@@ -1077,6 +1077,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// started, followed as one while a window shows the chat; null when
   /// there is none.
   _Turn? _followAppTurn(_ChatSession session, List<ChatMessage> messages) {
+    // Answers another session told stay its own while the app shows them
+    // still streaming as they were; once the app shows one settled, its next
+    // writing (a continuation, a regeneration under the same id) is new.
+    session.toldElsewhere.removeWhere(
+      (id) => !messages.any((m) => m.id == id && m.isStreaming),
+    );
     final chatId = session.chatId;
     if (chatId == null || !_events.watches(chatId)) return null;
     final streaming = messages.lastWhereOrNull(
@@ -1090,9 +1096,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // A comparison's answers, its first column the turn, as a window's own
     // comparison is followed ([_maybeStart]).
     final columns = _comparisonColumns(messages, streaming);
-    if (columns.any((c) => _publishedElsewhere(session, chatId, c.id))) {
-      return null;
+    for (final column in columns) {
+      if (_publishedElsewhere(session, chatId, column.id)) {
+        session.toldElsewhere.add(column.id);
+      }
     }
+    if (columns.any((c) => session.toldElsewhere.contains(c.id))) return null;
     final answer = columns.first;
     // An answer of the turn just followed, still streaming as it was: the
     // same turn. Written again once it had settled (a continuation), it is a
@@ -5341,12 +5350,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return found;
   }
 
-  /// Whether a session other than [root] publishes, or published, answer
-  /// [answerId] in [chatId]: one answer is told by one session.
+  /// Whether a session other than [root] is telling answer [answerId] in
+  /// [chatId] now, or is about to: one answer is told by one session.
   bool _publishedElsewhere(_ChatSession root, String chatId, String answerId) {
     for (final other in _sessions) {
       if (identical(other, root) || other.chatId != chatId) continue;
-      if (other.turn?.answers.contains(answerId) ?? false) return true;
+      final turn = other.turn;
+      if (turn != null && !turn.finished && turn.answers.contains(answerId)) {
+        return true;
+      }
       if (other.pending?.assistantMessageId == answerId) return true;
     }
     return false;
@@ -6609,6 +6621,11 @@ final class _ChatSession {
   /// The app's own open chat, over the root ([TurnsService._appChat]): the
   /// chat it follows is [requestedChatId], whatever the root opens next.
   final bool root;
+
+  /// Answers in the app's open chat that another session was telling, while
+  /// the app still shows them streaming as they were
+  /// ([TurnsService._followAppTurn]).
+  final Set<String> toldElsewhere = <String>{};
 
   _PendingTurn? pending;
   _Turn? turn;

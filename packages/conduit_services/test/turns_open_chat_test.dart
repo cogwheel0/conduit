@@ -902,6 +902,58 @@ void main() {
       }
     });
 
+    test('an answer a window\'s turn told, written on in the app\'s chat '
+        'after it ended, is followed there', () async {
+      final chatId = await glazeChatOpenInApp();
+      runtime.container.read(activeConversationProvider.notifier).clear();
+
+      // Told by a scope of its own: the chat is not the app's open one.
+      final accepted = await turns.send(
+        SendTurn(chatId: chatId, model: 'harbor-model', text: 'And then?'),
+      );
+      show(<String>[chatId]);
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      await turns.settled(chatId);
+      await appIdle(chatId);
+
+      // The app opens the chat, its scope still lingering, and the answer is
+      // continued there.
+      runtime.container.invalidate(loadConversationProvider(chatId));
+      runtime.container
+          .read(activeConversationProvider.notifier)
+          .set(
+            await readSettled(
+              runtime.container,
+              loadConversationProvider(chatId).future,
+            ),
+          );
+      show(<String>[chatId]);
+      owui.chats.answer = 'Then fire it.';
+      await continueOpenWebUiAnswer(
+        runtime.container,
+        accepted.assistantMessageId,
+      );
+
+      bool told(EventEnvelope e, String name) =>
+          e.event == name &&
+          e.payload['messageId'] == accepted.assistantMessageId;
+      await hears(
+        (e) =>
+            told(e, ConduitEvents.turnCompleted) &&
+            heard.where((h) => told(h, ConduitEvents.turnCompleted)).length ==
+                2,
+      );
+      await appIdle(chatId);
+      expect(
+        heard.where((e) => told(e, ConduitEvents.turnStarted)),
+        hasLength(2),
+      );
+    });
+
     test('the app\'s own queue changes reach a window that shows its open '
         'chat', () async {
       final chatId = await glazeChatOpenInApp();
