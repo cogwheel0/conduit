@@ -1400,7 +1400,9 @@ class PlatformNativeDrawerShown {
     this.folderId,
     this.destination,
     required this.destinations,
+    required this.histories,
     required this.history,
+    this.roomId,
     this.profileImage,
     required this.pageCornerRadius,
     required this.pageColor,
@@ -1419,6 +1421,14 @@ class PlatformNativeDrawerShown {
   /// The sidebar's destinations besides its chats, in its order, by the
   /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
   List<String> destinations;
+
+  /// The histories the sidebar has, in its order: `chats` and `hermes`
+  /// with an account and Hermes, `chats` alone without Hermes, `hermes`
+  /// alone while Hermes is the only backend. The switcher shows with two.
+  List<String> histories;
+
+  /// The Hermes room Flutter shows, which the Rooms section marks.
+  String? roomId;
 
   /// The history the sliding sidebar shows, `chats` or `hermes`
   /// (`sidebarSelectedHistoryTabProvider`): the drawer's switcher shows the
@@ -1478,6 +1488,18 @@ enum PlatformNativeDrawerHandOffKind {
 
   /// Start a chat with Hermes, as the Hermes history's New Chat does.
   newHermesChat,
+
+  /// Show the Scheduled Agents sheet, once the drawer has gone.
+  openScheduledAgents,
+
+  /// Open the Bot Chat of the bot named by `id` (its profile name).
+  openHermesBot,
+
+  /// Open the Hermes room named by `id`.
+  openHermesRoom,
+
+  /// Show the sheet that makes a Hermes room, once the drawer has gone.
+  newHermesRoom,
 }
 
 class PlatformNativeDrawerHandOff {

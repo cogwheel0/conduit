@@ -367,7 +367,11 @@ the switcher tells Flutter (`NativeDrawerFlutterApi.historySelected`),
 keeping its own choice until Flutter reports it back, since a report sent
 meanwhile would flip it for a moment. The Hermes list is read only once its
 history shows: in this shared container `hermes.sessions` asks the gateway
-again each time, as a pull to refresh does.
+again each time, as a pull to refresh does. What the services follow per
+session, such as the Group Chats list (`hermes.rooms.list` re-reads it every
+15 s), they follow until the session ends, and the phone's one session lasts
+as long as the app: a screen that shows such a list says when it no longer
+does (`hermes.rooms.unlist`).
 
 **No state restoration.** The app restores none of its own screens: after
 iOS ends it in the background, a launch starts at the splash route. A native

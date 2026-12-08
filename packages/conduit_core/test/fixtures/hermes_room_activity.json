@@ -1,0 +1,13 @@
+{
+  "about": "When a room was last active, as its row says it: the time on the day itself, the weekday while it is less than six whole days before today began, else the date. Local wall-clock times. Read by hermes_sidebar_rules_test.dart; native lists run the same cases.",
+  "cases": [
+    {"name": "earlier today", "now": "2026-01-07T12:00:00", "at": "2026-01-07T09:15:00", "kind": "time"},
+    {"name": "just after midnight", "now": "2026-01-07T12:00:00", "at": "2026-01-07T00:00:00", "kind": "time"},
+    {"name": "later today (clock ahead)", "now": "2026-01-07T12:00:00", "at": "2026-01-07T18:00:00", "kind": "time"},
+    {"name": "yesterday", "now": "2026-01-07T12:00:00", "at": "2026-01-06T23:59:00", "kind": "weekday"},
+    {"name": "five days before", "now": "2026-01-07T12:00:00", "at": "2026-01-02T08:00:00", "kind": "weekday"},
+    {"name": "six days before, after midnight", "now": "2026-01-07T12:00:00", "at": "2026-01-01T08:00:00", "kind": "weekday"},
+    {"name": "six whole days before", "now": "2026-01-07T12:00:00", "at": "2026-01-01T00:00:00", "kind": "date"},
+    {"name": "last year", "now": "2026-01-07T12:00:00", "at": "2025-11-20T08:00:00", "kind": "date"}
+  ]
+}

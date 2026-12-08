@@ -1680,6 +1680,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     description: 'Keeps the greenhouse log',
     preview: 'Watered the tomatoes',
     sessionId: 'bc-7',
+    sessionIds: <String>['bc-7', 'bc-3'],
     hasAvatar: true,
     shape: 'hexagon',
     color: '#0ea5e9',
@@ -3564,12 +3565,14 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     localeCode: 'zh-Hant',
     drawerShowPinned: false,
     drawerShowRecent: false,
+    hermesShowBots: false,
   ),
   'appPreferencesPatch': const AppPreferencesPatch(
     themePaletteId: 'claude',
     uiFontSize: 15,
     clearLocaleCode: true,
     drawerShowFolders: false,
+    hermesShowRooms: false,
   ),
 
   // Replies and payloads that were ad-hoc maps before 1.51.0; the goldens

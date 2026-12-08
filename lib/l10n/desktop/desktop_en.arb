@@ -3254,7 +3254,11 @@
   },
   "desktopAllNotes": "All Notes",
   "@desktopAllNotes": {
-    "description": "The Notes section's first sidebar row and the title of its pane: every note, searchable, in time groups. Title Case."
+    "description": "The title of the notes list pane, which the sidebar's Notes row opens: every note, searchable, in time groups. Title Case."
+  },
+  "desktopSidebarQuickAccess": "Quick Access",
+  "@desktopSidebarQuickAccess": {
+    "description": "Accessible name (VoiceOver, Orca, Narrator) for the group of fixed rows at the top of the desktop sidebar: New Chat, Notes, Workspace, Calendar, Scheduled Tasks, Terminal. Never drawn. As Windows Explorer names its pinned places."
   },
   "desktopMenuSettings": "Settings…",
   "@desktopMenuSettings": {

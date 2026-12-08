@@ -1,0 +1,148 @@
+{
+  "about": "Shared cases for the rows of one grouped response (the core's groupHermesToolStatuses and canCollapseGroupedAssistantRow). In cases, histories lists each row's status lines in display order, each given by its action alone or as the whole line (action, description, done); a Hermes tool status is one whose action starts with hermes_tool_. Expected lists the lines each row shows afterwards, in the same form, and a moved line keeps everything it holds; unchanged is true when the rows keep their histories as they were. In collapse, a row of a grouped response is drawn as nothing when it shows neither the header nor the bar and has nothing of its own to show: message gives what it holds (content, statusCount, fileCount, followUpCount, errorContent, and the counts of attachmentIds, output, embeds, codeExecutions and sources). Every name is invented.",
+  "cases": [
+    {
+      "name": "tool calls move onto the first row that has one, so no blank gap shows above",
+      "histories": [
+        [{ "action": "hermes_tool_web_search", "description": "web_search", "done": true }],
+        [
+          { "action": "reasoning", "description": "Thinking", "done": true },
+          { "action": "hermes_tool_terminal", "description": "terminal", "done": true }
+        ]
+      ],
+      "expected": [
+        [
+          { "action": "hermes_tool_web_search", "description": "web_search", "done": true },
+          { "action": "hermes_tool_terminal", "description": "terminal", "done": true }
+        ],
+        [{ "action": "reasoning", "description": "Thinking", "done": true }]
+      ],
+      "unchanged": false
+    },
+    {
+      "name": "a single tool call stays on its own row",
+      "histories": [["reasoning"], ["hermes_tool_web_search"]],
+      "expected": [["reasoning"], ["hermes_tool_web_search"]],
+      "unchanged": true
+    },
+    {
+      "name": "the owner is the first row with a tool, and its other statuses come before the tools",
+      "histories": [["reasoning"], ["hermes_tool_read_file", "reasoning"], ["hermes_tool_patch"], []],
+      "expected": [["reasoning"], ["reasoning", "hermes_tool_read_file", "hermes_tool_patch"], [], []],
+      "unchanged": false
+    },
+    {
+      "name": "Open WebUI statuses are never moved",
+      "histories": [["web_search"], ["knowledge_search"]],
+      "expected": [["web_search"], ["knowledge_search"]],
+      "unchanged": true
+    }
+  ],
+  "collapse": [
+    {
+      "name": "an emptied continuation row collapses",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "" },
+      "expected": true
+    },
+    {
+      "name": "the row that owns the bar never collapses",
+      "showModelHeader": false,
+      "showActionBar": true,
+      "message": { "content": "" },
+      "expected": false
+    },
+    {
+      "name": "the row that shows the header never collapses",
+      "showModelHeader": true,
+      "showActionBar": false,
+      "message": { "content": "" },
+      "expected": false
+    },
+    {
+      "name": "Hermes: a prompt the composer hosts, kept in metadata, does not keep the row",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "", "metadata": { "hermesDecision": { "state": "pending" } } },
+      "expected": true
+    },
+    {
+      "name": "whitespace is no content",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "  \n " },
+      "expected": true
+    },
+    {
+      "name": "text keeps the row",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "Done." },
+      "expected": false
+    },
+    {
+      "name": "a status line it still shows keeps the row",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "", "statusCount": 1 },
+      "expected": false
+    },
+    {
+      "name": "files keep the row",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "", "fileCount": 1 },
+      "expected": false
+    },
+    {
+      "name": "follow-ups keep the row",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "", "followUpCount": 1 },
+      "expected": false
+    },
+    {
+      "name": "an error keeps the row",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "", "errorContent": "" },
+      "expected": false
+    },
+    {
+      "name": "sources keep the row",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "", "sourceCount": 1 },
+      "expected": false
+    },
+    {
+      "name": "code executions keep the row",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "", "codeExecutionCount": 1 },
+      "expected": false
+    },
+    {
+      "name": "output items keep the row",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "", "outputCount": 1 },
+      "expected": false
+    },
+    {
+      "name": "embeds keep the row",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "", "embedCount": 1 },
+      "expected": false
+    },
+    {
+      "name": "legacy attachment ids keep the row",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "", "attachmentIdCount": 1 },
+      "expected": false
+    }
+  ]
+}
