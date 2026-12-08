@@ -50,6 +50,41 @@ const double _kSidebarSearchCloseActionReserve = 64;
 const double _kSidebarSearchFieldReserve = 96;
 // Mirrors Conduit platform UI's iPadOS window-control reservation.
 const double _kSidebarWindowedLeadingInset = 62;
+// Smallest display logical shortest side that can host iPadOS window controls.
+const double _kSidebarWindowedMinDisplayShortestSide = 600;
+// Physical pixel slack so fractional scaling never misclassifies full-screen.
+const double _kSidebarWindowedPhysicalTolerance = 1.0;
+
+@visibleForTesting
+bool isSidebarWindowedDisplay({
+  required Size displayPhysicalSize,
+  required double displayDevicePixelRatio,
+  required Size viewportPhysicalSize,
+}) {
+  if (displayDevicePixelRatio <= 0) return false;
+  final displayLogicalShortestSide =
+      displayPhysicalSize.shortestSide / displayDevicePixelRatio;
+  if (displayLogicalShortestSide < _kSidebarWindowedMinDisplayShortestSide) {
+    return false;
+  }
+  return (displayPhysicalSize.longestSide - viewportPhysicalSize.longestSide)
+              .abs() >
+          _kSidebarWindowedPhysicalTolerance ||
+      (displayPhysicalSize.shortestSide - viewportPhysicalSize.shortestSide)
+              .abs() >
+          _kSidebarWindowedPhysicalTolerance;
+}
+
+bool _isSidebarWindowed(BuildContext context) {
+  final display = View.of(context).display;
+  final viewportPhysicalSize =
+      MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
+  return isSidebarWindowedDisplay(
+    displayPhysicalSize: display.size,
+    displayDevicePixelRatio: display.devicePixelRatio,
+    viewportPhysicalSize: viewportPhysicalSize,
+  );
+}
 
 @visibleForTesting
 double resolveSidebarWindowedLeadingInset({
@@ -448,18 +483,7 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
         : const SidebarProfileAppBarLeading();
   }
 
-  bool _isWindowed(BuildContext context) {
-    final displaySize = View.of(context).display.size;
-    final logicalSize = MediaQuery.sizeOf(context);
-    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
-    final viewportSize = Size(
-      logicalSize.width * devicePixelRatio,
-      logicalSize.height * devicePixelRatio,
-    );
-
-    return (displaySize.longestSide != viewportSize.longestSide) ||
-        (displaySize.shortestSide != viewportSize.shortestSide);
-  }
+  bool _isWindowed(BuildContext context) => _isSidebarWindowed(context);
 
   List<AdaptiveAppBarAction> _sidebarAppBarActions({
     required BuildContext context,
@@ -790,14 +814,9 @@ class _SlidingSidebarPage extends ConsumerWidget {
     final chatTab = historyTabs.firstWhere((tab) => tab.id == historyTab);
     final isSearching = ref.watch(sidebarHeaderSearchExpandedProvider);
     final composeChrome = DrawerChromeCompositionScope.shouldCompose(context);
-    final display = View.of(context).display.size;
-    final viewport =
-        MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
     final leadingInset = resolveSidebarWindowedLeadingInset(
       usesNativeIOS26Chrome: PlatformInfo.isIOS26OrHigher(),
-      isWindowed:
-          display.longestSide != viewport.longestSide ||
-          display.shortestSide != viewport.shortestSide,
+      isWindowed: _isSidebarWindowed(context),
       isIOSAppOnMac: PlatformInfo.isIOSAppOnMac,
     );
     // The tabbed sidebar's surface, so both layouts follow the theme alike.

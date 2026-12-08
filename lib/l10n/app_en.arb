@@ -12253,5 +12253,13 @@
   "memoryServerOff": "Memories are turned off on this server.",
   "@memoryServerOff": {
     "description": "Shown on the Memory page in place of Manage Memories when the Open WebUI server has memories turned off (ENABLE_MEMORIES). Saved memories stay on the server and come back once memories are turned on again."
+  },
+  "ttsVoiceRequiresNetwork": "Requires network",
+  "@ttsVoiceRequiresNetwork": {
+    "description": "Subtitle badge in the Playback Voice picker when an Android text-to-speech voice requires a network connection."
+  },
+  "voiceCallPowerSaveBlocked": "Power saving mode may be blocking on-device speech recognition. Turn off Power saving or switch Speech to text to Server.",
+  "@voiceCallPowerSaveBlocked": {
+    "description": "Error shown when an Android voice call fails with on-device speech recognition while Power saving mode is active."
   }
 }

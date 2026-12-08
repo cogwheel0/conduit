@@ -5445,5 +5445,7 @@
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
   },
-  "memoryServerOff": "На этом сервере память отключена."
+  "memoryServerOff": "На этом сервере память отключена.",
+  "ttsVoiceRequiresNetwork": "Требуется сеть",
+  "voiceCallPowerSaveBlocked": "Режим энергосбережения может блокировать распознавание речи на устройстве. Отключите энергосбережение или переключите распознавание речи на Сервер."
 }

@@ -7230,5 +7230,7 @@
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
   },
-  "memoryServerOff": "このサーバーではメモリがオフになっています。"
+  "memoryServerOff": "このサーバーではメモリがオフになっています。",
+  "ttsVoiceRequiresNetwork": "ネットワークが必要",
+  "voiceCallPowerSaveBlocked": "省電力モードがオンデバイスの音声認識をブロックしている可能性があります。省電力モードをオフにするか、音声入力をサーバーに切り替えてください。"
 }

@@ -5408,5 +5408,7 @@
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
   },
-  "memoryServerOff": "此服务器已关闭记忆功能。"
+  "memoryServerOff": "此服务器已关闭记忆功能。",
+  "ttsVoiceRequiresNetwork": "需要网络",
+  "voiceCallPowerSaveBlocked": "省电模式可能会阻止设备端语音识别。请关闭省电模式，或将语音转文字切换为服务器。"
 }
