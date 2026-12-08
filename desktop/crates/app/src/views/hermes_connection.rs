@@ -566,8 +566,11 @@ impl HermesConnectionSheet {
         self.profiles_turn += 1;
         let turn = self.profiles_turn;
         self.profiles = Profiles::default();
-        // The API lists none: the read waits for a return to a Gateway.
+        // The API lists none: the read waits for a return to a Gateway,
+        // which reads again whoever asks then (no asker is empty), even one
+        // that asks as the discarded read did.
         if !self.desktop {
+            self.profiles_asked = Some(String::new());
             return;
         }
         let handle = window.window_handle();
@@ -2604,6 +2607,19 @@ mod tests {
     /// and back on the Gateway the profiles are read through the new route.
     #[gpui_kit::test]
     fn a_route_chosen_under_the_api_reads_again_on_return(cx: &mut gpui_kit::TestAppContext) {
+        routes_chosen_under_the_api_read_again_on_return(cx, &["always"]);
+    }
+
+    /// The same when the route goes back to the one the dropped read took.
+    #[gpui_kit::test]
+    fn a_route_chosen_back_under_the_api_reads_again_on_return(cx: &mut gpui_kit::TestAppContext) {
+        routes_chosen_under_the_api_read_again_on_return(cx, &["always", "auto"]);
+    }
+
+    fn routes_chosen_under_the_api_read_again_on_return(
+        cx: &mut gpui_kit::TestAppContext,
+        routes: &[&str],
+    ) {
         let (daemon, stores, vcx) = bench(cx);
         daemon.once::<methods::HermesConnectionsProfiles>(Err(conduit_protocol::RpcError::new(
             conduit_protocol::ErrorCode::Internal,
@@ -2615,14 +2631,16 @@ mod tests {
         let sheet = open_b(&stores, vcx, "nativePkce");
         on_sheet(vcx, &sheet, |s, w, cx| {
             s.choose_mode(false, w, cx);
-            s.choose_tailscale_routing("always".into(), w, cx);
+            for route in routes {
+                s.choose_tailscale_routing((*route).into(), w, cx);
+            }
             s.choose_mode(true, w, cx);
         });
         drop(held);
         vcx.run_until_parked();
         let asks = daemon.calls::<methods::HermesConnectionsProfiles>();
         assert_eq!(asks.len(), 2, "the profiles were not read again");
-        assert_eq!(asks[1]["tailscaleRouting"], json!("always"));
+        assert_eq!(asks[1]["tailscaleRouting"], json!(routes.last().unwrap()));
         vcx.update(|_, cx| {
             let s = sheet.read(cx);
             assert_eq!(s.profiles.issue, None, "the old route's answer shows");
