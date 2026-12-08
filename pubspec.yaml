@@ -141,7 +141,7 @@ dependencies:
   # just_audio 0.10.6, patched; see its PATCHES.md.
   just_audio:
     path: third_party/just_audio
-  cupertino_native_better: ^2.5.2
+  cupertino_native_better: ^2.20.0
   flutter_tex: ^5.2.6
   xterm: ^4.0.0
   web_socket: ^1.0.1

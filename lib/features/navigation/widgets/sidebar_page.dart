@@ -24,6 +24,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
+import '../../../shared/widgets/conduit_components.dart' show ConduitButton;
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../../shared/widgets/sidebar_layout_constants.dart';
 import '../../../shared/widgets/sidebar_ios26_scaffold.dart';
@@ -93,6 +94,31 @@ double resolveSidebarWindowedLeadingInset({
   required bool isIOSAppOnMac,
 }) => usesNativeIOS26Chrome && isWindowed && !isIOSAppOnMac
     ? _kSidebarWindowedLeadingInset
+    : 0;
+
+/// Whether the sidebar's sections sit at the bottom of iPhone Duo's system
+/// bar strip, as iOS puts a tab bar there, instead of in the sidebar.
+bool stripHoldsSidebarSections(BuildContext context, WidgetRef ref) =>
+    FoldableScope.isFoldablePhoneOf(context) &&
+    FoldableScope.systemBarEdgeOf(context) != null &&
+    !ref.watch(appSettingsProvider.select((s) => s.slidingSidebarEnabled)) &&
+    // The native drawer offers its own destinations and never shows this
+    // sidebar, so its sections would only select a list nobody sees.
+    (usesPersistentTabletSidebar(context) ||
+        !ref.watch(nativeDrawerChosenProvider)) &&
+    ref.watch(sidebarNavigationSnapshotProvider.select((n) => n.tabs.length)) >
+        1;
+
+/// The room the sections take at the bottom of the strip, which the page's
+/// buttons at its top leave free.
+double stripSectionsExtent(BuildContext context, WidgetRef ref) =>
+    stripHoldsSidebarSections(context, ref)
+    ? AdaptiveTabRail.heightFor(
+            ref.watch(
+              sidebarNavigationSnapshotProvider.select((n) => n.tabs.length),
+            ),
+          ) +
+          kSystemBarStripGap
     : 0;
 
 void selectSidebarTab(BuildContext context, WidgetRef ref, int index) {
@@ -616,7 +642,14 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
     final persistentTabletSidebar = PersistentTabletSidebarScope.isActive(
       context,
     );
-    final hasBottomNavigationBar = hasMultipleTabs;
+    final hasBottomNavigationBar =
+        hasMultipleTabs && !stripHoldsSidebarSections(context, ref);
+    // On iPhone Duo's cover display the list covers the page; New, Search
+    // and the account float at its bottom left. Docked, it keeps its header.
+    final floatsActions =
+        FoldableScope.isFoldablePhoneOf(context) &&
+        FoldableScope.systemBarEdgeOf(context) != null &&
+        !persistentTabletSidebar;
     final activeIndex = navigation.selectedIndex;
     final navigationItems = _sidebarNavigationItems(
       tabs,
@@ -631,12 +664,17 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
       context,
     );
     final activeTab = sidebarTabDescriptor(navigation.selectedTab);
-    final appBarActions = _sidebarAppBarActions(
-      context: context,
-      localizations: localizations,
-      isSearchExpanded: isSearchExpanded,
-      activeTab: activeTab,
-    );
+    final appBarActions = floatsActions && !isSearchExpanded
+        ? activeTab.behavior.contextualActions(
+            context,
+            context.conduitTheme.textPrimary,
+          )
+        : _sidebarAppBarActions(
+            context: context,
+            localizations: localizations,
+            isSearchExpanded: isSearchExpanded,
+            activeTab: activeTab,
+          );
     // Hermes names its connection at the centre when there is another to
     // switch to; an open search field takes the whole bar.
     final appBarMiddle =
@@ -692,12 +730,14 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
             isWindowed: _isWindowed(context),
             isIOSAppOnMac: PlatformInfo.isIOSAppOnMac,
           );
-          final appBarLeading = _sidebarAppBarLeading(
-            localizations: localizations,
-            isSearchExpanded: isSearchExpanded,
-            toolbarWidth: toolbarWidth,
-            leadingInset: windowedLeadingInset,
-          );
+          final appBarLeading = floatsActions && !isSearchExpanded
+              ? const SizedBox.shrink()
+              : _sidebarAppBarLeading(
+                  localizations: localizations,
+                  isSearchExpanded: isSearchExpanded,
+                  toolbarWidth: toolbarWidth,
+                  leadingInset: windowedLeadingInset,
+                );
           final adaptiveAppBarLeading = useNativeIos26Chrome
               ? Padding(
                   padding: EdgeInsets.only(left: windowedLeadingInset),
@@ -720,10 +760,40 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
               hasBottomNavigationBar: hasBottomNavigationBar,
             ),
           );
+          final sideInsets = MediaQuery.viewPaddingOf(context);
           final sidebarBody = SidebarTabLayoutScope(
             parentOwnsHeaderInset: false,
-            bottomNavigationVisible: hasBottomNavigationBar,
-            child: tabContent,
+            // The floating actions take the room a tab bar would.
+            bottomNavigationVisible: hasBottomNavigationBar || floatsActions,
+            // The same tree either way, so the lists keep their place as
+            // the strip comes and goes with the pose.
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Beside the strip the rows keep out of it, as the list's
+                // header does.
+                Padding(
+                  padding: floatsActions
+                      ? EdgeInsets.only(
+                          left: sideInsets.left,
+                          right: sideInsets.right,
+                        )
+                      : EdgeInsets.zero,
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeLeft: floatsActions,
+                    removeRight: floatsActions,
+                    child: tabContent,
+                  ),
+                ),
+                if (floatsActions && !isSearchExpanded)
+                  PositionedDirectional(
+                    start: sideInsets.left + Spacing.inputPadding,
+                    bottom: sideInsets.bottom + Spacing.sm,
+                    child: _SidebarFloatingActions(activeTab: activeTab),
+                  ),
+              ],
+            ),
           );
 
           if (useNativeIos26Chrome) {
@@ -757,6 +827,45 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
           );
         },
       ),
+    );
+  }
+}
+
+/// New, Search and the account, floating at the bottom left of the list on
+/// iPhone Duo, where the strip holds the sections.
+class _SidebarFloatingActions extends ConsumerWidget {
+  const _SidebarFloatingActions({required this.activeTab});
+
+  final SidebarTabDescriptor activeTab;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final createAction = activeTab.createAction;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (createAction != null) ...[
+          ConduitButton(
+            key: const ValueKey<String>('sidebar-floating-create'),
+            text: createAction.label(l10n),
+            icon: createAction.icon,
+            isCompact: true,
+            onPressed: () => createAction.run(context, ref),
+          ),
+          const SizedBox(width: Spacing.sm),
+        ],
+        ConduitAdaptiveAppBarIconButton(
+          key: const ValueKey<String>('sidebar-floating-search'),
+          icon: Icons.search,
+          iosSymbol: 'magnifyingglass',
+          semanticLabel: MaterialLocalizations.of(context).searchFieldLabel,
+          iconColor: context.conduitTheme.textPrimary,
+          onPressed: () => openSidebarSearch(ref),
+        ),
+        const SizedBox(width: Spacing.sm),
+        const SidebarProfileAppBarLeading(),
+      ],
     );
   }
 }
