@@ -87,6 +87,10 @@ impl WorkspaceSection {
             Self::Skills => "skills",
         }
     }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.id() == id)
+    }
 }
 
 /// An item of an area other than Chats: what its pane shows.

@@ -426,6 +426,10 @@ impl Render for AreaPane {
                 )
             })
             .when(terminal.is_none(), |d| {
+                let switcher = match &item {
+                    AreaItem::Workspace(section) => workspace::switcher(&self.stores, *section, cx),
+                    _ => None,
+                };
                 d.child(
                     div()
                         .absolute()
@@ -436,10 +440,10 @@ impl Render for AreaPane {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(match &item {
+                        .child(match (&item, switcher) {
                             // A room names itself with its bots' faces and who
                             // is at work; a click opens Room Info.
-                            AreaItem::HermesRoom(id) => div()
+                            (AreaItem::HermesRoom(id), _) => div()
                                 .when(blocks, |d| d.occlude())
                                 .child(crate::views::hermes_room::toolbar_title(
                                     &self.stores,
@@ -447,6 +451,11 @@ impl Render for AreaPane {
                                     &t,
                                     cx,
                                 ))
+                                .into_any_element(),
+                            // The workspace's sections, the one shown chosen.
+                            (_, Some(switcher)) => div()
+                                .when(blocks, |d| d.occlude())
+                                .child(switcher)
                                 .into_any_element(),
                             _ => div()
                                 .id("area-pane-title")

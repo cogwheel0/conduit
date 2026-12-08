@@ -4,7 +4,10 @@
 //! With the list focused (Tab reaches it, as AppKit's lists), ↑/↓ move the
 //! selection itself through the chats, folders and every area's items, and
 //! across the areas' headings (a chat or item it lands on opens; a folder
-//! or heading is selected without opening), ← closes a folder or an area,
+//! or heading is selected without opening), and up from the list's first
+//! row onto the top rows above the search field, one continuous source
+//! list (a destination it lands on opens; New Chat waits for Return),
+//! ← closes a folder or an area,
 //! or goes up to the folder or heading holding the row, → opens a folder or
 //! an area or steps into it, Home/End go to the ends. The Chats area's own
 //! headers and hints are passed over. The list has one selection: the
@@ -13,7 +16,7 @@
 
 use std::collections::BTreeSet;
 
-use super::sidebar_model::SidebarItem;
+use super::sidebar_model::{SidebarItem, TopRow};
 use crate::stores::navigation::{Area, AreaItem, Selection};
 
 /// A row the keyboard can stand on.
@@ -39,6 +42,8 @@ pub enum KeyRow {
     HermesConnection,
     /// "N scheduled runs hidden": Return shows them, as its Show does.
     HermesScheduledHidden,
+    /// A fixed row above the search field.
+    Top(TopRow),
 }
 
 impl KeyRow {
@@ -100,6 +105,27 @@ impl KeyRow {
     }
 }
 
+/// The row standing for `selection`: its own when `rows` list it, else
+/// the top row whose pane shows it (every note, a workspace section, the
+/// calendar, scheduled tasks, a terminal), when `top` holds that row.
+pub fn row_of_selection(
+    selection: &Selection,
+    rows: &[SidebarItem],
+    top: &[TopRow],
+) -> Option<KeyRow> {
+    let row = KeyRow::of_selection(selection)?;
+    let KeyRow::Item(item) = &row else {
+        return Some(row);
+    };
+    if index_of(rows, &row).is_some() {
+        return Some(row);
+    }
+    match TopRow::of_item(item).filter(|t| top.contains(t)) {
+        Some(t) => Some(KeyRow::Top(t)),
+        None => Some(row),
+    }
+}
+
 /// A key the list answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListKey {
@@ -135,6 +161,8 @@ pub enum ListMove {
     Toggle(String),
     /// The area opens or closes, the cursor staying on its heading.
     ToggleArea(Area),
+    /// The cursor goes to a top row.
+    Top(TopRow),
     /// Nothing to do (the edge of the list).
     Stay,
 }
@@ -255,6 +283,61 @@ pub fn navigate(rows: &[SidebarItem], at: Option<usize>, key: ListKey) -> ListMo
             // A row at an area's top level: up to the area's heading.
             _ => heading_of(rows, at).map_or(ListMove::Stay, ListMove::Cursor),
         },
+    }
+}
+
+/// Where `key` takes the cursor, the top rows `top` standing above `rows`
+/// as the list's first rows: ↑ from the list's first row reaches the last
+/// of them, ↓ from the last of them the list's first row, Home the first
+/// of them. ← and → do nothing on them (they hold nothing).
+pub fn navigate_all(
+    top: &[TopRow],
+    rows: &[SidebarItem],
+    cursor: Option<&KeyRow>,
+    key: ListKey,
+) -> ListMove {
+    let first_top = top.first().map(|t| ListMove::Top(*t));
+    let last_top = top.last().map(|t| ListMove::Top(*t));
+    let on_top = match cursor {
+        Some(KeyRow::Top(t)) => top.iter().position(|x| x == t),
+        _ => None,
+    };
+    if let Some(i) = on_top {
+        let into_list = |key| match navigate(rows, None, key) {
+            ListMove::Cursor(ix) => Some(ListMove::Cursor(ix)),
+            _ => None,
+        };
+        return match key {
+            ListKey::Down => top
+                .get(i + 1)
+                .map(|t| ListMove::Top(*t))
+                .or_else(|| into_list(ListKey::Down))
+                .unwrap_or(ListMove::Stay),
+            ListKey::Up => i
+                .checked_sub(1)
+                .map_or(ListMove::Stay, |j| ListMove::Top(top[j])),
+            ListKey::Home if i > 0 => ListMove::Top(top[0]),
+            ListKey::End => into_list(ListKey::End)
+                .or_else(|| (i + 1 < top.len()).then(|| last_top.clone()).flatten())
+                .unwrap_or(ListMove::Stay),
+            ListKey::Home | ListKey::Left | ListKey::Right => ListMove::Stay,
+        };
+    }
+    let at = cursor.and_then(|c| index_of(rows, c));
+    match (at, key) {
+        (None, ListKey::Down | ListKey::Home) => {
+            first_top.unwrap_or_else(|| navigate(rows, None, key))
+        }
+        (Some(_), ListKey::Home) => first_top.unwrap_or_else(|| navigate(rows, at, key)),
+        (Some(_), ListKey::Up) => match navigate(rows, at, key) {
+            ListMove::Stay => last_top.unwrap_or(ListMove::Stay),
+            m => m,
+        },
+        (None, ListKey::Up | ListKey::End) => match navigate(rows, None, key) {
+            ListMove::Stay => last_top.unwrap_or(ListMove::Stay),
+            m => m,
+        },
+        _ => navigate(rows, at, key),
     }
 }
 
@@ -745,6 +828,96 @@ mod tests {
         assert_eq!(navigate(&r, Some(6), ListKey::Left), ListMove::Stay);
         assert_eq!(navigate(&r, Some(3), ListKey::Right), ListMove::Cursor(4));
         assert_eq!(navigate(&r, Some(0), ListKey::Right), ListMove::Cursor(2));
+    }
+
+    #[test]
+    fn arrows_run_from_the_list_onto_the_top_rows_and_back() {
+        use TopRow::*;
+        let top = [NewChat, Notes, Calendar];
+        let r = area_rows();
+        let at = |row: KeyRow| navigate_all(&top, &r, Some(&row), ListKey::Up);
+        // ↑ from the list's first row: the last top row, then up them.
+        assert_eq!(at(KeyRow::Area(Area::Chats)), ListMove::Top(Calendar));
+        assert_eq!(at(KeyRow::Top(Calendar)), ListMove::Top(Notes));
+        assert_eq!(at(KeyRow::Top(NewChat)), ListMove::Stay);
+        // ↓ down them, then into the list's first row.
+        let down = |row: KeyRow| navigate_all(&top, &r, Some(&row), ListKey::Down);
+        assert_eq!(down(KeyRow::Top(NewChat)), ListMove::Top(Notes));
+        assert_eq!(down(KeyRow::Top(Calendar)), ListMove::Cursor(0));
+        // Inside the list the arrows are the list's own.
+        assert_eq!(down(KeyRow::Chat("c1".into())), ListMove::Cursor(3));
+        assert_eq!(at(KeyRow::Chat("c1".into())), ListMove::Cursor(0));
+        // Home is the first top row; End the list's last row.
+        let c1 = KeyRow::Chat("c1".into());
+        assert_eq!(
+            navigate_all(&top, &r, Some(&c1), ListKey::Home),
+            ListMove::Top(NewChat)
+        );
+        assert_eq!(
+            navigate_all(&top, &r, Some(&KeyRow::Top(Notes)), ListKey::End),
+            ListMove::Cursor(6)
+        );
+        // ← and → on a top row: nothing to open or close.
+        for key in [ListKey::Left, ListKey::Right] {
+            assert_eq!(
+                navigate_all(&top, &r, Some(&KeyRow::Top(Notes)), key),
+                ListMove::Stay
+            );
+        }
+        // From outside: ↓ the first top row, ↑ the list's last row.
+        assert_eq!(
+            navigate_all(&top, &r, None, ListKey::Down),
+            ListMove::Top(NewChat)
+        );
+        assert_eq!(
+            navigate_all(&top, &r, None, ListKey::Up),
+            ListMove::Cursor(6)
+        );
+        // An empty list (Hermes alone, loading): the top rows still walk.
+        assert_eq!(
+            navigate_all(&top, &[], Some(&KeyRow::Top(Calendar)), ListKey::Down),
+            ListMove::Stay
+        );
+        assert_eq!(
+            navigate_all(&top, &[], None, ListKey::Up),
+            ListMove::Top(Calendar)
+        );
+        // A row the account lost is no stop.
+        assert_eq!(
+            navigate_all(&[NewChat], &r, Some(&KeyRow::Top(Notes)), ListKey::Down),
+            ListMove::Top(NewChat)
+        );
+    }
+
+    #[test]
+    fn a_pane_a_top_row_opens_selects_that_row() {
+        use TopRow::*;
+        let r = area_rows();
+        let top = [NewChat, Notes, Workspace];
+        let of = |item: AreaItem| row_of_selection(&Selection::Area(item), &r, &top);
+        assert_eq!(of(AreaItem::AllNotes), Some(KeyRow::Top(Notes)));
+        assert_eq!(
+            of(AreaItem::Workspace(
+                crate::stores::navigation::WorkspaceSection::Skills
+            )),
+            Some(KeyRow::Top(Workspace))
+        );
+        // A note the section lists is its own row; another, the Notes row.
+        assert_eq!(
+            of(AreaItem::Note("n1".into())),
+            Some(KeyRow::Item(AreaItem::Note("n1".into())))
+        );
+        assert_eq!(of(AreaItem::Note("n9".into())), Some(KeyRow::Top(Notes)));
+        // No Calendar row: no stand-in.
+        assert_eq!(
+            of(AreaItem::Calendar),
+            Some(KeyRow::Item(AreaItem::Calendar))
+        );
+        // A new chat selects no row (New Chat is a command).
+        assert_eq!(
+            row_of_selection(&Selection::New { temporary: false }, &r, &top),
+            None
+        );
     }
 
     #[test]

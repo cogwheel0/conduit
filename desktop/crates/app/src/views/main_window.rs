@@ -62,6 +62,7 @@ use crate::views::panes::AreaPane;
 use crate::views::sidebar::{
     ActOnSelected, ChatCommand, ChatMenu, FolderMenu, MoveSelected, SidebarView,
 };
+use crate::views::sidebar_model::{TopRow, go_order};
 use crate::views::status::{offline_banner, reconnect_banner, status_screen};
 use crate::views::toasts::toast_overlay;
 
@@ -596,21 +597,25 @@ impl MainWindow {
         });
     }
 
-    /// Go › a section (⌘1…): the `index`th area the sidebar shows, the
-    /// sidebar shown first.
+    /// Go › a section (⌘1…): the `index`th of the sidebar's destinations
+    /// and sections, top to bottom ([`go_order`]), the sidebar shown
+    /// first. A destination's row opens its pane.
     pub fn go_to_section(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if !self.shows_main(cx) {
             return;
         }
-        let areas = self.sidebar.read(cx).areas(cx);
-        let Some(area) = index.checked_sub(1).and_then(|i| areas.get(i)).copied() else {
+        let order = go_order(&self.sidebar.read(cx).areas(cx));
+        let Some(area) = index.checked_sub(1).and_then(|i| order.get(i)).copied() else {
             return;
         };
         if !self.layout.read(cx).state.sidebar_visible {
             self.layout.update(cx, |l, cx| l.toggle_sidebar(cx));
         }
         self.sidebar
-            .update(cx, |s, cx| s.go_to_area(area, window, cx));
+            .update(cx, |s, cx| match TopRow::of_area(area) {
+                Some(row) => s.go_to_top(row, window, cx),
+                None => s.go_to_area(area, window, cx),
+            });
     }
 
     fn main_frame(
@@ -1479,6 +1484,78 @@ mod chat_menu_tests {
             )
         });
         daemon
+    }
+
+    /// ⌘1… go to the sidebar's destinations, then its sections, top to
+    /// bottom, for each setup; a number past the last does nothing.
+    #[gpui_kit::test]
+    fn each_go_shortcut_lands_on_the_row_it_names(cx: &mut TestAppContext) {
+        use crate::stores::navigation::{Area, AreaItem, Selection};
+        use crate::views::sidebar_keys::KeyRow;
+        use conduit_protocol::Capabilities;
+        let daemon = chats();
+        let (stores, _settings, view, vcx) = bench_with_settings(&daemon, cx);
+        let set = |caps: Capabilities, vcx: &mut VisualTestContext| {
+            stores.session.update(vcx, |s, cx| {
+                s.system_capabilities = Some(caps);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        let go = |n: usize, vcx: &mut VisualTestContext| {
+            view.update_in(vcx, |v, window, cx| v.go_to_section(n, window, cx));
+            vcx.run_until_parked();
+            let cursor = view.read_with(vcx, |v, cx| v.sidebar.read(cx).cursor().cloned());
+            let shown = stores
+                .navigation
+                .read_with(vcx, |n, _| n.selection().clone());
+            (cursor, shown)
+        };
+        // An Open WebUI user with Notes, Calendar and Channels.
+        set(
+            Capabilities {
+                notes: true,
+                calendar: true,
+                channels: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        assert_eq!(
+            go(1, vcx),
+            (
+                Some(KeyRow::Top(TopRow::Notes)),
+                Selection::Area(AreaItem::AllNotes)
+            )
+        );
+        assert_eq!(
+            go(2, vcx),
+            (
+                Some(KeyRow::Top(TopRow::Calendar)),
+                Selection::Area(AreaItem::Calendar)
+            )
+        );
+        assert_eq!(go(3, vcx).0, Some(KeyRow::Area(Area::Chats)));
+        assert_eq!(go(4, vcx).0, Some(KeyRow::Area(Area::Channels)));
+        let before = go(4, vcx);
+        assert_eq!(go(5, vcx), before, "⌘5 names nothing");
+        // Without Notes, ⌘1 is Calendar's.
+        set(
+            Capabilities {
+                calendar: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        assert_eq!(go(1, vcx).0, Some(KeyRow::Top(TopRow::Calendar)));
+        // LibreChat or Direct: the chats alone; ⌘2 names nothing.
+        set(Capabilities::default(), vcx);
+        let chats = go(1, vcx);
+        assert!(
+            matches!(chats.0, Some(KeyRow::Folder(_) | KeyRow::Chat(_))),
+            "{chats:?}"
+        );
+        assert_eq!(go(2, vcx), chats);
     }
 
     /// The main window going full screen (F11, View › Enter Full Screen)

@@ -88,12 +88,13 @@ use gpui_kit::{
 
 use super::dates;
 use super::sidebar_keys::{
-    KeyRow, ListKey, ListMove, Pick, Picked, index_of, initial_cursor, navigate, pick,
-    selection_row,
+    KeyRow, ListKey, ListMove, Pick, Picked, index_of, initial_cursor, navigate, navigate_all,
+    pick, row_of_selection, selection_row,
 };
 use super::sidebar_model::{
-    AreaHint, AreaLists, AreaRow, DateBucket, HermesGroup, Hint, Section, SidebarItem, area_rows,
-    build_sidebar, collapse, compose, flatten, parse_snippet, with_new_folder,
+    AreaHint, AreaLists, AreaRow, DateBucket, HermesGroup, Hint, Section, SidebarItem, TopRow,
+    area_rows, build_sidebar, collapse, compose, flatten, list_areas, parse_snippet,
+    terminal_target, top_rows, with_new_folder, workspace_target,
 };
 use crate::actions::{DeleteChat, FocusComposer, NewChat, OpenSettings, ToggleSidebar};
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -308,9 +309,8 @@ struct RowsKey {
     hermes_admin: u64,
     /// Bumped when a section opens or closes, or shows all.
     sections: u64,
-    /// The areas shown, and the workspace sections.
+    /// The areas the list holds.
     areas: Vec<Area>,
-    workspace: Vec<WorkspaceSection>,
     hermes_archived: bool,
     row_height: f32,
     today: NaiveDate,
@@ -356,6 +356,26 @@ pub fn area_label(area: Area, l: &L10n) -> String {
         Area::Workspace => l.workspace_title(),
         Area::Calendar => l.calendar_title(),
         Area::Automations => l.scheduled_tasks_title(),
+    }
+}
+
+/// A top row's name, as Go names it too.
+pub fn top_label(row: TopRow, l: &L10n) -> String {
+    match row.area() {
+        Some(area) => area_label(area, l),
+        None => l.new_chat(),
+    }
+}
+
+/// A top row's glyph.
+pub fn top_icon(row: TopRow) -> IconName {
+    match row {
+        TopRow::NewChat => IconName::SquarePen,
+        TopRow::Notes => IconName::NotebookPen,
+        TopRow::Workspace => IconName::LayoutGrid,
+        TopRow::Calendar => IconName::Calendar,
+        TopRow::ScheduledTasks => IconName::CalendarClock,
+        TopRow::Terminal => IconName::SquareTerminal,
     }
 }
 
@@ -671,7 +691,24 @@ impl SidebarView {
                 // The selection follows a chat opened anywhere (the palette,
                 // a new chat): the keyboard starts from there.
                 let NavigationEvent::Changed(selection) = e;
-                this.cursor = KeyRow::of_selection(selection);
+                let top = this.top(cx);
+                this.cursor = row_of_selection(selection, &this.rows, &top);
+                // The Workspace and Terminal rows open what was open last.
+                match selection {
+                    Selection::Area(AreaItem::Workspace(section)) => {
+                        let id = section.id();
+                        this.stores
+                            .sections
+                            .update(cx, |s, cx| s.set_last_workspace(id, cx));
+                    }
+                    Selection::Area(AreaItem::Terminal(server)) => {
+                        let server = server.clone();
+                        this.stores
+                            .sections
+                            .update(cx, |s, cx| s.set_last_terminal(&server, cx));
+                    }
+                    _ => {}
+                }
                 // Only the newest selection is revealed once its list loads.
                 this.pending_reveal = None;
                 this.pending_reveal_item = None;
@@ -815,6 +852,70 @@ impl SidebarView {
         visible_areas(&session.capabilities())
     }
 
+    /// The rows above the search field: New Chat, then the destinations
+    /// the account may use.
+    pub fn top(&self, cx: &App) -> Vec<TopRow> {
+        top_rows(&self.areas(cx))
+    }
+
+    /// What top row `row` opens: its pane's item (`None` for New Chat, and
+    /// for Terminal while no server it can open is listed).
+    pub fn top_item(&self, row: TopRow, cx: &App) -> Option<AreaItem> {
+        match row {
+            TopRow::NewChat => None,
+            TopRow::Notes => Some(AreaItem::AllNotes),
+            TopRow::Calendar => Some(AreaItem::Calendar),
+            TopRow::ScheduledTasks => Some(AreaItem::Automations),
+            TopRow::Workspace => {
+                let allowed = workspace_sections(&self.stores.session.read(cx).capabilities());
+                let remembered = self
+                    .stores
+                    .sections
+                    .read(cx)
+                    .last_workspace()
+                    .and_then(WorkspaceSection::from_id);
+                workspace_target(remembered, &allowed).map(AreaItem::Workspace)
+            }
+            TopRow::Terminal => terminal_target(
+                self.stores.areas.read(cx).terminals.as_deref(),
+                self.stores.sections.read(cx).last_terminal(),
+            )
+            .map(AreaItem::Terminal),
+        }
+    }
+
+    /// A top row's click or Return: New Chat starts one; a destination
+    /// opens its pane (Terminal, with none to open yet, reads the servers
+    /// again).
+    pub fn activate_top(&mut self, row: TopRow, window: &mut Window, cx: &mut Context<Self>) {
+        if row == TopRow::NewChat {
+            window.dispatch_action(Box::new(NewChat), cx);
+            return;
+        }
+        self.open_top(row, cx);
+    }
+
+    /// Opens destination `row`'s pane.
+    fn open_top(&mut self, row: TopRow, cx: &mut Context<Self>) {
+        match self.top_item(row, cx) {
+            Some(item) => self.open_hermes_item(item, cx),
+            None if row == TopRow::Terminal => self
+                .stores
+                .areas
+                .update(cx, |a, cx| a.refresh(Area::Terminal, cx)),
+            None => {}
+        }
+    }
+
+    /// Go › a destination (⌘1…): its pane opened, the list focused with
+    /// the keyboard on its row.
+    pub fn go_to_top(&mut self, row: TopRow, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_top(row, cx);
+        self.list_focus.focus(window, cx);
+        self.cursor = Some(KeyRow::Top(row));
+        cx.notify();
+    }
+
     /// The sections' store follows the account in use.
     fn sync_scope(&mut self, cx: &mut Context<Self>) {
         let scope = sections_scope(&self.stores, cx);
@@ -826,8 +927,7 @@ impl SidebarView {
     fn rebuild_if_needed(&mut self, cx: &mut Context<Self>) {
         let t = cx.conduit().clone();
         let has_account = self.has_server(cx);
-        let areas = self.areas(cx);
-        let workspace = workspace_sections(&self.stores.session.read(cx).capabilities());
+        let areas = list_areas(&self.areas(cx), self.stores.areas.read(cx).notes.as_deref());
         let store = self.stores.chat_list.read(cx);
         let now = Local::now();
         let new_folder = match self.renaming.as_ref().map(|r| &r.target) {
@@ -841,7 +941,6 @@ impl SidebarView {
             hermes_admin: self.stores.hermes_admin.read(cx).revision(),
             sections: self.stores.sections.read(cx).revision(),
             areas: areas.clone(),
-            workspace: workspace.clone(),
             hermes_archived: self.hermes_archived,
             row_height: t.metrics.row_height,
             today: now.date_naive(),
@@ -883,9 +982,7 @@ impl SidebarView {
                 hermes: lists.hermes.as_ref(),
                 hermes_connection: connection.as_deref().map(|name| (name, connections)),
                 hermes_jobs: hermes_jobs_shown(admin),
-                terminals: lists.terminals.as_deref(),
                 failed: &failed,
-                workspace: &workspace,
                 bots: hermes_rooms.bot_list(),
                 rooms: hermes_rooms.rooms.as_ref(),
                 bots_open: !sections.is_collapsed(HermesGroup::Bots.key()),
@@ -958,6 +1055,18 @@ impl SidebarView {
 
     /// Opens the area holding `item` and scrolls to its row.
     fn reveal_item(&mut self, item: AreaItem, cx: &mut Context<Self>) {
+        let listed = match &item {
+            AreaItem::Note(id) => self
+                .stores
+                .areas
+                .read(cx)
+                .note(id)
+                .is_some_and(|n| n.pinned),
+            other => TopRow::of_item(other).is_none(),
+        };
+        if !listed {
+            return;
+        }
         let area = item.area();
         self.stores
             .sections
@@ -2650,11 +2759,72 @@ impl SidebarView {
             .into_any_element()
     }
 
+    /// The rows above the search field, one outline group ahead of the
+    /// list's: drawn as the list's item rows, selected as they are (the
+    /// pane open, or the keyboard's row while the list has focus).
+    fn top_rows(&mut self, top: &[TopRow], t: &ConduitTheme, cx: &mut Context<Self>) -> AnyElement {
+        let l = cx.l10n().clone();
+        let new_chat_keys = conduit_components::views::focus::hints(cx).new_chat.clone();
+        let rows: Vec<AnyElement> = top
+            .iter()
+            .map(|&row| {
+                let key = KeyRow::Top(row);
+                let id = format!("top-{}", row.id());
+                let line = ItemLine {
+                    id: id.clone().into(),
+                    icon: top_icon(row),
+                    title: top_label(row, &l).into(),
+                    trailing: None,
+                    description: None,
+                    pinned: false,
+                    emphasized: false,
+                };
+                item_row(&line, self.row_state(&key, &id), t)
+                    .when_some(
+                        new_chat_keys.clone().filter(|_| row == TopRow::NewChat),
+                        |d, keys| {
+                            d.aria_keyshortcuts(keys.clone())
+                                .tip(top_label(row, &l), Some(keys))
+                        },
+                    )
+                    .when(self.is_cursor(&key), |d| d.aria_active_descendant())
+                    // As the list's rows: a click leaves the keyboard where
+                    // it is.
+                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    .on_hover(self.hover_listener(id, cx))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.cursor = Some(KeyRow::Top(row));
+                        this.activate_top(row, window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        div()
+            .id("sidebar-top-rows")
+            .role(Role::Tree)
+            .aria_label(SharedString::from(l.desktop_sidebar_quick_access()))
+            .flex_none()
+            .px(px(10.))
+            .pb(px(6.))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .children(rows)
+            .into_any_element()
+    }
+
     // The keyboard.
 
     /// The list's one selection: while it has focus, the row the arrows
     /// stand on (a folder or footer row too); otherwise the open chat.
     pub fn selection(&self, cx: &App) -> Option<KeyRow> {
+        if self.list_focused
+            && let Some(KeyRow::Top(row)) = &self.cursor
+            && self.top(cx).contains(row)
+        {
+            return self.cursor.clone();
+        }
         selection_row(
             &self.rows,
             self.list_focused,
@@ -2665,7 +2835,13 @@ impl SidebarView {
 
     /// The row standing for what the main window shows.
     fn open_row(&self, cx: &App) -> Option<KeyRow> {
-        KeyRow::of_selection(self.stores.navigation.read(cx).selection()).map(|row| {
+        let top = self.top(cx);
+        row_of_selection(
+            self.stores.navigation.read(cx).selection(),
+            &self.rows,
+            &top,
+        )
+        .map(|row| {
             // A Bot Chat (a session no list shows) is its bot's row.
             match &row {
                 KeyRow::Item(AreaItem::HermesSession(session))
@@ -2902,13 +3078,18 @@ impl SidebarView {
     }
 
     fn ensure_cursor(&mut self, cx: &App) {
-        let listed = self
-            .cursor
-            .as_ref()
-            .is_some_and(|c| index_of(&self.rows, c).is_some());
-        if !listed {
-            let open = KeyRow::of_selection(self.stores.navigation.read(cx).selection());
-            self.cursor = initial_cursor(&self.rows, open.as_ref());
+        let top = self.top(cx);
+        let listed = |row: &KeyRow, rows: &[SidebarItem]| match row {
+            KeyRow::Top(t) => top.contains(t),
+            row => index_of(rows, row).is_some(),
+        };
+        if !self.cursor.as_ref().is_some_and(|c| listed(c, &self.rows)) {
+            let open = self.open_row(cx);
+            self.cursor = match open {
+                Some(row @ KeyRow::Top(_)) => Some(row),
+                open => initial_cursor(&self.rows, open.as_ref())
+                    .or_else(|| top.first().copied().map(KeyRow::Top)),
+            };
         }
     }
 
@@ -2919,8 +3100,16 @@ impl SidebarView {
             self.end_selection(cx);
         }
         self.ensure_cursor(cx);
-        let at = self.cursor.as_ref().and_then(|c| index_of(&self.rows, c));
-        match navigate(&self.rows, at, key) {
+        let top = self.top(cx);
+        match navigate_all(&top, &self.rows, self.cursor.as_ref(), key) {
+            // A destination opens as an item does; New Chat waits for
+            // Return.
+            ListMove::Top(row) => {
+                self.cursor = Some(KeyRow::Top(row));
+                if row != TopRow::NewChat {
+                    self.open_top(row, cx);
+                }
+            }
             ListMove::Cursor(ix) => {
                 let Some(row) = KeyRow::of(&self.rows[ix]) else {
                     return;
@@ -3039,6 +3228,7 @@ impl SidebarView {
                 crate::views::hermes_rooms::open_bot(&self.stores, &name, cx);
             }
             Some(KeyRow::HermesConnection) => self.hermes_connection_menu(window, cx),
+            Some(KeyRow::Top(row)) => self.activate_top(row, window, cx),
             Some(KeyRow::HermesScheduledHidden) => {
                 crate::views::settings::hermes::set_show_scheduled_runs(&self.stores, true, cx);
             }
@@ -4995,16 +5185,16 @@ impl Render for SidebarView {
         // Rows can run under the footer once the list is taller than its
         // space (laid out last frame; a new length shows a frame later).
         let overflows = self.scroll.max_offset().y > px(1.);
+        let top = self.top(cx);
+        let top_rows = self.top_rows(&top, &t, cx);
         let frame = SidebarFrame::new(body, sync, account)
             .overflows(overflows)
+            .top_rows(top_rows)
             .search(search)
             .on_clear_search(clear_search)
             .banner(banner)
             .on_toggle(Rc::new(|_, window, cx| {
                 window.dispatch_action(Box::new(ToggleSidebar), cx)
-            }))
-            .on_new_chat(Rc::new(|_, window, cx| {
-                window.dispatch_action(Box::new(NewChat), cx)
             }))
             .on_settings(Rc::new(|_, window, cx| {
                 window.dispatch_action(Box::new(OpenSettings), cx)
@@ -5450,7 +5640,7 @@ mod selection_tests {
         let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
         stores.session.update(vcx, |s, cx| {
             s.system_capabilities = Some(conduit_protocol::Capabilities {
-                notes: true,
+                channels: true,
                 ..Default::default()
             });
             s.preview_route(Some(crate::stores::session::Route::Main), cx)
@@ -5458,11 +5648,13 @@ mod selection_tests {
         stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
         stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
         vcx.run_until_parked();
-        view.update_in(vcx, |s, window, cx| s.go_to_area(Area::Notes, window, cx));
+        view.update_in(vcx, |s, window, cx| {
+            s.go_to_area(Area::Channels, window, cx)
+        });
         vcx.run_until_parked();
         view.read_with(vcx, |s, cx| {
-            assert_eq!(s.cursor(), Some(&KeyRow::Area(Area::Notes)));
-            assert_eq!(s.selection(cx), Some(KeyRow::Area(Area::Notes)));
+            assert_eq!(s.cursor(), Some(&KeyRow::Area(Area::Channels)));
+            assert_eq!(s.selection(cx), Some(KeyRow::Area(Area::Channels)));
         });
         view.update_in(vcx, |s, window, cx| s.go_to_area(Area::Chats, window, cx));
         vcx.run_until_parked();
@@ -5816,7 +6008,7 @@ mod selection_tests {
         let (stores, view, vcx) = bench_on(daemon, cx);
         stores.session.update(vcx, |s, cx| {
             s.system_capabilities = Some(conduit_protocol::Capabilities {
-                notes: true,
+                channels: true,
                 ..Default::default()
             });
             s.preview_route(Some(crate::stores::session::Route::Main), cx)
@@ -5836,7 +6028,9 @@ mod selection_tests {
             s.run("chat-a", ChatCommand::MarkUnread, window, cx)
         });
         vcx.run_until_parked();
-        view.update_in(vcx, |s, window, cx| s.go_to_area(Area::Notes, window, cx));
+        view.update_in(vcx, |s, window, cx| {
+            s.go_to_area(Area::Channels, window, cx)
+        });
         vcx.run_until_parked();
         assert_eq!(
             label(vcx),
@@ -5940,19 +6134,131 @@ mod selection_tests {
         let (stores, view, vcx) = bench(cx);
         stores
             .sections
-            .update(vcx, |s, cx| s.set_show_all(Area::Notes.id(), false, cx));
+            .update(vcx, |s, cx| s.set_show_all(Area::Channels.id(), false, cx));
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open_item(AreaItem::Channel("c7".into()), cx));
+        vcx.run_until_parked();
+        stores.sections.read_with(vcx, |s, _| {
+            assert!(
+                s.shows_all(Area::Channels.id()),
+                "the opened channel's row is not drawn"
+            );
+        });
+        view.read_with(vcx, |s, _| {
+            assert_eq!(s.pending_reveal_item, Some(AreaItem::Channel("c7".into())));
+        });
+        // A note no section lists (not pinned) is the Notes row's: nothing
+        // to reveal, and the Notes section stays as it was.
         stores
             .navigation
             .update(vcx, |n, cx| n.open_item(AreaItem::Note("n7".into()), cx));
         vcx.run_until_parked();
-        stores.sections.read_with(vcx, |s, _| {
-            assert!(
-                s.shows_all(Area::Notes.id()),
-                "the opened note's row is not drawn"
+        stores
+            .sections
+            .read_with(vcx, |s, _| assert!(!s.shows_all(Area::Notes.id())));
+        view.read_with(vcx, |s, _| assert_eq!(s.pending_reveal_item, None));
+    }
+
+    /// The account's capabilities, with the main frame up.
+    fn main_with(
+        stores: &Stores,
+        caps: conduit_protocol::Capabilities,
+        vcx: &mut VisualTestContext,
+    ) {
+        stores.session.update(vcx, |s, cx| {
+            s.preview_route(Some(session::Route::Main), cx);
+            s.system_capabilities = Some(caps);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn the_workspace_row_opens_the_section_this_account_last_opened(cx: &mut TestAppContext) {
+        use WorkspaceSection::{Models, Tools};
+        let (stores, view, vcx) = bench(cx);
+        let caps = |tools: bool| conduit_protocol::Capabilities {
+            workspace: true,
+            workspace_models: true,
+            workspace_tools: tools,
+            ..Default::default()
+        };
+        main_with(&stores, caps(true), vcx);
+        let opens = |vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |s, cx| s.top_item(TopRow::Workspace, cx))
+        };
+        assert_eq!(opens(vcx), Some(AreaItem::Workspace(Models)), "none yet");
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open_item(AreaItem::Workspace(Tools), cx));
+        vcx.run_until_parked();
+        assert_eq!(opens(vcx), Some(AreaItem::Workspace(Tools)));
+        // A section the account may no longer manage: the first it may.
+        main_with(&stores, caps(false), vcx);
+        assert_eq!(opens(vcx), Some(AreaItem::Workspace(Models)));
+        main_with(&stores, caps(true), vcx);
+        assert_eq!(opens(vcx), Some(AreaItem::Workspace(Tools)));
+        // Another account keeps its own.
+        stores
+            .sections
+            .update(vcx, |s, cx| s.set_scope("account:b".into(), cx));
+        assert_eq!(opens(vcx), Some(AreaItem::Workspace(Models)));
+    }
+
+    #[gpui_kit::test]
+    fn the_top_rows_are_the_lists_first_stops_and_show_the_open_pane(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        main_with(
+            &stores,
+            conduit_protocol::Capabilities {
+                notes: true,
+                calendar: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        view.update(vcx, |s, cx| s.rebuild_if_needed(cx));
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(
+                s.top(cx),
+                [TopRow::NewChat, TopRow::Notes, TopRow::Calendar]
             );
         });
+        // The pane open selects its row.
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.selection(cx), Some(KeyRow::Top(TopRow::Notes)));
+        });
+        let shown = |vcx: &mut VisualTestContext| {
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selection().clone())
+        };
+        // ↓ from the last top row: the list's first row; ↑ back up opens
+        // the row's pane.
+        view.update(vcx, |s, cx| {
+            s.cursor = Some(KeyRow::Top(TopRow::Calendar));
+            s.key(ListKey::Down, cx);
+            assert_eq!(s.cursor, Some(KeyRow::Folder("recipes".into())));
+            s.key(ListKey::Up, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), Selection::Area(AreaItem::Calendar));
         view.read_with(vcx, |s, _| {
-            assert_eq!(s.pending_reveal_item, Some(AreaItem::Note("n7".into())));
+            assert_eq!(s.cursor, Some(KeyRow::Top(TopRow::Calendar)));
+        });
+        // New Chat waits for Return: passing onto it opens nothing.
+        view.update(vcx, |s, cx| s.key(ListKey::Home, cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), Selection::Area(AreaItem::Calendar));
+        view.read_with(vcx, |s, _| {
+            assert_eq!(s.cursor, Some(KeyRow::Top(TopRow::NewChat)));
         });
     }
 
