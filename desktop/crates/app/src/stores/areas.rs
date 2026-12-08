@@ -386,6 +386,8 @@ impl AreasStore {
         // A list read asked before this answer is older: it must not put
         // the last pick back.
         self.fetches.remove(&Area::Terminal);
+        // The list is read, whichever call brought it.
+        self.failed.remove(&Area::Terminal);
         self.terminals = Some(servers.servers);
         self.terminal_selected = servers.selected_id;
         self.changed(cx);
@@ -796,6 +798,18 @@ mod tests {
                 s.terminal_selected.as_deref(),
                 Some("lab"),
                 "a list read asked before the pick undid it"
+            )
+        });
+        // A read that failed, then a pick's answer with the list: the list
+        // is read after all (the Terminal page must not say otherwise).
+        store.update(cx, |s, _| {
+            s.failed.insert(Area::Terminal);
+        });
+        store.update(cx, |s, cx| s.set_terminals(servers("lab"), cx));
+        store.read_with(cx, |s, _| {
+            assert!(
+                !s.failed.contains(&Area::Terminal),
+                "a list answered by a pick still reads as failed"
             )
         });
     }
