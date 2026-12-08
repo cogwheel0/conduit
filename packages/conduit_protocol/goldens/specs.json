@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.122.0",
+  "protocolVersion": "1.123.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -2010,6 +2010,21 @@
       "name": "hermes.gatewayFallbacks.set",
       "params": "HermesGatewayFallbacksSet",
       "result": "HermesGatewayFallbacksChange"
+    },
+    {
+      "name": "hermes.gatewayTasks.get",
+      "params": null,
+      "result": "HermesGatewayTasksDto"
+    },
+    {
+      "name": "hermes.gatewayTasks.set",
+      "params": "HermesGatewayTaskSet",
+      "result": "HermesGatewayTasksChange"
+    },
+    {
+      "name": "hermes.gatewayTasks.useMainForAll",
+      "params": "HermesGatewayTasksReset",
+      "result": "HermesGatewayTasksChange"
     },
     {
       "name": "hermes.jobs.runs",

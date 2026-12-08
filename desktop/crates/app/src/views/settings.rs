@@ -44,6 +44,7 @@ pub mod hermes;
 pub mod hermes_agent;
 pub mod hermes_fallbacks;
 pub mod hermes_model;
+pub mod hermes_tasks;
 pub mod interface;
 pub mod librechat_memories;
 pub mod notifications;

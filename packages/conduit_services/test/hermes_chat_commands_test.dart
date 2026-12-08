@@ -385,6 +385,99 @@ void main() {
     );
   });
 
+  test(
+    'the background tasks carry no key or endpoint of a task, and a '
+    'change and Use Main Model for All go to the connection in use',
+    () async {
+      const secret = 'synthetic-task-key-5e19';
+      const endpoint = 'http://10.9.8.7:8491/vision/v1';
+      var aux = <String, Object?>{
+        'vision': {
+          'provider': 'harbor-labs',
+          'model': 'kestrel-pro',
+          'base_url': endpoint,
+          'api_key': secret,
+        },
+      };
+      final posts = <Object?>[];
+      gateway.rest['GET /api/config'] = (uri, _) =>
+          uri.queryParameters['include_defaults'] == 'false'
+          ? (200, {'auxiliary': aux})
+          : (500, {'detail': 'the merged read is never asked for these'});
+      gateway.rest['GET /api/model/auxiliary'] = (_, _) => (
+        200,
+        {
+          'tasks': [
+            {'task': 'vision', 'base_url': endpoint},
+            {'task': 'compression'},
+          ],
+          'main': {'provider': 'harbor-labs', 'model': 'kestrel-pro'},
+        },
+      );
+      gateway.rest['POST /api/model/set'] = (_, body) {
+        posts.add(body);
+        final b = body! as Map;
+        aux = b['task'] == '__reset__'
+            ? {
+                'vision': {'provider': 'auto', 'model': ''},
+                'compression': {'provider': 'auto', 'model': ''},
+              }
+            : {
+                ...aux,
+                b['task'] as String: {
+                  'provider': b['provider'],
+                  'model': b['model'],
+                },
+              };
+        return (200, {'ok': true});
+      };
+
+      final read = await admin.gatewayTasks();
+      expect(read.available, isTrue);
+      expect(read.tasks.map((t) => t.task), ['vision', 'compression']);
+      expect(read.tasks.first.route.choice?.model, 'kestrel-pro');
+      expect(
+        jsonEncode(read.toJson()),
+        allOf(isNot(contains(secret)), isNot(contains(endpoint))),
+      );
+
+      final connection = (await admin.connections()).connection;
+      final change = await admin.setGatewayTask(
+        HermesGatewayTaskSet(
+          task: 'compression',
+          target: const HermesTaskRouteDto(
+            choice: HermesGatewayModelChoiceDto(
+              provider: 'lumen-ai',
+              model: 'lumen-7b',
+            ),
+          ),
+          seen: read.tasks.last.route,
+          connection: connection,
+        ),
+      );
+      expect(change.outcome, HermesModelChangeOutcome.made);
+      expect(posts.single, {
+        'scope': 'auxiliary',
+        'task': 'compression',
+        'provider': 'lumen-ai',
+        'model': 'lumen-7b',
+      });
+
+      final reset = await admin.useMainModelForAllTasks(
+        HermesGatewayTasksReset(
+          seen: change.current!.tasks,
+          connection: connection,
+        ),
+      );
+      expect(reset.outcome, HermesModelChangeOutcome.made);
+      expect((posts.last! as Map)['model'], '');
+      expect(
+        jsonEncode([change.toJson(), reset.toJson()]),
+        allOf(isNot(contains(secret)), isNot(contains(endpoint))),
+      );
+    },
+  );
+
   test('the fallback models carry no hidden key of an entry, and a change '
       'goes to the connection in use, whole, by the place each row was '
       'shown at', () async {

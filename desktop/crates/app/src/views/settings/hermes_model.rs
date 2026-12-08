@@ -126,9 +126,8 @@ fn subtitle(model: &DefaultModel, title: &str, l: &L10n) -> Option<SharedString>
     }
     if let Some(notes) = model.notes() {
         let mut said = vec![];
-        if notes.stale_tasks > 0 {
-            said.push(l.desktop_hermes_stale_tasks(notes.stale_tasks as i64));
-        }
+        // Background tasks still on another provider are said in a row of
+        // their own, with Use Main Model for All (`hermes_tasks`).
         if !notes.routed_tools.is_empty() {
             said.push(l.desktop_hermes_routed_tools(&notes.routed_tools.join(", ")));
         }
