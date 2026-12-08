@@ -321,6 +321,25 @@ impl Stores {
             }
             ConnectionEvent::LocalDataReset { .. } => {}
             ConnectionEvent::Daemon(event) => self.on_event(event, cx),
+            ConnectionEvent::Reachable => self.read_failed_again(cx),
+        }
+    }
+
+    /// The network came back, or the machine woke: every list whose last
+    /// read failed is read once more, and nothing else. Each store decides
+    /// what of its own failed (and is not being read already); a store
+    /// with a failed state of its own adds its `read_failed_again` here.
+    /// The Workspace pane's lists follow [`ConnectionEvent::Reachable`]
+    /// themselves (they are the pane's).
+    pub fn read_failed_again(&self, cx: &mut App) {
+        self.session.update(cx, |s, cx| s.read_failed_again(cx));
+        self.areas.update(cx, |a, cx| a.read_failed_again(cx));
+        self.hermes_rooms
+            .update(cx, |h, cx| h.read_failed_again(cx));
+        self.hermes_admin
+            .update(cx, |h, cx| h.read_failed_again(cx));
+        if self.session.read(cx).route(cx) == session::Route::Main {
+            self.chat_list.update(cx, |c, cx| c.read_failed_again(cx));
         }
     }
 
@@ -388,7 +407,7 @@ impl Stores {
 }
 
 #[cfg(test)]
-mod event_tests {
+pub(crate) mod event_tests {
     use conduit_protocol::{AccountsChanged, methods};
     use gpui_kit::TestAppContext;
 
@@ -483,5 +502,40 @@ mod event_tests {
             .accounts
             .read_with(cx, |a, _| a.active().map(|a| a.id.clone()));
         assert_eq!(active.as_deref(), Some("b"));
+    }
+
+    /// Stores over `daemon` that hear the connection's events, as
+    /// [`Stores::install`] wires them, and the scratch folder they keep.
+    pub(crate) fn over_network(
+        daemon: &crate::stores::rpc::fake::FakeDaemon,
+        cx: &mut TestAppContext,
+    ) -> (Stores, tempfile::TempDir) {
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+            let s = stores.clone();
+            cx.subscribe(&stores.connection, move |_, event, cx| {
+                s.on_connection(event, cx)
+            })
+            .detach();
+            stores
+        });
+        (stores, temp)
+    }
+
+    /// The system's network monitor says offline, then online.
+    pub(crate) fn offline_then_online(stores: &Stores, cx: &mut TestAppContext) {
+        stores
+            .connection
+            .update(cx, |c, cx| c.set_online(false, cx));
+        cx.run_until_parked();
+        stores.connection.update(cx, |c, cx| c.set_online(true, cx));
+        cx.run_until_parked();
+    }
+
+    /// A read the gateway could not answer.
+    pub(crate) fn unreachable() -> conduit_daemon::RpcError {
+        conduit_daemon::protocol::error("hermes.unreachable", "gateway unreachable")
     }
 }

@@ -948,6 +948,13 @@ pub fn run() {
             .detach();
             monitor
         };
+        // Wake from sleep: NSWorkspace on the Mac, the power broadcast on
+        // Windows, logind on Linux (GPUI's own observers).
+        {
+            let connection = connection.clone();
+            cx.on_system_wake(move |cx| connection.update(cx, |c, cx| c.woke(cx)))
+                .detach();
+        }
 
         cx.set_global(AppState {
             paths: app_paths.clone(),

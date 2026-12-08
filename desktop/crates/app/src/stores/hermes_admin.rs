@@ -112,6 +112,9 @@ pub enum HermesAdminEvent {
 pub struct HermesAdminStore {
     rpc: Option<Rpc>,
     pub connections: Option<HermesConnections>,
+    /// The newest connections-list read failed: it is read again when the
+    /// network comes back ([`HermesAdminStore::read_failed_again`]).
+    connections_failed: bool,
     pub status: Option<Loaded<HermesStatus>>,
     pub catalog: Option<Loaded<HermesCatalog>>,
     pub mcp: Option<Loaded<HermesMcpServers>>,
@@ -211,6 +214,12 @@ impl Order {
         true
     }
 
+    /// Nothing is out: every read or action asked has answered (or been
+    /// let go of).
+    fn idle(&self) -> bool {
+        self.asked == self.taken
+    }
+
     /// Nothing asked so far is taken any more.
     fn forget(&mut self) {
         self.taken = self.asked;
@@ -306,6 +315,7 @@ impl HermesAdminStore {
     /// asked.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.connections = None;
+        self.connections_failed = false;
         self.status = None;
         self.catalog = None;
         self.mcp = None;
@@ -458,16 +468,49 @@ impl HermesAdminStore {
         let Some(rpc) = self.rpc() else { return };
         let call = rpc.call::<methods::HermesConnectionsList>(&NoParams);
         let ticket = self.ask_list();
+        self.connections_failed = false;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| match result {
                 Ok(list) => {
                     s.answer_list(ticket, list, cx);
                 }
-                Err(e) => log::info!("hermes.connections.list: {e}"),
+                Err(e) => {
+                    log::info!("hermes.connections.list: {e}");
+                    // Only the newest read's failure counts: one asked
+                    // since may still answer.
+                    if ticket.list == s.list_order.asked && ticket.list > s.list_order.taken {
+                        s.connections_failed = true;
+                    }
+                }
             });
         })
         .detach();
+    }
+
+    /// The network came back, or the machine woke: what failed to read is
+    /// read once more -- the connections, and the status, catalog, MCP
+    /// servers and (while shown) jobs whose last read failed. Nothing still
+    /// being read, and nothing that did not fail, is asked again.
+    pub fn read_failed_again(&mut self, cx: &mut Context<Self>) {
+        if self.connections_failed {
+            self.refresh_connections(cx);
+        }
+        if matches!(self.status, Some(Loaded::Failed(_))) && self.status_order.idle() {
+            self.refresh_status(cx);
+        }
+        if matches!(self.catalog, Some(Loaded::Failed(_))) && self.catalog_order.idle() {
+            self.refresh_catalog(cx);
+        }
+        if matches!(self.mcp, Some(Loaded::Failed(_))) && self.mcp_order.idle() {
+            self.refresh_mcp(cx);
+        }
+        if self.watching_jobs
+            && matches!(self.jobs, Some(Loaded::Failed(_)))
+            && self.jobs_order.idle()
+        {
+            self.refresh_jobs(cx);
+        }
     }
 
     /// The daemon said Hermes changed (another window's action, a run that
@@ -505,6 +548,7 @@ impl HermesAdminStore {
         if !self.list_order.take(ticket.list) {
             return false;
         }
+        self.connections_failed = false;
         self.take_list(list, cx);
         true
     }
@@ -2671,5 +2715,85 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(seen.borrow().len(), 2);
+    }
+
+    /// The connections could not be read again (the list read before stays),
+    /// nor the MCP servers: when the network comes back each is read once
+    /// more and shows. The status,
+    /// which was read, is not read again; a second online report with no
+    /// offline between reads nothing.
+    #[gpui_kit::test]
+    fn failed_connections_are_read_again_when_the_network_returns(cx: &mut TestAppContext) {
+        use crate::stores::event_tests::{offline_then_online, over_network, unreachable};
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesConnectionsList>(Ok(list("a")));
+        daemon.once::<methods::HermesConnectionsList>(Err(unreachable()));
+        daemon.returns::<methods::HermesConnectionsList>(list("a"));
+        daemon.once::<methods::HermesMcpList>(Err(unreachable()));
+        daemon.returns::<methods::HermesMcpList>(servers("tide-gauge"));
+        daemon.returns::<methods::HermesStatus>(serde_json::from_value(json!({})).unwrap());
+        let (stores, _scratch) = over_network(&daemon, cx);
+        let admin = stores.hermes_admin.clone();
+        admin.update(cx, |a, cx| a.refresh_connections(cx));
+        cx.run_until_parked();
+        admin.update(cx, |a, cx| {
+            a.refresh_connections(cx);
+            a.refresh_mcp(cx);
+            a.refresh_status(cx);
+        });
+        cx.run_until_parked();
+        admin.read_with(cx, |a, _| {
+            assert!(matches!(a.mcp, Some(Loaded::Failed(_))));
+        });
+
+        offline_then_online(&stores, cx);
+        assert_eq!(daemon.calls::<methods::HermesConnectionsList>().len(), 3);
+        assert_eq!(daemon.calls::<methods::HermesMcpList>().len(), 2);
+        assert_eq!(
+            daemon.calls::<methods::HermesStatus>().len(),
+            1,
+            "the status, which had not failed, was read again"
+        );
+        admin.read_with(cx, |a, _| {
+            assert_eq!(a.active().map(|c| c.name.as_str()), Some("Potting shed"));
+            assert!(matches!(a.mcp, Some(Loaded::Ready(_))));
+        });
+
+        stores.connection.update(cx, |c, cx| c.set_online(true, cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesConnectionsList>().len(), 3);
+    }
+
+    /// A connections read failed, then the store was reset (a reconnect,
+    /// another account) with the new read still out: the old failure is
+    /// not read again, and the read out is not asked twice.
+    #[gpui_kit::test]
+    fn a_reset_before_the_network_returns_reads_no_old_failure(cx: &mut TestAppContext) {
+        use crate::stores::event_tests::{offline_then_online, over_network, unreachable};
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesConnectionsList>(Err(unreachable()));
+        daemon.returns::<methods::HermesConnectionsList>(list("b"));
+        let (stores, _scratch) = over_network(&daemon, cx);
+        let admin = stores.hermes_admin.clone();
+        admin.update(cx, |a, cx| a.refresh_connections(cx));
+        cx.run_until_parked();
+
+        let held = daemon.hold::<methods::HermesConnectionsList>();
+        admin.update(cx, |a, cx| {
+            a.reset(cx);
+            a.refresh_connections(cx);
+        });
+        cx.run_until_parked();
+        offline_then_online(&stores, cx);
+        assert_eq!(
+            daemon.calls::<methods::HermesConnectionsList>().len(),
+            2,
+            "a failure from before the reset, or the read out, was asked again"
+        );
+        drop(held);
+        cx.run_until_parked();
+        admin.read_with(cx, |a, _| {
+            assert_eq!(a.active().map(|c| c.name.as_str()), Some("Greenhouse"))
+        });
     }
 }
