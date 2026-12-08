@@ -5009,9 +5009,12 @@ impl Render for SidebarView {
             .on_settings(Rc::new(|_, window, cx| {
                 window.dispatch_action(Box::new(OpenSettings), cx)
             }))
-            .on_account(Rc::new(|_, _, cx| {
-                crate::open_settings(Some(crate::views::settings::Tab::Accounts), cx)
-            }))
+            .on_account({
+                let stores = self.stores.clone();
+                Rc::new(move |e: &ClickEvent, window, cx| {
+                    crate::views::account_menu::show(&stores, e.position(), window, cx)
+                })
+            })
             .on_sync(Rc::new(move |_, _, cx| {
                 stores.chat_list.update(cx, |c, cx| {
                     c.refresh(cx);

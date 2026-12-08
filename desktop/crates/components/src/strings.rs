@@ -77,6 +77,8 @@ pub struct Strings {
     pub settings_sections: SharedString,
     pub palette_choice: SharedString,
     pub accounts: SharedString,
+    /// The sidebar footer's account button (it opens the account menu).
+    pub account: SharedString,
     pub active: SharedString,
     pub switch: SharedString,
     pub sign_in_again: SharedString,
@@ -212,6 +214,7 @@ impl Default for Strings {
             settings_sections: s("Settings Sections"),
             palette_choice: s("Palette"),
             accounts: s("Accounts"),
+            account: s("Account"),
             active: s("Active"),
             switch: s("Switch"),
             sign_in_again: s("Sign In Again…"),

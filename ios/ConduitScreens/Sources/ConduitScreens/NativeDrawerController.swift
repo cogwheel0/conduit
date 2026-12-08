@@ -71,6 +71,10 @@
     /// The window's own colour, shown at the page's rounded corners while
     /// the drawer is up, and put back after.
     private var windowColor: UIColor??
+    /// The page's scroll views a tap on the status bar would scroll, told
+    /// not to while the drawer is up: UIKit scrolls none while more than one
+    /// on screen allows it, and Flutter's view keeps one of its own.
+    private var pageScrollViews: [UIScrollView] = []
     private var tookKeys = false
     private var presentation = DrawerPresentation()
     /// Where the drawer stood when the drag driving it began: Flutter's
@@ -160,6 +164,10 @@
       super.viewWillAppear(animated)
       under = presentingViewController?.view
       under?.accessibilityElementsHidden = true
+      if let under, pageScrollViews.isEmpty {
+        pageScrollViews = Self.scrollingToTop(in: under)
+        for scrollView in pageScrollViews { scrollView.scrollsToTop = false }
+      }
       if let window = under?.window, windowColor == nil {
         windowColor = .some(window.backgroundColor)
         window.backgroundColor = Self.color(shown.pageColor)
@@ -175,8 +183,10 @@
 
     public override var canBecomeFirstResponder: Bool { true }
 
+    /// Escape, while the content has not taken the keys for its own.
     public override var keyCommands: [UIKeyCommand]? {
-      [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escape))]
+      guard isFirstResponder else { return nil }
+      return [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escape))]
     }
 
     // MARK: What the host asks
@@ -275,6 +285,8 @@
 
     /// The page as it was: in place, square, its window's own colour.
     private func restorePage() {
+      for scrollView in pageScrollViews { scrollView.scrollsToTop = true }
+      pageScrollViews = []
       if let under {
         under.transform = .identity
         under.layer.cornerRadius = 0
@@ -375,8 +387,10 @@
     }
 
     private func didOpen() {
-      // Escape reaches the drawer, not the app's shortcuts under it.
-      tookKeys = becomeFirstResponder()
+      // The keys reach the drawer's shortcuts (its content's, where it has
+      // them), not the app's under it. Once: settling open again leaves
+      // them where they are, the search field's caret included.
+      if !tookKeys { tookKeys = content?.becomeFirstResponder() == true || becomeFirstResponder() }
       UIAccessibility.post(notification: .screenChanged, argument: content?.view)
     }
 
@@ -430,6 +444,12 @@
       default:
         break
       }
+    }
+
+    private static func scrollingToTop(in view: UIView) -> [UIScrollView] {
+      var found = view.subviews.flatMap(scrollingToTop(in:))
+      if let scrollView = view as? UIScrollView, scrollView.scrollsToTop { found.append(scrollView) }
+      return found
     }
 
     // MARK: Colours
