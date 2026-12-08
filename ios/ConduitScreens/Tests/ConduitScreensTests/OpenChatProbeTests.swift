@@ -142,6 +142,23 @@
       XCTAssertEqual(probe.rows.map(\.event), ["chats.openChanged"])
     }
 
+    func testAServerIdGivenWhileTheOpenChatIsAskedIsFollowed() async {
+      host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "local:kettle"))
+      host.hold(Methods.ChatsOpen.self)
+      let probe = OpenChatProbe(client: host) { [weak self] in self?.logged.append($0) }
+      Task { await probe.start() }
+      await settle()
+
+      host.send(
+        .routeRemap(RouteRemap(fromId: "local:kettle", toId: "chat-kettle")), named: "route.remap")
+      host.release(Methods.ChatsOpen.self)
+      await settle()
+
+      XCTAssertEqual(probe.chatId, "chat-kettle")
+      XCTAssertEqual(subscribed(), [["chat-kettle"]])
+      XCTAssertEqual(probe.rows.map(\.chatId), ["chat-kettle"])
+    }
+
     func testAHostWithNoOpenChatIsRecordedAndNothingIsSubscribed() async {
       host.fail(Methods.ChatsOpen.self, .unsupported)
       let probe = OpenChatProbe(client: host) { [weak self] in self?.logged.append($0) }

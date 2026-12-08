@@ -40,6 +40,9 @@
     /// Bumped by each change of the chat followed: a `chats.open` reply
     /// asked before one is out of date.
     private var revision = 0
+    /// Server ids given while `chats.open` is out, old id to new: its reply
+    /// may name a chat by the id it had when the reply was made.
+    private var remapsWhileAsking: [String: String]?
     private static let limit = 500
 
     public init(client: ScreenHostClient, log: @escaping (String) -> Void) {
@@ -64,13 +67,20 @@
     private func follow() async {
       revision += 1
       let asked = revision
+      remapsWhileAsking = [:]
       do {
         let open = try await client.call(Methods.ChatsOpen.self)
         guard asked == revision else { return }
-        record(Row(event: "chats.open", chatId: open.chatId))
-        await subscribe(to: open.chatId)
+        var chatId = open.chatId
+        while let id = chatId, let moved = remapsWhileAsking?.removeValue(forKey: id) {
+          chatId = moved
+        }
+        remapsWhileAsking = nil
+        record(Row(event: "chats.open", chatId: chatId))
+        await subscribe(to: chatId)
       } catch {
         guard asked == revision else { return }
+        remapsWhileAsking = nil
         record(Row(event: "chats.open", failure: Self.code(error)))
       }
     }
@@ -138,6 +148,8 @@
       case .routeRemap(let remap) where chatId != nil && remap.fromId == chatId:
         move(to: remap.toId)
         record(Row(event: "route.remap", chatId: remap.toId))
+      case .routeRemap(let remap) where remapsWhileAsking != nil:
+        remapsWhileAsking?[remap.fromId] = remap.toId
       default:
         break
       }
