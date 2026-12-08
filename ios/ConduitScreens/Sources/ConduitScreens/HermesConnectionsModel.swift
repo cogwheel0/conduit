@@ -129,6 +129,7 @@ public final class HermesConnectionsModel: ObservableObject {
     }
     guard pick == picks else { return }
     picked = nil
+    listIfAsked()
     onSwitched?()
   }
 
@@ -139,9 +140,16 @@ public final class HermesConnectionsModel: ObservableObject {
   private func relist() {
     guard client != nil else { return }
     listAgain = true
-    guard listing == nil else { return }
+    listIfAsked()
+  }
+
+  /// Not while a pick is on its way: a list sent then could still see the
+  /// last connection in use, and answer after the pick as the later word.
+  /// The pick's end lists what was asked meanwhile.
+  private func listIfAsked() {
+    guard listAgain, listing == nil, picked == nil else { return }
     listing = Task {
-      while listAgain {
+      while listAgain, picked == nil {
         listAgain = false
         await listOnce()
       }

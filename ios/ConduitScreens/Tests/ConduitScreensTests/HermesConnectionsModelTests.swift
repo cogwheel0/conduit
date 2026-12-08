@@ -109,6 +109,27 @@ final class HermesConnectionsModelTests: XCTestCase {
     XCTAssertEqual(host.count(Methods.HermesConnectionsActivate.self), 1)
   }
 
+  func testTheConnectionsAreNotReadWhileAPickIsOnItsWay() async {
+    let model = await opened(saved(greenhouse, orchard, active: "g"))
+    host.hold(Methods.HermesConnectionsActivate.self)
+    host.answer(Methods.HermesConnectionsActivate.self, saved(greenhouse, orchard, active: "o"))
+    let picking = Task { await model.choose("o") }
+    await settle()
+
+    // A read sent now could still see the last connection in use, and
+    // answer after the switch as if it were the later word.
+    await changed()
+    XCTAssertEqual(host.count(Methods.HermesConnectionsList.self), 1)
+
+    host.answer(Methods.HermesConnectionsList.self, saved(greenhouse, orchard, active: "o"))
+    host.release(Methods.HermesConnectionsActivate.self)
+    await picking.value
+    await model.settled()
+    XCTAssertEqual(model.current?.name, "Orchard")
+    XCTAssertEqual(host.count(Methods.HermesConnectionsList.self), 2, "read once the pick has ended")
+    XCTAssertEqual(switched, 1)
+  }
+
   func testAFailedSwitchPutsThePillBackAndSaysSo() async {
     let model = await opened(saved(greenhouse, orchard, active: "g"))
     host.fail(Methods.HermesConnectionsActivate.self, .internal)
