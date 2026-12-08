@@ -1,0 +1,15 @@
+{
+  "about": "The Scheduled Agents row: whether it shows (offered: what the server's capabilities say about jobs, null while not known), and what it says under its title for the jobs last read (null before one has been; each true is a schedule that is on), while a read is loading or after one failed. Read by hermes_sidebar_rules_test.dart (hermesJobsOffered, hermesSchedulesSummary); the native list runs the same cases.",
+  "cases": [
+    {"name": "before the first read", "offered": null, "jobs": null, "loading": false, "failed": false, "shown": true, "kind": "loading", "active": 0, "total": 0},
+    {"name": "the first read on its way", "offered": true, "jobs": null, "loading": true, "failed": false, "shown": true, "kind": "loading", "active": 0, "total": 0},
+    {"name": "the first read failed", "offered": true, "jobs": null, "loading": false, "failed": true, "shown": true, "kind": "unavailable", "active": 0, "total": 0},
+    {"name": "read again after a failure", "offered": true, "jobs": null, "loading": true, "failed": true, "shown": true, "kind": "loading", "active": 0, "total": 0},
+    {"name": "no schedules", "offered": true, "jobs": [], "loading": false, "failed": false, "shown": true, "kind": "none", "active": 0, "total": 0},
+    {"name": "some of them on", "offered": true, "jobs": [true, false, true], "loading": false, "failed": false, "shown": true, "kind": "active", "active": 2, "total": 3},
+    {"name": "all of them off", "offered": true, "jobs": [false, false], "loading": false, "failed": false, "shown": true, "kind": "active", "active": 0, "total": 2},
+    {"name": "read again with the counts shown", "offered": true, "jobs": [true, false], "loading": true, "failed": false, "shown": true, "kind": "active", "active": 1, "total": 2},
+    {"name": "a failed read keeps the counts", "offered": true, "jobs": [true, false], "loading": false, "failed": true, "shown": true, "kind": "active", "active": 1, "total": 2},
+    {"name": "the server has no jobs", "offered": false, "jobs": null, "loading": false, "failed": false, "shown": false, "kind": "loading", "active": 0, "total": 0}
+  ]
+}

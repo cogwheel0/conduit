@@ -191,6 +191,7 @@ final class ProtocolServices {
       queued: queuedCompletions,
       blockParser: _blockParser,
       scopeOverrides: ports.chatScopeOverrides,
+      followsAppChat: shared,
     );
     // A Hermes model switch is asked as the question of the chat holding
     // its session.

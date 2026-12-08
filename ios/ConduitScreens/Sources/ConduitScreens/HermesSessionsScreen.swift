@@ -140,9 +140,17 @@
           row, first: id == self.firstHeader, strings: self.strings, colors: self.colors,
           model: self.model, menus: self.menus)
       }
+      let scheduled = UICollectionView.CellRegistration<HermesScheduledAgentsCell, String> {
+        [weak self] cell, _, id in
+        guard let self, case .scheduledAgents(let summary)? = self.model.row(id) else { return }
+        cell.show(summary, strings: self.strings, colors: self.colors)
+      }
       dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) {
-        collectionView, indexPath, id in
-        collectionView.dequeueConfiguredReusableCell(using: cell, for: indexPath, item: id)
+        [weak self] collectionView, indexPath, id in
+        if case .scheduledAgents? = self?.model.row(id) {
+          return collectionView.dequeueConfiguredReusableCell(using: scheduled, for: indexPath, item: id)
+        }
+        return collectionView.dequeueConfiguredReusableCell(using: cell, for: indexPath, item: id)
       }
 
       status.translatesAutoresizingMaskIntoConstraints = false
@@ -259,13 +267,13 @@
       return line
     }
 
-    /// Sessions open, and the Archived header opens and closes; the other
-    /// rows take no tap (their buttons do). A row refused the highlight is
-    /// never selected either.
+    /// Sessions open, Scheduled Agents opens its sheet, and the Archived
+    /// header opens and closes; the other rows take no tap (their buttons
+    /// do). A row refused the highlight is never selected either.
     private func takesTap(_ indexPath: IndexPath) -> Bool {
       guard let id = dataSource.itemIdentifier(for: indexPath) else { return false }
       switch model.row(id) {
-      case .session?, .header(_, _, _?)?: return true
+      case .session?, .scheduledAgents?, .header(_, _, _?)?: return true
       default: return false
       }
     }
@@ -284,6 +292,7 @@
       let model = model
       switch model.row(id) {
       case .session(let line)?: Task { await model.open(line.session.id) }
+      case .scheduledAgents?: Task { await model.openScheduledAgents() }
       case .header(_, _, _?)?: model.toggleArchived()
       default: break
       }
@@ -609,6 +618,10 @@
         title.textAlignment = .center
         padding = 16
 
+      case .scheduledAgents:
+        // Drawn by `HermesScheduledAgentsCell`.
+        break
+
       case .searchStatus(let state):
         padding = 16
         highlight.isHidden = true
@@ -669,6 +682,129 @@
       case .archived: strings.archived
       default: strings.hermesConversationsTitle
       }
+    }
+  }
+
+  /// Scheduled Agents, as the Flutter Hermes tab's `_ScheduledAgentsTile`
+  /// draws it: its mark, the title over what the schedules are, their count
+  /// and a chevron, in a row as tall as the chat list's destinations. A tap
+  /// opens the jobs sheet; VoiceOver reads the title and what it says under
+  /// it.
+  final class HermesScheduledAgentsCell: UICollectionViewListCell {
+    private var colors: ChatListColors?
+    private let highlight = UIView()
+    private let mark = UIImageView(image: UIImage(systemName: "calendar.badge.clock"))
+    private let title = UILabel()
+    private let subtitle = UILabel()
+    private let count = UILabel()
+    private let chevron = UIImageView(image: UIImage(systemName: "chevron.forward"))
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      backgroundConfiguration = .clear()
+      highlight.translatesAutoresizingMaskIntoConstraints = false
+      highlight.layer.cornerRadius = SidebarMetrics.highlightRadius
+      highlight.layer.cornerCurve = .continuous
+      contentView.addSubview(highlight)
+      mark.contentMode = .center
+      mark.preferredSymbolConfiguration = .init(pointSize: SidebarMetrics.destinationSymbol)
+      chevron.preferredSymbolConfiguration = .init(pointSize: 13, weight: .semibold)
+      for label in [title, subtitle, count] {
+        label.adjustsFontForContentSizeCategory = true
+      }
+      title.font = Self.font(SidebarMetrics.titleSize, .semibold, .body)
+      subtitle.font = Self.font(15, .regular, .subheadline)
+      count.font = Self.font(13, .semibold, .subheadline)
+      for view in [count, chevron] as [UIView] {
+        view.setContentCompressionResistancePriority(.required, for: .horizontal)
+        view.setContentHuggingPriority(.required, for: .horizontal)
+      }
+      let words = UIStackView(arrangedSubviews: [title, subtitle])
+      words.axis = .vertical
+      words.spacing = 2
+      let line = UIStackView(arrangedSubviews: [mark, words, count, chevron])
+      line.axis = .horizontal
+      line.alignment = .center
+      line.spacing = SidebarMetrics.gap
+      line.setCustomSpacing(SidebarMetrics.destinationGap, after: mark)
+      line.translatesAutoresizingMaskIntoConstraints = false
+      line.accessibilityElementsHidden = true
+      contentView.addSubview(line)
+      let padding: CGFloat = 8
+      NSLayoutConstraint.activate([
+        highlight.leadingAnchor.constraint(
+          equalTo: contentView.leadingAnchor, constant: SidebarMetrics.gutter),
+        contentView.trailingAnchor.constraint(
+          equalTo: highlight.trailingAnchor, constant: SidebarMetrics.gutter),
+        highlight.topAnchor.constraint(equalTo: contentView.topAnchor, constant: SidebarMetrics.rowGap),
+        contentView.bottomAnchor.constraint(
+          equalTo: highlight.bottomAnchor, constant: SidebarMetrics.rowGap),
+        mark.widthAnchor.constraint(equalToConstant: SidebarMetrics.destinationColumn),
+        line.leadingAnchor.constraint(
+          equalTo: contentView.leadingAnchor, constant: SidebarMetrics.contentInset),
+        contentView.trailingAnchor.constraint(
+          equalTo: line.trailingAnchor, constant: SidebarMetrics.contentInset),
+        line.topAnchor.constraint(
+          equalTo: contentView.topAnchor, constant: SidebarMetrics.rowGap + padding),
+        contentView.bottomAnchor.constraint(
+          equalTo: line.bottomAnchor, constant: SidebarMetrics.rowGap + padding),
+      ])
+      isAccessibilityElement = true
+      accessibilityTraits = .button
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    /// The row's own height, as the other rows have it.
+    override func preferredLayoutAttributesFitting(
+      _ layoutAttributes: UICollectionViewLayoutAttributes
+    ) -> UICollectionViewLayoutAttributes {
+      let attributes = super.preferredLayoutAttributesFitting(layoutAttributes)
+      let fitted = contentView.systemLayoutSizeFitting(
+        CGSize(width: layoutAttributes.size.width, height: UIView.layoutFittingCompressedSize.height),
+        withHorizontalFittingPriority: .required,
+        verticalFittingPriority: .fittingSizeLevel)
+      attributes.size.height = fitted.height.rounded(.up)
+      return attributes
+    }
+
+    override var isHighlighted: Bool {
+      didSet { highlight.backgroundColor = isHighlighted ? colors?.pressed : .clear }
+    }
+
+    private static func font(_ size: CGFloat, _ weight: UIFont.Weight, _ style: UIFont.TextStyle)
+      -> UIFont
+    {
+      UIFontMetrics(forTextStyle: style).scaledFont(for: .systemFont(ofSize: size, weight: weight))
+    }
+
+    /// What the row says under its title, in the words Flutter's row uses.
+    static func words(_ summary: HermesSchedulesSummary, strings: ConduitStrings) -> String {
+      switch summary.kind {
+      case .loading: strings.hermesSchedulesLoading
+      case .unavailable: strings.hermesSchedulesUnavailable
+      case .none: strings.hermesNoSchedulesYet
+      case .active: strings.hermesSchedulesSummary(active: summary.active, total: summary.total)
+      }
+    }
+
+    func show(_ summary: HermesSchedulesSummary, strings: ConduitStrings, colors: ChatListColors) {
+      self.colors = colors
+      mark.tintColor = colors.foreground
+      title.text = strings.hermesScheduledAgentsTitle
+      title.textColor = colors.foreground
+      subtitle.text = Self.words(summary, strings: strings)
+      subtitle.textColor = colors.secondary
+      // The count of every schedule, as Flutter's row has it beside the
+      // words once there are any.
+      count.isHidden = summary.total == 0
+      count.text = NumberFormatter.localizedString(from: NSNumber(value: summary.total), number: .decimal)
+      count.textColor = colors.secondary
+      chevron.tintColor = colors.secondary
+      highlight.backgroundColor = isHighlighted ? colors.pressed : .clear
+      accessibilityLabel = title.text
+      accessibilityValue = subtitle.text
     }
   }
 

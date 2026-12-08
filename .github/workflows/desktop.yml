@@ -9,10 +9,13 @@ on:
       - 'desktop/**'
       - 'packages/conduit_protocol/**'
       - 'ios/ConduitProtocol/**'
-      # The app's strings are generated from the ARBs (crates/app/build.rs),
-      # and the release bundle carries conduitd, with the services, core and
-      # markdown packages it is built from.
+      # The app's strings and bundled assets (crates/app/build.rs and
+      # include_str! in crates/app/src/), and the release bundle carries
+      # conduitd with the services, core and markdown packages it is built from.
       - 'lib/l10n/**'
+      - 'assets/model_logos/**'
+      - 'assets/computer/**'
+      - 'assets/chartjs.min.js'
       - 'apps/daemon/**'
       - 'packages/conduit_services/lib/**'
       - 'packages/conduit_services/pubspec.yaml'
@@ -29,18 +32,16 @@ on:
       - 'desktop/**'
       - 'packages/conduit_protocol/**'
       - 'ios/ConduitProtocol/**'
-      # The app's strings are generated from the ARBs (crates/app/build.rs),
-      # and the release bundle carries conduitd, with the services, core and
-      # markdown packages it is built from.
+      # The Rust workspace reads these directly; pure-Dart core/services/daemon
+      # edits are checked by CI's Dart packages and Desktop daemon jobs and
+      # trigger no job here unless packaging inputs (pubspec/native) change too.
       - 'lib/l10n/**'
-      - 'apps/daemon/**'
-      - 'packages/conduit_services/lib/**'
+      - 'assets/model_logos/**'
+      - 'assets/computer/**'
+      - 'assets/chartjs.min.js'
+      - 'apps/daemon/native/**'
+      - 'apps/daemon/pubspec.yaml'
       - 'packages/conduit_services/pubspec.yaml'
-      - 'packages/conduit_core/lib/**'
-      - 'packages/conduit_core/pubspec.yaml'
-      - 'packages/conduit_markdown/lib/**'
-      - 'packages/conduit_markdown/pubspec.yaml'
-      # The workspace lockfile pins the packages conduitd is built from.
       - 'pubspec.lock'
       - '.github/workflows/desktop.yml'
       - '.github/workflows/release-desktop.yml'
@@ -88,6 +89,8 @@ jobs:
     if: github.event_name == 'pull_request'
     outputs:
       macos: ${{ steps.diff.outputs.macos }}
+      protocol: ${{ steps.diff.outputs.protocol }}
+      workspace: ${{ steps.diff.outputs.workspace }}
       bundle: ${{ steps.diff.outputs.bundle }}
       packages: ${{ steps.diff.outputs.packages }}
     steps:
@@ -105,6 +108,20 @@ jobs:
         run: |
           macos=false
           if [ "$BASE_REF" = "$DEFAULT_BRANCH" ] || [ "$FULL" = true ]; then macos=true; fi
+          protocol=$FULL
+          if git diff --name-only HEAD^1 HEAD -- \
+              packages/conduit_protocol desktop/crates/protocol ios/ConduitProtocol \
+              desktop/Cargo.toml desktop/Cargo.lock desktop/rust-toolchain.toml \
+              .github/workflows/desktop.yml | grep -q .; then
+            protocol=true
+          fi
+          workspace=$FULL
+          if git diff --name-only HEAD^1 HEAD -- \
+              desktop lib/l10n assets/model_logos assets/computer \
+              assets/chartjs.min.js packages/conduit_protocol \
+              .github/workflows/desktop.yml | grep -q .; then
+            workspace=true
+          fi
           # Packaging, the crates and Dart packages the bundle ships (their
           # licences too), the whisper library only the bundle compiles, and
           # the workflows that build it. The daemon's code has its own macOS
@@ -125,6 +142,8 @@ jobs:
           [ "$macos" = true ] || bundle=false
           {
             echo "macos=$macos"
+            echo "protocol=$protocol"
+            echo "workspace=$workspace"
             echo "bundle=$bundle"
             echo "packages=$packages"
           } >> "$GITHUB_OUTPUT"
@@ -135,6 +154,8 @@ jobs:
   # needs both Dart and Rust; the Swift one needs Dart alone.
   protocol-codegen:
     name: Protocol codegen drift
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.protocol != 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -174,6 +195,8 @@ jobs:
   # Linux check it (and run its conformance tests) ahead of shipping there.
   protocol:
     name: Protocol crate (${{ matrix.os }})
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.protocol != 'false') }}
     strategy:
       fail-fast: false
       matrix:
@@ -220,6 +243,8 @@ jobs:
   # workflow starts for runs both. Not required checks yet.
   other-os:
     name: Workspace (${{ matrix.name }})
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.workspace != 'false') }}
     strategy:
       fail-fast: false
       matrix:
@@ -293,15 +318,18 @@ jobs:
       - name: Clippy without the test harness (as a release would build)
         run: cargo clippy -p conduit-desktop --lib --bins --locked -- -D warnings
       # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
-      # without compiling conduit-desktop a second time for its 0-test binary,
-      # 0-test doc-tests, or macOS-only UI integration tests (clippy --all-targets
-      # above already type-checks and lints them all).
-      - name: Test components, daemon and protocol
-        run: cargo test -p conduit-components -p conduit-daemon -p conduit-protocol --locked --no-fail-fast
-      - name: Test desktop app library
-        run: cargo test -p conduit-desktop --lib --locked --no-fail-fast
-      - name: Test gallery
-        run: cargo test -p conduit-gallery --bins --locked --no-fail-fast
+      # in one workspace invocation so Cargo unifies features once (avoiding
+      # recompiling GPUI per crate), while skipping the macOS-only UI integration
+      # tests (clippy --all-targets above already type-checks and lints them).
+      - name: Run workspace unit and integration tests
+        shell: bash
+        run: |
+          args=()
+          for f in crates/components/tests/*.rs crates/daemon/tests/*.rs crates/protocol/tests/*.rs; do
+            args+=(--test "$(basename "$f" .rs)")
+          done
+          cargo test --workspace --lib --bin conduit-gallery "${args[@]}" --locked --no-fail-fast
+          cargo test -p conduit-protocol --doc --locked
       # The dev run scripts build the app (with the harness, as the tests
       # already did) and print the binary: they parse, and their path works.
       - name: The dev run script builds the app (Windows)
@@ -335,7 +363,7 @@ jobs:
   macos:
     name: Workspace (macOS)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.macos != 'false') }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (needs.changes.outputs.macos != 'false' && needs.changes.outputs.workspace != 'false')) }}
     # Apple silicon with Xcode 26 or later: the app links FoundationModels
     # (macOS 26 SDK) weakly. The same image as the bundle job and the
     # release; DESKTOP_MACOS_RUNNER overrides it for all three.
@@ -411,15 +439,18 @@ jobs:
       - name: Clippy without the test harness (as the release bundle builds)
         run: cargo clippy -p conduit-desktop --lib --bins --locked -- -D warnings
       # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
-      # without compiling conduit-desktop a second time for its 0-test binary,
-      # 0-test doc-tests, or the 4 UI-skipped integration tests (clippy
-      # --all-targets above already type-checks and lints them all).
-      - name: Test components, daemon and protocol
-        run: cargo test -p conduit-components -p conduit-daemon -p conduit-protocol --locked
-      - name: Test desktop app library
-        run: cargo test -p conduit-desktop --lib --locked
-      - name: Test gallery
-        run: cargo test -p conduit-gallery --bins --locked
+      # in one workspace invocation so Cargo unifies features once (avoiding
+      # recompiling GPUI per crate), while skipping the 4 UI-skipped integration
+      # tests (clippy --all-targets above already type-checks and lints them).
+      - name: Run workspace unit and integration tests
+        shell: bash
+        run: |
+          args=()
+          for f in crates/components/tests/*.rs crates/daemon/tests/*.rs crates/protocol/tests/*.rs; do
+            args+=(--test "$(basename "$f" .rs)")
+          done
+          cargo test --workspace --lib --bin conduit-gallery "${args[@]}" --locked --no-fail-fast
+          cargo test -p conduit-protocol --doc --locked
       - name: Wait for release script checks
         wait-all:
       - name: Disk left
