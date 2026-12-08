@@ -1209,6 +1209,10 @@ final class FolderRowActionsTests: XCTestCase {
     XCTAssertEqual(folderRowActions(outer, in: all), [.newFolder, .rename, .move, .delete])
     // Nowhere to go: at the top level, with no other folder of its own.
     XCTAssertEqual(folderRowActions(outer, in: [outer, theirs]), [.newFolder, .rename, .delete])
+    // An empty parent is the top level too.
+    var rooted = outer
+    rooted.parentId = ""
+    XCTAssertEqual(folderRowActions(rooted, in: [rooted, theirs]), [.newFolder, .rename, .delete])
     // A subfolder can always go to the top level.
     XCTAssertEqual(folderRowActions(inner, in: [outer, inner]), [.newFolder, .rename, .move, .delete])
     // Another user's folder: a subfolder with a write grant, nothing without.
@@ -1353,6 +1357,30 @@ extension ChatListModelTests {
     XCTAssertEqual(host.count(Methods.FoldersSetExpanded.self), 1)
     XCTAssertEqual(ids(model), ["header:folders", "folder:k", "folder:n", "chat:n/a", "header:recent", "chat:r"])
     XCTAssertEqual(model.row("folder:n"), .folder(knots, depth: 0, open: true, selected: false, guides: nil))
+
+    // Into a folder under a closed one: the way down to it opens, so it
+    // never drops out of view and its chats are not asked for again.
+    var outer = FolderSummary(id: "o", name: "Outer")
+    var inner = FolderSummary(id: "i", name: "Inner", parentId: "o")
+    let chats = [chat("a", folderId: "n"), chat("r")]
+    host.answer(Methods.ChatsList.self, list(chats, folders: [open, knots, outer, inner]))
+    changed()
+    await model.settled()
+    await settle()
+    knots.parentId = "i"
+    host.answer(Methods.FoldersMove.self, list(chats, folders: [open, knots, outer, inner]))
+    outer.expanded = true
+    inner.expanded = true
+    host.answer(Methods.FoldersSetExpanded.self, list(chats, folders: [open, knots, outer, inner]))
+    host.answer(Methods.ChatsFolder.self, FolderContents(folder: inner))
+    await model.moveFolder("n", to: "i")
+    await settle()
+    XCTAssertEqual(
+      Set(host.params(Methods.FoldersSetExpanded.self).suffix(2).map(\.id)), ["i", "o"])
+    XCTAssertEqual(
+      ids(model),
+      ["header:folders", "folder:k", "folder:o", "folder:i", "folder:n", "chat:n/a", "header:recent", "chat:r"])
+    XCTAssertEqual(host.params(Methods.ChatsFolder.self).filter { $0.folderId == "n" }.count, 1)
   }
 
   func testDeletingAFolderTakesItsRowsOffAtOnceAndAFailurePutsThemBack() async {
@@ -1360,14 +1388,21 @@ extension ChatListModelTests {
     let knots = FolderSummary(id: "n", name: "Knots", parentId: "k", expanded: true)
     let tides = FolderSummary(id: "t", name: "Tides")
     let chats = [chat("a", folderId: "k"), chat("b", folderId: "n"), chat("r")]
+    // Knots' own answer holds a chat the list never paged in.
+    host.answer(
+      Methods.ChatsFolder.self, FolderContents(folder: kites, chats: [chat("a", folderId: "k")]),
+      FolderContents(folder: knots, chats: [chat("b", folderId: "n"), chat("far", folderId: "n")]))
     let model = await opened(list(chats, folders: [kites, knots, tides]))
     let before = [
-      "header:folders", "folder:k", "folder:n", "chat:n/b", "chat:k/a", "folder:t", "header:recent", "chat:r",
+      "header:folders", "folder:k", "folder:n", "chat:n/b", "chat:n/far", "chat:k/a", "folder:t",
+      "header:recent", "chat:r",
     ]
     XCTAssertEqual(ids(model), before)
 
     host.hold(Methods.FoldersDelete.self)
     host.fail(Methods.FoldersDelete.self, .daemonUnavailable)
+    // With the host gone, the folders cannot be read again either.
+    host.fail(Methods.ChatsFolder.self, .daemonUnavailable)
     let failing = Task { await model.deleteFolder("k") }
     await settle()
     XCTAssertEqual(ids(model), ["header:folders", "folder:t", "header:recent", "chat:r"], "gone at once")

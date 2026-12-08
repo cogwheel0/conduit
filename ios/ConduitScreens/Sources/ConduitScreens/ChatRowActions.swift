@@ -61,9 +61,15 @@ public enum FolderRowAction: Hashable, Sendable {
 public func folderRowActions(_ folder: FolderSummary, in folders: [FolderSummary]) -> [FolderRowAction] {
   if folder.shared { return folder.canWrite ? [.newFolder] : [] }
   var actions: [FolderRowAction] = [.newFolder, .rename]
-  if folder.parentId != nil || !folderMoveTargets(folder, in: folders).isEmpty { actions.append(.move) }
+  if folderIsNested(folder) || !folderMoveTargets(folder, in: folders).isEmpty { actions.append(.move) }
   actions.append(.delete)
   return actions
+}
+
+/// Whether `folder` is inside another: the host names the top level with no
+/// parent or an empty one.
+public func folderIsNested(_ folder: FolderSummary) -> Bool {
+  !(folder.parentId ?? "").isEmpty
 }
 
 /// Where `folder` can move, in tree order, A–Z at each level: the account's

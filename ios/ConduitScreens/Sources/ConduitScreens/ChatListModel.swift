@@ -528,12 +528,16 @@ public final class ChatListModel: ObservableObject {
     setFolder(id, open: !(folderOpen[id] ?? folder.expanded))
   }
 
-  /// Opens folder `id` of `folders` to show what was just put in it, as
-  /// the Flutter sidebar does.
+  /// Opens folder `id` of `folders`, and each closed folder it is under,
+  /// to show what was just put in it, as the Flutter sidebar does.
   private func expandFolder(_ id: String, of folders: [FolderSummary]) {
-    guard let folder = folders.first(where: { $0.id == id }), !(folderOpen[id] ?? folder.expanded)
-    else { return }
-    setFolder(id, open: true)
+    let known = Dictionary(folders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    var seen: Set<String> = []
+    var cursor: String? = id
+    while let at = cursor, let folder = known[at], seen.insert(at).inserted {
+      if !(folderOpen[at] ?? folder.expanded) { setFolder(at, open: true) }
+      cursor = folderIsNested(folder) ? folder.parentId : nil
+    }
   }
 
   private func setFolder(_ id: String, open: Bool) {
@@ -809,26 +813,39 @@ public final class ChatListModel: ObservableObject {
   /// the host lists them (out of any folder), or the folders come back if
   /// the delete is refused.
   public func deleteFolder(_ id: String) async {
+    // Hiding them forgets their chats' reads: kept here for a refusal,
+    // when the host may not be there to read them again.
+    let kept = reads
     departingFolders.insert(id)
     republish()
-    await changeFolder(failing: .deleteFolder) {
+    let deleted = await changeFolder(failing: .deleteFolder) {
       try await $0.call(Methods.FoldersDelete.self, FolderRef(folderId: id))
     }
     departingFolders.remove(id)
+    if !deleted {
+      for (folder, var read) in kept where reads[folder] == nil {
+        read.ask = 0
+        reads[folder] = read
+      }
+    }
     republish()
   }
 
-  /// Runs a folder action and shows the list it answers with.
+  /// Runs a folder action and shows the list it answers with; says whether
+  /// the host did it.
+  @discardableResult
   private func changeFolder(
     failing: ChatActionFailure, _ call: (ScreenHostClient) async throws -> ChatList
-  ) async {
-    guard let client else { return }
+  ) async -> Bool {
+    guard let client else { return false }
     sent += 1
     let request = sent
     do {
       show(try await call(client), answering: request)
+      return true
     } catch {
       failure = failing
+      return false
     }
   }
 

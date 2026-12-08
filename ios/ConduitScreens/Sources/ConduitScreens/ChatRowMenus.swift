@@ -298,7 +298,7 @@
       guard let target = folderTarget else { return [] }
       let id = folder.id
       var choices: [(String, String, () -> Void)] = []
-      if folder.parentId != nil {
+      if folderIsNested(folder) {
         choices.append(
           (strings.topLevel, "folder.badge.minus", { Task { await target.moveFolder(id, to: nil) } }))
       }
