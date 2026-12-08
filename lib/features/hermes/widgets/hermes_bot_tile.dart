@@ -145,6 +145,7 @@ Future<HermesSessionOpenOutcome?> openHermesBot(
   String name, {
   bool Function()? stillWanted,
 }) async {
+  final asked = ref.read(hermesApiServiceProvider);
   List<HermesBot> roster;
   try {
     roster =
@@ -153,7 +154,13 @@ Future<HermesSessionOpenOutcome?> openHermesBot(
   } catch (_) {
     return null;
   }
+  if (!context.mounted) return null;
+  // Another connection came into use while the roster was read: a bot of
+  // this name there is not the one the person picked.
+  if (!identical(ref.read(hermesApiServiceProvider), asked)) {
+    return HermesSessionOpenOutcome.overtaken;
+  }
   final bot = roster.where((bot) => bot.name == name).firstOrNull;
-  if (bot == null || !context.mounted) return null;
+  if (bot == null) return null;
   return openHermesBotChat(context, ref, bot, stillWanted: stillWanted);
 }

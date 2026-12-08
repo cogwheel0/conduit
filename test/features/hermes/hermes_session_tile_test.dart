@@ -1577,6 +1577,55 @@ void main() {
         l10n.hermesSessionLoadFailedDetail('profile_mismatch (4001)'),
       ).evaluate(),
     ).length.equals(1);
+
+    // Another connection comes into use while the roster is read: a bot of
+    // the same name there is not the one the person picked.
+    final other = _scriptedBotDesktopService(
+      resumeError: const {
+        'code': 4001,
+        'message': 'profile_mismatch',
+        'data': {'reason': 'profile_mismatch'},
+      },
+    );
+    addTearDown(other.close);
+    final inUse = [service];
+    final rosterRead = Completer<void>();
+    final switching = ProviderContainer(
+      retry: (retryCount, error) => null,
+      overrides: [
+        hermesApiServiceProvider.overrideWith((ref) => inUse.single),
+        hermesBotsProvider.overrideWith((ref) async {
+          await rosterRead.future;
+          return [bot];
+        }),
+      ],
+    );
+    addTearDown(switching.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: switching,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, child) {
+                actionContext = context;
+                widgetRef = ref;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final late = openHermesBot(actionContext, widgetRef, 'researcher');
+    inUse[0] = other;
+    switching.invalidate(hermesApiServiceProvider);
+    rosterRead.complete();
+    await tester.pumpAndSettle();
+    check(await late).equals(HermesSessionOpenOutcome.overtaken);
   });
 
   testWidgets(
