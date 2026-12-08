@@ -1508,15 +1508,9 @@ async fn multiple_selection(main: AnyWindowHandle, dir: &Path, cx: &mut AsyncApp
         "⌘-click selects a chat beside the open one, as rows (no checkboxes)",
         rows && set == Some([a.clone(), b.clone()].into_iter().collect()),
     );
-    // The list's top (the pinned rows) on screen: only drawn rows are in
+    // The chats' top (the pinned rows) on screen: only drawn rows are in
     // the accessibility tree.
-    in_main(cx, |mw, _, cx| {
-        mw.sidebar
-            .read(cx)
-            .scroll_handle()
-            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
-        mw.sidebar.update(cx, |_, cx| cx.notify());
-    });
+    scroll_chats_to_top(cx);
     settle(cx, 500).await;
     shoot_main(dir, "sidebar-multi-select", cx).await;
     let controls = ax(main, "sidebar-multi-select", dir, cx).await;
@@ -1666,6 +1660,34 @@ async fn type_name(name: &str, cx: &mut AsyncApp) -> bool {
     });
     settle(cx, 150).await;
     true
+}
+
+/// Scrolls the sidebar so the Chats heading (or, with none, the list's
+/// first row) is at the top: the chats come after Models, Notes, Channels
+/// and Folders.
+fn scroll_chats_to_top(cx: &mut AsyncApp) {
+    use crate::stores::navigation::Area;
+    use crate::views::sidebar_model::SidebarItem;
+    in_main(cx, |mw, _, cx| {
+        let sidebar = mw.sidebar.read(cx);
+        let at = sidebar
+            .rows()
+            .iter()
+            .position(|r| {
+                matches!(
+                    r,
+                    SidebarItem::AreaHeader {
+                        area: Area::Chats,
+                        ..
+                    }
+                )
+            })
+            .unwrap_or(0);
+        sidebar
+            .scroll_handle()
+            .scroll_to_item(at, gpui_kit::ScrollStrategy::Top);
+        mw.sidebar.update(cx, |_, cx| cx.notify());
+    });
 }
 
 /// Folders end to end: File › New Folder names one in place; its menu
@@ -2008,12 +2030,17 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     settle(cx, 1500).await;
     shoot_main(dir, "sidebar", cx).await;
     let controls = ax(main, "sidebar", dir, cx).await;
+    // The list draws only what is on screen, and the chats come after the
+    // folders: the pinned chats with the Chats heading at the top.
+    scroll_chats_to_top(cx);
+    settle(cx, 500).await;
+    let chats = ax(main, "sidebar-chats", dir, cx).await;
     pass &= ok(
         "the sidebar's rows, folders and controls are labelled",
         has(&controls, "TreeItem", "Garden")
-            && has(&controls, "TreeItem", "Sourdough starter schedule")
+            && has(&chats, "TreeItem", "Sourdough starter schedule")
             && has(&controls, "TextInput", "Search chats")
-            && has(&controls, "Button", "New Chat"),
+            && has(&controls, "TreeItem", "New Chat"),
     );
 
     // Open: the row highlights and the navigation follows.

@@ -295,8 +295,9 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     settle(cx, 600).await;
     shoot_main(dir, "sections", cx).await;
-    // The list draws only what is on screen, and the chats fill it: closed,
-    // every other heading is in view.
+    // The list draws only what is on screen. Chats comes last, under the
+    // channels: closed, the rows above it are in view; with Channels closed
+    // too, every heading is.
     in_main(cx, |mw, _, cx| {
         mw.sidebar
             .update(cx, |s, cx| s.toggle_area(Area::Chats, cx))
@@ -306,12 +307,21 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let controls = ax(main, "sections", dir, cx).await;
     in_main(cx, |mw, _, cx| {
         mw.sidebar
-            .update(cx, |s, cx| s.toggle_area(Area::Chats, cx))
+            .update(cx, |s, cx| s.toggle_area(Area::Channels, cx))
+    });
+    settle(cx, 600).await;
+    let headings_ax = ax(main, "sections-headings", dir, cx).await;
+    in_main(cx, |mw, _, cx| {
+        mw.sidebar.update(cx, |s, cx| {
+            s.toggle_area(Area::Channels, cx);
+            s.toggle_area(Area::Chats, cx);
+        })
     });
     pass &= ok(
         "the sections are headings that say they are open",
-        has(&controls, "Heading", "Chats [collapsed]")
-            && has(&controls, "Heading", "Notes [expanded]")
+        has(&headings_ax, "Heading", "Chats [collapsed]")
+            && has(&headings_ax, "Heading", "Channels [collapsed]")
+            && has(&headings_ax, "Heading", "Notes [expanded]")
             && has(&controls, "Heading", "Channels [expanded]"),
     );
     pass &= ok(

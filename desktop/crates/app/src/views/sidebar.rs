@@ -67,10 +67,10 @@ use conduit_components::views::kit::{Button, ClickHandler, IconButton, bare_inpu
 use conduit_components::views::model::{Account, Backend, ChatRow, SyncState};
 use conduit_components::views::palette::{find_words, match_highlight};
 use conduit_components::views::sidebar::{
-    AREA_GAP, FaceLine, FolderLine, ItemLine, ROW_ACTION_SLOT, ROW_CONTENT_INSET,
-    ROW_STATUS_GUTTER, RowAction, RowState, SECTION_HEADER_HEIGHT, SidebarFrame, area_header,
-    chat_row, face_row, folder_row, item_row, more_row, quiet_section_header, section_header,
-    spoken_selection,
+    AREA_GAP, FOLDER_GLYPH, FOLDER_GLYPH_GAP, FaceLine, FolderLine, ItemLine, ROW_ACTION_SLOT,
+    ROW_CONTENT_INSET, ROW_STATUS_GUTTER, RowAction, RowState, SECTION_HEADER_HEIGHT, SidebarFrame,
+    area_header, chat_row, face_row, folder_row, item_row, more_row, quiet_section_header,
+    section_header, spoken_selection,
 };
 use conduit_protocol::{
     BulkChatAction, ChatSearchHit, ChatSummary, FolderSummary, HermesBotDto, HermesRoomDto,
@@ -1849,16 +1849,13 @@ impl SidebarView {
             ))
             .aria_selected(spoken_selection(selected, self.list_focused))
             .when(self.is_cursor(&key), |d| d.aria_active_descendant())
+            // An item row's columns: the mark where a note's or channel's
+            // glyph is, the name where their titles start.
             .h(px(m.row_height))
-            .pl(px(if self.areas_shown {
-                ROW_CONTENT_INSET + ROW_STATUS_GUTTER
-            } else {
-                ROW_CONTENT_INSET
-            }))
-            .pr(px(ROW_CONTENT_INSET))
+            .px(px(ROW_CONTENT_INSET))
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(FOLDER_GLYPH_GAP))
             .rounded(t.row_radius())
             .cursor_pointer()
             .when(hovered && !selected, |d| d.bg(r.hover))
@@ -1867,7 +1864,7 @@ impl SidebarView {
             .text_color(ink)
             .child(
                 div()
-                    .size(px(16.))
+                    .size(px(FOLDER_GLYPH))
                     .flex_none()
                     .flex()
                     .items_center()
