@@ -464,21 +464,46 @@ impl History {
         }
     }
 
-    /// The history `selection` belongs to: a Hermes session (or its chat)
-    /// and Hermes's other rows are Hermes's; a chat, a note and a channel
-    /// the account's. A new chat and the top rows' panes belong to neither.
+    /// The history `selection` belongs to: what only one side's list holds
+    /// a row for. A Hermes session (or its chat), bot, room, Scheduled
+    /// Agents and Hidden Chats are Hermes's; a chat, a note's own page and a
+    /// channel the account's. A new chat and the panes the shared top rows
+    /// open (every note, the workspace, the calendar, scheduled tasks, a
+    /// terminal) belong to neither: opening them leaves the list as it is.
     pub fn of_selection(selection: &Selection) -> Option<Self> {
         match selection {
             Selection::Chat(id) if crate::stores::areas::is_hermes_chat(id) => Some(Self::Hermes),
             Selection::Chat(_) => Some(Self::Chats),
             Selection::New { .. } => None,
-            Selection::Area(item) => match item.area() {
-                Area::Hermes => Some(Self::Hermes),
-                Area::Notes | Area::Channels => Some(Self::Chats),
-                _ => None,
+            Selection::Area(item) => match item {
+                AreaItem::Note(_) | AreaItem::Channel(_) => Some(Self::Chats),
+                AreaItem::HermesSession(_)
+                | AreaItem::HermesBot(_)
+                | AreaItem::HermesRoom(_)
+                | AreaItem::HermesJobs
+                | AreaItem::HermesHidden => Some(Self::Hermes),
+                AreaItem::AllNotes
+                | AreaItem::Workspace(_)
+                | AreaItem::WorkspaceSections
+                | AreaItem::Terminal(_)
+                | AreaItem::TerminalServers
+                | AreaItem::Calendar
+                | AreaItem::Automations => None,
             },
         }
     }
+}
+
+/// The unread count a channel's row shows: none while it notifies for
+/// mentions only (Open WebUI's mute), whose row is dimmed instead.
+pub fn channel_unread(channel: &ChannelSummary) -> i64 {
+    if channel.muted { 0 } else { channel.unread }
+}
+
+/// What a Group Chat's row marks: unread (news, or a question for you), and
+/// working (a bot answering).
+pub fn room_marks(room: &HermesRoomDto) -> (bool, bool) {
+    (room.unread || room.needs_you, room.working)
 }
 
 /// The histories `areas` holds, from the core's tab rule as the capabilities
@@ -963,7 +988,7 @@ pub fn area_rows(area: Area, lists: &AreaLists, all: bool, archived: bool) -> Ve
                             } else {
                                 c.title.clone()
                             },
-                            unread: if c.muted { 0 } else { c.unread },
+                            unread: channel_unread(c),
                             icon: Some(crate::views::channels::channel_icon(c)),
                             dimmed: c.muted,
                             ..AreaRow::of(AreaItem::Channel(c.id.clone()))
@@ -2760,25 +2785,31 @@ mod tests {
             None
         );
         assert_eq!(shown_history(&[Hermes], None, None, None), None);
-        // What belongs to which side.
-        let of = |s: Selection| History::of_selection(&s);
-        assert_eq!(of(Selection::Chat("c1".into())), Some(Chats));
-        assert_eq!(of(Selection::Chat("local:hermes_s1".into())), Some(Hermes));
-        assert_eq!(
-            of(Selection::Area(AreaItem::HermesSession("s1".into()))),
-            Some(Hermes)
-        );
-        assert_eq!(
-            of(Selection::Area(AreaItem::HermesBot("b".into()))),
-            Some(Hermes)
-        );
-        assert_eq!(
-            of(Selection::Area(AreaItem::Channel("c".into()))),
-            Some(Chats)
-        );
-        assert_eq!(of(Selection::Area(AreaItem::Note("n".into()))), Some(Chats));
-        assert_eq!(of(Selection::Area(AreaItem::Calendar)), None);
-        assert_eq!(of(Selection::New { temporary: false }), None);
+        // What belongs to which side: what only that side's list holds a
+        // row for. The shared top rows' panes switch nothing.
+        let area = Selection::Area;
+        let table: Vec<(Selection, Option<History>)> = vec![
+            (Selection::Chat("c1".into()), Some(Chats)),
+            (Selection::Chat("local:hermes_s1".into()), Some(Hermes)),
+            (Selection::New { temporary: false }, None),
+            (area(AreaItem::Note("n".into())), Some(Chats)),
+            (area(AreaItem::Channel("c".into())), Some(Chats)),
+            (area(AreaItem::HermesSession("s1".into())), Some(Hermes)),
+            (area(AreaItem::HermesBot("b".into())), Some(Hermes)),
+            (area(AreaItem::HermesRoom("r".into())), Some(Hermes)),
+            (area(AreaItem::HermesJobs), Some(Hermes)),
+            (area(AreaItem::HermesHidden), Some(Hermes)),
+            (area(AreaItem::AllNotes), None),
+            (area(AreaItem::Workspace(WorkspaceSection::Tools)), None),
+            (area(AreaItem::WorkspaceSections), None),
+            (area(AreaItem::Calendar), None),
+            (area(AreaItem::Automations), None),
+            (area(AreaItem::Terminal("box".into())), None),
+            (area(AreaItem::TerminalServers), None),
+        ];
+        for (selection, want) in table {
+            assert_eq!(History::of_selection(&selection), want, "{selection:?}");
+        }
         assert_eq!(History::from_id(Hermes.id()), Some(Hermes));
         assert_eq!(History::from_id("elsewhere"), None);
     }

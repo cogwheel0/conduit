@@ -611,6 +611,10 @@ pub struct ComposerStore {
     /// follow the options of the chat and model on screen, and a folder's
     /// fixed machine its own new chat, never another's.
     options_for: Option<OptionsKey>,
+    /// New Chat asked for the model of the history the sidebar shows
+    /// (`true`: Hermes's), applied once this composer is on the new chat
+    /// with that chat's own list ([`Self::want_history_model`]).
+    history_model: Option<bool>,
     /// Whether the Hermes gateway takes files, and what it was asked for:
     /// the gateway round and the Hermes model the message goes to. Any
     /// other key, or no answer yet, is unknown ([`Self::hermes_files`]).
@@ -830,6 +834,7 @@ impl ComposerStore {
             models_for: None,
             list_failed: None,
             options_for: None,
+            history_model: None,
             gateway_round: 0,
             hermes_files_for: None,
             hermes_files_answer: GatewayFiles::Asking,
@@ -1511,6 +1516,8 @@ impl ComposerStore {
         self.follow_model_options(cx);
         self.release_held(cx);
         cx.notify();
+        // New Chat's history pick, now that the new chat's list is here.
+        self.apply_history_model(cx);
     }
 
     /// Asks for the picker's extras again when the selected model is not
@@ -1531,6 +1538,34 @@ impl ComposerStore {
     }
 
     /// `models.select`: the daemon keeps it with the account.
+    /// New Chat for a history (`hermes`: Hermes's): the new chat takes that
+    /// history's kind of model ([`model_for_history`]). Applied only once
+    /// the composer is on the new chat and shows the new chat's own list,
+    /// so the pick is never sent under the chat open before; until then it
+    /// waits (the switch, or the list, comes after). An opened chat drops it.
+    pub fn want_history_model(&mut self, hermes: bool, cx: &mut Context<Self>) {
+        self.history_model = Some(hermes);
+        self.apply_history_model(cx);
+    }
+
+    fn apply_history_model(&mut self, cx: &mut Context<Self>) {
+        let Some(hermes) = self.history_model else {
+            return;
+        };
+        let query = self.list_query();
+        if query.chat_id.is_some() || self.models_for.as_ref() != Some(&query) {
+            return;
+        }
+        self.history_model = None;
+        if let Some(id) = self
+            .models
+            .as_ref()
+            .and_then(|list| model_for_history(list, hermes))
+        {
+            self.select_model(&id, cx);
+        }
+    }
+
     pub fn select_model(&mut self, id: &str, cx: &mut Context<Self>) {
         // A pick wins over a folder's default, including one still being
         // looked up.
@@ -3478,6 +3513,10 @@ impl ComposerStore {
         // Another folder's new chat: settings saved on this one stay
         // behind (a temporary switch in the same folder keeps them).
         let opened = key.as_ref().is_some_and(|k| k.chat_id.is_some());
+        // New Chat's history pick is a new chat's alone.
+        if opened {
+            self.history_model = None;
+        }
         let elsewhere = self
             .params_owner
             .as_ref()
