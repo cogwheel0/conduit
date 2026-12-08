@@ -368,6 +368,36 @@ void main() {
     }
   });
 
+  test('a reply naming more tasks than Conduit takes is refused whole, never '
+      'cut short; repeats and rows that name no task don\'t count', () {
+    Map<String, Object?> listed(int count, {List<Object?> extra = const []}) =>
+        {
+          'tasks': [
+            for (var i = 0; i < count; i++) {'task': 'synthetic_task_$i'},
+            ...extra,
+          ],
+        };
+    check(readHermesGatewayTasks(listed(kHermesTaskLimit), const {}).tasks)
+        .length
+        .equals(kHermesTaskLimit);
+    check(() => readHermesGatewayTasks(listed(kHermesTaskLimit + 1), const {}))
+        .throws<FormatException>();
+    check(
+      readHermesGatewayTasks(
+        listed(
+          kHermesTaskLimit,
+          extra: [
+            {'task': 'synthetic_task_0'},
+            {'task': ''},
+            'not a task',
+            {'label': 'no name'},
+          ],
+        ),
+        const {},
+      ).tasks,
+    ).length.equals(kHermesTaskLimit);
+  });
+
   group('a change', () {
     test('is sent as Hermes reads it: the main model clears model, endpoint '
         'and effort with an empty model; a model goes as its provider and '

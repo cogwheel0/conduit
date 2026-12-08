@@ -157,22 +157,35 @@ pub fn task_label(task: &HermesGatewayTaskDto, l: &L10n) -> String {
 
 /// What a task's model control says: its model and provider, else the
 /// main model, or for a plugin's task that follows another, that task.
-pub fn model_label(
+/// What a task's model control says when it has no model of its own: the
+/// task a plugin's task follows, else the main model. The row's label then,
+/// and the model menu's item that clears a model of its own.
+pub fn unpinned_label(
     task: &HermesGatewayTaskDto,
     tasks: &[HermesGatewayTaskDto],
-    options: &[conduit_protocol::HermesGatewayModelOptionDto],
     l: &L10n,
 ) -> String {
-    match (&task.route.choice, &task.inherits_from) {
-        (Some(c), _) => fallback_label(c, options),
-        (None, Some(base)) => {
+    match &task.inherits_from {
+        Some(base) => {
             let name = tasks
                 .iter()
                 .find(|t| &t.task == base)
                 .map_or_else(|| base.clone(), |t| task_label(t, l));
             l.desktop_hermes_task_same_as(&name)
         }
-        (None, None) => l.desktop_hermes_task_main_model(),
+        None => l.desktop_hermes_task_main_model(),
+    }
+}
+
+pub fn model_label(
+    task: &HermesGatewayTaskDto,
+    tasks: &[HermesGatewayTaskDto],
+    options: &[conduit_protocol::HermesGatewayModelOptionDto],
+    l: &L10n,
+) -> String {
+    match &task.route.choice {
+        Some(c) => fallback_label(c, options),
+        None => unpinned_label(task, tasks, l),
     }
 }
 
@@ -256,7 +269,7 @@ impl TasksSheet {
         };
         let model_menu = {
             let (menu, seen, options) = (menu.clone(), seen.clone(), options.clone());
-            let main = l.desktop_hermes_task_main_model();
+            let main = unpinned_label(task, tasks, l);
             Rc::new(move || model_menu(&menu, &seen, &options, &main))
         };
         let model = popup_menu(
@@ -415,7 +428,8 @@ impl SheetBody for TasksSheet {
     }
 }
 
-/// A task's model menu: Main Model, then each provider's models in a
+/// A task's model menu: the item for no model of its own (`main`, what the
+/// row says then: [`unpinned_label`]), then each provider's models in a
 /// submenu, the task's own checked. Every item names the route it was
 /// drawn with, so a pick for a task that changed since does nothing.
 fn model_menu(
@@ -819,8 +833,17 @@ mod tests {
     #[gpui_kit::test]
     fn a_yes_is_good_only_for_the_task_and_model_it_asked_about(cx: &mut TestAppContext) {
         let (daemon, stores) = setup(cx);
+        // Asks first; confirmed, it is made, and the read after shows the
+        // pick (asked, it shows what was there).
         daemon.on::<methods::HermesGatewayTasksSet>(|params| {
             let confirmed = params["confirmed"].as_bool() == Some(true);
+            let mut current = tasks();
+            let shown = if confirmed {
+                &params["target"]
+            } else {
+                &params["seen"]
+            };
+            current.tasks[0].route = serde_json::from_value(shown.clone()).unwrap();
             Ok(serde_json::to_value(HermesGatewayTasksChange {
                 outcome: if confirmed {
                     HermesModelChangeOutcome::Made
@@ -828,7 +851,7 @@ mod tests {
                     HermesModelChangeOutcome::Confirm
                 },
                 reason: None,
-                current: Some(tasks()),
+                current: Some(current),
                 warning: Some("synthetic warning".into()),
             })
             .unwrap())
@@ -874,7 +897,11 @@ mod tests {
         assert_eq!(sent[1]["confirmed"], false);
         assert_eq!(sent[2]["confirmed"], true);
 
-        // Asked, then another connection comes into use before the Yes.
+        // Made: the task now shows lumen. Asked again from there, then
+        // another connection comes into use before the Yes.
+        stores.hermes_admin.read_with(vcx, |a, _| {
+            assert_eq!(a.tasks.task("vision").unwrap().route, pinned("lumen"))
+        });
         vcx.update(|_, cx| {
             cx.remove_global::<AutoAnswer>();
             cx.set_global(HeldAnswers::default());
@@ -884,13 +911,24 @@ mod tests {
                 &stores,
                 epoch,
                 "vision",
-                &pinned("kestrel"),
                 &pinned("lumen"),
+                &pinned("kestrel"),
                 window,
                 cx,
             )
         });
         vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesGatewayTasksSet>().len(), 4);
+        assert_eq!(
+            vcx.update(|_, cx| cx.global::<HeldAnswers>().0.len()),
+            1,
+            "the gateway's question wasn't asked"
+        );
+        // The other connection reads the task as the question showed it, so
+        // only the connection the Yes was asked under stops it.
+        let mut same = tasks();
+        same.tasks[0].route = pinned("lumen");
+        daemon.returns::<methods::HermesGatewayTasksGet>(same);
         stores
             .hermes_admin
             .update(vcx, |a, cx| a.adopt_connections(list("b"), cx));
@@ -902,6 +940,41 @@ mod tests {
         });
         vcx.run_until_parked();
         assert_eq!(daemon.calls::<methods::HermesGatewayTasksSet>().len(), 4);
+    }
+
+    /// A task's model menu clears its own model with the label the row would
+    /// show then: for a plugin's task that follows another, that task, not
+    /// the main model.
+    #[gpui_kit::test]
+    fn the_menu_names_what_clearing_a_model_leads_to(cx: &mut TestAppContext) {
+        cx.update(crate::views::test_globals);
+        let follower: HermesGatewayTaskDto = serde_json::from_value(json!({
+            "task": "synthetic_digest", "plugin": true, "label": "Digest",
+            "inheritsFrom": "vision", "onMainRoute": false,
+            "route": {"choice": {"provider": "harbor-labs", "model": "kestrel"}},
+        }))
+        .unwrap();
+        let all = vec![tasks().tasks[0].clone(), follower.clone()];
+        let unpinned = |t: &HermesGatewayTaskDto| HermesGatewayTaskDto {
+            route: HermesTaskRouteDto::default(),
+            ..t.clone()
+        };
+        cx.update(|cx| {
+            let l = cx.l10n().clone();
+            assert_eq!(
+                unpinned_label(&follower, &all, &l),
+                model_label(&unpinned(&follower), &all, &[], &l)
+            );
+            assert_ne!(
+                unpinned_label(&follower, &all, &l),
+                l.desktop_hermes_task_main_model()
+            );
+            let plain = &all[0];
+            assert_eq!(
+                unpinned_label(plain, &all, &l),
+                l.desktop_hermes_task_main_model()
+            );
+        });
     }
 
     /// Use Main Model for All asks first: Cancel sends nothing, Yes sends

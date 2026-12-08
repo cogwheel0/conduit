@@ -54,7 +54,8 @@ const List<String> kHermesTaskEfforts = [
 /// How long a plugin's label for its task may be, in characters.
 const int kHermesTaskLabelLimit = 80;
 
-/// How many tasks are read at most.
+/// How many tasks a reply may name: more is refused whole (a list cut
+/// short would let a change or the reset touch tasks never shown).
 const int kHermesTaskLimit = 64;
 
 /// The effort Hermes uses for a task whose slot names none, where it ships
@@ -159,7 +160,8 @@ HermesTaskRoute hermesTaskRouteAsWritten(
 
 /// The tasks a GET `/api/model/auxiliary` reply ([listed]) names, each with
 /// the route the config as written ([asWritten]) gives it. Throws when the
-/// reply holds no list of tasks.
+/// reply holds no list of tasks, or names more than [kHermesTaskLimit]:
+/// the tasks are read whole or not at all.
 HermesGatewayTasks readHermesGatewayTasks(
   Object? listed,
   Map<String, Object?> asWritten,
@@ -171,10 +173,12 @@ HermesGatewayTasks readHermesGatewayTasks(
   final tasks = <HermesGatewayTask>[];
   final seen = <String>{};
   for (final row in rows) {
-    if (tasks.length >= kHermesTaskLimit) break;
     if (row is! Map) continue;
     final key = hermesGatewayName(row['task']);
     if (key == null || !seen.add(key)) continue;
+    if (seen.length > kHermesTaskLimit) {
+      throw const FormatException('Hermes named more tasks than are taken.');
+    }
     final builtIn = kHermesBuiltInTasks.contains(key);
     final pluginName = row['plugin'];
     final plugin =
