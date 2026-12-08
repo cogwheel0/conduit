@@ -5336,7 +5336,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           modelLabel: modelLabel,
           maxWidth: maxModelWidth,
           showChevron: showModelDropdown,
-          onPressed: isLoadingConversation || _isOpeningModelSelector
+          // As the pill: no picker where model selection is hidden.
+          onPressed:
+              !showModelDropdown ||
+                  isLoadingConversation ||
+                  _isOpeningModelSelector
               ? null
               : () => _openModelSelector(context, menuAnchor: titleContext),
         ),

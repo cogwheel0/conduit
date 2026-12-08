@@ -1,6 +1,8 @@
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:flutter/widgets.dart';
 
+import 'popup_anchor.dart';
+
 /// The physical edge of the window down which iOS runs its system bar strip
 /// on iPhone Duo: on the cover display, and on the inner one in landscape.
 enum SystemBarEdge { left, right }
@@ -46,6 +48,7 @@ class FoldableScope extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    trackPopupAnchorTouches();
     return CNFoldableScope(
       child: ValueListenableBuilder<CNFoldableState>(
         valueListenable: CNFoldable.state,

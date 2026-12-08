@@ -1,8 +1,14 @@
 import 'package:checks/checks.dart';
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
+import 'package:conduit/features/navigation/widgets/sidebar_page.dart';
+import 'package:conduit/platform/native_drawer.dart';
+import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/sidebar_layout_contract.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -166,5 +172,82 @@ void main() {
     await tester.pumpAndSettle();
     check(tester.getCenter(find.byKey(const ValueKey('dialog-left'))).dx)
         .isLessThan(_fold.left);
+  });
+
+  testWidgets('a dialog a whole page opens goes to the side it was tapped on', (
+    tester,
+  ) async {
+    await pumpDuo(
+      tester,
+      MaterialApp(
+        home: Scaffold(
+          // The page's own context, as a menu's callbacks pass it on.
+          body: Builder(
+            builder: (pageContext) => Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => ThemedDialogs.showCustom<void>(
+                  context: pageContext,
+                  builder: (_) => const Dialog(
+                    child: SizedBox.square(
+                      key: ValueKey('dialog'),
+                      dimension: 100,
+                    ),
+                  ),
+                ),
+                child: const Text('rename'),
+              ),
+            ),
+          ),
+        ),
+      ),
+      state: _duo(halfOpen: true),
+    );
+
+    await tester.tap(find.text('rename'));
+    await tester.pumpAndSettle();
+    check(tester.getCenter(find.byKey(const ValueKey('dialog'))).dx)
+        .isGreaterThan(_fold.right);
+  });
+
+  testWidgets('the native drawer keeps the sections out of the strip', (
+    tester,
+  ) async {
+    late bool inStrip;
+    Future<void> pumpCover({required bool nativeDrawer}) => pumpDuo(
+      tester,
+      ProviderScope(
+        overrides: [
+          appSettingsProvider.overrideWithValue(const AppSettings()),
+          sidebarNavigationSnapshotProvider.overrideWithValue(
+            SidebarNavigationSnapshot(
+              tabs: const [SidebarTabId.chats, SidebarTabId.notes],
+              selectedTab: SidebarTabId.chats,
+            ),
+          ),
+          nativeDrawerChosenProvider.overrideWithValue(nativeDrawer),
+        ],
+        child: MediaQuery(
+          // The cover display: the strip down its right edge.
+          data: const MediaQueryData(
+            size: Size(466, 678),
+            padding: _strip,
+            viewPadding: _strip,
+          ),
+          child: Consumer(
+            builder: (context, ref, _) {
+              inStrip = stripHoldsSidebarSections(context, ref);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+
+    await pumpCover(nativeDrawer: false);
+    check(inStrip).isTrue();
+
+    await pumpCover(nativeDrawer: true);
+    check(inStrip).isFalse();
   });
 }

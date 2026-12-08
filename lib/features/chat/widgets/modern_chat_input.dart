@@ -4681,8 +4681,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         if (compactControls.showMic) {
           reservedWidth += controlSize + Spacing.xs;
         }
+        // The composer pads in from a side safe area below this builder.
+        final sideInsets = MediaQuery.paddingOf(context);
         final compactTextFieldWidth =
             constraints.maxWidth -
+            sideInsets.left -
+            sideInsets.right -
             (Spacing.screenPadding * 2) -
             (_composerHorizontalInset * 2) -
             reservedWidth;

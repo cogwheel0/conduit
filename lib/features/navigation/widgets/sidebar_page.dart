@@ -102,6 +102,10 @@ bool stripHoldsSidebarSections(BuildContext context, WidgetRef ref) =>
     FoldableScope.isFoldablePhoneOf(context) &&
     FoldableScope.systemBarEdgeOf(context) != null &&
     !ref.watch(appSettingsProvider.select((s) => s.slidingSidebarEnabled)) &&
+    // The native drawer offers its own destinations and never shows this
+    // sidebar, so its sections would only select a list nobody sees.
+    (usesPersistentTabletSidebar(context) ||
+        !ref.watch(nativeDrawerChosenProvider)) &&
     ref.watch(sidebarNavigationSnapshotProvider.select((n) => n.tabs.length)) >
         1;
 
