@@ -113,8 +113,15 @@ pub enum AreaItem {
     /// Hermes's Scheduled Agents: its cron jobs, their runs and history.
     HermesJobs,
     Workspace(WorkspaceSection),
+    /// The workspace while the sections the account may manage are not
+    /// known yet: its pane says so, then shows the one the row opens.
+    WorkspaceSections,
     /// A terminal server, by its id.
     Terminal(String),
+    /// The terminal page with no server to open: its pane says why (the
+    /// servers are being read, could not be read, or none opens outside a
+    /// chat), then shows the server once one can open.
+    TerminalServers,
     Calendar,
     Automations,
 }
@@ -129,8 +136,8 @@ impl AreaItem {
             | Self::HermesBot(_)
             | Self::HermesRoom(_)
             | Self::HermesJobs => Area::Hermes,
-            Self::Workspace(_) => Area::Workspace,
-            Self::Terminal(_) => Area::Terminal,
+            Self::Workspace(_) | Self::WorkspaceSections => Area::Workspace,
+            Self::Terminal(_) | Self::TerminalServers => Area::Terminal,
             Self::Calendar => Area::Calendar,
             Self::Automations => Area::Automations,
         }
@@ -341,12 +348,18 @@ impl NavigationStore {
     }
 
     /// Whether Back has somewhere to go that `usable` accepts.
+    /// Whether Back has somewhere to go that `usable` accepts and is not
+    /// what shows (the steps [`Self::go_back`] would take).
     pub fn can_go_back(&self, usable: impl Fn(&Selection) -> bool) -> bool {
-        self.back.iter().any(usable)
+        self.back
+            .iter()
+            .any(|step| usable(step) && *step != self.selection)
     }
 
     pub fn can_go_forward(&self, usable: impl Fn(&Selection) -> bool) -> bool {
-        self.forward.iter().any(usable)
+        self.forward
+            .iter()
+            .any(|step| usable(step) && *step != self.selection)
     }
 
     /// Go › Back (⌘[): what was shown before, passing over steps `usable`
@@ -498,6 +511,26 @@ mod tests {
         for area in Area::ALL {
             assert_eq!(Area::from_id(area.id()), Some(area));
         }
+    }
+
+    /// An item replaced by what the pane shows instead (a withdrawn
+    /// workspace section) can leave a step equal to it: Back and Forward
+    /// are offered only with somewhere else to go.
+    #[gpui_kit::test]
+    fn back_and_forward_are_offered_only_with_a_distinct_step(cx: &mut TestAppContext) {
+        use WorkspaceSection::*;
+        let store = cx.new(|_| NavigationStore::new());
+        let any = |_: &Selection| true;
+        store.update(cx, |s, cx| {
+            s.open_item(AreaItem::Workspace(Tools), cx);
+            s.open_item(AreaItem::Workspace(Models), cx);
+            s.go_back(any, cx);
+            // Tools withdrawn: the pane shows Models instead.
+            s.replace_item(&AreaItem::Workspace(Tools), AreaItem::Workspace(Models), cx);
+            assert!(!s.can_go_forward(any), "Forward to what shows");
+            s.open_item(AreaItem::Calendar, cx);
+            assert!(s.can_go_back(any));
+        });
     }
 
     #[gpui_kit::test]

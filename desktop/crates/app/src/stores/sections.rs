@@ -140,9 +140,10 @@ impl SectionsStore {
         self.state().and_then(|s| s.terminal.as_deref())
     }
 
-    /// Workspace section `id` was opened.
+    /// Workspace section `id` was opened. Nothing is kept before the
+    /// sections know whose they are.
     pub fn set_last_workspace(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.last_workspace() == Some(id) {
+        if self.scope.is_empty() || self.last_workspace() == Some(id) {
             return;
         }
         let state = self.file.accounts.entry(self.scope.clone()).or_default();
@@ -150,9 +151,9 @@ impl SectionsStore {
         self.changed(cx);
     }
 
-    /// Terminal server `id` was opened.
+    /// Terminal server `id` was opened (as above, never for no account).
     pub fn set_last_terminal(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.last_terminal() == Some(id) {
+        if self.scope.is_empty() || self.last_terminal() == Some(id) {
             return;
         }
         let state = self.file.accounts.entry(self.scope.clone()).or_default();
@@ -213,6 +214,18 @@ mod tests {
         assert!(read("direct").collapsed.contains("chats.pinned"));
         assert!(!read("direct").collapsed.contains("notes"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Before the sections know whose they are, nothing is remembered
+    /// under no account.
+    #[gpui_kit::test]
+    fn nothing_is_remembered_for_no_account(cx: &mut TestAppContext) {
+        let store = cx.new(|_| SectionsStore::load(None));
+        store.update(cx, |s, cx| {
+            s.set_last_workspace("tools", cx);
+            s.set_last_terminal("box", cx);
+            assert!(s.file.accounts.is_empty(), "{:?}", s.file.accounts);
+        });
     }
 
     /// A file as 0.2.0 wrote it, with keys for areas that are top rows

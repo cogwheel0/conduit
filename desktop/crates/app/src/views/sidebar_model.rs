@@ -372,10 +372,10 @@ impl TopRow {
     pub fn of_item(item: &AreaItem) -> Option<Self> {
         match item {
             AreaItem::AllNotes | AreaItem::Note(_) => Some(Self::Notes),
-            AreaItem::Workspace(_) => Some(Self::Workspace),
+            AreaItem::Workspace(_) | AreaItem::WorkspaceSections => Some(Self::Workspace),
             AreaItem::Calendar => Some(Self::Calendar),
             AreaItem::Automations => Some(Self::ScheduledTasks),
-            AreaItem::Terminal(_) => Some(Self::Terminal),
+            AreaItem::Terminal(_) | AreaItem::TerminalServers => Some(Self::Terminal),
             _ => None,
         }
     }
@@ -471,10 +471,13 @@ pub fn terminal_row(
     failed: bool,
     remembered: Option<&str>,
 ) -> TerminalRow {
+    // A server the list holds opens, whatever the last read did; with none
+    // to open, a failed read says so (and Try Again asks again), even over
+    // a list kept from before.
     match terminal_target(terminals, remembered) {
         Some(id) => TerminalRow::Opens(id),
-        None if terminals.is_some() => TerminalRow::NoneToOpen,
         None if failed => TerminalRow::Failed,
+        None if terminals.is_some() => TerminalRow::NoneToOpen,
         None => TerminalRow::Reading,
     }
 }
@@ -1895,7 +1898,16 @@ mod tests {
             terminal_row(Some(&only_chats), false, None),
             TerminalRow::NoneToOpen
         );
-        assert_eq!(terminal_row(Some(&[]), true, None), TerminalRow::NoneToOpen);
+        // A failed refresh over a kept list with nothing to open: the
+        // failure, not "none".
+        assert_eq!(
+            terminal_row(Some(&only_chats), true, None),
+            TerminalRow::Failed
+        );
+        assert_eq!(
+            terminal_row(Some(&both), true, None),
+            TerminalRow::Opens("box".into())
+        );
     }
 
     #[test]

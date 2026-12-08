@@ -272,13 +272,20 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     })
     .await;
     pass &= ok("a channel shows its unread count", unread);
-    let workspace = in_main(cx, |mw, _, cx| {
-        mw.sidebar.read(cx).top_item(TopRow::Workspace, cx)
+    // A fresh profile has opened no section yet: the row opens the first
+    // an admin may manage, Models.
+    in_main(cx, |mw, window, cx| {
+        mw.sidebar
+            .update(cx, |s, cx| s.activate_top(TopRow::Workspace, window, cx))
+    });
+    let opened = wait_until(cx, Duration::from_secs(10), |cx| {
+        selection(cx) == Selection::Area(AreaItem::Workspace(WorkspaceSection::Models))
     })
-    .flatten();
+    .await;
+    let now = cx.update(selection);
     pass &= ok(
-        &format!("the Workspace row opens the section last opened, else Models ({workspace:?})"),
-        matches!(workspace, Some(AreaItem::Workspace(_))),
+        &format!("the Workspace row opens Models on a fresh profile ({now:?})"),
+        opened,
     );
     pass &= ok(
         "the workspace's sections leave the list",

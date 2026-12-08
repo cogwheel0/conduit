@@ -29,10 +29,14 @@ pub struct ShowWorkspaceSection(pub WorkspaceSection);
 
 /// How far the toolbar's centred title keeps from each end of the
 /// toolbar: past the leading controls (the traffic lights and the sidebar
-/// toggle while the sidebar hides), and past the window buttons at the
-/// trailing end (`trailing_room`: Windows' and GNOME's).
-pub fn centre_inset(trailing_room: f32) -> f32 {
-    (TRAFFIC_LIGHTS_WIDTH + 48.).max(trailing_room + 10.)
+/// toggle while the sidebar hides; on GNOME, `leading_end`, where its
+/// toggle ends after window buttons on the leading side), and past the
+/// window buttons at the trailing end (`trailing_room`: Windows' and
+/// GNOME's).
+pub fn centre_inset(leading_end: f32, trailing_room: f32) -> f32 {
+    (TRAFFIC_LIGHTS_WIDTH + 48.)
+        .max(leading_end + 10.)
+        .max(trailing_room + 10.)
 }
 
 /// Whether segments with labels `widths` wide fit in `room`: the segmented
@@ -167,7 +171,7 @@ mod tests {
         assert!(gnome >= CHROME_EDGE + GNOME_CONTROL_STEP);
         let two = [44., 52.];
         let five = [44., 66., 52., 36., 36.];
-        let room = |content: f32, trailing: f32| content - 2. * centre_inset(trailing);
+        let room = |content: f32, trailing: f32| content - 2. * centre_inset(0., trailing);
         let narrow = 720. - 260.;
         for (os, trailing) in [("mac", mac), ("windows", windows), ("gnome", gnome)] {
             assert!(
@@ -183,8 +187,16 @@ mod tests {
         for trailing in [mac, windows, gnome] {
             assert!(segments_fit(room(narrow, trailing), &two));
         }
+        // GNOME with the sidebar hidden and three window buttons leading:
+        // the toggle (in its 34-pt capsule) ends past the lights' inset,
+        // and the centre keeps clear of it.
+        let leading = ButtonLayout::parse("close,minimize,maximize:");
+        let rooms = Rooms::of(ChromeStyle::Gnome, &leading, false, true);
+        let toggle_end = rooms.start + 8. + 34.;
+        assert!(toggle_end + 10. > TRAFFIC_LIGHTS_WIDTH + 48.);
+        assert_eq!(centre_inset(toggle_end, rooms.end), toggle_end + 10.);
         // The title keeps clear of Windows' buttons, not only the lights.
-        assert_eq!(centre_inset(mac), TRAFFIC_LIGHTS_WIDTH + 48.);
-        assert_eq!(centre_inset(windows), windows + 10.);
+        assert_eq!(centre_inset(0., mac), TRAFFIC_LIGHTS_WIDTH + 48.);
+        assert_eq!(centre_inset(0., windows), windows + 10.);
     }
 }

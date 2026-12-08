@@ -33,7 +33,8 @@ use conduit_components::views::shell::toolbar_capsule;
 use conduit_components::window::{TOOLBAR_HEIGHT, leading_room, trailing_room};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FontWeight, Role, SharedString, Subscription, Window, div, px,
+    AnyElement, App, Context, ElementId, Entity, FontWeight, Role, SharedString, Subscription,
+    Window, div, px,
 };
 
 use crate::actions::ToggleSidebar;
@@ -203,33 +204,92 @@ impl AreaPane {
 }
 
 impl AreaPane {
-    /// A workspace section the account may no longer manage (Back to it
-    /// after its permission went) shows as the Workspace row would open it
-    /// instead, and the selection follows, so the pane and its switcher
-    /// name the same section.
-    fn allowed_workspace(&self, item: AreaItem, cx: &mut Context<Self>) -> AreaItem {
-        let AreaItem::Workspace(section) = item else {
-            return item;
+    /// What the pane shows for `item` now, the selection following (not a
+    /// step of history) so the pane, its switcher and the sidebar agree:
+    /// * a workspace section the account may no longer manage (Back to it
+    ///   after its permission went) shows as the Workspace row would open
+    ///   it;
+    /// * the workspace waiting for its sections shows the section once they
+    ///   are known;
+    /// * Terminal's page with nothing to open shows the server once one can.
+    fn settled_item(&self, item: AreaItem, cx: &mut Context<Self>) -> AreaItem {
+        let shown = match &item {
+            AreaItem::Workspace(section) => {
+                let allowed = crate::stores::areas::workspace_sections(
+                    &self.stores.session.read(cx).capabilities(),
+                );
+                crate::views::sidebar_model::workspace_target(Some(*section), &allowed)
+                    .map(AreaItem::Workspace)
+            }
+            AreaItem::WorkspaceSections => {
+                crate::views::sidebar::workspace_shown(&self.stores, cx).map(AreaItem::Workspace)
+            }
+            AreaItem::TerminalServers => {
+                match crate::views::sidebar::terminal_state(&self.stores, cx) {
+                    crate::views::sidebar_model::TerminalRow::Opens(id) => {
+                        Some(AreaItem::Terminal(id))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
         };
-        let allowed =
-            crate::stores::areas::workspace_sections(&self.stores.session.read(cx).capabilities());
-        match crate::views::sidebar_model::workspace_target(Some(section), &allowed) {
-            Some(shown) if shown != section => {
+        match shown {
+            Some(shown) if shown != item => {
                 let navigation = self.stores.navigation.clone();
-                cx.defer(move |cx| {
-                    navigation.update(cx, |n, cx| {
-                        n.replace_item(
-                            &AreaItem::Workspace(section),
-                            AreaItem::Workspace(shown),
-                            cx,
-                        )
-                    })
-                });
-                AreaItem::Workspace(shown)
+                let from = item.clone();
+                let to = shown.clone();
+                cx.defer(move |cx| navigation.update(cx, |n, cx| n.replace_item(&from, to, cx)));
+                shown
             }
             _ => item,
         }
     }
+}
+
+/// A destination's page while it has nothing to show, in its old sidebar
+/// section's words: being read, could not be read (Try Again), or nothing
+/// to open.
+pub fn state_page(
+    id: &'static str,
+    text: String,
+    retry: Option<conduit_components::views::kit::ClickHandler>,
+    t: &ConduitTheme,
+    l: &L10n,
+) -> AnyElement {
+    let r = t.roles;
+    div()
+        .id("area-pane-body")
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(10.))
+        .px(px(32.))
+        .pb(px(TOOLBAR_HEIGHT))
+        .child(
+            div()
+                .id(id)
+                .role(Role::Status)
+                .aria_label(SharedString::from(text.clone()))
+                .max_w(px(480.))
+                .text_center()
+                .text_size(px(t.metrics.control))
+                .text_color(r.text_subtle)
+                .child(SharedString::from(text)),
+        )
+        .when_some(retry, |d, retry| {
+            d.child(
+                conduit_components::views::kit::Button::new(
+                    ElementId::Name(format!("{id}-retry").into()),
+                    l.desktop_try_again(),
+                )
+                .on_click(retry),
+            )
+        })
+        .into_any_element()
 }
 
 /// `item`'s title, from the account's lists ("Untitled" until listed).
@@ -259,6 +319,8 @@ pub fn title_of(item: &AreaItem, stores: &Stores, cx: &App) -> String {
             .or_else(|| Some(id.clone())),
         AreaItem::AllNotes
         | AreaItem::Workspace(_)
+        | AreaItem::WorkspaceSections
+        | AreaItem::TerminalServers
         | AreaItem::Calendar
         | AreaItem::Automations => None,
     };
@@ -316,7 +378,7 @@ impl Render for AreaPane {
             self.room = None;
             return div().size_full().bg(r.content).into_any_element();
         };
-        let item = self.allowed_workspace(item, cx);
+        let item = self.settled_item(item, cx);
         let returning = self.last_item.as_ref() == Some(&item);
         self.last_item = Some(item.clone());
         channels::sync(self, Some(&item), window, cx);
@@ -383,6 +445,16 @@ impl Render for AreaPane {
                 Some(pane) => terminal::pane(pane),
                 None => placeholder(&item, &title, &t, &l),
             },
+            // Waiting for the sections the account may manage; or there
+            // are none after all (the row has gone too).
+            AreaItem::WorkspaceSections => {
+                if self.stores.session.read(cx).capabilities().workspace {
+                    state_page("workspace-loading", l.loading_short(), None, &t, &l)
+                } else {
+                    state_page("workspace-none", l.workspace_denied(), None, &t, &l)
+                }
+            }
+            AreaItem::TerminalServers => terminal::servers_state(&self.stores, &t, &l, cx),
             AreaItem::Calendar => {
                 calendar::pane(&mut self.calendar, returning, &self.stores, window, cx)
                     .into_any_element()
@@ -411,7 +483,10 @@ impl Render for AreaPane {
         let trailing_pad = trailing_room(reveal >= 1., cx);
         // The centred title (and the workspace's switcher) keeps clear of
         // the controls at both ends.
-        let centre = workspace::centre_inset(trailing_pad);
+        // GNOME's toggle (its 34-pt capsule) after window buttons on the
+        // leading side can reach past the lights' inset.
+        let leading_end = if gnome { inset + 34. } else { 0. };
+        let centre = workspace::centre_inset(leading_end, trailing_pad);
         let switcher = match &item {
             AreaItem::Workspace(section) => {
                 let content = f32::from(window.viewport_size().width) - covered;

@@ -94,7 +94,7 @@ use super::sidebar_keys::{
 use super::sidebar_model::{
     AreaHint, AreaLists, AreaRow, DateBucket, HermesGroup, Hint, Section, SidebarItem, TerminalRow,
     TopRow, area_rows, build_sidebar, collapse, compose, flatten, list_areas, parse_snippet,
-    top_rows, with_new_folder, workspace_target,
+    terminal_row, top_rows, with_new_folder, workspace_target,
 };
 use crate::actions::{DeleteChat, FocusComposer, NewChat, OpenSettings, ToggleSidebar};
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -340,6 +340,16 @@ struct RowsKey {
     new_folder: Option<Option<String>>,
 }
 
+/// A note opened before the notes were listed, waiting to be revealed.
+#[derive(Clone, Debug, PartialEq)]
+struct PendingNote {
+    /// The account it was opened in.
+    account: Option<String>,
+    id: String,
+    /// The cursor as the opening left it: a keystroke since wins.
+    cursor: Option<KeyRow>,
+}
+
 /// What an inline name field edits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NameTarget {
@@ -363,6 +373,30 @@ struct Rename {
     /// Where focus was before the field took it, and goes back to.
     restore: Option<gpui_kit::FocusHandle>,
     _subscription: Subscription,
+}
+
+/// What the Terminal row and its page can do now: open a server, or say
+/// the servers are being read, could not be read, or none opens outside a
+/// chat.
+pub fn terminal_state(stores: &Stores, cx: &App) -> TerminalRow {
+    let areas = stores.areas.read(cx);
+    terminal_row(
+        areas.terminals.as_deref(),
+        areas.failed.contains(&Area::Terminal),
+        stores.sections.read(cx).last_terminal(),
+    )
+}
+
+/// The workspace section the Workspace row opens, once the sections the
+/// account may manage are known.
+pub fn workspace_shown(stores: &Stores, cx: &App) -> Option<WorkspaceSection> {
+    let allowed = workspace_sections(&stores.session.read(cx).capabilities());
+    let remembered = stores
+        .sections
+        .read(cx)
+        .last_workspace()
+        .and_then(WorkspaceSection::from_id);
+    workspace_target(remembered, &allowed)
 }
 
 /// An area's name, as its heading, the Go menu and its pane say it.
@@ -421,12 +455,13 @@ pub fn item_icon(item: &AreaItem) -> IconName {
         AreaItem::HermesBot(_) => IconName::Bot,
         AreaItem::HermesRoom(_) => IconName::Users,
         AreaItem::HermesJobs => IconName::CalendarClock,
+        AreaItem::WorkspaceSections => IconName::LayoutGrid,
         AreaItem::Workspace(WorkspaceSection::Models) => IconName::Network,
         AreaItem::Workspace(WorkspaceSection::Knowledge) => IconName::LibraryBig,
         AreaItem::Workspace(WorkspaceSection::Prompts) => IconName::TextQuote,
         AreaItem::Workspace(WorkspaceSection::Tools) => IconName::Wrench,
         AreaItem::Workspace(WorkspaceSection::Skills) => IconName::WandSparkles,
-        AreaItem::Terminal(_) => IconName::SquareTerminal,
+        AreaItem::Terminal(_) | AreaItem::TerminalServers => IconName::SquareTerminal,
         AreaItem::Calendar => IconName::Calendar,
         AreaItem::Automations => IconName::CalendarClock,
     }
@@ -438,6 +473,8 @@ pub fn item_title(item: &AreaItem, listed: Option<&str>, l: &L10n) -> String {
     let named = listed.map(str::trim).filter(|t| !t.is_empty());
     match item {
         AreaItem::Workspace(section) => workspace_label(*section, l),
+        AreaItem::WorkspaceSections => l.workspace_title(),
+        AreaItem::TerminalServers => l.sidebar_terminal_tab(),
         AreaItem::Calendar => l.desktop_calendar_upcoming(),
         AreaItem::Automations => l.desktop_scheduled_tasks_all(),
         AreaItem::HermesHidden => l.hermes_hidden_chats_title(),
@@ -624,7 +661,7 @@ pub struct SidebarView {
     pending_reveal_item: Option<AreaItem>,
     /// A note opened before the notes were listed (a link), and the account
     /// it was opened in: revealed once the list says it is pinned.
-    pending_note_reveal: Option<(Option<String>, String)>,
+    pending_note_reveal: Option<PendingNote>,
     renaming: Option<Rename>,
     /// The chosen chats (two or more, or any number with checkboxes).
     pub selecting: Option<BTreeSet<String>>,
@@ -681,15 +718,16 @@ impl SidebarView {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let list_focus = cx.focus_handle().tab_stop(true);
         let subscriptions = vec![
-            // Coming into the source list (Tab from the search field,
-            // Previous Area from the pane, a command that focuses it) with
-            // the cursor on a top row: focus goes on to that row's group,
-            // where the screen reader can hear it.
-            cx.on_focus(&list_focus, window, |this, window, cx| {
-                if let Some(KeyRow::Top(row)) = this.cursor
-                    && this.top(cx).contains(&row)
-                {
-                    this.top_focus.clone().focus(window, cx);
+            // Coming into the list (Tab from the search field, Previous
+            // Area from the pane) with the cursor up on a top row: the
+            // cursor comes down into the list, on the open item's row or
+            // the first. Focus goes up to the top rows only by a move made
+            // in the source list (an arrow, Home, Go, a click).
+            cx.on_focus(&list_focus, window, |this, _, cx| {
+                if matches!(this.cursor, Some(KeyRow::Top(_))) {
+                    let open = this.open_row(cx).filter(|r| !matches!(r, KeyRow::Top(_)));
+                    this.cursor = initial_cursor(&this.rows, open.as_ref());
+                    cx.notify();
                 }
             }),
             cx.observe(&stores.chat_list, |_, _, cx| cx.notify()),
@@ -788,6 +826,10 @@ impl SidebarView {
                 }
             }
         });
+        // The sections are this account's before the first event can ask
+        // them to remember anything.
+        let scope = sections_scope(&stores, cx);
+        stores.sections.update(cx, |s, cx| s.set_scope(scope, cx));
         let account = stores.accounts.read(cx).scope_key();
         Self {
             stores,
@@ -904,107 +946,48 @@ impl SidebarView {
         top_rows(&self.areas(cx))
     }
 
-    /// What top row `row` opens: its pane's item (`None` for New Chat, and
-    /// for Terminal while no server it can open is listed).
+    /// What top row `row` opens: its pane's item (`None` for New Chat).
+    /// A destination always has one: Terminal's page and the workspace say
+    /// what they are waiting for when there is nothing to show yet.
     pub fn top_item(&self, row: TopRow, cx: &App) -> Option<AreaItem> {
         match row {
             TopRow::NewChat => None,
             TopRow::Notes => Some(AreaItem::AllNotes),
             TopRow::Calendar => Some(AreaItem::Calendar),
             TopRow::ScheduledTasks => Some(AreaItem::Automations),
-            TopRow::Workspace => {
-                let allowed = workspace_sections(&self.stores.session.read(cx).capabilities());
-                let remembered = self
-                    .stores
-                    .sections
-                    .read(cx)
-                    .last_workspace()
-                    .and_then(WorkspaceSection::from_id);
-                workspace_target(remembered, &allowed).map(AreaItem::Workspace)
-            }
-            TopRow::Terminal => match self.terminal_row(cx) {
-                TerminalRow::Opens(id) => Some(AreaItem::Terminal(id)),
-                _ => None,
-            },
-        }
-    }
-
-    /// What the Terminal row can do now.
-    pub fn terminal_row(&self, cx: &App) -> TerminalRow {
-        let areas = self.stores.areas.read(cx);
-        super::sidebar_model::terminal_row(
-            areas.terminals.as_deref(),
-            areas.failed.contains(&Area::Terminal),
-            self.stores.sections.read(cx).last_terminal(),
-        )
-    }
-
-    /// A Terminal row chosen with nothing to open says why, in the old
-    /// section's words: the servers could not be read (Try Again, and read
-    /// again now), or none can be opened outside a chat. While they are
-    /// read the row itself says so.
-    fn say_why_not(&mut self, row: TopRow, cx: &mut Context<Self>) {
-        if row != TopRow::Terminal {
-            return;
-        }
-        let l = cx.l10n().clone();
-        match self.terminal_row(cx) {
-            TerminalRow::Failed => {
-                let areas = self.stores.areas.clone();
-                let retry = crate::stores::toasts::Retry::new(move |cx| {
-                    areas.update(cx, |a, cx| a.refresh(Area::Terminal, cx))
-                });
-                self.stores.toasts.update(cx, |t, cx| {
-                    t.show_with_retry(
-                        NoticeLevel::Error,
-                        area_hint_text(Area::Terminal, AreaHint::Failed, &l),
-                        Some(retry),
-                        cx,
-                    )
-                });
-                self.stores
-                    .areas
-                    .update(cx, |a, cx| a.refresh(Area::Terminal, cx));
-            }
-            TerminalRow::NoneToOpen => self.toast(
-                NoticeLevel::Info,
-                area_hint_text(Area::Terminal, AreaHint::Empty, &l),
-                cx,
+            TopRow::Workspace => Some(
+                workspace_shown(&self.stores, cx)
+                    .map(AreaItem::Workspace)
+                    .unwrap_or(AreaItem::WorkspaceSections),
             ),
-            TerminalRow::Opens(_) | TerminalRow::Reading => {}
+            TopRow::Terminal => Some(match terminal_state(&self.stores, cx) {
+                TerminalRow::Opens(id) => AreaItem::Terminal(id),
+                _ => AreaItem::TerminalServers,
+            }),
         }
     }
 
     /// A top row's click or Return: New Chat starts one; a destination
-    /// opens its pane, or says why it can't.
+    /// opens its pane.
     pub fn activate_top(&mut self, row: TopRow, window: &mut Window, cx: &mut Context<Self>) {
         if row == TopRow::NewChat {
             window.dispatch_action(Box::new(NewChat), cx);
             return;
         }
-        if !self.open_top(row, cx) {
-            self.say_why_not(row, cx);
+        self.open_top(row, cx);
+    }
+
+    /// Opens destination `row`'s pane.
+    fn open_top(&mut self, row: TopRow, cx: &mut Context<Self>) {
+        if let Some(item) = self.top_item(row, cx) {
+            self.open_hermes_item(item, cx);
         }
     }
 
-    /// Opens destination `row`'s pane, if it has one to open now (an arrow
-    /// passing over a Terminal row with none says nothing).
-    fn open_top(&mut self, row: TopRow, cx: &mut Context<Self>) -> bool {
-        match self.top_item(row, cx) {
-            Some(item) => {
-                self.open_hermes_item(item, cx);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Go › a destination (⌘1…): its pane opened (or why not said), the
-    /// keyboard on its row.
+    /// Go › a destination (⌘1…): its pane opened, the keyboard on its
+    /// row.
     pub fn go_to_top(&mut self, row: TopRow, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.open_top(row, cx) {
-            self.say_why_not(row, cx);
-        }
+        self.open_top(row, cx);
         self.top_focus.focus(window, cx);
         self.cursor = Some(KeyRow::Top(row));
         cx.notify();
@@ -1155,7 +1138,11 @@ impl SidebarView {
         {
             // Whether it is pinned (and has a row) is known once the notes
             // are listed.
-            self.pending_note_reveal = Some((self.account.clone(), id.clone()));
+            self.pending_note_reveal = Some(PendingNote {
+                account: self.account.clone(),
+                id: id.clone(),
+                cursor: self.cursor.clone(),
+            });
             return;
         }
         if !self.lives_in_list(&item, cx) {
@@ -1198,15 +1185,17 @@ impl SidebarView {
         if self.stores.areas.read(cx).notes.is_none() {
             return;
         }
-        let Some((account, id)) = self.pending_note_reveal.take() else {
+        let Some(pending) = self.pending_note_reveal.take() else {
             return;
         };
-        let item = AreaItem::Note(id);
+        let item = AreaItem::Note(pending.id);
         let shown = self.stores.navigation.read(cx).selected_item() == Some(&item);
-        if account != self.account || !shown || !self.lives_in_list(&item, cx) {
+        if pending.account != self.account || !shown || !self.lives_in_list(&item, cx) {
             return;
         }
-        if matches!(self.cursor, Some(KeyRow::Top(_))) || self.cursor.is_none() {
+        // Only the cursor the opening set moves to the note's row: one the
+        // person has moved since (Home, an arrow) stays where they put it.
+        if self.cursor == pending.cursor {
             self.cursor = Some(KeyRow::Item(item.clone()));
         }
         self.reveal_item(item, cx);
@@ -2901,11 +2890,6 @@ impl SidebarView {
     fn top_rows(&mut self, top: &[TopRow], t: &ConduitTheme, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.l10n().clone();
         let new_chat_keys = conduit_components::views::focus::hints(cx).new_chat.clone();
-        // The Terminal row says while its servers are read, as Load More
-        // does, and that they could not be (a click offers Try Again).
-        let terminal = top
-            .contains(&TopRow::Terminal)
-            .then(|| self.terminal_row(cx));
         let rows: Vec<AnyElement> = top
             .iter()
             .map(|&row| {
@@ -2915,18 +2899,8 @@ impl SidebarView {
                     id: id.clone().into(),
                     icon: top_icon(row),
                     title: top_label(row, &l).into(),
-                    trailing: match (row, &terminal) {
-                        (TopRow::Terminal, Some(TerminalRow::Reading)) => {
-                            Some(l.loading_short().into())
-                        }
-                        _ => None,
-                    },
-                    description: match (row, &terminal) {
-                        (TopRow::Terminal, Some(TerminalRow::Failed)) => {
-                            Some(area_hint_text(Area::Terminal, AreaHint::Failed, &l).into())
-                        }
-                        _ => None,
-                    },
+                    trailing: None,
+                    description: None,
                     pinned: false,
                     emphasized: false,
                 };
@@ -2956,20 +2930,9 @@ impl SidebarView {
             .role(Role::Tree)
             .key_context(SIDEBAR_TOP_ROWS_CONTEXT)
             .track_focus(&self.top_focus)
-            // The top rows and the list are one area: Next and Previous
-            // Area, Tab and Shift-Tab go on from the list's place in the
-            // window's order (the top rows' group sits before the search
-            // field in it).
-            .on_action(cx.listener(
-                |this, _: &crate::actions::MoveFocusToNextArea, window, cx| {
-                    this.leave_top_rows(true, window, cx)
-                },
-            ))
-            .on_action(cx.listener(
-                |this, _: &crate::actions::MoveFocusToPreviousArea, window, cx| {
-                    this.leave_top_rows(false, window, cx)
-                },
-            ))
+            // The top rows and the list are one place in the order: Tab and
+            // Shift-Tab go on from the list's (the top rows' group sits
+            // before the search field in it).
             .on_action(
                 cx.listener(|this, _: &crate::actions::FocusNextControl, window, cx| {
                     this.leave_top_rows(true, window, cx)
@@ -3026,6 +2989,27 @@ impl SidebarView {
         if forward {
             window.focus_next(cx);
         } else {
+            window.focus_prev(cx);
+        }
+    }
+
+    /// Next (or Previous) Area from the search field, the top rows or the
+    /// list: the stop after the list (or before the top rows), never one of
+    /// the three. Anywhere else in the sidebar (a footer button) the
+    /// window's own move goes on as it would.
+    fn leave_sidebar(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let search = gpui_kit::Focusable::focus_handle(self.search.read(cx), cx);
+        let from_source = search.is_focused(window) || self.list_has_focus(window);
+        if !from_source {
+            cx.propagate();
+            return;
+        }
+        cx.stop_propagation();
+        if forward {
+            self.list_focus.clone().focus(window, cx);
+            window.focus_next(cx);
+        } else {
+            self.top_focus.clone().focus(window, cx);
             window.focus_prev(cx);
         }
     }
@@ -5216,7 +5200,9 @@ pub fn area_item_id(item: &AreaItem) -> String {
         AreaItem::HermesRoom(id) => format!("room-{id}"),
         AreaItem::HermesJobs => "hermes-jobs".into(),
         AreaItem::Workspace(section) => format!("workspace-{}", section.id()),
+        AreaItem::WorkspaceSections => "workspace".into(),
         AreaItem::Terminal(id) => format!("terminal-{id}"),
+        AreaItem::TerminalServers => "terminal".into(),
         AreaItem::Calendar => "calendar".into(),
         AreaItem::Automations => "automations".into(),
     }
@@ -5433,6 +5419,18 @@ impl Render for SidebarView {
         self.work.set(self.work.get() + started.elapsed());
         div()
             .id("sidebar-root")
+            // Next and Previous Area from the search field, the top rows or
+            // the list leave the sidebar.
+            .on_action(cx.listener(
+                |this, _: &crate::actions::MoveFocusToNextArea, window, cx| {
+                    this.leave_sidebar(true, window, cx)
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &crate::actions::MoveFocusToPreviousArea, window, cx| {
+                    this.leave_sidebar(false, window, cx)
+                },
+            ))
             .h_full()
             .flex_none()
             // Esc in the search field (the field passes it on): clears it,
@@ -6535,12 +6533,12 @@ mod selection_tests {
         assert_eq!(owner(vcx), (false, Some(KeyRow::Top(TopRow::Notes))));
     }
 
-    /// The Terminal row with nothing to open says why, as the old Terminal
-    /// section did: the servers could not be read (Try Again, and read
-    /// again), or none opens outside a chat; while they are read it says
-    /// so on the row and a click is quiet.
+    /// The Terminal row always opens its page, and the page (not a toast,
+    /// which only a chat shows) says what is true: the servers are being
+    /// read, could not be read, or none opens outside a chat; a server
+    /// that can open is opened.
     #[gpui_kit::test]
-    fn a_terminal_row_with_nothing_to_open_says_why(cx: &mut TestAppContext) {
+    fn a_terminal_row_always_opens_its_page(cx: &mut TestAppContext) {
         let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
         main_with(
             &stores,
@@ -6550,61 +6548,78 @@ mod selection_tests {
             },
             vcx,
         );
-        let toasts = |vcx: &mut VisualTestContext| {
-            stores.toasts.read_with(vcx, |t, _| {
-                t.toasts
-                    .iter()
-                    .map(|t| (t.level, t.message.clone(), t.retry.is_some()))
-                    .collect::<Vec<_>>()
-            })
+        let server = |id: &str, requires_saved_chat: bool| conduit_protocol::TerminalServerDto {
+            id: id.into(),
+            name: id.into(),
+            kind: "system".into(),
+            requires_saved_chat,
+            device: false,
         };
         let click = |vcx: &mut VisualTestContext| {
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
             view.update_in(vcx, |s, window, cx| {
                 s.activate_top(TopRow::Terminal, window, cx)
             });
             vcx.run_until_parked();
+            (
+                stores
+                    .navigation
+                    .read_with(vcx, |n, _| n.selected_item().cloned()),
+                view.read_with(vcx, |s, cx| terminal_state(&s.stores, cx)),
+            )
         };
-        let l = crate::l10n::L10n::new("en");
-        // Being read: the row says so; a click says nothing more.
-        stores.areas.update(vcx, |a, _| {
-            a.terminals = None;
-            a.failed.remove(&Area::Terminal);
-        });
-        view.read_with(vcx, |s, cx| {
-            assert_eq!(s.terminal_row(cx), TerminalRow::Reading)
-        });
-        click(vcx);
-        assert!(toasts(vcx).is_empty());
-        // Could not be read: the old section's words, with Try Again.
-        stores.areas.update(vcx, |a, _| {
-            a.terminals = None;
-            a.failed.insert(Area::Terminal);
-        });
-        click(vcx);
+        let set = |terminals: Option<Vec<conduit_protocol::TerminalServerDto>>,
+                   failed: bool,
+                   vcx: &mut VisualTestContext| {
+            stores.areas.update(vcx, |a, _| {
+                a.terminals = terminals;
+                if failed {
+                    a.failed.insert(Area::Terminal);
+                } else {
+                    a.failed.remove(&Area::Terminal);
+                }
+            });
+        };
+        let page = Some(AreaItem::TerminalServers);
+        set(None, false, vcx);
+        assert_eq!(click(vcx), (page.clone(), TerminalRow::Reading));
+        set(None, true, vcx);
+        assert_eq!(click(vcx), (page.clone(), TerminalRow::Failed));
+        // A failed refresh over a kept list with nothing to open: the
+        // failure (Try Again), not "none".
+        set(Some(vec![server("per-chat", true)]), true, vcx);
+        assert_eq!(click(vcx), (page.clone(), TerminalRow::Failed));
+        set(Some(vec![server("per-chat", true)]), false, vcx);
+        assert_eq!(click(vcx), (page.clone(), TerminalRow::NoneToOpen));
+        set(Some(vec![server("box", false)]), false, vcx);
         assert_eq!(
-            toasts(vcx),
-            [(NoticeLevel::Error, l.desktop_action_failed(), true)]
-        );
-        // Every server needs a saved chat: the old section's empty line.
-        stores.toasts.update(vcx, |t, _| t.toasts.clear());
-        stores.areas.update(vcx, |a, _| {
-            a.failed.remove(&Area::Terminal);
-            a.terminals = Some(vec![conduit_protocol::TerminalServerDto {
-                id: "per-chat".into(),
-                name: "Per chat".into(),
-                kind: "system".into(),
-                requires_saved_chat: true,
-                device: false,
-            }]);
-        });
-        click(vcx);
-        assert_eq!(
-            toasts(vcx),
-            [(NoticeLevel::Info, l.terminal_no_servers_configured(), false)]
+            click(vcx),
+            (
+                Some(AreaItem::Terminal("box".into())),
+                TerminalRow::Opens("box".into())
+            )
         );
         stores
-            .navigation
-            .read_with(vcx, |n, _| assert_eq!(n.selected_item(), None));
+            .toasts
+            .read_with(vcx, |t, _| assert!(t.toasts.is_empty(), "{:?}", t.toasts));
+    }
+
+    /// The sections are the account's from the start: a Workspace or
+    /// Terminal row used before any change arrives is remembered for it.
+    #[gpui_kit::test]
+    fn what_a_row_opens_at_once_is_remembered_for_the_account(cx: &mut TestAppContext) {
+        let (stores, _view, vcx) = bench(cx);
+        assert_eq!(
+            stores.sections.read_with(vcx, |s, _| s.scope().to_string()),
+            "account:a"
+        );
+        stores.navigation.update(vcx, |n, cx| {
+            n.open_item(AreaItem::Workspace(WorkspaceSection::Tools), cx)
+        });
+        vcx.run_until_parked();
+        stores.sections.read_with(vcx, |s, _| {
+            assert_eq!(s.last_workspace(), Some("tools"));
+        });
     }
 
     /// A note opened (by a link) before the notes are listed: revealed
@@ -6662,6 +6677,20 @@ mod selection_tests {
         view.read_with(vcx, |s, _| {
             assert_eq!(s.cursor, Some(KeyRow::Item(AreaItem::Note("p6".into()))));
             assert_eq!(s.pending_note_reveal, None);
+        });
+        // Home pressed while the list was on its way: the newer stop
+        // stays; the note is still brought into view.
+        stores
+            .sections
+            .update(vcx, |s, cx| s.set_show_all(Area::Notes.id(), false, cx));
+        unlist(vcx);
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        open("p6", vcx);
+        view.update(vcx, |s, cx| s.key(ListKey::Home, cx));
+        listed(vcx);
+        assert!(shows_all(vcx));
+        view.read_with(vcx, |s, _| {
+            assert_eq!(s.cursor, Some(KeyRow::Top(TopRow::NewChat)));
         });
         // Not pinned: the Notes row is its place.
         stores

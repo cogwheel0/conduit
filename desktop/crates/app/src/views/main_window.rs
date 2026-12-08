@@ -1571,10 +1571,13 @@ mod chat_menu_tests {
         assert_eq!(go(2, vcx), chats);
     }
 
-    /// The top rows and the list are one area for moving between areas:
-    /// with the keyboard on a top row, Next Area and Tab leave the sidebar
-    /// (as from the list), Previous Area comes back to that row, and Tab
-    /// from the search field lands on it; from a list row the same.
+    /// The top rows and the list are one area for moving between areas,
+    /// and focus goes up to the top rows only by a move made in the source
+    /// list: with the keyboard on a top row, Next Area and Tab leave the
+    /// sidebar (as from the list), Shift-Tab reaches the search field, and
+    /// coming back in (Previous Area, Tab from the search field) lands in
+    /// the list with the cursor there; from the search field Next Area
+    /// leaves too; from a list row the same.
     #[gpui_kit::test]
     fn the_top_rows_and_the_list_are_one_area_for_focus_moves(cx: &mut TestAppContext) {
         use crate::actions::{MoveFocusToNextArea, MoveFocusToPreviousArea};
@@ -1632,9 +1635,20 @@ mod chat_menu_tests {
             "Next Area from a top row stayed in the sidebar"
         );
         step(Box::new(MoveFocusToPreviousArea), vcx);
-        assert_eq!(at(vcx), "top", "Previous Area came back somewhere else");
+        let cursor =
+            |vcx: &mut VisualTestContext| sidebar.read_with(vcx, |s, _| s.cursor().cloned());
+        assert_eq!(at(vcx), "list", "Previous Area came back somewhere else");
+        assert!(
+            !matches!(cursor(vcx), Some(KeyRow::Top(_))),
+            "the cursor stayed up on a top row: {:?}",
+            cursor(vcx)
+        );
         // Tab and Shift-Tab from a top row: as from the list. (The Notes
         // row's pane has a stop of its own, its search field.)
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.go_to_top(crate::views::sidebar_model::TopRow::Notes, window, cx)
+        });
+        vcx.run_until_parked();
         step(Box::new(crate::actions::FocusNextControl), vcx);
         assert_eq!(at(vcx), "outside");
         sidebar.update_in(vcx, |s, window, cx| {
@@ -1643,12 +1657,35 @@ mod chat_menu_tests {
         vcx.run_until_parked();
         step(Box::new(crate::actions::FocusPreviousControl), vcx);
         assert_eq!(at(vcx), "search");
-        // Tab from the search field, the cursor on a top row: that row.
+        // Next Area from the search field: out of the sidebar.
+        step(Box::new(MoveFocusToNextArea), vcx);
+        assert_eq!(
+            at(vcx),
+            "outside",
+            "Next Area from search stayed in the sidebar"
+        );
+        // Tab from the search field, the cursor on a top row: the list,
+        // the cursor in it, and Tab again leaves (no loop back up).
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.go_to_top(crate::views::sidebar_model::TopRow::Notes, window, cx)
+        });
+        vcx.run_until_parked();
+        step(Box::new(crate::actions::FocusPreviousControl), vcx);
+        assert_eq!(at(vcx), "search");
         vcx.update(|window, cx| window.focus_next(cx));
         vcx.run_until_parked();
         vcx.update(|window, cx| window.draw(cx).clear(cx));
         vcx.run_until_parked();
-        assert_eq!(at(vcx), "top", "Tab from search left the cursor's row");
+        assert_eq!(
+            at(vcx),
+            "list",
+            "Tab from search went back up to the top rows"
+        );
+        assert!(!matches!(cursor(vcx), Some(KeyRow::Top(_))));
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(at(vcx), "outside", "Tab from the list looped back");
         // From a list row: out, and back to the list.
         sidebar.update_in(vcx, |s, window, cx| s.go_to_area(Area::Chats, window, cx));
         vcx.run_until_parked();
@@ -1657,10 +1694,70 @@ mod chat_menu_tests {
         assert_eq!(at(vcx), "outside");
         step(Box::new(MoveFocusToPreviousArea), vcx);
         assert_eq!(at(vcx), "list");
-        assert!(!matches!(
-            sidebar.read_with(vcx, |s, _| s.cursor().cloned()),
-            Some(KeyRow::Top(_))
-        ));
+        assert!(!matches!(cursor(vcx), Some(KeyRow::Top(_))));
+    }
+
+    /// A destination row always opens its page, and the page shows the
+    /// destination once there is something to show: the workspace once its
+    /// sections are known, the terminal once a server can open.
+    #[gpui_kit::test]
+    fn a_destination_page_shows_its_content_once_known(cx: &mut TestAppContext) {
+        use crate::stores::navigation::{Area, AreaItem, Selection, WorkspaceSection};
+        use conduit_protocol::Capabilities;
+        let daemon = chats();
+        let (stores, _settings, view, vcx) = bench_with_settings(&daemon, cx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        let shown = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selection().clone())
+        };
+        // The server status says Workspace, the section flags are not in.
+        let caps = |sections: bool| Capabilities {
+            workspace: true,
+            workspace_prompts: sections,
+            terminal: true,
+            ..Default::default()
+        };
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(caps(false));
+            cx.notify();
+        });
+        stores.areas.update(vcx, |a, _| a.terminals = None);
+        vcx.run_until_parked();
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::Workspace, window, cx)
+        });
+        assert_eq!(shown(vcx), Selection::Area(AreaItem::WorkspaceSections));
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(caps(true));
+            cx.notify();
+        });
+        assert_eq!(
+            shown(vcx),
+            Selection::Area(AreaItem::Workspace(WorkspaceSection::Prompts))
+        );
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::Terminal, window, cx)
+        });
+        assert_eq!(shown(vcx), Selection::Area(AreaItem::TerminalServers));
+        stores.areas.update(vcx, |a, cx| {
+            a.failed.remove(&Area::Terminal);
+            a.terminals = Some(vec![conduit_protocol::TerminalServerDto {
+                id: "box".into(),
+                name: "Box".into(),
+                kind: "system".into(),
+                requires_saved_chat: false,
+                device: false,
+            }]);
+            cx.notify();
+        });
+        assert_eq!(
+            shown(vcx),
+            Selection::Area(AreaItem::Terminal("box".into()))
+        );
     }
 
     /// Back to a workspace section the account may no longer manage shows
