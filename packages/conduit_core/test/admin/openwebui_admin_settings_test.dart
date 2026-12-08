@@ -78,7 +78,15 @@ Map<String, Object?> _models({
 
 void main() {
   test('the settings shown are the ones the read holds, in order, a switch '
-      'as a bool and null text as empty', () {
+      'as a bool, null text as empty and a model list as ids, each read of '
+      'its own object', () {
+    // The admin config and the models config are separate objects.
+    check(openWebUiAdminSettingObject('ENABLE_NOTES'))
+        .equals(OpenWebUiAdminSettingsObject.config);
+    check(openWebUiAdminSettingObject('DEFAULT_MODELS'))
+        .equals(OpenWebUiAdminSettingsObject.models);
+    check(openWebUiAdminSettingObject('DEFAULT_PINNED_MODELS'))
+        .equals(OpenWebUiAdminSettingsObject.models);
     final shown = openWebUiAdminSettingsShown(_config());
     check(shown.keys).deepEquals([
       for (final key in openWebUiAdminSettingKinds.keys)
@@ -101,6 +109,13 @@ void main() {
     check(
       openWebUiAdminSettingsShown(_config()..remove('DEFAULT_GROUP_ID')).keys,
     ).not((it) => it.contains('DEFAULT_GROUP_ID'));
+    // A model list split on commas, trimmed, empties dropped, each id once
+    // (first place kept); null is none. Neither object shows the other's.
+    final models = openWebUiAdminSettingsShown(_models());
+    check(models.keys).deepEquals(['DEFAULT_MODELS', 'DEFAULT_PINNED_MODELS']);
+    check(models['DEFAULT_MODELS']! as List)
+        .deepEquals(['model-lark', 'model-wren']);
+    check(models['DEFAULT_PINNED_MODELS']! as List).isEmpty();
   });
 
   test(
@@ -172,6 +187,18 @@ void main() {
     // Null and empty text are the same value shown.
     check(openWebUiAdminSettingsChangedElsewhere({'ADMIN_EMAIL': ''}, fresh))
         .isEmpty();
+    // A model list compares as the ids shown, in order.
+    check(
+      openWebUiAdminSettingsChangedElsewhere({
+        'DEFAULT_MODELS': ['model-lark', 'model-wren'],
+        'DEFAULT_PINNED_MODELS': <String>[],
+      }, _models()),
+    ).isEmpty();
+    check(
+      openWebUiAdminSettingsChangedElsewhere({
+        'DEFAULT_MODELS': ['model-wren', 'model-lark'],
+      }, _models()),
+    ).deepEquals({'DEFAULT_MODELS'});
   });
 
   test('a save carries every field of the fresh read but the two-step policy '
@@ -231,6 +258,22 @@ void main() {
       // The server takes no null for its address.
       'WEBUI_URL': '',
       'RESPONSE_WATERMARK': null,
+    });
+    // The models config's: every key of the read, a changed list
+    // comma-joined (trimmed, each id once).
+    check(
+      openWebUiAdminConfigBody(_models(), {
+        'DEFAULT_PINNED_MODELS': [' model-wren ', 'model-heron', 'model-wren'],
+        'DEFAULT_MODELS': <String>[],
+      }),
+    ).deepEquals({
+      'DEFAULT_MODELS': '',
+      'DEFAULT_PINNED_MODELS': 'model-wren,model-heron',
+      'MODEL_ORDER_LIST': ['model-wren', 'model-lark'],
+      'DEFAULT_MODEL_METADATA': {
+        'capabilities': {'vision': true},
+      },
+      'DEFAULT_MODEL_PARAMS': {'temperature': 0.4},
     });
   });
 
@@ -315,62 +358,20 @@ void main() {
           },
         ),
       ).deepEquals({'VIEW_CHAT_MAX_CHARS'});
+      // A model list is as sent when it reads back as the same ids.
+      final lists = <String, Object>{
+        'DEFAULT_MODELS': ['model-heron'],
+        'DEFAULT_PINNED_MODELS': ['model-wren'],
+      };
+      check(
+        openWebUiAdminSettingsNotAsSent(
+          lists,
+          _models(defaults: 'model-heron', pinned: 'model-wren,'),
+        ),
+      ).isEmpty();
+      check(
+        openWebUiAdminSettingsNotAsSent(lists, _models(pinned: 'model-wren')),
+      ).deepEquals({'DEFAULT_MODELS'});
     },
   );
-
-  test('the models config is its own object: its two lists shown as the '
-      'server reads them, a save carrying the rest as read, and each change '
-      'told against that object', () {
-    check(openWebUiAdminSettingObject('DEFAULT_MODELS'))
-        .equals(OpenWebUiAdminSettingsObject.models);
-    check(openWebUiAdminSettingObject('ENABLE_NOTES'))
-        .equals(OpenWebUiAdminSettingsObject.config);
-    // Split on commas, trimmed, empties dropped, each id once (first place
-    // kept); null is none. The admin config's settings aren't in this read.
-    final shown = openWebUiAdminSettingsShown(_models());
-    check(shown.keys).deepEquals(['DEFAULT_MODELS', 'DEFAULT_PINNED_MODELS']);
-    check(shown['DEFAULT_MODELS']! as List)
-        .deepEquals(['model-lark', 'model-wren']);
-    check(shown['DEFAULT_PINNED_MODELS']! as List).isEmpty();
-    // Changed elsewhere compares the lists, in order.
-    check(
-      openWebUiAdminSettingsChangedElsewhere({
-        'DEFAULT_MODELS': ['model-lark', 'model-wren'],
-        'DEFAULT_PINNED_MODELS': <String>[],
-      }, _models()),
-    ).isEmpty();
-    check(
-      openWebUiAdminSettingsChangedElsewhere({
-        'DEFAULT_MODELS': ['model-wren', 'model-lark'],
-      }, _models()),
-    ).deepEquals({'DEFAULT_MODELS'});
-    // The body: every key of the read, the changed lists comma-joined.
-    final body = openWebUiAdminConfigBody(_models(), {
-      'DEFAULT_PINNED_MODELS': [' model-wren ', 'model-heron', 'model-wren'],
-      'DEFAULT_MODELS': <String>[],
-    });
-    check(body).deepEquals({
-      'DEFAULT_MODELS': '',
-      'DEFAULT_PINNED_MODELS': 'model-wren,model-heron',
-      'MODEL_ORDER_LIST': ['model-wren', 'model-lark'],
-      'DEFAULT_MODEL_METADATA': {
-        'capabilities': {'vision': true},
-      },
-      'DEFAULT_MODEL_PARAMS': {'temperature': 0.4},
-    });
-    // The read after: as sent when it reads back as the same list.
-    final changes = <String, Object>{
-      'DEFAULT_MODELS': ['model-heron'],
-      'DEFAULT_PINNED_MODELS': ['model-wren'],
-    };
-    check(
-      openWebUiAdminSettingsNotAsSent(
-        changes,
-        _models(defaults: 'model-heron', pinned: 'model-wren,'),
-      ),
-    ).isEmpty();
-    check(
-      openWebUiAdminSettingsNotAsSent(changes, _models(pinned: 'model-wren')),
-    ).deepEquals({'DEFAULT_MODELS'});
-  });
 }

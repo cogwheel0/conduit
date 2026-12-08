@@ -533,7 +533,14 @@ void main() {
               ..['data'] = {
                 'config': {
                   'share': 'friends-of-friends',
-                  'default_models': ['model-lark', 'model-wren', 7, ''],
+                  'default_models': [
+                    'model-lark',
+                    ' model-wren ',
+                    7,
+                    '',
+                    '  ',
+                    'model-lark',
+                  ],
                 },
               }
               ..['permissions'] = {
@@ -550,14 +557,22 @@ void main() {
         check(night.share).isNull();
         check(night.customPermissions).isFalse();
         check(night.memberCount).equals(1);
-        // Default models: the ids the group stores, anything else dropped;
-        // none when it stores none.
+        // Default models: the ids the group stores, trimmed, each once in
+        // its first place, anything else dropped (as the server takes them);
+        // none when it stores none. Its data stays as read.
         check(night.defaultModels).deepEquals(['model-lark', 'model-wren']);
         check(groups.first.defaultModels).isEmpty();
         check(night.data).deepEquals({
           'config': {
             'share': 'friends-of-friends',
-            'default_models': ['model-lark', 'model-wren', 7, ''],
+            'default_models': [
+              'model-lark',
+              ' model-wren ',
+              7,
+              '',
+              '  ',
+              'model-lark',
+            ],
           },
         });
         server.answer('GET', '/api/v1/groups/id/gone', 404, {
