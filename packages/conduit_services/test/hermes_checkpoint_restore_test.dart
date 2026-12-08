@@ -175,9 +175,12 @@ void main() {
   }
 
   /// A session opened past the list's page (a search hit) is listed with
-  /// its row kept here; once deleted it is listed no more. Here, not with
-  /// the other opened-session tests, as a delete needs the whole core.
-  test('a session opened past the list is gone once deleted', () async {
+  /// its row kept here; once deleted it is listed no more, and the app
+  /// leaves it where it had it open, as the phone's own list does: nothing
+  /// sends on into it. Here, not with the other opened-session tests, as a
+  /// delete needs the whole core.
+  test('a session opened past the list is gone once deleted, and the app '
+      'leaves it', () async {
     gateway.rest['GET /api/sessions'] = (uri, _) => (
       200,
       {
@@ -209,52 +212,31 @@ void main() {
         session.id,
     ];
     expect(ids(await hermes.sessions()), contains('stored-9'));
-
-    expect(ids(await hermes.delete('stored-9')), isNot(contains('stored-9')));
-    expect(ids(await hermes.sessions()), isNot(contains('stored-9')));
-  });
-
-  /// Deleted from a window's list, the session the app has open is left,
-  /// as the phone's own list leaves it: nothing sends on into it.
-  test('deleting the session the app has open leaves that chat', () async {
-    gateway.rest['GET /api/sessions'] = (uri, _) => (
-      200,
-      {
-        'sessions': uri.queryParameters['archived'] == 'only'
-            ? <Object?>[]
-            : [
-                {'id': 'stored-8', 'title': 'Kite plans'},
-              ],
-      },
-    );
-    gateway.rest['DELETE /api/sessions/stored-8'] = (_, _) =>
-        (200, {'ok': true});
     final container = runtime.container;
     container
         .read(activeConversationProvider.notifier)
         .set(
           markNativeHermesConversation(
             Conversation(
-              id: 'local:hermes_stored-8',
-              title: 'Kite plans',
+              id: 'local:hermes_stored-9',
+              title: 'Old harbour notes',
               createdAt: DateTime.utc(2026, 1, 2),
               updatedAt: DateTime.utc(2026, 1, 2),
               metadata: const {
                 'backend': 'hermes',
-                'hermesSessionId': 'stored-8',
+                'hermesSessionId': 'stored-9',
               },
             ),
           ),
         );
-    container.read(hermesActiveSessionProvider.notifier).set('stored-8');
+    container.read(hermesActiveSessionProvider.notifier).set('stored-9');
     addTearDown(() {
       container.read(activeConversationProvider.notifier).clear();
       container.read(hermesActiveSessionProvider.notifier).set(null);
     });
-    await hermes.sessions();
 
-    await hermes.delete('stored-8');
-
+    expect(ids(await hermes.delete('stored-9')), isNot(contains('stored-9')));
+    expect(ids(await hermes.sessions()), isNot(contains('stored-9')));
     expect(container.read(hermesActiveSessionProvider), isNull);
     expect(container.read(activeConversationProvider), isNull);
   });

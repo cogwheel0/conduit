@@ -187,7 +187,8 @@ public final class HermesSessionsModel: ObservableObject {
   }
 
   public var content: Content {
-    if loaded { return .rows }
+    // A search shows its own rows and states, also over a list that failed.
+    if loaded || searchState != .idle { return .rows }
     guard client != nil else { return .unreachable(canRetry: false) }
     switch connection {
     case .disconnected(.refused), .disconnected(.handshakeFailed):
@@ -544,8 +545,12 @@ public final class HermesSessionsModel: ObservableObject {
   /// them.
   private func listRows() -> [HermesListSection] {
     guard let list else { return [] }
-    let sessions = list.sessions.filter { !departing.contains($0.id) }
-    let archived = list.archived.filter { !departing.contains($0.id) }
+    // A session once, as the later read (the archived one) has it: one that
+    // moved between the two reads, or across a page, is listed twice, and
+    // the collection view refuses a repeated row.
+    var seen = departing
+    let archived = list.archived.filter { seen.insert($0.id).inserted }
+    let sessions = list.sessions.filter { seen.insert($0.id).inserted }
     let pinned = sessions.filter(\.pinned)
     let recent = sessions.filter { !$0.pinned }
     var sections: [HermesListSection] = []

@@ -113,14 +113,42 @@ void main() {
       expect(asked.queryParameters['limit'], '5');
     });
 
-    test('is not offered by a gateway without it', () async {
+    test('where the gateway cannot search it is not offered; asked as the '
+        'phone does, the listed titles are matched and the answer says '
+        'why', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+        {'id': 'stored-2', 'title': 'Tide tables'},
+      ]);
       gateway.rest['GET /api/sessions/search'] = (_, _) =>
           (404, {'detail': 'Not Found'});
+
       final found = await hermes.search(
         const HermesSessionSearch(query: 'ferry'),
       );
       expect(found.offered, isFalse);
       expect(found.hits, isEmpty);
+
+      final titles = await hermes.search(
+        const HermesSessionSearch(query: 'FERRY', matchTitles: true),
+      );
+      expect(titles.offered, isFalse);
+      expect(titles.titlesOnly, HermesSearchTitlesOnly.noServerSearch);
+      expect(titles.hits, const [
+        HermesSessionSearchHitDto(
+          sessionId: 'stored-1',
+          chatId: 'local:hermes_stored-1',
+          title: 'Ferry times',
+        ),
+      ]);
+
+      gateway.rest['GET /api/sessions/search'] = (_, _) =>
+          (500, {'detail': 'Gateway trouble'});
+      final unreachable = await hermes.search(
+        const HermesSessionSearch(query: 'tide', matchTitles: true),
+      );
+      expect(unreachable.titlesOnly, HermesSearchTitlesOnly.unreachable);
+      expect(unreachable.hits.map((hit) => hit.sessionId), ['stored-2']);
     });
 
     test('asked as the phone does, leaves out the sessions hidden here; '
@@ -218,47 +246,6 @@ void main() {
 
       expect(found.titlesOnly, HermesSearchTitlesOnly.noServerSearch);
       expect(found.hits.map((hit) => hit.sessionId), ['stored-1']);
-    });
-
-    test('matches the listed titles where the gateway has no search, when '
-        'asked, as the phone does', () async {
-      listing([
-        {'id': 'stored-1', 'title': 'Ferry times'},
-        {'id': 'stored-2', 'title': 'Tide tables'},
-      ]);
-      gateway.rest['GET /api/sessions/search'] = (_, _) =>
-          (404, {'detail': 'Not Found'});
-
-      final found = await hermes.search(
-        const HermesSessionSearch(query: 'FERRY', matchTitles: true),
-      );
-
-      expect(found.offered, isFalse);
-      expect(found.titlesOnly, HermesSearchTitlesOnly.noServerSearch);
-      expect(found.hits, const [
-        HermesSessionSearchHitDto(
-          sessionId: 'stored-1',
-          chatId: 'local:hermes_stored-1',
-          title: 'Ferry times',
-        ),
-      ]);
-    });
-
-    test('matches the listed titles where the gateway cannot be reached, '
-        'when asked', () async {
-      listing([
-        {'id': 'stored-1', 'title': 'Ferry times'},
-        {'id': 'stored-2', 'title': 'Tide tables'},
-      ]);
-      gateway.rest['GET /api/sessions/search'] = (_, _) =>
-          (500, {'detail': 'Gateway trouble'});
-
-      final found = await hermes.search(
-        const HermesSessionSearch(query: 'tide', matchTitles: true),
-      );
-
-      expect(found.titlesOnly, HermesSearchTitlesOnly.unreachable);
-      expect(found.hits.map((hit) => hit.sessionId), ['stored-2']);
     });
   });
 
@@ -546,7 +533,7 @@ void main() {
 
     await hermes.update(const HermesSessionUpdate(id: 'stored-9', pinned: true));
 
-    expect(patches('stored-9'), isNotEmpty);
+    expect(patches('stored-9').map((p) => p['pinned']), [true]);
     // One the gateway does not have is still refused.
     await expectLater(
       hermes.update(const HermesSessionUpdate(id: 'stored-0', pinned: true)),

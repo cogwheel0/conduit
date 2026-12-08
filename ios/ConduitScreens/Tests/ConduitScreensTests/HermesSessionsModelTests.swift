@@ -98,11 +98,40 @@ final class HermesSessionsModelTests: XCTestCase {
     XCTAssertEqual(model.content, .rows)
   }
 
+  /// Two reads can each list a session that moved between them (archived
+  /// meanwhile, or across a page): it is one row, as the newer read has it.
+  func testASessionListedTwiceIsOneRow() async {
+    let model = await opened(
+      HermesSessions(
+        sessions: [session("a"), session("b"), session("a")],
+        archived: [session("b", archived: true), session("z", archived: true), session("z", archived: true)]))
+    model.toggleArchived()
+
+    XCTAssertEqual(
+      ids(model), ["header:conversations", "session:a", "header:archived", "session:b", "session:z"])
+    XCTAssertEqual(model.row("header:conversations"), .header(.conversations, count: 1, open: nil))
+    XCTAssertEqual(model.row("header:archived"), .header(.archived, count: 2, open: true))
+  }
+
   func testAFailedListSaysSoAndRetryAsksAgain() async {
     host.fail(Methods.HermesSessions.self, .daemonUnavailable)
     let model = made()
     model.activate()
     await settle()
+    XCTAssertEqual(model.content, .failed(.daemonUnavailable))
+
+    // A search shows its own rows over the failure, which is back once the
+    // search is cleared.
+    host.answer(
+      Methods.HermesSessionsSearch.self,
+      HermesSessionSearchResults(hits: [hit("a")], titlesOnly: .unreachable))
+    model.search("ferry")
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(model.content, .rows)
+    XCTAssertEqual(ids(model), ["titlesOnly", "hit:a"])
+    model.search("")
     XCTAssertEqual(model.content, .failed(.daemonUnavailable))
 
     host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("a")]))
