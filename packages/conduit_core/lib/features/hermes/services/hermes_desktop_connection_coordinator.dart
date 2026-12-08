@@ -1,12 +1,17 @@
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/ports/browser_auth_port.dart';
 import 'package:conduit_core/ports/external_url_port.dart';
 
+/// [systemBrowserUnreachable]: the gateway is reached through inbuilt
+/// Tailscale, which the system browser that native sign-in opens does not
+/// use; the dashboard signs in from an in-app window that does.
 HermesDesktopAuthKind hermesRecommendedDesktopAuth(
   Map<String, dynamic> status, {
   required bool hasAccessHeaders,
+  bool systemBrowserUnreachable = false,
 }) {
   if (status['auth_required'] == false) {
     return HermesDesktopAuthKind.legacyToken;
@@ -26,7 +31,7 @@ HermesDesktopAuthKind hermesRecommendedDesktopAuth(
   if (!native && hermesDesktopAcceptsSessionToken(status)) {
     return HermesDesktopAuthKind.legacyToken;
   }
-  return native && !hasAccessHeaders
+  return native && !hasAccessHeaders && !systemBrowserUnreachable
       ? HermesDesktopAuthKind.nativePkce
       : HermesDesktopAuthKind.dashboardCookie;
 }
@@ -150,9 +155,17 @@ final class HermesDesktopConnectionCoordinator {
   Future<HermesDesktopAuthKind> recommendedAuth(HermesConfig config) =>
       _using(config, (service) async {
         final status = await service.statusProbe(refresh: true);
+        final gateway = Uri.tryParse(config.baseUrl);
         return hermesRecommendedDesktopAuth(
           status,
           hasAccessHeaders: config.accessHeaders.isNotEmpty,
+          systemBrowserUnreachable:
+              gateway != null &&
+              TailscaleRouter.instance.decide(
+                    gateway,
+                    explicitOverride: config.tailscaleRouting,
+                  )
+                  is TailscaleProxyRoute,
         );
       });
 

@@ -365,6 +365,13 @@ impl Render for TailscalePane {
                 )
                 .into_any_element(),
             );
+        } else if let Some(warning) = st.error_message.clone().filter(|e| !e.is_empty()) {
+            // A sign-out whose tailnet logout failed leaves Tailscale off with a
+            // warning that the device may still be listed.
+            status_rows.push(
+                setting_row(SharedString::default(), Some(warning.into()), div(), cx)
+                    .into_any_element(),
+            );
         }
 
         let routing_note = st
