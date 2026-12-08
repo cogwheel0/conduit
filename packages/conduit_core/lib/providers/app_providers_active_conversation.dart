@@ -258,6 +258,12 @@ Future<Conversation> loadConversation(Ref ref, String conversationId) {
 Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   final identity = ChatStorageIdentity.parse(conversationId);
   final rawConversationId = identity.rawId;
+  // A Hermes session's chat is its gateway's: only this device is read for
+  // it, and no server of any backend is asked, which would hand that server
+  // the session's id.
+  final hermesSessionChat = rawConversationId.startsWith(
+    kHermesSessionConversationIdPrefix,
+  );
   // Preserve database provenance from the selected summary when possible.
   // Prefixing makes locally-created ids collision-resistant, while the marker
   // handles imported or legacy rows whose ids do collide.
@@ -386,7 +392,8 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
         'storage': located.location.storage.name,
       },
     );
-    if (located.location.storage == ChatStorageKind.openWebUi) {
+    if (located.location.storage == ChatStorageKind.openWebUi &&
+        !hermesSessionChat) {
       await scheduleOpenedChatRefresh(
         ref,
         rawConversationId,
@@ -406,6 +413,9 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
 
   if (preferredStorage == ChatStorageKind.directLocal) {
     throw StateError('On-device conversation is unavailable');
+  }
+  if (hermesSessionChat) {
+    throw StateError('A Hermes chat is not stored on a server');
   }
   // A LibreChat chat is never fetched from Open WebUI, whatever its id: one
   // not stored yet, or without its messages, comes from its own server. So
@@ -448,11 +458,6 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
     return withChatStorageProvenance(pulled, ChatStorageKind.libreChat);
   }
 
-  // A Hermes session's chat is its gateway's: Open WebUI is never asked for
-  // it, which would also hand that server the session's id.
-  if (rawConversationId.startsWith(kHermesSessionConversationIdPrefix)) {
-    throw StateError('A Hermes chat is not stored on a server');
-  }
   if (openWebUiOwnership == null ||
       !openWebUiConversationReadIsCurrent(ref, openWebUiOwnership)) {
     throw OpenWebUiConversationOwnershipException(
