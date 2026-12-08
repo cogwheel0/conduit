@@ -1,38 +1,67 @@
-// Runs the app's whole test suite through a few combined entrypoints.
+// Runs a package's whole test suite through a few combined entrypoints.
 //
-//   dart run tool/run_test_shards.dart [--shards=N] [flutter test options]
+//   dart run tool/run_test_shards.dart [--package=DIR] [--shards=N] [test options]
 //
-// `flutter test` compiles test files one at a time and loads a full program
-// for each, so with a few hundred files most of the run is per-file overhead
-// rather than tests. This groups the files into N generated entrypoints in a
-// temporary test/.shards_*/ directory (each file's tests run inside a group
-// named after it), runs them, and deletes them afterwards. Options other than --shards go to
-// `flutter test` unchanged.
+// `flutter test` and `dart test` compile test files one at a time and load a
+// full program for each, so with a few hundred files most of the run is
+// per-file overhead rather than tests. This groups the files into N generated
+// entrypoints in a temporary test/.shards_*/ directory (each file's tests run
+// inside a group named after it), runs them, and deletes them afterwards.
+// Options other than --package and --shards go to `flutter test` or `dart test`
+// unchanged.
 //
-// Files sharing an entrypoint share an isolate. Custom test bindings and
-// plugin singletons that cannot be reset need their own isolate. Real socket
+// Files sharing an entrypoint share an isolate. Custom test bindings, global
+// IO/HTTP overrides, library-level test annotations, and plugin singletons that
+// cannot be reset need their own isolate. In Flutter packages, real socket
 // tests also keep their own: the test binding answers every request with 400.
 // Other tests must set up the preferences and statics they rely on.
 //
-// Run a single file with plain `flutter test <file>` as usual.
+// Run a single file with plain `flutter test <file>` or `dart test <file>`.
 import 'dart:io';
 
 final RegExp _customTestBinding = RegExp(
   r'\bextends\s+(?:\w+\.)?(?:Automated|Live)?TestWidgetsFlutterBinding\b',
 );
 
-final RegExp _requiresOwnIsolate = RegExp(
+final RegExp _requiresOwnIsolateFlutter = RegExp(
   r'HttpServer\.bind|ServerSocket\.bind|SecureServerSocket|HttpClient\(|'
   r'Socket\.connect|WebSocket\.connect|RawDatagramSocket|HttpOverrides|'
   r'InAppWebViewPlatform\.instance\s*=',
 );
+
+final RegExp _requiresOwnIsolateGlobal = RegExp(
+  r'HttpOverrides\.global\s*=|IOOverrides\.global\s*=|Directory\.current\s*=|'
+  r'AudioPlaybackPort\.hostFactory\s*=',
+);
+
+// Library-level package:test annotations apply only when the file is run as
+// its own entrypoint, not when imported by a shard wrapper. `@TestOn('vm')` is
+// a no-op on the VM runner we always invoke, so it stays shardable.
+final RegExp _libraryTestAnnotation = RegExp(
+  r"^\s*@(?:Skip|Timeout|OnPlatform|Tags)\b|^\s*@TestOn\(\s*(?!['"
+  '"'
+  r"]vm['"
+  '"'
+  r"]\s*\))",
+  multiLine: true,
+);
+
+bool _isFlutterPackage(String packageDir) {
+  final pubspec = File('$packageDir/pubspec.yaml');
+  if (!pubspec.existsSync()) return true;
+  return RegExp(
+    r'^\s+sdk:\s*flutter\b',
+    multiLine: true,
+  ).hasMatch(pubspec.readAsStringSync());
+}
 
 Future<void> main(List<String> args) async {
   // Fixed rather than derived from the core count, so CI and every machine
   // group the same files and a failure caused by another file's leftover
   // state reproduces anywhere.
   var shardCount = 8;
-  final flutterArgs = <String>[];
+  var packageDir = '.';
+  final runnerArgs = <String>[];
   for (final arg in args) {
     if (arg.startsWith('--shards=')) {
       shardCount = int.parse(arg.substring('--shards='.length));
@@ -41,38 +70,62 @@ Future<void> main(List<String> args) async {
         exitCode = 64;
         return;
       }
+    } else if (arg.startsWith('--package=')) {
+      packageDir = arg.substring('--package='.length);
+      if (packageDir.isEmpty) {
+        stderr.writeln('--package must not be empty.');
+        exitCode = 64;
+        return;
+      }
     } else {
-      flutterArgs.add(arg);
+      runnerArgs.add(arg);
     }
   }
 
+  final isFlutter = _isFlutterPackage(packageDir);
+  final testRoot = Directory('$packageDir/test');
+  final testRootPath = testRoot.path.replaceAll(r'\', '/');
   final sources = <String, String>{
-    for (final file in Directory('test').listSync(recursive: true))
+    for (final file in testRoot.listSync(recursive: true))
       if (file is File && file.path.endsWith('_test.dart'))
-        file.path.replaceAll(r'\', '/'): file.readAsStringSync(),
+        'test/${file.path.replaceAll(r'\', '/').substring(testRootPath.length + 1)}':
+            file.readAsStringSync(),
   };
-  final plan = planTestShards(sources, shardCount: shardCount);
+  final plan = planTestShards(
+    sources,
+    shardCount: shardCount,
+    isFlutter: isFlutter,
+  );
 
   // Under test/ so flutter_test_config.dart applies; per run so concurrent
   // runs in one checkout keep their own.
-  final shardDirectory = Directory('test').createTempSync('.shards_');
+  final shardDirectory = testRoot.createTempSync('.shards_');
+  final shardDirName = shardDirectory.uri.pathSegments.lastWhere(
+    (segment) => segment.isNotEmpty,
+  );
   final entrypoints = <String>[];
   try {
     for (var index = 0; index < plan.shards.length; index++) {
-      final entrypoint = '${shardDirectory.path}/shard_$index.dart';
-      File(entrypoint).writeAsStringSync(renderShard(plan.shards[index]));
-      entrypoints.add(entrypoint);
+      final relativeEntrypoint = 'test/$shardDirName/shard_$index.dart';
+      File('${shardDirectory.path}/shard_$index.dart').writeAsStringSync(
+        renderShard(plan.shards[index], isFlutter: isFlutter),
+      );
+      entrypoints.add(relativeEntrypoint);
     }
     stdout.writeln(
       'Running ${sources.length} test files as ${plan.shards.length} shards '
       'and ${plan.standalone.length} standalone files.',
     );
-    final flutter = await Process.start(
-      Platform.isWindows ? 'flutter.bat' : 'flutter',
-      ['test', ...entrypoints, ...plan.standalone, ...flutterArgs],
+    final executable = isFlutter
+        ? (Platform.isWindows ? 'flutter.bat' : 'flutter')
+        : (Platform.isWindows ? 'dart.bat' : 'dart');
+    final process = await Process.start(
+      executable,
+      ['test', ...entrypoints, ...plan.standalone, ...runnerArgs],
+      workingDirectory: packageDir,
       mode: ProcessStartMode.inheritStdio,
     );
-    exitCode = await flutter.exitCode;
+    exitCode = await process.exitCode;
   } finally {
     if (shardDirectory.existsSync()) shardDirectory.deleteSync(recursive: true);
   }
@@ -98,13 +151,19 @@ class TestShardPlan {
 TestShardPlan planTestShards(
   Map<String, String> sources, {
   required int shardCount,
+  bool isFlutter = true,
 }) {
+  bool needsOwnIsolate(String source) =>
+      _requiresOwnIsolateGlobal.hasMatch(source) ||
+      _libraryTestAnnotation.hasMatch(source) ||
+      (isFlutter &&
+          (_requiresOwnIsolateFlutter.hasMatch(source) ||
+              _customTestBinding.hasMatch(source)));
+
   final paths = sources.keys.toList()..sort();
   final standalone = [
     for (final path in paths)
-      if (_requiresOwnIsolate.hasMatch(sources[path]!) ||
-          _customTestBinding.hasMatch(sources[path]!))
-        path,
+      if (needsOwnIsolate(sources[path]!)) path,
   ];
   final shardable = [
     for (final path in paths)
@@ -146,10 +205,13 @@ TestShardPlan planTestShards(
 
 /// The source of a shard entrypoint that runs each of [paths] (relative to
 /// the package root) in a group named after the file.
-String renderShard(List<String> paths) {
+String renderShard(List<String> paths, {bool isFlutter = true}) {
+  final testImport = isFlutter
+      ? 'package:flutter_test/flutter_test.dart'
+      : 'package:test/test.dart';
   final buffer = StringBuffer()
     ..writeln('// Generated by tool/run_test_shards.dart. Do not edit.')
-    ..writeln("import 'package:flutter_test/flutter_test.dart';")
+    ..writeln("import '$testImport';")
     ..writeln();
   for (var index = 0; index < paths.length; index++) {
     final relative = paths[index].replaceFirst('test/', '../');
