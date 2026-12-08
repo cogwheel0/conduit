@@ -406,10 +406,12 @@ impl ImportState {
         })
     }
 
-    /// Something of this import may have reached the server: a row added,
-    /// not known, or out now.
+    /// The server may no longer be as the window's lists show it: a row of
+    /// this import added, not known, or out now, or its group gone (the
+    /// Groups list still holds it, whether or not a row was written).
     pub fn may_have_written(&self) -> bool {
-        self.out.is_some()
+        self.group_gone
+            || self.out.is_some()
             || self
                 .outcomes
                 .values()
@@ -688,6 +690,9 @@ mod tests {
                     assert!(s.adopt_row(2, &a));
                     assert!(s.group_gone && s.gone && s.running().is_none());
                     assert!(s.outcomes.is_empty(), "the row stored nothing");
+                    // The window's Groups list still shows the group that is
+                    // gone: it is read again, though no row was written.
+                    assert!(s.may_have_written());
                     assert_eq!(s.leaving(), Leaving::Go);
                     assert_eq!(s.cancel_of(), None);
                     s
