@@ -159,6 +159,24 @@
       XCTAssertEqual(probe.rows.map(\.chatId), ["chat-kettle"])
     }
 
+    func testAnotherChatsTurnEventsAreLeftOut() async {
+      let probe = await started(OpenChat(chatId: "chat-kettle"))
+      host.send(.chatsOpenChanged(OpenChat(chatId: "chat-garden")), named: "chats.openChanged")
+      await settle()
+
+      // Sent for the old chat before the host took the new subscription.
+      host.send(
+        .turnDelta(TurnDelta(chatId: "chat-kettle", messageId: "answer-1", text: "Late")),
+        named: "turn.delta")
+      host.send(
+        .turnDelta(TurnDelta(chatId: "chat-garden", messageId: "answer-2", text: "Fresh")),
+        named: "turn.delta")
+
+      XCTAssertEqual(
+        probe.rows.map(\.event), ["chats.open", "chats.openChanged", "turn.delta"])
+      XCTAssertEqual(probe.rows.last?.turn, "answer-2")
+    }
+
     func testAHostWithNoOpenChatIsRecordedAndNothingIsSubscribed() async {
       host.fail(Methods.ChatsOpen.self, .unsupported)
       let probe = OpenChatProbe(client: host) { [weak self] in self?.logged.append($0) }

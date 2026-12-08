@@ -77,7 +77,7 @@
         }
         remapsWhileAsking = nil
         record(Row(event: "chats.open", chatId: chatId))
-        await subscribe(to: chatId)
+        await subscribe(to: chatId, revision: asked)
       } catch {
         guard asked == revision else { return }
         remapsWhileAsking = nil
@@ -89,13 +89,16 @@
     /// server id.
     private func move(to chatId: String?) {
       revision += 1
+      let moved = revision
       self.chatId = chatId
-      Task { await self.subscribe(to: chatId) }
+      Task { await self.subscribe(to: chatId, revision: moved) }
     }
 
     /// A session has one interest set: the followed chat's scope, and the
-    /// session-wide events every session gets anyway.
-    private func subscribe(to chatId: String?) async {
+    /// session-wide events every session gets anyway. Only the latest change
+    /// of the chat followed subscribes: tasks need not run in order.
+    private func subscribe(to chatId: String?, revision asked: Int) async {
+      guard asked == revision else { return }
       self.chatId = chatId
       do {
         _ = try await client.call(
@@ -120,15 +123,17 @@
 
     private func take(_ event: ConduitEvent) {
       switch event {
-      case .turnStarted(let e):
+      // Only the chat followed: another's events can still arrive until the
+      // host has taken the new subscription.
+      case .turnStarted(let e) where e.chatId == chatId:
         record(Row(event: "turn.started", turn: e.messageId))
-      case .turnDelta(let e):
+      case .turnDelta(let e) where e.chatId == chatId:
         record(Row(event: "turn.delta", turn: e.messageId, textLength: e.text.utf16.count))
-      case .turnBlocks(let e):
+      case .turnBlocks(let e) where e.chatId == chatId:
         record(Row(event: "turn.blocks", turn: e.messageId, blocks: e.blocks.count))
-      case .turnCompleted(let e):
+      case .turnCompleted(let e) where e.chatId == chatId:
         record(Row(event: "turn.completed", turn: e.messageId, textLength: e.text.utf16.count))
-      case .turnFailed(let e):
+      case .turnFailed(let e) where e.chatId == chatId:
         record(
           Row(
             event: "turn.failed", turn: e.messageId, textLength: e.partialText.utf16.count,
