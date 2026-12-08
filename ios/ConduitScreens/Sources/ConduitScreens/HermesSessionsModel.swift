@@ -558,7 +558,10 @@ public final class HermesSessionsModel: ObservableObject {
       Methods.HermesBotsAvatar.self, HermesBotRef(name: name, connection: roster?.connection))
     guard asked == readsOf, let image = answer?.image else { return }
     let picture = await Task.detached(priority: .utility) { hermesBotPicture(image) }.value
-    guard asked == readsOf, let picture else { return }
+    // The roster may have been read again meanwhile, without this picture.
+    guard asked == readsOf, let picture,
+      roster?.bots.contains(where: { $0.name == name && $0.hasAvatar }) == true
+    else { return }
     pictures[name] = picture
     republish()
   }

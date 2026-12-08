@@ -593,6 +593,28 @@ final class HermesSessionsModelTests: XCTestCase {
     XCTAssertEqual(botLine(model, "a")?.hasPicture, false)
   }
 
+  func testAPictureReadForABotThatNoLongerHasOneIsNotShown() async {
+    host.answer(Methods.SettingsGetApp.self, AppPreferences(hermesShowBots: false))
+    host.answer(Methods.HermesBotsList.self, roster(bot("a", picture: true)))
+    host.answer(
+      Methods.HermesBotsAvatar.self, HermesBotAvatar(name: "a", image: Self.picture))
+    let model = await opened(HermesSessions(sessions: [session("s")]))
+    host.hold(Methods.HermesBotsAvatar.self)
+    model.toggleBots()
+    await settle()
+    XCTAssertEqual(host.count(Methods.HermesBotsAvatar.self), 1, "its picture is on its way")
+
+    // The picture is taken away meanwhile, and the roster read again.
+    host.answer(Methods.HermesBotsList.self, roster(bot("a")))
+    let pulled = Task { await model.refresh() }
+    await settle()
+    host.release(Methods.HermesBotsAvatar.self)
+    await pulled.value
+    await model.settled()
+    XCTAssertNil(model.picture("a"))
+    XCTAssertEqual(botLine(model, "a")?.hasPicture, false)
+  }
+
   // MARK: Search
 
   private func hit(_ id: String) -> HermesSessionSearchHitDto {

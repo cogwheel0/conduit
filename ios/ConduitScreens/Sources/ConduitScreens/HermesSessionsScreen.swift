@@ -737,8 +737,12 @@
       isAccessibilityElement = false
       setContentHuggingPriority(.required, for: .horizontal)
       setContentCompressionResistancePriority(.required, for: .horizontal)
+      // Below required: hidden in a row's stack (a session's row, a
+      // header), the stack holds its width at zero.
+      let width = widthAnchor.constraint(equalToConstant: Self.side)
+      width.priority = .init(999)
       NSLayoutConstraint.activate([
-        widthAnchor.constraint(equalToConstant: Self.side),
+        width,
         heightAnchor.constraint(equalToConstant: Self.side),
       ])
     }
