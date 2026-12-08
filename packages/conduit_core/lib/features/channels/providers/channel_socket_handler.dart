@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:clock/clock.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/models/channel_message.dart';
@@ -54,9 +55,13 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
   /// stream events name the reply alone.
   final Map<String, String> _replyThreads = {};
 
-  /// The replies whose text so far is being read, or could not be: a list
-  /// holds a reply without its output items, and stream events add to them.
-  final Set<String> _replyReads = {};
+  /// The replies whose text so far is being read (null), or could not be
+  /// (when): a list holds a reply without its output items, and stream
+  /// events add to them.
+  final Map<String, DateTime?> _replyReads = {};
+
+  /// How long after a read of a reply failed the next event asks again.
+  static const _replyReadRetry = Duration(seconds: 2);
 
   /// Shows what [_replyStreams] have added up to: one change of the list
   /// for the events of [_replyStreamInterval], not one each.
@@ -316,7 +321,11 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
       if (held == null) {
         // As the web client: events are left out until the reply's text so
         // far is read, which they then add to.
-        if (_replyReads.add(id)) {
+        final failedAt = _replyReads[id];
+        if (!_replyReads.containsKey(id) ||
+            (failedAt != null &&
+                clock.now().difference(failedAt) >= _replyReadRetry)) {
+          _replyReads[id] = null;
           unawaited(_readReplySoFar(channelId, id, generation));
         }
         return;
@@ -342,7 +351,7 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
     int generation,
   ) async {
     final api = ref.read(apiServiceProvider);
-    final Map<String, dynamic>? data;
+    Map<String, dynamic>? data;
     try {
       data = await api?.getMessageData(channelId, id);
     } catch (e, st) {
@@ -352,17 +361,19 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
         error: e,
         stackTrace: st,
       );
-      return;
     }
     // A `message:update` meanwhile is the whole reply: nothing to add to.
-    if (data == null ||
-        !_replyReads.contains(id) ||
+    if (!_replyReads.containsKey(id) ||
         !_ownsSubscription(channelId, generation) ||
         !identical(ref.read(apiServiceProvider), api)) {
       return;
     }
     final message = _loadedMessage(channelId, _replyThreads[id], id);
-    if (message == null) return;
+    if (data == null || message == null) {
+      // Asked again by an event after a pause, not by each one.
+      _replyReads[id] = clock.now();
+      return;
+    }
     final output = _outputItems(data);
     _replyStreams[id] = _ReplyStream(_replyThreads[id], output);
     final text = outputItemsMessageText(output);
@@ -403,22 +414,31 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
   }
 
   /// The message [id] as its list holds it: the channel's, or the thread
-  /// [parentId]'s when that thread is loaded.
+  /// [parentId]'s when that thread is loaded. With no [parentId] known, as
+  /// for a reply begun before the channel was opened, the loaded threads of
+  /// the channel's messages are looked through too, and the reply's thread
+  /// remembered.
   ChannelMessage? _loadedMessage(
     String channelId,
     String? parentId,
     String id,
   ) {
-    final List<ChannelMessage>? messages;
-    if (parentId == null) {
-      messages = ref.read(channelMessagesProvider(channelId)).value;
-    } else {
-      final thread = threadMessagesProvider(channelId, parentId);
-      messages = ref.read(thread.exists) ? ref.read(thread).value : null;
+    ChannelMessage? among(List<ChannelMessage>? messages) =>
+        messages?.where((message) => message.id == id).firstOrNull;
+    ChannelMessage? inThread(String rootId) {
+      final thread = threadMessagesProvider(channelId, rootId);
+      return ref.read(thread.exists) ? among(ref.read(thread).value) : null;
     }
-    if (messages == null) return null;
-    for (final message in messages) {
-      if (message.id == id) return message;
+
+    if (parentId != null) return inThread(parentId);
+    final timeline = ref.read(channelMessagesProvider(channelId)).value;
+    final found = among(timeline);
+    if (found != null) return found;
+    for (final root in timeline ?? const <ChannelMessage>[]) {
+      final reply = inThread(root.id);
+      if (reply == null) continue;
+      _replyThreads[id] = root.id;
+      return reply;
     }
     return null;
   }

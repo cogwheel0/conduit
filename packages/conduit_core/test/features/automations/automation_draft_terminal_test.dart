@@ -139,6 +139,29 @@ void main() {
       check(form.toJson()['expires_at']).equals(1900000000000000000);
     });
 
+    test('a task run only by its webhook saves without a schedule', () {
+      final hooked = Automation.fromJson({
+        'id': 'h',
+        'user_id': 'user-1',
+        'name': 'On push',
+        'data': {
+          'triggers': [webhook],
+          'action': {'type': 'prompt', 'prompt': 'Summarize', 'model_id': 'm'},
+        },
+      });
+      final draft = AutomationDraft.edit(hooked).copyWith(name: 'On merge');
+      check(draft.issues()).isEmpty();
+      check(draft.toForm().data['triggers']).isA<List<dynamic>>().deepEquals([
+        webhook,
+      ]);
+      // A new task still needs a schedule.
+      check(
+        _new()
+            .copyWith(modelId: 'm', schedule: const RawAutomationSchedule(''))
+            .issues(),
+      ).contains(AutomationDraftIssue.scheduleIncomplete);
+    });
+
     test('a task that runs code keeps its code and needs no prompt', () {
       final coded = Automation.fromJson({
         'id': 'c',

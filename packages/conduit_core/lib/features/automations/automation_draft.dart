@@ -196,8 +196,12 @@ final class AutomationDraft {
           folderIds != null &&
           !folderIds.contains(selectedFolder))
         AutomationDraftIssue.folderUnavailable,
+      // A task stored with no schedule, run by its webhook or by hand, may
+      // stay without one.
       if ((schedule is WeeklyAutomationSchedule && schedule.days.isEmpty) ||
-          (schedule is RawAutomationSchedule && schedule.rrule.trim().isEmpty))
+          (schedule is RawAutomationSchedule &&
+              schedule.rrule.trim().isEmpty &&
+              original?.rrule.isEmpty != true))
         AutomationDraftIssue.scheduleIncomplete,
     ];
   }

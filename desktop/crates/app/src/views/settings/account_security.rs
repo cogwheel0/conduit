@@ -929,8 +929,20 @@ impl AccountSecurityPane {
                         Ok(security) => s.adopt(security, part, cx),
                         Err(e) => {
                             log::warn!("profile.security: {}", e.code.as_str());
-                            s.load_failed = true;
-                            s.key = None;
+                            // A key just made on a server that shows it once
+                            // is read nowhere again: it stays to be copied,
+                            // in the section as the answer that made it left
+                            // it.
+                            if part == Part::Key
+                                && s.key.is_some()
+                                && s.key_is == Shown::NewOnce
+                                && let Some(shown) = &mut s.security
+                            {
+                                shown.has_api_key = true;
+                            } else {
+                                s.load_failed = true;
+                                s.key = None;
+                            }
                             cx.notify();
                         }
                     }
@@ -2891,6 +2903,38 @@ mod tests {
         held.release();
         vcx.run_until_parked();
         assert_eq!(shown_key(&view, vcx), None, "a late answer showed the key");
+    }
+
+    /// A key a server shows once outlives a failed read after it: that read
+    /// was the pane's own, and nothing would give the key again.
+    #[gpui_kit::test]
+    fn a_key_shown_once_stays_when_the_read_after_it_fails(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(with_two_step(
+            false,
+            serde_json::json!({"apiKeyShownOnce": true}),
+        ));
+        daemon.returns::<methods::ProfileApiKeyCreate>(ApiKeyCreated {
+            key: Some("demo-key-made".into()),
+            shown_once: true,
+        });
+        let (_stores, view, vcx) = pane(&daemon, cx);
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        daemon.once::<methods::ProfileSecurity>(Err(conduit_daemon::protocol::error(
+            "net.serverError",
+            "down",
+        )));
+
+        view.update(vcx, |v, cx| v.create_key(cx));
+        vcx.run_until_parked();
+
+        view.read_with(vcx, |v, _| {
+            assert!(!v.load_failed, "the section with the key was taken away");
+            assert_eq!(v.key.as_deref(), Some("demo-key-made"));
+            assert!(v.can_copy() && !v.key_busy);
+            assert!(v.security.as_ref().is_some_and(|s| s.has_api_key));
+        });
     }
 
     /// What a server that shows a key once (or may be one) answers a read

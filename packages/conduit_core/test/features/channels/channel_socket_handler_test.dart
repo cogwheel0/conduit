@@ -141,53 +141,79 @@ void main() {
   // A list holds a reply without its output items (`data: true`), so one
   // opened while the model writes is first read as it stands, as the web
   // client reads it, and the events after that add to it.
-  test('a reply already under way is read before its stream events add to '
-      'it', () {
-    fakeAsync((async) {
-      final socket = _CapturingSocket();
-      final container = ProviderContainer(
-        overrides: [
-          socketServiceProvider.overrideWithValue(socket),
-          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
-          apiServiceProvider.overrideWithValue(_ReplyUnderWayApi()),
-          channelsListProvider.overrideWith(_ListedChannels.new),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.listen(channelSocketHandlerProvider, (_, _) {});
-      container.listen(channelMessagesProvider('c1'), (_, _) {});
-      async.flushMicrotasks();
-      container.read(channelSocketHandlerProvider.notifier).subscribe('c1');
-      String shown() =>
-          container.read(channelMessagesProvider('c1')).value!.single.content;
-      void deliver(String delta) => socket.deliver({
-        'channel_id': 'c1',
-        'message_id': 'm1',
-        'data': {
-          'type': 'message:response:completion',
+  for (final (label, api) in [
+    ('in the channel', _ReplyUnderWayApi()),
+    // No `message` event named its thread: it began before the channel was
+    // opened.
+    ('in a thread opened since', _ReplyUnderWayApi(root: 'p1')),
+    ('whose first read fails', _ReplyUnderWayApi(failedReads: 1)),
+  ]) {
+    test('a reply already under way $label is read before its stream events '
+        'add to it', () {
+      fakeAsync((async) {
+        final socket = _CapturingSocket();
+        final container = ProviderContainer(
+          overrides: [
+            socketServiceProvider.overrideWithValue(socket),
+            openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+            apiServiceProvider.overrideWithValue(api),
+            channelsListProvider.overrideWith(_ListedChannels.new),
+          ],
+        );
+        addTearDown(container.dispose);
+        final root = api.root;
+        final list = root == null
+            ? channelMessagesProvider('c1')
+            : threadMessagesProvider('c1', root);
+        container.listen(channelSocketHandlerProvider, (_, _) {});
+        container.listen(channelMessagesProvider('c1'), (_, _) {});
+        container.listen(list, (_, _) {});
+        async.flushMicrotasks();
+        container.read(channelSocketHandlerProvider.notifier).subscribe('c1');
+        String shown() => container
+            .read(list)
+            .value!
+            .singleWhere((message) => message.id == 'm1')
+            .content;
+        void deliver(String delta) => socket.deliver({
+          'channel_id': 'c1',
+          'message_id': 'm1',
           'data': {
-            'id': 'm1',
-            'event': {
-              'type': 'response.output_text.delta',
-              'output_index': 0,
-              'content_index': 0,
-              'delta': delta,
+            'type': 'message:response:completion',
+            'data': {
+              'id': 'm1',
+              'event': {
+                'type': 'response.output_text.delta',
+                'output_index': 0,
+                'content_index': 0,
+                'delta': delta,
+              },
             },
           },
-        },
+        });
+        check(shown()).equals('Pack');
+
+        // Left out: the read that it starts already holds it.
+        deliver(' a');
+        async.flushMicrotasks();
+        if (label.contains('fails')) {
+          // The next event does not ask again at once, one after a pause
+          // does.
+          deliver(' a');
+          async.flushMicrotasks();
+          check(shown()).equals('Pack');
+          async.elapse(const Duration(seconds: 2));
+          deliver(' a');
+          async.flushMicrotasks();
+        }
+        check(shown()).equals('Pack a');
+
+        deliver(' coat.');
+        async.elapse(const Duration(milliseconds: 100));
+        check(shown()).equals('Pack a coat.');
       });
-      check(shown()).equals('Pack');
-
-      // Left out: the read that it starts already holds it.
-      deliver(' a');
-      async.flushMicrotasks();
-      check(shown()).equals('Pack a');
-
-      deliver(' coat.');
-      async.elapse(const Duration(milliseconds: 100));
-      check(shown()).equals('Pack a coat.');
     });
-  });
+  }
 
   test('an update without a user keeps the sender and the reactions', () async {
     // The edit endpoint and message:update carry the bare MessageModel.
@@ -305,31 +331,58 @@ void main() {
 }
 
 /// A server on which the model has written "Pack a" of its reply `m1`, and
-/// whose list still holds the "Pack" it last saved.
+/// whose lists still hold the "Pack" it last saved. The reply is in the
+/// channel, or in the thread under [root] when one is given.
 class _ReplyUnderWayApi implements ApiService {
+  _ReplyUnderWayApi({this.root, this.failedReads = 0});
+
+  final String? root;
+
+  /// How many reads of the reply fail before one answers.
+  int failedReads;
+
+  static const _reply = <String, dynamic>{
+    'id': 'm1',
+    'content': 'Pack',
+    'data': true,
+  };
+
   @override
   Future<List<Map<String, dynamic>>> getChannelMessages(
     String channelId, {
     int skip = 0,
     int limit = 50,
   }) async => [
-    {'id': 'm1', 'content': 'Pack', 'data': true},
+    if (root case final root?) {'id': root, 'content': 'Help'} else _reply,
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>> getMessageThread(
+    String channelId,
+    String messageId, {
+    int skip = 0,
+    int limit = 50,
+  }) async => [
+    if (messageId == root) {..._reply, 'parent_id': root},
   ];
 
   @override
   Future<Map<String, dynamic>?> getMessageData(
     String channelId,
     String messageId,
-  ) async => {
-    'output': [
-      {
-        'type': 'message',
-        'content': [
-          {'type': 'output_text', 'text': 'Pack a'},
-        ],
-      },
-    ],
-  };
+  ) async {
+    if (failedReads-- > 0) throw StateError('the read failed');
+    return {
+      'output': [
+        {
+          'type': 'message',
+          'content': [
+            {'type': 'output_text', 'text': 'Pack a'},
+          ],
+        },
+      ],
+    };
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
