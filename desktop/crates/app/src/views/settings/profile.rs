@@ -51,16 +51,6 @@ pub enum ProfileNote {
     Failed,
 }
 
-/// What Set Status sends: the emoji and message, or nothing at all for
-/// Clear Status (here and in the sidebar's account menu).
-pub fn status_edit(clear: bool, emoji: String, message: String) -> ProfileStatusEdit {
-    if clear {
-        ProfileStatusEdit::default()
-    } else {
-        ProfileStatusEdit { emoji, message }
-    }
-}
-
 pub struct ProfilePane {
     pub(super) stores: Stores,
     pub profile: Option<ProfileDto>,
@@ -177,18 +167,12 @@ impl ProfilePane {
 
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let call = self.rpc(cx).call::<methods::ProfileGet>(&NoParams);
-        let asked_for = self.stores.accounts.read(cx).in_charge_id();
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let result = call.await;
                 let _ = this.update_in(cx, |s, window, cx| match result {
-                    Ok(profile) => {
-                        crate::views::account_menu::note_profile(
-                            &s.stores, asked_for, &profile, cx,
-                        );
-                        s.show(profile, true, window, cx)
-                    }
+                    Ok(profile) => s.show(profile, true, window, cx),
                     Err(e) => {
                         log::warn!("profile.get: {e}");
                         s.load_failed = true;
@@ -265,13 +249,15 @@ impl ProfilePane {
         if self.busy || !self.profile.as_ref().is_some_and(|p| p.status_editable) {
             return;
         }
-        let edit = status_edit(
-            clear,
-            forms::text(&self.status_emoji, cx),
-            forms::text(&self.status_message, cx),
-        );
+        let edit = if clear {
+            ProfileStatusEdit::default()
+        } else {
+            ProfileStatusEdit {
+                emoji: forms::text(&self.status_emoji, cx),
+                message: forms::text(&self.status_message, cx),
+            }
+        };
         let call = self.rpc(cx).call::<methods::ProfileSetStatus>(&edit);
-        let asked_for = self.stores.accounts.read(cx).in_charge_id();
         let sent = self.typed_status(cx);
         self.busy = true;
         self.status_note = None;
@@ -284,9 +270,6 @@ impl ProfilePane {
                     s.busy = false;
                     match result {
                         Ok(profile) => {
-                            crate::views::account_menu::note_profile(
-                                &s.stores, asked_for, &profile, cx,
-                            );
                             // Typed over while it was out: the typing stays.
                             if s.typed_status(cx) == sent {
                                 s.fill_status(&profile, window, cx);
@@ -349,10 +332,13 @@ impl ProfilePane {
                     let _ = view.update(cx, |v, cx| v.set_status(false, window, cx));
                 }
             }));
-        let has_status = crate::views::account_menu::has_status(
-            p.status_emoji.as_deref(),
-            p.status_message.as_deref(),
-        );
+        let has_status = p
+            .status_emoji
+            .as_deref()
+            .is_some_and(|e| !e.trim().is_empty())
+            || p.status_message
+                .as_deref()
+                .is_some_and(|m| !m.trim().is_empty());
         let clear = Button::new("profile-status-clear", l10n.desktop_clear_status())
             .disabled(self.busy || !has_status)
             .on_click(Rc::new(move |_, window, cx| {

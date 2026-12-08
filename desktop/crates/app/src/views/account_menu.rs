@@ -1,14 +1,15 @@
-//! The sidebar footer's account menu: the account's status, the accounts
-//! on this device, Settings…, Admin Panel…, Keyboard Shortcuts and Sign
-//! Out…. Each item is the action the app menu or Settings already offers,
-//! under the same rule: the menu only gathers them in one place.
+//! The sidebar footer's account menu: Set Status…, the accounts on this
+//! device, Settings…, Admin Panel…, Keyboard Shortcuts and Sign Out…. Each
+//! item is the action the app menu or Settings already offers, under the
+//! same rule: the menu only gathers them in one place. It never shows or
+//! changes the status itself; Set Status… opens Settings › Profile.
 //!
 //! A pick that belongs to an account names the account the menu was drawn
 //! for, and does nothing once another account is in charge.
 
 use conduit_components::chrome::ChromeStyle;
 use conduit_components::views::model::Account;
-use conduit_protocol::{NoticeLevel, ProfileDto, methods};
+use conduit_protocol::methods;
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App, AsyncApp, Global, Pixels, Point, SharedString, Window};
 
@@ -30,23 +31,13 @@ pub enum MenuSetup {
     Other,
 }
 
-/// The account's status as the menu shows it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum MenuStatus {
-    /// The server lets no account set one, or it is not known yet.
-    #[default]
-    Off,
-    /// None set: Set Status….
-    Unset,
-    /// The status as one line: emoji, then message.
-    Set(String),
-}
-
 /// What the menu is drawn from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuFacts {
     pub setup: MenuSetup,
-    pub status: MenuStatus,
+    /// The server lets the account in charge set a status (as far as is
+    /// known: unknown is no).
+    pub status_editable: bool,
     /// The accounts on this device as Settings › Accounts lists them.
     pub accounts: Vec<Account>,
     /// The account an account change in flight is about; Settings greys
@@ -60,12 +51,11 @@ pub struct MenuFacts {
     pub sign_out: Option<String>,
 }
 
-/// A pick that acts on an account (or on the account's status).
+/// A pick that acts on an account.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pick {
-    /// Settings › Profile, where the status is edited.
+    /// Settings › Profile, where the status is shown, set and cleared.
     EditStatus,
-    ClearStatus,
     /// The account already in charge: its row only carries the check.
     Current,
     Switch(String),
@@ -87,10 +77,9 @@ pub enum Command {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Label {
-    /// Text as it is: a status line or an account's name.
+    /// An account's name, with what tells it apart from a namesake.
     Text(String),
     SetStatus,
-    ClearStatus,
     AddAccount,
     Settings,
     AdminPanel,
@@ -122,24 +111,19 @@ fn item(label: Label, command: Command) -> Entry {
 pub fn entries(facts: &MenuFacts) -> Vec<Entry> {
     let mut groups: Vec<Vec<Entry>> = vec![];
     let accounts = matches!(facts.setup, MenuSetup::OpenWebUi | MenuSetup::LibreChat);
-    if facts.setup == MenuSetup::OpenWebUi {
-        match &facts.status {
-            MenuStatus::Off => {}
-            MenuStatus::Unset => groups.push(vec![item(
-                Label::SetStatus,
-                Command::Pick(Pick::EditStatus),
-            )]),
-            MenuStatus::Set(line) => groups.push(vec![
-                item(Label::Text(line.clone()), Command::Pick(Pick::EditStatus)),
-                item(Label::ClearStatus, Command::Pick(Pick::ClearStatus)),
-            ]),
-        }
+    if facts.setup == MenuSetup::OpenWebUi && facts.status_editable {
+        groups.push(vec![item(
+            Label::SetStatus,
+            Command::Pick(Pick::EditStatus),
+        )]);
     }
     if accounts {
+        let names = account_names(&facts.accounts);
         let mut group: Vec<Entry> = facts
             .accounts
             .iter()
-            .map(|a| {
+            .zip(names)
+            .map(|(a, name)| {
                 let id = a.id.to_string();
                 let busy = facts.busy_account.as_deref() == Some(id.as_str());
                 let pick = if a.active {
@@ -150,7 +134,7 @@ pub fn entries(facts: &MenuFacts) -> Vec<Entry> {
                     Pick::Switch(id)
                 };
                 Entry::Item {
-                    label: Label::Text(a.name.to_string()),
+                    label: Label::Text(name),
                     command: Command::Pick(pick),
                     checked: a.active,
                     disabled: busy && !a.active,
@@ -187,6 +171,35 @@ pub fn entries(facts: &MenuFacts) -> Vec<Entry> {
     out
 }
 
+/// Each account's name as the menu reads it. A name another account on
+/// this device shares gets the detail Settings › Accounts shows under it:
+/// the email, else the host, and both when that still matches.
+pub fn account_names(accounts: &[Account]) -> Vec<String> {
+    let detail = |a: &Account| {
+        if a.email.is_empty() {
+            a.server.to_string()
+        } else {
+            a.email.to_string()
+        }
+    };
+    accounts
+        .iter()
+        .map(|a| {
+            let namesakes: Vec<&Account> = accounts.iter().filter(|b| b.name == a.name).collect();
+            if namesakes.len() < 2 {
+                return a.name.to_string();
+            }
+            let mine = detail(a);
+            let shared = namesakes.iter().filter(|b| detail(b) == mine).count() > 1;
+            if shared && !a.email.is_empty() {
+                format!("{} ({}, {})", a.name, a.email, a.server)
+            } else {
+                format!("{} ({mine})", a.name)
+            }
+        })
+        .collect()
+}
+
 /// A pick from the menu drawn while `drawn_for` was in charge (the
 /// accounts store's scope).
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -213,7 +226,6 @@ fn label_text(label: &Label, l: &L10n) -> SharedString {
     match label {
         Label::Text(text) => text.clone().into(),
         Label::SetStatus => l.desktop_set_status_ellipsis().into(),
-        Label::ClearStatus => l.desktop_clear_status().into(),
         Label::AddAccount => l.desktop_add_account_ellipsis().into(),
         // GNOME's own word, as its header bar menu has it.
         Label::Settings => if ChromeStyle::native() == Some(ChromeStyle::Gnome) {
@@ -228,68 +240,38 @@ fn label_text(label: &Label, l: &L10n) -> SharedString {
     }
 }
 
-/// The account's status, kept for the menu from the last `profile.get` or
-/// `profile.setStatus` answer for the account in charge.
+/// Whether the server lets the account in charge set a status, as
+/// `profile.get` last said for that account (Settings › Profile's own
+/// rule). A flag read for another account is never used.
 #[derive(Default)]
-struct StatusCache {
+struct StatusFlag {
     account_id: Option<String>,
-    status: MenuStatus,
+    editable: bool,
 }
 
-impl Global for StatusCache {}
+impl Global for StatusFlag {}
 
-/// Whether the profile carries a status (Settings › Profile's Clear Status
-/// is offered for one).
-pub fn has_status(emoji: Option<&str>, message: Option<&str>) -> bool {
-    emoji.is_some_and(|e| !e.trim().is_empty()) || message.is_some_and(|m| !m.trim().is_empty())
+fn status_editable(stores: &Stores, cx: &App) -> Option<bool> {
+    let id = stores.accounts.read(cx).in_charge_id()?;
+    cx.try_global::<StatusFlag>()
+        .filter(|f| f.account_id.as_deref() == Some(id.as_str()))
+        .map(|f| f.editable)
 }
 
-/// The status of `p` as the menu shows it.
-pub fn menu_status(p: &ProfileDto) -> MenuStatus {
-    if !p.status_editable {
-        return MenuStatus::Off;
-    }
-    let (emoji, message) = (p.status_emoji.as_deref(), p.status_message.as_deref());
-    if !has_status(emoji, message) {
-        return MenuStatus::Unset;
-    }
-    let line = [emoji, message]
-        .into_iter()
-        .flatten()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    MenuStatus::Set(line)
-}
-
-/// Keeps `profile`, read for `asked_for`, unless another account is in
+/// Keeps `editable`, read for `asked_for`, unless another account is in
 /// charge by now.
-pub fn note_profile(
-    stores: &Stores,
-    asked_for: Option<String>,
-    profile: &ProfileDto,
-    cx: &mut App,
-) {
+fn note_status_editable(stores: &Stores, asked_for: Option<String>, editable: bool, cx: &mut App) {
     if asked_for.is_none() || stores.accounts.read(cx).in_charge_id() != asked_for {
         return;
     }
-    cx.set_global(StatusCache {
+    cx.set_global(StatusFlag {
         account_id: asked_for,
-        status: menu_status(profile),
+        editable,
     });
 }
 
-fn cached_status(stores: &Stores, cx: &App) -> MenuStatus {
-    let id = stores.accounts.read(cx).in_charge_id();
-    cx.try_global::<StatusCache>()
-        .filter(|c| id.is_some() && c.account_id == id)
-        .map(|c| c.status.clone())
-        .unwrap_or_default()
-}
-
-/// Reads the status of the Open WebUI account in charge again.
-pub fn refresh_status(stores: &Stores, cx: &mut App) {
+/// Reads whether the Open WebUI account in charge may set a status.
+fn read_status_editable(stores: &Stores, cx: &mut App) {
     if setup(stores, cx) != MenuSetup::OpenWebUi {
         return;
     }
@@ -301,14 +283,15 @@ pub fn refresh_status(stores: &Stores, cx: &mut App) {
         .call::<methods::ProfileGet>(&conduit_protocol::NoParams);
     let stores = stores.clone();
     cx.spawn(async move |cx: &mut AsyncApp| match call.await {
-        Ok(profile) => cx.update(|cx| note_profile(&stores, asked_for, &profile, cx)),
+        Ok(profile) => {
+            cx.update(|cx| note_status_editable(&stores, asked_for, profile.status_editable, cx))
+        }
         Err(e) => log::info!("profile.get for the account menu: {e}"),
     })
     .detach();
 }
 
-/// Reads the status again whenever another account takes charge, so the
-/// menu has it when it opens.
+/// Reads it once for each account that takes charge.
 pub fn wire(stores: &Stores, cx: &mut App) {
     let s = stores.clone();
     let mut seen: Option<Option<String>> = None;
@@ -316,7 +299,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         let now = accounts.read(cx).in_charge_id();
         if seen.as_ref() != Some(&now) {
             seen = Some(now);
-            refresh_status(&s, cx);
+            read_status_editable(&s, cx);
         }
     })
     .detach();
@@ -342,7 +325,7 @@ pub fn facts(stores: &Stores, cx: &App) -> MenuFacts {
     };
     MenuFacts {
         setup: setup(stores, cx),
-        status: cached_status(stores, cx),
+        status_editable: status_editable(stores, cx).unwrap_or(false),
         accounts: crate::views::accounts::device_accounts(stores, cx),
         busy_account: accounts
             .busy
@@ -379,8 +362,10 @@ pub fn show(stores: &Stores, position: Point<Pixels>, window: &mut Window, cx: &
         };
     }
     menu.show(position, window, cx);
-    // For the next opening: a status set elsewhere (the web, the phone).
-    refresh_status(stores, cx);
+    // Not read yet (it failed, or has not answered): for the next opening.
+    if status_editable(stores, cx).is_none() {
+        read_status_editable(stores, cx);
+    }
 }
 
 /// Carries out `pick`, unless the account it was drawn for is no longer
@@ -395,7 +380,6 @@ pub fn run(stores: &Stores, pick: &AccountMenuPick, window: &mut Window, cx: &mu
     match &pick.pick {
         Pick::Current => {}
         Pick::EditStatus => crate::open_settings(Some(Tab::Profile), cx),
-        Pick::ClearStatus => clear_status(stores, cx),
         Pick::Switch(id) => accounts::switch_to(stores, id, window, cx),
         Pick::SignIn(id) => accounts::sign_in_to(stores, id, window, cx),
         Pick::AddAccount => crate::start_adding_account(cx),
@@ -403,47 +387,11 @@ pub fn run(stores: &Stores, pick: &AccountMenuPick, window: &mut Window, cx: &mu
     }
 }
 
-/// Settings › Profile's Clear Status: `profile.setStatus` with neither an
-/// emoji nor a message.
-fn clear_status(stores: &Stores, cx: &mut App) {
-    if cached_status(stores, cx) == MenuStatus::Off {
-        return;
-    }
-    let asked_for = stores.accounts.read(cx).in_charge_id();
-    let call = stores
-        .connection
-        .read(cx)
-        .rpc()
-        .call::<methods::ProfileSetStatus>(&crate::views::settings::profile::status_edit(
-            true,
-            String::new(),
-            String::new(),
-        ));
-    let stores = stores.clone();
-    cx.spawn(async move |cx: &mut AsyncApp| match call.await {
-        Ok(profile) => cx.update(|cx| {
-            note_profile(&stores, asked_for, &profile, cx);
-            stores.accounts.update(cx, |a, cx| a.refresh(cx));
-        }),
-        Err(e) => {
-            log::warn!("profile.setStatus: {e}");
-            cx.update(|cx| {
-                let text = cx.l10n().desktop_action_failed();
-                stores
-                    .toasts
-                    .update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
-            });
-        }
-    })
-    .detach();
-}
-
 #[cfg(test)]
 mod tests {
     use conduit_components::views::model::Backend as RowBackend;
     use conduit_protocol::{AccountChangeOutcome, AccountChangeResult};
     use gpui_kit::{Context, IntoElement, Render, TestAppContext, div};
-    use serde_json::json;
 
     use super::*;
     use crate::stores::accounts::tests::{account, list};
@@ -461,10 +409,10 @@ mod tests {
         }
     }
 
-    fn facts(setup: MenuSetup) -> MenuFacts {
+    fn facts_for(setup: MenuSetup) -> MenuFacts {
         MenuFacts {
             setup,
-            status: MenuStatus::Off,
+            status_editable: false,
             accounts: vec![row("a", true, false)],
             busy_account: None,
             busy: false,
@@ -492,9 +440,6 @@ mod tests {
                         _ => "",
                     };
                     let what = match (&label, &command) {
-                        (Label::Text(_), Command::Pick(Pick::EditStatus)) => {
-                            format!("status {label:?}")
-                        }
                         (_, Command::Pick(Pick::Current)) => "current".into(),
                         (_, Command::Pick(p)) => format!("{p:?}"),
                         (_, c) => format!("{c:?}"),
@@ -506,11 +451,11 @@ mod tests {
     }
 
     /// Each setup gets what applies to it, in the order of Open WebUI's
-    /// user menu: status, accounts, the app's items, Sign Out.
+    /// user menu: Set Status…, accounts, the app's items, Sign Out.
     #[test]
     fn the_menu_holds_what_each_setup_offers() {
         let app = ["Settings", "KeyboardShortcuts"];
-        let mut one = facts(MenuSetup::OpenWebUi);
+        let mut one = facts_for(MenuSetup::OpenWebUi);
         assert_eq!(
             shape(&one),
             [
@@ -524,7 +469,7 @@ mod tests {
             ]
         );
         // An admin, with several accounts (one signed out, one being
-        // switched to), and statuses on: none set, then one set.
+        // switched to), on a server that lets accounts set a status.
         one.admin_panel = true;
         one.accounts = vec![
             row("a", true, false),
@@ -533,7 +478,7 @@ mod tests {
         ];
         one.busy_account = Some("b".into());
         one.busy = true;
-        one.status = MenuStatus::Unset;
+        one.status_editable = true;
         assert_eq!(
             shape(&one),
             [
@@ -551,16 +496,11 @@ mod tests {
                 "SignOut(\"a\")"
             ]
         );
-        one.status = MenuStatus::Set("🌱 Planting".into());
-        assert_eq!(
-            shape(&one)[..3],
-            ["status Text(\"🌱 Planting\")", "ClearStatus", "—"]
-        );
         // LibreChat in charge: its accounts and Sign Out, no status, no
         // Admin Panel (an Open WebUI server's).
-        let mut libre = facts(MenuSetup::LibreChat);
+        let mut libre = facts_for(MenuSetup::LibreChat);
         libre.admin_panel = true;
-        libre.status = MenuStatus::Unset;
+        libre.status_editable = true;
         assert_eq!(
             shape(&libre),
             [
@@ -575,36 +515,87 @@ mod tests {
         );
         // No account to show or leave.
         for setup in [MenuSetup::Direct, MenuSetup::Hermes, MenuSetup::Other] {
-            assert_eq!(shape(&facts(setup)), app, "{setup:?}");
+            assert_eq!(shape(&facts_for(setup)), app, "{setup:?}");
         }
     }
 
-    /// The status the menu shows follows the profile's, and is offered
-    /// only where Settings › Profile offers it.
+    /// Accounts that share a name read with the detail Settings shows
+    /// for each (the email, else the host; both when that still matches);
+    /// distinct names read alone.
     #[test]
-    fn the_status_is_offered_where_profile_offers_it() {
-        let profile = |v: serde_json::Value| -> ProfileDto { serde_json::from_value(v).unwrap() };
-        let base = json!({"id": "u1", "name": "Avery", "email": "", "role": "user"});
-        let with = |extra: serde_json::Value| {
-            let mut v = base.clone();
-            v.as_object_mut()
-                .unwrap()
-                .extend(extra.as_object().unwrap().clone());
-            profile(v)
+    fn accounts_that_share_a_name_are_told_apart() {
+        let named = |id: &str, name: &str, email: &str, server: &str| Account {
+            name: name.to_string().into(),
+            email: email.to_string().into(),
+            server: server.to_string().into(),
+            ..row(id, id == "a", false)
         };
+        let menu_names = |accounts: Vec<Account>| -> Vec<String> {
+            let mut f = facts_for(MenuSetup::OpenWebUi);
+            f.accounts = accounts;
+            entries(&f)
+                .into_iter()
+                .filter_map(|e| match e {
+                    Entry::Item {
+                        label: Label::Text(name),
+                        ..
+                    } => Some(name),
+                    _ => None,
+                })
+                .collect()
+        };
+        // One name on two servers, no email.
         assert_eq!(
-            menu_status(&with(json!({"statusMessage": "Away"}))),
-            MenuStatus::Off
+            menu_names(vec![
+                named("a", "Avery", "", "chat.example.org"),
+                named("b", "Avery", "", "lab.example.net"),
+                named("c", "Casey", "", "chat.example.org"),
+            ]),
+            [
+                "Avery (chat.example.org)",
+                "Avery (lab.example.net)",
+                "Casey"
+            ]
         );
+        // One name on three servers: each row its own host.
         assert_eq!(
-            menu_status(&with(json!({"statusEditable": true, "statusMessage": " "}))),
-            MenuStatus::Unset
+            menu_names(vec![
+                named("a", "Avery", "", "chat.example.org"),
+                named("b", "Avery", "", "lab.example.net"),
+                named("c", "Avery", "", "home.example.com"),
+            ]),
+            [
+                "Avery (chat.example.org)",
+                "Avery (lab.example.net)",
+                "Avery (home.example.com)"
+            ]
         );
+        // One name on one server, two emails.
         assert_eq!(
-            menu_status(&with(
-                json!({"statusEditable": true, "statusEmoji": "🌱", "statusMessage": "Planting"})
-            )),
-            MenuStatus::Set("🌱 Planting".into())
+            menu_names(vec![
+                named("a", "Avery", "avery@example.org", "chat.example.org"),
+                named("b", "Avery", "avery.r@example.org", "chat.example.org"),
+            ]),
+            ["Avery (avery@example.org)", "Avery (avery.r@example.org)"]
+        );
+        // One name and one email on two servers.
+        assert_eq!(
+            menu_names(vec![
+                named("a", "Avery", "avery@example.org", "chat.example.org"),
+                named("b", "Avery", "avery@example.org", "lab.example.net"),
+            ]),
+            [
+                "Avery (avery@example.org, chat.example.org)",
+                "Avery (avery@example.org, lab.example.net)"
+            ]
+        );
+        // All names distinct: names alone.
+        assert_eq!(
+            menu_names(vec![
+                named("a", "Avery", "avery@example.org", "chat.example.org"),
+                named("b", "Blake", "blake@example.org", "chat.example.org"),
+            ]),
+            ["Avery", "Blake"]
         );
     }
 
@@ -735,33 +726,20 @@ mod tests {
         assert_eq!(ids, ["a", "b"], "Avery was signed out from a stale menu");
     }
 
-    /// Clear Status sends Settings › Profile's clear, and the menu offers
-    /// Set Status… next time.
+    /// Set Status… is offered exactly when the server lets the account in
+    /// charge set a status: a flag read for one account is never used for
+    /// another, and an answer that comes back after a switch is dropped.
     #[gpui_kit::test]
-    fn clear_status_clears_it_as_profile_does(cx: &mut TestAppContext) {
+    fn set_status_follows_the_account_in_charge(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        daemon.on::<methods::ProfileSetStatus>(|_| {
-            Ok(
-                json!({"id": "u1", "name": "Avery", "email": "", "role": "user",
-                      "statusEditable": true}),
-            )
-        });
-        daemon.returns::<methods::AccountsList>(list(vec![
-            account("a", "Avery", true, true),
-            account("b", "Blake", false, true),
-        ]));
         let (stores, _temp) = setup_two(&daemon, cx);
-        let set: ProfileDto = serde_json::from_value(json!({"id": "u1", "name": "Avery",
-            "email": "", "role": "user", "statusEditable": true, "statusMessage": "Away"}))
-        .unwrap();
-        cx.update(|cx| note_profile(&stores, Some("a".into()), &set, cx));
-        cx.update(|cx| assert_eq!(cached_status(&stores, cx), MenuStatus::Set("Away".into())));
-        let (_, vcx) = cx.add_window_view(move |_, _| Blank);
-        vcx.update(|window, cx| run(&stores, &pick("a", Pick::ClearStatus), window, cx));
-        vcx.run_until_parked();
-        vcx.update(|_, cx| assert_eq!(cached_status(&stores, cx), MenuStatus::Unset));
-        // A status read for Avery is not Blake's.
-        stores.accounts.update(vcx, |a, cx| {
+        let offered = |stores: &Stores, cx: &mut TestAppContext| {
+            cx.update(|cx| super::facts(stores, cx).status_editable)
+        };
+        assert!(!offered(&stores, cx), "offered before it was read");
+        cx.update(|cx| note_status_editable(&stores, Some("a".into()), true, cx));
+        assert!(offered(&stores, cx));
+        stores.accounts.update(cx, |a, cx| {
             a.adopt(
                 list(vec![
                     account("a", "Avery", false, true),
@@ -770,9 +748,11 @@ mod tests {
                 cx,
             )
         });
-        vcx.update(|_, cx| {
-            note_profile(&stores, Some("a".into()), &set, cx);
-            assert_eq!(cached_status(&stores, cx), MenuStatus::Off);
-        });
+        assert!(!offered(&stores, cx), "Avery's flag used for Blake");
+        // Avery's answer, landing after the switch.
+        cx.update(|cx| note_status_editable(&stores, Some("a".into()), true, cx));
+        assert!(!offered(&stores, cx), "a late answer for Avery kept");
+        cx.update(|cx| note_status_editable(&stores, Some("b".into()), true, cx));
+        assert!(offered(&stores, cx));
     }
 }
