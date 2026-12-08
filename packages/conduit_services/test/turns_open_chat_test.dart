@@ -25,6 +25,7 @@ import 'package:conduit_core/providers/app_providers.dart'
         isManualModelSelectionProvider,
         loadConversationProvider,
         modelsProvider,
+        optimizedStorageServiceProvider,
         selectedModelProvider,
         temporaryChatEnabledProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
@@ -267,6 +268,22 @@ void main() {
       expect(openInApp()!.id, other);
       expect(runtime.container.read(chatMessagesProvider), transcript);
       expect(provider.requests, hasLength(asked));
+    });
+
+    test('the app\'s open chat is not held for its agent cards: the app shows '
+        'them itself', () async {
+      final chatId = await chatOpenInApp('first');
+
+      await expectLater(
+        turns.holdScope(chatId),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.unsupported,
+          ),
+        ),
+      );
     });
 
     test('a host with no app of its own, as the desktop\'s daemon, refuses '
@@ -643,6 +660,50 @@ void main() {
         ),
         hasLength(1),
       );
+    });
+
+    test('a save of the app\'s temporary chat is refused once the app has '
+        'opened another, which stays as it was', () async {
+      await pickInApp();
+      final other = await chatOpenInApp('another chat');
+      final otherChat = openInApp()!;
+      runtime.container.read(activeConversationProvider.notifier).clear();
+      runtime.container.read(temporaryChatEnabledProvider.notifier).set(true);
+      final chatId = await chatOpenInApp('A passing thought');
+      runtime.container.read(temporaryChatEnabledProvider.notifier).set(false);
+      final stored = owui.chats.stored.keys.toSet();
+      // The model list read again and held: the save waits on it once it has
+      // taken the app's chat.
+      final models = owui.holdModels = Completer<void>();
+      owui.modelsAsked = Completer<void>();
+      addTearDown(() {
+        if (!models.isCompleted) models.complete();
+      });
+      await runtime.container
+          .read(optimizedStorageServiceProvider)
+          .saveLocalModels(const []);
+      runtime.container.invalidate(modelsProvider);
+
+      final saving = turns.saveTemporary(chatId);
+      await owui.modelsAsked.future;
+      runtime.container
+          .read(activeConversationProvider.notifier)
+          .set(otherChat);
+      models.complete();
+
+      await expectLater(
+        saving,
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
+      expect(openInApp()!.id, other);
+      expect(owui.chats.stored.keys.toSet(), stored);
+      expect(heard.where((e) => e.event == ConduitEvents.routeRemap), isEmpty);
     });
 
     test('an account change ends what a window showing the open chat is '

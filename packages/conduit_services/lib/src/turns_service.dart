@@ -957,6 +957,22 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return session;
   }
 
+  /// The container a request acts on [session]'s chat in, after any wait:
+  /// refused once that chat has closed meanwhile. A scope's container is
+  /// disposed with it, but the app's open chat is served from the root,
+  /// which outlives it: after the app opens another chat, the root is that
+  /// chat's, and nothing asked for the first may act there.
+  ProviderContainer _actOn(_ChatSession session) {
+    if (session.scope.isDisposed || (session.root && !_stillOpen(session))) {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        args: <String, String>{'reason': 'closed'},
+        debugMessage: 'the chat closed before this could be done',
+      );
+    }
+    return session.scope.container;
+  }
+
   _ChatSession _holdAppChat() {
     final session = _appChat ?? _openAppChat();
     session.holds++;
@@ -1170,7 +1186,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _Claim? claim;
     try {
       claim = await _requireIdle(session);
-      final scope = session.scope.container;
+      final scope = _actOn(session);
       _choose(
         scope,
         model,
@@ -1420,7 +1436,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // that a comparison's answer keeps its column's own model there: so
       // the readiness check, the selection and `turn.started` name the model
       // that answers.
-      final pick = session.scope.container.read(chatModelPickProvider);
+      final pick = _actOn(session).read(chatModelPickProvider);
       final column = request.model != null
           ? null
           : comparisonColumnModelId(
@@ -1432,7 +1448,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         request.model ?? column ?? await selectedNow?.call(),
       );
       if (!modelCanRegenerateIn(
-        session.scope.container.read(activeConversationProvider),
+        _actOn(session).read(activeConversationProvider),
         model,
       )) {
         throw RpcError(
@@ -1443,7 +1459,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       await _requireBackendFor(model);
       _choose(
-        session.scope.container,
+        _actOn(session),
         model,
         webSearch: request.webSearch,
         imageGeneration: request.imageGeneration,
@@ -1455,7 +1471,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // it, the chat's saved override; the retry goes only once both are
         // confirmed, or it would resend the rejected value.
         final cleared = await clearReasoningEffortForRetry(
-          session.scope.container,
+          _actOn(session),
           model,
         );
         if (!cleared) {
@@ -1555,7 +1571,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         final offered = conversation == null
             ? null
             : await chatActionAvailability(
-                session.scope.container,
+                _actOn(session),
                 conversation,
               );
         requireGoing();
@@ -1639,7 +1655,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final model = await _resolveModel(request.model);
       await _requireBackendFor(model);
       _choose(
-        session.scope.container,
+        _actOn(session),
         model,
         webSearch: request.webSearch,
         imageGeneration: request.imageGeneration,
@@ -1716,7 +1732,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // Never from a reply still being written.
       claim = await _requireIdle(session);
       account.require('the branch was made');
-      final scope = session.scope.container;
+      final scope = _actOn(session);
       final messages = session.scope.messages;
       final index = messages.indexWhere((m) => m.id == request.messageId);
       if (index < 0) {
@@ -1810,7 +1826,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final began = _hermes.connection.gateway;
       final bool undone;
       try {
-        undone = await undoLastHermesTurn(session.scope.container);
+        undone = await undoLastHermesTurn(_actOn(session));
       } on Object catch (error) {
         if (_hermesOutcomeUnknown(error)) {
           final refreshed = await _hermesHistoryMayHaveChanged(
@@ -2102,7 +2118,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       claim = await _requireIdle(session, deleting: true);
       // Counted or deleted for the account that asked, or not at all.
       account.require('the messages were deleted');
-      final scope = session.scope.container;
+      final scope = _actOn(session);
       final count = chatMessageIdsRemovedByDelete(
         session.scope.messages,
         request.messageIds,
@@ -2247,7 +2263,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'those answers cannot be merged',
         );
       }
-      final scope = session.scope.container;
+      final scope = _actOn(session);
       final model = target.model ?? displayed.model ?? '';
       account.require('the merge started');
       // The account it runs under: its notice, when it ends, is that
@@ -2414,7 +2430,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // Saved into the account that asked, or not at all.
       account.require('the temporary chat was saved');
       _requireOpenWebUi();
-      final scope = session.scope.container;
+      final scope = _actOn(session);
       // The app's composer keeps its own choices.
       if (!session.root) _choose(scope, model, temporary: true);
       final outcome = await saveTemporaryChat(scope);
@@ -3227,7 +3243,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final session = await _sessionFor(chatId, account: account);
     try {
       account.require('the call took the chat');
-      final scope = session.scope.container;
+      final scope = _actOn(session);
       final running = session.turn != null && !session.turn!.finished;
       if (!running) {
         _choose(
@@ -3390,7 +3406,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final session = await _sessionFor(request.chatId, account: account);
     try {
       account.require('the words were handed to the running answer');
-      final accepted = await session.scope.container
+      final accepted = await _actOn(session)
           .read(hermesBusyTurnControllerProvider)
           .submit(
             action: request.redirect
@@ -4199,7 +4215,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     try {
       final info = await _queuedInfo(session, ref.messageId);
       account.require('the queued answer was sent again');
-      final actions = session.scope.container.read(
+      final actions = _actOn(session).read(
         queuedCompletionActionsProvider,
       );
       if (ref.withoutReasoningEffort) {
@@ -4224,7 +4240,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     try {
       final info = await _queuedInfo(session, ref.messageId);
       account.require('the queued answer was removed');
-      final removed = await session.scope.container
+      final removed = await _actOn(session)
           .read(queuedCompletionActionsProvider)
           .cancel(info);
       _queuedCompletions?.followed(session.chatId ?? ref.chatId, ref.messageId);
@@ -5168,7 +5184,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // the server hands that turn the answer and it goes on, so nothing
         // new is started and the busy check does not apply.
         await resolvePersistedOpenWebUiPrompt(
-          session.scope.container,
+          _actOn(session),
           ownerConversationId: session.chatId ?? chatId,
           pending: pending,
           action: action,
@@ -5956,6 +5972,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// agent's work there between turns.
   Future<ProviderContainer> holdScope(String chatId) async {
     final session = await _sessionFor(chatId, follow: false);
+    // The app shows its open chat's agent work itself: a hold of the root
+    // would outlive the chat, the root then another chat's.
+    if (session.root) {
+      _release(session);
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        args: <String, String>{'reason': 'appChat'},
+        debugMessage: 'the app shows its open chat\'s agent work itself',
+      );
+    }
     // Held: a turn's own hold comes and goes beside this one.
     session.linger?.cancel();
     return session.scope.container;
