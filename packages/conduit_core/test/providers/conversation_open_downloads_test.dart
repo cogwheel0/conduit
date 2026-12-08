@@ -422,6 +422,18 @@ void main() {
 
         check(pulls).deepEquals(['small']);
         check(cycles).isEmpty();
+
+        // A Hermes session's chat is its gateway's: a copy stored here
+        // opens from this device, and no server is asked about its id.
+        await store('local:hermes_sess_tide');
+        final session = await container.read(
+          loadConversationProvider('local:hermes_sess_tide').future,
+        );
+        await settle();
+
+        check(session.messages.single.content).equals('hello');
+        check(pulls).deepEquals(['small']);
+        check(cycles).isEmpty();
       },
     );
 
