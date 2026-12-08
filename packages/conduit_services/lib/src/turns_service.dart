@@ -1731,7 +1731,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
         imageGeneration: request.imageGeneration,
         codeInterpreter: request.codeInterpreter,
         toolIds: request.toolIds,
-        keepContext: session.root,
       );
       return await _run(
         session,
@@ -3321,7 +3320,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
           temporary: chatId == null
               ? temporary
               : this.temporary.contains(chatId),
-          keepContext: session.root,
         );
       }
       if (chatId == null && folderId != null && folderId.isNotEmpty) {
@@ -6063,8 +6061,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
       scope.read(selectedFilterIdsProvider.notifier).set(filterIds);
     }
     // A scope's tray holds only what a request left there. The app's holds
-    // what its composer attached for a message not yet sent ([keepContext]):
-    // only a send takes that.
+    // what its composer attached for a message not yet sent. A turn that
+    // sends a message (a send, an edit sent again) goes through the core's
+    // send, which takes whatever the tray holds: emptied first, so nothing
+    // unrelated goes with it. A turn that sends none keeps it ([keepContext]).
     if (!keepContext) scope.read(contextAttachmentsProvider.notifier).clear();
     if (temporary != null) {
       scope.read(temporaryChatEnabledProvider.notifier).set(temporary);
