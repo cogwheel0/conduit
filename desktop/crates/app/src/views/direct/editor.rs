@@ -223,6 +223,10 @@ fn fingerprint(f: &DirectView, cx: &App) -> String {
 }
 
 impl SheetBody for DirectEditorSheet {
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_choice(choice, window, cx);
+    }
+
     fn footer(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let l10n = cx.l10n().clone();
         let form = self.form.read(cx);
@@ -366,9 +370,6 @@ impl Render for DirectEditorSheet {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .on_action(
-                cx.listener(|this, a: &SettingsChoice, window, cx| this.on_choice(a, window, cx)),
-            )
             .child(
                 div()
                     .flex()

@@ -2156,6 +2156,84 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     outcome: HermesSettingOutcome.refused,
     reason: HermesSettingReason.changedElsewhere,
   ),
+  'hermesGatewayTasksDto': const HermesGatewayTasksDto(
+    available: true,
+    tasks: <HermesGatewayTaskDto>[
+      HermesGatewayTaskDto(task: 'vision'),
+      HermesGatewayTaskDto(
+        task: 'compression',
+        route: HermesTaskRouteDto(
+          choice: HermesGatewayModelChoiceDto(
+            provider: 'lumen-ai',
+            model: 'lumen-7b',
+          ),
+          effort: 'high',
+        ),
+        onMainRoute: false,
+      ),
+      HermesGatewayTaskDto(
+        task: 'demo_digest',
+        label: 'Daily Digest',
+        plugin: true,
+        inheritsFrom: 'compression',
+      ),
+    ],
+  ),
+  'hermesGatewayTasksUnavailable': const HermesGatewayTasksDto(),
+  'hermesTaskRouteDto': const HermesTaskRouteDto(
+    choice: HermesGatewayModelChoiceDto(
+      provider: 'harbor-labs',
+      model: 'kestrel-mini',
+    ),
+    effort: 'minimal',
+  ),
+  'hermesGatewayTaskDto': const HermesGatewayTaskDto(
+    task: 'demo_digest',
+    label: 'Daily Digest',
+    plugin: true,
+    route: HermesTaskRouteDto(effort: 'low'),
+  ),
+  'hermesGatewayTaskSet': const HermesGatewayTaskSet(
+    task: 'title_generation',
+    target: HermesTaskRouteDto(
+      choice: HermesGatewayModelChoiceDto(
+        provider: 'harbor-labs',
+        model: 'kestrel-mini',
+      ),
+    ),
+    seen: HermesTaskRouteDto(effort: 'low'),
+    confirmed: true,
+    connection: '0a1b2c3d:2',
+  ),
+  'hermesGatewayTasksReset': const HermesGatewayTasksReset(
+    seen: <HermesGatewayTaskDto>[
+      HermesGatewayTaskDto(
+        task: 'vision',
+        route: HermesTaskRouteDto(
+          choice: HermesGatewayModelChoiceDto(
+            provider: 'harbor-labs',
+            model: 'kestrel-pro',
+          ),
+        ),
+      ),
+      HermesGatewayTaskDto(
+        task: 'voice_chat',
+        route: HermesTaskRouteDto(effort: 'none'),
+      ),
+    ],
+    connection: '0a1b2c3d:2',
+  ),
+  'hermesGatewayTasksChange': const HermesGatewayTasksChange(
+    outcome: HermesModelChangeOutcome.made,
+    current: HermesGatewayTasksDto(
+      available: true,
+      tasks: <HermesGatewayTaskDto>[HermesGatewayTaskDto(task: 'vision')],
+    ),
+  ),
+  'hermesGatewayTasksChangeConfirm': const HermesGatewayTasksChange(
+    outcome: HermesModelChangeOutcome.confirm,
+    warning: 'kestrel-contributor trains on the prompts it is sent.',
+  ),
   'hermesJobDtoScheduled': const HermesJobDto(
     id: 'j3',
     name: 'Standup',
@@ -6415,6 +6493,14 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesGatewayFallbacksChange': HermesGatewayFallbacksChange.fromJson,
       'hermesGatewayFallbacksChangeRefused':
           HermesGatewayFallbacksChange.fromJson,
+      'hermesGatewayTasksDto': HermesGatewayTasksDto.fromJson,
+      'hermesGatewayTasksUnavailable': HermesGatewayTasksDto.fromJson,
+      'hermesTaskRouteDto': HermesTaskRouteDto.fromJson,
+      'hermesGatewayTaskDto': HermesGatewayTaskDto.fromJson,
+      'hermesGatewayTaskSet': HermesGatewayTaskSet.fromJson,
+      'hermesGatewayTasksReset': HermesGatewayTasksReset.fromJson,
+      'hermesGatewayTasksChange': HermesGatewayTasksChange.fromJson,
+      'hermesGatewayTasksChangeConfirm': HermesGatewayTasksChange.fromJson,
       'hermesApprovalModeSet': HermesApprovalModeSet.fromJson,
       'hermesJobDtoScheduled': HermesJobDto.fromJson,
       'hermesJobsScheduling': HermesJobs.fromJson,

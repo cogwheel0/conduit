@@ -302,6 +302,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::stores::hermes_tasks::TaskEdit;
     use crate::stores::rpc::fake::FakeDaemon;
     use crate::views::settings::hermes_model::ModelPicker;
 
@@ -447,11 +448,12 @@ mod tests {
         });
     }
 
-    /// A change the gateway didn't keep, of the fallback list or of the
-    /// default model, holds every row of the Model section (the default,
-    /// context length, reasoning effort, speed, the list) until a read asked
-    /// after it lands; the other sections keep their own rule. Each control
-    /// is enabled exactly when its send would go.
+    /// A change the gateway didn't keep, of the fallback list, the default
+    /// model or a background task, holds every row of the Model section
+    /// (the default, context length, reasoning effort, speed, the list, the
+    /// background tasks) until a read asked after it lands; the other
+    /// sections keep their own rule. Each control is enabled exactly when
+    /// its send would go.
     #[gpui_kit::test]
     fn not_stored_holds_every_row_of_the_model_section(cx: &mut TestAppContext) {
         use crate::stores::hermes_agent_settings::{self as agent, keys};
@@ -482,10 +484,26 @@ mod tests {
                 "current": {"provider": "harbor-labs", "model": "main"},
             }))
             .unwrap();
-        for by_default in [false, true] {
+        let tasks: conduit_protocol::HermesGatewayTasksDto = serde_json::from_value(json!({
+            "available": true,
+            "tasks": [{"task": "vision", "onMainRoute": false, "route": {"choice": {"provider": "harbor-labs", "model": "a"}}}],
+        }))
+        .unwrap();
+        let task_not_stored: conduit_protocol::HermesGatewayTasksChange =
+            serde_json::from_value(json!({
+                "outcome": "refused", "reason": "notStored", "current": tasks,
+            }))
+            .unwrap();
+        let to_main = TaskEdit::Route {
+            task: "vision".into(),
+            seen: tasks.tasks[0].route.clone(),
+            target: Default::default(),
+        };
+        for cause in ["fallbacks", "default", "task"] {
+            let by_default = cause == "default";
             let (daemon, stores) = setup(
                 cx,
-                &format!("fallback-not-stored-{by_default}"),
+                &format!("fallback-not-stored-{cause}"),
                 HermesGatewayFallbacksChange {
                     outcome: HermesSettingOutcome::Refused,
                     reason: Some(HermesSettingReason::NotStored),
@@ -494,6 +512,8 @@ mod tests {
             );
             daemon.returns::<methods::HermesGatewaySettingsGet>(settings.clone());
             daemon.returns::<methods::HermesGatewayModelSet>(model_not_stored.clone());
+            daemon.returns::<methods::HermesGatewayTasksGet>(tasks.clone());
+            daemon.returns::<methods::HermesGatewayTasksSet>(task_not_stored.clone());
             stores
                 .hermes_admin
                 .update(cx, |a, cx| a.refresh_agent_settings(cx));
@@ -501,6 +521,8 @@ mod tests {
             let all_free = |a: &crate::stores::hermes_admin::HermesAdminStore| {
                 a.can_change_model()
                     && a.can_edit_fallbacks(&FallbackEdit::Add(c("d")))
+                    && a.can_edit_tasks(&to_main)
+                    && a.can_edit_tasks(&a.tasks.use_main_for_all())
                     && keys::MODEL_SECTION
                         .iter()
                         .chain(&others)
@@ -510,19 +532,25 @@ mod tests {
 
             stores.hermes_admin.update(cx, |a, cx| {
                 let drawn = a.opened();
-                if by_default {
-                    a.change_default_model(&drawn, c("d"), Some(c("main")), false, cx)
+                match cause {
+                    "default" => a
+                        .change_default_model(&drawn, c("d"), Some(c("main")), false, cx)
                         .expect("sent")
-                        .detach();
-                } else {
-                    assert!(a.change_fallbacks(&drawn, &FallbackEdit::Remove(0, c("a")), cx));
+                        .detach(),
+                    "task" => a
+                        .change_tasks(&drawn, &to_main, false, cx)
+                        .expect("sent")
+                        .detach(),
+                    _ => assert!(a.change_fallbacks(&drawn, &FallbackEdit::Remove(0, c("a")), cx)),
                 }
             });
             cx.run_until_parked();
             stores.hermes_admin.read_with(cx, |a, _| {
-                assert!(a.model_section_read_only(), "by default: {by_default}");
+                assert!(a.model_section_read_only(), "{cause}");
                 assert!(!a.can_change_model());
                 assert!(!a.can_edit_fallbacks(&FallbackEdit::Add(c("d"))));
+                assert!(!a.can_edit_tasks(&to_main), "{cause}");
+                assert!(!a.can_edit_tasks(&a.tasks.use_main_for_all()), "{cause}");
                 for key in keys::MODEL_SECTION {
                     assert!(
                         !a.can_change_agent_setting(key),
@@ -590,6 +618,121 @@ mod tests {
         assert_eq!(menu(&three, 1), ["up", "down", "—", "remove"]);
         assert_eq!(menu(&three, 2), ["up", "—", "remove"]);
         assert_eq!(menu(&read(&["a"]), 0), ["remove"]);
+    }
+
+    /// While any change of the Model section is out (the default model,
+    /// the fallback list, a background task, or one of its settings), no
+    /// other control of the section sends; the other sections still do.
+    /// Once it ends, every control is free again.
+    #[gpui_kit::test]
+    fn a_change_out_holds_every_other_control_of_the_model_section(cx: &mut TestAppContext) {
+        use crate::stores::hermes_agent_settings::{self as agent, keys};
+        let setting = |key: &str, value| conduit_protocol::HermesSettingDto {
+            key: key.into(),
+            value,
+            choices: vec![],
+        };
+        let settings = conduit_protocol::HermesSettingsDto {
+            available: true,
+            settings: vec![
+                setting(keys::CONTEXT_LENGTH, agent::number(0)),
+                setting(keys::REASONING_EFFORT, agent::text("medium")),
+                setting(keys::PERSONALITY, agent::text("helpful")),
+            ],
+        };
+        let tasks: conduit_protocol::HermesGatewayTasksDto = serde_json::from_value(json!({
+            "available": true,
+            "tasks": [{"task": "vision", "onMainRoute": false, "route": {"choice": {"provider": "harbor-labs", "model": "a"}}}],
+        }))
+        .unwrap();
+        let to_main = TaskEdit::Route {
+            task: "vision".into(),
+            seen: tasks.tasks[0].route.clone(),
+            target: Default::default(),
+        };
+        for cause in ["default", "fallbacks", "task", "context"] {
+            let (daemon, stores) = setup(cx, &format!("section-busy-{cause}"), made(&["b", "a"]));
+            daemon.returns::<methods::HermesGatewaySettingsGet>(settings.clone());
+            daemon.returns::<methods::HermesGatewayTasksGet>(tasks.clone());
+            stores
+                .hermes_admin
+                .update(cx, |a, cx| a.refresh_agent_settings(cx));
+            cx.run_until_parked();
+            // Each control, by kind; the one whose change is out is skipped.
+            let free = |a: &crate::stores::hermes_admin::HermesAdminStore, skip: &str| {
+                let mut said = vec![];
+                if skip != "default" {
+                    said.push(("default", a.can_change_model()));
+                }
+                if skip != "fallbacks" {
+                    said.push((
+                        "fallbacks add",
+                        a.can_edit_fallbacks(&FallbackEdit::Add(c("d"))),
+                    ));
+                    said.push((
+                        "fallbacks move",
+                        a.can_edit_fallbacks(&FallbackEdit::MoveUp(1, c("b"))),
+                    ));
+                }
+                if skip != "task" {
+                    said.push(("task", a.can_edit_tasks(&to_main)));
+                    said.push(("reset", a.can_edit_tasks(&a.tasks.use_main_for_all())));
+                }
+                if skip != "context" {
+                    said.push(("context", a.can_change_agent_setting(keys::CONTEXT_LENGTH)));
+                }
+                said.push(("effort", a.can_change_agent_setting(keys::REASONING_EFFORT)));
+                said
+            };
+            assert!(
+                stores
+                    .hermes_admin
+                    .read_with(cx, |a, _| free(a, ""))
+                    .iter()
+                    .all(|(_, f)| *f),
+                "{cause}: not all free before"
+            );
+            let holds: Vec<Box<dyn std::any::Any>> = vec![
+                Box::new(daemon.hold::<methods::HermesGatewayModelSet>()),
+                Box::new(daemon.hold::<methods::HermesGatewayFallbacksSet>()),
+                Box::new(daemon.hold::<methods::HermesGatewayTasksSet>()),
+                Box::new(daemon.hold::<methods::HermesGatewaySettingsSet>()),
+            ];
+            stores.hermes_admin.update(cx, |a, cx| {
+                let drawn = a.opened();
+                match cause {
+                    "default" => a
+                        .change_default_model(&drawn, c("d"), Some(c("main")), false, cx)
+                        .expect("sent")
+                        .detach(),
+                    "fallbacks" => {
+                        assert!(a.change_fallbacks(&drawn, &FallbackEdit::Remove(0, c("a")), cx))
+                    }
+                    "task" => a
+                        .change_tasks(&drawn, &to_main, false, cx)
+                        .expect("sent")
+                        .detach(),
+                    _ => assert!(a.change_agent_setting(
+                        &drawn,
+                        keys::CONTEXT_LENGTH,
+                        agent::number(8192),
+                        agent::number(0),
+                        cx
+                    )),
+                }
+            });
+            stores.hermes_admin.read_with(cx, |a, _| {
+                for (control, f) in free(a, cause) {
+                    assert!(!f, "{cause} out: {control} still free");
+                }
+                assert!(
+                    a.can_change_agent_setting(keys::PERSONALITY),
+                    "{cause}: Chat held"
+                );
+            });
+            drop(holds);
+            cx.run_until_parked();
+        }
     }
 
     /// Add Fallback Model… offers neither the default nor a model listed,

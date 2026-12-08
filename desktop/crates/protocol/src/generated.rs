@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.122.0";
+pub const PROTOCOL_VERSION: &str = "1.123.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -10037,6 +10037,106 @@ pub struct HermesGatewayFallbacksChange {
     /// unsent after a read); null when none came.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current: Option<HermesGatewayFallbacksDto>,
+}
+
+/// What a background task of a Hermes gateway uses, as shown: a model
+/// (`choice`; null is the main model) and an effort (`effort`; null is the
+/// main model's). Only a provider, a model and an effort: what else the
+/// task's slot holds (its key, endpoint, wire) never leaves core.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesTaskRouteDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<HermesGatewayModelChoiceDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+/// A background task of a Hermes gateway: Hermes's name for it (`task`),
+/// a plugin's label for its own task (cleaned; null for a built-in, which
+/// the app names), and the task a plugin's task follows while it uses the
+/// main model (`inheritsFrom`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesGatewayTaskDto {
+    pub task: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub plugin: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherits_from: Option<String>,
+    #[serde(default)]
+    pub route: HermesTaskRouteDto,
+    /// Whether it uses what it uses on the main model: no model of its own
+    /// and the effort Hermes ships for it. Use Main Model for All changes a
+    /// task only when not.
+    #[serde(default = "default_hermes_gateway_task_dto_on_main_route")]
+    pub on_main_route: bool,
+}
+
+fn default_hermes_gateway_task_dto_on_main_route() -> bool {
+    true
+}
+
+/// Reply to `hermes.gatewayTasks.get`: the gateway's background tasks, in
+/// its order. Unavailable on an API server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesGatewayTasksDto {
+    #[serde(default)]
+    pub available: bool,
+    #[serde(default)]
+    pub tasks: Vec<HermesGatewayTaskDto>,
+}
+
+/// Params for `hermes.gatewayTasks.set`: make `task` use `target` where it
+/// showed `seen` (`confirmed`: after the gateway asked, and Yes was said),
+/// for the connection named `connection` (refused when none or another is
+/// in use).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesGatewayTaskSet {
+    pub task: String,
+    #[serde(default)]
+    pub target: HermesTaskRouteDto,
+    #[serde(default)]
+    pub seen: HermesTaskRouteDto,
+    #[serde(default)]
+    pub confirmed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
+/// Params for `hermes.gatewayTasks.useMainForAll`: make every task use
+/// the main model, if the tasks are still the ones shown (`seen`, each
+/// with its route), for the connection named `connection`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesGatewayTasksReset {
+    #[serde(default)]
+    pub seen: Vec<HermesGatewayTaskDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
+/// How a change of the background tasks ended, decided from a read made
+/// after it (`HermesModelChangeOutcome` and `HermesModelChangeReason` as
+/// for the default model).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesGatewayTasksChange {
+    pub outcome: HermesModelChangeOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<HermesModelChangeReason>,
+    /// The tasks as read after the change (or before it, when refused
+    /// unsent after a read); null when none came.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<HermesGatewayTasksDto>,
+    /// With `HermesModelChangeOutcome.confirm`: the gateway's own words,
+    /// cleaned and bounded, shown as plain text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 /// A Bot Mode bot: a Hermes profile the gateway marks as a bot, with its
@@ -23487,6 +23587,39 @@ pub mod methods {
         type Result = super::HermesGatewayFallbacksChange;
     }
 
+    /// The models the gateway's background tasks use, a change of one task,
+    /// and every task back on the main model.
+    ///
+    /// `hermes.gatewayTasks.get`: no params -> HermesGatewayTasksDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesGatewayTasksGet;
+
+    impl RpcMethod for HermesGatewayTasksGet {
+        const NAME: &'static str = "hermes.gatewayTasks.get";
+        type Params = NoParams;
+        type Result = super::HermesGatewayTasksDto;
+    }
+
+    /// `hermes.gatewayTasks.set`: HermesGatewayTaskSet -> HermesGatewayTasksChange.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesGatewayTasksSet;
+
+    impl RpcMethod for HermesGatewayTasksSet {
+        const NAME: &'static str = "hermes.gatewayTasks.set";
+        type Params = super::HermesGatewayTaskSet;
+        type Result = super::HermesGatewayTasksChange;
+    }
+
+    /// `hermes.gatewayTasks.useMainForAll`: HermesGatewayTasksReset -> HermesGatewayTasksChange.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesGatewayTasksUseMainForAll;
+
+    impl RpcMethod for HermesGatewayTasksUseMainForAll {
+        const NAME: &'static str = "hermes.gatewayTasks.useMainForAll";
+        type Params = super::HermesGatewayTasksReset;
+        type Result = super::HermesGatewayTasksChange;
+    }
+
     /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
     /// Gateway's).
     ///
@@ -26625,6 +26758,21 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("HermesGatewayFallbacksChange"),
     },
     MethodSpec {
+        name: "hermes.gatewayTasks.get",
+        params: None,
+        result: Some("HermesGatewayTasksDto"),
+    },
+    MethodSpec {
+        name: "hermes.gatewayTasks.set",
+        params: Some("HermesGatewayTaskSet"),
+        result: Some("HermesGatewayTasksChange"),
+    },
+    MethodSpec {
+        name: "hermes.gatewayTasks.useMainForAll",
+        params: Some("HermesGatewayTasksReset"),
+        result: Some("HermesGatewayTasksChange"),
+    },
+    MethodSpec {
         name: "hermes.jobs.runs",
         params: Some("HermesJobRef"),
         result: Some("HermesSessions"),
@@ -28377,6 +28525,11 @@ pub mod conformance {
         "HermesGatewayModelDto",
         "HermesGatewayModelOptionDto",
         "HermesGatewayModelSet",
+        "HermesGatewayTaskDto",
+        "HermesGatewayTaskSet",
+        "HermesGatewayTasksChange",
+        "HermesGatewayTasksDto",
+        "HermesGatewayTasksReset",
         "HermesJobDto",
         "HermesJobEdit",
         "HermesJobNotice",
@@ -28450,6 +28603,7 @@ pub mod conformance {
         "HermesSubagentDto",
         "HermesSubagentOutputDto",
         "HermesSubagentRef",
+        "HermesTaskRouteDto",
         "HermesTestResult",
         "HermesToggle",
         "HermesTokenTotalsDto",
@@ -29180,6 +29334,11 @@ pub mod conformance {
             "HermesGatewayModelDto" => roundtrip::<super::HermesGatewayModelDto>(json),
             "HermesGatewayModelOptionDto" => roundtrip::<super::HermesGatewayModelOptionDto>(json),
             "HermesGatewayModelSet" => roundtrip::<super::HermesGatewayModelSet>(json),
+            "HermesGatewayTaskDto" => roundtrip::<super::HermesGatewayTaskDto>(json),
+            "HermesGatewayTaskSet" => roundtrip::<super::HermesGatewayTaskSet>(json),
+            "HermesGatewayTasksChange" => roundtrip::<super::HermesGatewayTasksChange>(json),
+            "HermesGatewayTasksDto" => roundtrip::<super::HermesGatewayTasksDto>(json),
+            "HermesGatewayTasksReset" => roundtrip::<super::HermesGatewayTasksReset>(json),
             "HermesJobDto" => roundtrip::<super::HermesJobDto>(json),
             "HermesJobEdit" => roundtrip::<super::HermesJobEdit>(json),
             "HermesJobNotice" => roundtrip::<super::HermesJobNotice>(json),
@@ -29255,6 +29414,7 @@ pub mod conformance {
             "HermesSubagentDto" => roundtrip::<super::HermesSubagentDto>(json),
             "HermesSubagentOutputDto" => roundtrip::<super::HermesSubagentOutputDto>(json),
             "HermesSubagentRef" => roundtrip::<super::HermesSubagentRef>(json),
+            "HermesTaskRouteDto" => roundtrip::<super::HermesTaskRouteDto>(json),
             "HermesTestResult" => roundtrip::<super::HermesTestResult>(json),
             "HermesToggle" => roundtrip::<super::HermesToggle>(json),
             "HermesTokenTotalsDto" => roundtrip::<super::HermesTokenTotalsDto>(json),

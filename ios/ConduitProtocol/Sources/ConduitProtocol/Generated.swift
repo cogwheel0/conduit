@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.122.0"
+public let protocolVersion = "1.123.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -23938,6 +23938,267 @@ public struct HermesGatewayFallbacksChange: Codable, Equatable, Sendable {
     try container.encode(self.outcome, forKey: .outcome)
     try container.encodeIfPresent(self.reason, forKey: .reason)
     try container.encodeIfPresent(self.current, forKey: .current)
+  }
+}
+
+/// What a background task of a Hermes gateway uses, as shown: a model
+/// ([choice]; null is the main model) and an effort ([effort]; null is the
+/// main model's). Only a provider, a model and an effort: what else the
+/// task's slot holds (its key, endpoint, wire) never leaves core.
+public struct HermesTaskRouteDto: Codable, Equatable, Sendable {
+  public var choice: HermesGatewayModelChoiceDto?
+  public var effort: String?
+
+  public init(
+    choice: HermesGatewayModelChoiceDto? = nil,
+    effort: String? = nil
+  ) {
+    self.choice = choice
+    self.effort = effort
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case choice
+    case effort
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.choice = try container.decodeIfPresent(HermesGatewayModelChoiceDto.self, forKey: .choice)
+    self.effort = try container.decodeIfPresent(String.self, forKey: .effort)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.choice, forKey: .choice)
+    try container.encodeIfPresent(self.effort, forKey: .effort)
+  }
+}
+
+/// A background task of a Hermes gateway: Hermes's name for it ([task]),
+/// a plugin's label for its own task (cleaned; null for a built-in, which
+/// the app names), and the task a plugin's task follows while it uses the
+/// main model ([inheritsFrom]).
+public struct HermesGatewayTaskDto: Codable, Equatable, Sendable {
+  public var task: String
+  public var label: String?
+  public var plugin: Bool
+  public var inheritsFrom: String?
+  public var route: HermesTaskRouteDto
+  /// Whether it uses what it uses on the main model: no model of its own
+  /// and the effort Hermes ships for it. Use Main Model for All changes a
+  /// task only when not.
+  public var onMainRoute: Bool
+
+  public init(
+    task: String,
+    label: String? = nil,
+    plugin: Bool = false,
+    inheritsFrom: String? = nil,
+    route: HermesTaskRouteDto = HermesTaskRouteDto(),
+    onMainRoute: Bool = true
+  ) {
+    self.task = task
+    self.label = label
+    self.plugin = plugin
+    self.inheritsFrom = inheritsFrom
+    self.route = route
+    self.onMainRoute = onMainRoute
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case task
+    case label
+    case plugin
+    case inheritsFrom
+    case route
+    case onMainRoute
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.task = try container.decode(String.self, forKey: .task)
+    self.label = try container.decodeIfPresent(String.self, forKey: .label)
+    self.plugin = try container.decodeIfPresent(Bool.self, forKey: .plugin) ?? false
+    self.inheritsFrom = try container.decodeIfPresent(String.self, forKey: .inheritsFrom)
+    self.route = try container.decodeIfPresent(HermesTaskRouteDto.self, forKey: .route) ?? HermesTaskRouteDto()
+    self.onMainRoute = try container.decodeIfPresent(Bool.self, forKey: .onMainRoute) ?? true
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.task, forKey: .task)
+    try container.encodeIfPresent(self.label, forKey: .label)
+    try container.encode(self.plugin, forKey: .plugin)
+    try container.encodeIfPresent(self.inheritsFrom, forKey: .inheritsFrom)
+    try container.encode(self.route, forKey: .route)
+    try container.encode(self.onMainRoute, forKey: .onMainRoute)
+  }
+}
+
+/// Reply to `hermes.gatewayTasks.get`: the gateway's background tasks, in
+/// its order. Unavailable on an API server.
+public struct HermesGatewayTasksDto: Codable, Equatable, Sendable {
+  public var available: Bool
+  public var tasks: [HermesGatewayTaskDto]
+
+  public init(
+    available: Bool = false,
+    tasks: [HermesGatewayTaskDto] = []
+  ) {
+    self.available = available
+    self.tasks = tasks
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case available
+    case tasks
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+    self.tasks = try container.decodeIfPresent([HermesGatewayTaskDto].self, forKey: .tasks) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.available, forKey: .available)
+    try container.encode(self.tasks, forKey: .tasks)
+  }
+}
+
+/// Params for `hermes.gatewayTasks.set`: make [task] use [target] where it
+/// showed [seen] ([confirmed]: after the gateway asked, and Yes was said),
+/// for the connection named [connection] (refused when none or another is
+/// in use).
+public struct HermesGatewayTaskSet: Codable, Equatable, Sendable {
+  public var task: String
+  public var target: HermesTaskRouteDto
+  public var seen: HermesTaskRouteDto
+  public var confirmed: Bool
+  public var connection: String?
+
+  public init(
+    task: String,
+    target: HermesTaskRouteDto = HermesTaskRouteDto(),
+    seen: HermesTaskRouteDto = HermesTaskRouteDto(),
+    confirmed: Bool = false,
+    connection: String? = nil
+  ) {
+    self.task = task
+    self.target = target
+    self.seen = seen
+    self.confirmed = confirmed
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case task
+    case target
+    case seen
+    case confirmed
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.task = try container.decode(String.self, forKey: .task)
+    self.target = try container.decodeIfPresent(HermesTaskRouteDto.self, forKey: .target) ?? HermesTaskRouteDto()
+    self.seen = try container.decodeIfPresent(HermesTaskRouteDto.self, forKey: .seen) ?? HermesTaskRouteDto()
+    self.confirmed = try container.decodeIfPresent(Bool.self, forKey: .confirmed) ?? false
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.task, forKey: .task)
+    try container.encode(self.target, forKey: .target)
+    try container.encode(self.seen, forKey: .seen)
+    try container.encode(self.confirmed, forKey: .confirmed)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// Params for `hermes.gatewayTasks.useMainForAll`: make every task use
+/// the main model, if the tasks are still the ones shown ([seen], each
+/// with its route), for the connection named [connection].
+public struct HermesGatewayTasksReset: Codable, Equatable, Sendable {
+  public var seen: [HermesGatewayTaskDto]
+  public var connection: String?
+
+  public init(
+    seen: [HermesGatewayTaskDto] = [],
+    connection: String? = nil
+  ) {
+    self.seen = seen
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case seen
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.seen = try container.decodeIfPresent([HermesGatewayTaskDto].self, forKey: .seen) ?? []
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.seen, forKey: .seen)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// How a change of the background tasks ended, decided from a read made
+/// after it ([HermesModelChangeOutcome] and [HermesModelChangeReason] as
+/// for the default model).
+public struct HermesGatewayTasksChange: Codable, Equatable, Sendable {
+  public var outcome: HermesModelChangeOutcome
+  public var reason: HermesModelChangeReason?
+  /// The tasks as read after the change (or before it, when refused
+  /// unsent after a read); null when none came.
+  public var current: HermesGatewayTasksDto?
+  /// With `HermesModelChangeOutcome.confirm`: the gateway's own words,
+  /// cleaned and bounded, shown as plain text.
+  public var warning: String?
+
+  public init(
+    outcome: HermesModelChangeOutcome,
+    reason: HermesModelChangeReason? = nil,
+    current: HermesGatewayTasksDto? = nil,
+    warning: String? = nil
+  ) {
+    self.outcome = outcome
+    self.reason = reason
+    self.current = current
+    self.warning = warning
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case reason
+    case current
+    case warning
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(HermesModelChangeOutcome.self, forKey: .outcome)
+    self.reason = try container.decodeIfPresent(HermesModelChangeReason.self, forKey: .reason)
+    self.current = try container.decodeIfPresent(HermesGatewayTasksDto.self, forKey: .current)
+    self.warning = try container.decodeIfPresent(String.self, forKey: .warning)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.reason, forKey: .reason)
+    try container.encodeIfPresent(self.current, forKey: .current)
+    try container.encodeIfPresent(self.warning, forKey: .warning)
   }
 }
 
@@ -48441,6 +48702,30 @@ public enum Methods {
     public typealias Result = ConduitProtocol.HermesGatewayFallbacksChange
   }
 
+  /// The models the gateway's background tasks use, a change of one task,
+  /// and every task back on the main model.
+  ///
+  /// `hermes.gatewayTasks.get`: no params -> HermesGatewayTasksDto.
+  public enum HermesGatewayTasksGet: ConduitMethod {
+    public static let name = "hermes.gatewayTasks.get"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.HermesGatewayTasksDto
+  }
+
+  /// `hermes.gatewayTasks.set`: HermesGatewayTaskSet -> HermesGatewayTasksChange.
+  public enum HermesGatewayTasksSet: ConduitMethod {
+    public static let name = "hermes.gatewayTasks.set"
+    public typealias Params = ConduitProtocol.HermesGatewayTaskSet
+    public typealias Result = ConduitProtocol.HermesGatewayTasksChange
+  }
+
+  /// `hermes.gatewayTasks.useMainForAll`: HermesGatewayTasksReset -> HermesGatewayTasksChange.
+  public enum HermesGatewayTasksUseMainForAll: ConduitMethod {
+    public static let name = "hermes.gatewayTasks.useMainForAll"
+    public typealias Params = ConduitProtocol.HermesGatewayTasksReset
+    public typealias Result = ConduitProtocol.HermesGatewayTasksChange
+  }
+
   /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
   /// Gateway's).
   ///
@@ -49699,6 +49984,9 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.gatewayModel.set", params: "HermesGatewayModelSet", result: "HermesGatewayModelChange"),
   MethodSpec(name: "hermes.gatewayFallbacks.get", params: nil, result: "HermesGatewayFallbacksDto"),
   MethodSpec(name: "hermes.gatewayFallbacks.set", params: "HermesGatewayFallbacksSet", result: "HermesGatewayFallbacksChange"),
+  MethodSpec(name: "hermes.gatewayTasks.get", params: nil, result: "HermesGatewayTasksDto"),
+  MethodSpec(name: "hermes.gatewayTasks.set", params: "HermesGatewayTaskSet", result: "HermesGatewayTasksChange"),
+  MethodSpec(name: "hermes.gatewayTasks.useMainForAll", params: "HermesGatewayTasksReset", result: "HermesGatewayTasksChange"),
   MethodSpec(name: "hermes.jobs.runs", params: "HermesJobRef", result: "HermesSessions"),
   MethodSpec(name: "hermes.jobs.stop", params: "HermesJobRef", result: "HermesJobs"),
   MethodSpec(name: "hermes.jobs.delivery", params: nil, result: "HermesDeliveryOptions"),
@@ -50834,6 +51122,11 @@ public enum Conformance {
     "HermesGatewayModelDto",
     "HermesGatewayModelOptionDto",
     "HermesGatewayModelSet",
+    "HermesGatewayTaskDto",
+    "HermesGatewayTaskSet",
+    "HermesGatewayTasksChange",
+    "HermesGatewayTasksDto",
+    "HermesGatewayTasksReset",
     "HermesJobDto",
     "HermesJobEdit",
     "HermesJobNotice",
@@ -50907,6 +51200,7 @@ public enum Conformance {
     "HermesSubagentDto",
     "HermesSubagentOutputDto",
     "HermesSubagentRef",
+    "HermesTaskRouteDto",
     "HermesTestResult",
     "HermesToggle",
     "HermesTokenTotalsDto",
@@ -51621,6 +51915,11 @@ public enum Conformance {
     case "HermesGatewayModelDto": return try json.roundTrip(HermesGatewayModelDto.self)
     case "HermesGatewayModelOptionDto": return try json.roundTrip(HermesGatewayModelOptionDto.self)
     case "HermesGatewayModelSet": return try json.roundTrip(HermesGatewayModelSet.self)
+    case "HermesGatewayTaskDto": return try json.roundTrip(HermesGatewayTaskDto.self)
+    case "HermesGatewayTaskSet": return try json.roundTrip(HermesGatewayTaskSet.self)
+    case "HermesGatewayTasksChange": return try json.roundTrip(HermesGatewayTasksChange.self)
+    case "HermesGatewayTasksDto": return try json.roundTrip(HermesGatewayTasksDto.self)
+    case "HermesGatewayTasksReset": return try json.roundTrip(HermesGatewayTasksReset.self)
     case "HermesJobDto": return try json.roundTrip(HermesJobDto.self)
     case "HermesJobEdit": return try json.roundTrip(HermesJobEdit.self)
     case "HermesJobNotice": return try json.roundTrip(HermesJobNotice.self)
@@ -51694,6 +51993,7 @@ public enum Conformance {
     case "HermesSubagentDto": return try json.roundTrip(HermesSubagentDto.self)
     case "HermesSubagentOutputDto": return try json.roundTrip(HermesSubagentOutputDto.self)
     case "HermesSubagentRef": return try json.roundTrip(HermesSubagentRef.self)
+    case "HermesTaskRouteDto": return try json.roundTrip(HermesTaskRouteDto.self)
     case "HermesTestResult": return try json.roundTrip(HermesTestResult.self)
     case "HermesToggle": return try json.roundTrip(HermesToggle.self)
     case "HermesTokenTotalsDto": return try json.roundTrip(HermesTokenTotalsDto.self)

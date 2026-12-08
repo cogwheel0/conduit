@@ -53,8 +53,6 @@ pub fn popup(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    let t = cx.conduit().clone();
-    let r = t.roles;
     let shown = choices
         .iter()
         .find(|c| c.value == selected)
@@ -62,6 +60,46 @@ pub fn popup(
         .unwrap_or_else(|| selected.to_string());
     let menu_id = menu.to_string();
     let chosen = selected.to_string();
+    popup_menu(
+        menu,
+        label,
+        &shown,
+        disabled,
+        Rc::new(move || {
+            let mut native = NativeMenu::new();
+            for choice in &choices {
+                if choice.separated {
+                    native = native.separator();
+                }
+                native = native.menu_with_check(
+                    choice.label.clone(),
+                    choice.value == chosen,
+                    Box::new(SettingsChoice {
+                        menu: menu_id.clone(),
+                        value: choice.value.clone(),
+                    }),
+                );
+            }
+            native
+        }),
+        window,
+        cx,
+    )
+}
+
+/// [`popup`] showing `shown`, whose click opens the menu `build` makes
+/// (one with submenus, say).
+pub fn popup_menu(
+    menu: &str,
+    label: &str,
+    shown: &str,
+    disabled: bool,
+    build: Rc<dyn Fn() -> NativeMenu>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let t = cx.conduit().clone();
+    let r = t.roles;
     let el = div()
         .id(ElementId::Name(format!("popup-{menu}").into()))
         .role(gpui_kit::Role::ComboBox)
@@ -82,7 +120,12 @@ pub fn popup(
         .text_size(px(t.metrics.control))
         .text_color(r.text)
         .when(disabled, |d| d.opacity(0.45))
-        .child(div().min_w_0().truncate().child(SharedString::from(shown)))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(SharedString::from(shown.to_string())),
+        )
         .child(icon(IconName::ChevronsUpDown, 13., r.text_subtle));
     if disabled {
         return el;
@@ -90,21 +133,7 @@ pub fn popup(
     el.cursor_pointer()
         .hover(|s| s.bg(conduit_components::views::kit::field_fill_hover(&t)))
         .on_click(move |_, window, cx| {
-            let mut native = NativeMenu::new();
-            for choice in &choices {
-                if choice.separated {
-                    native = native.separator();
-                }
-                native = native.menu_with_check(
-                    choice.label.clone(),
-                    choice.value == chosen,
-                    Box::new(SettingsChoice {
-                        menu: menu_id.clone(),
-                        value: choice.value.clone(),
-                    }),
-                );
-            }
-            native.show(window.mouse_position(), window, cx);
+            build().show(window.mouse_position(), window, cx);
         })
         .keyboard_control(Ring::Outset(f32::from(t.control_radius())), window, cx)
 }
