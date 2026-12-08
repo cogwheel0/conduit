@@ -126,8 +126,12 @@ public final class HermesConnectionsModel: ObservableObject {
       let answer = try await client.call(Methods.HermesConnectionsActivate.self, HermesRef(id: id))
       show(answer, answering: request)
     } catch {
-      // Said for the last pick only: an older one was given up for it.
-      if pick == picks { switchFailed = true }
+      // Said for the last pick only: an older one was given up for it. The
+      // pill stops naming what was refused, and it can be picked again.
+      if pick == picks {
+        switchFailed = true
+        picked = nil
+      }
       unsure = true
     }
     onTheirWay -= 1

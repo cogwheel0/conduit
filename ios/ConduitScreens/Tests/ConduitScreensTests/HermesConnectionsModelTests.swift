@@ -193,6 +193,7 @@ final class HermesConnectionsModelTests: XCTestCase {
     await second.value
     await settle()
     XCTAssertTrue(model.switchFailed)
+    XCTAssertEqual(model.current?.name, "Greenhouse", "not the connection that was refused")
     XCTAssertEqual(switched, 0, "the host may still be switching to the older pick")
     XCTAssertEqual(host.count(Methods.HermesConnectionsList.self), 1, "and nothing is read yet")
 
