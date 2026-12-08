@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
 /// Where a saved Hermes connection's display name came from.
 ///
@@ -47,6 +48,7 @@ final class HermesConnectionProfile {
     this.desktopAuthKind = HermesDesktopAuthKind.legacyToken,
     this.desktopProfile = 'default',
     this.allowSelfSignedCertificates = false,
+    this.tailscaleRouting = ServerTailscaleRouting.auto,
     this.plainHttpConsentOrigin,
     this.lastUsedAt,
   });
@@ -59,6 +61,7 @@ final class HermesConnectionProfile {
   final HermesDesktopAuthKind desktopAuthKind;
   final String desktopProfile;
   final bool allowSelfSignedCertificates;
+  final ServerTailscaleRouting tailscaleRouting;
 
   /// The origin the user agreed to send credentials to without encryption
   /// (`HermesConfig.plainHttpConsentOrigin`).
@@ -122,6 +125,7 @@ final class HermesConnectionProfile {
     HermesDesktopAuthKind? desktopAuthKind,
     String? desktopProfile,
     bool? allowSelfSignedCertificates,
+    ServerTailscaleRouting? tailscaleRouting,
     Object? plainHttpConsentOrigin = _unset,
     String? documentTrustPrincipalId,
     DateTime? lastUsedAt,
@@ -135,6 +139,7 @@ final class HermesConnectionProfile {
     desktopProfile: desktopProfile ?? this.desktopProfile,
     allowSelfSignedCertificates:
         allowSelfSignedCertificates ?? this.allowSelfSignedCertificates,
+    tailscaleRouting: tailscaleRouting ?? this.tailscaleRouting,
     plainHttpConsentOrigin: identical(plainHttpConsentOrigin, _unset)
         ? this.plainHttpConsentOrigin
         : plainHttpConsentOrigin as String?,
@@ -152,6 +157,8 @@ final class HermesConnectionProfile {
     'desktop_auth_kind': desktopAuthKind.name,
     'desktop_profile': desktopProfile,
     'allow_self_signed_certificates': allowSelfSignedCertificates,
+    if (tailscaleRouting != ServerTailscaleRouting.auto)
+      'tailscale_routing': tailscaleRouting.storageValue,
     // Written even when null: a row without it was saved before connections
     // asked, and keeps working (see [fromJson]).
     'plain_http_consent_origin': plainHttpConsentOrigin,
@@ -199,6 +206,9 @@ final class HermesConnectionProfile {
       desktopProfile: desktopProfile,
       allowSelfSignedCertificates:
           value['allow_self_signed_certificates'] == true,
+      tailscaleRouting: ServerTailscaleRouting.fromStorage(
+        value['tailscale_routing'],
+      ),
       // A connection saved before connections asked was already in use over
       // its URL: it keeps that origin's consent rather than stopping.
       plainHttpConsentOrigin: !value.containsKey('plain_http_consent_origin')

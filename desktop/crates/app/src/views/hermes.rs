@@ -171,6 +171,11 @@ impl HermesView {
             // Kept as saved: this form signs in natively.
             legacy_token: None,
             allow_self_signed_certificates: self.self_signed,
+            tailscale_routing: self
+                .saved
+                .as_ref()
+                .map(|s| s.tailscale_routing.clone())
+                .unwrap_or_else(|| "auto".into()),
             // Onboarding's choice makes Hermes the backend the app is used
             // through (the core's preferred backend), as on a phone.
             onboarding: self.onboarding,

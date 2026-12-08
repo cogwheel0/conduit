@@ -445,6 +445,7 @@ impl ServerSheet {
             name,
             url: String::new(),
             allow_self_signed_certificates: false,
+            tailscale_routing: "auto".into(),
             mtls_certificate_chain_pem: None,
             mtls_certificate_label: None,
             mtls_private_key_pem: None,
@@ -498,6 +499,7 @@ impl ServerSheet {
                     .unwrap_or_default(),
                 url: first.url.clone(),
                 allow_self_signed_certificates: first.allow_self_signed_certificates,
+                tailscale_routing: first.tailscale_routing.clone(),
                 mtls_certificate_chain_pem: None,
                 mtls_certificate_label: None,
                 mtls_private_key_pem: None,
@@ -1107,6 +1109,7 @@ impl AddressEditor {
             label.update(cx, |i, cx| i.set_value(title, window, cx));
             url.update(cx, |i, cx| i.set_value(address, window, cx));
             adv.self_signed = a.allow_self_signed_certificates;
+            adv.tailscale_routing = a.tailscale_routing.clone();
             if a.has_mutual_tls_credentials {
                 // Kept: named, never sent back (an empty text).
                 adv.certificate = Some(PemFile {
@@ -1198,10 +1201,11 @@ impl AddressEditor {
             .map(|r| format!("{}={}", forms::raw(&r.name, cx), forms::raw(&r.value, cx)))
             .collect();
         format!(
-            "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}",
+            "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}",
             forms::raw(&self.label, cx),
             forms::raw(&self.url, cx),
             a.self_signed,
+            a.tailscale_routing,
             file(&a.certificate),
             file(&a.private_key),
             forms::raw(&a.key_password, cx),
@@ -1242,6 +1246,7 @@ impl AddressEditor {
             url: forms::text(&self.url, cx),
             label: forms::text(&self.label, cx),
             allow_self_signed_certificates: a.self_signed,
+            tailscale_routing: a.tailscale_routing.clone(),
             headers,
             mtls_certificate_chain_pem: certificate.as_ref().map(|f| f.pem.clone()),
             mtls_certificate_label: certificate.map(|f| f.label),
@@ -2012,6 +2017,27 @@ mod tests {
         assert_eq!(label, "Office", "typing went in while Save was out");
     }
 
+    #[gpui_kit::test]
+    fn an_address_keeps_and_sends_its_tailscale_routing(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let mut addresses = seed_lab();
+        addresses.addresses[1].tailscale_routing = "always".into();
+        daemon.returns::<methods::ServersAddressesList>(addresses);
+        open_seed_lab(&stores, vcx);
+        on_sheet::<ServerSheet>(vcx, |s, w, cx| s.edit(Some("e2"), w, cx));
+        vcx.run_until_parked();
+        on_sheet::<ServerSheet>(vcx, |s, _, cx| {
+            let editor = s.editor.clone().expect("the editor is open");
+            editor.update(cx, |e, cx| {
+                assert!(!e.is_dirty(cx), "opening changed nothing");
+                assert_eq!(e.form(cx).tailscale_routing, "always");
+                e.adv.tailscale_routing = "never".into();
+                assert!(e.is_dirty(cx), "a routing change is a change");
+                assert_eq!(e.form(cx).tailscale_routing, "never");
+            });
+        });
+    }
+
     fn ids(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
     }
@@ -2033,6 +2059,7 @@ mod tests {
             label: Some("  ".into()),
             in_use: false,
             allow_self_signed_certificates: false,
+            tailscale_routing: "auto".into(),
             custom_header_names: vec![],
             has_mutual_tls_credentials: false,
             mtls_certificate_label: None,

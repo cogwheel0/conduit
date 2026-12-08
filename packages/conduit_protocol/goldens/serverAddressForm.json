@@ -2,6 +2,7 @@
   "url": "chat.home.example.net:8080",
   "label": "Tailnet",
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "headers": [
     {
       "name": "X-Conduit-Tenant"

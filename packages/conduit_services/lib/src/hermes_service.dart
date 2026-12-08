@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart'
@@ -187,6 +188,7 @@ final class HermesService {
       desktopAuthKind: config.desktopAuthKind.name,
       desktopSignedIn: config.desktopCredentials?.nativeTokens != null,
       allowSelfSignedCertificates: config.allowSelfSignedCertificates,
+      tailscaleRouting: config.tailscaleRouting.storageValue,
       // Not before its sign-in: counted usable, onboarding went straight on
       // to a chat whose every message failed as "couldn't connect", with
       // the sign-in button left behind on a page nobody was sent to.
@@ -204,6 +206,9 @@ final class HermesService {
         desktopAuthKind: _authKind(edit.desktopAuthKind),
         desktopProfile: edit.desktopProfile,
         allowSelfSignedCertificates: edit.allowSelfSignedCertificates,
+        tailscaleRouting: ServerTailscaleRouting.fromStorage(
+          edit.tailscaleRouting,
+        ),
         apiKeyChanged: edit.apiKey != null,
         apiKey: _blankIsNull(edit.apiKey),
         sessionKeyChanged: edit.sessionKey != null,
@@ -238,6 +243,9 @@ final class HermesService {
         desktopAuthKind: _authKind(edit.desktopAuthKind),
         desktopProfile: edit.desktopProfile,
         allowSelfSignedCertificates: edit.allowSelfSignedCertificates,
+        tailscaleRouting: ServerTailscaleRouting.fromStorage(
+          edit.tailscaleRouting,
+        ),
         apiKey: edit.apiKey == null ? saved.apiKey : _blankIsNull(edit.apiKey),
         sessionKey: edit.sessionKey == null
             ? saved.sessionKey
@@ -286,6 +294,9 @@ final class HermesService {
       desktopProfile: edit.desktopProfile,
       desktopAuthKind: _authKind(edit.desktopAuthKind),
       allowSelfSignedCertificates: edit.allowSelfSignedCertificates,
+      tailscaleRouting: ServerTailscaleRouting.fromStorage(
+        edit.tailscaleRouting,
+      ),
       apiKey: edit.apiKey ?? (sameServer ? saved.apiKey : null),
       sessionKey: edit.sessionKey ?? (sameServer ? saved.sessionKey : null),
       desktopCredentials: sameServer ? saved.desktopCredentials : null,

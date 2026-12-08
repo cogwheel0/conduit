@@ -66,6 +66,7 @@ bool _isAccountlessBackendLocation(String location) {
       location == Routes.appearanceSettings ||
       location == Routes.chatSettings ||
       location == Routes.dataConnectionSettings ||
+      location == Routes.tailscale ||
       location == Routes.personalization ||
       // Device-level notification settings and push, which cover Hermes and
       // Direct too; the page hides what needs an Open WebUI account.
@@ -155,6 +156,7 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
   final isLocalBackendSetup =
       location == Routes.backendChooser ||
       location == Routes.libreChatSignIn ||
+      location == Routes.tailscale ||
       isHermesSettingsLocation(location) ||
       isDirectConnectionsLocation(location);
 

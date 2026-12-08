@@ -7,5 +7,6 @@
   "desktopProfile": "work",
   "desktopAuthKind": "dashboardCookie",
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "onboarding": true
 }

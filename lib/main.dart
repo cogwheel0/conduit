@@ -2,6 +2,12 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/ffi_tailscale_runtime.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:path_provider/path_provider.dart';
+import 'platform/tailscale_webview_proxy.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart'
@@ -186,6 +192,12 @@ void _registerBundledLicenses() {
       'pako',
     ], await rootBundle.loadString('assets/computer/novnc-LICENSE.txt'));
   });
+  // The inbuilt Tailscale library's Go modules (native/tailscale/notices.sh).
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(const [
+      'Inbuilt Tailscale (Go modules)',
+    ], await rootBundle.loadString('native/tailscale/THIRD_PARTY_NOTICES.md'));
+  });
   LicenseRegistry.addLicense(() async* {
     final notice = await rootBundle.loadString('THIRD_PARTY_NOTICES.md');
     yield LicenseEntryWithLineBreaks(const [
@@ -245,6 +257,9 @@ void main() {
   runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
+      if (!kIsWeb) {
+        TailscaleHttpOverrides.install();
+      }
       // Conduit intentionally owns separate direct-local and per-server files.
       driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
       RasterMediaPolicy.configureGlobalImageCache();
@@ -576,6 +591,16 @@ void main() {
           openExternalUrlProvider.overrideWithValue(
             const UrlLauncherOpenExternalUrlPort(),
           ),
+          if (!kIsWeb) ...[
+            tailscaleRuntimePortProvider.overrideWith((ref) {
+              final runtime = FfiTailscaleRuntime();
+              ref.onDispose(runtime.dispose);
+              return runtime;
+            }),
+            tailscaleCacheDirProvider.overrideWithValue(
+              () async => (await getTemporaryDirectory()).path,
+            ),
+          ],
           if (_hasBrowserAuth)
             browserAuthPortProvider.overrideWithValue(PigeonBrowserAuthPort()),
           secureStorageProvider.overrideWithValue(
@@ -630,6 +655,23 @@ void main() {
       // CarPlay can cold-launch Conduit without a visible Flutter scene, so
       // install its method-channel handler before frame-scheduled startup work.
       providerContainer.read(carPlayCoordinatorProvider);
+      if (!kIsWeb) {
+        providerContainer.listen<void>(
+          tailscaleServerOverridesSyncProvider,
+          (_, _) {},
+          fireImmediately: true,
+        );
+        providerContainer.listen<void>(
+          tailscaleWebViewProxyProvider,
+          (_, _) {},
+          fireImmediately: true,
+        );
+        unawaited(
+          providerContainer
+              .read(tailscaleControllerProvider.notifier)
+              .bootstrap(),
+        );
+      }
 
       // Off by default; a const guard, so a build without native screens
       // carries none of the protocol host.

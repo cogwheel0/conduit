@@ -7,6 +7,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_mcp_serve
 import 'package:conduit_core/features/direct_connections/providers/apple_pcc_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/web_search/web_search.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -81,6 +82,7 @@ String _signature(DirectConnectionEditorForm form) => [
   form.providerPreset,
   form.authentication.name,
   form.openAiApiMode.name,
+  form.tailscaleRouting.storageValue,
   form.name.text,
   form.baseUrl.text,
   form.apiKey.text,
@@ -775,6 +777,9 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
         if (mode == null) return;
         form.setOpenAiApiMode(mode);
         await _applyAdvanced(l10n, key, editor);
+      case 'tailscale-routing' when value is String:
+        form.setTailscaleRouting(ServerTailscaleRouting.fromStorage(value));
+        await _applyAdvanced(l10n, key, editor);
       case 'api-version' when value is String:
         form.apiVersion.text = value;
       case 'prefix' when value is String:
@@ -802,6 +807,7 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
     // Changed on the Advanced page or one it opened.
     if (const {
           'api-mode',
+          'tailscale-routing',
           'api-version',
           'prefix',
           'tags',

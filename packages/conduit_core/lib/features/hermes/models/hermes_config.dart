@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/utils/loopback_host.dart';
 
 /// Sentinel for [HermesConfig.copyWith] to distinguish "omitted" from an
@@ -154,6 +155,7 @@ class HermesConfig {
     this.desktopAuthKind = HermesDesktopAuthKind.legacyToken,
     this.desktopProfile = 'default',
     this.allowSelfSignedCertificates = false,
+    this.tailscaleRouting = ServerTailscaleRouting.auto,
     this.plainHttpConsentOrigin,
     this.apiKey,
     this.sessionKey,
@@ -184,6 +186,9 @@ class HermesConfig {
   /// Trusts an unverified TLS certificate for this server, matching the
   /// equivalent Open WebUI and direct-connection setting.
   final bool allowSelfSignedCertificates;
+
+  /// Per-server routing override for Conduit's inbuilt Tailscale.
+  final ServerTailscaleRouting tailscaleRouting;
 
   /// The origin the user agreed to send this connection's credentials to
   /// without encryption ([plainHttpOrigin]). It holds only while [baseUrl]
@@ -364,6 +369,7 @@ class HermesConfig {
     HermesDesktopAuthKind? desktopAuthKind,
     String? desktopProfile,
     bool? allowSelfSignedCertificates,
+    ServerTailscaleRouting? tailscaleRouting,
     Object? plainHttpConsentOrigin = _unset,
     // Sentinel-typed so secrets can be explicitly cleared: passing `null`
     // clears, while omitting keeps the current value.
@@ -383,6 +389,7 @@ class HermesConfig {
       desktopProfile: desktopProfile ?? this.desktopProfile,
       allowSelfSignedCertificates:
           allowSelfSignedCertificates ?? this.allowSelfSignedCertificates,
+      tailscaleRouting: tailscaleRouting ?? this.tailscaleRouting,
       plainHttpConsentOrigin: identical(plainHttpConsentOrigin, _unset)
           ? this.plainHttpConsentOrigin
           : plainHttpConsentOrigin as String?,
@@ -407,6 +414,7 @@ class HermesConfig {
       other.desktopAuthKind == desktopAuthKind &&
       other.desktopProfile == desktopProfile &&
       other.allowSelfSignedCertificates == allowSelfSignedCertificates &&
+      other.tailscaleRouting == tailscaleRouting &&
       other.plainHttpConsentOrigin == plainHttpConsentOrigin &&
       other.apiKey == apiKey &&
       other.sessionKey == sessionKey &&
@@ -438,6 +446,7 @@ class HermesConfig {
       desktopAuthKind,
       desktopProfile,
       allowSelfSignedCertificates,
+      tailscaleRouting,
       plainHttpConsentOrigin,
       apiKey,
       sessionKey,

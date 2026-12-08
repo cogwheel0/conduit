@@ -115,6 +115,12 @@ final class PreferenceKeys {
   static const String advancedFeaturesEnabled = 'advanced_features_enabled_v1';
   static const String pinnedModels = 'pinned_models';
 
+  // Embedded Tailscale (non-secret preferences; auth key & tsnet keys live in
+  // SecureKeyValueStore).
+  static const String tailscaleEnabled = 'tailscale_enabled_v1';
+  static const String tailscaleControlUrl = 'tailscale_control_url_v1';
+  static const String tailscaleHostname = 'tailscale_hostname_v1';
+
   // Notifications. The first three mirror Open WebUI's user-settings fields and
   // are synced to the server; the rest are Conduit-only client preferences.
   static const String notificationsEnabled = 'notifications_enabled';

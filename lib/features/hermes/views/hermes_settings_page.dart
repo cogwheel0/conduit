@@ -24,6 +24,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
 
 import 'hermes_desktop_connection_section.dart';
+import '../../tailscale/widgets/tailscale_peer_picker.dart';
 import 'hermes_settings_sections.dart';
 
 /// Heading of the backend mode section, also the mode selector's name.
@@ -599,6 +600,19 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
           children: [
             if (!widget.isOnboarding) nameField,
             serverUrlField,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TailscalePeerPickerButton(
+                  enabled: !controller.operation.isBusy,
+                  onPeerUrlSelected: (url) {
+                    controller.url.text = url;
+                    controller.markUrlChanged();
+                  },
+                ),
+              ),
+            ),
             if (controller.mode == HermesBackendMode.responsesApi)
               apiKeyField
             else if (controller.desktopAuthKind ==
@@ -628,6 +642,16 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
                 const SizedBox(height: Spacing.md),
               ],
               serverUrlField,
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TailscalePeerPickerButton(
+                  enabled: !controller.operation.isBusy,
+                  onPeerUrlSelected: (url) {
+                    controller.url.text = url;
+                    controller.markUrlChanged();
+                  },
+                ),
+              ),
               if (controller.mode == HermesBackendMode.responsesApi) ...[
                 const SizedBox(height: Spacing.md),
                 apiKeyField,

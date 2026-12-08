@@ -1,4 +1,5 @@
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_keep_alive.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_thinking.dart';
@@ -608,6 +609,9 @@ final class DirectService {
         customHeaders: mergeCustomHeaders(edit.customHeaders, null),
         manualModelIds: edit.manualModelIds,
         allowSelfSignedCertificates: edit.allowSelfSignedCertificates,
+        tailscaleRouting: ServerTailscaleRouting.fromStorage(
+          edit.tailscaleRouting,
+        ),
         tags: tags,
         mtlsCertificateChainPem: pem(edit.certificatePem, null),
         mtlsCertificateLabel: label(
@@ -640,6 +644,9 @@ final class DirectService {
       ),
       manualModelIds: edit.manualModelIds,
       allowSelfSignedCertificates: edit.allowSelfSignedCertificates,
+      tailscaleRouting: ServerTailscaleRouting.fromStorage(
+        edit.tailscaleRouting,
+      ),
       tags: tags,
       mtlsCertificateChainPem: pem(
         edit.certificatePem,
@@ -690,6 +697,7 @@ final class DirectService {
             : (profile.mtlsPrivateKeyLabel ?? 'key.pem'),
         manualModelIds: profile.manualModelIds,
         allowSelfSignedCertificates: profile.allowSelfSignedCertificates,
+        tailscaleRouting: profile.tailscaleRouting.storageValue,
         openRouter: profile.isOpenRouter,
         ollamaCloud: profile.isOllamaCloud,
       );

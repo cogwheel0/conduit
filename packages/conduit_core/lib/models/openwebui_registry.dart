@@ -13,6 +13,7 @@ import 'dart:convert';
 
 import 'package:collection/collection.dart';
 
+import '../features/tailscale/models/tailscale_models.dart';
 import 'browser_sign_in_config.dart';
 import 'server_config.dart';
 
@@ -81,6 +82,7 @@ final class OpenWebUiEndpoint {
     this.mtlsPrivateKeyPem,
     this.mtlsPrivateKeyLabel,
     this.mtlsPrivateKeyPassword,
+    this.tailscaleRouting = ServerTailscaleRouting.auto,
   }) : customHeaders = Map<String, String>.unmodifiable({
          // Held by the account that captured it, where a sign-out finds it.
          for (final entry in customHeaders.entries)
@@ -102,6 +104,7 @@ final class OpenWebUiEndpoint {
   final String? mtlsPrivateKeyPem;
   final String? mtlsPrivateKeyLabel;
   final String? mtlsPrivateKeyPassword;
+  final ServerTailscaleRouting tailscaleRouting;
 
   /// Whether [config], an account's connection, was made through this route
   /// as it is now: [sameConnection], apart from the session headers the
@@ -110,7 +113,8 @@ final class OpenWebUiEndpoint {
       sameConnection(_splitConfig(config).connection);
 
   /// Whether [other] reaches the server the same way: same URL, headers, TLS
-  /// policy and client identity. Ids and labels are names, not connection.
+  /// policy, client identity and Tailscale routing. Ids and labels are names,
+  /// not connection.
   bool sameConnection(OpenWebUiEndpoint other) =>
       url == other.url &&
       _stringMapEquality.equals(customHeaders, other.customHeaders) &&
@@ -119,7 +123,8 @@ final class OpenWebUiEndpoint {
       mtlsCertificateLabel == other.mtlsCertificateLabel &&
       mtlsPrivateKeyPem == other.mtlsPrivateKeyPem &&
       mtlsPrivateKeyLabel == other.mtlsPrivateKeyLabel &&
-      mtlsPrivateKeyPassword == other.mtlsPrivateKeyPassword;
+      mtlsPrivateKeyPassword == other.mtlsPrivateKeyPassword &&
+      tailscaleRouting == other.tailscaleRouting;
 
   /// Whether a session issued to [other] -- a proxy cookie -- was issued to
   /// this route too: the same origin URL and client identity. Headers, the
@@ -144,6 +149,7 @@ final class OpenWebUiEndpoint {
         mtlsPrivateKeyPem: other.mtlsPrivateKeyPem,
         mtlsPrivateKeyLabel: other.mtlsPrivateKeyLabel,
         mtlsPrivateKeyPassword: other.mtlsPrivateKeyPassword,
+        tailscaleRouting: other.tailscaleRouting,
       );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -160,6 +166,8 @@ final class OpenWebUiEndpoint {
     if (mtlsPrivateKeyLabel != null) 'mtlsPrivateKeyLabel': mtlsPrivateKeyLabel,
     if (mtlsPrivateKeyPassword != null)
       'mtlsPrivateKeyPassword': mtlsPrivateKeyPassword,
+    if (tailscaleRouting != ServerTailscaleRouting.auto)
+      'tailscaleRouting': tailscaleRouting.storageValue,
   };
 
   factory OpenWebUiEndpoint.fromJson(Map<String, Object?> json) {
@@ -174,6 +182,9 @@ final class OpenWebUiEndpoint {
       mtlsPrivateKeyPem: _optionalString(json['mtlsPrivateKeyPem']),
       mtlsPrivateKeyLabel: _optionalString(json['mtlsPrivateKeyLabel']),
       mtlsPrivateKeyPassword: _optionalString(json['mtlsPrivateKeyPassword']),
+      tailscaleRouting: ServerTailscaleRouting.fromStorage(
+        json['tailscaleRouting'],
+      ),
     );
   }
 
@@ -509,6 +520,7 @@ final class OpenWebUiRegistry {
       mtlsPrivateKeyPem: endpoint.mtlsPrivateKeyPem,
       mtlsPrivateKeyLabel: endpoint.mtlsPrivateKeyLabel,
       mtlsPrivateKeyPassword: endpoint.mtlsPrivateKeyPassword,
+      tailscaleRouting: endpoint.tailscaleRouting,
     );
   }
 
@@ -782,6 +794,7 @@ const Object _unset = Object();
       mtlsPrivateKeyPem: config.mtlsPrivateKeyPem,
       mtlsPrivateKeyLabel: config.mtlsPrivateKeyLabel,
       mtlsPrivateKeyPassword: config.mtlsPrivateKeyPassword,
+      tailscaleRouting: config.tailscaleRouting,
     ),
     captured: captured,
   );

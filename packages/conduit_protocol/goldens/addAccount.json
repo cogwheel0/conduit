@@ -3,6 +3,7 @@
     "name": "Work",
     "url": "https://openwebui.corp.example.com",
     "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
     "clearMutualTls": false
   },
   "force": true
