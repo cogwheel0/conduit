@@ -258,6 +258,14 @@ fn status_editable(stores: &Stores, cx: &App) -> Option<bool> {
         .map(|f| f.editable)
 }
 
+/// Whether an opening of the menu asks the server again: until it has
+/// said the account may set a status. A no is never final: the profile
+/// also answers no when its lookup of the server's features didn't finish
+/// in time, and a server can turn statuses on later.
+fn asks_status_again(stores: &Stores, cx: &App) -> bool {
+    status_editable(stores, cx) != Some(true)
+}
+
 /// Keeps `editable`, read for `asked_for`, unless another account is in
 /// charge by now.
 fn note_status_editable(stores: &Stores, asked_for: Option<String>, editable: bool, cx: &mut App) {
@@ -362,8 +370,8 @@ pub fn show(stores: &Stores, position: Point<Pixels>, window: &mut Window, cx: &
         };
     }
     menu.show(position, window, cx);
-    // Not read yet (it failed, or has not answered): for the next opening.
-    if status_editable(stores, cx).is_none() {
+    // For the next opening.
+    if asks_status_again(stores, cx) {
         read_status_editable(stores, cx);
     }
 }
@@ -736,9 +744,19 @@ mod tests {
         let offered = |stores: &Stores, cx: &mut TestAppContext| {
             cx.update(|cx| super::facts(stores, cx).status_editable)
         };
+        let asks = |stores: &Stores, cx: &mut TestAppContext| {
+            cx.update(|cx| super::asks_status_again(stores, cx))
+        };
         assert!(!offered(&stores, cx), "offered before it was read");
+        assert!(asks(&stores, cx), "not asked while it isn't known");
+        // A no may be a lookup that didn't finish in time (the profile
+        // answers no then): not offered, and asked again at each opening.
+        cx.update(|cx| note_status_editable(&stores, Some("a".into()), false, cx));
+        assert!(!offered(&stores, cx));
+        assert!(asks(&stores, cx), "a no was kept for the session");
         cx.update(|cx| note_status_editable(&stores, Some("a".into()), true, cx));
         assert!(offered(&stores, cx));
+        assert!(!asks(&stores, cx), "asked again once the server said yes");
         stores.accounts.update(cx, |a, cx| {
             a.adopt(
                 list(vec![
