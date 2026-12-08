@@ -5,9 +5,15 @@
 //! | State | Fields | Allows |
 //! |---|---|---|
 //! | not read | `read` none, no read out | the page reads ([`SettingsState::wanted`]) |
-//! | read | `read` some | edits into the draft; Save when the draft has a change (asked first when [`SettingsState::asks`] names one), Revert |
+//! | read | `read` some | edits into the draft; a page's Save when the draft has a change on that page (asked first when [`SettingsState::asks`] names one), its Revert |
 //! | saving | `saving` | nothing else changes in the window; a read out is dropped, the save's answer brings the settings |
-//! | checking | `checking` | Check Again's answer settles the draft it was asked about, and nothing once the draft changed or a save went out or ended since; a read asked meanwhile replaces the check |
+//! | checking | `checking` | Check Again's answer (or failure) counts for its page's draft as asked, and for nothing once that page's draft changed or a save went out or ended since; a read asked meanwhile replaces the check |
+//!
+//! One read and one draft serve both pages (General, Authentication), so a
+//! change on either survives a switch between them and the window's close
+//! asks over both; each page's Save sends and its Revert drops only that
+//! page's changes. What a page says (its notice, Check Again) is its own: a
+//! save or a check on one page never changes the other's.
 //!
 //! Each change keeps the value shown when it was made (`seen`): a save is
 //! refused, with nothing sent, when the server no longer holds it. The
@@ -22,6 +28,53 @@ use conduit_protocol::{
     AdminSettings, AdminSettingsEdit, AdminSettingsOutcome, AdminSettingsQuery,
     AdminSettingsResult,
 };
+
+/// The settings pages, each with its own Save and Revert.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    General,
+    Authentication,
+}
+
+/// The settings on the Authentication page; every other is General's.
+const AUTHENTICATION: [&str; 7] = [
+    "ENABLE_SIGNUP",
+    "DEFAULT_USER_ROLE",
+    "DEFAULT_GROUP_ID",
+    "PENDING_USER_OVERLAY_TITLE",
+    "PENDING_USER_OVERLAY_CONTENT",
+    "SHOW_ADMIN_DETAILS",
+    "ADMIN_EMAIL",
+];
+
+/// The settings that take a whole number above 0, or empty for none
+/// (core's `limit` kind, whose rule this mirrors so Save is never offered
+/// for a value the daemon refuses).
+const LIMITS: [&str; 5] = [
+    "FOLDER_MAX_FILE_COUNT",
+    "SKILL_CONTENT_MAX_CHARS",
+    "SKILL_PREVIEW_MAX_CHARS",
+    "VIEW_CHAT_MAX_CHARS",
+    "TOOL_OUTPUT_MAX_CHARS",
+];
+
+impl Page {
+    /// The page's place in the per-page fields.
+    fn at(self) -> usize {
+        match self {
+            Page::General => 0,
+            Page::Authentication => 1,
+        }
+    }
+}
+
+pub fn page_of(key: &str) -> Page {
+    if AUTHENTICATION.contains(&key) {
+        Page::Authentication
+    } else {
+        Page::General
+    }
+}
 
 /// One setting changed in the draft.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,6 +129,10 @@ pub enum Ask {
     AdminRole,
     /// The admin contact shown.
     Contact,
+    /// Channels or Encrypted Channels turned off: everyone's encrypted
+    /// conversations in progress end. One question for either switch, or
+    /// both, since what ends is the same.
+    EncryptedChats,
 }
 
 /// The question before a save: its Yes is good only for the draft it asked
@@ -114,20 +171,27 @@ pub struct SettingsState {
     /// setting whose change is based on that value (after a refusal or a
     /// save that read it back otherwise); gone once the change is.
     elsewhere: BTreeMap<String, AdminSettingValue>,
-    /// The settings a save left not known, settled by Check Again.
+    /// The settings a save left not known, settled by Check Again, each on
+    /// its own page.
     check_pending: Vec<String>,
-    /// The check out: the draft (`edits`) and the changes ended (`ended`)
-    /// when it was asked, which is all its answer is good for.
-    checking: Option<(u64, u64)>,
+    /// The check out: its page, that page's draft (`edits`) and the changes
+    /// ended (`ended`) when it was asked, which is all its answer is good
+    /// for.
+    checking: Option<(Page, u64, u64)>,
     changes: BTreeMap<String, Change>,
     /// The read out, by the window's counter (0: none).
     generation: u64,
-    /// Bumped by every edit of the draft.
-    edits: u64,
+    /// Bumped by every edit of each page's draft, by [`Page::at`].
+    edits: [u64; 2],
     /// Bumped when a change in the window ends.
     ended: u64,
     pub saving: bool,
-    pub notice: Option<SettingsNotice>,
+    /// The settings of the save out, or of the latest save.
+    sent: Vec<String>,
+    /// What each page says after its save or check, by [`Page::at`].
+    notices: [Option<SettingsNotice>; 2],
+    /// The page whose save is out, or was last.
+    saving_page: Page,
 }
 
 impl SettingsState {
@@ -145,11 +209,34 @@ impl SettingsState {
             checking: None,
             changes: BTreeMap::new(),
             generation: 0,
-            edits: 0,
+            edits: [0; 2],
             ended: 0,
             saving: false,
-            notice: None,
+            sent: vec![],
+            notices: [None, None],
+            saving_page: Page::Authentication,
         }
+    }
+
+    /// The notice said on `page`.
+    pub fn notice_on(&self, page: Page) -> Option<&SettingsNotice> {
+        self.notices[page.at()].as_ref()
+    }
+
+    /// Whether `key`'s value in the draft can't be sent: a limit that isn't
+    /// a whole number above 0, nor empty.
+    pub fn invalid(&self, key: &str) -> bool {
+        LIMITS.contains(&key)
+            && self.changes.get(key).is_some_and(|c| {
+                let typed = c.value.text.as_deref().unwrap_or("").trim();
+                !typed.is_empty()
+                    && !(typed.bytes().all(|b| b.is_ascii_digit())
+                        && typed.parse::<i64>().is_ok_and(|n| n > 0))
+            })
+    }
+
+    fn on_page(&self, page: Page) -> impl Iterator<Item = (&String, &Change)> {
+        self.changes.iter().filter(move |(k, _)| page_of(k) == page)
     }
 
     /// Whether entering the page reads it: each entry, unless a draft is
@@ -197,9 +284,9 @@ impl SettingsState {
 
     /// Check Again is offered: a save left settings not known, the page
     /// read, nothing out.
-    pub fn check_offered(&self) -> bool {
-        matches!(self.notice, Some(SettingsNotice::NotKnown(_)))
-            && !self.check_pending.is_empty()
+    pub fn check_offered(&self, page: Page) -> bool {
+        matches!(self.notice_on(page), Some(SettingsNotice::NotKnown(_)))
+            && self.check_pending.iter().any(|key| page_of(key) == page)
             && self.read.is_some()
             && !self.saving
             && self.checking.is_none()
@@ -209,13 +296,14 @@ impl SettingsState {
     /// Check Again: the settings a save left not known, as the draft holds
     /// them, for the daemon to compare with what the server holds now (by
     /// core's rule; nothing is written). One check at a time.
-    pub fn check_again(&mut self) -> Option<AdminSettingsEdit> {
-        if !self.check_offered() {
+    pub fn check_again(&mut self, page: Page) -> Option<AdminSettingsEdit> {
+        if !self.check_offered(page) {
             return None;
         }
         let changes: Vec<AdminSettingChange> = self
             .check_pending
             .iter()
+            .filter(|key| page_of(key) == page)
             .filter_map(|key| {
                 self.changes.get(key).map(|c| AdminSettingChange {
                     key: key.clone(),
@@ -227,7 +315,7 @@ impl SettingsState {
         if changes.is_empty() {
             return None;
         }
-        self.checking = Some((self.edits, self.ended));
+        self.checking = Some((page, self.edits[page.at()], self.ended));
         // A read out is replaced by the check, whose answer brings one.
         self.generation = 0;
         Some(AdminSettingsEdit {
@@ -240,20 +328,20 @@ impl SettingsState {
     /// leaves the draft (by its lists, as after a save); each it names stays,
     /// with the server's value shown and the change based on it. A check
     /// whose read failed settles nothing, and neither does one asked about
-    /// another draft: an edit made, or a save sent or ended, since it was
-    /// asked. False when no check is out.
+    /// another draft: an edit made on its page, or a save sent or ended, since
+    /// it was asked. False when no check is out.
     pub fn adopt_check(&mut self, result: AdminSettingsResult) -> bool {
         if result.account_id != self.account_id {
             return false;
         }
-        let Some(asked) = self.checking.take() else {
+        let Some((page, edits, ended)) = self.checking.take() else {
             return false;
         };
         if result.not_admin {
             self.not_admin = true;
             return true;
         }
-        if self.saving || asked != (self.edits, self.ended) {
+        if !self.check_still_good(page, edits, ended) {
             return true;
         }
         let read = result
@@ -266,20 +354,37 @@ impl SettingsState {
             return true;
         };
         let left = result.not_stored;
-        for key in std::mem::take(&mut self.check_pending) {
+        let (settled, other): (Vec<String>, Vec<String>) = std::mem::take(&mut self.check_pending)
+            .into_iter()
+            .partition(|key| page_of(key) == page);
+        self.check_pending = other;
+        for key in settled {
             if !left.contains(&key) {
                 self.changes.remove(&key);
             }
         }
         self.take_read(read, &left);
-        self.notice = left.is_empty().then_some(SettingsNotice::Saved);
-        self.edits += 1;
+        self.notices[page.at()] = left.is_empty().then_some(SettingsNotice::Saved);
+        self.edits[page.at()] += 1;
         true
     }
 
-    /// The check's call failed with no answer: nothing is settled.
+    /// A check's answer counts only for its page's draft as asked: no save
+    /// out, no edit on that page and no change ended in the window since.
+    /// An edit on the other page leaves it good.
+    fn check_still_good(&self, page: Page, edits: u64, ended: u64) -> bool {
+        !self.saving && edits == self.edits[page.at()] && ended == self.ended
+    }
+
+    /// The check's call failed with no answer: nothing is settled, and the
+    /// page says the settings couldn't be read, Check Again still offered.
+    /// A failure that comes after its draft moved on says nothing.
     pub fn check_failed(&mut self) {
-        self.checking = None;
+        if let Some((page, edits, ended)) = self.checking.take()
+            && self.check_still_good(page, edits, ended)
+        {
+            self.said = Some(ReadSaid::Failed(AdminReadFailure::Unreachable));
+        }
     }
 
     /// The server's value of a changed setting, shown under it.
@@ -303,6 +408,19 @@ impl SettingsState {
         let changes = &self.changes;
         self.elsewhere.retain(|key, _| changes.contains_key(key));
         self.check_pending.retain(|key| changes.contains_key(key));
+        // A page says its save couldn't be verified only for settings still
+        // pending a check: one a read settled since (the server holds it, or
+        // the change is gone) leaves the notice, and the notice goes with
+        // the last of them, as Check Again does.
+        let pending = &self.check_pending;
+        for notice in &mut self.notices {
+            if let Some(SettingsNotice::NotKnown(keys)) = notice {
+                keys.retain(|key| pending.contains(key));
+                if keys.is_empty() {
+                    *notice = None;
+                }
+            }
+        }
     }
 
     /// `reply` becomes what the page shows. For the settings in `show`, the
@@ -444,8 +562,9 @@ impl SettingsState {
                 .unwrap_or(held);
             self.changes.insert(key.to_string(), Change { value, seen });
         }
-        self.edits += 1;
-        self.notice = None;
+        let page = page_of(key);
+        self.edits[page.at()] += 1;
+        self.notices[page.at()] = None;
         self.tidy();
         true
     }
@@ -459,27 +578,29 @@ impl SettingsState {
         self.changes.keys().cloned().collect()
     }
 
-    pub fn revert_offered(&self) -> bool {
-        self.unsaved() && !self.saving
+    pub fn revert_offered(&self, page: Page) -> bool {
+        self.on_page(page).next().is_some() && !self.saving
     }
 
-    /// Drops every change.
-    pub fn revert(&mut self) -> bool {
-        if !self.revert_offered() {
+    /// Drops every change on `page`.
+    pub fn revert(&mut self, page: Page) -> bool {
+        if !self.revert_offered(page) {
             return false;
         }
-        self.changes.clear();
-        self.edits += 1;
-        self.notice = None;
+        self.changes.retain(|key, _| page_of(key) != page);
+        self.edits[page.at()] += 1;
+        self.notices[page.at()] = None;
         self.tidy();
         true
     }
 
-    /// The save Save would send, exactly when it would send one: the page
-    /// read, a change in the draft, no change out anywhere in the window.
-    fn save_of(&self) -> Option<AdminSettingsEdit> {
+    /// The save `page`'s Save would send, exactly when it would send one:
+    /// the settings read, a change on the page and none that can't be sent,
+    /// no change out anywhere in the window.
+    fn save_of(&self, page: Page) -> Option<AdminSettingsEdit> {
         if self.read.is_none()
-            || self.changes.is_empty()
+            || self.on_page(page).next().is_none()
+            || self.on_page(page).any(|(key, _)| self.invalid(key))
             || self.saving
             || self.busy_elsewhere
             || self.not_admin
@@ -489,8 +610,7 @@ impl SettingsState {
         Some(AdminSettingsEdit {
             account_id: self.account_id.clone(),
             changes: self
-                .changes
-                .iter()
+                .on_page(page)
                 .map(|(key, c)| AdminSettingChange {
                     key: key.clone(),
                     value: c.value.clone(),
@@ -500,10 +620,10 @@ impl SettingsState {
         })
     }
 
-    /// Save is enabled exactly when pressing it sends the save, or asks
-    /// about it first.
-    pub fn save_offered(&self) -> bool {
-        self.save_of().is_some()
+    /// `page`'s Save is enabled exactly when pressing it sends the save, or
+    /// asks about it first.
+    pub fn save_offered(&self, page: Page) -> bool {
+        self.save_of(page).is_some()
     }
 
     /// The changes in the draft that ask first: each one whose value is the
@@ -511,7 +631,7 @@ impl SettingsState {
     /// server doesn't hold already.
     ///
     /// [`AdminSetting::asks_when`]: conduit_protocol::AdminSetting
-    pub fn asks(&self) -> Vec<Ask> {
+    pub fn asks(&self, page: Page) -> Vec<Ask> {
         let Some(read) = self.read.as_ref() else {
             return vec![];
         };
@@ -520,7 +640,8 @@ impl SettingsState {
             .iter()
             .filter(|s| {
                 let when = s.asks_when.as_ref();
-                when.is_some()
+                page_of(&s.key) == page
+                    && when.is_some()
                     && self.changes.get(&s.key).map(|c| &c.value) == when
                     && Some(&s.value) != when
             })
@@ -528,40 +649,48 @@ impl SettingsState {
                 "ENABLE_SIGNUP" => Some(Ask::SignUps),
                 "DEFAULT_USER_ROLE" => Some(Ask::AdminRole),
                 "SHOW_ADMIN_DETAILS" => Some(Ask::Contact),
+                "ENABLE_CHANNELS" | "ENABLE_ENCRYPTED_CHANNELS" => Some(Ask::EncryptedChats),
                 _ => None,
             })
             .collect();
         asks.sort();
+        asks.dedup();
         asks
     }
 
     /// The question before a save, when the draft holds a change that asks
     /// first.
-    pub fn ask(&self) -> Option<AskedSettings> {
-        self.save_of()?;
-        let asks = self.asks();
+    pub fn ask(&self, page: Page) -> Option<AskedSettings> {
+        self.save_of(page)?;
+        let asks = self.asks(page);
         (!asks.is_empty()).then_some(AskedSettings {
             asks,
-            edits: self.edits,
+            edits: self.edits[page.at()],
             ended: self.ended,
         })
     }
 
     /// Starts the save: at once when nothing asks first, or with the Yes of
     /// a question still good (the same draft, nothing ended since).
-    pub fn start_save(&mut self, asked: Option<&AskedSettings>) -> Option<AdminSettingsEdit> {
-        let edit = self.save_of()?;
-        let asks = self.asks();
+    pub fn start_save(
+        &mut self,
+        page: Page,
+        asked: Option<&AskedSettings>,
+    ) -> Option<AdminSettingsEdit> {
+        let edit = self.save_of(page)?;
+        let asks = self.asks(page);
         if !asks.is_empty() {
             let a = asked?;
-            if a.edits != self.edits || a.ended != self.ended || a.asks != asks {
+            if a.edits != self.edits[page.at()] || a.ended != self.ended || a.asks != asks {
                 return None;
             }
         }
         self.saving = true;
         // A read out is older than the save: its answer is dropped.
         self.generation = 0;
-        self.notice = None;
+        self.sent = edit.changes.iter().map(|c| c.key.clone()).collect();
+        self.notices[page.at()] = None;
+        self.saving_page = page;
         Some(edit)
     }
 
@@ -574,7 +703,7 @@ impl SettingsState {
         self.ended += 1;
         let read = result.read.filter(|r| r.account_id == self.account_id);
         let read_ok = read.as_ref().is_some_and(|r| r.failure.is_none());
-        self.notice = match result.outcome {
+        self.notices[self.saving_page.at()] = match result.outcome {
             AdminSettingsOutcome::Made => Some(SettingsNotice::Saved),
             AdminSettingsOutcome::NotStored => {
                 Some(SettingsNotice::NotStored(result.not_stored.clone()))
@@ -608,10 +737,13 @@ impl SettingsState {
             AdminSettingsOutcome::Unknown => Some(&result.not_known),
             AdminSettingsOutcome::Refused => None,
         };
+        // The other page's changes weren't sent, and stay.
         if let Some(left) = left
             && read_ok
         {
-            self.changes.retain(|key, _| left.contains(key));
+            let sent = &self.sent;
+            self.changes
+                .retain(|key, _| !sent.contains(key) || left.contains(key));
         }
         // The settings the answer names stay changed, each with the server's
         // value the read brought shown under it and the change based on it.
@@ -627,10 +759,13 @@ impl SettingsState {
             }
             AdminSettingsOutcome::Refused => vec![],
         };
-        self.check_pending = match result.outcome {
-            AdminSettingsOutcome::Unknown => result.not_known.clone(),
-            _ => vec![],
-        };
+        // Only the settings this save sent are settled or left not known;
+        // the other page's stay pending a check.
+        let sent = &self.sent;
+        self.check_pending.retain(|key| !sent.contains(key));
+        if result.outcome == AdminSettingsOutcome::Unknown {
+            self.check_pending.extend(result.not_known.iter().cloned());
+        }
         if let Some(read) = read {
             self.take_read(read, &show);
         }
@@ -646,8 +781,15 @@ impl SettingsState {
         }
         self.saving = false;
         self.ended += 1;
-        self.check_pending = self.changed();
-        self.notice = Some(SettingsNotice::NotKnown(self.changed()));
+        let sent: Vec<String> = self
+            .changed()
+            .into_iter()
+            .filter(|key| self.sent.contains(key))
+            .collect();
+        let was_sent = &self.sent;
+        self.check_pending.retain(|key| !was_sent.contains(key));
+        self.check_pending.extend(sent.iter().cloned());
+        self.notices[self.saving_page.at()] = Some(SettingsNotice::NotKnown(sent));
     }
 
     /// A change elsewhere in the window ended: a question asked before it
@@ -681,7 +823,9 @@ impl SettingsState {
     pub fn discard(&mut self) {
         if !self.saving {
             self.changes.clear();
-            self.edits += 1;
+            for edits in &mut self.edits {
+                *edits += 1;
+            }
             self.tidy();
         }
     }
@@ -806,7 +950,7 @@ mod tests {
                 "a change, a save out",
                 |s| {
                     s.set("DEFAULT_GROUP_ID", text("g-crew"));
-                    s.start_save(None);
+                    s.start_save(Page::Authentication, None);
                 },
                 false,
             ),
@@ -822,15 +966,19 @@ mod tests {
         for (label, setup, offered) in rows {
             let mut s = read(false, "pending");
             setup(&mut s);
-            assert_eq!(s.save_offered(), offered, "{label}");
+            assert_eq!(s.save_offered(Page::Authentication), offered, "{label}");
             // The predicate and the request agree.
             let mut sent = s.clone();
-            assert_eq!(sent.start_save(None).is_some(), offered, "{label}");
+            assert_eq!(
+                sent.start_save(Page::Authentication, None).is_some(),
+                offered,
+                "{label}"
+            );
         }
         // Never read: nothing to edit or save.
         let mut fresh = SettingsState::new(ACCOUNT.into());
         assert!(!fresh.set("ENABLE_SIGNUP", flag(true)));
-        assert!(!fresh.save_offered());
+        assert!(!fresh.save_offered(Page::Authentication));
         // A setting the server doesn't hold isn't drawn, so isn't changed.
         let mut s = read(false, "pending");
         assert!(!s.set("PENDING_USER_OVERLAY_TITLE", text("Hello")));
@@ -844,7 +992,7 @@ mod tests {
         // what was seen, so the save is refused rather than written over.
         let (g, _) = s.request(2).unwrap();
         assert!(s.adopt(g, settings(false, "admin", false)));
-        let edit = s.start_save(None).unwrap();
+        let edit = s.start_save(Page::Authentication, None).unwrap();
         assert_eq!(edit.changes.len(), 1);
         assert_eq!(edit.changes[0].value, text("user"));
         assert_eq!(edit.changes[0].seen, text("pending"));
@@ -854,23 +1002,23 @@ mod tests {
     fn changes_that_ask_first_need_a_yes_good_for_that_draft_with_nothing_ended_since() {
         let mut s = read(false, "pending");
         s.set("DEFAULT_GROUP_ID", text("g-crew"));
-        assert_eq!(s.ask(), None, "nothing asks first");
+        assert_eq!(s.ask(Page::Authentication), None, "nothing asks first");
         s.set("ENABLE_SIGNUP", flag(true));
         s.set("DEFAULT_USER_ROLE", text("admin"));
-        let asked = s.ask().unwrap();
+        let asked = s.ask(Page::Authentication).unwrap();
         assert_eq!(asked.asks, vec![Ask::SignUps, Ask::AdminRole]);
         // Not without the Yes.
-        assert_eq!(s.clone().start_save(None), None);
+        assert_eq!(s.clone().start_save(Page::Authentication, None), None);
         // An edit since: the Yes is no longer good.
         let mut edited = s.clone();
         edited.set("DEFAULT_GROUP_ID", text(""));
-        assert_eq!(edited.start_save(Some(&asked)), None);
+        assert_eq!(edited.start_save(Page::Authentication, Some(&asked)), None);
         // A change ended elsewhere since: no longer good either.
         let mut ended = s.clone();
         ended.change_ended();
-        assert_eq!(ended.start_save(Some(&asked)), None);
+        assert_eq!(ended.start_save(Page::Authentication, Some(&asked)), None);
         // Good.
-        let edit = s.start_save(Some(&asked)).unwrap();
+        let edit = s.start_save(Page::Authentication, Some(&asked)).unwrap();
         assert_eq!(edit.changes.len(), 3);
         // Turning a setting off, or one the server already holds, doesn't ask.
         let mut on = SettingsState::new(ACCOUNT.into());
@@ -878,7 +1026,7 @@ mod tests {
         on.adopt(g, settings(true, "admin", true));
         on.set("ENABLE_SIGNUP", flag(false));
         on.set("SHOW_ADMIN_DETAILS", flag(false));
-        assert!(on.asks().is_empty());
+        assert!(on.asks(Page::Authentication).is_empty());
     }
 
     #[test]
@@ -937,34 +1085,44 @@ mod tests {
         for (label, r, notice, left) in rows {
             let mut s = read(false, "pending");
             s.set("DEFAULT_USER_ROLE", text("user"));
-            s.start_save(None).unwrap();
+            s.start_save(Page::Authentication, None).unwrap();
             assert!(s.adopt_save(r), "{label}");
             assert!(!s.saving, "{label}: busy ends");
-            assert_eq!(s.notice, notice, "{label}");
+            assert_eq!(
+                s.notice_on(Page::Authentication).cloned(),
+                notice,
+                "{label}"
+            );
             assert_eq!(s.changed().len(), left, "{label}: changes left");
         }
         // Changed elsewhere: the page shows the server's value, the change
         // kept and now based on it, so Save sends it.
         let mut s = read(false, "pending");
         s.set("DEFAULT_USER_ROLE", text("user"));
-        s.start_save(None);
+        s.start_save(Page::Authentication, None);
         let mut r = result(AdminSettingsOutcome::Refused);
         r.refusal = Some(AdminRefusal::ChangedElsewhere);
         r.changed_elsewhere = vec!["DEFAULT_USER_ROLE".into()];
         r.read = Some(settings(false, "admin", false));
         s.adopt_save(r);
         assert_eq!(s.value("DEFAULT_USER_ROLE"), Some(text("user")));
-        assert_eq!(s.start_save(None).unwrap().changes[0].seen, text("admin"));
+        assert_eq!(
+            s.start_save(Page::Authentication, None).unwrap().changes[0].seen,
+            text("admin")
+        );
         // Any other refusal shows the server's values without basing the
         // changes on them.
         let mut s = read(false, "pending");
         s.set("DEFAULT_USER_ROLE", text("user"));
-        s.start_save(None);
+        s.start_save(Page::Authentication, None);
         let mut r = result(AdminSettingsOutcome::Refused);
         r.refusal = Some(AdminRefusal::Other);
         r.read = Some(settings(false, "admin", false));
         s.adopt_save(r);
-        assert_eq!(s.start_save(None).unwrap().changes[0].seen, text("pending"));
+        assert_eq!(
+            s.start_save(Page::Authentication, None).unwrap().changes[0].seen,
+            text("pending")
+        );
     }
 
     #[test]
@@ -973,7 +1131,7 @@ mod tests {
         // A read asked before a save started is dropped when it answers.
         let (old, _) = s.request(2).unwrap();
         s.set("DEFAULT_GROUP_ID", text("g-crew"));
-        s.start_save(None);
+        s.start_save(Page::Authentication, None);
         assert_eq!(s.request(3), None, "no read while a save is out");
         assert!(!s.adopt(old, settings(true, "admin", true)));
         assert_eq!(s.value("ENABLE_SIGNUP"), Some(flag(false)));
@@ -1025,7 +1183,7 @@ mod tests {
         s.set("ADMIN_EMAIL", text("office@example.test"));
         assert_eq!(s.leaving(), Leaving::Ask);
         let mut saving = s.clone();
-        saving.start_save(None);
+        saving.start_save(Page::Authentication, None);
         assert_eq!(saving.leaving(), Leaving::Refused);
         saving.discard();
         assert!(saving.unsaved(), "nothing discarded while saving");
@@ -1034,10 +1192,10 @@ mod tests {
         // A call that failed with no answer: not known, never failed.
         let mut lost = read(false, "pending");
         lost.set("ADMIN_EMAIL", text("office@example.test"));
-        lost.start_save(None);
+        lost.start_save(Page::Authentication, None);
         lost.save_failed();
         assert_eq!(
-            lost.notice,
+            lost.notice_on(Page::Authentication).cloned(),
             Some(SettingsNotice::NotKnown(vec!["ADMIN_EMAIL".into()]))
         );
         assert!(!lost.saving);
@@ -1047,19 +1205,22 @@ mod tests {
     fn a_made_save_whose_groups_went_unread_shows_the_saved_values() {
         let mut s = read(false, "pending");
         s.set("ENABLE_SIGNUP", flag(true));
-        let asked = s.ask().unwrap();
-        s.start_save(Some(&asked)).unwrap();
+        let asked = s.ask(Page::Authentication).unwrap();
+        s.start_save(Page::Authentication, Some(&asked)).unwrap();
         let mut made = result(AdminSettingsOutcome::Made);
         made.read = Some(groups_unread(settings(true, "pending", false)));
         assert!(s.adopt_save(made));
         // "Saved" is true: the page shows what the server holds now.
-        assert_eq!(s.notice, Some(SettingsNotice::Saved));
+        assert_eq!(
+            s.notice_on(Page::Authentication).cloned(),
+            Some(SettingsNotice::Saved)
+        );
         assert_eq!(s.value("ENABLE_SIGNUP"), Some(flag(true)));
         assert!(!s.unsaved());
         assert_eq!(s.said, Some(ReadSaid::GroupsUnread));
         // And the switch can be drafted back.
         assert!(s.set("ENABLE_SIGNUP", flag(false)));
-        assert!(s.save_offered());
+        assert!(s.save_offered(Page::Authentication));
         // The default group can't be picked without the groups' names: its
         // stored value is still drawn, by the last names read.
         assert!(!s.group_pickable());
@@ -1079,7 +1240,7 @@ mod tests {
             let mut s = read(false, "pending");
             s.set("ADMIN_EMAIL", text(" office@example.test "));
             s.set("DEFAULT_USER_ROLE", text("user"));
-            s.start_save(None).unwrap();
+            s.start_save(Page::Authentication, None).unwrap();
             let mut r = result(outcome);
             let mut after = settings(false, "pending", false);
             after.settings[4].value = text("office@example.test");
@@ -1090,8 +1251,11 @@ mod tests {
             }
             assert!(s.adopt_save(r), "{outcome:?}");
             assert_eq!(s.changed(), vec![key.to_string()], "{outcome:?}");
-            assert!(s.save_offered(), "{outcome:?}: Save offered for it again");
-            let named = match s.notice.clone() {
+            assert!(
+                s.save_offered(Page::Authentication),
+                "{outcome:?}: Save offered for it again"
+            );
+            let named = match s.notice_on(Page::Authentication).cloned() {
                 Some(SettingsNotice::NotStored(k) | SettingsNotice::NotKnown(k)) => k,
                 other => panic!("{other:?}"),
             };
@@ -1102,7 +1266,7 @@ mod tests {
         // every change stays.
         let mut s = read(false, "pending");
         s.set("ADMIN_EMAIL", text(" office@example.test "));
-        s.start_save(None).unwrap();
+        s.start_save(Page::Authentication, None).unwrap();
         let mut r = result(AdminSettingsOutcome::Unknown);
         r.not_known = vec!["ADMIN_EMAIL".into()];
         assert!(s.adopt_save(r));
@@ -1165,7 +1329,7 @@ mod tests {
             !s.reads_on_entry(),
             "a draft open: only Try Again or a save"
         );
-        s.start_save(None);
+        s.start_save(Page::Authentication, None);
         assert!(!s.reads_on_entry(), "a save out");
         s.adopt_save(result(AdminSettingsOutcome::Made));
         s.not_admin = true;
@@ -1177,7 +1341,7 @@ mod tests {
         let mut s = read(false, "pending");
         s.set("DEFAULT_USER_ROLE", text("user"));
         s.set("ADMIN_EMAIL", text("office@example.test"));
-        s.start_save(None).unwrap();
+        s.start_save(Page::Authentication, None).unwrap();
         let mut r = result(AdminSettingsOutcome::Refused);
         r.refusal = Some(AdminRefusal::ChangedElsewhere);
         r.changed_elsewhere = vec!["DEFAULT_USER_ROLE".into()];
@@ -1188,7 +1352,7 @@ mod tests {
         assert_eq!(s.on_server("DEFAULT_USER_ROLE"), Some(text("admin")));
         assert_eq!(s.on_server("ADMIN_EMAIL"), None);
         assert_eq!(s.value("DEFAULT_USER_ROLE"), Some(text("user")));
-        let edit = s.clone().start_save(None).unwrap();
+        let edit = s.clone().start_save(Page::Authentication, None).unwrap();
         let seen = |key: &str| {
             edit.changes
                 .iter()
@@ -1206,13 +1370,16 @@ mod tests {
         // so the retry is refused again.
         let mut s = read(false, "pending");
         s.set("DEFAULT_USER_ROLE", text("user"));
-        s.start_save(None).unwrap();
+        s.start_save(Page::Authentication, None).unwrap();
         let mut r = result(AdminSettingsOutcome::Refused);
         r.refusal = Some(AdminRefusal::ChangedElsewhere);
         r.changed_elsewhere = vec!["DEFAULT_USER_ROLE".into()];
         s.adopt_save(r);
         assert_eq!(s.on_server("DEFAULT_USER_ROLE"), None);
-        assert_eq!(s.start_save(None).unwrap().changes[0].seen, text("pending"));
+        assert_eq!(
+            s.start_save(Page::Authentication, None).unwrap().changes[0].seen,
+            text("pending")
+        );
     }
 
     #[test]
@@ -1238,14 +1405,17 @@ mod tests {
             });
             s.set("ADMIN_EMAIL", text(" office@example.test "));
             s.set("PENDING_USER_OVERLAY_TITLE", text(" Welcome "));
-            s.start_save(None).unwrap();
+            s.start_save(Page::Authentication, None).unwrap();
             let mut r = result(AdminSettingsOutcome::Unknown);
             r.not_known = vec!["PENDING_USER_OVERLAY_TITLE".into(), "ADMIN_EMAIL".into()];
             s.adopt_save(r);
-            assert!(s.check_offered());
-            let edit = s.check_again().unwrap();
+            assert!(s.check_offered(Page::Authentication));
+            let edit = s.check_again(Page::Authentication).unwrap();
             assert_eq!(edit.changes.len(), 2, "the check names both settings");
-            assert!(!s.check_offered(), "one check at a time");
+            assert!(
+                !s.check_offered(Page::Authentication),
+                "one check at a time"
+            );
             let mut after = settings(false, "pending", false);
             after.settings[4].value = text("office@example.test");
             after.settings.push(AdminSetting {
@@ -1268,44 +1438,68 @@ mod tests {
                 s.changed(),
                 left.iter().map(|k| k.to_string()).collect::<Vec<_>>()
             );
-            assert_eq!(s.notice, notice, "{named:?}");
+            assert_eq!(
+                s.notice_on(Page::Authentication).cloned(),
+                notice,
+                "{named:?}"
+            );
             if !named.is_empty() {
                 // Stays with the server's value shown, the retry based on it.
                 assert_eq!(
                     s.on_server("PENDING_USER_OVERLAY_TITLE"),
                     Some(text("Welcome"))
                 );
-                assert_eq!(s.start_save(None).unwrap().changes[0].seen, text("Welcome"));
+                assert_eq!(
+                    s.start_save(Page::Authentication, None).unwrap().changes[0].seen,
+                    text("Welcome")
+                );
             }
         }
         // A check whose read failed settles nothing.
         let mut s = read(false, "pending");
         s.set("ADMIN_EMAIL", text("office@example.test"));
-        s.start_save(None).unwrap();
+        s.start_save(Page::Authentication, None).unwrap();
         let mut r = result(AdminSettingsOutcome::Unknown);
         r.not_known = vec!["ADMIN_EMAIL".into()];
         s.adopt_save(r);
-        s.check_again().unwrap();
+        s.check_again(Page::Authentication).unwrap();
         let mut failed = result(AdminSettingsOutcome::Refused);
         failed.refusal = Some(AdminRefusal::NotSent);
         assert!(s.adopt_check(failed));
         assert_eq!(s.changed(), vec!["ADMIN_EMAIL".to_string()]);
-        assert!(s.check_offered(), "Check Again still offered");
+        assert!(
+            s.check_offered(Page::Authentication),
+            "Check Again still offered"
+        );
 
         // A save left the contact email not known.
         let not_known = || {
             let mut s = read(false, "pending");
             s.set("ADMIN_EMAIL", text("office@example.test"));
-            s.start_save(None).unwrap();
+            s.start_save(Page::Authentication, None).unwrap();
             let mut r = result(AdminSettingsOutcome::Unknown);
             r.not_known = vec!["ADMIN_EMAIL".into()];
             s.adopt_save(r);
             s
         };
+        // A check whose call ended with no answer settles nothing either, and
+        // says so over the rows, the draft and Check Again kept.
+        let mut s = not_known();
+        s.check_again(Page::Authentication).unwrap();
+        s.check_failed();
+        assert_eq!(s.changed(), vec!["ADMIN_EMAIL".to_string()]);
+        assert_eq!(
+            s.said,
+            Some(ReadSaid::Failed(AdminReadFailure::Unreachable))
+        );
+        assert!(
+            s.check_offered(Page::Authentication),
+            "Check Again still offered"
+        );
         // An edit made while a check is out isn't the check's to settle: its
         // answer (the server holds the address checked) leaves the newer one.
         let mut s = not_known();
-        s.check_again().unwrap();
+        s.check_again(Page::Authentication).unwrap();
         assert!(s.set("ADMIN_EMAIL", text("desk@example.test")));
         let mut after = settings(false, "pending", false);
         after.settings[4].value = text("office@example.test");
@@ -1314,22 +1508,363 @@ mod tests {
         assert!(s.adopt_check(checked));
         assert_eq!(s.value("ADMIN_EMAIL"), Some(text("desk@example.test")));
         assert_eq!(s.changed(), vec!["ADMIN_EMAIL".to_string()]);
-        assert_eq!(s.notice, None);
+        assert_eq!(s.notice_on(Page::Authentication).cloned(), None);
         // A read asked while a check is out replaces it (the window keeps one
         // of the two): Check Again is offered again, and the check's answer,
         // should it still come, is dropped.
         let mut s = not_known();
-        s.check_again().unwrap();
+        s.check_again(Page::Authentication).unwrap();
         assert!(s.request(8).is_some());
-        assert!(s.check_offered(), "Check Again offered after the read");
+        assert!(
+            s.check_offered(Page::Authentication),
+            "Check Again offered after the read"
+        );
         assert!(!s.adopt_check(result(AdminSettingsOutcome::Made)));
+
+        // A later read shows the server holds the setting the save left not
+        // known: nothing is left to check, so the page no longer says its
+        // save couldn't be verified.
+        let mut s = not_known();
+        assert!(matches!(
+            s.notice_on(Page::Authentication),
+            Some(SettingsNotice::NotKnown(_))
+        ));
+        let (g, _) = s.request(9).unwrap();
+        let mut held = settings(false, "pending", false);
+        held.settings[4].value = text("office@example.test");
+        assert!(s.adopt(g, held));
+        assert!(!s.unsaved());
+        assert!(!s.check_offered(Page::Authentication));
+        assert_eq!(s.notice_on(Page::Authentication), None);
+    }
+
+    /// The settings with some of General's too.
+    fn with_general(mut s: AdminSettings) -> AdminSettings {
+        for (key, value) in [
+            ("ENABLE_CHANNELS", flag(true)),
+            ("TOOL_OUTPUT_MAX_CHARS", text("")),
+            ("WEBUI_URL", text("https://chat.example.test")),
+        ] {
+            s.settings.push(AdminSetting {
+                key: key.into(),
+                value,
+                asks_when: None,
+            });
+        }
+        s
+    }
+
+    fn read_both() -> SettingsState {
+        let mut s = SettingsState::new(ACCOUNT.into());
+        let (g, _) = s.request(1).unwrap();
+        assert!(s.adopt(g, with_general(settings(false, "pending", false))));
+        s
+    }
+
+    /// `read` with `key` holding `value`.
+    fn holding(mut read: AdminSettings, key: &str, value: AdminSettingValue) -> AdminSettings {
+        read.settings
+            .iter_mut()
+            .find(|s| s.key == key)
+            .unwrap()
+            .value = value;
+        read
+    }
+
+    /// A page's save left its one change not known.
+    fn not_known_on(page: Page) -> (SettingsState, &'static str) {
+        let (key, value) = match page {
+            Page::General => ("WEBUI_URL", text("")),
+            Page::Authentication => ("ADMIN_EMAIL", text("office@example.test")),
+        };
+        let mut s = read_both();
+        s.set(key, value);
+        s.start_save(page, None).unwrap();
+        let mut r = result(AdminSettingsOutcome::Unknown);
+        r.not_known = vec![key.into()];
+        assert!(s.adopt_save(r));
+        (s, key)
+    }
+
+    #[test]
+    fn a_save_on_one_page_never_changes_what_the_other_page_says_or_offers() {
+        use Page::{Authentication, General};
+        // (page left not known, the other page) × the other page's outcome.
+        for (first, other, other_key, value) in [
+            (
+                General,
+                Authentication,
+                "ADMIN_EMAIL",
+                text("desk@example.test"),
+            ),
+            (Authentication, General, "WEBUI_URL", text("")),
+        ] {
+            let outcomes = [
+                ("saved", AdminSettingsOutcome::Made, None),
+                (
+                    "not sent",
+                    AdminSettingsOutcome::Refused,
+                    Some(AdminRefusal::NotSent),
+                ),
+                ("not known", AdminSettingsOutcome::Unknown, None),
+                (
+                    "refused",
+                    AdminSettingsOutcome::Refused,
+                    Some(AdminRefusal::Other),
+                ),
+            ];
+            for (label, outcome, refusal) in outcomes {
+                let (mut s, key) = not_known_on(first);
+                assert!(s.set(other_key, value.clone()));
+                s.start_save(other, None).unwrap();
+                let mut r = result(outcome);
+                r.refusal = refusal;
+                if outcome == AdminSettingsOutcome::Unknown {
+                    r.not_known = vec![other_key.into()];
+                }
+                if outcome == AdminSettingsOutcome::Made {
+                    let read = with_general(settings(false, "pending", false));
+                    r.read = Some(holding(read, other_key, value.clone()));
+                }
+                assert!(s.adopt_save(r));
+                let at = format!("{first:?} not known, then {other:?} {label}");
+                assert_eq!(
+                    s.notice_on(first),
+                    Some(&SettingsNotice::NotKnown(vec![key.into()])),
+                    "{at}"
+                );
+                assert!(s.check_offered(first), "{at}");
+                let edit = s.check_again(first).unwrap();
+                let keys: Vec<&str> = edit.changes.iter().map(|c| c.key.as_str()).collect();
+                assert_eq!(keys, [key], "{at}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_checks_answer_or_failure_counts_only_for_its_pages_draft_as_asked() {
+        type Since = fn(&mut SettingsState);
+        // (what happened since General's check was asked, whether its
+        // failure is said)
+        let rows: [(&str, Since, bool); 5] = [
+            ("nothing", |_| {}, true),
+            (
+                "an edit on its page",
+                |s| {
+                    s.set("ENABLE_CHANNELS", flag(false));
+                },
+                false,
+            ),
+            (
+                "a save out",
+                |s| {
+                    s.set("ADMIN_EMAIL", text("desk@example.test"));
+                    s.start_save(Page::Authentication, None).unwrap();
+                },
+                false,
+            ),
+            (
+                "a save made since",
+                |s| {
+                    s.set("ADMIN_EMAIL", text("desk@example.test"));
+                    s.start_save(Page::Authentication, None).unwrap();
+                    let mut made = result(AdminSettingsOutcome::Made);
+                    let read = with_general(settings(false, "pending", false));
+                    made.read = Some(holding(read, "ADMIN_EMAIL", text("desk@example.test")));
+                    assert!(s.adopt_save(made));
+                },
+                false,
+            ),
+            // An edit on the other page leaves this page's draft as asked.
+            (
+                "an edit on the other page",
+                |s| {
+                    s.set("DEFAULT_USER_ROLE", text("user"));
+                },
+                true,
+            ),
+        ];
+        for (label, since, said) in rows {
+            let (mut s, _) = not_known_on(Page::General);
+            s.check_again(Page::General).unwrap();
+            since(&mut s);
+            s.check_failed();
+            let failed = Some(ReadSaid::Failed(AdminReadFailure::Unreachable));
+            assert_eq!(s.said == failed, said, "{label}");
+        }
+        // The check's answer after an edit on the other page still settles
+        // this page's setting.
+        let (mut s, _) = not_known_on(Page::General);
+        s.check_again(Page::General).unwrap();
+        s.set("DEFAULT_USER_ROLE", text("user"));
+        let mut made = result(AdminSettingsOutcome::Made);
+        let read = with_general(settings(false, "pending", false));
+        made.read = Some(holding(read, "WEBUI_URL", text("")));
+        assert!(s.adopt_check(made));
+        assert_eq!(s.changed(), vec!["DEFAULT_USER_ROLE".to_string()]);
+        assert_eq!(s.notice_on(Page::General), Some(&SettingsNotice::Saved));
+    }
+
+    #[test]
+    fn each_page_saves_and_reverts_only_its_own_changes() {
+        use Page::{Authentication, General};
+        let mut s = read_both();
+        s.set("ENABLE_SIGNUP", flag(true));
+        s.set("ENABLE_CHANNELS", flag(false));
+        assert!(s.save_offered(General) && s.save_offered(Authentication));
+        // Authentication's change asks first; General's Save doesn't ask.
+        assert_eq!(s.ask(General), None);
+        assert_eq!(s.asks(Authentication), vec![Ask::SignUps]);
+        // Revert on one page leaves the other's change.
+        let mut reverted = s.clone();
+        assert!(reverted.revert(General));
+        assert_eq!(reverted.changed(), vec!["ENABLE_SIGNUP".to_string()]);
+        assert!(!reverted.revert_offered(General));
+        // General's Save sends its change only, and the answer leaves
+        // Authentication's in the draft, the notice said on General.
+        let edit = s.start_save(General, None).unwrap();
+        let keys: Vec<&str> = edit.changes.iter().map(|c| c.key.as_str()).collect();
+        assert_eq!(keys, ["ENABLE_CHANNELS"]);
+        let mut made = result(AdminSettingsOutcome::Made);
+        let mut after = with_general(settings(false, "pending", false));
+        after.settings[5].value = flag(false);
+        made.read = Some(after);
+        assert!(s.adopt_save(made));
+        assert_eq!(s.changed(), vec!["ENABLE_SIGNUP".to_string()]);
+        assert_eq!(s.notice_on(General), Some(&SettingsNotice::Saved));
+        assert_eq!(s.notice_on(Authentication), None);
+        // An edit on the other page keeps the notice; one on its page ends it.
+        s.set("DEFAULT_USER_ROLE", text("user"));
+        assert_eq!(s.notice_on(General), Some(&SettingsNotice::Saved));
+        s.set("WEBUI_URL", text(""));
+        assert_eq!(s.notice_on(General), None);
+        // Either page's change holds the window's close.
+        assert_eq!(s.leaving(), Leaving::Ask);
+        // A save with no answer leaves only its own settings not known.
+        s.start_save(General, None).unwrap();
+        s.save_failed();
+        assert_eq!(
+            s.notice_on(General),
+            Some(&SettingsNotice::NotKnown(vec!["WEBUI_URL".into()]))
+        );
+        assert_eq!(s.check_again(General).unwrap().changes.len(), 1);
+    }
+
+    #[test]
+    fn turning_channels_off_asks_once_on_its_own_page_with_a_yes_good_for_that_draft() {
+        use Page::{Authentication, General};
+        // The read names off as the value that asks for both switches,
+        // whatever either holds (core's table).
+        let held = |channels: bool, encrypted: bool| {
+            let mut r = with_general(settings(false, "pending", false));
+            r = holding(r, "ENABLE_CHANNELS", flag(channels));
+            r.settings[5].asks_when = Some(flag(false));
+            r.settings.push(AdminSetting {
+                key: "ENABLE_ENCRYPTED_CHANNELS".into(),
+                value: flag(encrypted),
+                asks_when: Some(flag(false)),
+            });
+            let mut s = SettingsState::new(ACCOUNT.into());
+            let (g, _) = s.request(1).unwrap();
+            assert!(s.adopt(g, r));
+            s
+        };
+        let both_on = || held(true, true);
+        // (held: Channels, Encrypted Channels; turned off) → asks
+        type Row = ((bool, bool), &'static [&'static str], &'static [Ask]);
+        let rows: [Row; 6] = [
+            ((true, true), &["ENABLE_CHANNELS"], &[Ask::EncryptedChats]),
+            (
+                (true, true),
+                &["ENABLE_ENCRYPTED_CHANNELS"],
+                &[Ask::EncryptedChats],
+            ),
+            (
+                (true, true),
+                &["ENABLE_CHANNELS", "ENABLE_ENCRYPTED_CHANNELS"],
+                &[Ask::EncryptedChats],
+            ),
+            // The other one off on the server still asks: it may be turned
+            // on elsewhere before Save.
+            ((true, false), &["ENABLE_CHANNELS"], &[Ask::EncryptedChats]),
+            (
+                (false, true),
+                &["ENABLE_ENCRYPTED_CHANNELS"],
+                &[Ask::EncryptedChats],
+            ),
+            ((true, true), &[], &[]),
+        ];
+        for ((channels, encrypted), off, asks) in rows {
+            let mut s = held(channels, encrypted);
+            s.set("WEBUI_URL", text(""));
+            for key in off {
+                assert!(s.set(key, flag(false)));
+            }
+            assert_eq!(s.asks(General), asks, "{channels} {encrypted} {off:?}");
+        }
+        // Turned on, or turned off and back on: nothing asks.
+        let mut s = held(false, false);
+        s.set("ENABLE_CHANNELS", flag(true));
+        assert!(s.asks(General).is_empty());
+        let mut s = both_on();
+        s.set("ENABLE_CHANNELS", flag(false));
+        s.set("ENABLE_CHANNELS", flag(true));
+        s.set("WEBUI_URL", text(""));
+        assert!(s.asks(General).is_empty());
+        // Each page's Save asks only that page's questions.
+        let mut s = both_on();
+        s.set("ENABLE_SIGNUP", flag(true));
+        s.set("ENABLE_CHANNELS", flag(false));
+        assert_eq!(s.ask(General).unwrap().asks, vec![Ask::EncryptedChats]);
+        assert_eq!(s.ask(Authentication).unwrap().asks, vec![Ask::SignUps]);
+        // The Yes is good only for the draft it asked about.
+        let asked = s.ask(General).unwrap();
+        let mut edited = s.clone();
+        edited.set("WEBUI_URL", text(""));
+        assert_eq!(edited.start_save(General, Some(&asked)), None);
+        let mut ended = s.clone();
+        ended.change_ended();
+        assert_eq!(ended.start_save(General, Some(&asked)), None);
+        assert_eq!(s.clone().start_save(General, None), None);
+        // An edit on the other page leaves this page's draft as asked.
+        let mut other = s.clone();
+        other.set("DEFAULT_USER_ROLE", text("user"));
+        assert!(other.start_save(General, Some(&asked)).is_some());
+        let edit = s.start_save(General, Some(&asked)).unwrap();
+        let keys: Vec<&str> = edit.changes.iter().map(|c| c.key.as_str()).collect();
+        assert_eq!(keys, ["ENABLE_CHANNELS"]);
+    }
+
+    #[test]
+    fn a_limit_that_cant_be_sent_holds_its_pages_save() {
+        // (typed, can be sent)
+        let rows = [
+            ("", true),
+            ("4000", true),
+            (" 12 ", true),
+            ("0", false),
+            ("-1", false),
+            ("1.5", false),
+            ("4k", false),
+            ("99999999999999999999", false),
+        ];
+        for (typed, ok) in rows {
+            let mut s = read_both();
+            // Some text first, so the empty row is a change too.
+            s.read.as_mut().unwrap().settings[6].value = text("8000");
+            s.set("ENABLE_SIGNUP", flag(true));
+            assert!(s.set("TOOL_OUTPUT_MAX_CHARS", text(typed)), "{typed:?}");
+            assert_eq!(s.invalid("TOOL_OUTPUT_MAX_CHARS"), !ok, "{typed:?}");
+            assert_eq!(s.save_offered(Page::General), ok, "{typed:?}");
+            assert!(s.save_offered(Page::Authentication), "{typed:?}");
+        }
     }
 
     #[test]
     fn a_later_read_brings_each_shown_server_value_up_to_date() {
         let mut s = read(false, "pending");
         s.set("DEFAULT_USER_ROLE", text("user"));
-        s.start_save(None).unwrap();
+        s.start_save(Page::Authentication, None).unwrap();
         let mut r = result(AdminSettingsOutcome::Refused);
         r.refusal = Some(AdminRefusal::ChangedElsewhere);
         r.changed_elsewhere = vec!["DEFAULT_USER_ROLE".into()];
@@ -1342,7 +1877,11 @@ mod tests {
         assert!(s.adopt(g, settings(false, "pending", false)));
         assert_eq!(s.on_server("DEFAULT_USER_ROLE"), Some(text("pending")));
         assert_eq!(
-            s.clone().start_save(None).unwrap().changes[0].seen,
+            s.clone()
+                .start_save(Page::Authentication, None)
+                .unwrap()
+                .changes[0]
+                .seen,
             text("pending")
         );
         // The server now holds the draft's value: no change, no note.
@@ -1384,7 +1923,7 @@ mod tests {
                 "a save out",
                 |s| {
                     s.set("ADMIN_EMAIL", text("office@example.test"));
-                    s.start_save(None);
+                    s.start_save(Page::Authentication, None);
                 },
                 "DEFAULT_USER_ROLE",
                 "user",

@@ -77,8 +77,30 @@ const ACTIVE_NOW_SECS: i64 = 180;
 enum Section {
     Users,
     Groups,
-    /// Settings › Authentication: the server's admin config.
+    /// Settings › General: the server's feature switches, limits and
+    /// address, from its admin config.
+    General,
+    /// Settings › Authentication: who may sign up, from the admin config.
     Authentication,
+}
+
+impl Section {
+    /// The settings page the section shows, if it is one.
+    fn page(self) -> Option<settings::Page> {
+        match self {
+            Section::General => Some(settings::Page::General),
+            Section::Authentication => Some(settings::Page::Authentication),
+            Section::Users | Section::Groups => None,
+        }
+    }
+
+    /// The section as fresh reads go: both settings pages show one read.
+    fn read_as(self) -> Section {
+        match self {
+            Section::General => Section::Authentication,
+            other => other,
+        }
+    }
 }
 
 /// One rule for the window: a change that ended, in either section, makes
@@ -96,7 +118,12 @@ struct Freshness {
 /// The sections the sidebar offers, in order.
 fn sections(groups: bool) -> &'static [Section] {
     if groups {
-        &[Section::Users, Section::Groups, Section::Authentication]
+        &[
+            Section::Users,
+            Section::Groups,
+            Section::General,
+            Section::Authentication,
+        ]
     } else {
         &[Section::Users]
     }
@@ -116,6 +143,7 @@ impl Freshness {
     /// `shown` must read again now (the change was made while the other
     /// section was shown); otherwise the other section is behind.
     fn change_ended(&mut self, made_in: Section, shown: Section) -> bool {
+        let (made_in, shown) = (made_in.read_as(), shown.read_as());
         for section in [Section::Users, Section::Groups, Section::Authentication] {
             if section != made_in && section != shown {
                 self.mark_behind(section);
@@ -130,7 +158,7 @@ impl Freshness {
         match section {
             Section::Users => self.users_behind = true,
             Section::Groups => self.groups_behind = true,
-            Section::Authentication => self.settings_behind = true,
+            Section::General | Section::Authentication => self.settings_behind = true,
         }
     }
 
@@ -139,7 +167,7 @@ impl Freshness {
         std::mem::take(match shown {
             Section::Users => &mut self.users_behind,
             Section::Groups => &mut self.groups_behind,
-            Section::Authentication => &mut self.settings_behind,
+            Section::General | Section::Authentication => &mut self.settings_behind,
         })
     }
 }
@@ -162,9 +190,8 @@ pub struct AdminWindow {
     settings: SettingsState,
     _settings: Option<Task<()>>,
     /// The page's text fields, mirrored into [`SettingsState`] as typed.
-    pending_title: Entity<InputState>,
-    pending_message: Entity<InputState>,
-    contact_email: Entity<InputState>,
+    /// The settings pages' text fields, by setting.
+    settings_fields: Vec<(&'static str, Entity<InputState>)>,
     settings_scroll: gpui_kit::ScrollHandle,
     group_tab: GroupTab,
     group_search: Entity<InputState>,
@@ -285,7 +312,7 @@ impl AdminWindow {
                     // Every Groups and Settings read out was dropped: read
                     // again now if shown, else when next shown.
                     for section in [Section::Groups, Section::Authentication] {
-                        if this.section == section {
+                        if this.section.read_as() == section {
                             this.refresh_section(section, cx);
                         } else {
                             this.fresh.mark_behind(section);
@@ -364,14 +391,20 @@ impl AdminWindow {
             forms::input(l.desktop_admin_group_description(), false, window, cx);
         let member_search = forms::input(l.desktop_search(), false, window, cx);
         let picker_search = forms::input(l.desktop_search(), false, window, cx);
-        let pending_title = forms::input(String::new(), false, window, cx);
-        let pending_message = forms::input(String::new(), false, window, cx);
-        let contact_email = forms::input(String::new(), false, window, cx);
-        for (input, key) in [
-            (&pending_title, settings_view::PENDING_TITLE),
-            (&pending_message, settings_view::PENDING_MESSAGE),
-            (&contact_email, settings_view::CONTACT_EMAIL),
-        ] {
+        let settings_fields: Vec<(&'static str, Entity<InputState>)> = settings_view::TEXT_FIELDS
+            .iter()
+            .map(|key| {
+                // The field's own placeholder: these fields are drawn bare
+                // (`bare_input`), which draws no form hint.
+                let hint = settings_view::placeholder(key, &l);
+                (
+                    *key,
+                    cx.new(|cx| InputState::new(window, cx).placeholder(hint)),
+                )
+            })
+            .collect();
+        for (key, input) in &settings_fields {
+            let key: &'static str = key;
             subscriptions.push(cx.subscribe_in(
                 input,
                 window,
@@ -380,7 +413,9 @@ impl AdminWindow {
                         let text = input.read(cx).value().to_string();
                         this.settings_typed(key, text, cx);
                     }
-                    InputEvent::PressEnter { .. } => this.save_settings(window, cx),
+                    InputEvent::PressEnter { .. } => {
+                        this.save_settings(settings::page_of(key), window, cx)
+                    }
                     _ => {}
                 },
             ));
@@ -442,9 +477,7 @@ impl AdminWindow {
             groups: GroupsState::new(account_id.clone()),
             settings: SettingsState::new(account_id),
             _settings: None,
-            pending_title,
-            pending_message,
-            contact_email,
+            settings_fields,
             settings_scroll: gpui_kit::ScrollHandle::new(),
             group_tab: GroupTab::General,
             group_search,
@@ -1090,8 +1123,8 @@ impl Render for AdminWindow {
                 .flex()
                 .child(self.groups_pane(&server, window, cx))
                 .into_any_element()
-        } else if self.section == Section::Authentication {
-            self.settings_pane(&server, window, cx)
+        } else if let Some(page) = self.section.page() {
+            self.settings_pane(page, &server, window, cx)
         } else {
             // The space under the toolbar, and no more: the table scrolls
             // inside it and the pager stays in view.
@@ -1146,6 +1179,7 @@ impl Render for AdminWindow {
                                 match self.section {
                                     Section::Users => l.desktop_admin_users(),
                                     Section::Groups => l.desktop_admin_groups(),
+                                    Section::General => l.desktop_admin_general(),
                                     Section::Authentication => l.desktop_admin_authentication(),
                                 },
                                 1,
@@ -1258,7 +1292,7 @@ impl AdminWindow {
             if section == Section::Groups && self.groups.groups().is_empty() {
                 self.read_groups(cx);
             }
-            if section == Section::Authentication && self.settings.reads_on_entry() {
+            if section.page().is_some() && self.settings.reads_on_entry() {
                 self.read_settings(cx);
             }
             // Back on Access: an entry to it.
@@ -1301,7 +1335,7 @@ impl AdminWindow {
                 let request = self.users.detail_request();
                 self.read_detail(request, cx);
             }
-            Section::Authentication => self.read_settings(cx),
+            Section::General | Section::Authentication => self.read_settings(cx),
         }
     }
 
@@ -1388,11 +1422,21 @@ impl AdminWindow {
                             .child(l.desktop_settings_title()),
                     )
                     .child(self.section_tab(
+                        "admin-section-general",
+                        l.desktop_admin_general(),
+                        conduit_components::assets::IconName::SlidersHorizontal,
+                        Section::General,
+                        3,
+                        key,
+                        view.clone(),
+                        t,
+                    ))
+                    .child(self.section_tab(
                         "admin-section-authentication",
                         l.desktop_admin_authentication(),
                         conduit_components::assets::IconName::Lock,
                         Section::Authentication,
-                        3,
+                        4,
                         key,
                         view,
                         t,
@@ -2362,30 +2406,41 @@ mod tests {
     /// Settings › Authentication read, with sign-ups turned on and not
     /// saved.
     fn unsaved_settings(view: &Entity<AdminWindow>, vcx: &mut gpui_kit::VisualTestContext) {
+        settings_drafts(view, vcx, &["ENABLE_SIGNUP"]);
+    }
+
+    /// The settings read with sign-ups (Authentication) and Notes (General)
+    /// off, then each of `on` turned on in the draft.
+    fn settings_drafts(
+        view: &Entity<AdminWindow>,
+        vcx: &mut gpui_kit::VisualTestContext,
+        on: &[&str],
+    ) {
         use conduit_protocol::{AdminSetting, AdminSettingValue, AdminSettings};
+        let flag = |on: bool| AdminSettingValue {
+            flag: Some(on),
+            text: None,
+        };
         view.update(vcx, |v, _| {
             let (g, _) = v.settings.request(v.groups.next_read()).unwrap();
-            let off = AdminSettingValue {
-                flag: Some(false),
-                text: None,
-            };
             let read = AdminSettings {
                 account_id: "a".into(),
-                settings: vec![AdminSetting {
-                    key: "ENABLE_SIGNUP".into(),
-                    value: off,
-                    asks_when: None,
-                }],
+                settings: ["ENABLE_SIGNUP", "ENABLE_NOTES"]
+                    .into_iter()
+                    .map(|key| AdminSetting {
+                        key: key.into(),
+                        value: flag(false),
+                        asks_when: None,
+                    })
+                    .collect(),
                 groups: vec![],
                 groups_unread: false,
                 failure: None,
             };
             assert!(v.settings.adopt(g, read));
-            let on = AdminSettingValue {
-                flag: Some(true),
-                text: None,
-            };
-            assert!(v.settings.set("ENABLE_SIGNUP", on));
+            for key in on {
+                assert!(v.settings.set(key, flag(true)));
+            }
         });
         vcx.run_until_parked();
         assert!(view.read_with(vcx, |v, _| v.settings.unsaved()));
@@ -2437,7 +2492,11 @@ mod tests {
             assert!(open(vcx), "{key} closed the panel over unsaved settings");
         }
         view.update(vcx, |v, _| {
-            assert!(v.settings.start_save(None).is_some());
+            assert!(
+                v.settings
+                    .start_save(super::settings::Page::Authentication, None)
+                    .is_some()
+            );
         });
         for (i, key) in ["cmd-q", "cmd-w"].into_iter().enumerate() {
             vcx.simulate_keystrokes(key);
@@ -2891,18 +2950,56 @@ mod tests {
     }
 
     /// The settings draft and an import meet: one change at a time in the
-    /// window (no import starts while a save is out, no save while a row
-    /// is out), and the window's close asks the import's question first,
-    /// then the drafts', each once.
+    /// window (no import starts while a save is out on either settings
+    /// page, no save on either while a row is out), and the window's close
+    /// asks the import's question first, then the drafts' once, over both
+    /// pages. Import Users… leaves the settings draft alone, and a page's
+    /// not-known notice and Check Again outlive an import's run.
     #[gpui_kit::test]
     fn a_settings_draft_and_an_import_hold_each_other_and_close_asks_each_once(
         cx: &mut gpui_kit::TestAppContext,
     ) {
+        settings_drafts_and_an_import(cx, &["ENABLE_SIGNUP"]);
+    }
+
+    #[gpui_kit::test]
+    fn a_general_settings_draft_and_an_import_hold_each_other_and_close_asks_each_once(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        settings_drafts_and_an_import(cx, &["ENABLE_NOTES"]);
+    }
+
+    #[gpui_kit::test]
+    fn drafts_on_both_settings_pages_and_an_import_hold_each_other_and_close_asks_each_once(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        settings_drafts_and_an_import(cx, &["ENABLE_NOTES", "ENABLE_SIGNUP"]);
+    }
+
+    fn settings_drafts_and_an_import(cx: &mut gpui_kit::TestAppContext, on: &[&str]) {
+        use super::settings::{Page, SettingsNotice, page_of};
         use conduit_protocol::methods::AdminImportCancel;
         use conduit_protocol::{AdminImportKind, AdminImportPreview, AdminImportRow};
 
         let (daemon, view, handle, _, vcx) = admin_in_front(cx, true);
-        unsaved_settings(&view, vcx);
+        settings_drafts(&view, vcx, on);
+        let pages: Vec<Page> = on.iter().map(|k| page_of(k)).collect();
+        let drafted = || on.iter().map(|k| k.to_string()).collect::<Vec<_>>();
+        // Import Users… ends the people's drafts, not the settings'.
+        vcx.update(|window, cx| {
+            view.update(cx, |v, cx| {
+                v.open_import(AdminImportKind::Users, None, window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert!(v.import.is_some());
+            assert_eq!(
+                v.settings.changed(),
+                drafted(),
+                "Import Users… ended the settings"
+            );
+        });
         let import = || {
             let mut s = import::ImportState::new("a".into(), AdminImportKind::Users, None);
             s.preview_request(1, "/tmp/people.csv".into());
@@ -2940,23 +3037,26 @@ mod tests {
             let _ = tx.send(yes);
             vcx.run_until_parked();
         };
-        // A settings save out: no import starts.
+        // A settings save out, on each page drafted: no import starts. The
+        // save ends with no answer, so the page says its save isn't known.
+        for page in &pages {
+            view.update(vcx, |v, cx| {
+                v.import = Some(import());
+                assert!(v.settings.start_save(*page, None).is_some());
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            view.update(vcx, |v, _| {
+                let busy = v.import_window_busy();
+                assert!(
+                    v.import.as_ref().unwrap().import_of(busy).is_none(),
+                    "an import over a {page:?} save"
+                );
+                v.settings.save_failed();
+            });
+        }
+        // A row out: no save starts, on either page.
         view.update(vcx, |v, cx| {
-            v.import = Some(import());
-            v.settings.saving = true;
-            cx.notify();
-        });
-        vcx.run_until_parked();
-        view.read_with(vcx, |v, _| {
-            let busy = v.import_window_busy();
-            assert!(
-                v.import.as_ref().unwrap().import_of(busy).is_none(),
-                "an import over a save"
-            );
-        });
-        // A row out: no save starts.
-        view.update(vcx, |v, cx| {
-            v.settings.saving = false;
             let i = v.import.as_mut().unwrap();
             let asked = i.import_of(false).unwrap();
             assert!(i.start(&asked, false));
@@ -2964,10 +3064,29 @@ mod tests {
             cx.notify();
         });
         vcx.run_until_parked();
-        assert!(
-            !view.read_with(vcx, |v, _| v.settings.save_offered()),
-            "a save over a row out"
-        );
+        for page in [Page::General, Page::Authentication] {
+            assert!(
+                !view.read_with(vcx, |v, _| v.settings.save_offered(page)),
+                "a {page:?} save over a row out"
+            );
+        }
+        // The run may have written: each page still says its save isn't
+        // known and offers Check Again (an import's row is no change to the
+        // admin config, so it voids no check).
+        view.update(vcx, |v, cx| v.import_ended(cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            for page in &pages {
+                assert!(
+                    matches!(
+                        v.settings.notice_on(*page),
+                        Some(SettingsNotice::NotKnown(_))
+                    ),
+                    "{page:?} lost its notice"
+                );
+                assert!(v.settings.check_offered(*page), "{page:?} lost Check Again");
+            }
+        });
         // The close: a row out only beeps.
         let before = beeps(vcx);
         vcx.simulate_keystrokes("cmd-w");
@@ -2985,13 +3104,16 @@ mod tests {
         assert_eq!(questions(vcx), 1, "the drafts' question");
         answer(false, vcx);
         assert!(panel_open(handle, vcx));
-        assert!(view.read_with(vcx, |v, _| v.settings.unsaved()));
-        // Once more: only the drafts are left to ask about.
+        assert_eq!(view.read_with(vcx, |v, _| v.settings.changed()), drafted());
+        // Once more: only the drafts are left to ask about, once for both
+        // pages; Discard drops every page's changes.
         vcx.simulate_keystrokes("cmd-w");
         vcx.run_until_parked();
         assert_eq!(questions(vcx), 1);
         answer(true, vcx);
+        assert_eq!(questions(vcx), 0, "asked again for the other page");
         assert!(!panel_open(handle, vcx));
+        assert!(!view.read_with(vcx, |v, _| v.settings.unsaved()));
     }
 
     /// A preview that times out after a newer one was asked sends no cancel:
@@ -3270,12 +3392,12 @@ mod tests {
 
     #[test]
     fn a_change_that_ended_makes_every_older_read_stale_in_every_section() {
-        use Section::{Authentication, Groups, Users};
+        use Section::{Authentication, General, Groups, Users};
         // (changes ended, each with where it was made and what was on
         // screen then; section shown next) → read now at the end, read
         // again when shown
         type Ended = (Section, Section);
-        let rows: [(&[Ended], Section, bool, bool); 10] = [
+        let rows: [(&[Ended], Section, bool, bool); 13] = [
             (&[], Users, false, false),
             (&[(Groups, Groups)], Users, false, true),
             (&[(Groups, Groups)], Groups, false, false),
@@ -3290,6 +3412,12 @@ mod tests {
             (&[(Authentication, Authentication)], Users, false, true),
             (&[(Authentication, Users)], Users, true, false),
             (&[(Users, Groups)], Authentication, true, true),
+            // Both settings pages show one read: a save made on General
+            // ended with Authentication on screen brings that read itself,
+            // and a change elsewhere puts both behind.
+            (&[(General, Authentication)], Authentication, false, false),
+            (&[(Groups, Groups)], General, false, true),
+            (&[(Users, General)], Authentication, true, false),
         ];
         for (ended, shown, now, again) in rows {
             let mut f = Freshness::default();
@@ -3310,14 +3438,16 @@ mod tests {
 
     #[test]
     fn groups_and_settings_are_offered_only_while_the_server_is_not_known_to_be_too_old() {
-        use Section::{Authentication, Groups, Users};
+        use Section::{Authentication, General, Groups, Users};
         // (groups offered, asked for) → shown, the tabs
         let rows = [
-            (true, Groups, Groups, 3),
-            (true, Users, Users, 3),
-            (true, Authentication, Authentication, 3),
+            (true, Groups, Groups, 4),
+            (true, Users, Users, 4),
+            (true, General, General, 4),
+            (true, Authentication, Authentication, 4),
             (false, Groups, Users, 1),
             (false, Users, Users, 1),
+            (false, General, Users, 1),
             (false, Authentication, Users, 1),
         ];
         for (offered, asked, shown, tabs) in rows {
