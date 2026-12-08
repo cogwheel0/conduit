@@ -2045,6 +2045,7 @@
   "desktopStatusPlaceholder": "在想什么？",
   "desktopSetStatus": "设置状态",
   "desktopClearStatus": "清除状态",
+  "desktopSetStatusEllipsis": "设置状态…",
   "desktopStatusUpdated": "状态已更新。",
   "desktopPinnedModels": "已固定的模型",
   "desktopNewChatWithModel": "使用 {model} 新建聊天",
