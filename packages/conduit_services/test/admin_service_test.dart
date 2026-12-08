@@ -2604,6 +2604,28 @@ void main() {
     check(list.failure).equals(AdminReadFailure.notAdmin);
   });
 
+  test('another account coming in while the groups list waits for the '
+      "server's version gets none of this account's groups", () async {
+    owui.answer('GET', '/api/v1/groups/', 200, [group('g-new')]);
+    // The version isn't known, so the list waits for a config read.
+    _Config.served = const BackendConfig(serverId: _account);
+    container.invalidate(backendConfigProvider);
+    await container.read(backendConfigProvider.future);
+    final held = Completer<void>();
+    _Config.held = held;
+    _Config.served = const BackendConfig(
+      serverId: _account,
+      version: '0.14.0',
+    );
+    final reading = admin.listGroups(
+      const AdminGroupListQuery(accountId: _account),
+    );
+    await pumpEventQueue();
+    switchAccount();
+    held.complete();
+    await expired(reading);
+  });
+
   test('a group made, deleted, and given members: each read back, and an '
       'add names the people the server dropped; the list says whether such '
       'changes unassign tasks', () async {

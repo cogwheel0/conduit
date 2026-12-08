@@ -351,10 +351,15 @@ final class AdminService {
     try {
       final groups = await api.getAdminGroups(authSnapshot: snapshot);
       _stillIn(q.accountId, session, api, snapshot);
+      final unassignsTasks = await _unassignsTasks();
+      // That wait is a second place another account can come in: none of
+      // this account's groups is answered then, and the flag is not
+      // another server's.
+      _stillIn(q.accountId, session, api, snapshot);
       return AdminGroupList(
         accountId: q.accountId,
         groups: [for (final g in groups) _group(g)],
-        unassignsTasks: await _unassignsTasks(),
+        unassignsTasks: unassignsTasks,
       );
     } on OpenWebUiAdminException catch (e) {
       _stillIn(q.accountId, session, api, snapshot);
