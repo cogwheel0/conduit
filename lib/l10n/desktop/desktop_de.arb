@@ -2599,7 +2599,7 @@
   "desktopAdminUserStatus": "Benutzerstatus",
   "desktopAdminUserStatusHelp": "Der Status von Personen wird in der App angezeigt.",
   "desktopAdminResponseWatermark": "Wasserzeichen für Antworten",
-  "desktopAdminResponseWatermarkHelp": "Die Web-App von Open WebUI fügt es an eine Antwort an, wenn sie dort kopiert wird. Leer lassen für keines.",
+  "desktopAdminResponseWatermarkHelp": "Die Web-App von Open WebUI fügt es an, wenn eine Antwort mit ihrer Kopieren-Taste kopiert wird. Leer lassen für keines.",
   "desktopAdminWebUiUrl": "WebUI-URL",
   "desktopAdminWebUiUrlHelp": "Die öffentliche Adresse des Servers, für Links in Mitteilungen.",
   "desktopAdminNoLimit": "Keine Grenze",
