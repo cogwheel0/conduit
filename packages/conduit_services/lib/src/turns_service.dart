@@ -5749,6 +5749,31 @@ final class TurnsService implements ChatTurns, AddressReplies {
     Conversation? previous,
     Conversation? next,
   ) {
+    if (!session.root &&
+        previous != null &&
+        next != null &&
+        previous.id != next.id &&
+        isActiveConversationInPlaceRemap(
+          session.scope.container,
+          previous.id,
+          next.id,
+        ) &&
+        session.scope.container
+                .read(activeConversationInPlaceRemapProvider)
+                ?.namespace ==
+            ActiveConversationRemapNamespace.hermes) {
+      // A Hermes answer continued in another session: the one id change the
+      // sync engine does not announce. The windows move first, so they hear
+      // the rest of the answer under the new id. (The app's own open chat is
+      // announced from [_onAppChat].)
+      if (session.requestedChatId == previous.id) {
+        session.requestedChatId = next.id;
+      }
+      _events.emit(
+        ConduitEventSpecs.routeRemap,
+        RouteRemap(fromId: previous.id, toId: next.id),
+      );
+    }
     final turn = session.turn;
     if (next != null && turn != null && !turn.finished) {
       // A chat's id can change under a running turn: a `local:` id replaced
