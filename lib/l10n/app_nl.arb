@@ -5407,5 +5407,7 @@
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
   },
-  "memoryServerOff": "Herinneringen staan uit op deze server."
+  "memoryServerOff": "Herinneringen staan uit op deze server.",
+  "ttsVoiceRequiresNetwork": "Vereist netwerk",
+  "voiceCallPowerSaveBlocked": "De energiebesparingsmodus blokkeert mogelijk spraakherkenning op het apparaat. Zet energiebesparing uit of schakel spraak-naar-tekst over op Server."
 }

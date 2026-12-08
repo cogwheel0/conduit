@@ -7536,5 +7536,7 @@
   "@chatShowEarlier": {
     "description": "Button at the top of a chat transcript that loads an older page of messages."
   },
-  "memoryServerOff": "Paměti jsou na tomto serveru vypnuté."
+  "memoryServerOff": "Paměti jsou na tomto serveru vypnuté.",
+  "ttsVoiceRequiresNetwork": "Vyžaduje síť",
+  "voiceCallPowerSaveBlocked": "Úsporný režim může blokovat rozpoznávání řeči v zařízení. Vypněte úsporný režim nebo přepněte převod řeči na text na Server."
 }

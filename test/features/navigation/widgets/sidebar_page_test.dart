@@ -50,6 +50,37 @@ void main() {
     );
   });
 
+  test('iPhones with scaled viewports are never treated as windowed iPads', () {
+    // iPhone 13 mini: 1080x2340 physical panel at 3x (360pt shortest side)
+    // renders at 1125x2436 (375pt) and downscales.
+    expect(
+      isSidebarWindowedDisplay(
+        displayPhysicalSize: const Size(1080, 2340),
+        displayDevicePixelRatio: 3.0,
+        viewportPhysicalSize: const Size(1125, 2436),
+      ),
+      isFalse,
+    );
+    // Full-screen iPad with sub-pixel float jitter stays non-windowed.
+    expect(
+      isSidebarWindowedDisplay(
+        displayPhysicalSize: const Size(1640, 2360),
+        displayDevicePixelRatio: 2.0,
+        viewportPhysicalSize: const Size(1640.5, 2360),
+      ),
+      isFalse,
+    );
+    // Windowed iPad layout reserves the leading window-control inset.
+    expect(
+      isSidebarWindowedDisplay(
+        displayPhysicalSize: const Size(1640, 2360),
+        displayDevicePixelRatio: 2.0,
+        viewportPhysicalSize: const Size(1000, 1800),
+      ),
+      isTrue,
+    );
+  });
+
   testWidgets('native glass profile avatar uses one compact native button', (
     tester,
   ) async {
