@@ -827,10 +827,17 @@ pub fn menu_state(cx: &App) -> MenuState {
             .as_ref()
             .filter(|_| main)
             .is_some_and(|v| v.read(cx).chat_pane.read(cx).call_startable(cx)),
-        admin_panel: state.stores.session.read(cx).capabilities().admin_panel
-            && !state.stores.session.read(cx).hermes_only(cx)
-            && state.stores.accounts.read(cx).active().is_some(),
+        admin_panel: admin_panel_offered(&state.stores, cx),
     }
+}
+
+/// The account in use is an admin on its Open WebUI server (Admin Panel…
+/// in the app menu and in the sidebar's account menu).
+pub fn admin_panel_offered(stores: &crate::stores::Stores, cx: &App) -> bool {
+    let session = stores.session.read(cx);
+    session.capabilities().admin_panel
+        && !session.hermes_only(cx)
+        && stores.accounts.read(cx).active().is_some()
 }
 
 /// Installs the menus again when what they show has changed.

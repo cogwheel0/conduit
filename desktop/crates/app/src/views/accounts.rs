@@ -190,21 +190,13 @@ pub fn libre_chat_account_row(a: &LibreChatAccountSummary, cx: &App) -> Account 
     }
 }
 
-/// The Accounts tab's sections. `on_add` opens Add Account's sheet;
-/// `on_more` opens the row's menu.
-pub fn accounts_sections(
-    stores: &Stores,
-    on_add: ClickHandler,
-    on_more: conduit_components::views::settings::AccountHandler,
-    cx: &App,
-) -> Vec<AnyElement> {
-    let l10n = cx.l10n().clone();
-    let t = cx.conduit().clone();
+/// The accounts on this device: Open WebUI's, then LibreChat's, as the
+/// phone lists them; the one marked active is the account in charge of the
+/// chats (Settings › Accounts and the sidebar's account menu).
+pub fn device_accounts(stores: &Stores, cx: &App) -> Vec<Account> {
     let store = stores.accounts.read(cx);
-    // Open WebUI's accounts, then LibreChat's, as the phone lists them; the
-    // one marked is the account in charge of the chats.
     let libre_chat = store.libre_chat_in_charge();
-    let rows: Vec<Account> = store
+    store
         .accounts()
         .iter()
         .map(|a| {
@@ -217,7 +209,40 @@ pub fn accounts_sections(
             row.active &= libre_chat;
             row
         }))
-        .collect();
+        .collect()
+}
+
+/// Switch to account `id` (an account row's Switch).
+pub fn switch_to(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) {
+    change_account(
+        stores,
+        AccountChange::Switch {
+            account_id: id.to_string(),
+        },
+        window,
+        cx,
+    );
+}
+
+/// Switch to account `id`, whose session is gone; its sign-in follows in
+/// the setup window (an account row's Sign In).
+pub fn sign_in_to(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) {
+    switch_to(stores, id, window, cx);
+    crate::open_main_window(cx);
+}
+
+/// The Accounts tab's sections. `on_add` opens Add Account's sheet;
+/// `on_more` opens the row's menu.
+pub fn accounts_sections(
+    stores: &Stores,
+    on_add: ClickHandler,
+    on_more: conduit_components::views::settings::AccountHandler,
+    cx: &App,
+) -> Vec<AnyElement> {
+    let l10n = cx.l10n().clone();
+    let t = cx.conduit().clone();
+    let store = stores.accounts.read(cx);
+    let rows = device_accounts(stores, cx);
     let busy = store
         .busy
         .as_ref()
@@ -225,29 +250,13 @@ pub fn accounts_sections(
     let switch = {
         let stores = stores.clone();
         Rc::new(move |id: &str, window: &mut Window, cx: &mut App| {
-            change_account(
-                &stores,
-                AccountChange::Switch {
-                    account_id: id.to_string(),
-                },
-                window,
-                cx,
-            );
+            switch_to(&stores, id, window, cx)
         })
     };
     let sign_in = {
         let stores = stores.clone();
         Rc::new(move |id: &str, window: &mut Window, cx: &mut App| {
-            // Switch to it; its sign-in follows in the setup window.
-            change_account(
-                &stores,
-                AccountChange::Switch {
-                    account_id: id.to_string(),
-                },
-                window,
-                cx,
-            );
-            crate::open_main_window(cx);
+            sign_in_to(&stores, id, window, cx)
         })
     };
     let actions = AccountActions {

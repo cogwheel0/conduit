@@ -2046,6 +2046,7 @@
   "desktopStatusPlaceholder": "Waar denk je aan?",
   "desktopSetStatus": "Status instellen",
   "desktopClearStatus": "Status wissen",
+  "desktopSetStatusEllipsis": "Status instellen…",
   "desktopStatusUpdated": "Status bijgewerkt.",
   "desktopPinnedModels": "Vastgezette modellen",
   "desktopNewChatWithModel": "Nieuwe chat met {model}",

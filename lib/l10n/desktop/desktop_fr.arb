@@ -2046,6 +2046,7 @@
   "desktopStatusPlaceholder": "À quoi pensez-vous ?",
   "desktopSetStatus": "Définir le statut",
   "desktopClearStatus": "Effacer le statut",
+  "desktopSetStatusEllipsis": "Définir le statut…",
   "desktopStatusUpdated": "Statut mis à jour.",
   "desktopPinnedModels": "Modèles épinglés",
   "desktopNewChatWithModel": "Nouveau chat avec {model}",

@@ -1035,6 +1035,7 @@ pub struct SidebarFrame {
     /// The search field holds a query: an ⓧ that clears it takes the
     /// shortcut hint's place (NSSearchField's cancel button).
     on_clear_search: Option<ClickHandler>,
+    /// Opens the account menu.
     on_account: Option<ClickHandler>,
     on_sync: Option<ClickHandler>,
     on_settings: Option<ClickHandler>,
@@ -1344,14 +1345,16 @@ impl RenderOnce for SidebarFrame {
                     .items_center()
                     .gap(px(8.))
                     .child(
+                        // Opens the account menu: a pop-up button, as the
+                        // app's other buttons that open a menu.
                         div()
                             .id("account-switcher")
-                            .role(Role::Button)
+                            .role(Role::ComboBox)
                             .aria_label(SharedString::from(format!(
                                 "{}, {}",
                                 account.name, account.server
                             )))
-                            .aria_description(st.accounts.clone())
+                            .aria_description(st.account.clone())
                             .flex_1()
                             .min_w_0()
                             .h(px(40.))
@@ -1363,7 +1366,7 @@ impl RenderOnce for SidebarFrame {
                             .cursor_pointer()
                             .hover(|s| s.bg(r.hover))
                             .active(|s| s.bg(pressed))
-                            .tip(st.accounts.clone(), None)
+                            .tip(st.account.clone(), None)
                             .child(monogram(&account.initials(), 28., &t))
                             .child(
                                 div()

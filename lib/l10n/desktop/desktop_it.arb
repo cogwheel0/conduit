@@ -2046,6 +2046,7 @@
   "desktopStatusPlaceholder": "A cosa stai pensando?",
   "desktopSetStatus": "Imposta stato",
   "desktopClearStatus": "Cancella stato",
+  "desktopSetStatusEllipsis": "Imposta stato…",
   "desktopStatusUpdated": "Stato aggiornato.",
   "desktopPinnedModels": "Modelli fissati",
   "desktopNewChatWithModel": "Nuova chat con {model}",
