@@ -291,9 +291,10 @@ public final class HermesSessionsModel: ObservableObject {
     // The lists first, also during a search: a title match reads them.
     relist()
     await settled()
-    // The rows stay, and a failed read does not change them: say it over
-    // them, as the Archived panel does.
-    if loaded, loadError != nil { failure = .refresh }
+    // The rows stay (the list's, or a search's over a list that never
+    // loaded), and a failed read does not change them: say it over them,
+    // as the Archived panel does.
+    if content == .rows, loadError != nil { failure = .refresh }
     if !query.isEmpty { await searchNow() }
   }
 
@@ -597,7 +598,8 @@ public final class HermesSessionsModel: ObservableObject {
       rows.append(.titlesOnly(why))
     }
     if searchState == .results {
-      let listed = (list?.sessions ?? []) + (list?.archived ?? [])
+      // The archived copy of a session both reads list, as the list's rows.
+      let listed = (list?.archived ?? []) + (list?.sessions ?? [])
       let known = Dictionary(listed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
       var seen: Set<String> = []
       for hit in results.hits where !departing.contains(hit.sessionId) && seen.insert(hit.sessionId).inserted {

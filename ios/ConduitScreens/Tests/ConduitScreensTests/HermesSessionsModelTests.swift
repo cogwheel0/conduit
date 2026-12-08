@@ -111,6 +111,15 @@ final class HermesSessionsModelTests: XCTestCase {
       ids(model), ["header:conversations", "session:a", "header:archived", "session:b", "session:z"])
     XCTAssertEqual(model.row("header:conversations"), .header(.conversations, count: 1, open: nil))
     XCTAssertEqual(model.row("header:archived"), .header(.archived, count: 2, open: true))
+
+    // A hit for it is drawn from the same copy.
+    host.answer(
+      Methods.HermesSessionsSearch.self, HermesSessionSearchResults(hits: [hit("b")], offered: true))
+    model.search("ferry")
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(line(model, "hit:b")?.actions, [.unarchive, .hide, .fork, .rename, .delete])
   }
 
   func testAFailedListSaysSoAndRetryAsksAgain() async {
@@ -130,6 +139,11 @@ final class HermesSessionsModelTests: XCTestCase {
     clock.advance()
     await settle()
     XCTAssertEqual(model.content, .rows)
+    XCTAssertEqual(ids(model), ["titlesOnly", "hit:a"])
+    // A pull that fails says so over the search's rows.
+    await model.refresh()
+    XCTAssertEqual(model.failure, .refresh)
+    model.failure = nil
     XCTAssertEqual(ids(model), ["titlesOnly", "hit:a"])
     model.search("")
     XCTAssertEqual(model.content, .failed(.daemonUnavailable))
