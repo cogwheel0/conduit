@@ -50,8 +50,8 @@
   "settingsCategoryServer": "Servidor",
   "settingsCategorySupport": "Suporte",
   "settingsDataAndConnection": "Conexão",
-  "slidingSidebar": "Barra lateral deslizante",
-  "slidingSidebarDescription": "Abra Notas, Terminal e Canais ao lado do histórico de conversas.",
+  "slidingSidebar": "Combinar abas da barra lateral",
+  "slidingSidebarDescription": "Mostra Notas, Terminal e Canais acima das conversas em vez de abas e, no celular, mantém parte da conversa visível.",
   "settingsAppearance": "Aparência",
   "settingsAppearanceSubtitle": "Tema e idioma",
   "settingsChatSubtitle": "Modelos, ações rápidas e comportamento da conversa",
@@ -215,7 +215,7 @@
   "invalidCredentials": "Usuário ou senha inválidos. Por favor, tente novamente.",
   "signInAccountPendingApproval": "Sua conta aguarda aprovação de um administrador. Tente novamente depois da aprovação.",
   "signInTwoStepVerificationRequired": "Esta conta usa verificação em duas etapas. Entre novamente e digite o código do app autenticador.",
-  "twoStepVerifyTitle": "Confirme seu acesso",
+  "twoStepVerifyTitle": "Confirme seu login",
   "twoStepEnrollTitle": "Configure seu autenticador",
   "twoStepRecoverTitle": "Recupere seu autenticador",
   "twoStepVerifyDescription": "Digite o código de seis dígitos do seu app autenticador.",
@@ -425,7 +425,7 @@
   "slovak": "Slovenčina",
   "polish": "Polski",
   "deleteMessagesTitle": "Excluir mensagens",
-  "deleteMessagesMessage": "Excluir {count} mensagens?",
+  "deleteMessagesMessage": "{count, plural, =1{Excluir 1 mensagem?} other{Excluir {count} mensagens?}}",
   "@deleteMessagesMessage": {
     "placeholders": {
       "count": {
@@ -538,11 +538,11 @@
   "usernameOrEmailHint": "Insira seu usuário ou e-mail",
   "passwordHint": "Insira sua senha",
   "enterToken": "Insira seu token JWT",
-  "tokenHint": "Obtenha o token JWT nas configurações do OpenWebUI. Chaves API (sk-...) não são compatíveis com streaming.",
-  "apiKeyNotSupported": "Chaves API (sk-...) não são suportadas. Por favor, use um token JWT em seu lugar.",
+  "tokenHint": "Copie um token de sessão JWT do Open WebUI na web e cole aqui. Administradores o encontram em Configurações › Conta › Chaves de API. Chaves de API (sk-…) não funcionam.",
+  "apiKeyNotSupported": "Chaves de API (sk-…) não podem ser usadas para entrar. Cole um token JWT em vez disso.",
   "apiKeyNoLongerSupported": "Sua sessão foi encerrada porque as chaves API não são mais suportadas. Por favor, entre com um token JWT das configurações do OpenWebUI.",
   "tokenTooShort": "O token é muito curto",
-  "signingIn": "Conectando...",
+  "signingIn": "Entrando…",
   "advancedSettings": "Configurações avançadas",
   "customHeaders": "Cabeçalhos personalizados",
   "customHeadersDescription": "Adicione cabeçalhos HTTP personalizados para autenticação, chaves API ou requisitos especiais do servidor.",
@@ -594,9 +594,9 @@
     }
   },
   "themeDark": "Escuro",
-  "themePalette": "Paleta de sotaques",
-  "themePaletteConduitLabel": "Conduit",
-  "themePaletteConduitDescription": "Tema neutro e limpo, feito para o Conduit.",
+  "themePalette": "Paleta de cores",
+  "themePaletteConduitLabel": "Monocromático",
+  "themePaletteConduitDescription": "Preto e branco, sem cor de destaque.",
   "themePaletteClaudeLabel": "Claude",
   "themePaletteClaudeDescription": "Paleta quente e tátil inspirada no cliente web do Claude.",
   "themePaletteT3ChatLabel": "T3 Chat",
@@ -636,11 +636,11 @@
   },
   "analyzing": "Analisando…",
   "analyzed": "Analisado",
-  "showComposerNotesButton": "Mostrar botão Notas",
-  "showComposerNotesButtonDescription": "Mostrar Criar nota no campo de mensagem.",
+  "showComposerNotesButton": "Salvar rascunhos como notas",
+  "showComposerNotesButtonDescription": "Enquanto você digita, o menu + oferece Salvar como nota, que guarda a mensagem como nota em vez de enviá-la.",
   "appCustomization": "Personalização",
   "appCustomizationSubtitle": "Tema, idioma, voz e quickpills",
-  "quickActionsDescription": "Atalhos no chat",
+  "quickActionsDescription": "Ações rápidas",
   "quickActionsSelectedCount": "{count, plural, =0{Nenhuma ação selecionada} one{1 ação selecionada} other{{count} ações selecionadas}}",
   "@quickActionsSelectedCount": {
     "placeholders": {
@@ -660,10 +660,10 @@
   "chatSettings": "Conversa",
   "sendOnEnter": "Enviar com Enter",
   "sendOnEnterDescription": "Enter envia (teclado virtual). Cmd/Ctrl+Enter também disponível",
-  "disableHapticsWhileStreaming": "Desativar vibração durante o streaming",
+  "disableHapticsWhileStreaming": "Silenciar vibração do streaming",
   "disableHapticsWhileStreamingDescription": "Silencia a vibração das respostas ao vivo sem afetar o resto do app",
-  "citationBackground": "Fundo da citação",
-  "citationBackgroundDescription": "Desative para citações embutidas transparentes",
+  "citationBackground": "Destacar citações",
+  "citationBackgroundDescription": "Dá às citações nas respostas um fundo sombreado, para que se destaquem do texto.",
   "citationShowTitles": "Mostrar títulos das páginas citadas",
   "citationShowTitlesDescription": "Usar títulos de página em vez de domínios nos selos de citação",
   "androidAssistantTitle": "Assistente digital Android",
@@ -676,7 +676,7 @@
   "sttEngineDevice": "No dispositivo",
   "sttEngineServer": "Servidor",
   "sttEngineDeviceDescription": "Mantém o áudio neste dispositivo. A entrada de voz não funciona se o dispositivo não suportar reconhecimento de voz.",
-  "sttEngineServerDescription": "Sempre envia as gravações para o seu servidor OpenWebUI para a transcrição.",
+  "sttEngineServerDescription": "Envia as gravações para o servidor da conversa transcrever: Open WebUI, Hermes ou o Provedor de voz nos chats Direct e Apple.",
   "sttDeviceUnavailableWarning": "O reconhecimento de voz no dispositivo não está disponível neste aparelho.",
   "sttServerUnavailableWarning": "Conecte-se a um servidor com transcrição habilitada para usar esta opção.",
   "sttSilenceDuration": "Duração do silêncio",
@@ -697,7 +697,7 @@
   "ttsEngineDevice": "No dispositivo",
   "ttsEngineServer": "Servidor",
   "ttsEngineDeviceDescription": "Mantém a síntese neste dispositivo. A reprodução de voz não funciona se o dispositivo não suportar TTS.",
-  "ttsEngineServerDescription": "Sempre solicita o áudio ao seu servidor OpenWebUI.",
+  "ttsEngineServerDescription": "Gera o áudio no servidor da conversa: Open WebUI, Hermes ou o Provedor de voz nos chats Direct e Apple.",
   "ttsDeviceUnavailableWarning": "A síntese de voz no dispositivo não está disponível neste aparelho.",
   "ttsServerUnavailableWarning": "Conecte-se a um servidor com texto para voz habilitado para usar esta opção.",
   "voiceProviderTitle": "Provedor de voz",
@@ -918,9 +918,9 @@
   "sso": "SSO",
   "ssoDescription": "Entre com o provedor de identidade da sua organização",
   "signInWithSso": "Entrar com SSO",
-  "ssoAuthenticating": "Autenticando...",
+  "ssoAuthenticating": "Entrando…",
   "ssoAuthFailed": "Falha na autenticação SSO",
-  "ssoLoadingLogin": "Carregando página de login...",
+  "ssoLoadingLogin": "Carregando página de login…",
   "ldap": "LDAP",
   "ldapDescription": "Entre com as credenciais do seu diretório LDAP",
   "signInWithLdap": "Entrar com LDAP",
@@ -931,13 +931,13 @@
   "ssoPlatformNotSupported": "A autenticação SSO não é compatível com esta plataforma. Use credenciais ou autenticação LDAP.",
   "proxyAuthentication": "Autenticação por proxy",
   "proxyAuthPlatformNotSupported": "A autenticação por proxy exige um dispositivo móvel. Autentique-se primeiro pelo navegador.",
-  "proxyAuthLoading": "Carregando página de autenticação...",
-  "proxyAuthSignInAgain": "Entrar pelo proxy novamente",
+  "proxyAuthLoading": "Carregando página de login…",
+  "proxyAuthSignInAgain": "Entrar no proxy novamente",
   "proxyAuthFailed": "Falha na autenticação por proxy",
   "proxyServerVerificationFailed": "Não foi possível verificar o servidor Open WebUI. A sessão do proxy pode ter expirado ou ser inválida. Tente novamente.",
   "proxyManualSignInRequired": "Falha na autenticação. Tente entrar manualmente.",
   "proxyAuthHelpText": "Conclua a entrada pelo proxy da sua organização e depois entre no Open WebUI. Você será redirecionado automaticamente.",
-  "proxyAuthHelpTextSimple": "Entre pelo seu proxy. Depois de autenticado, toque em Continuar para seguir para a entrada.",
+  "proxyAuthHelpTextSimple": "Entre no seu proxy nesta página e toque em Continuar para entrar no Open WebUI.",
   "continueButton": "Continuar",
   "proxyAuthRequired": "Este servidor exige autenticação por proxy",
   "proxyAuthRequiredDescription": "Seu servidor parece estar atrás de um proxy de autenticação (como o oauth2-proxy). Você precisa entrar pelo proxy primeiro.",
@@ -1299,7 +1299,7 @@
   "defaultImageGenerationModel": "Modelo padrão de geração de imagens",
   "defaultImageGenerationModelDescription": "Informe o ID de um modelo de imagem do OpenRouter. Deixe em branco para usar o padrão do OpenRouter.",
   "openRouterDefaultImageGenerationModel": "Padrão do OpenRouter (openai/gpt-5-image)",
-  "yourSystemPrompt": "Seu prompt de sistema",
+  "yourSystemPrompt": "Prompt de sistema",
   "yourSystemPromptDescription": "Defina um prompt de sistema pessoal que o Open WebUI aplica às suas conversas.",
   "memoryTitle": "Memória",
   "memoryEnabledDescription": "Permita que o servidor use suas memórias salvas em conversas futuras.",
@@ -1395,7 +1395,7 @@
   "loginFormLabel": "Formulário de login",
   "passwordChangesLabel": "Alteração de senha",
   "passwordChangeDescription": "Atualize a senha da sua conta",
-  "profileDetailsSummary": "Bio, gênero e data de nascimento",
+  "profileDetailsSummary": "Gênero e data de nascimento",
   "apiKeysLabel": "Chaves de API",
   "audioInputLabel": "Entrada de áudio",
   "audioOutputLabel": "Saída de áudio",
@@ -1636,7 +1636,7 @@
   "securityCertificateError": "Erro no certificado de segurança. Não foi possível verificar a identidade do servidor.",
   "notificationsTitle": "Notificações",
   "notificationsSubtitle": "Banners, alertas do sistema e sons",
-  "notificationsEnabledTitle": "Ativar notificações",
+  "notificationsEnabledTitle": "Permitir notificações",
   "notificationsEnabledDescription": "Permita banners de notificação e alertas do sistema.",
   "notificationSoundTitle": "Som",
   "notificationSoundDescription": "Toque um aviso quando chegar uma notificação.",
@@ -2285,8 +2285,8 @@
   "backendChooserSelfHostedSectionTitle": "Serviços auto-hospedados",
   "backendChooserAppleSectionTitle": "Apple Intelligence",
   "backendChooserModelApisSectionTitle": "APIs de modelo",
-  "backendChooserDirectTitle": "Conectar direto",
-  "backendChooserDirectSubtitle": "Conecte uma API compatível com OpenAI ou Ollama. As credenciais ficam neste dispositivo.",
+  "backendChooserDirectTitle": "Provedor de modelos",
+  "backendChooserDirectSubtitle": "Converse via OpenAI, OpenRouter ou Ollama. Sua chave fica neste dispositivo.",
   "backendChooserAppleOnDeviceTitle": "Apple On-Device",
   "backendChooserAppleOnDeviceSubtitle": "Rode o modelo privado da Apple neste dispositivo, até offline.",
   "appleOnDeviceUnavailable": "O Apple On-Device não está disponível neste dispositivo.",
@@ -2341,7 +2341,7 @@
   "backendChooserOpenWebUITitle": "Open WebUI",
   "backendChooserOpenWebUISubtitle": "Entre no seu servidor para sincronizar conversas, notas e mais.",
   "backendChooserHermesTitle": "Hermes Agent",
-  "backendChooserHermesSubtitle": "Conecte um agente Hermes auto-hospedado.",
+  "backendChooserHermesSubtitle": "Converse com seu próprio agente, que usa ferramentas e lembra das sessões anteriores.",
   "hermesApprovalRequired": "Aprovação necessária",
   "hermesApprovalFallback": "O agente está pedindo permissão para continuar.",
   "openWebUiPromptOther": "Outro",
@@ -2377,7 +2377,7 @@
   "hermesSchedulesLoading": "Carregando agendamentos…",
   "hermesSchedulesUnavailable": "Agendamentos indisponíveis",
   "hermesNoSchedulesYet": "Nenhum agendamento",
-  "hermesSchedulesSummary": "{active} ativos · {total, plural, =1{1 schedule} other{{total} agendamentos}}",
+  "hermesSchedulesSummary": "{active} ativos · {total, plural, =1{1 agendamento} other{{total} agendamentos}}",
   "@hermesSchedulesSummary": {
     "placeholders": {
       "active": {
@@ -2485,7 +2485,7 @@
   "hermesConnectionDetailsTitle": "Detalhes da conexão",
   "hermesMemoryKeyShortDescription": "Mantém a memória de longo prazo vinculada a você.",
   "hermesConnectAction": "Conectar Hermes",
-  "hermesToolCount": "{count, plural, =1{1 tool} other{{count} ferramentas}}",
+  "hermesToolCount": "{count, plural, =1{1 ferramenta} other{{count} ferramentas}}",
   "@hermesToolCount": {
     "placeholders": {
       "count": {
@@ -2963,7 +2963,7 @@
   },
   "hermesTurnControlsUnsupported": "Atualize o Hermes para habilitar os controles de turno seguros.",
   "sidebarHermesTab": "Hermes",
-  "markdownShowMoreLines": "{count, plural, =1{Show 1 more line} other{Mostrar mais {count} linhas}}",
+  "markdownShowMoreLines": "{count, plural, =1{Mostrar mais 1 linha} other{Mostrar mais {count} linhas}}",
   "@markdownShowMoreLines": {
     "placeholders": {
       "count": {
@@ -2989,7 +2989,7 @@
   "directMcpCustomHeadersHint": "Um por linha: Nome: Valor",
   "directMcpTestConnection": "Testar conexão",
   "directMcpTesting": "Testando conexão…",
-  "directMcpTestSucceeded": "{count, plural, =1{Connected — 1 tool found.} other{Conectado — {count} ferramentas encontradas.}}",
+  "directMcpTestSucceeded": "{count, plural, =1{Conectado — 1 ferramenta encontrada.} other{Conectado — {count} ferramentas encontradas.}}",
   "@directMcpTestSucceeded": {
     "placeholders": {
       "count": {
@@ -3238,7 +3238,7 @@
   "notePageMissingNotice": "Esta página foi removida em outro lugar. Seu texto não salvo fica aqui: salve como nota própria ou descarte.",
   "noteAccessUnverifiedNotice": "Reconecte para confirmar que você pode editar esta nota.",
   "noteAccessRevokedNotice": "Você não pode mais editar esta nota. Suas alterações não salvas ficam aqui.",
-  "noteSaveAsOwnNote": "Salvar como minha nota",
+  "noteSaveAsOwnNote": "Salvar como nota minha",
   "noteDiscardChanges": "Descartar alterações",
   "noteSessionChangedNotice": "A conta conectada mudou, então esta nota não foi salva.",
   "noteNoAccess": "Você não tem mais acesso a esta nota.",
@@ -3875,7 +3875,7 @@
   "chatMergeChooseDescription": "Escolha as respostas para mesclar. Escolha pelo menos duas; as originais ficam como estão.",
   "folderProjectComparisonFallbackNotice": "Nem todos os modelos salvos deste projeto podem ser usados, então a conversa começa com menos modelos. Uma comparação usa exatamente dois.",
   "advancedFeaturesFooter": "Adiciona comparação de modelos, configurações por conversa, configurações de ferramentas, tarefas agendadas, conexões pessoais, webhooks e controles de dados. Desligar só os oculta; o que já está configurado continua funcionando.",
-  "profileAdvancedFooter": "Exibido porque o Avançado está ativado em Configurações > Conversa.",
+  "profileAdvancedFooter": "Exibido porque o Avançado está ativado em Conversas.",
   "advancedRequiredTitle": "Parte do Avançado",
   "advancedRequiredMessage": "{feature} é um recurso Avançado. Ative o Avançado para usá-lo. O que já está configurado continua funcionando.",
   "@advancedRequiredMessage": {
@@ -6452,5 +6452,252 @@
   "settingsAddAction": "Adicionar",
   "@settingsAddAction": {
     "description": "Read aloud for the plus button in a Settings page's bar that adds an item, such as a calendar event."
-  }
+  },
+  "browserSignInContinueSubtitle": "Funciona com passkeys e chaves de segurança",
+  "browserSignInWaiting": "Aguardando o navegador…",
+  "browserSignInUseInApp": "Usar login no app",
+  "browserSignInSettings": "Configurações do login pelo navegador…",
+  "browserSignInSetUp": "Configurar login pelo navegador (passkeys)",
+  "browserSignInHttpWarning": "O endereço deste servidor usa http, então seu login passa pela rede sem criptografia. Use um endereço https sempre que puder.",
+  "browserSignInSessionExpired": "Seu login pelo navegador terminou. Entre novamente.",
+  "browserSignInSettingsTitle": "Login pelo navegador",
+  "browserSignInSettingsDescription": "Entre pelo navegador deste dispositivo, onde passkeys e chaves de segurança funcionam. Seu provedor de identidade precisa de um cliente registrado para o Conduit.",
+  "browserSignInSharedNote": "Estas configurações valem para todas as contas deste servidor.",
+  "browserSignInUnavailable": "Este servidor não pode usar login pelo navegador agora. Ele precisa do Open WebUI 0.8 ou mais recente com OpenID Connect, Microsoft ou Google.",
+  "browserSignInProvider": "Provedor",
+  "browserSignInClientId": "ID do cliente",
+  "browserSignInClientIdHint": "O ID do cliente registrado para o Conduit",
+  "browserSignInAdvanced": "Avançado",
+  "browserSignInIssuer": "Emissor",
+  "browserSignInIssuerDescription": "Só é necessário quando o Conduit não encontra seu provedor de identidade. Informe o emissor ou a URL do documento de descoberta.",
+  "browserSignInRedirectUri": "URI de redirecionamento",
+  "browserSignInRedirectUriDescription": "Registre esta URI de redirecionamento no cliente. Toque para copiar.",
+  "browserSignInGoogleClientIdHint": "Informe o ID de um cliente Google do tipo iOS para ver a URI de redirecionamento dele.",
+  "browserSignInTest": "Testar",
+  "browserSignInTestIdentityProvider": "Provedor de identidade",
+  "browserSignInTestFound": "Encontrado {issuer}",
+  "@browserSignInTestFound": {
+    "placeholders": {
+      "issuer": {
+        "type": "String",
+        "example": "https://id.example.com"
+      }
+    }
+  },
+  "browserSignInTestExchange": "Troca de token",
+  "browserSignInTestExchangeOn": "Ativada",
+  "browserSignInRemove": "Remover",
+  "browserSignInRemoveTitle": "Remover o login pelo navegador?",
+  "browserSignInRemoveMessage": "As contas deste servidor que entraram pelo navegador terão de entrar novamente.",
+  "browserSignInChecklistTitle": "No servidor e no provedor de identidade",
+  "browserSignInChecklistExchange": "Open WebUI 0.8 ou mais recente, com ENABLE_OAUTH_TOKEN_EXCHANGE=true.",
+  "browserSignInChecklistClient": "Um cliente público com PKCE e sem segredo, com a URI de redirecionamento acima e os escopos openid, email, profile e offline_access.",
+  "browserSignInChecklistUsers": "Cada usuário entra uma vez na web antes: a troca de token não cria contas.",
+  "browserSignInChecklistMicrosoft": "Microsoft: defina OAUTH_MERGE_ACCOUNTS_BY_EMAIL=true. Isso une usuários por e-mail em todos os provedores, então use só se cada um deles verificar os e-mails.",
+  "browserSignInChecklistGoogle": "Google: use um cliente do tipo iOS. A URI de redirecionamento vem do ID do cliente.",
+  "browserSignInChecklistTrustedClients": "Se o provedor suportar introspecção de token, inclua este ID de cliente em OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS (Open WebUI 0.11 ou mais recente). Sem isso, qualquer app com o token de um usuário deste provedor pode trocá-lo pela sessão Open WebUI desse usuário.",
+  "browserSignInChecklistNoClientCheck": "Este provedor só funciona com OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS não definido, pois não tem introspecção de token. A lista cobre todos os provedores do servidor; sem ela, qualquer app com o token de um usuário de qualquer um deles pode trocá-lo pela sessão Open WebUI desse usuário. Ative a troca de token apenas se aceitar isso.",
+  "browserSignInChecklistClaims": "Se o Open WebUI obtém papéis ou grupos de claims, dê a este cliente as mesmas claims.",
+  "browserSignInErrorBrowserUnavailable": "Nenhum navegador deste dispositivo consegue fazer o login. Use o login no app.",
+  "browserSignInErrorAuthTabRequired": "O login do Google precisa de um navegador com Auth Tab, como o Chrome. Torne um deles o navegador padrão ou use o login no app.",
+  "browserSignInErrorPresentationFailed": "O navegador não abriu sobre o app. Tente novamente.",
+  "browserSignInErrorInvalidClientId": "Este não é um ID de cliente Google. Ele termina em .apps.googleusercontent.com.",
+  "browserSignInErrorProxySignInRequired": "Algo na frente deste servidor pediu o próprio login. Use o login no app.",
+  "browserSignInErrorProbeNotFound": "Este servidor não oferece login com este provedor.",
+  "browserSignInErrorProviderNotConfigured": "O Open WebUI não tem este provedor configurado para troca de token.",
+  "browserSignInErrorDiscoveryNotFound": "Não foi possível encontrar seu provedor de identidade. Informe o emissor nas configurações de login pelo navegador.",
+  "browserSignInErrorInvalidIssuer": "O emissor não é uma URL https válida.",
+  "browserSignInErrorEndpointMismatch": "Este emissor não é o provedor de identidade com que este servidor entra.",
+  "browserSignInErrorInsecureIdp": "O provedor de identidade precisa usar https.",
+  "browserSignInErrorCallbackMismatch": "O navegador voltou com uma resposta inesperada. Tente novamente.",
+  "browserSignInErrorStateMismatch": "O login que voltou não foi o que o Conduit iniciou. Tente novamente.",
+  "browserSignInErrorIssuerMismatch": "O login voltou de outro provedor de identidade. Tente novamente.",
+  "browserSignInErrorNonceMismatch": "A resposta do provedor de identidade não corresponde a este login. Tente novamente.",
+  "browserSignInErrorAccessDenied": "O login foi recusado.",
+  "browserSignInErrorClientRejected": "O provedor de identidade não aceita este cliente. Verifique o ID do cliente, se ele é público e a URI de redirecionamento.",
+  "browserSignInErrorIdpError": "O provedor de identidade não conseguiu concluir o login. Tente novamente.",
+  "browserSignInErrorRefreshExpired": "Seu login no provedor de identidade terminou. Entre novamente.",
+  "browserSignInErrorConfigMismatch": "As configurações de login pelo navegador deste servidor mudaram. Entre novamente.",
+  "browserSignInErrorExchangeDisabled": "A troca de token está desligada neste servidor. Um administrador pode ativá-la com ENABLE_OAUTH_TOKEN_EXCHANGE=true.",
+  "browserSignInErrorServerTooOld": "Este servidor é antigo demais para o login pelo navegador. Ele precisa do Open WebUI 0.8 ou mais recente.",
+  "browserSignInErrorCannotDetermineClient": "O Open WebUI só aceita tokens emitidos para clientes da lista e não conseguiu perguntar ao provedor de identidade para qual cliente este foi emitido. Use o login no app ou peça a um administrador para revisar OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS: isso exige introspecção de token, que Google e Microsoft não têm.",
+  "browserSignInErrorAccessProhibited": "O Open WebUI recusou esta conta. O domínio de e-mail, o papel ou este cliente pode não ser permitido.",
+  "browserSignInErrorMissingClaims": "O provedor de identidade não compartilhou o e-mail ou o ID da conta. Permita os escopos email e profile para este cliente.",
+  "browserSignInErrorUserNotFound": "Ainda não há uma conta do Open WebUI para este login. Entre uma vez na web e tente novamente.",
+  "browserSignInErrorUserMismatch": "Este login pertence a outro usuário do Open WebUI, diferente desta conta.",
+  "browserSignInErrorTokenRejected": "O Open WebUI não conseguiu verificar o login com o provedor de identidade. Tente novamente.",
+  "browserSignInErrorAuthenticationChanged": "Seu login mudou no servidor nesse meio-tempo. Tente novamente.",
+  "browserSignInErrorRateLimited": "Muitas tentativas de login. Aguarde um momento e tente novamente.",
+  "browserSignInErrorNetwork": "Não foi possível alcançar o servidor ou o provedor de identidade. Verifique sua conexão.",
+  "browserSignInErrorTls": "O certificado do servidor ou do provedor de identidade não é confiável.",
+  "browserSignInErrorServerError": "O servidor ou o provedor de identidade falhou. Tente mais tarde.",
+  "folderMachineOnly": "Só {machine} pode ser usada nesta pasta",
+  "@folderMachineOnly": {
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
+  "hermesSearchTitlesOnlyNoServerSearch": "Esta conexão com o Hermes não pesquisa dentro das conversas, então só os títulos são pesquisados.",
+  "hermesSearchTitlesOnlyUnreachable": "A pesquisa do Hermes está inacessível agora, então só os títulos das conversas já listadas são pesquisados.",
+  "hermesSwitchToNativeSignIn": "Mudar para Entrar com Hermes",
+  "hermesNativeSignInOffer": "Este servidor também oferece Entrar com Hermes, que conecta direto, sem passar pela página do painel. Você entra mais uma vez; as conversas e configurações desta conexão permanecem.",
+  "voiceBargeInDeviceOnlyDescription": "Requer reconhecimento de fala no dispositivo.",
+  "voiceCallStopSpeaking": "Parar de falar",
+  "hermesErrorGatewaySignIn": "Sessão do Hermes encerrada",
+  "hermesGatewaySignInAgain": "Entrar novamente",
+  "hermesNativeSignInHelp": "No login do Hermes por senha, defina HERMES_DASHBOARD_BASIC_AUTH_SECRET no gateway. Sem isso, cada reinício do gateway desconecta o Conduit.",
+  "notificationCalendarTitle": "Lembretes de agenda",
+  "notificationCalendarDescription": "Avisar sobre eventos da agenda, mesmo com o app fechado.",
+  "notificationChannelCalendarName": "Lembretes de agenda",
+  "notificationChannelCalendarDescription": "Avisos de eventos próximos da agenda",
+  "calendarReminderStartsAt": "Começa às {time}",
+  "@calendarReminderStartsAt": {
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "14:30"
+      }
+    }
+  },
+  "notificationCalendarExactTitle": "Horário exato",
+  "notificationCalendarExactDescription": "Permita \"Alarmes e lembretes\" para os lembretes da agenda chegarem no minuto certo.",
+  "personalConnectionsKeyRemovedForNewAddress": "A chave salva não será enviada ao novo endereço, então será removida. Informe uma chave para este endereço.",
+  "chatHeldMessageWaiting": "Aguardando a resposta atual terminar",
+  "personalConnectionsMovedToTether": "Este servidor agora usa ferramentas e terminais dos seus dispositivos pelo Tether.",
+  "personalConnectionsSavedListUnused": "O servidor não usa mais as conexões salvas aqui. Elas ficam guardadas como referência.",
+  "openWebUiDirectConnectionsMovedToTether": "Este servidor moveu as conexões diretas para o Tether. Os modelos dos seus dispositivos aparecem junto com os demais.",
+  "composerYourDevices": "Seus dispositivos",
+  "tetherRelayInterrupted": "A conexão com seu dispositivo foi interrompida. Ela pode ter terminado mesmo assim, então confira antes de tentar de novo.",
+  "tetherRelayUnavailable": "Seu dispositivo não está disponível pelo Tether agora. Verifique se o Tether está rodando nele.",
+  "tetherRelayBusy": "Seu dispositivo está ocupado com outras solicitações pelo Tether. Tente de novo quando terminarem.",
+  "knowledgeBaseEntire": "Base de conhecimento inteira",
+  "chatBackendSignInRequired": "Entre no {backend} e tente novamente.",
+  "@chatBackendSignInRequired": {
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "O Hermes Agent não está configurado. Conecte-o em Configurações → Hermes Agent e tente novamente.",
+  "chatBackendModelUnavailable": "Este modelo não está mais disponível. Escolha outro modelo e tente novamente.",
+  "chatBackendHermesTurnedOff": "O Hermes Agent está desligado. Ligue-o em Configurações → Hermes Agent e tente novamente.",
+  "toolCallApprovalNeeded": "Aprovação de ferramenta necessária: {name}",
+  "@toolCallApprovalNeeded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "{name} negado",
+  "@toolCallDenied": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "Ver resultado de {name}",
+  "@toolCallViewResult": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "Preparando {name}…",
+  "@toolCallPreparing": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "Executando {name}…",
+  "@toolCallExecuting": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "{name} incompleto",
+  "@toolCallIncomplete": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "{name} falhou",
+  "@toolCallFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "Executando {name}…",
+  "@toolCallRunning": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "{name} usado",
+  "@toolCallUsed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "Detalhes",
+  "toolCallInput": "Entrada",
+  "toolCallShowAllResult": "Mostrar tudo ({count} caracteres)",
+  "@toolCallShowAllResult": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "A prévia fica disponível quando o streaming terminar.",
+  "toolCallEmbeddedOutput": "Saída incorporada",
+  "toolCallEmbeddedOutputDescription": "Carregar a prévia da saída incorporada sob demanda.",
+  "embedPreviewTitle": "Prévia incorporada",
+  "embedPreviewDescription": "Carregar a prévia incorporada quando precisar.",
+  "embedLoadFailed": "Não foi possível carregar o conteúdo incorporado.",
+  "embedLoadFailedWithStatus": "Não foi possível carregar o conteúdo incorporado (HTTP {status}).",
+  "@embedLoadFailedWithStatus": {
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "Prévia HTML",
+  "svgPreviewTitle": "Prévia SVG",
+  "loadSvgPreview": "Carregar prévia SVG",
+  "hermesFilesOnlyInHermesChats": "O Hermes aceita arquivos apenas nas próprias conversas.",
+  "hermesFilesOnlyForHermesModels": "Os arquivos adicionados para o Hermes vão só para o Hermes. Escolha um modelo Hermes ou remova-os.",
+  "labsTitle": "Laboratório",
+  "labsArchivedChats": "Conversas arquivadas nativas",
+  "labsFooter": "Experimente versões nativas de algumas telas. Elas podem mudar ou desaparecer. As sessões do Hermes mantêm a própria lista de arquivadas.",
+  "labsChatList": "Lista de conversas nativa",
+  "labsChatListFooter": "Esta lista de conversas é nova. O histórico do Hermes nela ainda não tem Agentes agendados, Bots, Salas nem Trocar conexão: desligue esta opção para tê-los de volta. Enquanto o Hermes for seu único backend, a barra lateral fica como está.",
+  "chatListSectionExpanded": "Expandido",
+  "chatListSectionCollapsed": "Recolhido",
+  "archivedChatsEmpty": "Nenhuma conversa arquivada",
+  "chatShowEarlier": "Mostrar anteriores",
+  "chatShowEarlierFailed": "Não foi possível carregar mensagens anteriores. Tente novamente.",
+  "memoryServerOff": "As memórias estão desligadas neste servidor.",
+  "ttsVoiceRequiresNetwork": "Requer rede",
+  "voiceCallPowerSaveBlocked": "A economia de energia pode estar bloqueando o reconhecimento de fala no dispositivo. Desligue a economia de energia ou mude Fala para texto para Servidor."
 }
