@@ -2648,5 +2648,11 @@
   "desktopAdminServerDefault": "Predvolené servera",
   "desktopAdminLimitInvalid": "Zadajte celé číslo väčšie ako 0 alebo pole nechajte prázdne.",
   "desktopAdminSettingsAskEncryptedTitle": "Ukončiť šifrované konverzácie všetkých?",
-  "desktopAdminSettingsAskEncrypted": "Každá prebiehajúca šifrovaná konverzácia sa skončí pre všetkých. Server z jej obsahu nič neuchováva."
+  "desktopAdminSettingsAskEncrypted": "Každá prebiehajúca šifrovaná konverzácia sa skončí pre všetkých. Server z jej obsahu nič neuchováva.",
+  "desktopAdminAddModelEllipsis": "Pridať model…",
+  "desktopAdminModelNotAvailable": "{id} (nie je k dispozícii)",
+  "desktopAdminDefaultModelsHelp": "Nové chaty začínajú s týmito modelmi. Predvolené modely skupiny ich pre jej členov nahrádzajú a vlastný predvolený model danej osoby nahrádza oboje.",
+  "desktopAdminPinnedModelsHelp": "Webová aplikácia Open WebUI ich pripne na bočný panel každému, kto si nepripol vlastné modely.",
+  "desktopAdminModelsNone": "Žiadne",
+  "desktopAdminGroupDefaultModelsHelp": "Členovia bez vlastného predvoleného modelu začínajú nové chaty s týmito. Pri členovi viacerých skupín s predvolenými modelmi, vrátane nadradených, platia modely najhlbšej skupiny; bez nich modely servera. Uloženie zmeny odpojí otvorené aplikácie všetkých členov."
 }

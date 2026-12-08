@@ -13,10 +13,12 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
+import 'package:conduit_core/features/tether/tether_offers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// `admin.*`: the Admin Panel of the Open WebUI account in use, through
@@ -702,21 +704,65 @@ final class AdminService {
     if (!_offered()) {
       return AdminSettings(
         accountId: q.accountId,
+        object: q.object,
         failure: AdminReadFailure.notAdmin,
       );
     }
     try {
-      final config = await api.getAdminConfig(authSnapshot: snapshot);
+      final config = await _readObject(api, q.object, snapshot);
       _stillIn(q.accountId, session, api, snapshot);
-      return await _settingsFrom(q.accountId, config, session, api, snapshot);
+      return await _settingsFrom(
+        q.accountId,
+        q.object,
+        config,
+        session,
+        api,
+        snapshot,
+      );
     } on OpenWebUiAdminException catch (e) {
       _stillIn(q.accountId, session, api, snapshot);
       return AdminSettings(
         accountId: q.accountId,
+        object: q.object,
         failure: _readFailure(e, session),
       );
     }
   });
+
+  /// [object] as stored: the admin config, or the models config (never
+  /// `/api/config`, whose default models are resolved for the reader).
+  static Future<Map<String, Object?>> _readObject(
+    ApiService api,
+    AdminSettingsObject object,
+    ApiAuthSnapshot snapshot,
+  ) => switch (object) {
+    AdminSettingsObject.config => api.getAdminConfig(authSnapshot: snapshot),
+    AdminSettingsObject.models => api.getModelsConfig(authSnapshot: snapshot),
+  };
+
+  static Future<void> _writeObject(
+    ApiService api,
+    AdminSettingsObject object,
+    Map<String, Object?> body,
+    ApiAuthSnapshot snapshot,
+  ) => switch (object) {
+    AdminSettingsObject.config => api.saveAdminConfig(
+      body,
+      authSnapshot: snapshot,
+    ),
+    AdminSettingsObject.models => api.saveModelsConfig(
+      body,
+      authSnapshot: snapshot,
+    ),
+  };
+
+  /// Whether [key] is a setting of [object].
+  static bool _ofObject(String key, AdminSettingsObject object) =>
+      openWebUiAdminSettingObject(key) ==
+      switch (object) {
+        AdminSettingsObject.config => OpenWebUiAdminSettingsObject.config,
+        AdminSettingsObject.models => OpenWebUiAdminSettingsObject.models,
+      };
 
   /// [config], an admin config just read, as the settings page draws it,
   /// with the server's groups read now. The two reads have their own
@@ -725,6 +771,7 @@ final class AdminService {
   /// ends the whole answer.
   Future<AdminSettings> _settingsFrom(
     String accountId,
+    AdminSettingsObject object,
     Map<String, Object?> config,
     Object session,
     ApiService api,
@@ -743,6 +790,33 @@ final class AdminService {
           },
         ),
     ];
+    // The models config names no group: no groups read. Its lists are
+    // picked from the models the server lists itself, read now; a model a
+    // device offers through Tether is that person's, not the server's.
+    if (object == AdminSettingsObject.models) {
+      try {
+        final models = await api.getServerModels(authSnapshot: snapshot);
+        _stillIn(accountId, session, api, snapshot);
+        return AdminSettings(
+          accountId: accountId,
+          object: object,
+          settings: settings,
+          serverModels: [
+            for (final m in models)
+              if (!isTetherModel(m)) AdminModelRef(id: m.id, name: m.name),
+          ],
+        );
+      } on Object catch (e) {
+        if (e is! DioException && e is! FormatException) rethrow;
+        _stillIn(accountId, session, api, snapshot);
+        return AdminSettings(
+          accountId: accountId,
+          object: object,
+          settings: settings,
+          serverModelsUnread: true,
+        );
+      }
+    }
     // No groups request to a server known to be older than 0.12, also when
     // that became known during the config read (an unknown version is
     // asked): the config read stands, the groups said unread.
@@ -823,6 +897,9 @@ final class AdminService {
         final changes = <String, Object>{};
         final seen = <String, Object>{};
         for (final c in e.changes) {
+          // One object a save: a setting of the other is refused, nothing
+          // read or sent.
+          if (!_ofObject(c.key, e.object)) return refused(AdminRefusal.other);
           final value = _settingObject(c.value);
           final was = _settingObject(c.seen);
           final problem = value == null
@@ -845,9 +922,16 @@ final class AdminService {
         if (changes.isEmpty) return refused(AdminRefusal.other);
         Future<AdminSettings?> readNow() async {
           try {
-            final config = await api.getAdminConfig(authSnapshot: snapshot);
+            final config = await _readObject(api, e.object, snapshot);
             _stillIn(id, session, api, snapshot);
-            return await _settingsFrom(id, config, session, api, snapshot);
+            return await _settingsFrom(
+              id,
+              e.object,
+              config,
+              session,
+              api,
+              snapshot,
+            );
           } on OpenWebUiAdminException catch (error) {
             _stillIn(id, session, api, snapshot);
             if (error.failure == OpenWebUiAdminFailure.sessionExpired) {
@@ -860,7 +944,7 @@ final class AdminService {
 
         final Map<String, Object?> fresh;
         try {
-          fresh = await api.getAdminConfig(authSnapshot: snapshot);
+          fresh = await _readObject(api, e.object, snapshot);
         } on OpenWebUiAdminException catch (error) {
           _stillIn(id, session, api, snapshot);
           _learn(error, session);
@@ -881,14 +965,23 @@ final class AdminService {
               for (final key in openWebUiAdminSettingKinds.keys)
                 if (elsewhere.contains(key)) key,
             ],
-            read: await _settingsFrom(id, fresh, session, api, snapshot),
+            read: await _settingsFrom(
+              id,
+              e.object,
+              fresh,
+              session,
+              api,
+              snapshot,
+            ),
           );
         }
         bool answered;
         try {
-          await api.saveAdminConfig(
+          await _writeObject(
+            api,
+            e.object,
             openWebUiAdminConfigBody(fresh, changes),
-            authSnapshot: snapshot,
+            snapshot,
           );
           answered = true;
         } on OpenWebUiAdminException catch (error) {
@@ -913,7 +1006,7 @@ final class AdminService {
         // Told from a read after the write, field by field.
         Map<String, Object?>? after;
         try {
-          after = await api.getAdminConfig(authSnapshot: snapshot);
+          after = await _readObject(api, e.object, snapshot);
         } on OpenWebUiAdminException catch (error) {
           _stillIn(id, session, api, snapshot);
           if (error.failure == OpenWebUiAdminFailure.sessionExpired) {
@@ -950,7 +1043,14 @@ final class AdminService {
           outcome: outcome,
           notStored: answered ? missing : const <String>[],
           notKnown: answered ? const <String>[] : missing,
-          read: await _settingsFrom(id, after, session, api, snapshot),
+          read: await _settingsFrom(
+            id,
+            e.object,
+            after,
+            session,
+            api,
+            snapshot,
+          ),
         );
       }),
     );
@@ -982,6 +1082,7 @@ final class AdminService {
         for (final c in e.changes) {
           final value = _settingObject(c.value);
           if (value == null ||
+              !_ofObject(c.key, e.object) ||
               changes.containsKey(c.key) ||
               openWebUiAdminSettingProblem(c.key, value) != null) {
             return refused(AdminRefusal.other);
@@ -990,7 +1091,7 @@ final class AdminService {
         }
         final Map<String, Object?> now;
         try {
-          now = await api.getAdminConfig(authSnapshot: snapshot);
+          now = await _readObject(api, e.object, snapshot);
         } on OpenWebUiAdminException catch (error) {
           _stillIn(id, session, api, snapshot);
           _learn(error, session);
@@ -1012,7 +1113,7 @@ final class AdminService {
               ? AdminSettingsOutcome.made
               : AdminSettingsOutcome.notStored,
           notStored: missing,
-          read: await _settingsFrom(id, now, session, api, snapshot),
+          read: await _settingsFrom(id, e.object, now, session, api, snapshot),
         );
       });
 
@@ -1025,14 +1126,17 @@ final class AdminService {
         data: {'outcome': outcome, 'keys': (keys.toList()..sort()).join(',')},
       );
 
-  static AdminSettingValue _settingValue(Object value) => value is bool
-      ? AdminSettingValue(flag: value)
-      : AdminSettingValue(text: value as String);
+  static AdminSettingValue _settingValue(Object value) => switch (value) {
+    final bool flag => AdminSettingValue(flag: flag),
+    final List<String> ids => AdminSettingValue(ids: ids),
+    _ => AdminSettingValue(text: value as String),
+  };
 
-  /// A wire value as core takes it: exactly one of a switch or text.
+  /// A wire value as core takes it: exactly one of a switch, text or ids.
   static Object? _settingObject(AdminSettingValue v) => switch (v) {
-    AdminSettingValue(flag: final flag?, text: null) => flag,
-    AdminSettingValue(flag: null, text: final text?) => text,
+    AdminSettingValue(flag: final flag?, text: null, ids: null) => flag,
+    AdminSettingValue(flag: null, text: final text?, ids: null) => text,
+    AdminSettingValue(flag: null, text: null, ids: final ids?) => ids,
     _ => null,
   };
 
@@ -1171,6 +1275,7 @@ final class AdminService {
         move: e.move,
         moveTo: e.parentGroupId,
         share: e.share == null ? null : _shares[e.share],
+        defaultModels: e.defaultModels,
         data: now.data,
         // The server replaces the object: the rest (unknown keys too) goes
         // back as this read found it.
@@ -1382,6 +1487,7 @@ final class AdminService {
     memberCount: g.memberCount,
     updatedAt: g.updatedAt,
     customPermissions: g.customPermissions,
+    defaultModels: g.defaultModels,
   );
 
   static const _shares = <AdminGroupShare, OpenWebUiGroupShare>{

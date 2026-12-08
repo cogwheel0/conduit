@@ -18,6 +18,7 @@ pub mod groups;
 mod groups_view;
 mod import;
 mod import_view;
+mod model_list_view;
 mod permission_labels;
 pub mod permissions;
 pub mod settings;
@@ -82,6 +83,9 @@ enum Section {
     General,
     /// Settings › Authentication: who may sign up, from the admin config.
     Authentication,
+    /// Settings › Models: the default and pinned models, from the models
+    /// config.
+    Models,
 }
 
 impl Section {
@@ -90,11 +94,13 @@ impl Section {
         match self {
             Section::General => Some(settings::Page::General),
             Section::Authentication => Some(settings::Page::Authentication),
+            Section::Models => Some(settings::Page::Models),
             Section::Users | Section::Groups => None,
         }
     }
 
-    /// The section as fresh reads go: both settings pages show one read.
+    /// The section as fresh reads go: General and Authentication show one
+    /// read; Models its own.
     fn read_as(self) -> Section {
         match self {
             Section::General => Section::Authentication,
@@ -113,6 +119,7 @@ struct Freshness {
     users_behind: bool,
     groups_behind: bool,
     settings_behind: bool,
+    models_behind: bool,
 }
 
 /// The sections the sidebar offers, in order.
@@ -123,6 +130,7 @@ fn sections(groups: bool) -> &'static [Section] {
             Section::Groups,
             Section::General,
             Section::Authentication,
+            Section::Models,
         ]
     } else {
         &[Section::Users]
@@ -144,7 +152,12 @@ impl Freshness {
     /// section was shown); otherwise the other section is behind.
     fn change_ended(&mut self, made_in: Section, shown: Section) -> bool {
         let (made_in, shown) = (made_in.read_as(), shown.read_as());
-        for section in [Section::Users, Section::Groups, Section::Authentication] {
+        for section in [
+            Section::Users,
+            Section::Groups,
+            Section::Authentication,
+            Section::Models,
+        ] {
             if section != made_in && section != shown {
                 self.mark_behind(section);
             }
@@ -159,6 +172,7 @@ impl Freshness {
             Section::Users => self.users_behind = true,
             Section::Groups => self.groups_behind = true,
             Section::General | Section::Authentication => self.settings_behind = true,
+            Section::Models => self.models_behind = true,
         }
     }
 
@@ -168,6 +182,7 @@ impl Freshness {
             Section::Users => &mut self.users_behind,
             Section::Groups => &mut self.groups_behind,
             Section::General | Section::Authentication => &mut self.settings_behind,
+            Section::Models => &mut self.models_behind,
         })
     }
 }
@@ -189,6 +204,9 @@ pub struct AdminWindow {
     /// Settings › Authentication: the admin config and the draft over it.
     settings: SettingsState,
     _settings: Option<Task<()>>,
+    /// The models config's read or check out (its own, so neither object's
+    /// call ends the other's).
+    _models_settings: Option<Task<()>>,
     /// The page's text fields, mirrored into [`SettingsState`] as typed.
     /// The settings pages' text fields, by setting.
     settings_fields: Vec<(&'static str, Entity<InputState>)>,
@@ -311,7 +329,7 @@ impl AdminWindow {
                     this.settings.admin_back();
                     // Every Groups and Settings read out was dropped: read
                     // again now if shown, else when next shown.
-                    for section in [Section::Groups, Section::Authentication] {
+                    for section in [Section::Groups, Section::Authentication, Section::Models] {
                         if this.section.read_as() == section {
                             this.refresh_section(section, cx);
                         } else {
@@ -477,6 +495,7 @@ impl AdminWindow {
             groups: GroupsState::new(account_id.clone()),
             settings: SettingsState::new(account_id),
             _settings: None,
+            _models_settings: None,
             settings_fields,
             settings_scroll: gpui_kit::ScrollHandle::new(),
             group_tab: GroupTab::General,
@@ -525,6 +544,21 @@ impl AdminWindow {
         };
         this.read_list(cx);
         this
+    }
+
+    /// The server's models, for the model lists' names and Add Model…:
+    /// asked with the models config on each entry to a model list, and when
+    /// a save that held the ask back ends.
+    fn ask_catalog(&mut self, cx: &mut Context<Self>) {
+        if self.settings.catalog_askable() {
+            self.read_settings(conduit_protocol::AdminSettingsObject::Models, cx);
+        }
+    }
+
+    /// A model list is on screen: the Models page, or a group's General tab.
+    fn model_list_shown(&self) -> bool {
+        self.section == Section::Models
+            || (self.section == Section::Groups && self.group_tab == GroupTab::General)
     }
 
     fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
@@ -1181,6 +1215,7 @@ impl Render for AdminWindow {
                                     Section::Groups => l.desktop_admin_groups(),
                                     Section::General => l.desktop_admin_general(),
                                     Section::Authentication => l.desktop_admin_authentication(),
+                                    Section::Models => l.desktop_model_menu(),
                                 },
                                 1,
                                 t.metrics.body + 2.,
@@ -1292,11 +1327,18 @@ impl AdminWindow {
             if section == Section::Groups && self.groups.groups().is_empty() {
                 self.read_groups(cx);
             }
-            if section.page().is_some() && self.settings.reads_on_entry() {
-                self.read_settings(cx);
+            if let Some(page) = section.page()
+                && self.settings.reads_on_entry(page)
+            {
+                self.read_settings(page.object(), cx);
             }
             // Back on Access: an entry to it.
             self.read_access(cx);
+        }
+        // The server's models, on every entry to a model list, whichever
+        // way the page's settings were read.
+        if self.model_list_shown() {
+            self.ask_catalog(cx);
         }
         cx.notify();
     }
@@ -1335,7 +1377,12 @@ impl AdminWindow {
                 let request = self.users.detail_request();
                 self.read_detail(request, cx);
             }
-            Section::General | Section::Authentication => self.read_settings(cx),
+            Section::General | Section::Authentication => {
+                self.read_settings(conduit_protocol::AdminSettingsObject::Config, cx)
+            }
+            Section::Models => {
+                self.read_settings(conduit_protocol::AdminSettingsObject::Models, cx)
+            }
         }
     }
 
@@ -1437,6 +1484,16 @@ impl AdminWindow {
                         conduit_components::assets::IconName::Lock,
                         Section::Authentication,
                         4,
+                        key,
+                        view.clone(),
+                        t,
+                    ))
+                    .child(self.section_tab(
+                        "admin-section-models",
+                        l.desktop_model_menu(),
+                        conduit_components::assets::IconName::Bot,
+                        Section::Models,
+                        5,
                         key,
                         view,
                         t,
@@ -2420,11 +2477,19 @@ mod tests {
         let flag = |on: bool| AdminSettingValue {
             flag: Some(on),
             text: None,
+            ids: None,
         };
         view.update(vcx, |v, _| {
-            let (g, _) = v.settings.request(v.groups.next_read()).unwrap();
+            let (g, _) = v
+                .settings
+                .request(
+                    conduit_protocol::AdminSettingsObject::Config,
+                    v.groups.next_read(),
+                )
+                .unwrap();
             let read = AdminSettings {
                 account_id: "a".into(),
+                object: conduit_protocol::AdminSettingsObject::Config,
                 settings: ["ENABLE_SIGNUP", "ENABLE_NOTES"]
                     .into_iter()
                     .map(|key| AdminSetting {
@@ -2435,6 +2500,8 @@ mod tests {
                     .collect(),
                 groups: vec![],
                 groups_unread: false,
+                server_models: vec![],
+                server_models_unread: false,
                 failure: None,
             };
             assert!(v.settings.adopt(g, read));
@@ -3351,6 +3418,199 @@ mod tests {
         assert_eq!(asks.get(), 1, "Quit did not start over and ask the sheet");
     }
 
+    /// A model list entered while a save is out (the Models page, of the
+    /// other settings object, or a group's General tab) asks for the models
+    /// config once the save ends: its entry ask was held back (no settings
+    /// read starts during a save), and the save's answer brings only the
+    /// object saved, so nothing else would ever ask.
+    #[gpui_kit::test]
+    fn a_model_list_entered_during_a_save_asks_when_it_ends(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::admin::settings::Page;
+        use conduit_protocol::methods::{AdminSettingsGet, AdminSettingsSave};
+
+        let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        // Groups' server: the settings pages are offered.
+        view.update(vcx, |v, _| v.groups_offered = true);
+        let models_reads = || {
+            daemon
+                .calls::<AdminSettingsGet>()
+                .iter()
+                .filter(|p| p["object"] == "models")
+                .count()
+        };
+        // Each held save is answered with an error, so the draft stays for
+        // the next row.
+        settings_drafts(&view, vcx, &["ENABLE_NOTES"]);
+        for (name, to) in [
+            ("Models", Section::Models),
+            ("Groups, on General", Section::Groups),
+        ] {
+            let before = models_reads();
+            let held = daemon.hold::<AdminSettingsSave>();
+            vcx.update(|window, cx| {
+                view.update(cx, |v, cx| {
+                    v.section = Section::General;
+                    v.group_tab = GroupTab::General;
+                    v.save_settings(Page::General, window, cx);
+                    v.show_section(to, cx);
+                })
+            });
+            vcx.run_until_parked();
+            assert!(view.read_with(vcx, |v, _| v.settings.saving), "{name}");
+            assert_eq!(
+                models_reads(),
+                before,
+                "{name}: a settings read started during a save"
+            );
+            held.release();
+            for _ in 0..3 {
+                vcx.run_until_parked();
+            }
+            assert!(!view.read_with(vcx, |v, _| v.settings.saving), "{name}");
+            assert_eq!(
+                models_reads(),
+                before + 1,
+                "{name}, entered during the save, never asked"
+            );
+        }
+    }
+
+    /// The model lists offer and name only the models the Open WebUI
+    /// server lists, read with the models config: never the app's own
+    /// models of other backends (Direct, Hermes, agents). Every entry to a
+    /// model list asks again, also when Models reads again after a change
+    /// elsewhere and when a list was read (the server may have added a
+    /// model); a stored id the server doesn't list is not available, and
+    /// can be removed.
+    #[gpui_kit::test]
+    fn the_model_lists_offer_only_the_servers_models_asked_on_each_entry(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::views::admin::settings::Catalog;
+        use conduit_protocol::methods::{AdminSettingsGet, ModelsList};
+        use conduit_protocol::{
+            AdminModelRef, AdminSetting, AdminSettingValue, AdminSettings, AdminSettingsObject,
+        };
+
+        let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        // Groups' server: Models and Groups are offered.
+        view.update(vcx, |v, _| v.groups_offered = true);
+        // The app's own list holds a Direct, a Hermes and an agent model.
+        daemon.on::<ModelsList>(|_| {
+            Ok(serde_json::json!({"models": [
+                {"id": "model-lark", "name": "Lark"},
+                {"id": "direct-kite", "name": "Kite"},
+                {"id": "hermes-gull", "name": "Gull"},
+                {"id": "agent-owl", "name": "Owl"},
+            ]}))
+        });
+        let models_reads = || {
+            daemon
+                .calls::<AdminSettingsGet>()
+                .iter()
+                .filter(|p| p["object"] == "models")
+                .count()
+        };
+        // Nothing answers the settings: the server's models are unread.
+        type Entry = fn(&mut AdminWindow, &mut Context<AdminWindow>);
+        let entries: [(&str, Entry); 4] = [
+            ("Models", |v, cx| {
+                v.section = Section::Users;
+                v.show_section(Section::Models, cx);
+            }),
+            ("Models after a change elsewhere", |v, cx| {
+                v.section = Section::Users;
+                v.ended_in(Section::Users);
+                v.show_section(Section::Models, cx);
+            }),
+            ("Groups, on General", |v, cx| {
+                v.section = Section::Users;
+                v.group_tab = GroupTab::General;
+                v.show_section(Section::Groups, cx);
+            }),
+            ("the General tab", |v, cx| {
+                v.enter_tab(GroupTab::General, cx)
+            }),
+        ];
+        for (name, entry) in entries {
+            let before = models_reads();
+            view.update(vcx, entry);
+            vcx.run_until_parked();
+            assert_eq!(models_reads(), before + 1, "{name} didn't ask");
+            assert!(
+                view.read_with(vcx, |v, _| v.settings.catalog() == Catalog::Unread),
+                "{name}"
+            );
+        }
+        // Answered: Default Models holds an id only the app lists.
+        let answer = |server: &'static [(&'static str, &'static str)]| {
+            move |p: &serde_json::Value| {
+                Ok(serde_json::to_value(AdminSettings {
+                    account_id: p["accountId"].as_str().unwrap_or_default().into(),
+                    object: AdminSettingsObject::Models,
+                    settings: vec![AdminSetting {
+                        key: "DEFAULT_MODELS".into(),
+                        value: AdminSettingValue {
+                            flag: None,
+                            text: None,
+                            ids: Some(vec!["model-lark".into(), "direct-kite".into()]),
+                        },
+                        asks_when: None,
+                    }],
+                    groups: vec![],
+                    groups_unread: false,
+                    server_models: server
+                        .iter()
+                        .map(|(id, name)| AdminModelRef {
+                            id: id.to_string(),
+                            name: name.to_string(),
+                        })
+                        .collect(),
+                    server_models_unread: false,
+                    failure: None,
+                })
+                .unwrap())
+            }
+        };
+        daemon.on::<AdminSettingsGet>(answer(&[("model-lark", "Lark")]));
+        view.update(vcx, |v, cx| v.enter_tab(GroupTab::General, cx));
+        vcx.run_until_parked();
+        view.update(vcx, |v, cx| {
+            let l = cx.l10n().clone();
+            let catalog = v.settings.catalog();
+            assert_eq!(
+                model_list_view::addable(&[], catalog),
+                [("model-lark".to_string(), "Lark".to_string())]
+            );
+            assert_eq!(
+                model_list_view::model_label("model-lark", catalog, &l),
+                "Lark"
+            );
+            assert_eq!(
+                model_list_view::model_label("direct-kite", catalog, &l),
+                l.desktop_admin_model_not_available("direct-kite")
+            );
+            assert!(v.settings.remove_id("DEFAULT_MODELS", "direct-kite"));
+            assert_eq!(v.settings.ids("DEFAULT_MODELS"), ["model-lark"]);
+        });
+        // A model the server added since: offered on the next entry.
+        daemon.on::<AdminSettingsGet>(answer(&[("model-lark", "Lark"), ("model-heron", "Heron")]));
+        let before = models_reads();
+        view.update(vcx, |v, cx| v.enter_tab(GroupTab::General, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            models_reads(),
+            before + 1,
+            "not asked again with a list read"
+        );
+        view.read_with(vcx, |v, _| {
+            assert_eq!(
+                model_list_view::addable(&["model-lark".into()], v.settings.catalog()),
+                [("model-heron".to_string(), "Heron".to_string())]
+            );
+        });
+    }
+
     /// An unsaved settings draft asks on ⌘W and ⌘Q with the panel in front:
     /// Cancel keeps the draft and the panel, Discard closes it.
     #[gpui_kit::test]
@@ -3392,12 +3652,12 @@ mod tests {
 
     #[test]
     fn a_change_that_ended_makes_every_older_read_stale_in_every_section() {
-        use Section::{Authentication, General, Groups, Users};
+        use Section::{Authentication, General, Groups, Models, Users};
         // (changes ended, each with where it was made and what was on
         // screen then; section shown next) → read now at the end, read
         // again when shown
         type Ended = (Section, Section);
-        let rows: [(&[Ended], Section, bool, bool); 13] = [
+        let rows: [(&[Ended], Section, bool, bool); 16] = [
             (&[], Users, false, false),
             (&[(Groups, Groups)], Users, false, true),
             (&[(Groups, Groups)], Groups, false, false),
@@ -3418,6 +3678,11 @@ mod tests {
             (&[(General, Authentication)], Authentication, false, false),
             (&[(Groups, Groups)], General, false, true),
             (&[(Users, General)], Authentication, true, false),
+            // Models reads its own object: a settings save on General
+            // leaves it behind, and one on Models leaves General behind.
+            (&[(General, General)], Models, false, true),
+            (&[(Models, Models)], General, false, true),
+            (&[(Models, Models)], Models, false, false),
         ];
         for (ended, shown, now, again) in rows {
             let mut f = Freshness::default();
@@ -3438,17 +3703,19 @@ mod tests {
 
     #[test]
     fn groups_and_settings_are_offered_only_while_the_server_is_not_known_to_be_too_old() {
-        use Section::{Authentication, General, Groups, Users};
+        use Section::{Authentication, General, Groups, Models, Users};
         // (groups offered, asked for) → shown, the tabs
         let rows = [
-            (true, Groups, Groups, 4),
-            (true, Users, Users, 4),
-            (true, General, General, 4),
-            (true, Authentication, Authentication, 4),
+            (true, Groups, Groups, 5),
+            (true, Users, Users, 5),
+            (true, General, General, 5),
+            (true, Authentication, Authentication, 5),
+            (true, Models, Models, 5),
             (false, Groups, Users, 1),
             (false, Users, Users, 1),
             (false, General, Users, 1),
             (false, Authentication, Users, 1),
+            (false, Models, Users, 1),
         ];
         for (offered, asked, shown, tabs) in rows {
             assert_eq!(shown_section(asked, offered), shown, "{offered} {asked:?}");

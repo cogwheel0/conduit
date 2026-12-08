@@ -135,6 +135,10 @@ pub struct GeneralDraft {
     /// The parent and sharing picked in the form now.
     pub parent_now: Option<String>,
     pub share_now: Option<AdminGroupShare>,
+    /// The default models the form began with, and as edited now (each id
+    /// once, in order).
+    pub models: Vec<String>,
+    pub models_now: Vec<String>,
 }
 
 impl GeneralDraft {
@@ -148,6 +152,8 @@ impl GeneralDraft {
             share: g.share,
             parent_now: g.parent_group_id.clone(),
             share_now: g.share,
+            models: g.default_models.clone(),
+            models_now: g.default_models.clone(),
         }
     }
 
@@ -158,6 +164,7 @@ impl GeneralDraft {
             || description != self.description
             || self.parent_now != self.parent
             || self.share_now != self.share
+            || self.models_now != self.models
     }
 
     /// Whether `g` shows what the form began from, `updated_at` aside.
@@ -167,6 +174,7 @@ impl GeneralDraft {
             && self.description == g.group_description
             && self.parent == g.parent_group_id
             && self.share == g.share
+            && self.models == g.default_models
     }
 }
 
@@ -752,8 +760,13 @@ impl GroupsState {
             (description != draft.description).then(|| description.trim().to_string());
         let moved = parent != draft.parent;
         let share = share.filter(|s| Some(*s) != draft.share);
+        let default_models = (draft.models_now != draft.models).then(|| draft.models_now.clone());
         if name.as_deref().is_some_and(str::is_empty)
-            || (name.is_none() && description.is_none() && !moved && share.is_none())
+            || (name.is_none()
+                && description.is_none()
+                && !moved
+                && share.is_none()
+                && default_models.is_none())
         {
             return None;
         }
@@ -767,6 +780,7 @@ impl GroupsState {
             parent_group_id: if moved { parent } else { None },
             share,
             permission_changes: vec![],
+            default_models,
         })
     }
 
@@ -784,6 +798,58 @@ impl GroupsState {
 
     pub fn cancel_general(&mut self) {
         self.general = None;
+    }
+
+    /// Whether the shown group's default models can be edited now: its
+    /// General form open, the group editable and nothing of it out.
+    pub fn models_editable(&self) -> bool {
+        self.general
+            .as_ref()
+            .is_some_and(|d| self.selected.as_deref() == Some(d.group_id.as_str()))
+            && self.can(GroupAction::Edit)
+    }
+
+    /// Adds `id` at the end of the form's default models, once.
+    pub fn add_model(&mut self, id: &str) -> bool {
+        self.edit_models(|ids| {
+            if ids.iter().any(|i| i == id) {
+                return false;
+            }
+            ids.push(id.to_string());
+            true
+        })
+    }
+
+    /// Moves `id` one place up (`by` −1) or down (+1), by the id.
+    pub fn move_model(&mut self, id: &str, by: isize) -> bool {
+        self.edit_models(|ids| {
+            let Some(from) = ids.iter().position(|i| i == id) else {
+                return false;
+            };
+            let Some(to) = from.checked_add_signed(by).filter(|to| *to < ids.len()) else {
+                return false;
+            };
+            ids.swap(from, to);
+            true
+        })
+    }
+
+    /// Removes `id` from the form's default models.
+    pub fn remove_model(&mut self, id: &str) -> bool {
+        self.edit_models(|ids| {
+            let before = ids.len();
+            ids.retain(|i| i != id);
+            ids.len() != before
+        })
+    }
+
+    fn edit_models(&mut self, edit: impl FnOnce(&mut Vec<String>) -> bool) -> bool {
+        if !self.models_editable() {
+            return false;
+        }
+        self.general
+            .as_mut()
+            .is_some_and(|d| edit(&mut d.models_now))
     }
 
     // ---- the Permissions tab ----
@@ -1462,6 +1528,7 @@ pub(crate) mod tests {
             member_count: 1,
             updated_at: 100,
             custom_permissions: false,
+            default_models: vec![],
         }
     }
 
@@ -1588,6 +1655,41 @@ pub(crate) mod tests {
             Some(GroupNotice::ChangedElsewhere)
         );
         assert!(s.take_refresh());
+
+        // Default models: edited by id, sent alone when they changed, and
+        // only while the form can be edited.
+        let mut lark = group("a", None);
+        lark.default_models = vec!["model-lark".into()];
+        let mut s = showing(vec![lark, group("b", None)], "a");
+        let d = s.begin_general().unwrap();
+        assert!(!s.add_model("model-lark"), "already there");
+        assert!(s.add_model("model-heron"));
+        assert!(s.move_model("model-heron", -1));
+        assert!(!s.move_model("model-kite", 1), "not in the list");
+        let typed = s.general.clone().unwrap();
+        assert!(typed.typed(&d.name, &d.description));
+        let edit = s
+            .edit_of(&d.name, &d.description, d.parent.clone(), d.share)
+            .unwrap();
+        assert_eq!(
+            edit.default_models,
+            Some(vec!["model-heron".to_string(), "model-lark".to_string()])
+        );
+        assert_eq!((edit.name, edit.share, edit.r#move), (None, None, false));
+        // Put back as stored: nothing to send.
+        assert!(s.remove_model("model-heron"));
+        assert!(
+            s.edit_of(&d.name, &d.description, d.parent.clone(), d.share)
+                .is_none()
+        );
+        // Cleared: sent as an empty list (the server's own then).
+        assert!(s.remove_model("model-lark"));
+        let cleared = s
+            .edit_request(&d.name, &d.description, d.parent.clone(), d.share)
+            .unwrap();
+        assert_eq!(cleared.default_models, Some(vec![]));
+        // The save out: nothing edits the list.
+        assert!(!s.add_model("model-wren"));
     }
 
     #[test]
