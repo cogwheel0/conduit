@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::announce::{Priority, live_text};
-use conduit_components::assets::{IconName, brand_mark, icon};
+use conduit_components::assets::{IconName, brand_tile, icon};
 use conduit_components::theme::{mono_font, with_alpha};
 use conduit_components::views::kit::{Button, ClickHandler, heading};
 use conduit_components::views::onboarding::first_run_frame;
@@ -263,14 +263,7 @@ pub fn status_screen(status: &Status, store: &Entity<ConnectionStore>, cx: &App)
         _ => None,
     };
 
-    let mark = div()
-        .size(px(56.))
-        .rounded(px(14.))
-        .bg(r.primary)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(brand_mark(34., r.primary_foreground));
+    let mark = brand_tile(56., 14., &r);
 
     let card = div()
         .id("connection-status")

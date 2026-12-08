@@ -199,6 +199,17 @@ def bundled(repo: Path, args) -> list[str]:
                 ],
             )
         )
+    out.append(
+        section(
+            "Material Symbols",
+            [
+                "The Conduit mark: the \"hub\" symbol from Google's Material Symbols",
+                "(https://github.com/google/material-design-icons), Apache-2.0.",
+                "",
+                fence(read(texts / "material-symbols-LICENSE")),
+            ],
+        )
+    )
     katex = sorted(registry.glob("ratex-katex-fonts-*/fonts"))
     if katex:
         fonts = katex[-1]

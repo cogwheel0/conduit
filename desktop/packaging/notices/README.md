@@ -36,14 +36,14 @@ licence file, and every directly bundled component's licence is found.
   the Rust crates.
 - `notices.py`: puts the file together, with the components bundled
   directly (vendored gpui-pre, Sparkle, WinSparkle, whisper.cpp, the Go
-  modules in the inbuilt Tailscale library, SQLite,
-  the Dart runtime, mermaid, Chart.js, Lucide, the KaTeX fonts) and the
-  Dart packages.
+  modules in the inbuilt Tailscale library, SQLite, the Dart runtime,
+  mermaid, Chart.js, Lucide, Material Symbols' hub mark, the KaTeX fonts)
+  and the Dart packages.
 - `texts/`: licence texts that no package manager provides (whisper.cpp,
-  SQLite's blessing, Chart.js; `winsparkle-*`: WinSparkle's and those of
-  wxWidgets, Expat, OpenSSL's libcrypto and ed25519, which its DLL links
-  in, from the release `packaging/windows/tools.env` pins. Refresh them
-  when that pin changes).
+  SQLite's blessing, Chart.js, Material Symbols; `winsparkle-*`:
+  WinSparkle's and those of wxWidgets, Expat, OpenSSL's libcrypto and
+  ed25519, which its DLL links in, from the release
+  `packaging/windows/tools.env` pins. Refresh them when that pin changes).
 
 It needs cargo-about 0.9 (`cargo install cargo-about --locked --features
 cli --version 0.9.3`), `flutter pub get` at the repository root, and
