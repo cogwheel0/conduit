@@ -56,6 +56,7 @@ impl AdminWindow {
                         conduit_protocol::AdminGroupList {
                             account_id: this.groups.account_id.clone(),
                             groups: vec![],
+                            unassigns_tasks: false,
                             failure: Some(AdminReadFailure::Unreachable),
                         }
                     }
@@ -434,6 +435,15 @@ impl AdminWindow {
             SubgroupsGo::To(parent) => l.desktop_admin_delete_group_message(parent),
             SubgroupsGo::Up => l.desktop_admin_delete_group_message_parent(),
             SubgroupsGo::Top => l.desktop_admin_delete_group_message_top(),
+        };
+        // Deleting a group can take edit access to folders away.
+        let message = if self.groups.unassigns_tasks() {
+            format!(
+                "{message}\n\n{}",
+                l.desktop_admin_group_change_unassigns_tasks()
+            )
+        } else {
+            message
         };
         let spec = SheetSpec::new(
             l.desktop_admin_delete_group_title(&asked.name),
@@ -1065,6 +1075,14 @@ impl AdminWindow {
                 ),
                 &t,
             ))
+            // A move can take edit access to folders away (Open WebUI 0.14.0).
+            .when(self.groups.unassigns_tasks(), |d| {
+                d.child(note(
+                    "admin-group-parent-unassigns",
+                    l.desktop_admin_group_change_unassigns_tasks(),
+                    &t,
+                ))
+            })
             .child(labelled(
                 l.desktop_admin_group_share(),
                 popup(
@@ -1476,6 +1494,14 @@ impl AdminWindow {
                         .into_any_element()
                     },
                 ]))
+                // Removing a member can take edit access to folders away.
+                .when(self.groups.unassigns_tasks(), |d| {
+                    d.child(note(
+                        "admin-member-remove-unassigns",
+                        l.desktop_admin_group_change_unassigns_tasks(),
+                        &t,
+                    ))
+                })
             })
             .into_any_element()
     }

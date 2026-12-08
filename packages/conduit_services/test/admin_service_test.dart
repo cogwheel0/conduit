@@ -74,6 +74,9 @@ void main() {
   setUp(() async {
     groupsOffered = true;
     _Config.served = const BackendConfig(serverId: _account);
+    _Config.held = null;
+    _Config.entered = null;
+    _Config.refreshFails = false;
     records = _Records();
     DebugLogger.sink = records;
     addTearDown(() => DebugLogger.sink = const NullLogSink());
@@ -2602,8 +2605,76 @@ void main() {
     check(list.failure).equals(AdminReadFailure.notAdmin);
   });
 
+  test('another account coming in while the groups list waits for the '
+      "server's version gets none of this account's groups", () async {
+    owui.answer('GET', '/api/v1/groups/', 200, [group('g-new')]);
+    // The version isn't known, so the list waits for a config read.
+    _Config.served = const BackendConfig(serverId: _account);
+    container.invalidate(backendConfigProvider);
+    await container.read(backendConfigProvider.future);
+    final held = Completer<void>();
+    final entered = Completer<void>();
+    _Config.held = held;
+    _Config.entered = entered;
+    _Config.served = const BackendConfig(
+      serverId: _account,
+      version: '0.14.0',
+    );
+    final reading = admin.listGroups(
+      const AdminGroupListQuery(accountId: _account),
+    );
+    // The groups were read and checked; the wait for the version is out.
+    await entered.future;
+    switchAccount();
+    held.complete();
+    await expired(reading);
+  });
+
   test('a group made, deleted, and given members: each read back, and an '
-      'add names the people the server dropped', () async {
+      'add names the people the server dropped; the list says whether such '
+      'changes unassign tasks', () async {
+    // Only a server known to be 0.14.0 or newer unassigns tasks on a group
+    // change. With the version not known yet, the config is read again and
+    // the answer waits for that read: as it says, or, if it fails, nothing.
+    // The list is answered either way.
+    owui.answer('GET', '/api/v1/groups/', 200, [group('g-new')]);
+    Future<AdminGroupList> listed() =>
+        admin.listGroups(const AdminGroupListQuery(accountId: _account));
+    for (final (version, fails, unassigns) in <(String?, bool, bool)>[
+      ('0.14.0', false, true),
+      ('0.13.5', false, false),
+      ('0.14.0', true, false),
+    ]) {
+      final because = '$version${fails ? ', the read fails' : ''}';
+      _Config.served = const BackendConfig(serverId: _account);
+      container.invalidate(backendConfigProvider);
+      await container.read(backendConfigProvider.future);
+      final held = Completer<void>();
+      final entered = Completer<void>();
+      _Config.held = held;
+      _Config.entered = entered;
+      _Config.refreshFails = fails;
+      _Config.served = BackendConfig(serverId: _account, version: version);
+      var answered = false;
+      final reading = listed().whenComplete(() => answered = true);
+      // The groups are read and the config read is out: the answer waits.
+      await entered.future;
+      check(because: because, answered).isFalse();
+      held.complete();
+      final list = await reading;
+      check(because: because, list.groups).length.equals(1);
+      check(because: because, list.unassignsTasks).equals(unassigns);
+    }
+    // A version already known for this server: answered at once, no read.
+    _Config.held = Completer<void>();
+    _Config.refreshFails = false;
+    _Config.served = const BackendConfig(
+      serverId: _account,
+      version: '0.14.0',
+    );
+    container.invalidate(backendConfigProvider);
+    await container.read(backendConfigProvider.future);
+    check((await listed()).unassignsTasks).isTrue();
     owui.answer('POST', '/api/v1/groups/create', 200, group('g-new'));
     owui.answer('GET', '/api/v1/groups/id/g-new', 200, group('g-new'));
     final created = await admin.createGroup(
@@ -3011,8 +3082,24 @@ final class _Owui implements HttpClientAdapter {
 final class _Config extends BackendConfigNotifier {
   static BackendConfig served = const BackendConfig(serverId: _account);
 
+  /// A refresh waits on this while it is set, as a slow `/api/config` does.
+  static Completer<void>? held;
+
+  /// Completed when a refresh starts: the point a test waits for before it
+  /// changes anything under the read.
+  static Completer<void>? entered;
+
+  /// A refresh fails, as an `/api/config` read that can't be made does.
+  static bool refreshFails = false;
+
   @override
-  Future<void> refresh() async => state = AsyncData(served);
+  Future<void> refresh() async {
+    final entered = _Config.entered;
+    if (entered != null && !entered.isCompleted) entered.complete();
+    await held?.future;
+    if (refreshFails) throw StateError('the config read failed');
+    state = AsyncData(served);
+  }
 
   @override
   Future<BackendConfig?> build() async => served;
