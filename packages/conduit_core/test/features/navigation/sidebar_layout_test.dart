@@ -22,6 +22,49 @@ void main() {
       check(usesPersistentTabletSidebarFor(width: 600, height: 600)).isTrue();
       check(usesPersistentTabletSidebarFor(width: 599, height: 1024)).isFalse();
     });
+
+    test('a foldable phone pins it only on its inner display in landscape', () {
+      bool pins(double width, double height) => usesPersistentTabletSidebarFor(
+        width: width,
+        height: height,
+        foldablePhone: true,
+      );
+
+      check(pins(951, 669)).isTrue();
+      check(pins(669, 951)).isFalse();
+      // The cover display.
+      check(pins(466, 678)).isFalse();
+    });
+  });
+
+  group('sidebarFoldSplitFor', () {
+    test('meets on the crease, each side clear of its half of the fold', () {
+      check(
+        sidebarFoldSplitFor(
+          viewportWidth: 951,
+          foldStart: 455.5,
+          foldEnd: 495.5,
+        ),
+      ).equals((sidebarWidth: 455.5, paneWidth: 475.5, contentInset: 20));
+    });
+
+    test('a fold with no thickness splits on its line', () {
+      check(
+        sidebarFoldSplitFor(
+          viewportWidth: 841,
+          foldStart: 420.5,
+          foldEnd: 420.5,
+        ),
+      ).equals((sidebarWidth: 420.5, paneWidth: 420.5, contentInset: 0));
+    });
+
+    test('a fold at an edge of the window splits nothing', () {
+      check(
+        sidebarFoldSplitFor(viewportWidth: 469, foldStart: 429, foldEnd: 469),
+      ).isNull();
+      check(sidebarFoldSplitFor(viewportWidth: 469, foldStart: 0, foldEnd: 40))
+          .isNull();
+    });
   });
 
   group('SidebarTabletWidthRange', () {

@@ -317,10 +317,10 @@ packages:
     dependency: "direct main"
     description:
       name: cupertino_native_better
-      sha256: "117a6b6e4a76367599351dc39f17dda0504a1d769b8f4389fe5cfc229c9d5aec"
+      sha256: "723c4a9f36f84cfc58803615e2e892b2b39c539a3579214bead7a54fad5e8847"
       url: "https://pub.dev"
     source: hosted
-    version: "2.5.2"
+    version: "2.20.0"
   cupertino_ui:
     dependency: "direct main"
     description:
