@@ -114,7 +114,8 @@ public enum TranscriptMarkdown {
         guard case .codeBlock(let hint) = codeBlock.kind else { return }
         if code?.identity != codeBlock.identity {
           closeAll()
-          code = (codeBlock.identity, hint.flatMap { $0.isEmpty ? nil : $0 }, "")
+          let language = hint?.split(separator: " ").first.map(String.init)
+          code = (codeBlock.identity, language, "")
         }
         code?.text += string
         return

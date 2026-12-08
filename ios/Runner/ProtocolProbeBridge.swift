@@ -38,12 +38,25 @@ final class ProtocolProbeBridge: ConduitBridge {
       .disabled
     #endif
   }()
-  /// Frames that carry only what is new: asked for in debug builds only,
-  /// where the open-chat probe (`OpenChatProbe`) is their one reader.
-  #if DEBUG
-    private static let features: [String]? = [TurnFrames.feature]
+  /// Frames that carry only what is new: asked for in debug and profile
+  /// builds, where the open-chat probe (`OpenChatProbe`) and the measuring
+  /// transcript (`TranscriptMeasureScreen`) read them. The launch argument
+  /// `-ConduitMeasureWholeFrames YES` asks for whole frames instead, to
+  /// measure the traffic without them.
+  #if DEBUG || CONDUIT_PROFILE
+    private static var features: [String]? {
+      UserDefaults.standard.bool(forKey: "ConduitMeasureWholeFrames") ? nil : [TurnFrames.feature]
+    }
   #else
     private static let features: [String]? = nil
+  #endif
+
+  /// Debug and profile builds only: what each session receives, for the
+  /// measuring transcript. A release build counts nothing.
+  #if DEBUG || CONDUIT_PROFILE
+    static let meter: WireMeter? = WireMeter()
+  #else
+    static let meter: WireMeter? = nil
   #endif
 
   #if DEBUG
@@ -64,7 +77,8 @@ final class ProtocolProbeBridge: ConduitBridge {
         locale: Locale.current.identifier,
         features: Self.features
       ),
-      signposter: Self.signposter
+      signposter: Self.signposter,
+      meter: Self.meter
     )
     #if DEBUG
       reported = nil

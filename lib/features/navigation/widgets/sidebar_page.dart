@@ -11,7 +11,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show kNativeScreensBuilt;
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kReleaseMode;
 
 import 'package:conduit_core/sync/sync_engine.dart';
 
@@ -1121,11 +1121,12 @@ class _SlidingSidebarPage extends ConsumerWidget {
   }
 }
 
-/// [child]'s histories under [header], and in debug iOS builds with native
-/// screens under the native placeholder's entry first, whatever the backend.
+/// [child]'s histories under [header], and in debug and profile iOS builds
+/// with native screens under the native placeholder's entry first, whatever
+/// the backend.
 Widget _withHistoryHeader(Widget child, [Widget? header]) {
   final rows = [
-    if (kDebugMode && kNativeScreensBuilt && Platform.isIOS)
+    if (!kReleaseMode && kNativeScreensBuilt && Platform.isIOS)
       const _NativeDebugEntry(
         key: ValueKey<String>('sidebar-native-placeholder'),
         label: 'Native placeholder (debug)',

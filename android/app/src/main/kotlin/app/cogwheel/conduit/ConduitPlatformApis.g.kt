@@ -343,7 +343,10 @@ enum class PlatformKeyboardAttachmentActionKind(val raw: Int) {
 
 /** A native screen Flutter can open: one value per screen moved to native. */
 enum class PlatformNativeScreen(val raw: Int) {
-  /** Debug builds only: proves the way in and out. */
+  /**
+   * Debug and profile builds only: proves the way in and out, and opens the
+   * measuring transcript.
+   */
   PLACEHOLDER(0),
   /** The sidebar's archived chats, as a screen of their own. */
   ARCHIVED_CHATS(1);

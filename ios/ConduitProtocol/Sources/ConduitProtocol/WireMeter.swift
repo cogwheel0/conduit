@@ -17,6 +17,11 @@ public final class WireMeter: @unchecked Sendable {
   public struct Count: Equatable, Sendable {
     public var frames = 0
     public var bytes = 0
+
+    public init(frames: Int = 0, bytes: Int = 0) {
+      self.frames = frames
+      self.bytes = bytes
+    }
   }
 
   private let lock = NSLock()

@@ -18,8 +18,9 @@ import 'conduit_platform_apis.g.dart';
 
 /// A screen drawn natively over the Flutter view.
 enum NativeScreen {
-  /// Debug builds only: proves the way in and out. No Flutter screen stands
-  /// behind it, so it has no [entry] and no switch.
+  /// Debug and profile builds only: proves the way in and out, and opens the
+  /// measuring transcript. No Flutter screen stands behind it, so it has no
+  /// [entry] and no switch.
   placeholder(PlatformNativeScreen.placeholder, null),
 
   /// The sidebar's archived chats.
