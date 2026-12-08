@@ -74,12 +74,12 @@ jobs:
           # As tool/check_changed.dart names the jobs a branch needs.
           {
             echo "computer_viewer=$(touches tool/computer_viewer assets/computer)"
-            echo "mobile=$(touches lib ':(exclude)lib/l10n/desktop' test tool assets pigeons packages third_party pubspec.yaml pubspec.lock analysis_options.yaml build.yaml l10n.yaml .github/actions/sqlite3-library)"
-            echo "packages=$(touches packages apps/daemon third_party pubspec.yaml pubspec.lock tool/run_test_shards.dart assets/model_logos assets/release_notes desktop/crates/components/assets/themes/palettes.json ios/ConduitTheme/Sources/ConduitTheme/Generated.swift push/test-vectors .github/actions/sqlite3-library)"
-            echo "android=$(touches android pigeons third_party pubspec.yaml pubspec.lock push/test-vectors)"
-            echo "daemon=$(touches apps/daemon packages/conduit_core/lib packages/conduit_core/pubspec.yaml packages/conduit_core/build.yaml packages/conduit_services/lib packages/conduit_services/pubspec.yaml packages/conduit_protocol/lib packages/conduit_protocol/pubspec.yaml packages/conduit_protocol/build.yaml packages/conduit_markdown/lib packages/conduit_markdown/pubspec.yaml packages/conduit_ddgs/lib packages/conduit_ddgs/pubspec.yaml third_party pubspec.yaml pubspec.lock .github/actions/sqlite3-library)"
-            echo "daemon_platform=$(touches apps/daemon third_party pubspec.yaml pubspec.lock .github/actions/sqlite3-library)"
-            echo "web_safety=$(touches packages lib ':(exclude)lib/l10n' ios/Runner third_party pubspec.yaml pubspec.lock tool/check_package_boundaries.dart)"
+            echo "mobile=$(touches lib ':(exclude)lib/l10n/desktop' test tool assets pigeons packages third_party .gitmodules pubspec.yaml pubspec.lock analysis_options.yaml build.yaml l10n.yaml .github/actions/sqlite3-library)"
+            echo "packages=$(touches packages apps/daemon third_party .gitmodules pubspec.yaml pubspec.lock tool/run_test_shards.dart assets/model_logos assets/release_notes desktop/crates/components/assets/themes/palettes.json ios/ConduitTheme/Sources/ConduitTheme/Generated.swift push/test-vectors .github/actions/sqlite3-library)"
+            echo "android=$(touches android pigeons third_party .gitmodules pubspec.yaml pubspec.lock push/test-vectors)"
+            echo "daemon=$(touches apps/daemon packages/conduit_core/lib packages/conduit_core/pubspec.yaml packages/conduit_core/build.yaml packages/conduit_services/lib packages/conduit_services/pubspec.yaml packages/conduit_protocol/lib packages/conduit_protocol/pubspec.yaml packages/conduit_protocol/build.yaml packages/conduit_markdown/lib packages/conduit_markdown/pubspec.yaml packages/conduit_ddgs/lib packages/conduit_ddgs/pubspec.yaml third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library)"
+            echo "daemon_platform=$(touches apps/daemon third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library)"
+            echo "web_safety=$(touches packages lib ':(exclude)lib/l10n' ios/Runner third_party .gitmodules pubspec.yaml pubspec.lock tool/check_package_boundaries.dart)"
             echo "localization=$(touches lib/l10n ios/ConduitStrings tool/verify_arb_descriptions.dart tool/validate_arb_locales.dart tool/generate_ios_strings.dart l10n.yaml)"
             echo "server_plugins=$(touches server-plugins push assets/server_plugins)"
             echo "relay=$(touches relay push)"
