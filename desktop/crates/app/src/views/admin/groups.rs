@@ -312,6 +312,10 @@ pub struct GroupsState {
     pub member_page: usize,
     /// The direct member picked in the members list (for Remove).
     pub member: Option<String>,
+    /// Whether this server unassigns folder tasks when a group change
+    /// takes edit access away (moving a group, removing a member, deleting
+    /// a group), as the latest list read said; a failed read keeps it.
+    unassigns_tasks: bool,
     pub changing: Option<GroupChange>,
     /// The Users pane's change is out: no change here meanwhile.
     pub busy_elsewhere: bool,
@@ -348,6 +352,7 @@ impl GroupsState {
         Self {
             account_id,
             listing: GroupListing::Loading,
+            unassigns_tasks: false,
             query: String::new(),
             selected: None,
             shown: None,
@@ -416,9 +421,18 @@ impl GroupsState {
                 GroupListing::Failed(AdminReadFailure::NotAdmin)
             }
             Some(f) => GroupListing::Failed(f),
-            None => GroupListing::Groups(list.groups),
+            None => {
+                self.unassigns_tasks = list.unassigns_tasks;
+                GroupListing::Groups(list.groups)
+            }
         };
         true
+    }
+
+    /// Whether the parent picker, Remove Member and Delete Group's question
+    /// say that the change unassigns tasks from people who lose edit access.
+    pub fn unassigns_tasks(&self) -> bool {
+        self.unassigns_tasks
     }
 
     pub fn groups(&self) -> &[AdminGroup] {
@@ -1568,6 +1582,7 @@ pub(crate) mod tests {
             AdminGroupList {
                 account_id: ME.into(),
                 groups,
+                unassigns_tasks: false,
                 failure: None,
             },
         );
@@ -1804,6 +1819,7 @@ pub(crate) mod tests {
         let list = |groups: Vec<AdminGroup>, failure| AdminGroupList {
             account_id: ME.into(),
             groups,
+            unassigns_tasks: false,
             failure,
         };
         let g = s.list_request();
@@ -1907,6 +1923,7 @@ pub(crate) mod tests {
                     AdminGroupList {
                         account_id: ME.into(),
                         groups: vec![],
+                        unassigns_tasks: false,
                         failure: Some(AdminReadFailure::Unreachable),
                     },
                 );
@@ -2167,6 +2184,27 @@ pub(crate) mod tests {
         for (read, failure, drawn) in rows {
             assert_eq!(ReadFailed::of(read, failure), drawn, "{read:?} {failure:?}");
         }
+        // Whether a group change unassigns tasks is what the latest list
+        // read said; one that fails keeps it.
+        let mut s = GroupsState::new(ME.into());
+        assert!(!s.unassigns_tasks(), "nothing read");
+        for (unassigns, failure, after) in [
+            (true, None, true),
+            (false, Some(Unreachable), true),
+            (false, None, false),
+        ] {
+            let g = s.list_request();
+            assert!(s.adopt_list(
+                g,
+                AdminGroupList {
+                    account_id: ME.into(),
+                    groups: vec![group("a", None)],
+                    unassigns_tasks: unassigns,
+                    failure,
+                },
+            ));
+            assert_eq!(s.unassigns_tasks(), after, "{unassigns} {failure:?}");
+        }
         // Not-admin from any read replaces the panel.
         let mut s = showing(vec![group("a", None)], "a");
         assert!(s.begin_picker());
@@ -2294,6 +2332,7 @@ pub(crate) mod tests {
             AdminGroupList {
                 account_id: ME.into(),
                 groups: vec![],
+                unassigns_tasks: false,
                 failure: Some(AdminReadFailure::NotAdmin),
             },
         ));

@@ -407,6 +407,7 @@ mod tests {
             AdminGroupList {
                 account_id: ME.into(),
                 groups: vec![group("a"), group("b")],
+                unassigns_tasks: false,
                 failure: None,
             },
         );
@@ -436,6 +437,7 @@ mod tests {
             AdminGroupList {
                 account_id: ME.into(),
                 groups: vec![group("a")],
+                unassigns_tasks: false,
                 failure: None,
             },
         );
@@ -964,6 +966,7 @@ mod tests {
             AdminGroupList {
                 account_id: ME.into(),
                 groups: vec![group("a")],
+                unassigns_tasks: false,
                 failure: None,
             },
         );
