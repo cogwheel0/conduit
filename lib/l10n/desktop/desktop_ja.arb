@@ -2045,6 +2045,7 @@
   "desktopStatusPlaceholder": "いまどうしてる？",
   "desktopSetStatus": "ステータスを設定",
   "desktopClearStatus": "ステータスを消去",
+  "desktopSetStatusEllipsis": "ステータスを設定…",
   "desktopStatusUpdated": "ステータスを更新しました。",
   "desktopPinnedModels": "固定したモデル",
   "desktopNewChatWithModel": "{model} で新しいチャット",
