@@ -3517,7 +3517,7 @@ mod tests {
         ];
         for (name, entry) in entries {
             let before = models_reads();
-            view.update(vcx, |v, cx| entry(v, cx));
+            view.update(vcx, entry);
             vcx.run_until_parked();
             assert_eq!(models_reads(), before + 1, "{name} didn't ask");
             assert!(
