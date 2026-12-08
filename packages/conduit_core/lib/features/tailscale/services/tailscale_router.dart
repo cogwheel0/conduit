@@ -106,7 +106,9 @@ final class TailscaleRouter {
   }
 
   /// Decides whether [uri] should go direct or through the loopback `tsnet`
-  /// proxy.
+  /// proxy. [explicitOverride] is the route of the connection asking, and
+  /// is final, Automatic included, so a draft is tried as it is set;
+  /// without one, a saved server's route is found by its address.
   TailscaleRouteDecision decide(
     Uri uri, {
     ServerTailscaleRouting? explicitOverride,
@@ -133,11 +135,7 @@ final class TailscaleRouter {
       return const TailscaleDirectRoute();
     }
 
-    final effectiveOverride =
-        (explicitOverride != null &&
-            explicitOverride != ServerTailscaleRouting.auto)
-        ? explicitOverride
-        : _lookupServerOverride(uri);
+    final effectiveOverride = explicitOverride ?? _lookupServerOverride(uri);
 
     switch (effectiveOverride) {
       case ServerTailscaleRouting.never:
