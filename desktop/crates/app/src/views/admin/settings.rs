@@ -1911,14 +1911,11 @@ mod tests {
         assert!(s.adopt(g, with_models(true)));
         assert_eq!(s.catalog(), Catalog::Unread);
         assert!(s.catalog_missing());
-        // A read that failed, or ended unanswered, says the same.
+        // A read that failed says the same.
         let (g, _) = s.request(AdminSettingsObject::Models, 4).unwrap();
         let mut failed = with_models(false);
         failed.failure = Some(AdminReadFailure::Unreachable);
         assert!(s.adopt(g, failed));
-        assert_eq!(s.catalog(), Catalog::Unread);
-        s.request(AdminSettingsObject::Models, 5).unwrap();
-        s.read_ended(5);
         assert_eq!(s.catalog(), Catalog::Unread);
         // Read; a later read that couldn't keeps the last list.
         let (g, _) = s.request(AdminSettingsObject::Models, 6).unwrap();
@@ -1928,6 +1925,11 @@ mod tests {
         let (g, _) = s.request(AdminSettingsObject::Models, 7).unwrap();
         assert!(s.adopt(g, with_models(true)));
         assert_eq!(s.catalog(), Catalog::Read(&[lark()]));
+        // A read that ended unanswered (the session went): unread too.
+        let mut ended = read_both();
+        ended.request(AdminSettingsObject::Models, 8).unwrap();
+        ended.read_ended(8);
+        assert_eq!(ended.catalog(), Catalog::Unread);
     }
 
     #[test]

@@ -3426,6 +3426,8 @@ mod tests {
         use conduit_protocol::methods::{AdminSettingsGet, AdminSettingsSave};
 
         let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        // Groups' server: the settings pages are offered.
+        view.update(vcx, |v, _| v.groups_offered = true);
         settings_drafts(&view, vcx, &["ENABLE_NOTES"]);
         let models_reads = || {
             daemon
@@ -3474,6 +3476,8 @@ mod tests {
         };
 
         let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        // Groups' server: Models and Groups are offered.
+        view.update(vcx, |v, _| v.groups_offered = true);
         // The app's own list holds a Direct, a Hermes and an agent model.
         daemon.on::<ModelsList>(|_| {
             Ok(serde_json::json!({"models": [
