@@ -75,6 +75,7 @@ void main() {
     groupsOffered = true;
     _Config.served = const BackendConfig(serverId: _account);
     _Config.held = null;
+    _Config.entered = null;
     _Config.refreshFails = false;
     records = _Records();
     DebugLogger.sink = records;
@@ -2612,7 +2613,9 @@ void main() {
     container.invalidate(backendConfigProvider);
     await container.read(backendConfigProvider.future);
     final held = Completer<void>();
+    final entered = Completer<void>();
     _Config.held = held;
+    _Config.entered = entered;
     _Config.served = const BackendConfig(
       serverId: _account,
       version: '0.14.0',
@@ -2620,7 +2623,8 @@ void main() {
     final reading = admin.listGroups(
       const AdminGroupListQuery(accountId: _account),
     );
-    await pumpEventQueue();
+    // The groups were read and checked; the wait for the version is out.
+    await entered.future;
     switchAccount();
     held.complete();
     await expired(reading);
@@ -2646,12 +2650,15 @@ void main() {
       container.invalidate(backendConfigProvider);
       await container.read(backendConfigProvider.future);
       final held = Completer<void>();
+      final entered = Completer<void>();
       _Config.held = held;
+      _Config.entered = entered;
       _Config.refreshFails = fails;
       _Config.served = BackendConfig(serverId: _account, version: version);
       var answered = false;
       final reading = listed().whenComplete(() => answered = true);
-      await pumpEventQueue();
+      // The groups are read and the config read is out: the answer waits.
+      await entered.future;
       check(because: because, answered).isFalse();
       held.complete();
       final list = await reading;
@@ -3078,11 +3085,17 @@ final class _Config extends BackendConfigNotifier {
   /// A refresh waits on this while it is set, as a slow `/api/config` does.
   static Completer<void>? held;
 
+  /// Completed when a refresh starts: the point a test waits for before it
+  /// changes anything under the read.
+  static Completer<void>? entered;
+
   /// A refresh fails, as an `/api/config` read that can't be made does.
   static bool refreshFails = false;
 
   @override
   Future<void> refresh() async {
+    final entered = _Config.entered;
+    if (entered != null && !entered.isCompleted) entered.complete();
     await held?.future;
     if (refreshFails) throw StateError('the config read failed');
     state = AsyncData(served);
