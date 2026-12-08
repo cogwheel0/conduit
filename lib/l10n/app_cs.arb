@@ -7527,7 +7527,7 @@
   "labsArchivedChats": "Nativní archivované chaty",
   "labsFooter": "Vyzkoušejte nativní verze některých obrazovek. Mohou se změnit nebo zmizet. Relace Hermes mají vlastní seznam Archivováno.",
   "labsChatList": "Nativní seznam chatů",
-  "labsChatListFooter": "Tento seznam chatů je nový. Jeho historie Hermes zatím nemá „Boti“ ani „Místnosti“; vypnutím je vrátíte. Dokud je Hermes vaším jediným backendem, postranní panel zůstává beze změny.",
+  "labsChatListFooter": "Tento seznam chatů je nový. Jeho historie Hermes zatím nemá „Místnosti“; vypnutím je vrátíte. Dokud je Hermes vaším jediným backendem, postranní panel zůstává beze změny.",
   "chatListSectionExpanded": "Rozbaleno",
   "chatListSectionCollapsed": "Sbaleno",
   "archivedChatsEmpty": "Žádné archivované chaty",

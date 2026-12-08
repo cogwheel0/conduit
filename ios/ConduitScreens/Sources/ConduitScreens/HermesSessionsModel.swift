@@ -1,5 +1,6 @@
 import Combine
 import ConduitProtocol
+import CoreGraphics
 import Foundation
 
 /// What a Hermes session's row offers, in the order of the Flutter
@@ -54,6 +55,23 @@ public struct HermesSessionLine: Equatable, Sendable {
   public var actions: [HermesRowAction] { hermesRowActions(session) }
 }
 
+/// A bot as its row draws it, as Flutter's `HermesBotTile` does.
+public struct HermesBotLine: Equatable, Sendable {
+  public let bot: HermesBotDto
+  /// One of its chats is the one Flutter shows under the drawer: tinted.
+  public let selected: Bool
+  /// Picked here, and Flutter has not yet said how its opening went.
+  public let opening: Bool
+  /// Its picture is read (`HermesSessionsModel.picture`); else its face is
+  /// its shape in its colour.
+  public let hasPicture: Bool
+
+  public var title: String { bot.title }
+  public var face: HermesBotFaceShape { hermesBotFace(bot.shape) }
+  /// `0xrrggbb`.
+  public var color: UInt32 { hermesBotFaceColor(bot.color) }
+}
+
 /// Whether the Hermes history offers Scheduled Agents: unless the server
 /// says it has no jobs (`serverSaysJobs` nil while not known). The core's
 /// `hermesJobsOffered`, mirrored, and kept in step with it by the shared
@@ -103,6 +121,8 @@ public struct HermesSchedulesSummary: Equatable, Sendable {
 
 /// One row of the Hermes sessions list.
 public enum HermesListRow: Equatable, Identifiable, Sendable {
+  /// A Bot Mode bot, which opens its Bot Chat.
+  case bot(HermesBotLine)
   /// Scheduled Agents, which opens the jobs sheet.
   case scheduledAgents(HermesSchedulesSummary)
   /// A section's header with its count; `open` nil for one that does not
@@ -122,6 +142,7 @@ public enum HermesListRow: Equatable, Identifiable, Sendable {
 
   public var id: String {
     switch self {
+    case .bot(let line): "bot:\(line.bot.name)"
     case .scheduledAgents: "scheduledAgents"
     case .header(let kind, _, _): "header:\(kind.rawValue)"
     case .session(let line) where line.inSearch: "hit:\(line.session.id)"
@@ -138,7 +159,7 @@ public enum HermesListRow: Equatable, Identifiable, Sendable {
 /// A section of the Hermes sessions list, in the Flutter sidebar's order.
 public struct HermesListSection: Equatable, Identifiable, Sendable {
   public enum Kind: String, Hashable, Sendable {
-    case scheduledAgents, pinned, conversations, hiddenRuns, archived, empty, search
+    case bots, scheduledAgents, pinned, conversations, hiddenRuns, archived, empty, search
   }
 
   public let kind: Kind
@@ -148,12 +169,12 @@ public struct HermesListSection: Equatable, Identifiable, Sendable {
 }
 
 /// The sidebar's Hermes history as the native drawer shows it, as the
-/// Flutter sidebar's Hermes tab does (`hermes_sessions_tab.dart`): Scheduled
-/// Agents, Pinned, Conversations, the scheduled runs left out, and Archived, closed until
-/// opened, from `hermes.sessions`, listed again on `hermes.changed`. It is
-/// read once the history first shows (`activate`), so a drawer that shows
-/// only chats asks the gateway nothing. Hermes lists one page, as the
-/// Flutter tab does: nothing pages in.
+/// Flutter sidebar's Hermes tab does (`hermes_sessions_tab.dart`): Bots,
+/// Scheduled Agents, Pinned, Conversations, the scheduled runs left out, and
+/// Archived, closed until opened, from `hermes.sessions`, listed again on
+/// `hermes.changed`. It is read once the history first shows (`activate`),
+/// so a drawer that shows only chats asks the gateway nothing. Hermes lists
+/// one page, as the Flutter tab does: nothing pages in.
 ///
 /// Only the newest answer is shown, and changes that arrive together cost
 /// one list, as in `ChatListModel`. Picking a session hands it to Flutter
@@ -208,8 +229,15 @@ public final class HermesSessionsModel: ObservableObject {
   private var list: HermesSessions?
   private var archivedOpen = false
   private var rowsByID: [String: HermesListRow] = [:]
-  private var opening: String?
+  /// The row picked here that Flutter is opening, and the count of picks:
+  /// only the last pick's answer stops its spinner.
+  private var opening: Opening?
   private var opens = 0
+
+  private enum Opening: Equatable {
+    case session(String)
+    case bot(String)
+  }
   /// Sessions an archive, hide or delete from here takes off, kept off
   /// until it has answered: put back if it failed.
   private var departing: Set<String> = []
@@ -230,14 +258,31 @@ public final class HermesSessionsModel: ObservableObject {
   private var jobs: [HermesJobDto]?
   private var jobsLoading = false
   private var jobsFailed = false
-  /// Bumped as another connection comes into use: a schedules read sent
-  /// before is the last connection's.
-  private var schedulesOf = 0
+  /// Bumped as another connection comes into use: a schedules, roster or
+  /// picture read sent before is the last connection's.
+  private var readsOf = 0
   /// A switch of connection is on its way (`connectionSwitching`).
   private var switching = false
   private var scheduling: Task<Void, Never>?
   private var readJobsAgain = false
   private var askStatusAgain = false
+
+  /// Bots: the roster last read for the connection in use (nil: none yet),
+  /// whether the section is open (`AppPreferences.hermesShowBots`, which
+  /// Flutter's sidebar shares) and the taps on it here, and the pictures
+  /// read, each asked once and kept for the drawer's life.
+  private var roster: HermesBots?
+  private var botsOpen = true
+  private var botsTaps = 0
+  /// The section's state was read for this host session: read with the
+  /// first roster, and on `settings.changed`.
+  private var preferencesRead = false
+  private var pictures: [String: CGImage] = [:]
+  private var picturesAsked: Set<String> = []
+  private var rostering: Task<Void, Never>?
+  private var readRosterAgain = false
+  private var picturing: Task<Void, Never>?
+  private var preferencing: Task<Void, Never>?
 
   public init(
     client: ScreenHostClient?,
@@ -277,6 +322,7 @@ public final class HermesSessionsModel: ObservableObject {
     if connection == .connected {
       relist()
       readSchedules(askingStatus: true)
+      readRoster()
     }
   }
 
@@ -289,12 +335,22 @@ public final class HermesSessionsModel: ObservableObject {
       relist()
       searchAgainSoon()
       readSchedules(askingStatus: true)
+      preferencesRead = false
+      readRoster()
     case .event(_, .success(.hermesChanged(let changed))):
       relist()
       searchAgainSoon()
-      // Whether jobs are offered is the connection's: asked again for
-      // another one only.
+      // Whether jobs are offered, and the bots, are the connection's: asked
+      // again for another one only. The roster has no change event, and is
+      // not polled: a pull reads it.
       if changed.connection != status?.connection { readSchedules(askingStatus: true) }
+      if changed.connection != roster?.connection { readRoster() }
+    case .event(_, .success(.settingsChanged)):
+      let reading = preferencing
+      preferencing = Task {
+        await reading?.value
+        await loadPreferences()
+      }
     default:
       break
     }
@@ -332,11 +388,17 @@ public final class HermesSessionsModel: ObservableObject {
     }
   }
 
-  /// Waits for the list on its way, and any it asks for after it, and the
-  /// jobs.
+  /// Waits for the list on its way, and any it asks for after it, the jobs,
+  /// the bots and their pictures.
   public func settled() async {
     while let listing { await listing.value }
     while let scheduling { await scheduling.value }
+    while let preferencing {
+      await preferencing.value
+      if self.preferencing == preferencing { self.preferencing = nil }
+    }
+    while let rostering { await rostering.value }
+    while let picturing { await picturing.value }
   }
 
   /// Reads the jobs once the ones on their way are in, and first whether
@@ -364,11 +426,11 @@ public final class HermesSessionsModel: ObservableObject {
 
   private func readSchedulesOnce(askingStatus: Bool) async {
     guard let client else { return }
-    let asked = schedulesOf
+    let asked = readsOf
     // One that cannot be read keeps what the last one said.
     if askingStatus {
       let read = try? await client.call(Methods.HermesStatus.self)
-      guard asked == schedulesOf else { return }
+      guard asked == readsOf else { return }
       if let read {
         // Another connection's jobs are not this one's.
         if read.connection != status?.connection {
@@ -386,7 +448,7 @@ public final class HermesSessionsModel: ObservableObject {
     republish()
     do {
       let answer = try await client.call(Methods.HermesJobs.self)
-      guard asked == schedulesOf else { return }
+      guard asked == readsOf else { return }
       if answer.listFailed {
         jobsFailed = true
       } else {
@@ -394,12 +456,132 @@ public final class HermesSessionsModel: ObservableObject {
         jobsFailed = false
       }
     } catch {
-      guard asked == schedulesOf else { return }
+      guard asked == readsOf else { return }
       jobsFailed = true
     }
     jobsLoading = false
     republish()
   }
+
+  // MARK: Bots
+
+  /// Reads the bots once the read on its way is in, the first time with the
+  /// section's state before them: a roster shown before it would open a
+  /// section that then closes.
+  private func readRoster() {
+    guard client != nil, !switching else { return }
+    readRosterAgain = true
+    guard rostering == nil else { return }
+    rostering = Task {
+      while readRosterAgain, !switching {
+        readRosterAgain = false
+        await readRosterOnce()
+      }
+      rostering = nil
+    }
+  }
+
+  private func readRosterOnce() async {
+    guard let client else { return }
+    let asked = readsOf
+    if !preferencesRead {
+      preferencesRead = true
+      await loadPreferences()
+    }
+    // A read that fails keeps the bots shown.
+    guard asked == readsOf, let answer = try? await client.call(Methods.HermesBotsList.self),
+      asked == readsOf
+    else { return }
+    if answer.connection != roster?.connection {
+      pictures.removeAll()
+      picturesAsked.removeAll()
+    }
+    // A bot that no longer has a picture draws its shape; one given one
+    // again is asked again.
+    let withPictures = Set(answer.bots.filter(\.hasAvatar).map(\.name))
+    pictures = pictures.filter { withPictures.contains($0.key) }
+    picturesAsked.formIntersection(withPictures)
+    roster = answer
+    republish()
+    readPictures()
+  }
+
+  /// Whether Bots is open, as the app's preferences say, unless it was
+  /// tapped here since the read began.
+  private func loadPreferences() async {
+    guard let client else { return }
+    let taps = botsTaps
+    guard let app = try? await client.call(Methods.SettingsGetApp.self), taps == botsTaps,
+      app.hermesShowBots != botsOpen
+    else { return }
+    botsOpen = app.hermesShowBots
+    republish()
+    readPictures()
+  }
+
+  /// Opens or closes Bots, and keeps that in the app's preferences, which
+  /// the Flutter sidebar shares.
+  public func toggleBots() {
+    botsOpen.toggle()
+    botsTaps += 1
+    republish()
+    readPictures()
+    guard let client else { return }
+    let patch = AppPreferencesPatch(hermesShowBots: botsOpen)
+    Task { _ = try? await client.call(Methods.SettingsSetApp.self, patch) }
+  }
+
+  /// Bot `name`'s picture, once read; nil while its face is its shape.
+  public func picture(_ name: String) -> CGImage? { pictures[name] }
+
+  /// Reads, one at a time, the pictures of the bots shown that have one
+  /// and were not asked yet. One that cannot be read, or is not a picture,
+  /// leaves the shape.
+  private func readPictures() {
+    guard botsOpen, client != nil, !switching, picturing == nil else { return }
+    picturing = Task {
+      while let name = nextPicture() { await readPicture(name) }
+      picturing = nil
+    }
+  }
+
+  private func nextPicture() -> String? {
+    guard botsOpen, !switching else { return nil }
+    return roster?.bots.first { $0.hasAvatar && !picturesAsked.contains($0.name) }?.name
+  }
+
+  private func readPicture(_ name: String) async {
+    guard let client else { return }
+    picturesAsked.insert(name)
+    let asked = readsOf
+    let answer = try? await client.call(
+      Methods.HermesBotsAvatar.self, HermesBotRef(name: name, connection: roster?.connection))
+    guard asked == readsOf, let image = answer?.image else { return }
+    let picture = await Task.detached(priority: .utility) { hermesBotPicture(image) }.value
+    // The roster may have been read again meanwhile, without this picture.
+    guard asked == readsOf, let picture,
+      roster?.bots.contains(where: { $0.name == name && $0.hasAvatar }) == true
+    else { return }
+    pictures[name] = picture
+    republish()
+  }
+
+  /// Bot `name`'s Bot Chat, opened by Flutter as its row in the Hermes tab
+  /// opens it; its row spins until Flutter says how it went.
+  @discardableResult
+  public func openBot(_ name: String) async -> DrawerHandOffOutcome {
+    opens += 1
+    let pick = opens
+    opening = .bot(name)
+    republish()
+    let outcome = await perform(.openHermesBot(name))
+    guard opens == pick else { return outcome }
+    opening = nil
+    republish()
+    return outcome
+  }
+
+  // MARK: Connections
 
   /// A switch to another Hermes connection is on its way. The host acts by
   /// session id on whichever connection it has in use, so the rows showing,
@@ -425,6 +607,7 @@ public final class HermesSessionsModel: ObservableObject {
     relist()
     searchAgainSoon()
     readSchedules(askingStatus: true)
+    readRoster()
   }
 
   private func forgetConnection() {
@@ -436,11 +619,17 @@ public final class HermesSessionsModel: ObservableObject {
     searches += 1
     searching?.cancel()
     if searchState != .idle { searchState = .searching }
-    schedulesOf += 1
+    readsOf += 1
     status = nil
     jobs = nil
     jobsLoading = false
     jobsFailed = false
+    roster = nil
+    pictures.removeAll()
+    picturesAsked.removeAll()
+    // The rows go, and an open picked from them with its spinner.
+    opening = nil
+    opens += 1
   }
 
   private func listOnce() async {
@@ -471,6 +660,7 @@ public final class HermesSessionsModel: ObservableObject {
     // The lists first, also during a search: a title match reads them.
     relist()
     readSchedules()
+    readRoster()
     await settled()
     // The rows stay (the list's, or a search's over a list that never
     // loaded), and a failed read does not change them: say it over them,
@@ -502,7 +692,7 @@ public final class HermesSessionsModel: ObservableObject {
   public func open(_ id: String) async {
     opens += 1
     let pick = opens
-    opening = id
+    opening = .session(id)
     republish()
     _ = await perform(.openHermesSession(id))
     guard opens == pick else { return }
@@ -723,7 +913,8 @@ public final class HermesSessionsModel: ObservableObject {
 
   private func line(_ session: HermesSessionDto, inSearch: Bool = false) -> HermesListRow {
     var line = HermesSessionLine(
-      session: session, selected: session.chatId == shownChatId, opening: session.id == opening)
+      session: session, selected: session.chatId == shownChatId,
+      opening: opening == .session(session.id))
     line.inSearch = inSearch
     return .session(line)
   }
@@ -732,11 +923,39 @@ public final class HermesSessionsModel: ObservableObject {
   /// them.
   private func listRows() -> [HermesListSection] {
     guard list != nil else { return [] }
+    var sections = botRows()
     // Above the sessions, as Flutter's tab has it under Bots and Rooms.
-    guard jobsOffered else { return sessionRows() }
-    let summary = HermesSchedulesSummary(jobs: jobs, loading: jobsLoading, failed: jobsFailed)
-    return [HermesListSection(kind: .scheduledAgents, rows: [.scheduledAgents(summary)])]
-      + sessionRows()
+    if jobsOffered {
+      let summary = HermesSchedulesSummary(jobs: jobs, loading: jobsLoading, failed: jobsFailed)
+      sections.append(HermesListSection(kind: .scheduledAgents, rows: [.scheduledAgents(summary)]))
+    }
+    return sections + sessionRows()
+  }
+
+  /// Bots, first, while the gateway has some (`_botSlivers`).
+  private func botRows() -> [HermesListSection] {
+    var seen: Set<String> = []
+    let bots = (roster?.bots ?? []).filter { seen.insert($0.name).inserted }
+    guard !bots.isEmpty else { return [] }
+    var rows: [HermesListRow] = [.header(.bots, count: bots.count, open: botsOpen)]
+    if botsOpen {
+      rows += bots.map {
+        .bot(
+          HermesBotLine(
+            bot: $0, selected: showsChat(of: $0), opening: opening == .bot($0.name),
+            hasPicture: pictures[$0.name] != nil))
+      }
+    }
+    return [HermesListSection(kind: .bots, rows: rows)]
+  }
+
+  /// Whether the chat Flutter shows is one of `bot`'s: any of its Bot Chat
+  /// ids, as `HermesBot.ownsSession` checks.
+  private func showsChat(of bot: HermesBotDto) -> Bool {
+    let prefix = "local:hermes_"
+    guard let shown = shownChatId, shown.hasPrefix(prefix) else { return false }
+    let id = String(shown.dropFirst(prefix.count))
+    return bot.sessionId == id || bot.sessionIds.contains(id)
   }
 
   private func sessionRows() -> [HermesListSection] {

@@ -3,6 +3,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'blocks.dart';
 import 'chats.dart';
 import 'composer.dart';
+import 'handshake.dart' show ConduitFeatures;
 
 part 'turns.freezed.dart';
 part 'turns.g.dart';
@@ -251,12 +252,57 @@ abstract class TurnStarted with _$TurnStarted {
       _$TurnStartedFromJson(json);
 }
 
+/// What a session that asked for [ConduitFeatures.turnDeltaAppend] is sent
+/// in place of a whole text: the text continues at [offset] with [text].
+///
+/// Offsets count UTF-16 code units (Dart's `String.length`, Swift's `utf16`).
+/// Without [held], [offset] is exactly what the client holds for that
+/// answer, or 0, which replaces everything held. A cut never falls inside a
+/// surrogate pair.
+@freezed
+abstract class TextAppend with _$TextAppend {
+  const factory TextAppend({
+    required int offset,
+    required String text,
+
+    /// Set when what follows [offset] changed (a parser closing a code fence
+    /// it has not seen closed yet, a rewritten tail): exactly what the client
+    /// holds, of which it keeps the first [offset].
+    int? held,
+  }) = _TextAppend;
+
+  factory TextAppend.fromJson(Map<String, dynamic> json) =>
+      _$TextAppendFromJson(json);
+}
+
+/// What a session that asked for [ConduitFeatures.turnDeltaAppend] is sent
+/// in place of a whole block list ([TurnBlocks.change]).
+///
+/// The client keeps the first [from] blocks it holds and drops the rest.
+/// With [grow], block [from] is the `text` block it held there, its
+/// `markdown` continued as [TextAppend] says. Then [blocks] follow. [from]
+/// 0 without [grow] replaces everything held.
+@freezed
+abstract class BlocksChange with _$BlocksChange {
+  const factory BlocksChange({
+    required int from,
+    TextAppend? grow,
+    @Default(<MessageBlockDto>[]) List<MessageBlockDto> blocks,
+  }) = _BlocksChange;
+
+  factory BlocksChange.fromJson(Map<String, dynamic> json) =>
+      _$BlocksChangeFromJson(json);
+}
+
 /// Payload of `turn.delta`.
 ///
 /// Coalesced by the daemon to at most 60 Hz. [text] is the *whole* content so
 /// far rather than the increment: a renderer that missed a frame would
 /// otherwise have to ask for a resync, and the string is cheap next to the
 /// markdown parse that follows it.
+///
+/// A session that asked for [ConduitFeatures.turnDeltaAppend] gets [append]
+/// on every frame instead, and [text] empty.
 @freezed
 abstract class TurnDelta with _$TurnDelta {
   const factory TurnDelta({
@@ -266,6 +312,9 @@ abstract class TurnDelta with _$TurnDelta {
 
     /// Reasoning content, when the model emits it separately.
     String? reasoning,
+
+    /// Only for a session that asked for [ConduitFeatures.turnDeltaAppend].
+    TextAppend? append,
   }) = _TurnDelta;
 
   factory TurnDelta.fromJson(Map<String, dynamic> json) =>
@@ -296,6 +345,11 @@ abstract class TurnBlocks with _$TurnBlocks {
     /// The chat's task checklist as the turn left it ([ChatDetail.tasks]);
     /// null when the turn has not touched it.
     List<ChatTaskDto>? tasks,
+
+    /// Only for a session that asked for [ConduitFeatures.turnDeltaAppend],
+    /// on every frame, with [blocks] empty. [artifacts] and [tasks] stay
+    /// whole.
+    BlocksChange? change,
   }) = _TurnBlocks;
 
   factory TurnBlocks.fromJson(Map<String, dynamic> json) =>

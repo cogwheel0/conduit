@@ -1,0 +1,11 @@
+{
+  "protocolVersion": "1.133.0",
+  "clientName": "protocol-probe",
+  "clientVersion": "1",
+  "windowKind": "main",
+  "locale": "en_GB",
+  "features": [
+    "turn.delta.append",
+    "some.future.feature"
+  ]
+}

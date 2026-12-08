@@ -1398,6 +1398,52 @@ mod tests {
         );
     }
 
+    /// A chat Hermes moved to another session while it answered is still
+    /// the connection's it opened under: a switch closes it.
+    #[gpui_kit::test]
+    fn a_switch_closes_a_chat_hermes_moved_to_another_session(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, stores, vcx) = bench(cx);
+        vcx.update(|_, cx| crate::stores::hermes_admin::follow_pages(&stores, cx));
+        use_connection(&stores, vcx, "a");
+        on_hermes_page(&stores, vcx);
+        vcx.update(|_, cx| {
+            stores.on_route_remap(
+                "local:hermes_sess-1".into(),
+                "local:hermes_sess-2".into(),
+                cx,
+            )
+        });
+        assert!(shows_session(&stores, vcx, "sess-2"));
+        use_connection(&stores, vcx, "b");
+        assert!(
+            left_hermes_page(&stores, vcx),
+            "the last connection's moved chat stayed open"
+        );
+    }
+
+    /// A new Hermes chat whose first answer names its session is that
+    /// connection's from then on: a switch closes it too.
+    #[gpui_kit::test]
+    fn a_switch_closes_a_new_chat_its_first_answer_made_a_session(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let (_daemon, stores, vcx) = bench(cx);
+        vcx.update(|_, cx| crate::stores::hermes_admin::follow_pages(&stores, cx));
+        use_connection(&stores, vcx, "a");
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open("local:new", cx));
+        vcx.update(|_, cx| {
+            stores.on_route_remap("local:new".into(), "local:hermes_sess-9".into(), cx)
+        });
+        assert!(shows_session(&stores, vcx, "sess-9"));
+        use_connection(&stores, vcx, "b");
+        assert!(
+            left_hermes_page(&stores, vcx),
+            "the last connection's new chat stayed open"
+        );
+    }
+
     /// The same when the action's own list lands first.
     #[gpui_kit::test]
     fn a_switch_closes_the_old_chat_when_its_own_list_lands_first(

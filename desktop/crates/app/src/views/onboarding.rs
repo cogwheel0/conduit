@@ -33,6 +33,7 @@ use gpui_kit::{
     WeakEntity, Window, div, px,
 };
 
+use crate::actions::SettingsChoice;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::views::direct::DirectView;
@@ -190,6 +191,21 @@ impl OnboardingView {
     /// The Hermes form, once that path was opened.
     pub fn hermes_view(&self) -> Option<Entity<HermesView>> {
         self.hermes.clone()
+    }
+
+    /// A pick from a pop-up on the step shown (the Direct form's are the
+    /// only ones).
+    pub fn on_choice(
+        &mut self,
+        choice: &SettingsChoice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.step == Step::Direct
+            && let Some(direct) = &self.direct
+        {
+            direct.update(cx, |d, cx| d.on_choice(choice, window, cx));
+        }
     }
 
     /// Whether the window should keep showing this view over the route: an

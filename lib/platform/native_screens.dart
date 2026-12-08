@@ -80,12 +80,16 @@ final class NativeScreenSharesChat extends NativeScreenOutcome {
 /// shown included (a notification opening another chat on the chat page),
 /// and so does a location the platform reports. A `restore` does not: it is
 /// the router redrawing the pages it has, after a pop or a redirect, not a
-/// new destination.
-bool routeChangeClosesNativeScreen(RouteInformation route) {
-  final state = route.state;
-  return !(state is RouteInformationState &&
-      state.type == NavigatingType.restore);
-}
+/// new destination. Nor does the router's report of the page it shows,
+/// whose state is its encoded match list: go_router puts it in place of the
+/// last navigation without notifying, so the next refresh (a redirect
+/// check, such as a Hermes connection switch) brings it up as if new.
+bool routeChangeClosesNativeScreen(RouteInformation route) =>
+    switch (route.state) {
+      RouteInformationState(type: NavigatingType.restore) => false,
+      RouteInformationState() || null => true,
+      _ => false,
+    };
 
 /// Opens native screens over Flutter (`NativeScreenHostApi`). Flutter stays
 /// underneath, as it was, and acts on what the screen hands back once the

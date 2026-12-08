@@ -5171,7 +5171,7 @@
   "labsArchivedChats": "네이티브 보관된 채팅",
   "labsFooter": "일부 화면의 네이티브 버전을 사용해 보세요. 변경되거나 없어질 수 있습니다. Hermes 세션에는 자체 보관됨 목록이 있습니다.",
   "labsChatList": "네이티브 채팅 목록",
-  "labsChatListFooter": "이 채팅 목록은 새로운 기능입니다. Hermes 기록에는 아직 '봇'과 '룸'이 없습니다. 끄면 다시 사용할 수 있습니다. Hermes가 유일한 백엔드인 동안에는 사이드바가 그대로 유지됩니다.",
+  "labsChatListFooter": "이 채팅 목록은 새로운 기능입니다. Hermes 기록에는 아직 '룸'이 없습니다. 끄면 다시 사용할 수 있습니다. Hermes가 유일한 백엔드인 동안에는 사이드바가 그대로 유지됩니다.",
   "chatListSectionExpanded": "펼쳐짐",
   "chatListSectionCollapsed": "접힘",
   "archivedChatsEmpty": "보관된 채팅이 없습니다",

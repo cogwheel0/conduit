@@ -171,6 +171,8 @@ pub fn wire(stores: &Stores, cx: &mut App) {
             ConnectionEvent::LocalDataReset { .. } => {
                 store.update(cx, |s, cx| s.refresh(cx));
             }
+            // The node reports its own status; nothing here to read again.
+            ConnectionEvent::Reachable => {}
         }
     })
     .detach();

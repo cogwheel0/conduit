@@ -100,6 +100,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Plány nejsou k dispozici"),
         "hermesNoSchedulesYet": .text("Žádné plány"),
         "hermesSchedulesSummary": .plural("Aktivní: %1$ld · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 plán", .few: "%2$ld plány", .other: "%2$ld plánů"])]),
+        "hermesBotsTitle": .text("Boti"),
+        "loadingShort": .text("Načítání"),
         "moveFolder": .text("Přesunout složku"),
         "topLevel": .text("Nejvyšší úroveň"),
         "deleteFolderTitle": .text("Smazat složku"),
@@ -202,6 +204,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Zeitpläne nicht verfügbar"),
         "hermesNoSchedulesYet": .text("Keine Zeitpläne"),
         "hermesSchedulesSummary": .plural("%1$ld aktiv · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 Zeitplan", .other: "%2$ld Zeitpläne"])]),
+        "hermesBotsTitle": .text("Bots"),
+        "loadingShort": .text("Laden"),
         "moveFolder": .text("Ordner verschieben"),
         "topLevel": .text("Oberste Ebene"),
         "deleteFolderTitle": .text("Ordner löschen"),
@@ -304,6 +308,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Las programaciones no están disponibles"),
         "hermesNoSchedulesYet": .text("Aún no hay programaciones"),
         "hermesSchedulesSummary": .plural("%1$ld activas · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 programación", .other: "%2$ld programaciones"])]),
+        "hermesBotsTitle": .text("Bots"),
+        "loadingShort": .text("Cargando"),
         "moveFolder": .text("Mover carpeta"),
         "topLevel": .text("Nivel superior"),
         "deleteFolderTitle": .text("Eliminar carpeta"),
@@ -406,6 +412,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Planifications indisponibles"),
         "hermesNoSchedulesYet": .text("Aucune planification pour le moment"),
         "hermesSchedulesSummary": .plural("%1$ld actives · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 planification", .other: "%2$ld planifications"])]),
+        "hermesBotsTitle": .text("Bots"),
+        "loadingShort": .text("Chargement"),
         "moveFolder": .text("Déplacer le dossier"),
         "topLevel": .text("Niveau supérieur"),
         "deleteFolderTitle": .text("Supprimer le dossier"),
@@ -508,6 +516,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Pianificazioni non disponibili"),
         "hermesNoSchedulesYet": .text("Nessuna pianificazione"),
         "hermesSchedulesSummary": .plural("%1$ld attive · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 pianificazione", .other: "%2$ld pianificazioni"])]),
+        "hermesBotsTitle": .text("Bot"),
+        "loadingShort": .text("Caricamento"),
         "moveFolder": .text("Sposta cartella"),
         "topLevel": .text("Livello superiore"),
         "deleteFolderTitle": .text("Elimina cartella"),
@@ -610,6 +620,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("スケジュールを利用できません"),
         "hermesNoSchedulesYet": .text("スケジュールはありません"),
         "hermesSchedulesSummary": .plural("%1$ld 件が有効 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "%2$ld 件のスケジュール"])]),
+        "hermesBotsTitle": .text("ボット"),
+        "loadingShort": .text("読み込み中"),
         "moveFolder": .text("フォルダーを移動"),
         "topLevel": .text("最上位"),
         "deleteFolderTitle": .text("フォルダーを削除"),
@@ -712,6 +724,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("일정을 사용할 수 없음"),
         "hermesNoSchedulesYet": .text("아직 일정 없음"),
         "hermesSchedulesSummary": .plural("활성 %1$ld개 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "일정 %2$ld개"])]),
+        "hermesBotsTitle": .text("봇"),
+        "loadingShort": .text("로딩 중"),
         "moveFolder": .text("폴더 이동"),
         "topLevel": .text("최상위"),
         "deleteFolderTitle": .text("폴더 삭제"),
@@ -814,6 +828,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Planningen niet beschikbaar"),
         "hermesNoSchedulesYet": .text("Geen planningen"),
         "hermesSchedulesSummary": .plural("%1$ld actief · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 planning", .other: "%2$ld planningen"])]),
+        "hermesBotsTitle": .text("Bots"),
+        "loadingShort": .text("Laden"),
         "moveFolder": .text("Map verplaatsen"),
         "topLevel": .text("Bovenste niveau"),
         "deleteFolderTitle": .text("Map verwijderen"),
@@ -916,6 +932,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Harmonogramy niedostępne"),
         "hermesNoSchedulesYet": .text("Brak harmonogramów"),
         "hermesSchedulesSummary": .plural("%1$#@active_1@ · %2$#@total_2@", [.init(name: "active_1", argument: 1, cases: [.one: "%1$ld aktywny", .few: "%1$ld aktywne", .many: "%1$ld aktywnych", .other: "%1$ld aktywnych"]), .init(name: "total_2", argument: 2, cases: [.one: "%2$ld harmonogram", .few: "%2$ld harmonogramy", .many: "%2$ld harmonogramów", .other: "%2$ld harmonogramu"])]),
+        "hermesBotsTitle": .text("Boty"),
+        "loadingShort": .text("Wczytywanie"),
         "moveFolder": .text("Przenieś folder"),
         "topLevel": .text("Poziom główny"),
         "deleteFolderTitle": .text("Usuń folder"),
@@ -1018,6 +1036,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Расписания недоступны"),
         "hermesNoSchedulesYet": .text("Пока нет расписаний"),
         "hermesSchedulesSummary": .format("Активно %1$ld из %2$ld"),
+        "hermesBotsTitle": .text("Боты"),
+        "loadingShort": .text("Загрузка"),
         "moveFolder": .text("Переместить папку"),
         "topLevel": .text("Верхний уровень"),
         "deleteFolderTitle": .text("Удалить папку"),
@@ -1120,6 +1140,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Plány nie sú k dispozícii"),
         "hermesNoSchedulesYet": .text("Žiadne plány"),
         "hermesSchedulesSummary": .plural("Aktívne: %1$ld · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 plán", .few: "%2$ld plány", .other: "%2$ld plánov"])]),
+        "hermesBotsTitle": .text("Boti"),
+        "loadingShort": .text("Načítava sa"),
         "moveFolder": .text("Presunúť priečinok"),
         "topLevel": .text("Najvyššia úroveň"),
         "deleteFolderTitle": .text("Odstrániť priečinok"),
@@ -1222,6 +1244,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("定时任务不可用"),
         "hermesNoSchedulesYet": .text("暂无定时任务"),
         "hermesSchedulesSummary": .plural("%1$ld 个已启用 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "共 %2$ld 个定时任务"])]),
+        "hermesBotsTitle": .text("机器人"),
+        "loadingShort": .text("加载中"),
         "moveFolder": .text("移动文件夹"),
         "topLevel": .text("顶层"),
         "deleteFolderTitle": .text("删除文件夹"),
@@ -1324,6 +1348,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("無法使用排程"),
         "hermesNoSchedulesYet": .text("沒有排程"),
         "hermesSchedulesSummary": .plural("%1$ld 個已啟用 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "共 %2$ld 個排程"])]),
+        "hermesBotsTitle": .text("機器人"),
+        "loadingShort": .text("加載中"),
         "moveFolder": .text("移動資料夾"),
         "topLevel": .text("頂層"),
         "deleteFolderTitle": .text("刪除文件夾"),
@@ -1426,6 +1452,8 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Schedules unavailable"),
         "hermesNoSchedulesYet": .text("No schedules"),
         "hermesSchedulesSummary": .plural("%1$ld active · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 schedule", .other: "%2$ld schedules"])]),
+        "hermesBotsTitle": .text("Bots"),
+        "loadingShort": .text("Loading"),
         "moveFolder": .text("Move Folder"),
         "topLevel": .text("Top Level"),
         "deleteFolderTitle": .text("Delete Folder"),
@@ -1529,6 +1557,8 @@ extension ConduitStrings {
     ("hermesSchedulesLoading", \.hermesSchedulesLoading),
     ("hermesSchedulesUnavailable", \.hermesSchedulesUnavailable),
     ("hermesNoSchedulesYet", \.hermesNoSchedulesYet),
+    ("hermesBotsTitle", \.hermesBotsTitle),
+    ("loadingShort", \.loadingShort),
     ("moveFolder", \.moveFolder),
     ("topLevel", \.topLevel),
     ("deleteFolderTitle", \.deleteFolderTitle),
@@ -1981,6 +2011,16 @@ extension ConduitStrings {
   public func hermesSchedulesSummary(active a1: Int, total a2: Int) -> String {
     self.table.format("hermesSchedulesSummary", [a1, a2])
   }
+
+  /// Bots
+  ///
+  /// Section title above the Hermes Bot Mode roster.
+  public var hermesBotsTitle: String { self.table.text("hermesBotsTitle") }
+
+  /// Loading
+  ///
+  /// Short loading label used for accessibility.
+  public var loadingShort: String { self.table.text("loadingShort") }
 
   /// Move Folder
   ///

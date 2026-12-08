@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.132.0",
+  "protocolVersion": "1.133.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -15,9 +15,79 @@ const Map<String, String> protocolGoldens = <String, String>{
   "timeZone": "America/Argentina/Buenos_Aires"
 }''',
 
+  'handshakeRequestFeatures': r'''
+{
+  "protocolVersion": "1.133.0",
+  "clientName": "protocol-probe",
+  "clientVersion": "1",
+  "windowKind": "main",
+  "locale": "en_GB",
+  "features": [
+    "turn.delta.append",
+    "some.future.feature"
+  ]
+}''',
+
+  'handshakeResponseFeatures': r'''
+{
+  "protocolVersion": "1.133.0",
+  "daemonVersion": "0.0.0",
+  "sessionId": "phone-1",
+  "capabilities": {
+    "workspace": false,
+    "notes": false,
+    "channels": false,
+    "hermes": false,
+    "terminal": false,
+    "calendar": false,
+    "automations": false,
+    "scheduledTasks": false,
+    "adminPanel": false,
+    "adminGroups": false,
+    "hermesOnly": false,
+    "workspaceModels": false,
+    "workspaceKnowledge": false,
+    "workspacePrompts": false,
+    "workspaceTools": false,
+    "workspaceSkills": false,
+    "folders": false,
+    "webhooks": false,
+    "memories": false,
+    "codeInterpreter": false,
+    "codeExecution": false,
+    "imageGeneration": false,
+    "webSearch": false,
+    "directConnections": false,
+    "mcp": false,
+    "serverStt": false,
+    "onDeviceStt": false,
+    "serverTts": false,
+    "deviceTts": false,
+    "appleOnDeviceModels": false,
+    "applePcc": false,
+    "branchNavigation": false,
+    "messageRating": false,
+    "tags": false,
+    "bulkSelection": false,
+    "notOffered": []
+  },
+  "paths": {
+    "userData": "/phone/u",
+    "database": "/phone/db",
+    "cache": "/phone/cache",
+    "logs": "/phone/logs",
+    "staging": "/phone/staging"
+  },
+  "platform": "ios",
+  "needsOnboarding": false,
+  "features": [
+    "turn.delta.append"
+  ]
+}''',
+
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.132.0",
+  "protocolVersion": "1.133.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -1040,6 +1110,56 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageId": "msg-assistant-1",
   "text": "The outbox drains",
   "reasoning": "Checking the DAO."
+}''',
+
+  'turnDeltaAppend': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "messageId": "msg-assistant-1",
+  "text": "",
+  "append": {
+    "offset": 17,
+    "text": " oldest-first."
+  }
+}''',
+
+  'textAppend': r'''
+{
+  "offset": 15,
+  "text": "ns oldest-first.",
+  "held": 17
+}''',
+
+  'blocksChange': r'''
+{
+  "from": 1,
+  "grow": {
+    "offset": 17,
+    "text": " oldest"
+  },
+  "blocks": [
+    {
+      "kind": "text",
+      "markdown": "-first."
+    }
+  ]
+}''',
+
+  'turnBlocksChange': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "messageId": "msg-assistant-1",
+  "blocks": [],
+  "artifacts": [],
+  "change": {
+    "from": 0,
+    "blocks": [
+      {
+        "kind": "text",
+        "markdown": "The outbox drains"
+      }
+    ]
+  }
 }''',
 
   'turnCompleted': r'''
