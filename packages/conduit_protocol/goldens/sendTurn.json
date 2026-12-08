@@ -38,5 +38,6 @@
     "tidy"
   ],
   "compareModels": [],
-  "temporary": false
+  "temporary": false,
+  "openChat": false
 }

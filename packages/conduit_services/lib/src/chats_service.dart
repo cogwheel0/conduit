@@ -207,9 +207,17 @@ abstract interface class ChatTurns {
   /// nothing it pulls lands over a change made after.
   Future<void> settled(String chatId);
 
-  /// The messages of [chatId]'s open scope, as its turns left them; null
-  /// when it has none.
+  /// The messages of [chatId]'s open scope, as its turns left them, or the
+  /// app's own when it is the chat the app has open; null when it has none.
   List<core.ChatMessage>? openMessages(String chatId);
+
+  /// [chatId] as the app has it open, transcript and all; null for any
+  /// chat the app does not have open.
+  Conversation? appConversation(String chatId);
+
+  /// Whether [chatId] is the app's open chat and a temporary one, as the
+  /// app's own page tells it: stored nowhere, with temporary chat on.
+  bool appChatTemporary(String chatId);
 
   /// The mark a restore left on Hermes chat [chatId]'s stale scope (null
   /// when it is current): a read is adopted only under the mark it began
@@ -839,9 +847,16 @@ final class ChatsService {
     //
     // `loadConversationProvider` is the loader that assembles a full
     // conversation from the database, with the network as a fallback.
-    Conversation? full;
+    // The chat the app has open is what the app shows: its answer still
+    // running, or a temporary chat stored nowhere.
+    final open = turns?.appConversation(id);
+    final appTemporary = turns?.appChatTemporary(id) ?? false;
+    Conversation? full = open;
     try {
-      full = await readSettled(_container, loadConversationProvider(id).future);
+      full ??= await readSettled(
+        _container,
+        loadConversationProvider(id).future,
+      );
     } on Object catch (error, stackTrace) {
       // A transcript that will not load is worth showing the envelope for
       // rather than pretending the conversation does not exist.
@@ -873,7 +888,12 @@ final class ChatsService {
       conversation: conversation,
       queued: queued,
     );
-    final abilities = await _abilities(conversation);
+    var abilities = await _abilities(conversation, temporary: appTemporary);
+    // The app's chat not stored yet has a `local:` id, as a temporary chat
+    // does; only a temporary one is saved with Save Chat.
+    if (open != null && !appTemporary) {
+      abilities = abilities.copyWith(saveTemporary: false);
+    }
     if (!account.isCurrent) return null;
     return ChatDetail(
       summary: opened,
@@ -881,6 +901,7 @@ final class ChatsService {
       systemPrompt: prompt == null || prompt.isEmpty ? null : prompt,
       readOnly: opened.readOnly,
       abilities: abilities,
+      temporary: appTemporary,
       shareId: shareId == null || shareId.isEmpty ? null : shareId,
       tasks: chatTaskDtos(conversation.metadata),
     );
