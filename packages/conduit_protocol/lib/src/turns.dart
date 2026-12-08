@@ -66,6 +66,13 @@ abstract class SendTurn with _$SendTurn {
     /// A new chat's own settings (`chatSettings.*` keeps them for the
     /// window until the chat exists): its system prompt and parameters.
     Map<String, dynamic>? chatParams,
+
+    /// Send in the app's open chat (`chats.open`), the one the phone's own
+    /// interface shows: [chatId] is that chat's id, or null while it is a
+    /// new chat. Refused (`rpc.unsupported`) by a host with no such chat,
+    /// such as the desktop's daemon; refused (`conflict`) once another chat
+    /// is open.
+    @Default(false) bool openChat,
   }) = _SendTurn;
 
   factory SendTurn.fromJson(Map<String, dynamic> json) =>
