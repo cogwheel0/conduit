@@ -44,7 +44,9 @@ case "$target" in
     ;;
 
   android)
-    out_dir="${out_arg:-$repo_root/android/app/src/main/jniLibs}"
+    # Where Gradle's own build puts them: a second copy in src/main/jniLibs
+    # would make packaging fail on duplicate libraries.
+    out_dir="${out_arg:-$repo_root/android/app/build/tailscale/jniLibs}"
     ndk_root="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
     if [ -z "$ndk_root" ] && [ -d "${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk" ]; then
       ndk_root="$(ls -d "${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk"/* 2>/dev/null | sort -V | tail -n 1)"

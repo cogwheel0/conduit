@@ -172,7 +172,6 @@ GoogleService-Info.plist
 relay/target/
 
 # Embedded Tailscale native build outputs (built from native/tailscale/)
-android/app/src/main/jniLibs/*/libconduit_tailscale.so
 ios/Frameworks/ConduitTailscale.xcframework/
 
 # T3 Code worktree setup markers (tool/setup_worktree.dart).
