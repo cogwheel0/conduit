@@ -12,6 +12,8 @@ import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
+    show resolveHermesBotChat;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
@@ -72,59 +74,86 @@ class _HermesBotTileState extends ConsumerState<HermesBotTile> {
   }
 
   Future<void> _open() async {
-    final bot = widget.bot;
-    final service = ref.read(hermesApiServiceProvider);
-    if (service is! HermesDesktopApiService || _opening) return;
+    if (ref.read(hermesApiServiceProvider) is! HermesDesktopApiService ||
+        _opening) {
+      return;
+    }
     setState(() => _opening = true);
     try {
-      final storedId = await service.openBotChat(bot);
-      // A connection edit during the resolve invalidates the id we just bound.
-      if (!mounted || !identical(ref.read(hermesApiServiceProvider), service)) {
-        return;
-      }
-      String? avatar;
-      if (bot.hasAvatar) {
-        try {
-          avatar = await ref.read(hermesBotAvatarProvider(bot.name).future);
-        } catch (_) {
-          // Fall back to the shape avatar so a failed image cannot block chat.
-        }
-      }
-      if (!mounted || !identical(ref.read(hermesApiServiceProvider), service)) {
-        return;
-      }
-      await openHermesSession(
-        context,
-        ref,
-        HermesSessionSummary(
-          id: storedId,
-          title: bot.title,
-          updatedAt: bot.lastActive,
-        ),
-        bot: bot,
-        botAvatar: avatar,
-      );
-    } catch (error) {
-      DebugLogger.error(
-        'open-bot-chat-failed',
-        scope: 'hermes/bots',
-        data: {
-          'errorType': error.runtimeType.toString(),
-          if (error is HermesDesktopRpcException) 'rpcCode': error.code,
-          if (error is HermesDesktopRpcException && error.reason != null)
-            'rpcReason': error.reason,
-        },
-      );
-      if (mounted) {
-        UiUtils.showMessage(
-          context,
-          hermesSessionLoadFailureMessage(AppLocalizations.of(context)!, error),
-          isError: true,
-        );
-      }
-      return;
+      await openHermesBotChat(context, ref, widget.bot);
     } finally {
       if (mounted) setState(() => _opening = false);
     }
   }
+}
+
+/// Opens [bot]'s Bot Chat, as its row in the sidebar does: resolved on the
+/// gateway ([resolveHermesBotChat]), then opened as a chat titled with the
+/// bot. A refusal is said under the page. Says how it went.
+Future<HermesSessionOpenOutcome> openHermesBotChat(
+  BuildContext context,
+  WidgetRef ref,
+  HermesBot bot, {
+  bool Function()? stillWanted,
+}) async {
+  final ({String sessionId, String? avatar})? chat;
+  try {
+    chat = await resolveHermesBotChat(ref, bot);
+  } catch (error) {
+    DebugLogger.error(
+      'open-bot-chat-failed',
+      scope: 'hermes/bots',
+      data: {
+        'errorType': error.runtimeType.toString(),
+        if (error is HermesDesktopRpcException) 'rpcCode': error.code,
+        if (error is HermesDesktopRpcException && error.reason != null)
+          'rpcReason': error.reason,
+      },
+    );
+    if (context.mounted) {
+      UiUtils.showMessage(
+        context,
+        hermesSessionLoadFailureMessage(AppLocalizations.of(context)!, error),
+        isError: true,
+      );
+    }
+    return HermesSessionOpenOutcome.failed;
+  }
+  // A connection edit during the resolve: the id is the last connection's.
+  if (chat == null || !context.mounted) {
+    return HermesSessionOpenOutcome.overtaken;
+  }
+  return openHermesSessionSaying(
+    context,
+    ref,
+    HermesSessionSummary(
+      id: chat.sessionId,
+      title: bot.title,
+      updatedAt: bot.lastActive,
+    ),
+    bot: bot,
+    botAvatar: chat.avatar,
+    stillWanted: stillWanted,
+  );
+}
+
+/// Opens the bot named [name] on the roster, for the native drawer, which
+/// names it: as [openHermesBotChat]. Null when the roster has no such bot.
+Future<HermesSessionOpenOutcome?> openHermesBot(
+  BuildContext context,
+  WidgetRef ref,
+  String name, {
+  bool Function()? stillWanted,
+}) async {
+  List<HermesBot> roster;
+  try {
+    roster =
+        ref.read(hermesBotsProvider).value ??
+        await ref.read(hermesBotsProvider.future);
+  } catch (_) {
+    return null;
+  }
+  final bot = roster.where((bot) => bot.name == name).firstOrNull;
+  if (bot == null || !context.mounted) return null;
+  return openHermesBotChat(context, ref, bot, stillWanted: stillWanted);
 }

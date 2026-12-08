@@ -425,7 +425,15 @@ enum class PlatformNativeDrawerHandOffKind(val raw: Int) {
   /** Open the Hermes session named by `id`, as `hermes.sessions` gives it. */
   OPEN_HERMES_SESSION(6),
   /** Start a chat with Hermes, as the Hermes history's New Chat does. */
-  NEW_HERMES_CHAT(7);
+  NEW_HERMES_CHAT(7),
+  /** Show the Scheduled Agents sheet, once the drawer has gone. */
+  OPEN_SCHEDULED_AGENTS(8),
+  /** Open the Bot Chat of the bot named by `id` (its profile name). */
+  OPEN_HERMES_BOT(9),
+  /** Open the Hermes room named by `id`. */
+  OPEN_HERMES_ROOM(10),
+  /** Show the sheet that makes a Hermes room, once the drawer has gone. */
+  NEW_HERMES_ROOM(11);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeDrawerHandOffKind? {
@@ -4113,6 +4121,14 @@ data class PlatformNativeDrawerShown (
    */
   val destinations: List<String>,
   /**
+   * The histories the sidebar has, in its order: `chats` and `hermes`
+   * with an account and Hermes, `chats` alone without Hermes, `hermes`
+   * alone while Hermes is the only backend. The switcher shows with two.
+   */
+  val histories: List<String>,
+  /** The Hermes room Flutter shows, which the Rooms section marks. */
+  val roomId: String? = null,
+  /**
    * The history the sliding sidebar shows, `chats` or `hermes`
    * (`sidebarSelectedHistoryTabProvider`): the drawer's switcher shows the
    * same, with Hermes among [destinations].
@@ -4141,12 +4157,14 @@ data class PlatformNativeDrawerShown (
       val folderId = pigeonVar_list[1] as String?
       val destination = pigeonVar_list[2] as String?
       val destinations = pigeonVar_list[3] as List<String>
-      val history = pigeonVar_list[4] as String
-      val profileImage = pigeonVar_list[5] as ByteArray?
-      val pageCornerRadius = pigeonVar_list[6] as Double
-      val pageColor = pigeonVar_list[7] as Long
-      val pageTextColor = pigeonVar_list[8] as Long
-      return PlatformNativeDrawerShown(chatId, folderId, destination, destinations, history, profileImage, pageCornerRadius, pageColor, pageTextColor)
+      val histories = pigeonVar_list[4] as List<String>
+      val roomId = pigeonVar_list[5] as String?
+      val history = pigeonVar_list[6] as String
+      val profileImage = pigeonVar_list[7] as ByteArray?
+      val pageCornerRadius = pigeonVar_list[8] as Double
+      val pageColor = pigeonVar_list[9] as Long
+      val pageTextColor = pigeonVar_list[10] as Long
+      return PlatformNativeDrawerShown(chatId, folderId, destination, destinations, histories, roomId, history, profileImage, pageCornerRadius, pageColor, pageTextColor)
     }
   }
   fun toList(): List<Any?> {
@@ -4155,6 +4173,8 @@ data class PlatformNativeDrawerShown (
       folderId,
       destination,
       destinations,
+      histories,
+      roomId,
       history,
       profileImage,
       pageCornerRadius,
@@ -4170,7 +4190,7 @@ data class PlatformNativeDrawerShown (
       return true
     }
     val other = other as PlatformNativeDrawerShown
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.folderId, other.folderId) && ConduitPlatformApisPigeonUtils.deepEquals(this.destination, other.destination) && ConduitPlatformApisPigeonUtils.deepEquals(this.destinations, other.destinations) && ConduitPlatformApisPigeonUtils.deepEquals(this.history, other.history) && ConduitPlatformApisPigeonUtils.deepEquals(this.profileImage, other.profileImage) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageCornerRadius, other.pageCornerRadius) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.folderId, other.folderId) && ConduitPlatformApisPigeonUtils.deepEquals(this.destination, other.destination) && ConduitPlatformApisPigeonUtils.deepEquals(this.destinations, other.destinations) && ConduitPlatformApisPigeonUtils.deepEquals(this.histories, other.histories) && ConduitPlatformApisPigeonUtils.deepEquals(this.roomId, other.roomId) && ConduitPlatformApisPigeonUtils.deepEquals(this.history, other.history) && ConduitPlatformApisPigeonUtils.deepEquals(this.profileImage, other.profileImage) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageCornerRadius, other.pageCornerRadius) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor)
   }
 
   override fun hashCode(): Int {
@@ -4179,6 +4199,8 @@ data class PlatformNativeDrawerShown (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.folderId)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destination)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destinations)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.histories)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.roomId)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.history)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.profileImage)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageCornerRadius)
@@ -4187,7 +4209,7 @@ data class PlatformNativeDrawerShown (
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeDrawerShown(chatId=$chatId, folderId=$folderId, destination=$destination, destinations=$destinations, history=$history, profileImage=${profileImage?.contentToString()}, pageCornerRadius=$pageCornerRadius, pageColor=$pageColor, pageTextColor=$pageTextColor)"
+    return "PlatformNativeDrawerShown(chatId=$chatId, folderId=$folderId, destination=$destination, destinations=$destinations, histories=$histories, roomId=$roomId, history=$history, profileImage=${profileImage?.contentToString()}, pageCornerRadius=$pageCornerRadius, pageColor=$pageColor, pageTextColor=$pageTextColor)"
   }
 }
 

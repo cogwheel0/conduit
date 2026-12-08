@@ -94,6 +94,16 @@ void main() {
       return _Outcome.committed;
     },
     selectHistory: (history) => did.add('history ${history.name}'),
+    openScheduledAgents: () => did.add('scheduled agents'),
+    openHermesBot: (name) async {
+      did.add('bot $name');
+      return name == 'fern' ? opened : null;
+    },
+    openHermesRoom: (id) {
+      did.add('room $id');
+      return _Outcome.committed;
+    },
+    newHermesRoom: () => did.add('new room'),
     whereShown: whereShown,
   );
 
@@ -270,14 +280,67 @@ void main() {
       final opened =
           verify(() => api.open(captureAny())).captured.single
               as PlatformNativeDrawerRequest;
-      check(
-        opened.shown,
-      ).equals(_shown(destinations: ['hermes'], history: 'hermes'));
+      check(opened.shown).equals(
+        _shown(
+          destinations: ['hermes'],
+          histories: ['chats', 'hermes'],
+          history: 'hermes',
+        ),
+      );
 
       drawer.showHistory(SidebarTabId.chats);
       check(
         verify(() => api.update(captureAny())).captured.single,
-      ).equals(_shown(destinations: ['hermes']));
+      ).equals(
+        _shown(destinations: ['hermes'], histories: ['chats', 'hermes']),
+      );
+    });
+
+    test('a bot, a room, a new room and the Scheduled Agents open as the '
+        'Hermes tab opens them; a bot not on the roster, or one or a room '
+        'with no name, fails and says so', () async {
+      drawer.handOffs = handOffs();
+      check(await handOff(_Kind.openHermesBot, 'fern'))
+          .equals(_Outcome.committed);
+      check(await handOff(_Kind.openHermesBot, 'gone'))
+          .equals(_Outcome.failed);
+      check(await handOff(_Kind.openHermesBot)).equals(_Outcome.failed);
+      check(await handOff(_Kind.openHermesRoom, 'room-1'))
+          .equals(_Outcome.committed);
+      check(await handOff(_Kind.openHermesRoom)).equals(_Outcome.failed);
+      check(await handOff(_Kind.openScheduledAgents))
+          .equals(_Outcome.committed);
+      check(await handOff(_Kind.newHermesRoom)).equals(_Outcome.committed);
+      check(did).deepEquals([
+        'bot fern',
+        'bot gone',
+        'cannot open',
+        'cannot open',
+        'room room-1',
+        'cannot open',
+        'scheduled agents',
+        'new room',
+      ]);
+    });
+
+    test('the drawer hears which histories there are and which room is '
+        'open', () {
+      drawer
+        ..showDestinations([SidebarTabId.hermes])
+        ..showRoom('room-1')
+        ..open(TextDirection.ltr);
+      final opened =
+          verify(() => api.open(captureAny())).captured.single
+              as PlatformNativeDrawerRequest;
+      // Hermes alone: no chats history to switch to.
+      check(opened.shown).equals(
+        _shown(destinations: ['hermes'], histories: ['hermes'], roomId: 'room-1'),
+      );
+
+      drawer.showRoom(null);
+      check(
+        verify(() => api.update(captureAny())).captured.single,
+      ).equals(_shown(destinations: ['hermes'], histories: ['hermes']));
     });
   });
 
@@ -333,6 +396,7 @@ void main() {
         _shown(
           chatId: 'chat-ebb',
           destinations: ['hermes', 'notes'],
+          histories: ['chats', 'hermes'],
           profileImage: Uint8List.fromList([1, 2, 3]),
           cornerRadius: 55,
           color: 0xFFF7F7F7,
@@ -357,12 +421,24 @@ void main() {
       drawer.showProfile(Uint8List.fromList([7]));
 
       check(updates()).deepEquals([
-        _shown(chatId: 'chat-flood', destinations: ['notes']),
+        _shown(
+          chatId: 'chat-flood',
+          destinations: ['notes'],
+          histories: ['chats'],
+        ),
         _shown(
           chatId: 'chat-flood',
           folderId: 'folder-kites',
           destinations: ['notes'],
+          histories: ['chats'],
         ),
+        _shown(
+          chatId: 'chat-flood',
+          destination: 'notes',
+          destinations: ['notes'],
+          histories: ['chats'],
+        ),
+        // No chats history any more: the destinations alone stay the same.
         _shown(
           chatId: 'chat-flood',
           destination: 'notes',
@@ -431,7 +507,9 @@ PlatformNativeDrawerShown _shown({
   String? folderId,
   String? destination,
   List<String> destinations = const [],
+  List<String> histories = const [],
   String history = 'chats',
+  String? roomId,
   Uint8List? profileImage,
   double cornerRadius = 36,
   int color = 0xFFFFFFFF,
@@ -441,7 +519,9 @@ PlatformNativeDrawerShown _shown({
   folderId: folderId,
   destination: destination,
   destinations: destinations,
+  histories: histories,
   history: history,
+  roomId: roomId,
   profileImage: profileImage,
   pageCornerRadius: cornerRadius,
   pageColor: color,

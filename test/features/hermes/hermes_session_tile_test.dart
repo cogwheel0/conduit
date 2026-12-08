@@ -1518,6 +1518,67 @@ void main() {
     },
   );
 
+  testWidgets('the drawer opens a bot by its name as its row does; a bot '
+      'not on the roster does not open', (tester) async {
+    final l10n = AppLocalizationsEn();
+    final bot = HermesBot.fromJson({
+      'name': 'researcher',
+      'ui_meta': {
+        'hermes-bots': {'title': 'Research'},
+      },
+      'canonical_session': {'id': 'bot-root-1'},
+    })!;
+    final service = _scriptedBotDesktopService(
+      resumeError: const {
+        'code': 4001,
+        'message': 'profile_mismatch',
+        'data': {'reason': 'profile_mismatch'},
+      },
+    );
+    addTearDown(service.close);
+    final container = ProviderContainer(
+      retry: (retryCount, error) => null,
+      overrides: [
+        hermesApiServiceProvider.overrideWithValue(service),
+        hermesBotsProvider.overrideWith((ref) async => [bot]),
+      ],
+    );
+    addTearDown(container.dispose);
+    late BuildContext actionContext;
+    late WidgetRef widgetRef;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, child) {
+                actionContext = context;
+                widgetRef = ref;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    check(
+      await openHermesBot(actionContext, widgetRef, 'nobody'),
+    ).isNull();
+    final refused = openHermesBot(actionContext, widgetRef, 'researcher');
+    await tester.pumpAndSettle();
+    check(await refused).equals(HermesSessionOpenOutcome.failed);
+    check(
+      find.text(
+        l10n.hermesSessionLoadFailedDetail('profile_mismatch (4001)'),
+      ).evaluate(),
+    ).length.equals(1);
+  });
+
   testWidgets(
     'HermesSessionTile opens on the latest tail page, shows loading state, and cancels on switch',
     (tester) async {

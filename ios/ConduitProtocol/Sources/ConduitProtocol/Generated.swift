@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.127.0"
+public let protocolVersion = "1.129.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -24675,6 +24675,10 @@ public struct HermesBotDto: Codable, Equatable, Sendable {
   /// Its Bot Chat's Hermes session, when known: the chat
   /// `local:hermes_<sessionId>` is this bot's.
   public var sessionId: String?
+  /// Every Hermes session that is this bot's Bot Chat, [sessionId]
+  /// included: a gateway may name it by more than one id. A chat whose
+  /// session is one of them is this bot's.
+  public var sessionIds: [String]
   /// It has a picture (`hermes.bots.avatar`); without one its face is a
   /// shape in a colour.
   public var hasAvatar: Bool
@@ -24692,6 +24696,7 @@ public struct HermesBotDto: Codable, Equatable, Sendable {
     description: String? = nil,
     preview: String? = nil,
     sessionId: String? = nil,
+    sessionIds: [String] = [],
     hasAvatar: Bool = false,
     shape: String = "squircle",
     color: String = "#8b5cf6",
@@ -24702,6 +24707,7 @@ public struct HermesBotDto: Codable, Equatable, Sendable {
     self.description = description
     self.preview = preview
     self.sessionId = sessionId
+    self.sessionIds = sessionIds
     self.hasAvatar = hasAvatar
     self.shape = shape
     self.color = color
@@ -24714,6 +24720,7 @@ public struct HermesBotDto: Codable, Equatable, Sendable {
     case description
     case preview
     case sessionId
+    case sessionIds
     case hasAvatar
     case shape
     case color
@@ -24727,6 +24734,7 @@ public struct HermesBotDto: Codable, Equatable, Sendable {
     self.description = try container.decodeIfPresent(String.self, forKey: .description)
     self.preview = try container.decodeIfPresent(String.self, forKey: .preview)
     self.sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId)
+    self.sessionIds = try container.decodeIfPresent([String].self, forKey: .sessionIds) ?? []
     self.hasAvatar = try container.decodeIfPresent(Bool.self, forKey: .hasAvatar) ?? false
     self.shape = try container.decodeIfPresent(String.self, forKey: .shape) ?? "squircle"
     self.color = try container.decodeIfPresent(String.self, forKey: .color) ?? "#8b5cf6"
@@ -24740,6 +24748,7 @@ public struct HermesBotDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.description, forKey: .description)
     try container.encodeIfPresent(self.preview, forKey: .preview)
     try container.encodeIfPresent(self.sessionId, forKey: .sessionId)
+    try container.encode(self.sessionIds, forKey: .sessionIds)
     try container.encode(self.hasAvatar, forKey: .hasAvatar)
     try container.encode(self.shape, forKey: .shape)
     try container.encode(self.color, forKey: .color)
@@ -36998,6 +37007,11 @@ public struct AppPreferences: Codable, Equatable, Sendable {
   public var drawerShowPinned: Bool
   public var drawerShowFolders: Bool
   public var drawerShowRecent: Bool
+  /// The phone sidebar's Hermes Bots and Rooms sections are open (core's
+  /// `hermesShowBots` and `hermesShowRooms`), shared by its Flutter and
+  /// native lists. The desktop's sidebar does not read them.
+  public var hermesShowBots: Bool
+  public var hermesShowRooms: Bool
 
   public init(
     themeMode: AppThemeMode = .system,
@@ -37006,7 +37020,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     localeCode: String? = nil,
     drawerShowPinned: Bool = true,
     drawerShowFolders: Bool = true,
-    drawerShowRecent: Bool = true
+    drawerShowRecent: Bool = true,
+    hermesShowBots: Bool = true,
+    hermesShowRooms: Bool = true
   ) {
     self.themeMode = themeMode
     self.themePaletteId = themePaletteId
@@ -37015,6 +37031,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     self.drawerShowPinned = drawerShowPinned
     self.drawerShowFolders = drawerShowFolders
     self.drawerShowRecent = drawerShowRecent
+    self.hermesShowBots = hermesShowBots
+    self.hermesShowRooms = hermesShowRooms
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -37025,6 +37043,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     case drawerShowPinned
     case drawerShowFolders
     case drawerShowRecent
+    case hermesShowBots
+    case hermesShowRooms
   }
 
   public init(from decoder: Decoder) throws {
@@ -37036,6 +37056,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     self.drawerShowPinned = try container.decodeIfPresent(Bool.self, forKey: .drawerShowPinned) ?? true
     self.drawerShowFolders = try container.decodeIfPresent(Bool.self, forKey: .drawerShowFolders) ?? true
     self.drawerShowRecent = try container.decodeIfPresent(Bool.self, forKey: .drawerShowRecent) ?? true
+    self.hermesShowBots = try container.decodeIfPresent(Bool.self, forKey: .hermesShowBots) ?? true
+    self.hermesShowRooms = try container.decodeIfPresent(Bool.self, forKey: .hermesShowRooms) ?? true
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -37047,6 +37069,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     try container.encode(self.drawerShowPinned, forKey: .drawerShowPinned)
     try container.encode(self.drawerShowFolders, forKey: .drawerShowFolders)
     try container.encode(self.drawerShowRecent, forKey: .drawerShowRecent)
+    try container.encode(self.hermesShowBots, forKey: .hermesShowBots)
+    try container.encode(self.hermesShowRooms, forKey: .hermesShowRooms)
   }
 }
 
@@ -37064,6 +37088,8 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
   public var drawerShowPinned: Bool?
   public var drawerShowFolders: Bool?
   public var drawerShowRecent: Bool?
+  public var hermesShowBots: Bool?
+  public var hermesShowRooms: Bool?
 
   public init(
     themeMode: AppThemeMode? = nil,
@@ -37073,7 +37099,9 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
     clearLocaleCode: Bool = false,
     drawerShowPinned: Bool? = nil,
     drawerShowFolders: Bool? = nil,
-    drawerShowRecent: Bool? = nil
+    drawerShowRecent: Bool? = nil,
+    hermesShowBots: Bool? = nil,
+    hermesShowRooms: Bool? = nil
   ) {
     self.themeMode = themeMode
     self.themePaletteId = themePaletteId
@@ -37083,6 +37111,8 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
     self.drawerShowPinned = drawerShowPinned
     self.drawerShowFolders = drawerShowFolders
     self.drawerShowRecent = drawerShowRecent
+    self.hermesShowBots = hermesShowBots
+    self.hermesShowRooms = hermesShowRooms
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -37094,6 +37124,8 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
     case drawerShowPinned
     case drawerShowFolders
     case drawerShowRecent
+    case hermesShowBots
+    case hermesShowRooms
   }
 
   public init(from decoder: Decoder) throws {
@@ -37106,6 +37138,8 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
     self.drawerShowPinned = try container.decodeIfPresent(Bool.self, forKey: .drawerShowPinned)
     self.drawerShowFolders = try container.decodeIfPresent(Bool.self, forKey: .drawerShowFolders)
     self.drawerShowRecent = try container.decodeIfPresent(Bool.self, forKey: .drawerShowRecent)
+    self.hermesShowBots = try container.decodeIfPresent(Bool.self, forKey: .hermesShowBots)
+    self.hermesShowRooms = try container.decodeIfPresent(Bool.self, forKey: .hermesShowRooms)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -37118,6 +37152,8 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.drawerShowPinned, forKey: .drawerShowPinned)
     try container.encodeIfPresent(self.drawerShowFolders, forKey: .drawerShowFolders)
     try container.encodeIfPresent(self.drawerShowRecent, forKey: .drawerShowRecent)
+    try container.encodeIfPresent(self.hermesShowBots, forKey: .hermesShowBots)
+    try container.encodeIfPresent(self.hermesShowRooms, forKey: .hermesShowRooms)
   }
 }
 
@@ -49676,6 +49712,19 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
+  /// Stops following the list for this window: `hermes.rooms.list` reads
+  /// it again every 15 s and announces `hermes.rooms.listChanged` until
+  /// the window's session ends or it asks this. A window whose session
+  /// outlives what shows the list (the phone's native sidebar) asks it
+  /// when that goes.
+  ///
+  /// `hermes.rooms.unlist`: no params -> OkResult.
+  public enum HermesRoomsUnlist: ConduitMethod {
+    public static let name = "hermes.rooms.unlist"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
   /// Posts a message in a room.
   ///
   /// `hermes.rooms.send`: HermesRoomMessage -> HermesRoomSendResult.
@@ -50595,6 +50644,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.rooms.create", params: "HermesRoomCreate", result: "HermesRoomDto"),
   MethodSpec(name: "hermes.rooms.watch", params: "HermesRoomRef", result: "HermesRoomView"),
   MethodSpec(name: "hermes.rooms.unwatch", params: "HermesRoomRef", result: "OkResult"),
+  MethodSpec(name: "hermes.rooms.unlist", params: nil, result: "OkResult"),
   MethodSpec(name: "hermes.rooms.send", params: "HermesRoomMessage", result: "HermesRoomSendResult"),
   MethodSpec(name: "hermes.rooms.stop", params: "HermesRoomRef", result: "HermesRoomStopped"),
   MethodSpec(name: "hermes.rooms.continue", params: "HermesRoomContinue", result: "OkResult"),

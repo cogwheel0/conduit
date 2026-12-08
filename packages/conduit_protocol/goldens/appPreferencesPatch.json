@@ -2,5 +2,6 @@
   "themePaletteId": "claude",
   "uiFontSize": 15,
   "clearLocaleCode": true,
-  "drawerShowFolders": false
+  "drawerShowFolders": false,
+  "hermesShowRooms": false
 }

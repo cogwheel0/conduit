@@ -45,6 +45,10 @@ class NativeDrawerHandOffs {
     required this.openHermesSession,
     required this.newHermesChat,
     required this.selectHistory,
+    required this.openScheduledAgents,
+    required this.openHermesBot,
+    required this.openHermesRoom,
+    required this.newHermesRoom,
     this.whereShown,
   });
 
@@ -95,6 +99,25 @@ class NativeDrawerHandOffs {
   /// the sliding sidebar, as its switcher does.
   final void Function(SidebarTabId history) selectHistory;
 
+  /// Shows the Scheduled Agents sheet, as the Hermes tab's row does. Asked
+  /// once the drawer has gone: the sheet presents over what is on top.
+  final void Function() openScheduledAgents;
+
+  /// Opens the Bot Chat of the bot named [name], as its row in the Hermes
+  /// tab does: committed, cancelled when something newer came first,
+  /// failed when it did not open (the person was told); null when the
+  /// roster has no such bot.
+  final Future<PlatformNativeDrawerHandOffOutcome?> Function(String name)
+  openHermesBot;
+
+  /// Opens the Hermes room with this id, as its row does.
+  final PlatformNativeDrawerHandOffOutcome Function(String roomId)
+  openHermesRoom;
+
+  /// Shows the sheet that makes a room, as the Rooms header's "+" does.
+  /// Asked once the drawer has gone.
+  final void Function() newHermesRoom;
+
   /// What Flutter shows, compared by `==`: a lookup that has to wait is
   /// dropped when this changed meanwhile, as `NativeScreens.present` does.
   final Object? Function()? whereShown;
@@ -137,6 +160,12 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   /// The history the sliding sidebar shows, which the switcher shows too.
   SidebarTabId _history = SidebarTabId.chats;
 
+  /// The histories the sidebar has (Chats, Hermes), by the core's tab rule.
+  List<SidebarTabId> _histories = const [];
+
+  /// The Hermes room Flutter shows.
+  String? _roomId;
+
   /// The profile button's image, and the pushed page's look, until the
   /// shell says otherwise: the layout's own fallback radius, white and black.
   Uint8List? _profileImage;
@@ -174,11 +203,20 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
     _tellShown();
   }
 
-  /// The sidebar's destinations besides its chats, by the core's tab rule.
+  /// The sidebar's tabs by the core's tab rule: its destinations besides
+  /// its chats, and which histories it has.
   void showDestinations(List<SidebarTabId> destinations) {
     _destinations = [
       for (final destination in destinations)
         if (destination != SidebarTabId.chats) destination,
+    ];
+    // Which histories there are, in the sidebar's order: Hermes alone has
+    // no chats to switch to.
+    _histories = [
+      for (final destination in destinations)
+        if (destination == SidebarTabId.chats ||
+            destination == SidebarTabId.hermes)
+          destination,
     ];
     _tellShown();
   }
@@ -187,6 +225,12 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   /// [SidebarTabId.hermes].
   void showHistory(SidebarTabId history) {
     _history = history;
+    _tellShown();
+  }
+
+  /// The Hermes room Flutter shows, or null.
+  void showRoom(String? roomId) {
+    _roomId = roomId;
     _tellShown();
   }
 
@@ -226,7 +270,9 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
           : null,
       destination: destination == SidebarTabId.chats ? null : destination.name,
       destinations: [for (final destination in _destinations) destination.name],
+      histories: [for (final history in _histories) history.name],
       history: _history.name,
+      roomId: _roomId,
       profileImage: _profileImage,
       pageCornerRadius: _pageCornerRadius,
       pageColor: _pageColor,
@@ -437,6 +483,35 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
           return await handOffs.openHermesSession(sessionId);
         case PlatformNativeDrawerHandOffKind.newHermesChat:
           return await handOffs.newHermesChat();
+        case PlatformNativeDrawerHandOffKind.openScheduledAgents:
+          if (!await _goneFirst(handOffs)) {
+            return PlatformNativeDrawerHandOffOutcome.cancelled;
+          }
+          handOffs.openScheduledAgents();
+          return PlatformNativeDrawerHandOffOutcome.committed;
+        case PlatformNativeDrawerHandOffKind.newHermesRoom:
+          if (!await _goneFirst(handOffs)) {
+            return PlatformNativeDrawerHandOffOutcome.cancelled;
+          }
+          handOffs.newHermesRoom();
+          return PlatformNativeDrawerHandOffOutcome.committed;
+        case PlatformNativeDrawerHandOffKind.openHermesBot:
+          final name = request.id;
+          final opened = name == null || name.isEmpty
+              ? null
+              : await handOffs.openHermesBot(name);
+          if (opened == null) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          return opened;
+        case PlatformNativeDrawerHandOffKind.openHermesRoom:
+          final roomId = request.id;
+          if (roomId == null || roomId.isEmpty) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          return handOffs.openHermesRoom(roomId);
       }
     } on Object catch (error, stackTrace) {
       _logFailure('hand-off', error, stackTrace);

@@ -1676,6 +1676,13 @@ abstract final class ConduitMethods {
   static const String hermesRoomsWatch = 'hermes.rooms.watch';
   static const String hermesRoomsUnwatch = 'hermes.rooms.unwatch';
 
+  /// Stops following the list for this window: `hermes.rooms.list` reads
+  /// it again every 15 s and announces `hermes.rooms.listChanged` until
+  /// the window's session ends or it asks this. A window whose session
+  /// outlives what shows the list (the phone's native sidebar) asks it
+  /// when that goes.
+  static const String hermesRoomsUnlist = 'hermes.rooms.unlist';
+
   /// Posts a message in a room.
   static const String hermesRoomsSend = 'hermes.rooms.send';
 

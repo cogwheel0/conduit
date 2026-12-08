@@ -24,6 +24,7 @@ import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/hermes_connection.dart';
 import 'package:conduit_services/src/hermes_rooms_service.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
@@ -549,6 +550,49 @@ void main() {
     expect(list.rooms.single.unread, isFalse);
   });
 
+  test('a window that stops following the list is read for no more', () {
+    fakeAsync((async) {
+      var reads = 0;
+      final counted = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWith(
+            (ref) => ref.watch(_connection),
+          ),
+          hermesBotsProvider.overrideWith(
+            (ref) async => const <core.HermesBot>[],
+          ),
+          core.hermesRoomCapabilitiesProvider.overrideWith(
+            (ref) async => const core.HermesRoomCapabilities(driver: true),
+          ),
+          core.hermesRoomsProvider.overrideWith((ref) async {
+            reads++;
+            return <core.HermesRoom>[
+              core.HermesRoom.fromJson(script.state['room'])!,
+            ];
+          }),
+        ],
+      );
+      addTearDown(counted.dispose);
+      counted
+          .read(_connection.notifier)
+          .use(_gateway('https://hermes.example'));
+      final service = HermesRoomsService(counted, events);
+      addTearDown(service.dispose);
+
+      service.rooms('w1');
+      async.flushMicrotasks();
+      final listed = reads;
+      async.elapse(kHermesRoomListInterval);
+      async.flushMicrotasks();
+      expect(reads, listed + 1, reason: 'followed while listed');
+
+      service.unlist('w1');
+      async.elapse(kHermesRoomListInterval * 3);
+      async.flushMicrotasks();
+      expect(reads, listed + 1, reason: 'no reads once unlisted');
+    });
+  });
+
   test('a room left while its bots work stays read until they stop', () async {
     script.state = _roomJson(working: true);
     await rooms.watch('w1', 'room-1');
@@ -704,6 +748,9 @@ void main() {
 
     final listed = await canonicalRooms.bots();
     expect(listed.bots.single.sessionId, 'bc-tip-4');
+    // Every id the gateway names the Bot Chat by: a chat under either is
+    // this bot's, as the phone's tint reads it.
+    expect(listed.bots.single.sessionIds.toSet(), {'bc-root', 'bc-tip-4'});
     expect(canonicalRooms.botOf('bc-tip-4')?.title, 'Fern');
     expect(canonicalRooms.botOf('bc-root')?.title, 'Fern');
     expect(canonicalRooms.botMetadataOf('bc-tip-4')['hermesBotTitle'], 'Fern');

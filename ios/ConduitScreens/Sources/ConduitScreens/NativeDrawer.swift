@@ -212,6 +212,12 @@ public struct DrawerShown: Equatable, Sendable {
   /// The destinations the sidebar offers besides its chats, in its order:
   /// `hermes`, `notes`, `terminal`, `channels`, by the core's tab rule.
   public var destinations: [String]
+  /// The histories the sidebar has, in its order: `chats` and `hermes`,
+  /// either alone (`hermes` alone while Hermes is the only backend). Empty
+  /// from a Flutter that does not say.
+  public var histories: [String]
+  /// The Hermes room Flutter shows.
+  public var roomId: String?
   /// The history the sliding sidebar shows, `chats` or `hermes`
   /// (`sidebarSelectedHistoryTabProvider`): the switcher's choice.
   public var history: String
@@ -229,6 +235,8 @@ public struct DrawerShown: Equatable, Sendable {
     folderId: String? = nil,
     destination: String? = nil,
     destinations: [String] = [],
+    histories: [String] = [],
+    roomId: String? = nil,
     history: String = "chats",
     profileImage: Data? = nil,
     pageCornerRadius: Double = 36,
@@ -239,6 +247,8 @@ public struct DrawerShown: Equatable, Sendable {
     self.folderId = folderId
     self.destination = destination
     self.destinations = destinations
+    self.histories = histories
+    self.roomId = roomId
     self.history = history
     self.profileImage = profileImage
     self.pageCornerRadius = pageCornerRadius
@@ -262,6 +272,14 @@ public enum DrawerHandOff: Equatable, Sendable {
   case openHermesSession(String)
   /// A new chat with Hermes, as the Hermes history's New Chat starts one.
   case newHermesChat
+  /// The Scheduled Agents sheet, once the drawer has gone.
+  case openScheduledAgents
+  /// The Bot Chat of the bot with this profile name.
+  case openHermesBot(String)
+  /// The Hermes room with this id.
+  case openHermesRoom(String)
+  /// The sheet that makes a room, once the drawer has gone.
+  case newHermesRoom
 }
 
 /// How the app took a hand-off.

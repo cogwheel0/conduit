@@ -289,6 +289,26 @@ Future<HermesSessionOpenOutcome> openHermesSessionById(
   final session =
       listed.where((session) => session.id == sessionId).firstOrNull ??
       HermesSessionSummary(id: sessionId, title: '');
+  return openHermesSessionSaying(
+    context,
+    ref,
+    session,
+    stillWanted: stillWanted,
+  );
+}
+
+/// [openHermesSession] for [session], saying how it went: opened, overtaken
+/// by a newer open or by the person going elsewhere ([stillWanted]), or
+/// failed. A bot's chat carries [bot] and its picture [botAvatar].
+Future<HermesSessionOpenOutcome> openHermesSessionSaying(
+  BuildContext context,
+  WidgetRef ref,
+  HermesSessionSummary session, {
+  bool Function()? stillWanted,
+  HermesBot? bot,
+  String? botAvatar,
+}) async {
+  final sessionId = session.id;
   // The open counts itself in the epoch: one more after it was newer.
   final ownEpoch = ref.read(hermesSessionNavigationEpochProvider) + 1;
   var unwanted = false;
@@ -297,6 +317,8 @@ Future<HermesSessionOpenOutcome> openHermesSessionById(
     ref.read,
     session,
     invalidate: ref.invalidate,
+    bot: bot,
+    botAvatar: botAvatar,
     stillWanted: stillWanted == null
         ? null
         : () {
