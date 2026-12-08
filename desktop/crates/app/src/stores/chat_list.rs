@@ -720,13 +720,27 @@ impl ChatListStore {
     pub fn row_chats(&self) -> impl Iterator<Item = &ChatSummary> {
         let list = self.list.as_ref();
         let archived = list.is_some_and(|l| l.archived_visible);
+        // The page's copy of a chat wins over an open folder's, as in
+        // [`with_folder_contents`]: the folder adds the chats past the page.
+        let on_page: std::collections::HashSet<&str> = list
+            .iter()
+            .flat_map(|l| l.chats.iter().map(|c| c.id.as_str()))
+            .collect();
         list.into_iter()
             .flat_map(|l| l.chats.iter())
-            .chain(self.folder_contents.iter().flat_map(|(folder, chats)| {
-                chats.iter().filter(move |c| {
-                    !c.archived && !c.pinned && c.folder_id.as_deref() == Some(folder.as_str())
-                })
-            }))
+            .chain(
+                self.folder_contents
+                    .iter()
+                    .flat_map(move |(folder, chats)| {
+                        let on_page = on_page.clone();
+                        chats.iter().filter(move |c| {
+                            !c.archived
+                                && !c.pinned
+                                && c.folder_id.as_deref() == Some(folder.as_str())
+                                && !on_page.contains(c.id.as_str())
+                        })
+                    }),
+            )
             .filter(move |c| archived || !c.archived)
     }
 

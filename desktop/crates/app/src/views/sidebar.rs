@@ -3234,7 +3234,7 @@ impl SidebarView {
         let selected = self.is_selection(&key_row);
         let cursor = self.cursor.as_ref() == Some(&key_row);
         let snippet = visible_snippet(hit);
-        let query = self.stores.chat_list.read(cx).searched().to_string();
+        let query = hit_query(self.stores.chat_list.read(cx), self.shown_history(cx));
         let label = match &snippet {
             Some((text, _)) => format!("{title}, {text}"),
             None => title.to_string(),
@@ -5624,6 +5624,16 @@ fn area_hint_text(area: Area, hint: AreaHint, l: &L10n) -> String {
     }
 }
 
+/// The query the search hits shown answer, for their highlights: with a
+/// history shown, its own part's hits (always the query typed: a part is
+/// asked anew with each); otherwise the merged results' query.
+fn hit_query(store: &ChatListStore, shown: Option<History>) -> String {
+    match shown {
+        Some(_) => store.query().trim().to_string(),
+        None => store.searched().to_string(),
+    }
+}
+
 /// The rows for the store as it is, the folder tree's and the chats':
 /// search hits while a query is typed (no folders), else the sections; a
 /// hint when there is nothing to list. With a history `shown`, a search
@@ -7049,6 +7059,23 @@ mod selection_tests {
                 "{case}: Hermes's side"
             );
         }
+        // Hermes answers a new query before the account: its hits show at
+        // once, highlighted for that query, not the last one answered.
+        daemon.once::<methods::HermesSessionsSearch>(Ok(hermes(&["s2"])));
+        let account_late = daemon.hold::<methods::ChatsSearch>();
+        stores
+            .chat_list
+            .update(vcx, |c, cx| c.set_query("ferry", cx));
+        vcx.executor()
+            .advance_clock(crate::stores::chat_list::SEARCH_DEBOUNCE);
+        vcx.run_until_parked();
+        assert_eq!(shown(History::Hermes, vcx), ["local:hermes_s2"]);
+        stores.chat_list.read_with(vcx, |c, _| {
+            assert_eq!(hit_query(c, Some(History::Hermes)), "ferry");
+            // What the highlights read before: the last query answered.
+            assert_ne!(c.searched(), "ferry");
+        });
+        drop(account_late);
     }
 
     /// The account's side scrolled before any switch was made, then the
@@ -7327,6 +7354,27 @@ mod selection_tests {
             .update(vcx, |c, cx| c.toggle_folder("f", cx));
         vcx.run_until_parked();
         assert_eq!(dot(History::Chats, vcx), None, "the folder closed again");
+        // An open folder's older copy of a chat the page holds: the page's
+        // copy counts (it says no answer runs any more).
+        daemon.returns::<methods::ChatsFolder>(
+            serde_json::from_value(serde_json::json!({
+                "folder": {"id": "f", "name": "Harbour"},
+                "chats": [
+                    {"id": "c0", "title": "Chat 0", "updatedAtMs": now, "folderId": "f",
+                     "answering": true},
+                ],
+            }))
+            .unwrap(),
+        );
+        stores
+            .chat_list
+            .update(vcx, |c, cx| c.toggle_folder("f", cx));
+        vcx.run_until_parked();
+        assert_eq!(dot(History::Chats, vcx), None, "a folder's stale copy");
+        stores
+            .chat_list
+            .update(vcx, |c, cx| c.toggle_folder("f", cx));
+        vcx.run_until_parked();
         let set_chat = |unread: bool, answering: bool, vcx: &mut VisualTestContext| {
             stores.chat_list.update(vcx, |c, cx| {
                 let mut list = c.list.clone().unwrap();
