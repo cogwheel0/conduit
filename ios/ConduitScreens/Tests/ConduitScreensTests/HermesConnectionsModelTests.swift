@@ -169,11 +169,41 @@ final class HermesConnectionsModelTests: XCTestCase {
     XCTAssertEqual(model.current?.name, "Toolshed")
     host.release(Methods.HermesConnectionsActivate.self, newest: true)
     await second.value
-    XCTAssertEqual(switched, 1)
+    XCTAssertEqual(switched, 0, "the older pick is still on its way to the host")
     host.release(Methods.HermesConnectionsActivate.self)
     await first.value
     XCTAssertEqual(model.current?.name, "Toolshed", "the older answer does not overtake")
-    XCTAssertEqual(switched, 1, "nor tell the list of a connection no longer picked")
+    XCTAssertEqual(switched, 1, "the list is told once, when both have ended")
+  }
+
+  func testALaterPickThatFailsDoesNotEndTheSwitchWhileAnOlderOneIsOnItsWay() async {
+    let third = connection("t", "Toolshed")
+    let model = await opened(saved(greenhouse, orchard, third, active: "g"))
+    host.hold(Methods.HermesConnectionsActivate.self)
+    host.answers[Methods.HermesConnectionsActivate.name] = [
+      .success(saved(greenhouse, orchard, third, active: "o")),
+      .failure(RpcError(code: .internal, debugMessage: "refused")),
+    ]
+
+    let first = Task { await model.choose("o") }
+    await settle()
+    let second = Task { await model.choose("t") }
+    await settle()
+    host.release(Methods.HermesConnectionsActivate.self, newest: true)
+    await second.value
+    await settle()
+    XCTAssertTrue(model.switchFailed)
+    XCTAssertEqual(switched, 0, "the host may still be switching to the older pick")
+    XCTAssertEqual(host.count(Methods.HermesConnectionsList.self), 1, "and nothing is read yet")
+
+    host.answer(Methods.HermesConnectionsList.self, saved(greenhouse, orchard, third, active: "o"))
+    host.release(Methods.HermesConnectionsActivate.self)
+    await first.value
+    await model.settled()
+    XCTAssertEqual(model.current?.name, "Orchard", "what the host has in use")
+    XCTAssertEqual(switched, 1)
+    XCTAssertEqual(
+      host.count(Methods.HermesConnectionsList.self), 2, "which one is in use is read again")
   }
 
   func testTheSummaryJoinsKindHostAndPlainHttp() {

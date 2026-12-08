@@ -68,6 +68,10 @@ public final class HermesConnectionsModel: ObservableObject {
   private var watching: AnyObject?
   private var active = false
   private var picks = 0
+  /// Picks the host has not yet answered.
+  private var onTheirWay = 0
+  /// One of them failed: what is in use is read once they have all ended.
+  private var unsure = false
 
   private var sent = 0
   private var shownAnswer = 0
@@ -106,12 +110,15 @@ public final class HermesConnectionsModel: ObservableObject {
     }
   }
 
-  /// Makes connection `id` the one in use. A pick made after it wins.
+  /// Makes connection `id` the one in use. A pick made after it wins. The
+  /// switch has ended once every pick on its way has: an older one may
+  /// still reach the host after a later one failed.
   public func choose(_ id: String) async {
     guard let client, id != (picked ?? activeId) else { return }
     picks += 1
     let pick = picks
     picked = id
+    onTheirWay += 1
     onSwitching?()
     sent += 1
     let request = sent
@@ -119,17 +126,20 @@ public final class HermesConnectionsModel: ObservableObject {
       let answer = try await client.call(Methods.HermesConnectionsActivate.self, HermesRef(id: id))
       show(answer, answering: request)
     } catch {
-      guard pick == picks else { return }
-      picked = nil
-      switchFailed = true
+      // Said for the last pick only: an older one was given up for it.
+      if pick == picks { switchFailed = true }
+      unsure = true
+    }
+    onTheirWay -= 1
+    guard onTheirWay == 0 else { return }
+    picked = nil
+    if unsure {
+      unsure = false
       // Which one is in use now is the host's to say.
       relist()
-      onSwitched?()
-      return
+    } else {
+      listIfAsked()
     }
-    guard pick == picks else { return }
-    picked = nil
-    listIfAsked()
     onSwitched?()
   }
 
@@ -147,9 +157,9 @@ public final class HermesConnectionsModel: ObservableObject {
   /// last connection in use, and answer after the pick as the later word.
   /// The pick's end lists what was asked meanwhile.
   private func listIfAsked() {
-    guard listAgain, listing == nil, picked == nil else { return }
+    guard listAgain, listing == nil, onTheirWay == 0 else { return }
     listing = Task {
-      while listAgain, picked == nil {
+      while listAgain, onTheirWay == 0 {
         listAgain = false
         await listOnce()
       }
@@ -177,7 +187,7 @@ public final class HermesConnectionsModel: ObservableObject {
     let before = activeId
     if connections != answer.connections { connections = answer.connections }
     if activeId != answer.activeId { activeId = answer.activeId }
-    // With a pick on its way, its end tells.
-    if picked == nil, let before, before != answer.activeId { onSwitched?() }
+    // With a pick on its way, the switch's end tells.
+    if onTheirWay == 0, let before, before != answer.activeId { onSwitched?() }
   }
 }
