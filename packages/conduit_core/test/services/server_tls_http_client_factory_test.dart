@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 import 'package:conduit_core/services/user_trusted_certificates.dart';
@@ -65,6 +69,57 @@ void main() {
       final ioAdapter = adapter as IOHttpClientAdapter;
       check(ioAdapter.createHttpClient).isNotNull();
       check(() => ioAdapter.createHttpClient!()).throws<StateError>();
+    });
+
+    test('keeps an Automatic route where a server saved for its address '
+        'has another', () async {
+      // Each fake proxy completes with the first request line it receives.
+      Future<(ServerSocket, Future<String>)> fakeProxy() async {
+        final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(socket.close);
+        final line = Completer<String>();
+        socket.listen((connection) {
+          connection.listen((bytes) {
+            if (!line.isCompleted) {
+              line.complete(latin1.decode(bytes).split('\r\n').first);
+            }
+            connection.destroy();
+          });
+        });
+        return (socket, line.future);
+      }
+
+      final (tailscale, _) = await fakeProxy();
+      final (direct, directLine) = await fakeProxy();
+      final router = TailscaleRouter.instance
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: TailscaleStatus(
+            state: TailscaleConnectionState.connected,
+            proxyPort: tailscale.port,
+            proxyUsername: 'u-session',
+            proxyPassword: 'p-secret',
+          ),
+        )
+        ..setServerOverrides([
+          (url: 'https://example.test', routing: ServerTailscaleRouting.always),
+        ]);
+      addTearDown(router.reset);
+
+      // A direct route asks the environment, which here names [direct].
+      await HttpOverrides.runZoned(() async {
+        final dio = Dio();
+        ServerTlsHttpClientFactory.configureDio(dio, _server());
+        final adapter = dio.httpClientAdapter as IOHttpClientAdapter;
+        final client = adapter.createHttpClient!();
+        addTearDown(() => client.close(force: true));
+        unawaited(
+          client
+              .getUrl(Uri.parse('https://example.test/api/models'))
+              .then<void>((_) {}, onError: (Object _) {}),
+        );
+        check(await directLine).startsWith('CONNECT example.test:443');
+      }, findProxyFromEnvironment: (_, _) => 'PROXY 127.0.0.1:${direct.port}');
     });
 
     test('configures a standard Dio client with a stable User-Agent', () {

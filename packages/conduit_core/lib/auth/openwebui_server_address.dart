@@ -949,16 +949,14 @@ Future<String> upgradeSchemeLessServerUrl(
   final original = Uri.parse(url);
   if (original.scheme != 'http') return url;
   final dio = Dio(buildSchemeLessPlaintextHealthProbeOptions(url));
-  // The address is not saved yet, so its route is not among the router's.
-  if (routing != ServerTailscaleRouting.auto) {
-    dio.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () {
-        final client = HttpClient();
-        applyTailscaleProxyToHttpClient(client, explicitOverride: routing);
-        return client;
-      },
-    );
-  }
+  // The route the form holds, not one saved for the address.
+  dio.httpClientAdapter = IOHttpClientAdapter(
+    createHttpClient: () {
+      final client = HttpClient();
+      applyTailscaleProxyToHttpClient(client, explicitOverride: routing);
+      return client;
+    },
+  );
   try {
     final response = await dio.get('/health');
     return _sameHostHttpsRedirect(

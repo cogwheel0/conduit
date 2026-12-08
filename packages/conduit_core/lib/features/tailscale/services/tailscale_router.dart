@@ -96,6 +96,14 @@ final class TailscaleRouter {
     }
   }
 
+  /// Whether a server saved as Always or Direct only has [url]'s address.
+  bool savesRouteFor(String url) {
+    final uri = _parseServerUri(url);
+    return uri != null &&
+        uri.host.isNotEmpty &&
+        _originOverrides.containsKey(_originKey(uri));
+  }
+
   /// Clears runtime state and overrides (for tests and sign-out).
   void reset() {
     _config = const TailscaleConfig();
