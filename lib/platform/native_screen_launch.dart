@@ -188,8 +188,19 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
       name,
       stillWanted: () => _whereShown(context, ref) == shownAsked,
     );
+    if (opened == null) {
+      // The bot's row was there when the drawer read the roster: say what
+      // its row says when its chat cannot open.
+      if (context.mounted) {
+        UiUtils.showMessage(
+          context,
+          AppLocalizations.of(context)!.hermesSessionLoadFailed,
+          isError: true,
+        );
+      }
+      return PlatformNativeDrawerHandOffOutcome.failed;
+    }
     return switch (opened) {
-      null => null,
       HermesSessionOpenOutcome.opened =>
         PlatformNativeDrawerHandOffOutcome.committed,
       HermesSessionOpenOutcome.overtaken =>

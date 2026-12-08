@@ -119,6 +119,12 @@ hermesSchedulesUnavailable
 hermesNoSchedulesYet
 hermesSchedulesSummary
 
+# The Hermes list's Bots section (hermes_sessions_tab.dart's _botSlivers and
+# hermes_bot_tile.dart): its header, and what VoiceOver says of a bot
+# opening.
+hermesBotsTitle
+loadingShort
+
 # The chat list's folder menu and the Folders header's New Folder
 # (chats_drawer.dart's _buildFolderActions, its move sheet and prompts).
 moveFolder
