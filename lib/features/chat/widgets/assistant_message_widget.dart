@@ -102,6 +102,7 @@ import 'sources/openwebui_sources.dart';
 import '../providers/assistant_response_builder_provider.dart';
 
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
@@ -2840,47 +2841,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final activeUsage = _resolveActiveUsage();
     final messageId = _messageId;
     final activeError = _getActiveError();
-    final hasErrorField = activeError != null;
-    final isErrorMessage = hasErrorField || _displayedContentLooksLikeError;
-
-    final isActiveMessage = ttsState.activeMessageId == messageId;
-    final isSpeaking =
-        isActiveMessage && ttsState.status == TtsPlaybackStatus.speaking;
-    final isPaused =
-        isActiveMessage && ttsState.status == TtsPlaybackStatus.paused;
-    final isBusy =
-        isActiveMessage &&
-        (ttsState.status == TtsPlaybackStatus.loading ||
-            ttsState.status == TtsPlaybackStatus.initializing);
-    final bool contentActionsBlockedByStreaming =
-        _uiTreatsAsStreaming && !isActiveMessage;
-    final bool ttsAvailable = !ttsState.initialized || ttsState.available;
-    final bool showStopState =
-        isActiveMessage && (isSpeaking || isPaused || isBusy);
-    final bool showPreparingTtsState = _isPreparingTtsPlainText;
-    final bool shouldShowTtsButton =
-        (showStopState ||
-            showPreparingTtsState ||
-            _displayedContent.trim().isNotEmpty) &&
-        messageId.isNotEmpty;
-    final bool canStartTts =
-        shouldShowTtsButton &&
-        !contentActionsBlockedByStreaming &&
-        ttsAvailable &&
-        !showPreparingTtsState;
-    final bool currentStreamingMessageCompleted =
-        widget.isStreaming && _responseCompleted;
-    final bool canRegenerate =
-        widget.allowsRegenerate &&
-        _regenerate != null &&
-        (!isChatStreaming || currentStreamingMessageCompleted);
-    final bool canRetryWithoutEffort =
-        isErrorMessage &&
-        canRegenerate &&
-        _isReasoningEffortRejection(
-          '${activeError ?? ''}\n$_displayedContent',
-          _modelForRegeneratedAnswer(),
-        );
 
     // Branch actions need a real message id. The providers below are what make
     // them exclusive to the user's own durable chat, so the widget adds no
@@ -2904,16 +2864,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         (!previewingVersion || continueFromId != null) &&
         !isUnconfirmedLibreChatMessage(widget.message) &&
         ref.watch(chatForkAvailabilityProvider) != ChatForkAvailability.hidden;
-
-    VoidCallback? ttsOnTap;
-    if (showStopState || canStartTts) {
-      ttsOnTap = () {
-        if (messageId.isEmpty) {
-          return;
-        }
-        unawaited(_handleTtsToggle(messageId));
-      };
-    }
 
     // "Merge responses" is an Advanced addition: it needs two or more finished
     // answers with text, and no other merge running. A merge already saved on an
@@ -2943,137 +2893,169 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ? CupertinoIcons.stop_fill
         : Icons.stop;
 
-    final actions = <_AssistantFooterAction>[
-      _AssistantFooterAction(
-        id: 'copy',
-        icon: _showCopied
-            ? (Platform.isIOS ? CupertinoIcons.checkmark : Icons.check)
-            : Platform.isIOS
-            ? CupertinoIcons.square_on_square
-            : Icons.content_copy_outlined,
-        label: _showCopied ? l10n.copied : l10n.copy,
-        onTap: _responseCompleted && widget.onCopy != null
-            ? () => unawaited(_copyResponse())
-            : null,
-        sfSymbol: _showCopied ? 'checkmark' : _copySymbol,
-        playsOwnFeedback: true,
+    final status = ttsState.status;
+    final states = assistantFooterActions(
+      (
+        responseCompleted: _responseCompleted,
+        uiStreaming: _uiTreatsAsStreaming,
+        rowStreaming: widget.isStreaming,
+        chatStreaming: isChatStreaming,
+        readOnly: widget.readOnly,
+        voiceReply: _isVoiceReply,
+        allowsRegenerate: widget.allowsRegenerate,
+        regenerateAvailable: _regenerate != null,
+        copyAvailable: widget.onCopy != null,
+        deleteAvailable: widget.onDelete != null,
+        hasError: activeError != null,
+        hasText: _displayedContent.trim().isNotEmpty,
+        textLooksLikeError: _displayedContentLooksLikeError,
+        hasMessageId: messageId.isNotEmpty,
+        ttsInitialized: ttsState.initialized,
+        ttsAvailable: ttsState.available,
+        ttsActiveHere: ttsState.activeMessageId == messageId,
+        ttsPlaying:
+            status == TtsPlaybackStatus.speaking ||
+            status == TtsPlaybackStatus.paused ||
+            status == TtsPlaybackStatus.loading ||
+            status == TtsPlaybackStatus.initializing,
+        preparingTts: _isPreparingTtsPlainText,
+        mergeRunningHere: mergeIsRunningHere,
+        canMerge: canMerge,
+        hasUsageReport: activeUsage != null && usageHasReport(activeUsage),
+        canFork: canFork,
+        hermesBranch: hermesHistory.branch,
+        hermesUndo: hermesHistory.undo,
+        previewingVersion: previewingVersion,
+        hasShareableText: _hasShareableResponseText(),
       ),
-      if (shouldShowTtsButton)
-        _AssistantFooterAction(
-          id: 'tts',
-          icon: (showStopState || showPreparingTtsState)
-              ? stopIcon
-              : listenIcon,
-          label: (showStopState || showPreparingTtsState)
-              ? l10n.ttsStop
-              : l10n.ttsListen,
-          onTap: ttsOnTap,
-          sfSymbol: (showStopState || showPreparingTtsState)
-              ? 'stop.fill'
-              : 'speaker.wave.2',
-        ),
-      if (!widget.readOnly && !_isVoiceReply && widget.allowsRegenerate)
-        _AssistantFooterAction(
-          id: isErrorMessage ? 'retry' : 'regenerate',
-          icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
-          label: isErrorMessage ? l10n.retry : l10n.regenerate,
-          onTap: canRegenerate ? _regenerate : null,
-          sfSymbol: 'arrow.clockwise',
-        ),
-      if (canRetryWithoutEffort)
-        _AssistantFooterAction(
-          id: 'retry-without-effort',
-          icon: Platform.isIOS
-              ? CupertinoIcons.slash_circle
-              : Icons.highlight_off,
-          label: l10n.retryWithoutReasoningEffort,
-          onTap: () => unawaited(_retryWithoutReasoningEffort()),
-          sfSymbol: 'slash.circle',
-        ),
-      if (mergeIsRunningHere)
-        _AssistantFooterAction(
-          id: 'stop-merge',
-          icon: Platform.isIOS ? CupertinoIcons.stop_fill : Icons.stop,
-          label: l10n.chatMergeStopAction,
-          onTap: () =>
-              unawaited(ref.read(comparisonMergeProvider.notifier).cancel()),
-          sfSymbol: 'stop.fill',
-        )
-      else if (canMerge)
-        _AssistantFooterAction(
-          id: 'merge',
-          icon: Platform.isIOS ? CupertinoIcons.arrow_merge : Icons.merge_type,
-          label: l10n.chatMergeResponsesAction,
-          onTap: () => unawaited(_mergeResponses(comparisonGroup)),
-          sfSymbol: 'arrow.triangle.merge',
-        ),
-      if (activeUsage != null && usageHasReport(activeUsage))
-        _AssistantFooterAction(
-          id: 'usage',
-          icon: Platform.isIOS ? CupertinoIcons.info : Icons.info_outline,
-          label: l10n.usageInfo,
-          // The popover points at the Info button, or at More when Info is
-          // one of its items.
-          onTap: () => UsageStatsModal.show(
-            context,
-            activeUsage,
-            anchorKey: _inlineUsageButtonKey.currentContext != null
-                ? _inlineUsageButtonKey
-                : _overflowButtonKey,
-            contextLength: _activeModelContextLength(),
+      rejectsReasoningEffort: () => _isReasoningEffortRejection(
+        '${activeError ?? ''}\n$_displayedContent',
+        _modelForRegeneratedAnswer(),
+      ),
+    );
+
+    final actions = <_AssistantFooterAction>[
+      for (final state in states)
+        switch (state.id) {
+          'copy' => _AssistantFooterAction(
+            id: 'copy',
+            icon: _showCopied
+                ? (Platform.isIOS ? CupertinoIcons.checkmark : Icons.check)
+                : Platform.isIOS
+                ? CupertinoIcons.square_on_square
+                : Icons.content_copy_outlined,
+            label: _showCopied ? l10n.copied : l10n.copy,
+            onTap: state.enabled ? () => unawaited(_copyResponse()) : null,
+            sfSymbol: _showCopied ? 'checkmark' : _copySymbol,
+            playsOwnFeedback: true,
           ),
-          sfSymbol: 'info.circle',
-        ),
-      if (canFork)
-        _AssistantFooterAction(
-          id: 'fork',
-          icon: Platform.isIOS ? CupertinoIcons.arrow_branch : Icons.call_split,
-          label: l10n.chatBranchForkChat,
-          onTap: () => unawaited(
-            forkChatFromMessage(
+          'tts' => _AssistantFooterAction(
+            id: 'tts',
+            icon: state.showsStop ? stopIcon : listenIcon,
+            label: state.showsStop ? l10n.ttsStop : l10n.ttsListen,
+            onTap: state.enabled
+                ? () => unawaited(_handleTtsToggle(messageId))
+                : null,
+            sfSymbol: state.showsStop ? 'stop.fill' : 'speaker.wave.2',
+          ),
+          'regenerate' || 'retry' => _AssistantFooterAction(
+            id: state.id,
+            icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
+            label: state.id == 'retry' ? l10n.retry : l10n.regenerate,
+            onTap: state.enabled ? _regenerate : null,
+            sfSymbol: 'arrow.clockwise',
+          ),
+          'retry-without-effort' => _AssistantFooterAction(
+            id: 'retry-without-effort',
+            icon: Platform.isIOS
+                ? CupertinoIcons.slash_circle
+                : Icons.highlight_off,
+            label: l10n.retryWithoutReasoningEffort,
+            onTap: () => unawaited(_retryWithoutReasoningEffort()),
+            sfSymbol: 'slash.circle',
+          ),
+          'stop-merge' => _AssistantFooterAction(
+            id: 'stop-merge',
+            icon: Platform.isIOS ? CupertinoIcons.stop_fill : Icons.stop,
+            label: l10n.chatMergeStopAction,
+            onTap: () =>
+                unawaited(ref.read(comparisonMergeProvider.notifier).cancel()),
+            sfSymbol: 'stop.fill',
+          ),
+          'merge' => _AssistantFooterAction(
+            id: 'merge',
+            icon: Platform.isIOS
+                ? CupertinoIcons.arrow_merge
+                : Icons.merge_type,
+            label: l10n.chatMergeResponsesAction,
+            onTap: () => unawaited(_mergeResponses(comparisonGroup!)),
+            sfSymbol: 'arrow.triangle.merge',
+          ),
+          'usage' => _AssistantFooterAction(
+            id: 'usage',
+            icon: Platform.isIOS ? CupertinoIcons.info : Icons.info_outline,
+            label: l10n.usageInfo,
+            // The popover points at the Info button, or at More when Info is
+            // one of its items.
+            onTap: () => UsageStatsModal.show(
               context,
-              messageId: continueFromId ?? messageId,
+              activeUsage!,
+              anchorKey: _inlineUsageButtonKey.currentContext != null
+                  ? _inlineUsageButtonKey
+                  : _overflowButtonKey,
+              contextLength: _activeModelContextLength(),
             ),
+            sfSymbol: 'info.circle',
           ),
-          sfSymbol: 'arrow.triangle.branch',
-        ),
-      // Hermes branches from the reply it stores, not an older version
-      // shown in its place.
-      if (hermesHistory.branch && !previewingVersion)
-        _AssistantFooterAction(
-          id: 'hermes-branch',
-          icon: Platform.isIOS ? CupertinoIcons.arrow_branch : Icons.call_split,
-          label: l10n.hermesBranchFromHere,
-          onTap: () =>
-              unawaited(branchHermesChatFromMessage(context, ref, messageId)),
-          sfSymbol: 'arrow.triangle.branch',
-        ),
-      if (hermesHistory.undo)
-        _AssistantFooterAction(
-          id: 'hermes-undo',
-          icon: Platform.isIOS
-              ? CupertinoIcons.arrow_uturn_left
-              : Icons.undo_rounded,
-          label: l10n.hermesUndoLastTurn,
-          onTap: () => unawaited(undoLastHermesTurnInChat(context)),
-          sfSymbol: 'arrow.uturn.backward',
-        ),
-      if (_hasShareableResponseText())
-        _AssistantFooterAction(
-          id: 'share',
-          icon: Platform.isIOS ? CupertinoIcons.share : Icons.share_outlined,
-          label: l10n.shareSystemSheet,
-          onTap: _responseCompleted ? () => unawaited(_shareResponse()) : null,
-          sfSymbol: 'square.and.arrow.up',
-        ),
-      if (!widget.readOnly && widget.onDelete != null)
-        _AssistantFooterAction(
-          id: 'delete',
-          icon: Platform.isIOS ? CupertinoIcons.delete : Icons.delete_outline,
-          label: l10n.delete,
-          onTap: widget.onDelete,
-          sfSymbol: 'trash',
-        ),
+          'fork' => _AssistantFooterAction(
+            id: 'fork',
+            icon: Platform.isIOS
+                ? CupertinoIcons.arrow_branch
+                : Icons.call_split,
+            label: l10n.chatBranchForkChat,
+            onTap: () => unawaited(
+              forkChatFromMessage(
+                context,
+                messageId: continueFromId ?? messageId,
+              ),
+            ),
+            sfSymbol: 'arrow.triangle.branch',
+          ),
+          'hermes-branch' => _AssistantFooterAction(
+            id: 'hermes-branch',
+            icon: Platform.isIOS
+                ? CupertinoIcons.arrow_branch
+                : Icons.call_split,
+            label: l10n.hermesBranchFromHere,
+            onTap: () =>
+                unawaited(branchHermesChatFromMessage(context, ref, messageId)),
+            sfSymbol: 'arrow.triangle.branch',
+          ),
+          'hermes-undo' => _AssistantFooterAction(
+            id: 'hermes-undo',
+            icon: Platform.isIOS
+                ? CupertinoIcons.arrow_uturn_left
+                : Icons.undo_rounded,
+            label: l10n.hermesUndoLastTurn,
+            onTap: () => unawaited(undoLastHermesTurnInChat(context)),
+            sfSymbol: 'arrow.uturn.backward',
+          ),
+          'share' => _AssistantFooterAction(
+            id: 'share',
+            icon: Platform.isIOS ? CupertinoIcons.share : Icons.share_outlined,
+            label: l10n.shareSystemSheet,
+            onTap: state.enabled ? () => unawaited(_shareResponse()) : null,
+            sfSymbol: 'square.and.arrow.up',
+          ),
+          // 'delete'
+          _ => _AssistantFooterAction(
+            id: 'delete',
+            icon: Platform.isIOS ? CupertinoIcons.delete : Icons.delete_outline,
+            label: l10n.delete,
+            onTap: widget.onDelete,
+            sfSymbol: 'trash',
+          ),
+        },
     ];
 
     return actions;

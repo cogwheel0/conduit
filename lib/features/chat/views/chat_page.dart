@@ -55,8 +55,6 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
-import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
-    show isTerminalAgentModelId;
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
 
 import '../../direct_connections/widgets/direct_mcp_message_interactions.dart';
@@ -125,6 +123,7 @@ import '../services/clipboard_attachment_service.dart';
 import '../services/file_attachment_service.dart';
 
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 
 import '../voice_mode/chat_voice_mode_controller.dart';
@@ -159,6 +158,7 @@ import '../../../shared/utils/ui_utils.dart';
 import 'package:conduit_core/features/chat/views/chat_bottom_anchor_controller.dart';
 import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import '../widgets/streaming_turn_footer.dart';
@@ -1910,11 +1910,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // takes them too.
       final toolIds = ref.read(selectedToolIdsProvider);
       final wasOffline = !ref.read(isOnlineProvider);
-      final hasDurableOutbox =
-          ref.read(appDatabaseProvider) != null &&
-          !ref.read(reviewerModeProvider) &&
-          !ref.read(temporaryChatEnabledProvider) &&
-          !isTemporaryChat(ref.read(activeConversationProvider)?.id);
+      final activeChat = ref.read(activeConversationProvider);
+      final directBinding = ref
+          .read(directModelRegistryProvider)
+          .resolve(selectedModel);
+      final ChatSendRouteFacts routeFacts = (
+        temporaryChat: isTemporaryChat(activeChat?.id),
+        temporaryChatEnabled: ref.read(temporaryChatEnabledProvider),
+        hasDatabase: ref.read(appDatabaseProvider) != null,
+        reviewerMode: ref.read(reviewerModeProvider),
+        modelSelected: true,
+        hermesModel: isHermesModel(selectedModel),
+        libreChatModel: isLibreChatModel(selectedModel),
+        libreChatChat: isLibreChatConversation(activeChat),
+        directBinding: directBinding?.source,
+      );
+      final hasDurableOutbox = chatSendMayQueueOffline(routeFacts);
 
       var admissionConfirmed = false;
       var signalsTurnStart = false;
@@ -1941,21 +1952,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           settleImmediately: settlePinImmediately,
         );
       } else {
-        final directBinding = ref
-            .read(directModelRegistryProvider)
-            .resolve(selectedModel);
-        // A Hermes or device Direct turn says when it goes to its run; an
-        // Open WebUI Direct one, sent through the server, does not.
-        signalsTurnStart =
-            isHermesModel(selectedModel) ||
-            directBinding?.source == DirectModelSource.device;
-        // Every Direct binding is sent inline, with no outbox receipt.
-        final usesOutbox =
-            hasDurableOutbox &&
-            !isHermesModel(selectedModel) &&
-            !isLibreChatModel(selectedModel) &&
-            !isLibreChatConversation(ref.read(activeConversationProvider)) &&
-            directBinding == null;
+        signalsTurnStart = chatSendSignalsTurnStart(routeFacts);
+        final usesOutbox = chatSendRoute(routeFacts) == ChatSendRoute.outbox;
         await durableSend(
           ref,
           text,
@@ -3993,14 +3991,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 Clipboard.setData(ClipboardData(text: currentMessage.content));
               }
             },
-            // LibreChat keeps its messages on its server, which a delete
-            // here would not reach: the next sync would bring them back,
-            // and a reply still running would put its turn back at once.
             onDelete: _messagesDeletable(rowRef)
                 ? () => _deleteMessageGroup(<String>[messageId])
                 : null,
             onRegenerate: () => _regenerateMessage(messageId),
-            allowsEdit: !rowRef.watch(activeChatUsesTerminalAgentProvider),
+            allowsEdit: chatMessagesEditable(
+              terminalAgentChat: rowRef.watch(
+                activeChatUsesTerminalAgentProvider,
+              ),
+            ),
           );
           // An edited message keeps each version as a sibling in the stored
           // graph. The branch controls offer a way to continue from another
@@ -4114,9 +4113,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           _regenerateMessage(groupIds.isEmpty ? messageId : groupIds.first),
       onRegenerateColumn: (answerId) =>
           _regenerateMessage(messageId, columnAnswerId: answerId),
-      allowsRegenerate:
-          !rowRef.watch(activeChatUsesTerminalAgentProvider) &&
-          !isTerminalAgentModelId(latestMessage.model),
+      allowsRegenerate: assistantAllowsRegenerate(
+        terminalAgentChat: rowRef.watch(activeChatUsesTerminalAgentProvider),
+        answerModel: latestMessage.model,
+      ),
       onDelete: _messagesDeletable(rowRef)
           ? () => _deleteMessageGroup(
               groupIds.isEmpty ? <String>[messageId] : groupIds,
@@ -4128,8 +4128,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// Whether the open chat's messages can be deleted here: not a LibreChat
   /// chat's, which a delete here would not take off its server.
-  bool _messagesDeletable(WidgetRef rowRef) => !rowRef.watch(
-    activeConversationProvider.select(isLibreChatConversation),
+  bool _messagesDeletable(WidgetRef rowRef) => chatMessagesDeletable(
+    libreChatChat: rowRef.watch(
+      activeConversationProvider.select(isLibreChatConversation),
+    ),
   );
 
   ChatMessage _messageWithGroupedHermesToolStatuses(

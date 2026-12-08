@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -773,45 +774,49 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
   }
 
   List<ConduitContextMenuAction> _buildMessageActions(BuildContext context) {
-    // Don't show menu while editing - return empty list
-    if (_isEditing) return [];
-
     final l10n = AppLocalizations.of(context)!;
 
     return [
-      if (!widget.readOnly && widget.allowsEdit)
-        ConduitContextMenuAction(
-          cupertinoIcon: CupertinoIcons.pencil,
-          sfSymbol: 'pencil',
-          materialIcon: Icons.edit_outlined,
-          label: l10n.edit,
-          onBeforeClose: () => ConduitHaptics.selectionClick(),
-          onSelected: () async => _startInlineEdit(),
-        ),
-      ConduitContextMenuAction(
-        cupertinoIcon: CupertinoIcons.square_on_square,
-        sfSymbol: 'square.on.square',
-        materialIcon: Icons.content_copy,
-        label: l10n.copy,
-        onBeforeClose: () => ConduitHaptics.selectionClick(),
-        onSelected: () async {
-          if (widget.onCopy != null) {
-            widget.onCopy!();
-          }
+      for (final id in userMessageActions(
+        editing: _isEditing,
+        readOnly: widget.readOnly,
+        allowsEdit: widget.allowsEdit,
+        deletable: widget.onDelete != null,
+      ))
+        switch (id) {
+          'edit' => ConduitContextMenuAction(
+            cupertinoIcon: CupertinoIcons.pencil,
+            sfSymbol: 'pencil',
+            materialIcon: Icons.edit_outlined,
+            label: l10n.edit,
+            onBeforeClose: () => ConduitHaptics.selectionClick(),
+            onSelected: () async => _startInlineEdit(),
+          ),
+          'delete' => ConduitContextMenuAction(
+            cupertinoIcon: CupertinoIcons.delete,
+            sfSymbol: 'trash',
+            materialIcon: Icons.delete_outline,
+            label: l10n.delete,
+            destructive: true,
+            onBeforeClose: () => ConduitHaptics.mediumImpact(),
+            onSelected: () async {
+              widget.onDelete?.call();
+            },
+          ),
+          // 'copy'
+          _ => ConduitContextMenuAction(
+            cupertinoIcon: CupertinoIcons.square_on_square,
+            sfSymbol: 'square.on.square',
+            materialIcon: Icons.content_copy,
+            label: l10n.copy,
+            onBeforeClose: () => ConduitHaptics.selectionClick(),
+            onSelected: () async {
+              if (widget.onCopy != null) {
+                widget.onCopy!();
+              }
+            },
+          ),
         },
-      ),
-      if (!widget.readOnly && widget.onDelete != null)
-        ConduitContextMenuAction(
-          cupertinoIcon: CupertinoIcons.delete,
-          sfSymbol: 'trash',
-          materialIcon: Icons.delete_outline,
-          label: l10n.delete,
-          destructive: true,
-          onBeforeClose: () => ConduitHaptics.mediumImpact(),
-          onSelected: () async {
-            widget.onDelete?.call();
-          },
-        ),
     ];
   }
 
