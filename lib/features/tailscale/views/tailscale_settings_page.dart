@@ -321,9 +321,11 @@ class _TailscaleSettingsPageState extends ConsumerState<TailscaleSettingsPage> {
                   onChanged: status.nativeAvailable
                       ? (value) {
                           unawaited(
-                            ref
-                                .read(tailscaleControllerProvider.notifier)
-                                .updateConfig(enabled: value),
+                            _updateConfig(
+                              () => ref
+                                  .read(tailscaleControllerProvider.notifier)
+                                  .updateConfig(enabled: value),
+                            ),
                           );
                         }
                       : null,

@@ -16,6 +16,7 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -227,6 +228,52 @@ final class _DashboardEditor {
     await offered.future;
     listening.close();
     return editor;
+  }
+}
+
+/// Once Hermes has read its connections' secrets, as it does on start.
+Future<void> _secretsRead(ProviderContainer container) async {
+  container.read(hermesConfigProvider);
+  final read = Completer<void>();
+  final listening = container.listen<bool>(hermesSecretsLoadingProvider, (
+    _,
+    loading,
+  ) {
+    if (!loading && !read.isCompleted) read.complete();
+  }, fireImmediately: true);
+  await read.future;
+  listening.close();
+}
+
+/// The config controller, noting the first read of stored tokens or turn
+/// at renewing asked for once [watch] is set.
+final class _TokenTurnsWatched extends HermesConfigController {
+  Completer<void>? watch;
+
+  void _asked() {
+    final watching = watch;
+    if (watching != null && !watching.isCompleted) watching.complete();
+  }
+
+  @override
+  ({
+    HermesDesktopCredentialsWriter write,
+    HermesDesktopTokensReader read,
+    HermesDesktopTokenGuard guard,
+  })
+  tokenAccessFor(HermesConfig connection, {bool live = false}) {
+    final access = super.tokenAccessFor(connection, live: live);
+    return (
+      write: access.write,
+      read: () {
+        _asked();
+        return access.read();
+      },
+      guard: <T>(Future<T> Function() action) {
+        _asked();
+        return access.guard(action);
+      },
+    );
   }
 }
 
@@ -1094,13 +1141,11 @@ void main() {
   // Over another route the live client cannot list the profiles, so a
   // client of its own does: it takes turns with the live client's renewal
   // rather than spend the refresh token that renewal is spending.
-  testWidgets('a listing over a new route waits for the renewal in use', (
-    tester,
-  ) async {
+  test('a listing over a new route waits for the renewal in use', () async {
     final blockedHttp = HttpOverrides.current;
     HttpOverrides.global = _RealHttpOverrides();
     addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = (await tester.runAsync(_RotatingGateway.start))!;
+    final gateway = await _RotatingGateway.start();
     addTearDown(gateway.close);
     _store(
       connections: _connections(
@@ -1120,53 +1165,50 @@ void main() {
         ).toJson(),
       ),
     );
-    final rig = await _pump(tester, secrets: secrets);
-    await rig.settle(
-      rig.container
-          .read(hermesConfigProvider.notifier)
-          .setActiveConnection(_work),
+    final config = _TokenTurnsWatched();
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        secureStorageProvider.overrideWithValue(secrets),
+        hermesConfigProvider.overrideWith(() => config),
+      ],
     );
+    addTearDown(container.dispose);
+    await _secretsRead(container);
+    await container
+        .read(hermesConfigProvider.notifier)
+        .setActiveConnection(_work);
+    final module = container
+        .read(settingsPageModulesProvider)
+        .whereType<HermesSettingsPages>()
+        .single;
 
     // Opening the editor lists the profiles through the live client, which
     // renews the expired tokens; the gateway holds the renewal.
-    final opening = rig.module.hydrate(hermesConnectionPageId(_work), _l10n);
-    for (var i = 0; i < 100 && !gateway.refreshing.isCompleted; i++) {
-      await rig.settleIo();
-    }
-    check(gateway.refreshing.isCompleted).isTrue();
+    final opening = module.hydrate(hermesConnectionPageId(_work), _l10n);
+    await gateway.refreshing.future;
 
-    final rerouting = rig.module.handleChange(
+    final listerAsked = config.watch = Completer<void>();
+    final rerouting = module.handleChange(
       _row('tailscale-routing', _work),
       ServerTailscaleRouting.always.storageValue,
       _l10n,
     );
-    for (var i = 0; i < 5; i++) {
-      await rig.settleIo();
-    }
+    // The live renewal holds the token until the new route's client asks.
+    await listerAsked.future;
     gateway.release.complete();
-    // None once the sign-in is cleared, as a refused renewal clears it.
-    Future<String?> storedRefreshToken() async {
-      final stored = await secrets.read(
-        key: 'hermes_desktop_credentials_v1:$_work',
-      );
-      if (stored == null) return null;
-      return HermesDesktopCredentials.fromJson(jsonDecode(stored))
-          .nativeTokens
-          ?.refreshToken;
-    }
-
-    for (var i = 0; i < 100 && await storedRefreshToken() != 'refresh-1'; i++) {
-      await rig.settleIo();
-    }
+    await Future.wait([opening, rerouting]);
 
     check(gateway.refreshTokens).deepEquals(['refresh-0']);
-    check(await storedRefreshToken()).equals('refresh-1');
-
-    await tester.runAsync(gateway.close);
-    for (var i = 0; i < 10; i++) {
-      await rig.settleIo();
-    }
-    await tester.runAsync(() => Future.wait([opening, rerouting]));
+    final stored = await secrets.read(
+      key: 'hermes_desktop_credentials_v1:$_work',
+    );
+    // A refused renewal would have cleared the sign-in.
+    check(
+      HermesDesktopCredentials.fromJson(
+        jsonDecode(stored!),
+      ).nativeTokens?.refreshToken,
+    ).equals('refresh-1');
   });
 
   testWidgets('a save that finishes after the editor was left is harmless', (

@@ -243,6 +243,16 @@ func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request)
 			dstHeaders.Add(k, v)
 		}
 	}
+	// The transport keeps the trailer names it was told of in resp.Trailer,
+	// not the header; their values arrive after the body.
+	announced := len(resp.Trailer)
+	if announced > 0 {
+		names := make([]string, 0, announced)
+		for k := range resp.Trailer {
+			names = append(names, k)
+		}
+		dstHeaders.Set("Trailer", strings.Join(names, ", "))
+	}
 	w.WriteHeader(resp.StatusCode)
 
 	var copyErr error
@@ -255,6 +265,14 @@ func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request)
 		// The status is sent: dropping the connection is the only way left
 		// to tell the client its body is incomplete.
 		panic(http.ErrAbortHandler)
+	}
+	for k, vals := range resp.Trailer {
+		if len(resp.Trailer) != announced {
+			k = http.TrailerPrefix + k
+		}
+		for _, v := range vals {
+			dstHeaders.Add(k, v)
+		}
 	}
 }
 

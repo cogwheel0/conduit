@@ -47,11 +47,12 @@ final class TailscaleStorage {
 
   Future<void> saveConfig(TailscaleConfig config) async {
     // Checked: a write the platform refused would leave the next launch
-    // connecting (or not) against what the user chose.
-    await PreferencesStore.putChecked(
-      PreferenceKeys.tailscaleEnabled,
-      config.enabled,
-    );
+    // connecting (or not) against what the user chose. Turning off lands
+    // first and turning on last, so a save refused partway never leaves the
+    // next launch connecting on settings that were not all saved.
+    if (!config.enabled) {
+      await PreferencesStore.putChecked(PreferenceKeys.tailscaleEnabled, false);
+    }
     await PreferencesStore.putChecked(
       PreferenceKeys.tailscaleControlUrl,
       config.controlUrl.trim(),
@@ -60,6 +61,9 @@ final class TailscaleStorage {
       PreferenceKeys.tailscaleHostname,
       config.hostname.trim(),
     );
+    if (config.enabled) {
+      await PreferencesStore.putChecked(PreferenceKeys.tailscaleEnabled, true);
+    }
   }
 
   Future<String?> readAuthKey() async {

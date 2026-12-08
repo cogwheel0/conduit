@@ -1195,10 +1195,12 @@ impl DirectView {
             let this = cx.entity().downgrade();
             Rc::new(move |mode: String, _: &mut Window, cx: &mut App| {
                 let _ = this.update(cx, |s, cx| {
-                    if s.busy {
+                    if s.busy || s.testing {
                         return;
                     }
                     s.tailscale_routing = mode;
+                    // A Test's result was for the route it took.
+                    s.note = None;
                     cx.notify();
                 });
             })
@@ -1210,7 +1212,7 @@ impl DirectView {
                     vec![crate::views::settings::tailscale::server_routing_row(
                         "direct-tailscale-routing",
                         &self.tailscale_routing,
-                        self.busy,
+                        self.busy || self.testing,
                         ts_routing,
                         cx,
                     )],

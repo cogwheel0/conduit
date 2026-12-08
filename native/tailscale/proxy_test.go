@@ -43,7 +43,10 @@ func TestLocalTailscaleProxyHTTPForwardAndStripsProxyAuth(t *testing.T) {
 		w.Header().Set("X-Backend", "tailnet")
 		w.Header().Set("Connection", "X-Temporary")
 		w.Header().Set("X-Temporary", "this hop only")
+		w.Header().Set("Trailer", "X-Checksum")
 		_, _ = w.Write([]byte("ok:" + r.URL.Path))
+		w.Header().Set("X-Checksum", "c0ffee")
+		w.Header().Set(http.TrailerPrefix+"X-Late", "unannounced")
 	}))
 	defer upstream.Close()
 
@@ -94,6 +97,13 @@ func TestLocalTailscaleProxyHTTPForwardAndStripsProxyAuth(t *testing.T) {
 	}
 	if got := resp.Header.Get("X-Backend"); got != "tailnet" {
 		t.Fatalf("X-Backend = %q, want tailnet", got)
+	}
+	// Read to its end above, the body has its trailers.
+	if got := resp.Trailer.Get("X-Checksum"); got != "c0ffee" {
+		t.Fatalf("trailer X-Checksum = %q, want c0ffee", got)
+	}
+	if got := resp.Trailer.Get("X-Late"); got != "unannounced" {
+		t.Fatalf("trailer X-Late = %q, want unannounced", got)
 	}
 }
 

@@ -65,11 +65,17 @@ final class _FakeTailscaleRuntime implements TailscaleRuntimePort {
 final class _SlowNodeStateWrites extends InMemorySecureKeyValueStore {
   final _gate = Completer<void>();
 
+  /// Completes once a node-state write waits on the gate.
+  final writing = Completer<void>();
+
   void release() => _gate.complete();
 
   @override
   Future<void> write({required String key, required String? value}) async {
-    if (key == 'tailscale_tsnet_state_v1') await _gate.future;
+    if (key == 'tailscale_tsnet_state_v1') {
+      if (!writing.isCompleted) writing.complete();
+      await _gate.future;
+    }
     await super.write(key: key, value: value);
   }
 }
@@ -93,6 +99,24 @@ final class _RefusesEnabledWrites extends InMemoryKeyValueStore {
   @override
   Future<bool> setBool(String key, bool value) async =>
       key == 'tailscale_enabled_v1' ? false : super.setBool(key, value);
+}
+
+/// Preferences that refuse to save Tailscale's control server.
+final class _RefusesControlUrlWrites extends InMemoryKeyValueStore {
+  @override
+  Future<bool> setString(String key, String value) async =>
+      key == 'tailscale_control_url_v1' ? false : super.setString(key, value);
+}
+
+/// Preferences whose text writes wait on [gate] while it is set.
+final class _HeldTextWrites extends InMemoryKeyValueStore {
+  Completer<void>? gate;
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    await gate?.future;
+    return super.setString(key, value);
+  }
 }
 
 /// Secure storage that will not remove the saved node state.
@@ -318,14 +342,42 @@ void main() {
     check(runtime.starts.length).equals(1);
   });
 
-  test('turning on that cannot be saved leaves Tailscale off', () async {
-    PreferencesStore.debugOverride(_RefusesEnabledWrites());
-    final controller = container.read(tailscaleControllerProvider.notifier);
-    await controller.bootstrap();
+  for (final (what, prefs) in <(String, InMemoryKeyValueStore Function())>[
+    ('whether it is on', _RefusesEnabledWrites.new),
+    ('its control server', _RefusesControlUrlWrites.new),
+  ]) {
+    test('turning on when $what cannot be saved leaves Tailscale off', () async {
+      final store = prefs();
+      PreferencesStore.debugOverride(store);
+      final controller = container.read(tailscaleControllerProvider.notifier);
+      await controller.bootstrap();
 
-    await check(controller.connect()).throws<StateError>();
-    check(container.read(tailscaleControllerProvider).config.enabled).isFalse();
-    check(runtime.starts).isEmpty();
+      await check(controller.connect()).throws<StateError>();
+      check(container.read(tailscaleControllerProvider).config.enabled).isFalse();
+      check(runtime.starts).isEmpty();
+      // Nor does the next launch connect on the settings that did land.
+      check(store.getBool('tailscale_enabled_v1') ?? false).isFalse();
+    });
+  }
+
+  test('node keys saved while settings are saved still count', () async {
+    final prefs = _HeldTextWrites();
+    PreferencesStore.debugOverride(prefs);
+    final controller = container.read(tailscaleControllerProvider.notifier);
+    await controller.connect();
+    check(container.read(tailscaleControllerProvider).config.hasSavedNode).isFalse();
+
+    final gate = prefs.gate = Completer<void>();
+    final renaming = controller.updateConfig(hostname: 'renamed');
+    await pumpEventQueue();
+    runtime.emit(
+      const TailscaleStateWriteEvent(key: 'profile', valueBase64: 'YWJj'),
+    );
+    await pumpEventQueue();
+    gate.complete();
+    await renaming;
+
+    check(container.read(tailscaleControllerProvider).config.hasSavedNode).isTrue();
   });
 
   test('a refresh that answers after the node stopped changes nothing', () async {
@@ -393,10 +445,14 @@ void main() {
     );
     await Future<void>.delayed(Duration.zero);
 
-    final stopping = controller.stopForWipe();
+    await slow.writing.future;
+    var stopped = false;
+    final stopping = controller.stopForWipe().then((_) => stopped = true);
+    await pumpEventQueue();
+    check(runtime.running).isFalse();
+    check(because: 'the held write has not landed', stopped).isFalse();
     slow.release();
     await stopping;
-    check(runtime.running).isFalse();
 
     // The app's wipe empties secure storage and preferences.
     await slow.deleteAll();
@@ -408,6 +464,28 @@ void main() {
     check(
       await wipe.read(tailscaleStorageProvider).readStateStore(),
     ).isEmpty();
+  });
+
+  test('nothing starts the node between the stop for a wipe and its end', () async {
+    final controller = container.read(tailscaleControllerProvider.notifier);
+    await controller.connect();
+    runtime.emit(
+      const TailscaleStatusRuntimeEvent(
+        TailscaleStatus(
+          state: TailscaleConnectionState.error,
+          errorMessage: 'Lost the control server',
+        ),
+      ),
+    );
+    await pumpEventQueue();
+
+    await controller.stopForWipe();
+    await controller.refreshStatus();
+    check(because: 'Retry started it', runtime.starts.length).equals(1);
+    check(runtime.running).isFalse();
+
+    await controller.resumeAfterSkippedWipe();
+    check(runtime.starts.length).equals(2);
   });
 
   test('a sign-out that cannot remove the node keys says so', () async {

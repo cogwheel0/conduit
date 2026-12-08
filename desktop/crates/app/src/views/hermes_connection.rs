@@ -560,15 +560,16 @@ impl HermesConnectionSheet {
     /// After an edit: the profiles are read again, once the form rests,
     /// when it changed who asks.
     fn profiles_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.desktop || self.profiles_asked.is_none() {
-            return;
-        }
-        if self.profiles_asked.as_deref() == Some(self.profiles_asker(cx).as_str()) {
+        if !self.profiles_stale(cx) {
             return;
         }
         self.profiles_turn += 1;
         let turn = self.profiles_turn;
         self.profiles = Profiles::default();
+        // The API lists none: the read waits for a return to a Gateway.
+        if !self.desktop {
+            return;
+        }
         let handle = window.window_handle();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             cx.background_executor().timer(PROFILES_SETTLE).await;
@@ -581,6 +582,13 @@ impl HermesConnectionSheet {
             });
         })
         .detach();
+    }
+
+    /// Whether the profiles were read for someone the form no longer asks as.
+    fn profiles_stale(&self, cx: &App) -> bool {
+        self.profiles_asked
+            .as_deref()
+            .is_some_and(|asked| asked != self.profiles_asker(cx))
     }
 
     /// Reads the gateway's profiles for the form (Refresh Profiles), as the
@@ -679,7 +687,9 @@ impl HermesConnectionSheet {
         }
         self.desktop = desktop;
         self.note = None;
-        if self.desktop && self.profiles_asked.is_none() && self.existing.is_some() {
+        if self.desktop
+            && (self.profiles_stale(cx) || self.profiles_asked.is_none() && self.existing.is_some())
+        {
             self.load_profiles(window, cx);
         }
         cx.notify();
@@ -707,7 +717,13 @@ impl HermesConnectionSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.busy {
+            return;
+        }
         self.tailscale_routing = mode;
+        // A Test's result was for the route it took.
+        self.note = None;
+        self.error = None;
         self.profiles_changed(window, cx);
         cx.notify();
     }
@@ -1899,7 +1915,7 @@ impl Render for HermesConnectionSheet {
                     crate::views::settings::tailscale::server_routing_row(
                         "hermes-tailscale-routing",
                         &self.tailscale_routing,
-                        false,
+                        self.busy,
                         {
                             let this = cx.entity().downgrade();
                             Rc::new(move |mode: String, window: &mut Window, cx: &mut App| {
@@ -2573,6 +2589,36 @@ mod tests {
         drop(held);
         vcx.run_until_parked();
         vcx.executor().advance_clock(PROFILES_SETTLE);
+        vcx.run_until_parked();
+        let asks = daemon.calls::<methods::HermesConnectionsProfiles>();
+        assert_eq!(asks.len(), 2, "the profiles were not read again");
+        assert_eq!(asks[1]["tailscaleRouting"], json!("always"));
+        vcx.update(|_, cx| {
+            let s = sheet.read(cx);
+            assert_eq!(s.profiles.issue, None, "the old route's answer shows");
+            assert_eq!(s.profiles.names, ["default", "research"]);
+        });
+    }
+
+    /// A route chosen under the API drops the Gateway's pending answer too,
+    /// and back on the Gateway the profiles are read through the new route.
+    #[gpui_kit::test]
+    fn a_route_chosen_under_the_api_reads_again_on_return(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.once::<methods::HermesConnectionsProfiles>(Err(conduit_protocol::RpcError::new(
+            conduit_protocol::ErrorCode::Internal,
+        )));
+        daemon.returns::<methods::HermesConnectionsProfiles>(
+            serde_json::from_value(json!({"profiles": ["default", "research"]})).unwrap(),
+        );
+        let held = daemon.hold::<methods::HermesConnectionsProfiles>();
+        let sheet = open_b(&stores, vcx, "nativePkce");
+        on_sheet(vcx, &sheet, |s, w, cx| {
+            s.choose_mode(false, w, cx);
+            s.choose_tailscale_routing("always".into(), w, cx);
+            s.choose_mode(true, w, cx);
+        });
+        drop(held);
         vcx.run_until_parked();
         let asks = daemon.calls::<methods::HermesConnectionsProfiles>();
         assert_eq!(asks.len(), 2, "the profiles were not read again");

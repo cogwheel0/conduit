@@ -8,7 +8,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('Android answers its proxy challenge, which carries the page port', () {
+  test('Android answers only a challenge from the name it gave the proxy', () {
     final router = TailscaleRouter()
       ..updateState(
         config: const TailscaleConfig(enabled: true),
@@ -32,31 +32,22 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
+    // The challenge carries the page's port, not the proxy's.
     final answer = handleTailscaleWebViewProxyAuth(
-      challenge('127.0.0.1'),
+      challenge(androidProxyHost),
       router: router,
-      pageUrl: Uri.parse('https://sso.tail1234.ts.net/login'),
     );
     expect(answer?.username, 'u-session');
     expect(answer?.password, 'p-secret');
-    // A page served from loopback (another app on the phone, reached by a
-    // redirect) can name the realm too: it gets nothing.
-    expect(
-      handleTailscaleWebViewProxyAuth(
-        challenge('127.0.0.1'),
-        router: router,
-        pageUrl: Uri.parse('http://127.0.0.1:8080/'),
-      ),
-      isNull,
-    );
-    // The realm alone is not enough: a page's own server can name it.
-    expect(
-      handleTailscaleWebViewProxyAuth(
-        challenge('chat.example.com'),
-        router: router,
-      ),
-      isNull,
-    );
+    // The realm alone is not enough: any server a page reaches can name it,
+    // another app's on loopback too, whatever page sent the web view there.
+    for (final host in ['127.0.0.1', 'localhost', 'chat.example.com']) {
+      expect(
+        handleTailscaleWebViewProxyAuth(challenge(host), router: router),
+        isNull,
+        reason: host,
+      );
+    }
   });
 
   test('a sync still running is followed only by the newest request', () async {

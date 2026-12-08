@@ -2171,13 +2171,15 @@ void main() {
         ).toJson(),
       ),
     });
-    final container = await _ready(secrets);
+    final config = _TokenTurnsWatched();
+    final container = await _ready(secrets, config: () => config);
     addTearDown(container.dispose);
     final live =
         container.read(hermesApiServiceProvider)! as HermesDesktopApiService;
     final liveHealth = live.health();
     await renewing.future;
 
+    final probeAsked = config.watch = Completer<void>();
     final probing = container
         .read(hermesConnectionGatewayProvider)
         .probe(
@@ -2185,6 +2187,8 @@ void main() {
               .read(hermesConfigProvider)
               .copyWith(tailscaleRouting: ServerTailscaleRouting.always),
         );
+    // The live renewal holds the token until the probe asks for it.
+    await probeAsked.future;
     release.complete();
     await Future.wait([liveHealth, probing]);
 
@@ -2320,14 +2324,48 @@ bool _sessionBindingTrusted(String connectionIdentity) =>
       connectionIdentity: connectionIdentity,
     );
 
+/// The config controller, noting the first read of stored tokens or turn
+/// at renewing asked for once [watch] is set.
+final class _TokenTurnsWatched extends HermesConfigController {
+  Completer<void>? watch;
+
+  void _asked() {
+    final watching = watch;
+    if (watching != null && !watching.isCompleted) watching.complete();
+  }
+
+  @override
+  ({
+    HermesDesktopCredentialsWriter write,
+    HermesDesktopTokensReader read,
+    HermesDesktopTokenGuard guard,
+  })
+  tokenAccessFor(HermesConfig connection, {bool live = false}) {
+    final access = super.tokenAccessFor(connection, live: live);
+    return (
+      write: access.write,
+      read: () {
+        _asked();
+        return access.read();
+      },
+      guard: <T>(Future<T> Function() action) {
+        _asked();
+        return access.guard(action);
+      },
+    );
+  }
+}
+
 Future<ProviderContainer> _ready(
   SecureKeyValueStore secrets, {
   CookieJarPort cookies = const NullCookieJarPort(),
   HermesDashboardSignOut? signOut,
   AppDatabase? database,
+  HermesConfigController Function()? config,
 }) async {
   final container = ProviderContainer(
     overrides: [
+      if (config != null) hermesConfigProvider.overrideWith(config),
       secureStorageProvider.overrideWithValue(secrets),
       cookieJarProvider.overrideWithValue(cookies),
       if (signOut != null)

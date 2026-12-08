@@ -1499,6 +1499,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
         Align(
           alignment: Alignment.centerLeft,
           child: TailscalePeerPickerButton(
+            enabled: !_isConnecting && !_awaitingSavedAddress,
             onPeerUrlSelected: (url) {
               _urlController.text = url;
               _urlFocusNode.requestFocus();
@@ -1584,6 +1585,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
         Align(
           alignment: Alignment.centerLeft,
           child: TailscalePeerPickerButton(
+            enabled: !_isConnecting && !_awaitingSavedAddress,
             onPeerUrlSelected: (url) {
               _urlController.text = url;
               _urlFocusNode.requestFocus();

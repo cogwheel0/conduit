@@ -59,6 +59,13 @@ final class _FakeTailscaleRuntime implements TailscaleRuntimePort {
   void dispose() => unawaited(_events.close());
 }
 
+/// Preferences that refuse to save whether Tailscale is on.
+final class _RefusesEnabledWrites extends InMemoryKeyValueStore {
+  @override
+  Future<bool> setBool(String key, bool value) async =>
+      key == 'tailscale_enabled_v1' ? false : super.setBool(key, value);
+}
+
 /// Secure storage that can hold reads, or hold or refuse writes.
 final class _Secrets extends InMemorySecureKeyValueStore {
   Completer<void>? holdReads;
@@ -333,6 +340,22 @@ void main() {
         findsOneWidget,
       );
       expect(_authKeyText(tester), 'tskey-auth-1');
+    });
+
+    testWidgets('turning on that the device cannot store says so', (
+      tester,
+    ) async {
+      await _pumpPage(tester, _Secrets());
+      PreferencesStore.debugOverride(_RefusesEnabledWrites());
+
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(lookupAppLocalizations(const Locale('en')).errorMessage),
+        findsOneWidget,
+      );
+      expect(find.text('Off'), findsOneWidget);
     });
 
     testWidgets('a key typed while a save is under way is kept', (

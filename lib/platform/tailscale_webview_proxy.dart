@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:math';
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
@@ -77,7 +78,9 @@ Future<void> _syncWebViewProxy(
       return;
     }
 
-    final proxyUrl = 'http://127.0.0.1:${status.proxyPort}';
+    final proxyUrl =
+        'http://${Platform.isAndroid ? androidProxyHost : '127.0.0.1'}'
+        ':${status.proxyPort}';
     final matchDomains = router.webViewMatchDomains();
     final excludedDomains = router.webViewExcludedDomains();
 
@@ -129,20 +132,28 @@ Future<void> _syncWebViewProxy(
   }
 }
 
+/// The name Android's web views reach the loopback proxy by. Android tells
+/// a challenge's host and realm and nothing else, not its port nor whether
+/// a proxy asked, and any server on loopback can name the realm (the proxy
+/// tells anyone who connects). Chromium resolves every `*.localhost` name
+/// to loopback, so the proxy goes by one only this process knows, and only
+/// a challenge from that name is the proxy's.
+@visibleForTesting
+final String androidProxyHost = () {
+  final random = Random.secure();
+  final label = [
+    for (var i = 0; i < 16; i++)
+      random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ].join();
+  return 'ts-$label.localhost';
+}();
+
 /// Answers a web view's authentication challenge with the loopback proxy's
 /// credentials when the challenge is the proxy's own.
 Future<HttpAuthResponse?> answerTailscaleProxyChallenge(
   InAppWebViewController controller,
   URLAuthenticationChallenge challenge,
-) async {
-  final page = defaultTargetPlatform == TargetPlatform.android
-      ? await controller.getUrl()
-      : null;
-  return handleTailscaleWebViewProxyAuth(
-    challenge,
-    pageUrl: page == null ? null : Uri.tryParse(page.toString()),
-  );
-}
+) async => handleTailscaleWebViewProxyAuth(challenge);
 
 /// Answers HTTP 407 proxy authentication challenges from Android/iOS WebViews
 /// targeting Conduit's authenticated loopback `tsnet` proxy.
@@ -152,26 +163,19 @@ Future<HttpAuthResponse?> answerTailscaleProxyChallenge(
 HttpAuthResponse? handleTailscaleWebViewProxyAuth(
   URLAuthenticationChallenge challenge, {
   TailscaleRouter? router,
-  Uri? pageUrl,
 }) {
   final space = challenge.protectionSpace;
   final ourRealm = space.realm == 'conduit-tailscale';
-  if (space.proxyType == null && !ourRealm) return null;
-  // Android says neither which port asked nor whether it was a proxy: a
-  // page's own server on loopback can name the realm as well (the proxy
-  // tells anyone who connects). The proxy asks while a page elsewhere
-  // loads, so a challenge while the page itself is on loopback is refused.
-  final android = defaultTargetPlatform == TargetPlatform.android;
-  if (android && ourRealm && space.proxyType == null) {
-    final pageHost = pageUrl?.host ?? '';
-    if (pageHost.isNotEmpty && TailscaleRouter.isLoopbackHost(pageHost)) {
-      return null;
-    }
-  }
-  final port = android && ourRealm ? null : space.port;
-  if (port == null && !ourRealm) return null;
   final activeRouter = router ?? TailscaleRouter.instance;
-  final creds = activeRouter.credentialsForProxy(space.host, port);
+  final ({String username, String password})? creds;
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    if (!ourRealm || space.host.toLowerCase() != androidProxyHost) return null;
+    creds = activeRouter.credentialsForProxy('127.0.0.1', null);
+  } else {
+    if (space.proxyType == null && !ourRealm) return null;
+    if (space.port == null && !ourRealm) return null;
+    creds = activeRouter.credentialsForProxy(space.host, space.port);
+  }
   if (creds == null) return null;
   return HttpAuthResponse(
     username: creds.username,

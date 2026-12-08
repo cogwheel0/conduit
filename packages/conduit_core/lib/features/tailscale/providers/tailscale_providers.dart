@@ -46,6 +46,10 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
   /// for an earlier node is dropped.
   int _nodeGeneration = 0;
 
+  /// From [stopForWipe] until the wipe is done or called off: nothing starts
+  /// the node, whose keys the wipe is removing.
+  bool _heldForWipe = false;
+
   Future<void> _serialized(Future<void> Function() change) {
     final run = _lifecycle.then((_) => change());
     _lifecycle = run.then<void>((_) {}, onError: (Object _) {});
@@ -168,7 +172,12 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
         next.hostname != previous.hostname ||
         authKeyChanged;
 
-    _setSnapshot(state.copyWith(config: next));
+    // A node state write while saving may have changed whether keys are saved.
+    _setSnapshot(
+      state.copyWith(
+        config: next.copyWith(hasSavedNode: state.config.hasSavedNode),
+      ),
+    );
 
     if (!next.enabled) {
       if (previous.enabled ||
@@ -294,6 +303,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
   Future<void> stopForWipe() async {
     await bootstrap();
     await _serialized(() async {
+      _heldForWipe = true;
       _nodeGeneration++;
       await ref.read(tailscaleRuntimePortProvider).stop();
       await ref.read(tailscaleStorageProvider).settled();
@@ -302,6 +312,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
 
   /// After the wipe: nothing saved remains, so Tailscale starts over off.
   void resetAfterWipe() {
+    _heldForWipe = false;
     if (_disposed) return;
     ref.read(tailscaleStorageProvider).forgetCache();
     final runtime = ref.read(tailscaleRuntimePortProvider);
@@ -318,6 +329,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
 
   /// When the wipe did not happen after all: a node that was on starts again.
   Future<void> resumeAfterSkippedWipe() => _serialized(() async {
+    _heldForWipe = false;
     if (!_disposed && state.config.enabled) await _startNode(state.config);
   });
 
@@ -349,6 +361,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
   }
 
   Future<void> _startNode(TailscaleConfig config) async {
+    if (_heldForWipe) return;
     final runtime = ref.read(tailscaleRuntimePortProvider);
     if (!runtime.isAvailable) {
       _setSnapshot(

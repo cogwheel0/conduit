@@ -5725,8 +5725,9 @@ class AuthStateManager extends _$AuthStateManager {
         _setIncompleteLogoutFenceInMemory(true);
 
         if (!fullAppDataClearPrepared) {
-          await ref.read(tailscaleControllerProvider.notifier).stopForWipe();
+          // Set first: a stop that fails still holds starts until resumed.
           tailscaleStoppedForWipe = true;
+          await ref.read(tailscaleControllerProvider.notifier).stopForWipe();
           await beforeFullAppDataClear!.call();
           fullAppDataClearPrepared = true;
           await _waitForNewerAuthAttemptToSettle(
@@ -5749,16 +5750,24 @@ class AuthStateManager extends _$AuthStateManager {
             ? _authAttemptRevision
             : null;
         fullAppDataClearAttempted = true;
-        final cleared = await storage.clearAllIf(
-          canClear: () => !_newerCommittedSessionOwnsAuthData(
-            attemptRevision,
-            remotelyRevokedToken: revokedToken,
-          ),
-          preserveServerDetails: keepServerDetails,
-        );
+        var cleared = true;
+        try {
+          cleared = await storage.clearAllIf(
+            canClear: () => !_newerCommittedSessionOwnsAuthData(
+              attemptRevision,
+              remotelyRevokedToken: revokedToken,
+            ),
+            preserveServerDetails: keepServerDetails,
+          );
+        } finally {
+          // A wipe that failed partway may have removed the node's keys:
+          // Tailscale starts over off rather than on its cached copy.
+          if (cleared) {
+            tailscaleWiped = true;
+            ref.read(tailscaleControllerProvider.notifier).resetAfterWipe();
+          }
+        }
         if (!cleared) return false;
-        tailscaleWiped = true;
-        ref.read(tailscaleControllerProvider.notifier).resetAfterWipe();
 
         await _waitForNewerAuthAttemptToSettle(
           attemptRevision,
