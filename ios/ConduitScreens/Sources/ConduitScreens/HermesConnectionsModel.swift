@@ -1,0 +1,166 @@
+import Combine
+import ConduitProtocol
+import ConduitStrings
+import Foundation
+
+/// What a saved Hermes connection's one-line summary is made of, as the
+/// core's `hermesConnectionSummaryParts` has it: its kind, its host (empty
+/// when the address has none), and whether its credentials travel
+/// unencrypted, which the host decides by the core's rule. Both run the
+/// cases in `packages/conduit_core/test/fixtures/hermes_connection_summary.json`.
+public struct HermesConnectionSummaryParts: Equatable, Sendable {
+  public let desktopGateway: Bool
+  public let host: String
+  public let plainHttp: Bool
+}
+
+public func hermesConnectionSummaryParts(_ connection: HermesConnectionDto)
+  -> HermesConnectionSummaryParts
+{
+  HermesConnectionSummaryParts(
+    desktopGateway: connection.mode == "desktop",
+    // Dart's `Uri` lowercases a host, and drops an IPv6 address's brackets
+    // as `URL` does.
+    host: URL(string: connection.baseUrl)?.host?.lowercased() ?? "",
+    plainHttp: connection.plainHttp)
+}
+
+/// "Desktop Gateway · host · Not encrypted", as the Flutter switcher's menu
+/// sums up a connection (`hermesConnectionSummary`).
+public func hermesConnectionSummary(_ connection: HermesConnectionDto, _ strings: ConduitStrings)
+  -> String
+{
+  let parts = hermesConnectionSummaryParts(connection)
+  var words = [parts.desktopGateway ? strings.hermesDesktopGateway : strings.hermesModeResponsesApi]
+  if !parts.host.isEmpty { words.append(parts.host) }
+  if parts.plainHttp { words.append(strings.hermesNotEncrypted) }
+  return words.joined(separator: " · ")
+}
+
+/// The saved Hermes connections the drawer's pill switches between, as the
+/// Flutter sidebar's `HermesConnectionHeaderSwitcher` shows them: the pill
+/// names the connection in use, and shows only while there is another to
+/// switch to. Read from `hermes.connections.list` once the Hermes history
+/// first shows (`activate`), and again on `hermes.changed` and on a
+/// reconnect. A switch goes straight to the host
+/// (`hermes.connections.activate`); the pill names the pick until it has
+/// answered, and the connection still in use if it failed.
+@MainActor
+public final class HermesConnectionsModel: ObservableObject {
+  @Published public private(set) var connections: [HermesConnectionDto] = []
+  /// The connection in use, as the host last said.
+  @Published public private(set) var activeId: String?
+  /// Picked here, and the host has not yet answered.
+  @Published public private(set) var picked: String?
+  /// A switch did not happen; the screen clears it once said.
+  @Published public var switchFailed = false
+
+  /// Another connection came into use, picked here or elsewhere: what was
+  /// listed for the last one is not this one's.
+  public var onSwitched: (() -> Void)?
+
+  private let client: ScreenHostClient?
+  private var watching: AnyObject?
+  private var active = false
+  private var picks = 0
+
+  private var sent = 0
+  private var shownAnswer = 0
+  private var listing: Task<Void, Never>?
+  private var listAgain = false
+
+  public init(client: ScreenHostClient?) {
+    self.client = client
+    watching = client?.watch { [weak self] event in self?.take(event) }
+  }
+
+  /// The connection the pill names: the pick on its way, else the one in
+  /// use.
+  public var current: HermesConnectionDto? {
+    let id = picked ?? activeId
+    return connections.first { $0.id == id }
+  }
+
+  /// The pill shows: there is another connection to switch to.
+  public var offered: Bool { connections.count >= 2 && current != nil }
+
+  /// The Hermes history shows: the connections are read the first time.
+  public func activate() {
+    guard !active else { return }
+    active = true
+    if client?.state == .connected { relist() }
+  }
+
+  private func take(_ event: HostConnectionEvent) {
+    guard active else { return }
+    switch event {
+    case .connected, .event(_, .success(.hermesChanged)):
+      relist()
+    default:
+      break
+    }
+  }
+
+  /// Makes connection `id` the one in use. A pick made after it wins.
+  public func choose(_ id: String) async {
+    guard let client, id != (picked ?? activeId) else { return }
+    picks += 1
+    let pick = picks
+    picked = id
+    sent += 1
+    let request = sent
+    do {
+      let answer = try await client.call(Methods.HermesConnectionsActivate.self, HermesRef(id: id))
+      show(answer, answering: request)
+    } catch {
+      guard pick == picks else { return }
+      picked = nil
+      switchFailed = true
+      // Which one is in use now is the host's to say.
+      relist()
+      return
+    }
+    guard pick == picks else { return }
+    picked = nil
+  }
+
+  // MARK: Listing
+
+  /// Lists once the changes that arrive now have all arrived, or once more
+  /// after the list on its way.
+  private func relist() {
+    guard client != nil else { return }
+    listAgain = true
+    guard listing == nil else { return }
+    listing = Task {
+      while listAgain {
+        listAgain = false
+        await listOnce()
+      }
+      listing = nil
+    }
+  }
+
+  /// Waits for the list on its way, and any it asks for after it.
+  public func settled() async {
+    while let listing { await listing.value }
+  }
+
+  private func listOnce() async {
+    guard let client else { return }
+    sent += 1
+    let request = sent
+    // A failed read keeps what was listed: the pill names what it last knew.
+    guard let answer = try? await client.call(Methods.HermesConnectionsList.self) else { return }
+    show(answer, answering: request)
+  }
+
+  private func show(_ answer: HermesConnections, answering request: Int) {
+    guard request > shownAnswer else { return }
+    shownAnswer = request
+    let before = activeId
+    if connections != answer.connections { connections = answer.connections }
+    if activeId != answer.activeId { activeId = answer.activeId }
+    if let before, before != answer.activeId { onSwitched?() }
+  }
+}

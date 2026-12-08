@@ -102,6 +102,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("Složku se nepodařilo přejmenovat"),
         "failedToMoveFolder": .text("Složku se nepodařilo přesunout"),
         "failedToDeleteFolder": .text("Složku se nepodařilo smazat"),
+        "hermesSwitchConnectionTitle": .text("Přepnout připojení"),
+        "hermesSwitchConnectionFailed": .text("Na toto připojení nelze přepnout."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Nešifrováno"),
       ])
     case "de":
       return (.oneOther, [
@@ -194,6 +199,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("Ordner konnte nicht umbenannt werden"),
         "failedToMoveFolder": .text("Ordner konnte nicht verschoben werden"),
         "failedToDeleteFolder": .text("Ordner konnte nicht gelöscht werden"),
+        "hermesSwitchConnectionTitle": .text("Verbindung wechseln"),
+        "hermesSwitchConnectionFailed": .text("Wechsel zu dieser Verbindung nicht möglich."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Nicht verschlüsselt"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -286,6 +296,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("No se pudo cambiar el nombre de la carpeta"),
         "failedToMoveFolder": .text("No se pudo mover la carpeta"),
         "failedToDeleteFolder": .text("No se pudo eliminar la carpeta"),
+        "hermesSwitchConnectionTitle": .text("Cambiar de conexión"),
+        "hermesSwitchConnectionFailed": .text("No se pudo cambiar a esta conexión."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Sin cifrar"),
       ])
     case "fr":
       return (.french, [
@@ -378,6 +393,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("Impossible de renommer le dossier"),
         "failedToMoveFolder": .text("Impossible de déplacer le dossier"),
         "failedToDeleteFolder": .text("Échec de la suppression du dossier"),
+        "hermesSwitchConnectionTitle": .text("Changer de connexion"),
+        "hermesSwitchConnectionFailed": .text("Impossible de passer à cette connexion."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Non chiffré"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -470,6 +490,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("Impossibile rinominare la cartella"),
         "failedToMoveFolder": .text("Impossibile spostare la cartella"),
         "failedToDeleteFolder": .text("Impossibile eliminare la cartella"),
+        "hermesSwitchConnectionTitle": .text("Cambia connessione"),
+        "hermesSwitchConnectionFailed": .text("Impossibile passare a questa connessione."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Non crittografato"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -562,6 +587,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("フォルダー名を変更できませんでした"),
         "failedToMoveFolder": .text("フォルダーを移動できませんでした"),
         "failedToDeleteFolder": .text("フォルダーの削除に失敗しました"),
+        "hermesSwitchConnectionTitle": .text("接続を切り替え"),
+        "hermesSwitchConnectionFailed": .text("この接続に切り替えられませんでした。"),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("暗号化なし"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -654,6 +684,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("폴더 이름을 변경하지 못했습니다"),
         "failedToMoveFolder": .text("폴더를 이동하지 못했습니다"),
         "failedToDeleteFolder": .text("폴더 삭제 실패"),
+        "hermesSwitchConnectionTitle": .text("연결 전환"),
+        "hermesSwitchConnectionFailed": .text("이 연결로 전환할 수 없습니다."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("암호화되지 않음"),
       ])
     case "nl":
       return (.oneOther, [
@@ -746,6 +781,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("Kan map niet hernoemen"),
         "failedToMoveFolder": .text("Kan map niet verplaatsen"),
         "failedToDeleteFolder": .text("Kan map niet verwijderen"),
+        "hermesSwitchConnectionTitle": .text("Verbinding wisselen"),
+        "hermesSwitchConnectionFailed": .text("Kan niet overschakelen naar deze verbinding."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Niet versleuteld"),
       ])
     case "pl":
       return (.polish, [
@@ -838,6 +878,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("Nie udało się zmienić nazwy folderu"),
         "failedToMoveFolder": .text("Nie udało się przenieść folderu"),
         "failedToDeleteFolder": .text("Nie udało się usunąć folderu"),
+        "hermesSwitchConnectionTitle": .text("Przełącz połączenie"),
+        "hermesSwitchConnectionFailed": .text("Nie można przełączyć na to połączenie."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Bez szyfrowania"),
       ])
     case "ru":
       return (.russian, [
@@ -930,6 +975,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("Не удалось переименовать папку"),
         "failedToMoveFolder": .text("Не удалось переместить папку"),
         "failedToDeleteFolder": .text("Не удалось удалить папку"),
+        "hermesSwitchConnectionTitle": .text("Сменить подключение"),
+        "hermesSwitchConnectionFailed": .text("Не удалось переключиться на это подключение."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Без шифрования"),
       ])
     case "sk":
       return (.czech, [
@@ -1022,6 +1072,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("Priečinok sa nepodarilo premenovať"),
         "failedToMoveFolder": .text("Priečinok sa nepodarilo presunúť"),
         "failedToDeleteFolder": .text("Priečinok sa nepodarilo odstrániť"),
+        "hermesSwitchConnectionTitle": .text("Prepnúť pripojenie"),
+        "hermesSwitchConnectionFailed": .text("Na toto pripojenie sa nepodarilo prepnúť."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Nešifrované"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -1114,6 +1169,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("重命名文件夹失败"),
         "failedToMoveFolder": .text("移动文件夹失败"),
         "failedToDeleteFolder": .text("无法删除文件夹"),
+        "hermesSwitchConnectionTitle": .text("切换连接"),
+        "hermesSwitchConnectionFailed": .text("无法切换到此连接。"),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("未加密"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -1206,6 +1266,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("重新命名資料夾失敗"),
         "failedToMoveFolder": .text("移動資料夾失敗"),
         "failedToDeleteFolder": .text("無法刪除文件夾"),
+        "hermesSwitchConnectionTitle": .text("切換連線"),
+        "hermesSwitchConnectionFailed": .text("無法切換到此連線。"),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("未加密"),
       ])
     default:
       return (.oneOther, [
@@ -1298,6 +1363,11 @@ extension ConduitStrings {
         "failedToRenameFolder": .text("Failed to rename folder"),
         "failedToMoveFolder": .text("Failed to move folder"),
         "failedToDeleteFolder": .text("Failed to delete folder"),
+        "hermesSwitchConnectionTitle": .text("Switch Connection"),
+        "hermesSwitchConnectionFailed": .text("Could not switch to this connection."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Not encrypted"),
       ])
     }
   }
@@ -1392,6 +1462,11 @@ extension ConduitStrings {
     ("failedToRenameFolder", \.failedToRenameFolder),
     ("failedToMoveFolder", \.failedToMoveFolder),
     ("failedToDeleteFolder", \.failedToDeleteFolder),
+    ("hermesSwitchConnectionTitle", \.hermesSwitchConnectionTitle),
+    ("hermesSwitchConnectionFailed", \.hermesSwitchConnectionFailed),
+    ("hermesDesktopGateway", \.hermesDesktopGateway),
+    ("hermesModeResponsesApi", \.hermesModeResponsesApi),
+    ("hermesNotEncrypted", \.hermesNotEncrypted),
   ]
 
   /// Archived
@@ -1840,4 +1915,29 @@ extension ConduitStrings {
   ///
   /// Error notice when deleting a folder fails.
   public var failedToDeleteFolder: String { self.table.text("failedToDeleteFolder") }
+
+  /// Switch Connection
+  ///
+  /// Title of the picker that switches the active Hermes connection.
+  public var hermesSwitchConnectionTitle: String { self.table.text("hermesSwitchConnectionTitle") }
+
+  /// Could not switch to this connection.
+  ///
+  /// Error shown when switching to another saved Hermes connection fails.
+  public var hermesSwitchConnectionFailed: String { self.table.text("hermesSwitchConnectionFailed") }
+
+  /// Desktop Gateway
+  ///
+  /// Section title for Hermes Desktop Gateway settings.
+  public var hermesDesktopGateway: String { self.table.text("hermesDesktopGateway") }
+
+  /// Responses API
+  ///
+  /// Name of the Hermes connection mode that uses the Responses API.
+  public var hermesModeResponsesApi: String { self.table.text("hermesModeResponsesApi") }
+
+  /// Not encrypted
+  ///
+  /// Marker added to a Hermes connection's summary line when it sends credentials over plain HTTP to another device.
+  public var hermesNotEncrypted: String { self.table.text("hermesNotEncrypted") }
 }

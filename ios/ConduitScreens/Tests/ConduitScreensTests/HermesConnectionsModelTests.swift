@@ -1,0 +1,272 @@
+import ConduitProtocol
+import ConduitStrings
+import XCTest
+
+@testable import ConduitScreens
+
+private func connection(_ id: String, _ name: String) -> HermesConnectionDto {
+  HermesConnectionDto(id: id, name: name, baseUrl: "https://\(id).example")
+}
+
+private func saved(_ connections: HermesConnectionDto..., active: String?) -> HermesConnections {
+  HermesConnections(enabled: true, activeId: active, connections: connections)
+}
+
+private let greenhouse = connection("g", "Greenhouse")
+private let orchard = connection("o", "Orchard")
+
+@MainActor
+final class HermesConnectionsModelTests: XCTestCase {
+  private var host: FakeHost!
+  private var switched = 0
+
+  override func setUp() async throws {
+    host = FakeHost()
+    switched = 0
+  }
+
+  private func settle() async {
+    for _ in 0..<50 { await Task.yield() }
+  }
+
+  private func opened(_ first: HermesConnections) async -> HermesConnectionsModel {
+    host.answer(Methods.HermesConnectionsList.self, first)
+    let model = HermesConnectionsModel(client: host)
+    model.onSwitched = { [weak self] in self?.switched += 1 }
+    model.activate()
+    await model.settled()
+    return model
+  }
+
+  private func changed() async {
+    host.send(.hermesChanged(HermesChanged()), named: "hermes.changed")
+    await settle()
+  }
+
+  func testThePillShowsOnlyWithAnotherConnectionToSwitchTo() async {
+    host.answer(Methods.HermesConnectionsList.self, saved(greenhouse, active: "g"))
+    let model = HermesConnectionsModel(client: host)
+    await settle()
+    XCTAssertEqual(
+      host.count(Methods.HermesConnectionsList.self), 0, "nothing asked until the history shows")
+
+    model.activate()
+    await model.settled()
+    XCTAssertEqual(model.current?.name, "Greenhouse")
+    XCTAssertFalse(model.offered, "one connection: nothing to switch to")
+
+    // Another saved, in Settings: Hermes says something changed.
+    host.answer(Methods.HermesConnectionsList.self, saved(greenhouse, orchard, active: "g"))
+    await changed()
+    XCTAssertEqual(host.count(Methods.HermesConnectionsList.self), 2)
+    XCTAssertTrue(model.offered)
+    XCTAssertEqual(model.current?.name, "Greenhouse")
+
+    // None in use names nothing.
+    host.answer(Methods.HermesConnectionsList.self, saved(greenhouse, orchard, active: nil))
+    await changed()
+    XCTAssertFalse(model.offered)
+    XCTAssertEqual(switched, 0)
+  }
+
+  func testASwitchActivatesThePickAndTheListHearsOfIt() async {
+    let model = await opened(saved(greenhouse, orchard, active: "g"))
+    host.hold(Methods.HermesConnectionsActivate.self)
+    host.answer(Methods.HermesConnectionsActivate.self, saved(greenhouse, orchard, active: "o"))
+
+    let switching = Task { await model.choose("o") }
+    await settle()
+    XCTAssertEqual(host.params(Methods.HermesConnectionsActivate.self).map(\.id), ["o"])
+    XCTAssertEqual(model.current?.name, "Orchard", "the pill names the pick while it is on its way")
+    XCTAssertEqual(switched, 0)
+
+    host.release(Methods.HermesConnectionsActivate.self)
+    await switching.value
+    XCTAssertEqual(model.activeId, "o")
+    XCTAssertNil(model.picked)
+    XCTAssertEqual(switched, 1, "the sessions list is told once")
+    XCTAssertFalse(model.switchFailed)
+
+    // The change Hermes announces after it is not another switch.
+    host.answer(Methods.HermesConnectionsList.self, saved(greenhouse, orchard, active: "o"))
+    await changed()
+    await model.settled()
+    XCTAssertEqual(switched, 1)
+
+    // The connection in use, picked again, asks nothing.
+    await model.choose("o")
+    XCTAssertEqual(host.count(Methods.HermesConnectionsActivate.self), 1)
+  }
+
+  func testAFailedSwitchPutsThePillBackAndSaysSo() async {
+    let model = await opened(saved(greenhouse, orchard, active: "g"))
+    host.fail(Methods.HermesConnectionsActivate.self, .internal)
+
+    await model.choose("o")
+    XCTAssertTrue(model.switchFailed)
+    XCTAssertEqual(model.current?.name, "Greenhouse")
+    await model.settled()
+    XCTAssertEqual(
+      host.count(Methods.HermesConnectionsList.self), 2, "which one is in use is read again")
+    XCTAssertEqual(model.current?.name, "Greenhouse")
+    XCTAssertEqual(switched, 0)
+  }
+
+  func testASwitchMadeElsewhereIsHeard() async {
+    let model = await opened(saved(greenhouse, orchard, active: "g"))
+    host.answer(Methods.HermesConnectionsList.self, saved(greenhouse, orchard, active: "o"))
+    await changed()
+    await model.settled()
+    XCTAssertEqual(model.current?.name, "Orchard")
+    XCTAssertEqual(switched, 1)
+  }
+
+  func testALaterPickWins() async {
+    let third = connection("t", "Toolshed")
+    let model = await opened(saved(greenhouse, orchard, third, active: "g"))
+    host.hold(Methods.HermesConnectionsActivate.self)
+    host.answer(
+      Methods.HermesConnectionsActivate.self, saved(greenhouse, orchard, third, active: "o"),
+      saved(greenhouse, orchard, third, active: "t"))
+
+    let first = Task { await model.choose("o") }
+    await settle()
+    let second = Task { await model.choose("t") }
+    await settle()
+    XCTAssertEqual(model.current?.name, "Toolshed")
+    host.release(Methods.HermesConnectionsActivate.self, newest: true)
+    await second.value
+    host.release(Methods.HermesConnectionsActivate.self)
+    await first.value
+    XCTAssertEqual(model.current?.name, "Toolshed", "the older answer does not overtake")
+  }
+
+  func testTheSummaryJoinsKindHostAndPlainHttp() {
+    let strings = ConduitStrings(languageTag: "en")
+    XCTAssertEqual(
+      hermesConnectionSummary(
+        HermesConnectionDto(
+          id: "a", name: "A", baseUrl: "https://Gate.Example/v1", mode: "desktop"),
+        strings),
+      "Desktop Gateway · gate.example")
+    XCTAssertEqual(
+      hermesConnectionSummary(
+        HermesConnectionDto(
+          id: "b", name: "B", baseUrl: "http://agent.example:8642", plainHttp: true),
+        strings),
+      "Responses API · agent.example · Not encrypted")
+    XCTAssertEqual(
+      hermesConnectionSummary(HermesConnectionDto(id: "c", name: "C"), strings), "Responses API")
+  }
+}
+
+/// Runs the shared cases of the core's connection summary
+/// (`packages/conduit_core/test/fixtures/hermes_connection_summary.json`).
+/// Whether a connection is unencrypted is the host's to say, by the core's
+/// rule: it comes with the connection.
+final class HermesConnectionSummaryFixtureTests: XCTestCase {
+  static let fixture = SidebarSectionsFixtureTests.fixture
+    .deletingLastPathComponent()
+    .appendingPathComponent("hermes_connection_summary.json")
+
+  func testTheSharedCases() throws {
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.fixture))
+    let cases = try XCTUnwrap((file as? [String: Any])?["cases"] as? [[String: Any]])
+    XCTAssertGreaterThan(cases.count, 5, "only \(cases.count) cases")
+    for testCase in cases {
+      let name = testCase["name"] as? String ?? "?"
+      let parts = hermesConnectionSummaryParts(
+        HermesConnectionDto(
+          id: "c1", name: "Greenhouse", baseUrl: try XCTUnwrap(testCase["baseUrl"] as? String),
+          mode: try XCTUnwrap(testCase["mode"] as? String),
+          plainHttp: try XCTUnwrap(testCase["plainHttp"] as? Bool)))
+      XCTAssertEqual(parts.desktopGateway, testCase["desktopGateway"] as? Bool, name)
+      XCTAssertEqual(parts.host, testCase["host"] as? String, name)
+    }
+  }
+}
+
+/// What the Hermes sessions list does once another connection is in use.
+@MainActor
+final class HermesSessionsConnectionChangeTests: XCTestCase {
+  private var host: FakeHost!
+  private var clock: FakeClock!
+
+  override func setUp() async throws {
+    host = FakeHost()
+    clock = FakeClock()
+  }
+
+  private func settle() async {
+    for _ in 0..<50 { await Task.yield() }
+  }
+
+  private func session(_ id: String) -> HermesSessionDto {
+    HermesSessionDto(
+      id: id, chatId: "local:hermes_\(id)", title: "Seed list \(id)", listTitle: "Seed list \(id)")
+  }
+
+  private func opened(_ ids: String...) async -> HermesSessionsModel {
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: ids.map(session)))
+    let model = HermesSessionsModel(client: host, wait: { [clock] in await clock!.wait($0) })
+    model.activate()
+    await model.settled()
+    return model
+  }
+
+  private func ids(_ model: HermesSessionsModel) -> [String] {
+    model.sections.flatMap(\.rows).map(\.id)
+  }
+
+  private func hit(_ id: String) -> HermesSessionSearchHitDto {
+    HermesSessionSearchHitDto(sessionId: id, chatId: "local:hermes_\(id)", title: "Seed list \(id)")
+  }
+
+  func testTheListLoadsAnewForTheNewConnection() async {
+    let model = await opened("a")
+    XCTAssertEqual(ids(model), ["header:conversations", "session:a"])
+    host.hold(Methods.HermesSessions.self)
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("x")]))
+
+    model.connectionChanged()
+    await settle()
+    XCTAssertEqual(model.content, .loading, "the last connection's rows are not this one's")
+    XCTAssertEqual(ids(model), [])
+    XCTAssertEqual(host.count(Methods.HermesSessions.self), 2)
+
+    host.release(Methods.HermesSessions.self)
+    await model.settled()
+    XCTAssertEqual(model.content, .rows)
+    XCTAssertEqual(ids(model), ["header:conversations", "session:x"])
+  }
+
+  func testASearchShowingIsAskedAgainWithoutTheLastConnectionsHits() async {
+    let model = await opened("a")
+    host.answer(
+      Methods.HermesSessionsSearch.self,
+      HermesSessionSearchResults(
+        hits: [hit("a")],
+        offered: true))
+    model.search("seed")
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(ids(model), ["hit:a"])
+
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("x")]))
+    host.answer(
+      Methods.HermesSessionsSearch.self,
+      HermesSessionSearchResults(
+        hits: [hit("x")],
+        offered: true))
+    model.connectionChanged()
+    await settle()
+    XCTAssertEqual(model.searchState, .searching)
+    XCTAssertEqual(ids(model), ["search:status"], "no hit of the last connection's")
+
+    clock.advance()
+    await settle()
+    XCTAssertEqual(host.count(Methods.HermesSessionsSearch.self), 2)
+    XCTAssertEqual(ids(model), ["hit:x"])
+  }
+}

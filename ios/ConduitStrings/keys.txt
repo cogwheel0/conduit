@@ -120,3 +120,13 @@ deleteFolderMessage
 failedToRenameFolder
 failedToMoveFolder
 failedToDeleteFolder
+
+# The Hermes connection switcher in the native drawer's top bar
+# (ios/ConduitScreens/HermesConnectionPill.swift, standing for
+# lib/features/hermes/widgets/hermes_connection_switcher.dart): its hint,
+# each connection's summary, and a failed switch.
+hermesSwitchConnectionTitle
+hermesSwitchConnectionFailed
+hermesDesktopGateway
+hermesModeResponsesApi
+hermesNotEncrypted

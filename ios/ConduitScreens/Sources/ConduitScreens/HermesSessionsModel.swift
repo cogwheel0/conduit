@@ -263,6 +263,23 @@ public final class HermesSessionsModel: ObservableObject {
     while let listing { await listing.value }
   }
 
+  /// Another Hermes connection is in use: what was listed and found for
+  /// the last one is not this one's, so the list loads anew, as the Flutter
+  /// tab's does, and a search showing is asked again. An answer to a read
+  /// sent before is not shown.
+  public func connectionChanged() {
+    guard active else { return }
+    shownAnswer = sent
+    list = nil
+    loaded = false
+    loadError = nil
+    results = HermesSessionSearchResults()
+    if searchState != .idle { searchState = .searching }
+    publish()
+    relist()
+    searchAgainSoon()
+  }
+
   private func listOnce() async {
     guard let client else { return }
     sent += 1

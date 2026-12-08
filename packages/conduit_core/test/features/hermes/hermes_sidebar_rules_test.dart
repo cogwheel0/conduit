@@ -70,27 +70,37 @@ void main() {
     ).equals('Mo');
   });
 
-  test('a connection is summed up by its kind, host, and plain HTTP', () {
-    HermesConnectionProfile profile(String baseUrl, HermesBackendMode mode) =>
+  test('a connection is summed up by its kind, host, and plain HTTP by the '
+      'shared cases', () {
+    final file =
+        jsonDecode(
+              File(
+                'test/fixtures/hermes_connection_summary.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    final cases = (file['cases'] as List).cast<Map<String, dynamic>>();
+    check(cases.length).isGreaterThan(5);
+    for (final testCase in cases) {
+      final parts = hermesConnectionSummaryParts(
         HermesConnectionProfile(
           id: 'c1',
           name: 'Greenhouse',
           documentTrustPrincipalId: 'p1',
-          baseUrl: baseUrl,
-          mode: mode,
-        );
-    final gateway = hermesConnectionSummaryParts(
-      profile('https://hermes.example', HermesBackendMode.desktopGateway),
-    );
-    check(gateway.desktopGateway).isTrue();
-    check(gateway.host).equals('hermes.example');
-    check(gateway.plainHttp).isFalse();
-
-    final plain = hermesConnectionSummaryParts(
-      profile('http://agent.example:8642', HermesBackendMode.responsesApi),
-    );
-    check(plain.desktopGateway).isFalse();
-    check(plain.host).equals('agent.example');
-    check(plain.plainHttp).isTrue();
+          baseUrl: testCase['baseUrl'] as String,
+          mode: testCase['mode'] == 'desktop'
+              ? HermesBackendMode.desktopGateway
+              : HermesBackendMode.responsesApi,
+        ),
+      );
+      check(
+        because: testCase['name'] as String,
+        (parts.desktopGateway, parts.host, parts.plainHttp),
+      ).equals((
+        testCase['desktopGateway'] as bool,
+        testCase['host'] as String,
+        testCase['plainHttp'] as bool,
+      ));
+    }
   });
 }
