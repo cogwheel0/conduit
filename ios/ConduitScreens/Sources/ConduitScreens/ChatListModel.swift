@@ -247,6 +247,9 @@ public final class ChatListModel: ObservableObject {
   private var asks = 0
   /// A pull to refresh is running: folders are asked once it has finished.
   private var pulling = false
+  /// Counts the pulls that have finished: each makes every answer stale,
+  /// those kept aside for a delete in doubt too.
+  private var pulls = 0
   /// The listed chats filed in each folder, by the last list: a change
   /// makes that folder's answer stale.
   private var filed: [String: Set<String>] = [:]
@@ -453,6 +456,7 @@ public final class ChatListModel: ObservableObject {
     pulling = true
     let answer = try? await client.call(Methods.ChatsRefresh.self)
     pulling = false
+    pulls += 1
     for id in reads.keys { makeStale(id) }
     if let answer, show(answer, answering: request) { return }
     republish()
@@ -817,6 +821,7 @@ public final class ChatListModel: ObservableObject {
     // when the host may not be there to read them again.
     let kept = reads
     let filedThen = filed
+    let pullsThen = pulls
     departingFolders.insert(id)
     republish()
     let deleted = await changeFolder(failing: .deleteFolder) {
@@ -826,10 +831,12 @@ public final class ChatListModel: ObservableObject {
     if !deleted {
       for (folder, var read) in kept where reads[folder] == nil {
         read.ask = 0
-        // Its listed chats changed meanwhile (one moved out, say), which a
-        // read in view would have gone stale on: it shows again, and is
-        // asked again. The others stay as they were.
-        if (filed[folder] ?? []) != (filedThen[folder] ?? []) { read.current = false }
+        // What a read in view would have gone stale on meanwhile, its
+        // listed chats changing (one moved out, say) or a pull: it shows
+        // again, and is asked again. The others stay as they were.
+        if pulls != pullsThen || (filed[folder] ?? []) != (filedThen[folder] ?? []) {
+          read.current = false
+        }
         reads[folder] = read
       }
     }

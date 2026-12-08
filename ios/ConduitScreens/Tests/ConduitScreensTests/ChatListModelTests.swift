@@ -1442,6 +1442,20 @@ extension ChatListModelTests {
       XCTAssertEqual(asks("k"), kitesAsked + (moved ? 1 : 0))
       XCTAssertEqual(asks("n"), knotsAsked, "Knots' chats did not change")
     }
+    // A pull that finished meanwhile makes every answer stale, as it does
+    // for the folders in view.
+    host.answer(Methods.ChatsRefresh.self, list(chats, folders: [kites, knots, tides]))
+    host.hold(Methods.FoldersDelete.self)
+    let (kitesAsked, knotsAsked) = (asks("k"), asks("n"))
+    let pulledOver = Task { await model.deleteFolder("k") }
+    await settle()
+    await model.refresh()
+    await settle()
+    host.release(Methods.FoldersDelete.self)
+    await pulledOver.value
+    await settle()
+    XCTAssertEqual(asks("k"), kitesAsked + 1)
+    XCTAssertEqual(asks("n"), knotsAsked + 1)
     host.answer(Methods.ChatsList.self, list(chats, folders: [kites, knots, tides]))
     changed()
     await model.settled()
