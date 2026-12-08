@@ -28,8 +28,32 @@ Map<String, Object?> _config({
     'fr-FR': {'New Chat': 'Nouvelle discussion'},
   },
   'JWT_EXPIRES_IN': '4w',
-  'ENABLE_CHANNELS': true,
+  'ENABLE_COMMUNITY_SHARING': true,
+  'ENABLE_MESSAGE_RATING': true,
+  'ENABLE_FOLDERS': true,
   'FOLDER_MAX_FILE_COUNT': '',
+  'AUTOMATION_MAX_COUNT': '',
+  'AUTOMATION_MIN_INTERVAL': '',
+  'AUTOMATION_MAX_CONCURRENT': null,
+  'ENABLE_AUTOMATIONS': true,
+  'ENABLE_AUTOMATION_WEBHOOKS': true,
+  'ENABLE_CHANNELS': true,
+  'ENABLE_COMMENTS': false,
+  'ENABLE_NOTIFICATIONS': true,
+  'ENABLE_ENCRYPTED_CHANNELS': false,
+  'ENABLE_APPS': false,
+  'CHANNEL_MODEL_RESPONSE_MODE': 'thread',
+  'ENABLE_CALENDAR': true,
+  'ENABLE_MEMORIES': true,
+  'ENABLE_MEMORY_SYSTEM_CONTEXT': true,
+  'ENABLE_SKILL_LAZY_LOADING': false,
+  'SKILL_CONTENT_MAX_CHARS': null,
+  'SKILL_PREVIEW_MAX_CHARS': 2000,
+  'VIEW_CHAT_MAX_CHARS': null,
+  'TOOL_OUTPUT_MAX_CHARS': null,
+  'ENABLE_NOTES': true,
+  'ENABLE_USER_WEBHOOKS': false,
+  'ENABLE_USER_STATUS': true,
   'PENDING_USER_OVERLAY_TITLE': null,
   'PENDING_USER_OVERLAY_CONTENT': 'Ask the harbour office.',
   'RESPONSE_WATERMARK': null,
@@ -46,35 +70,59 @@ void main() {
     check(shown['PENDING_USER_OVERLAY_TITLE']).equals('');
     check(shown['PENDING_USER_OVERLAY_CONTENT'])
         .equals('Ask the harbour office.');
+    // A limit as its number, or empty for none, whether the server holds
+    // null (the character limits) or '' (the folder file count).
+    check(shown['SKILL_PREVIEW_MAX_CHARS']).equals('2000');
+    check(shown['SKILL_CONTENT_MAX_CHARS']).equals('');
+    check(shown['FOLDER_MAX_FILE_COUNT']).equals('');
+    check(shown['CHANNEL_MODEL_RESPONSE_MODE']).equals('thread');
     // An older server without a field: not shown, so never drawn or sent.
     check(
       openWebUiAdminSettingsShown(_config()..remove('DEFAULT_GROUP_ID')).keys,
     ).not((it) => it.contains('DEFAULT_GROUP_ID'));
   });
 
-  test('a value is refused before sending when it is not a setting Conduit '
-      'edits, not of its kind, a role the server skips or an address it '
-      'would not read', () {
-    final cases = <(String, Object), OpenWebUiAdminSettingProblem?>{
-      ('ENABLE_SIGNUP', true): null,
-      ('ENABLE_SIGNUP', 'true'): OpenWebUiAdminSettingProblem.wrongKind,
-      ('DEFAULT_USER_ROLE', 'user'): null,
-      ('DEFAULT_USER_ROLE', 'Admin'): OpenWebUiAdminSettingProblem.role,
-      ('DEFAULT_USER_ROLE', false): OpenWebUiAdminSettingProblem.wrongKind,
-      ('DEFAULT_GROUP_ID', ''): null,
-      ('ADMIN_EMAIL', ''): null,
-      ('ADMIN_EMAIL', 'office@example.test'): null,
-      ('ADMIN_EMAIL', 'harbour office'): OpenWebUiAdminSettingProblem.email,
-      ('ENABLE_MFA', false): OpenWebUiAdminSettingProblem.unknownKey,
-      ('I18N', ''): OpenWebUiAdminSettingProblem.unknownKey,
-    };
-    for (final MapEntry(key: (key, value), value: problem) in cases.entries) {
-      check(
-        because: '$key = $value',
-        openWebUiAdminSettingProblem(key, value),
-      ).equals(problem);
-    }
-  });
+  test(
+    'a value is refused before sending when it is not a setting Conduit '
+    'edits, not of its kind, a role or mode the server skips, a limit '
+    'that is not a whole number above 0, or an address it would not read',
+    () {
+      final cases = <(String, Object), OpenWebUiAdminSettingProblem?>{
+        ('ENABLE_SIGNUP', true): null,
+        ('ENABLE_SIGNUP', 'true'): OpenWebUiAdminSettingProblem.wrongKind,
+        ('DEFAULT_USER_ROLE', 'user'): null,
+        ('DEFAULT_USER_ROLE', 'Admin'): OpenWebUiAdminSettingProblem.role,
+        ('DEFAULT_USER_ROLE', false): OpenWebUiAdminSettingProblem.wrongKind,
+        ('DEFAULT_GROUP_ID', ''): null,
+        ('ADMIN_EMAIL', ''): null,
+        ('ADMIN_EMAIL', 'office@example.test'): null,
+        ('ADMIN_EMAIL', 'harbour office'): OpenWebUiAdminSettingProblem.email,
+        ('TOOL_OUTPUT_MAX_CHARS', ''): null,
+        ('TOOL_OUTPUT_MAX_CHARS', ' 4000 '): null,
+        ('TOOL_OUTPUT_MAX_CHARS', '0'): OpenWebUiAdminSettingProblem.number,
+        ('TOOL_OUTPUT_MAX_CHARS', '-5'): OpenWebUiAdminSettingProblem.number,
+        ('TOOL_OUTPUT_MAX_CHARS', '1.5'): OpenWebUiAdminSettingProblem.number,
+        ('TOOL_OUTPUT_MAX_CHARS', '4k'): OpenWebUiAdminSettingProblem.number,
+        ('TOOL_OUTPUT_MAX_CHARS', '99999999999999999999'):
+            OpenWebUiAdminSettingProblem.number,
+        ('FOLDER_MAX_FILE_COUNT', '0'): OpenWebUiAdminSettingProblem.number,
+        ('CHANNEL_MODEL_RESPONSE_MODE', 'channel'): null,
+        ('CHANNEL_MODEL_RESPONSE_MODE', 'Thread'):
+            OpenWebUiAdminSettingProblem.responseMode,
+        ('WEBUI_URL', ''): null,
+        ('ENABLE_ENCRYPTED_CHANNELS', 'false'):
+            OpenWebUiAdminSettingProblem.wrongKind,
+        ('ENABLE_MFA', false): OpenWebUiAdminSettingProblem.unknownKey,
+        ('I18N', ''): OpenWebUiAdminSettingProblem.unknownKey,
+      };
+      for (final MapEntry(key: (key, value), value: problem) in cases.entries) {
+        check(
+          because: '$key = $value',
+          openWebUiAdminSettingProblem(key, value),
+        ).equals(problem);
+      }
+    },
+  );
 
   test('a save is refused for the changed settings the fresh read holds '
       'another value for, and only those', () {
@@ -107,6 +155,13 @@ void main() {
       'DEFAULT_GROUP_ID': ' g-crew ',
       'ADMIN_EMAIL': ' office@example.test ',
       'PENDING_USER_OVERLAY_CONTENT': '',
+      'ENABLE_CHANNELS': false,
+      'CHANNEL_MODEL_RESPONSE_MODE': 'channel',
+      'SKILL_PREVIEW_MAX_CHARS': '',
+      'TOOL_OUTPUT_MAX_CHARS': ' 4000 ',
+      'FOLDER_MAX_FILE_COUNT': '12',
+      'WEBUI_URL': '',
+      'RESPONSE_WATERMARK': '',
     });
     final untouched = {
       for (final MapEntry(:key, :value) in fresh.entries)
@@ -120,6 +175,13 @@ void main() {
           'DEFAULT_GROUP_ID',
           'ADMIN_EMAIL',
           'PENDING_USER_OVERLAY_CONTENT',
+          'ENABLE_CHANNELS',
+          'CHANNEL_MODEL_RESPONSE_MODE',
+          'SKILL_PREVIEW_MAX_CHARS',
+          'TOOL_OUTPUT_MAX_CHARS',
+          'FOLDER_MAX_FILE_COUNT',
+          'WEBUI_URL',
+          'RESPONSE_WATERMARK',
         }.contains(key))
           key: value,
     };
@@ -131,6 +193,16 @@ void main() {
       'ADMIN_EMAIL': 'office@example.test',
       // Empty text goes back to the server's own.
       'PENDING_USER_OVERLAY_CONTENT': null,
+      'ENABLE_CHANNELS': false,
+      'CHANNEL_MODEL_RESPONSE_MODE': 'channel',
+      // A limit as a number (the server takes no string for the character
+      // limits), or null for none.
+      'SKILL_PREVIEW_MAX_CHARS': null,
+      'TOOL_OUTPUT_MAX_CHARS': 4000,
+      'FOLDER_MAX_FILE_COUNT': 12,
+      // The server takes no null for its address.
+      'WEBUI_URL': '',
+      'RESPONSE_WATERMARK': null,
     });
   });
 
@@ -194,6 +266,27 @@ void main() {
           },
         ),
       ).deepEquals({'PENDING_USER_OVERLAY_TITLE'});
+      // A limit is as sent when the server holds its number, or none for
+      // empty in either form; the address when it holds it as typed.
+      check(
+        openWebUiAdminSettingsNotAsSent(
+          {
+            'TOOL_OUTPUT_MAX_CHARS': ' 0400 ',
+            'SKILL_PREVIEW_MAX_CHARS': '',
+            'FOLDER_MAX_FILE_COUNT': '',
+            'WEBUI_URL': '',
+            'VIEW_CHAT_MAX_CHARS': '9000',
+          },
+          {
+            ...stored,
+            'TOOL_OUTPUT_MAX_CHARS': 400,
+            'SKILL_PREVIEW_MAX_CHARS': null,
+            'FOLDER_MAX_FILE_COUNT': '',
+            'WEBUI_URL': '',
+            'VIEW_CHAT_MAX_CHARS': null,
+          },
+        ),
+      ).deepEquals({'VIEW_CHAT_MAX_CHARS'});
     },
   );
 }
