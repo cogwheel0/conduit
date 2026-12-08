@@ -263,8 +263,9 @@ fn label(labels: &TrayLabels, command: TrayCommand) -> &str {
 pub const ICON_PX: u32 = 36;
 
 /// The space left clear around the mark on each side, in pixels at
-/// [`ICON_PX`] (scaled with the size).
-const ICON_PADDING_PX: u32 = 2;
+/// [`ICON_PX`] (scaled with the size): the hub then stands as tall as the
+/// system's own menu-bar symbols (about 13 pt).
+const ICON_PADDING_PX: u32 = 4;
 
 /// The mark as RGBA: black, with coverage in alpha (a template image),
 /// rasterised from the app's own `mark.svg` inside [`ICON_PADDING_PX`] and
@@ -382,10 +383,10 @@ mod tests {
             let (top, bottom) = (ink_y[0], *ink_y.last().unwrap());
             assert!(top >= pad && bottom < size - pad, "{size}");
             assert!(top.abs_diff(size - 1 - bottom) <= 1, "{size}");
-            // A drawn glyph, not a filled square: about a third inked.
+            // A drawn glyph, not a filled square.
             let share =
                 icon.chunks(4).filter(|p| p[3] > 128).count() as f64 / f64::from(size * size);
-            assert!((0.2..0.5).contains(&share), "{size}: {share}");
+            assert!((0.15..0.45).contains(&share), "{size}: {share}");
             // The hub's centre is solid; the space between its top and
             // left nodes is clear.
             let mid = size / 2;
