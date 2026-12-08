@@ -36,13 +36,8 @@ import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directContextLengthOverridesProvider;
-import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart'
-    show isDirectToolLoopNoAnswerError;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
-    show directModelAdvertisedContextLength, isDirectTooManyImagesError;
-import 'package:conduit_core/features/web_search/services/direct_web_search_mode.dart';
-import 'package:conduit_core/services/chat_completion_transport.dart'
-    show isHeldReplyUnresolvedError, isReplyStillRunningError;
+    show directModelAdvertisedContextLength;
 import 'package:conduit_markdown/conduit_markdown.dart';
 
 import '../providers/text_to_speech_provider.dart';
@@ -107,6 +102,7 @@ import 'sources/openwebui_sources.dart';
 import '../providers/assistant_response_builder_provider.dart';
 
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 
@@ -672,14 +668,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   List<int> _pagerIndices() {
     final group = _comparisonGroup;
     if (group == null) return const <int>[];
-    if (group.isComparison) {
-      final activeId = _activeAnswerId;
-      final slot = group.slots.firstWhere(
-        (candidate) => candidate.answers.any((a) => a.messageId == activeId),
-      );
-      return [for (final answer in slot.answers) answer.versionIndex ?? -1];
-    }
-    return [for (var i = 0; i < widget.message.versions.length; i += 1) i, -1];
+    return assistantVersionPagerIndices(
+      widget.message as ChatMessage,
+      activeVersionIndex: _activeVersionIndex,
+      group: group,
+    );
   }
 
   ChatMergedResponse? get _activeMergedResponse =>
@@ -1454,11 +1447,14 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final activeFollowUps = shouldBuildActionFooter
         ? _resolveVisibleFollowUps()
         : const <String>[];
-    final hasFollowUps =
-        shouldBuildActionFooter &&
-        widget.showFollowUps &&
-        activeFollowUps.isNotEmpty &&
-        _responseCompleted;
+    final followUps = assistantFollowUpsView(
+      rowShowsFollowUps: widget.showFollowUps,
+      footerShown: shouldBuildActionFooter,
+      responseCompleted: _responseCompleted,
+      readOnly: widget.readOnly,
+      followUps: activeFollowUps,
+    );
+    final hasFollowUps = followUps.shown;
     final footer = shouldBuildActionFooter
         ? _buildFooterBar(
             activeSources: _citedSources(_displayedContent),
@@ -1644,7 +1640,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
               child: _buildFooterSlot(
                 footer: footer,
                 hasFollowUps: hasFollowUps,
-                activeFollowUps: activeFollowUps,
+                activeFollowUps: followUps.offered,
               ),
             ),
         ],
@@ -1938,27 +1934,25 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     // a model can keep asking for tools after Conduit stopped offering them.
     // So does a failed relay to one of the user's Tether devices.
     final l10n = AppLocalizations.of(context)!;
-    final relayFailure = switch (error.relay) {
-      TetherRelayFailure.interrupted => l10n.tetherRelayInterrupted,
-      TetherRelayFailure.unavailable => l10n.tetherRelayUnavailable,
-      TetherRelayFailure.busy => l10n.tetherRelayBusy,
-      null => null,
+    final displayText = switch (assistantErrorWording(error)) {
+      AssistantErrorWording.directModelToolsUnsupported =>
+        l10n.directModelToolsUnsupported,
+      AssistantErrorWording.directModelTooManyImages =>
+        l10n.directModelTooManyImages,
+      AssistantErrorWording.directToolLoopNoAnswer =>
+        l10n.directToolLoopNoAnswer,
+      AssistantErrorWording.heldReplyStillRunning => l10n.heldReplyStillRunning,
+      AssistantErrorWording.tetherRelayInterrupted =>
+        l10n.tetherRelayInterrupted,
+      AssistantErrorWording.tetherRelayUnavailable =>
+        l10n.tetherRelayUnavailable,
+      AssistantErrorWording.tetherRelayBusy => l10n.tetherRelayBusy,
+      AssistantErrorWording.chatDataControlsResponseRunning =>
+        l10n.chatDataControlsResponseRunning,
+      AssistantErrorWording.serverText => errorContent!,
+      AssistantErrorWording.generic =>
+        'An error occurred while generating this response.',
     };
-    final displayText = isDirectToolsUnsupportedError(errorContent)
-        ? l10n.directModelToolsUnsupported
-        : isDirectTooManyImagesError(errorContent)
-        ? l10n.directModelTooManyImages
-        : isDirectToolLoopNoAnswerError(errorContent)
-        ? l10n.directToolLoopNoAnswer
-        : isHeldReplyUnresolvedError(errorContent)
-        ? l10n.heldReplyStillRunning
-        : relayFailure ??
-              (isReplyStillRunningError(errorContent)
-                  ? l10n.chatDataControlsResponseRunning
-                  : (errorContent != null && errorContent.isNotEmpty)
-                  ? errorContent
-                  // If no content, show a generic error message
-                  : 'An error occurred while generating this response.');
 
     return Container(
       padding: const EdgeInsets.all(Spacing.md),
@@ -2689,11 +2683,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final content = _displayedContent;
     if (!identical(_errorScanContent, content)) {
       _errorScanContent = content;
-      _errorScanResult =
-          content.contains('⚠️') ||
-          content.contains('Error') ||
-          content.contains('timeout') ||
-          content.contains('retry options');
+      _errorScanResult = assistantContentLooksLikeError(content);
     }
     return _errorScanResult;
   }
@@ -3204,8 +3194,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   Widget _buildVersionPager(List<int> indices) {
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
-    final position = indices.indexOf(_activeVersionIndex);
-    final current = position < 0 ? indices.length - 1 : position;
+    final current = assistantVersionPagerPosition(indices, _activeVersionIndex);
 
     return Row(
       key: const ValueKey<String>('assistant-version-pager'),
@@ -3346,11 +3335,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   }
 
   Widget _buildFollowUpSuggestions(List<String> suggestions) {
-    // A follow-up is a send; another user's chat offers none.
-    final shouldShow =
-        widget.showFollowUps && !widget.readOnly && suggestions.isNotEmpty;
-
-    if (!shouldShow) {
+    if (suggestions.isEmpty) {
       return const SizedBox.shrink(key: ValueKey('follow-ups-empty'));
     }
 

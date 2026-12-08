@@ -58,7 +58,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
-    show isTerminalAgentModelId, terminalAgentDisplayName;
+    show isTerminalAgentModelId;
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
 
 import '../../direct_connections/widgets/direct_mcp_message_interactions.dart';
@@ -100,8 +100,6 @@ import '../../navigation/providers/chat_back_provider.dart';
 import '../../navigation/utils/chat_list_back.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
-import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart'
-    show installedModelLogoCatalog;
 import 'package:conduit_core/utils/model_display_name.dart';
 import 'package:conduit_core/utils/user_display_name.dart'
     show deriveGreetingName;
@@ -163,6 +161,7 @@ import '../../../shared/utils/ui_utils.dart';
 import 'package:conduit_core/features/chat/views/chat_bottom_anchor_controller.dart';
 import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import '../widgets/streaming_turn_footer.dart';
 import '../widgets/openwebui_prompt_overlay.dart';
@@ -4065,7 +4064,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         : latestMessage;
     if (displayedMessage.statusHistory.length <
             latestMessage.statusHistory.length &&
-        debugCanCollapseGroupedAssistantRowForTesting(
+        canCollapseGroupedAssistantRow(
           displayedMessage,
           showModelHeader: rowMetadata.showModelHeader,
           showActionBar: rowMetadata.showActionBar,
@@ -4147,7 +4146,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             const <ChatStatusUpdate>[],
       );
     }
-    final grouped = debugGroupHermesToolStatusesForTesting(histories);
+    final grouped = groupHermesToolStatuses(histories);
     final index = groupIds.indexOf(message.id);
     if (index < 0 || identical(grouped[index], message.statusHistory)) {
       return message;
@@ -5946,11 +5945,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 }
 
-/// A model name as shown above replies: a name someone chose as written, a
-/// raw id as its models.dev name or without its provider prefix.
-String _formatChatModelDisplayName(String name) =>
-    modelDisplayName(name: name, id: name, catalog: installedModelLogoCatalog);
-
 /// The SF Symbol for the Temporary Chat toggle in the chat header.
 @visibleForTesting
 String temporaryChatToolbarSymbol({required bool isTemporary}) =>
@@ -6014,300 +6008,6 @@ bool chatHeaderShowsTitle({
   if (currentlyShowing) return scrolledFromTop > 8.0;
   if (!contentOverflowsViewport) return false;
   return scrolledFromTop > 20.0;
-}
-
-({String? displayName, Model? matchedModel}) _resolveChatModelPresentation({
-  required String? rawModel,
-  String? fallbackModelName,
-  required List<Model>? models,
-  Map<String, Model>? modelLookup,
-}) {
-  final trimmedModel = rawModel?.trim();
-  final trimmedFallback = fallbackModelName?.trim();
-  final fallback = trimmedFallback == null || trimmedFallback.isEmpty
-      ? null
-      : trimmedFallback;
-  if (trimmedModel == null || trimmedModel.isEmpty) {
-    return (
-      displayName: fallback == null
-          ? null
-          : _formatChatModelDisplayName(fallback),
-      matchedModel: null,
-    );
-  }
-
-  final matched = modelLookup?[trimmedModel];
-  if (matched != null) {
-    return (displayName: displayNameForModel(matched), matchedModel: matched);
-  }
-
-  if (models != null && modelLookup == null) {
-    for (final model in models) {
-      if (model.id == trimmedModel || model.name == trimmedModel) {
-        return (displayName: displayNameForModel(model), matchedModel: model);
-      }
-    }
-  }
-
-  return (
-    // A coding agent's reply names the agent, as the picker does.
-    displayName:
-        terminalAgentDisplayName(trimmedModel) ??
-        _formatChatModelDisplayName(fallback ?? trimmedModel),
-    matchedModel: null,
-  );
-}
-
-String? _messageModelNameFallback(ChatMessage message) {
-  final raw = message.metadata?['modelName'] ?? message.metadata?['model_name'];
-  final value = raw?.toString().trim();
-  return value == null || value.isEmpty ? null : value;
-}
-
-Map<String, Model>? _buildChatModelLookup(
-  List<Model>? models, {
-  DirectModelRegistry? directModelRegistry,
-}) {
-  if (models == null || models.isEmpty) return null;
-  final lookup = <String, Model>{};
-  final trustedOpenWebUiWireModels = <String, Model>{};
-  for (final model in models) {
-    lookup[model.id] = model;
-    lookup[model.name] = model;
-    final binding = directModelRegistry?.resolve(model);
-    final wireModelId = binding?.source == DirectModelSource.openWebUi
-        ? binding?.openWebUiModelId
-        : null;
-    if (wireModelId != null && wireModelId.isNotEmpty) {
-      trustedOpenWebUiWireModels[wireModelId] = model;
-    }
-  }
-  // Apply trusted wire aliases after ordinary ids/names so a later untrusted
-  // same-id server model cannot replace the current direct binding.
-  lookup.addAll(trustedOpenWebUiWireModels);
-  return lookup;
-}
-
-List<({bool hasUserBelow, bool hasAssistantBelow})> _buildChatBubbleAdjacency(
-  List<ChatMessage> messages,
-) {
-  final result = List.filled(messages.length, (
-    hasUserBelow: false,
-    hasAssistantBelow: false,
-  ));
-
-  String? nextRelevantRole;
-  for (var i = messages.length - 1; i >= 0; i--) {
-    result[i] = (
-      hasUserBelow: nextRelevantRole == 'user',
-      hasAssistantBelow: nextRelevantRole == 'assistant',
-    );
-
-    final role = messages[i].role;
-    if (role == 'user' || role == 'assistant') {
-      nextRelevantRole = role;
-    }
-  }
-
-  return result;
-}
-
-/// Whether an assistant row continues the response above it and so must not
-/// repeat the avatar + model name.
-///
-/// [openGroupModelName] is the display model of the response currently being
-/// grouped, or null when the row above was a user turn (or nothing). A
-/// null/blank model name never groups — unknown identity is not evidence of a
-/// shared speaker.
-@visibleForTesting
-bool debugAssistantRowContinuesGroupForTesting({
-  required String? openGroupModelName,
-  required String? displayModelName,
-}) {
-  final name = displayModelName?.trim();
-  final open = openGroupModelName?.trim();
-  if (name == null || name.isEmpty || open == null || open.isEmpty) {
-    return false;
-  }
-  return name == open;
-}
-
-/// One row's contribution to the grouped-response pass.
-typedef ChatGroupingRow = ({
-  bool isUser,
-  bool isSkipped,
-  bool hasVersions,
-  String? displayModelName,
-});
-
-/// Where a row sits in its grouped response: whether it paints the identity
-/// header, whether it owns the completion action bar, and which rows the bar
-/// acts on.
-typedef ChatGroupingPlacement = ({
-  bool showModelHeader,
-  bool showActionBar,
-  List<int> groupIndices,
-});
-
-/// Assigns every row to a grouped response and picks which member paints the
-/// header and which owns the action bar.
-///
-/// A single Hermes turn lands as several assistant messages. Repeating the
-/// avatar + model name and the copy/listen/regenerate bar for each one reads as
-/// several answers rather than one, so the first member carries the header and
-/// the last carries the bar. Across turns the header is shown only when the
-/// responding model differs from the last announced one.
-///
-/// [rows] is the transcript in display order. A row is `isSkipped` when it
-/// renders no response of its own — archived variants (zero-size placeholders)
-/// and restored Hermes decision cards. Skipped rows neither break a group nor
-/// own its bar; treating them as breaks would re-show a header mid-response.
-///
-/// A `hasVersions` row keeps its own bar so its version switcher stays
-/// reachable, and so acts as its own one-row action group. That does not
-/// affect the header pass: header suppression is decided by the model name
-/// alone, exactly as before grouped bars existed.
-///
-/// [followsUnloadedRows] says [rows] continue earlier rows not loaded yet. Its
-/// first answer is drawn as announced by them, as it will be once they arrive,
-/// so their arrival does not change its height.
-@visibleForTesting
-List<ChatGroupingPlacement> debugResolveAssistantGroupingForTesting(
-  List<ChatGroupingRow> rows, {
-  bool followsUnloadedRows = false,
-}) {
-  // Display model of the response currently being grouped; null once a user
-  // turn closes it. Drives header suppression only.
-  String? openGroupModelName;
-  // Model most recently announced by a header. Unlike [openGroupModelName] it
-  // survives user turns, so consecutive answers from the same model stay
-  // unlabeled and a header appears only when the responding model changes.
-  String? lastAnnouncedModelName;
-  if (followsUnloadedRows) {
-    for (final row in rows) {
-      if (row.isUser || row.isSkipped) continue;
-      lastAnnouncedModelName = row.displayModelName;
-      break;
-    }
-  }
-  // Members of the action group being accumulated. It tracks the header group
-  // except that a versioned row is always alone in its own.
-  var openActionGroup = <int>[];
-  final groupByIndex = List<List<int>>.filled(rows.length, const <int>[]);
-  final showModelHeader = List<bool>.filled(rows.length, false);
-  final ownsActionBar = List<bool>.filled(rows.length, false);
-
-  void closeActionGroup() {
-    if (openActionGroup.isEmpty) return;
-    final members = List<int>.unmodifiable(openActionGroup);
-    for (final index in members) {
-      groupByIndex[index] = members;
-    }
-    // The bar belongs at the bottom of the complete answer.
-    ownsActionBar[members.last] = true;
-    openActionGroup = <int>[];
-  }
-
-  for (var index = 0; index < rows.length; index++) {
-    final row = rows[index];
-    if (row.isUser) {
-      closeActionGroup();
-      openGroupModelName = null;
-      continue;
-    }
-    if (row.isSkipped) {
-      continue;
-    }
-
-    final continuesGroup = debugAssistantRowContinuesGroupForTesting(
-      openGroupModelName: openGroupModelName,
-      displayModelName: row.displayModelName,
-    );
-    showModelHeader[index] =
-        !continuesGroup &&
-        !debugAssistantRowContinuesGroupForTesting(
-          openGroupModelName: lastAnnouncedModelName,
-          displayModelName: row.displayModelName,
-        );
-    if (showModelHeader[index]) {
-      lastAnnouncedModelName = row.displayModelName;
-    }
-    // A versioned row can display a historical version from another model,
-    // which this pass cannot see, so the next answer must announce itself.
-    if (row.hasVersions) lastAnnouncedModelName = null;
-    openGroupModelName = row.displayModelName;
-
-    if (!continuesGroup || row.hasVersions) {
-      closeActionGroup();
-    }
-    openActionGroup.add(index);
-    if (row.hasVersions) {
-      closeActionGroup();
-    }
-  }
-  closeActionGroup();
-
-  return List<ChatGroupingPlacement>.unmodifiable([
-    for (var index = 0; index < rows.length; index++)
-      (
-        showModelHeader: showModelHeader[index],
-        showActionBar: ownsActionBar[index],
-        groupIndices: groupByIndex[index],
-      ),
-  ]);
-}
-
-/// Moves Hermes tool statuses from a grouped response onto its first tool row.
-/// Non-tool statuses stay on their original rows.
-@visibleForTesting
-List<List<ChatStatusUpdate>> debugGroupHermesToolStatusesForTesting(
-  List<List<ChatStatusUpdate>> histories,
-) {
-  final tools = <ChatStatusUpdate>[];
-  var owner = -1;
-  for (var index = 0; index < histories.length; index++) {
-    final rowTools = histories[index].where(_isHermesToolStatus).toList();
-    if (owner < 0 && rowTools.isNotEmpty) owner = index;
-    tools.addAll(rowTools);
-  }
-  if (tools.length < 2 || owner < 0) return histories;
-
-  return List<List<ChatStatusUpdate>>.unmodifiable([
-    for (var index = 0; index < histories.length; index++)
-      if (index != owner)
-        List<ChatStatusUpdate>.unmodifiable(
-          histories[index].where((status) => !_isHermesToolStatus(status)),
-        )
-      else
-        List<ChatStatusUpdate>.unmodifiable([
-          for (final status in histories[index])
-            if (!_isHermesToolStatus(status)) status,
-          ...tools,
-        ]),
-  ]);
-}
-
-bool _isHermesToolStatus(ChatStatusUpdate status) =>
-    status.action?.startsWith('hermes_tool_') ?? false;
-
-@visibleForTesting
-bool debugCanCollapseGroupedAssistantRowForTesting(
-  ChatMessage message, {
-  required bool showModelHeader,
-  required bool showActionBar,
-}) {
-  return !showModelHeader &&
-      !showActionBar &&
-      message.content.trim().isEmpty &&
-      (message.attachmentIds?.isEmpty ?? true) &&
-      (message.files?.isEmpty ?? true) &&
-      (message.output?.isEmpty ?? true) &&
-      (message.embeds?.isEmpty ?? true) &&
-      message.statusHistory.isEmpty &&
-      message.followUps.isEmpty &&
-      message.codeExecutions.isEmpty &&
-      message.sources.isEmpty &&
-      message.error == null;
 }
 
 @immutable
@@ -6554,7 +6254,7 @@ _ChatListStableLayoutSignature _buildChatListStableLayoutSignature(
       ..write('\u0000')
       ..write(message.model ?? '')
       ..write('\u0000')
-      ..write(_messageModelNameFallback(message) ?? '')
+      ..write(messageModelNameFallback(message) ?? '')
       ..write('\u0000')
       ..write(message.attachmentIds?.length ?? 0)
       ..write('\u0000')
@@ -6601,57 +6301,38 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
   HermesBotChatPresentation? hermesBot,
   bool followsUnloadedRows = false,
 }) {
-  final modelLookup = _buildChatModelLookup(
+  final modelLookup = chatModelLookup(
     models,
     directModelRegistry: directModelRegistry,
   );
-  final bubbleAdjacency = _buildChatBubbleAdjacency(messages);
   final rows = <_ChatRowLayoutMetadata>[];
   final indexByMessageId = <String, int>{};
-  final presentations = <({String? displayName, Model? matchedModel})>[];
-  final groupingRows = <ChatGroupingRow>[];
-
-  for (var index = 0; index < messages.length; index++) {
-    final message = messages[index];
-    final isUser = message.role == 'user';
-    final modelPresentation = !isUser && hermesBot != null
-        ? (displayName: hermesBot.title, matchedModel: null)
-        : _resolveChatModelPresentation(
-            rawModel: message.model,
-            fallbackModelName: _messageModelNameFallback(message),
-            models: models,
-            modelLookup: modelLookup,
-          );
-    presentations.add(modelPresentation);
-    groupingRows.add((
-      isUser: isUser,
-      // Archived variants render as zero-size placeholders, and restored
-      // decision cards carry no response text of their own, so neither breaks
-      // a grouped response nor is a candidate to host its action bar.
-      isSkipped:
-          !isUser &&
-          (message.metadata?['archivedVariant'] == true ||
-              message.metadata?['restoredDesktopDecision'] == true),
-      hasVersions: !isUser && message.versions.isNotEmpty,
-      displayModelName: modelPresentation.displayName,
-    ));
-  }
-
-  final grouping = debugResolveAssistantGroupingForTesting(
-    groupingRows,
+  final presentations = [
+    for (final message in messages)
+      transcriptRowModelPresentation(
+        message,
+        models: models,
+        modelLookup: modelLookup,
+        botTitle: hermesBot?.title,
+      ),
+  ];
+  final layouts = transcriptRowLayouts(
+    messages,
+    displayModelNames: [
+      for (final presentation in presentations) presentation.displayName,
+    ],
     followsUnloadedRows: followsUnloadedRows,
   );
 
   for (var index = 0; index < messages.length; index++) {
     final message = messages[index];
-    final isUser = message.role == 'user';
     indexByMessageId[message.id] = index;
 
     final modelPresentation = presentations[index];
     final versionModelNames = <String?>[];
     final versionModelIconUrls = <String?>[];
     for (final version in message.versions) {
-      final versionPresentation = _resolveChatModelPresentation(
+      final versionPresentation = chatModelPresentation(
         rawModel: version.model,
         fallbackModelName: version.modelName,
         models: models,
@@ -6669,12 +6350,7 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
       );
     }
 
-    final adjacency = bubbleAdjacency[index];
-    final isArchivedVariant =
-        !isUser && (message.metadata?['archivedVariant'] == true);
-    final showFollowUps =
-        !isUser && !adjacency.hasUserBelow && !adjacency.hasAssistantBelow;
-    final placement = grouping[index];
+    final layout = layouts[index];
 
     rows.add(
       _ChatRowLayoutMetadata(
@@ -6688,18 +6364,14 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
             ),
         versionModelNames: List<String?>.unmodifiable(versionModelNames),
         versionModelIconUrls: List<String?>.unmodifiable(versionModelIconUrls),
-        isArchivedVariant: isArchivedVariant,
-        showModelHeader: placement.showModelHeader,
-        showActionBar: placement.showActionBar,
+        isArchivedVariant: layout.isArchivedVariant,
+        showModelHeader: layout.showModelHeader,
+        showActionBar: layout.showActionBar,
         groupMessageIds: List<String>.unmodifiable([
-          for (final member in placement.groupIndices) messages[member].id,
+          for (final member in layout.groupIndices) messages[member].id,
         ]),
-        replacesArchivedAssistant:
-            !isUser &&
-            index > 0 &&
-            messages[index - 1].role == 'assistant' &&
-            (messages[index - 1].metadata?['archivedVariant'] == true),
-        showFollowUps: showFollowUps,
+        replacesArchivedAssistant: layout.replacesArchivedAssistant,
+        showFollowUps: layout.showFollowUps,
       ),
     );
   }
