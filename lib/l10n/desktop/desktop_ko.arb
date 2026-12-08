@@ -2624,7 +2624,7 @@
   "desktopAdminAppsHelp": "관리자가 외부 앱을 Open WebUI에 연결할 수 있습니다.",
   "desktopAdminCalendar": "캘린더",
   "desktopAdminCalendarHelp": "캘린더를 사용할 수 있습니다.",
-  "desktopAdminCalendarOff": "캘린더가 꺼져 있는 동안 시각이 된 알림은 그때도, 나중에도 보내지지 않습니다.",
+  "desktopAdminCalendarOff": "캘린더가 꺼져 있는 동안에는 알림이 보내지지 않습니다. 그동안 시작되는 일정의 알림은 나중에도 보내지지 않습니다.",
   "desktopAdminAutomations": "자동화",
   "desktopAdminAutomationsHelp": "자동화를 만들고 실행할 수 있습니다.",
   "desktopAdminAutomationsOff": "자동화가 꺼져 있는 동안에는 아무것도 실행되지 않고, 웹훅 호출은 거부되며 보관되지 않습니다. 다시 켜면 실행 시각이 지난 자동화가 각각 한 번 실행됩니다.",

@@ -2624,7 +2624,7 @@
   "desktopAdminAppsHelp": "Správcovia môžu k Open WebUI pripojiť externé aplikácie.",
   "desktopAdminCalendar": "Kalendár",
   "desktopAdminCalendarHelp": "Ľudia môžu používať kalendár.",
-  "desktopAdminCalendarOff": "Upozornenia, ktoré nastanú, keď je kalendár vypnutý, sa neodošlú, ani vtedy, ani neskôr.",
+  "desktopAdminCalendarOff": "Kým je kalendár vypnutý, upozornenia sa neodosielajú. Upozornenie na udalosť, ktorá sa začne, keď je vypnutý, sa neodošle nikdy.",
   "desktopAdminAutomations": "Automatizácie",
   "desktopAdminAutomationsHelp": "Ľudia môžu vytvárať a spúšťať automatizácie.",
   "desktopAdminAutomationsOff": "Kým sú automatizácie vypnuté, nič sa nespúšťa a volania webhookov sa odmietajú a neuchovávajú. Po zapnutí sa každá automatizácia, na ktorú prišiel rad, spustí raz.",
