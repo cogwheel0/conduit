@@ -212,6 +212,9 @@ public struct DrawerShown: Equatable, Sendable {
   /// The destinations the sidebar offers besides its chats, in its order:
   /// `hermes`, `notes`, `terminal`, `channels`, by the core's tab rule.
   public var destinations: [String]
+  /// The history the sliding sidebar shows, `chats` or `hermes`
+  /// (`sidebarSelectedHistoryTabProvider`): the switcher's choice.
+  public var history: String
   /// The sidebar profile button's image as its native glass button draws
   /// it (PNG, a 44 pt canvas); nil while it loads.
   public var profileImage: Data?
@@ -226,6 +229,7 @@ public struct DrawerShown: Equatable, Sendable {
     folderId: String? = nil,
     destination: String? = nil,
     destinations: [String] = [],
+    history: String = "chats",
     profileImage: Data? = nil,
     pageCornerRadius: Double = 36,
     pageColor: UInt32 = 0xFFFF_FFFF,
@@ -235,6 +239,7 @@ public struct DrawerShown: Equatable, Sendable {
     self.folderId = folderId
     self.destination = destination
     self.destinations = destinations
+    self.history = history
     self.profileImage = profileImage
     self.pageCornerRadius = pageCornerRadius
     self.pageColor = pageColor
@@ -253,6 +258,10 @@ public enum DrawerHandOff: Equatable, Sendable {
   case openDestination(String)
   /// The app's share sheet for the chat with this id.
   case shareChat(String)
+  /// The Hermes session with this id, as `hermes.sessions` gives it.
+  case openHermesSession(String)
+  /// A new chat with Hermes, as the Hermes history's New Chat starts one.
+  case newHermesChat
 }
 
 /// How the app took a hand-off.

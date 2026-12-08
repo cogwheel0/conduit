@@ -5126,7 +5126,7 @@
   },
   "hermesShowScheduledRuns": "Geplande uitvoeringen tonen",
   "hermesShowScheduledRunsDescription": "Elke uitvoering van een geplande agent start een eigen chat. Zet dit uit om die chats uit de Hermes-lijst weg te laten. Vastgepinde chats blijven staan.",
-  "hermesScheduledRunsHidden": "{count, plural, =1{1 geplande uitvoering verborgen} other{{count} geplande uitvoeringen verborgen}}",
+  "hermesScheduledRunsHidden": "{count, plural, one{1 geplande uitvoering verborgen} other{{count} geplande uitvoeringen verborgen}}",
   "@hermesScheduledRunsHidden": {
     "placeholders": {
       "count": {
@@ -5398,7 +5398,7 @@
   "labsArchivedChats": "Native gearchiveerde chats",
   "labsFooter": "Probeer native versies van sommige schermen. Ze kunnen veranderen of verdwijnen. Hermes-sessies houden hun eigen lijst Gearchiveerd.",
   "labsChatList": "Native chatlijst",
-  "labsChatListFooter": "Deze chatlijst is nieuw. Zolang Hermes je enige backend is, blijft de zijbalk zoals hij is.",
+  "labsChatListFooter": "Deze chatlijst is nieuw. De Hermes-geschiedenis mist nog ‘Geplande agents’, ‘Bots’, ‘Ruimtes’ en ‘Verbinding wisselen’; zet dit uit om ze terug te krijgen. Zolang Hermes je enige backend is, blijft de zijbalk zoals hij is.",
   "chatListSectionExpanded": "Uitgevouwen",
   "chatListSectionCollapsed": "Ingevouwen",
   "archivedChatsEmpty": "Geen gearchiveerde chats",

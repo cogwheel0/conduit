@@ -51,6 +51,34 @@ List<HermesSessionSummary> hermesSessionsMatchingTitle(
   ];
 }
 
+/// The sessions this device hid from the lists of [service]'s connection:
+/// no Hermes list shows them, and neither the gateway's search nor a list
+/// read while one was being hidden leaves them out.
+Set<String> hermesSessionsHiddenHere(HermesBackendService? service) {
+  if (service == null) return const {};
+  final scope = hermesSetAsideScope(service.config);
+  return {
+    for (final record in HermesSetAsideSessionStore.forScope(scope))
+      if (record.kind == HermesSetAsideKind.hidden) record.sessionId,
+  };
+}
+
+/// What a search of titles finds where the gateway cannot search: the
+/// [listed] chats (its list and archived ones) whose titles hold [query],
+/// leaving out [hiddenHere] and, unless [showScheduled], scheduled runs.
+List<HermesSessionSummary> hermesSessionTitleMatches(
+  Iterable<HermesSessionSummary> listed,
+  String query, {
+  required bool showScheduled,
+  required Set<String> hiddenHere,
+}) => hermesSessionsMatchingTitle(
+  hermesListedSessions([
+    for (final session in listed)
+      if (!hiddenHere.contains(session.id)) session,
+  ], showScheduled: showScheduled),
+  query,
+);
+
 /// The gateway's own search for a query, from [service]: its hits, or why
 /// it gave none.
 typedef _GatewayAnswer = ({
@@ -129,28 +157,17 @@ final hermesSessionSearchProvider = Provider.autoDispose
             ? AsyncError(answer.error!, answer.stackTrace!)
             : const AsyncLoading();
       }
-      final scope = service == null
-          ? null
-          : hermesSetAsideScope(service.config);
-      // No Hermes list shows a hidden chat; this device remembers the ones it
-      // hid, and neither the gateway's search nor a list read while hiding
-      // one failed leaves them out.
-      final setAside = {
-        if (scope != null)
-          for (final record in HermesSetAsideSessionStore.forScope(scope))
-            record.sessionId: record.kind,
-      };
-      bool hidden(String id) => setAside[id] == HermesSetAsideKind.hidden;
+      final hiddenHere = hermesSessionsHiddenHere(service);
+      bool hidden(String id) => hiddenHere.contains(id);
       if (value.kind != HermesSessionSearchKind.fullText) {
         return AsyncData(
           HermesSessionSearchResult(
             kind: value.kind,
-            sessions: hermesSessionsMatchingTitle(
-              hermesListedSessions([
-                for (final session in listed)
-                  if (!hidden(session.id)) session,
-              ], showScheduled: showScheduled),
+            sessions: hermesSessionTitleMatches(
+              listed,
               query,
+              showScheduled: showScheduled,
+              hiddenHere: hiddenHere,
             ),
           ),
         );

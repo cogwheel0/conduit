@@ -540,6 +540,8 @@
   "hermesSessionSearch": "HermesSessionSearch",
   "hermesSessionSearchHitDto": "HermesSessionSearchHitDto",
   "hermesSessionSearchResults": "HermesSessionSearchResults",
+  "hermesSessionSearchTitles": "HermesSessionSearch",
+  "hermesSessionSearchTitlesOnly": "HermesSessionSearchResults",
   "hermesSessionSearchUnavailable": "HermesSessionSearchResults",
   "hermesSessionUnread": "HermesSessionDto",
   "hermesSessionUpdate": "HermesSessionUpdate",

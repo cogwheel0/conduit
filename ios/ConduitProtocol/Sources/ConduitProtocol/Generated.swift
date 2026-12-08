@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.126.0"
+public let protocolVersion = "1.127.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -20440,6 +20440,10 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
   public var chatId: String
   public var title: String
   public var preview: String?
+  /// What a list names it, by the phone's rule (`hermesSessionListTitle`):
+  /// its title, else its preview's first line. Null with neither: the
+  /// window's own word for an untitled chat.
+  public var listTitle: String?
   public var updatedAtMs: Int?
   /// Kept at the top of the list, however old.
   public var pinned: Bool
@@ -20462,6 +20466,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     chatId: String,
     title: String = "",
     preview: String? = nil,
+    listTitle: String? = nil,
     updatedAtMs: Int? = nil,
     pinned: Bool = false,
     archived: Bool = false,
@@ -20474,6 +20479,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     self.chatId = chatId
     self.title = title
     self.preview = preview
+    self.listTitle = listTitle
     self.updatedAtMs = updatedAtMs
     self.pinned = pinned
     self.archived = archived
@@ -20488,6 +20494,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     case chatId
     case title
     case preview
+    case listTitle
     case updatedAtMs
     case pinned
     case archived
@@ -20503,6 +20510,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
     self.preview = try container.decodeIfPresent(String.self, forKey: .preview)
+    self.listTitle = try container.decodeIfPresent(String.self, forKey: .listTitle)
     self.updatedAtMs = try container.decodeIfPresent(Int.self, forKey: .updatedAtMs)
     self.pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
     self.archived = try container.decodeIfPresent(Bool.self, forKey: .archived) ?? false
@@ -20518,6 +20526,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.title, forKey: .title)
     try container.encodeIfPresent(self.preview, forKey: .preview)
+    try container.encodeIfPresent(self.listTitle, forKey: .listTitle)
     try container.encodeIfPresent(self.updatedAtMs, forKey: .updatedAtMs)
     try container.encode(self.pinned, forKey: .pinned)
     try container.encode(self.archived, forKey: .archived)
@@ -20756,30 +20765,40 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
 public struct HermesSessionSearch: Codable, Equatable, Sendable {
   public var query: String
   public var limit: Int
+  /// Search as the phone's list does: where the gateway cannot search (no
+  /// search, or unreachable), answer with the listed sessions whose titles
+  /// hold [query] and say so in [HermesSessionSearchResults.titlesOnly];
+  /// and leave out the sessions this device hid.
+  public var matchTitles: Bool
 
   public init(
     query: String,
-    limit: Int = 20
+    limit: Int = 20,
+    matchTitles: Bool = false
   ) {
     self.query = query
     self.limit = limit
+    self.matchTitles = matchTitles
   }
 
   private enum CodingKeys: String, CodingKey {
     case query
     case limit
+    case matchTitles
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.query = try container.decode(String.self, forKey: .query)
     self.limit = try container.decodeIfPresent(Int.self, forKey: .limit) ?? 20
+    self.matchTitles = try container.decodeIfPresent(Bool.self, forKey: .matchTitles) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.query, forKey: .query)
     try container.encode(self.limit, forKey: .limit)
+    try container.encode(self.matchTitles, forKey: .matchTitles)
   }
 }
 
@@ -20793,19 +20812,23 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
   /// The words around the match, as the gateway's index produced them.
   public var snippet: String?
   public var updatedAtMs: Int?
+  /// Set aside in the list's Archived row: its menu offers Unarchive.
+  public var archived: Bool
 
   public init(
     sessionId: String,
     chatId: String,
     title: String = "",
     snippet: String? = nil,
-    updatedAtMs: Int? = nil
+    updatedAtMs: Int? = nil,
+    archived: Bool = false
   ) {
     self.sessionId = sessionId
     self.chatId = chatId
     self.title = title
     self.snippet = snippet
     self.updatedAtMs = updatedAtMs
+    self.archived = archived
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -20814,6 +20837,7 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
     case title
     case snippet
     case updatedAtMs
+    case archived
   }
 
   public init(from decoder: Decoder) throws {
@@ -20823,6 +20847,7 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
     self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
     self.snippet = try container.decodeIfPresent(String.self, forKey: .snippet)
     self.updatedAtMs = try container.decodeIfPresent(Int.self, forKey: .updatedAtMs)
+    self.archived = try container.decodeIfPresent(Bool.self, forKey: .archived) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -20832,6 +20857,7 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
     try container.encode(self.title, forKey: .title)
     try container.encodeIfPresent(self.snippet, forKey: .snippet)
     try container.encodeIfPresent(self.updatedAtMs, forKey: .updatedAtMs)
+    try container.encode(self.archived, forKey: .archived)
   }
 }
 
@@ -20839,32 +20865,78 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
 public struct HermesSessionSearchResults: Codable, Equatable, Sendable {
   public var hits: [HermesSessionSearchHitDto]
   /// False when no Hermes connection in use can search its sessions (none
-  /// is set up, or its gateway has no search): the hits say nothing.
+  /// is set up, or its gateway has no search): the hits say nothing,
+  /// unless [titlesOnly] says they are title matches.
   public var offered: Bool
+  /// Set when [HermesSessionSearch.matchTitles] was asked and the hits
+  /// are the listed sessions whose titles match, and why: the gateway
+  /// has no search, or could not be reached.
+  public var titlesOnly: HermesSearchTitlesOnly?
 
   public init(
     hits: [HermesSessionSearchHitDto] = [],
-    offered: Bool = false
+    offered: Bool = false,
+    titlesOnly: HermesSearchTitlesOnly? = nil
   ) {
     self.hits = hits
     self.offered = offered
+    self.titlesOnly = titlesOnly
   }
 
   private enum CodingKeys: String, CodingKey {
     case hits
     case offered
+    case titlesOnly
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.hits = try container.decodeIfPresent([HermesSessionSearchHitDto].self, forKey: .hits) ?? []
     self.offered = try container.decodeIfPresent(Bool.self, forKey: .offered) ?? false
+    self.titlesOnly = try container.decodeIfPresent(HermesSearchTitlesOnly.self, forKey: .titlesOnly)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.hits, forKey: .hits)
     try container.encode(self.offered, forKey: .offered)
+    try container.encodeIfPresent(self.titlesOnly, forKey: .titlesOnly)
+  }
+}
+
+/// Why a Hermes session search matched titles only.
+public enum HermesSearchTitlesOnly: Codable, Hashable, Sendable {
+  /// The connection has no session search.
+  case noServerSearch
+  /// The gateway's search could not be reached.
+  case unreachable
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "noServerSearch": self = .noServerSearch
+    case "unreachable": self = .unreachable
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .noServerSearch: return "noServerSearch"
+    case .unreachable: return "unreachable"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
   }
 }
 

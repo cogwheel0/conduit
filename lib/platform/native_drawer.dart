@@ -42,6 +42,9 @@ class NativeDrawerHandOffs {
     required this.openDestination,
     required this.resolveSharedChat,
     required this.shareChat,
+    required this.openHermesSession,
+    required this.newHermesChat,
+    required this.selectHistory,
     this.whereShown,
   });
 
@@ -78,6 +81,19 @@ class NativeDrawerHandOffs {
 
   /// Shows the share sheet for [chat], as the sidebar's menu does.
   final void Function(Conversation chat) shareChat;
+
+  /// Opens the Hermes session with this id, as its row in the sidebar's
+  /// Hermes history does: committed, cancelled when a newer open came first,
+  /// failed when it did not open (the person was told).
+  final Future<PlatformNativeDrawerHandOffOutcome> Function(String sessionId)
+  openHermesSession;
+
+  /// Starts a chat with Hermes, as the Hermes history's New Chat does.
+  final Future<PlatformNativeDrawerHandOffOutcome> Function() newHermesChat;
+
+  /// Shows [history], [SidebarTabId.chats] or [SidebarTabId.hermes], in
+  /// the sliding sidebar, as its switcher does.
+  final void Function(SidebarTabId history) selectHistory;
 
   /// What Flutter shows, compared by `==`: a lookup that has to wait is
   /// dropped when this changed meanwhile, as `NativeScreens.present` does.
@@ -117,6 +133,9 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   /// The chat open in Flutter, and the destinations the sidebar offers.
   String? _chatId;
   List<SidebarTabId> _destinations = const [];
+
+  /// The history the sliding sidebar shows, which the switcher shows too.
+  SidebarTabId _history = SidebarTabId.chats;
 
   /// The profile button's image, and the pushed page's look, until the
   /// shell says otherwise: the layout's own fallback radius, white and black.
@@ -164,6 +183,13 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
     _tellShown();
   }
 
+  /// The history the sliding sidebar shows: [SidebarTabId.chats] or
+  /// [SidebarTabId.hermes].
+  void showHistory(SidebarTabId history) {
+    _history = history;
+    _tellShown();
+  }
+
   /// The sidebar profile button's image, as its native glass button draws
   /// it; null while it loads or with no account to show.
   void showProfile(Uint8List? image) {
@@ -200,6 +226,7 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
           : null,
       destination: destination == SidebarTabId.chats ? null : destination.name,
       destinations: [for (final destination in _destinations) destination.name],
+      history: _history.name,
       profileImage: _profileImage,
       pageCornerRadius: _pageCornerRadius,
       pageColor: _pageColor,
@@ -308,6 +335,16 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   void archivedShown(bool shown) => archivedShowing.value = shown;
 
   @override
+  void historySelected(String history) {
+    final tab = switch (history) {
+      'chats' => SidebarTabId.chats,
+      'hermes' => SidebarTabId.hermes,
+      _ => null,
+    };
+    if (tab != null) handOffs?.selectHistory(tab);
+  }
+
+  @override
   void closed() {
     _shown = false;
     _dragging = false;
@@ -391,6 +428,15 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
             return PlatformNativeDrawerHandOffOutcome.failed;
           }
           return handOffs.openDestination(destination);
+        case PlatformNativeDrawerHandOffKind.openHermesSession:
+          final sessionId = request.id;
+          if (sessionId == null || sessionId.isEmpty) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          return await handOffs.openHermesSession(sessionId);
+        case PlatformNativeDrawerHandOffKind.newHermesChat:
+          return await handOffs.newHermesChat();
       }
     } on Object catch (error, stackTrace) {
       _logFailure('hand-off', error, stackTrace);

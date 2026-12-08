@@ -1,0 +1,620 @@
+import Combine
+import ConduitProtocol
+import Foundation
+
+/// What a Hermes session's row offers, in the order of the Flutter
+/// sidebar's menu (`hermes_session_tile.dart`).
+public enum HermesRowAction: Hashable, Sendable {
+  case pin, unpin, archive, unarchive, hide, fork, rename, delete
+}
+
+/// The menu of `session`'s row: everything, but Pin on an archived one,
+/// which Hermes would keep listing.
+public func hermesRowActions(_ session: HermesSessionDto) -> [HermesRowAction] {
+  var actions: [HermesRowAction] = []
+  if !session.archived { actions.append(session.pinned ? .unpin : .pin) }
+  actions += [session.archived ? .unarchive : .archive, .hide, .fork, .rename, .delete]
+  return actions
+}
+
+/// An action on a session that did not happen, to say so.
+public enum HermesActionFailure: Equatable, Sendable {
+  /// Pin, archive or hide, or undoing one.
+  case update
+  case fork, rename, delete
+  /// A pull to refresh failed with the list already shown.
+  case refresh
+}
+
+/// What an action that did happen has to say: a hidden session is found in
+/// Hermes settings, as the Flutter sidebar says.
+public enum HermesActionNotice: Equatable, Sendable {
+  case hidden
+}
+
+/// A session as a row draws it.
+public struct HermesSessionLine: Equatable, Sendable {
+  public let session: HermesSessionDto
+  /// The session Flutter shows under the drawer: tinted.
+  public let selected: Bool
+  /// Picked here, and Flutter has not yet said how its opening went.
+  public let opening: Bool
+  /// A search hit, listed flat.
+  public var inSearch = false
+
+  /// The row's name, as the protocol gives it by the phone's rule; nil for
+  /// the list's own word for an untitled chat.
+  public var title: String? { session.listTitle }
+  /// The pin shows on every pinned session, in Pinned too, as the Flutter
+  /// sidebar's Hermes rows have it.
+  public var showsPin: Bool { session.pinned }
+  /// The spinner: opening, or a reply being written in it. No unread dot:
+  /// the Flutter sidebar's Hermes rows draw none.
+  public var busy: Bool { opening || session.running }
+  public var actions: [HermesRowAction] { hermesRowActions(session) }
+}
+
+/// One row of the Hermes sessions list.
+public enum HermesListRow: Equatable, Identifiable, Sendable {
+  /// A section's header with its count; `open` nil for one that does not
+  /// open and close, `count` nil for none.
+  case header(HermesListSection.Kind, count: Int?, open: Bool?)
+  case session(HermesSessionLine)
+  /// How many scheduled runs the list leaves out, with Show.
+  case hiddenRuns(count: Int)
+  /// The archived sessions could not be read, with Retry.
+  case archivedFailed
+  /// No session to list.
+  case empty
+  /// A search matched titles only, and why.
+  case titlesOnly(HermesSearchTitlesOnly)
+  /// What a search has to say instead of hits: on its way, none, failed.
+  case searchStatus(HermesSessionsModel.SearchState)
+
+  public var id: String {
+    switch self {
+    case .header(let kind, _, _): "header:\(kind.rawValue)"
+    case .session(let line) where line.inSearch: "hit:\(line.session.id)"
+    case .session(let line): "session:\(line.session.id)"
+    case .hiddenRuns: "hiddenRuns"
+    case .archivedFailed: "archivedFailed"
+    case .empty: "empty"
+    case .titlesOnly: "titlesOnly"
+    case .searchStatus: "search:status"
+    }
+  }
+}
+
+/// A section of the Hermes sessions list, in the Flutter sidebar's order.
+public struct HermesListSection: Equatable, Identifiable, Sendable {
+  public enum Kind: String, Hashable, Sendable {
+    case pinned, conversations, hiddenRuns, archived, empty, search
+  }
+
+  public let kind: Kind
+  public let rows: [HermesListRow]
+
+  public var id: Kind { kind }
+}
+
+/// The sidebar's Hermes history as the native drawer shows it, as the
+/// Flutter sidebar's Hermes tab does (`hermes_sessions_tab.dart`): Pinned,
+/// Conversations, the scheduled runs left out, and Archived, closed until
+/// opened, from `hermes.sessions`, listed again on `hermes.changed`. It is
+/// read once the history first shows (`activate`), so a drawer that shows
+/// only chats asks the gateway nothing. Hermes lists one page, as the
+/// Flutter tab does: nothing pages in.
+///
+/// Only the newest answer is shown, and changes that arrive together cost
+/// one list, as in `ChatListModel`. Picking a session hands it to Flutter
+/// (`handOff`).
+@MainActor
+public final class HermesSessionsModel: ObservableObject {
+  /// Where a search stands: none typed, the first answer on its way, hits
+  /// shown, none found, or the search failed.
+  public enum SearchState: Equatable, Sendable { case idle, searching, results, empty, failed }
+
+  public enum Content: Equatable, Sendable {
+    case loading
+    case failed(ErrorCode)
+    /// The host would not open a session: Retry reconnects when `canRetry`.
+    case unreachable(canRetry: Bool)
+    case rows
+  }
+
+  @Published public private(set) var sections: [HermesListSection] = []
+  @Published public private(set) var loaded = false
+  @Published public private(set) var connection: HostConnectionState
+  @Published public private(set) var loadError: ErrorCode?
+  @Published public private(set) var searchState = SearchState.idle
+  /// The last action that did not happen; the screen clears it once said.
+  @Published public var failure: HermesActionFailure?
+  /// What the last action has to say; the screen clears it once said.
+  @Published public var notice: HermesActionNotice?
+  /// The rows, by id, whose content differs from the last publish.
+  public private(set) var changedRows: Set<String> = []
+
+  /// The chat Flutter shows under the drawer, as `chats.list` and
+  /// `HermesSessionDto.chatId` name it.
+  public var shownChatId: String? {
+    didSet { if shownChatId != oldValue { republish() } }
+  }
+
+  /// Asks Flutter to do what a tap asks for, and says how it went.
+  public var handOff: ((DrawerHandOff) async -> DrawerHandOffOutcome)?
+
+  /// How long typing must pause before Hermes is asked, as the Flutter
+  /// sidebar's Hermes tab waits.
+  static let searchDelay = Duration.milliseconds(300)
+  /// The most hits asked for (`kHermesSessionSearchLimit`).
+  static let searchLimit = 50
+
+  private let client: ScreenHostClient?
+  private let wait: @MainActor (Duration) async -> Void
+  private var watching: AnyObject?
+  /// Shown at least once: from then on it follows the host.
+  private var active = false
+
+  private var list: HermesSessions?
+  private var archivedOpen = false
+  private var rowsByID: [String: HermesListRow] = [:]
+  private var opening: String?
+  private var opens = 0
+  /// Sessions an archive, hide or delete from here takes off, kept off
+  /// until it has answered: put back if it failed.
+  private var departing: Set<String> = []
+
+  private var query = ""
+  private var results = HermesSessionSearchResults()
+  private var searches = 0
+  private var searching: Task<Void, Never>?
+
+  private var sent = 0
+  private var shownAnswer = 0
+  private var listing: Task<Void, Never>?
+  private var listAgain = false
+
+  public init(
+    client: ScreenHostClient?,
+    shownChatId: String? = nil,
+    wait: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+  ) {
+    self.client = client
+    self.shownChatId = shownChatId
+    self.wait = wait
+    connection = client?.state ?? .idle
+    watching = client?.watch { [weak self] event in self?.take(event) }
+  }
+
+  public var content: Content {
+    // A search shows its own rows and states, also over a list that failed.
+    if loaded || searchState != .idle { return .rows }
+    guard client != nil else { return .unreachable(canRetry: false) }
+    switch connection {
+    case .disconnected(.refused), .disconnected(.handshakeFailed):
+      return .unreachable(canRetry: true)
+    case .incompatible:
+      return .unreachable(canRetry: false)
+    default:
+      break
+    }
+    if let loadError { return .failed(loadError) }
+    return .loading
+  }
+
+  /// A row by its id, as last published.
+  public func row(_ id: String) -> HermesListRow? { rowsByID[id] }
+
+  /// The history shows: the list is read the first time.
+  public func activate() {
+    guard !active else { return }
+    active = true
+    if connection == .connected { relist() }
+  }
+
+  private func take(_ event: HostConnectionEvent) {
+    guard let client else { return }
+    if connection != client.state { connection = client.state }
+    guard active else { return }
+    switch event {
+    case .connected:
+      relist()
+      searchAgainSoon()
+    case .event(_, .success(.hermesChanged)):
+      relist()
+      searchAgainSoon()
+    default:
+      break
+    }
+  }
+
+  /// Retry: a session again where the host refused one, else the list.
+  public func retry() {
+    switch connection {
+    case .disconnected(.refused), .disconnected(.handshakeFailed):
+      client?.reconnect()
+    default:
+      relist()
+    }
+  }
+
+  /// The archived sessions' Retry: Hermes reads both lists again.
+  public func retryArchived() { relist() }
+
+  // MARK: Listing
+
+  /// Lists once the changes that arrive now have all arrived, or once more
+  /// after the list on its way.
+  private func relist() {
+    guard client != nil else { return }
+    listAgain = true
+    guard listing == nil else { return }
+    listing = Task {
+      while listAgain {
+        listAgain = false
+        await listOnce()
+      }
+      listing = nil
+    }
+  }
+
+  /// Waits for the list on its way, and any it asks for after it.
+  public func settled() async {
+    while let listing { await listing.value }
+  }
+
+  private func listOnce() async {
+    guard let client else { return }
+    sent += 1
+    let request = sent
+    do {
+      let answer = try await client.call(Methods.HermesSessions.self)
+      show(answer, answering: request)
+      if request >= shownAnswer, loadError != nil { loadError = nil }
+    } catch {
+      guard request > shownAnswer else { return }
+      loadError = (error as? RpcError)?.code ?? .internal
+    }
+  }
+
+  /// Pull to refresh: Hermes reads its lists again (`hermes.sessions` does
+  /// each time), then, with a query, the search; a failed read keeps the
+  /// rows and says so.
+  public func refresh() async {
+    switch connection {
+    case .disconnected(.refused), .disconnected(.handshakeFailed):
+      client?.reconnect()
+      return
+    default:
+      break
+    }
+    // The lists first, also during a search: a title match reads them.
+    relist()
+    await settled()
+    // The rows stay (the list's, or a search's over a list that never
+    // loaded), and a failed read does not change them: say it over them,
+    // as the Archived panel does.
+    if content == .rows, loadError != nil { failure = .refresh }
+    if !query.isEmpty { await searchNow() }
+  }
+
+  /// Opens or closes Archived, here only, as the Flutter sidebar does.
+  public func toggleArchived() {
+    archivedOpen.toggle()
+    republish()
+  }
+
+  /// Lists the scheduled runs again (Show Scheduled Runs, in the app's
+  /// settings, which the Flutter sidebar shares).
+  public func showScheduledRuns() async {
+    guard let client else { return }
+    _ = try? await client.call(
+      Methods.SettingsSet.self, AppSettingsPatch(hermesShowScheduledSessions: true))
+    relist()
+    await settled()
+  }
+
+  // MARK: Hand-offs
+
+  /// Hands session `id` to Flutter to open; its row spins until Flutter
+  /// says how it went.
+  public func open(_ id: String) async {
+    opens += 1
+    let pick = opens
+    opening = id
+    republish()
+    _ = await perform(.openHermesSession(id))
+    guard opens == pick else { return }
+    opening = nil
+    republish()
+  }
+
+  public func newChat() async { _ = await perform(.newHermesChat) }
+
+  private func perform(_ request: DrawerHandOff) async -> DrawerHandOffOutcome {
+    await handOff?(request) ?? .failed
+  }
+
+  // MARK: Search
+
+  /// Searches for `text` once typing pauses (`searchDelay`): Hermes's own
+  /// search, falling back to the listed titles where it cannot search, as
+  /// the Flutter sidebar's Hermes tab does. An empty query brings the list
+  /// back.
+  public func search(_ text: String) {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmed != query else { return }
+    query = trimmed
+    searches += 1
+    searching?.cancel()
+    guard !trimmed.isEmpty else {
+      results = HermesSessionSearchResults()
+      if searchState != .idle { searchState = .idle }
+      republish()
+      return
+    }
+    if searchState == .idle {
+      searchState = .searching
+      republish()
+    }
+    askSoon()
+  }
+
+  private func askSoon() {
+    let asked = searches
+    let wait = wait
+    searching = Task { [weak self] in
+      await wait(Self.searchDelay)
+      guard let self, asked == self.searches else { return }
+      await self.ask(asked)
+    }
+  }
+
+  /// Asked again once the changes that arrive now have paused: Hermes's
+  /// list changed, which its search may show.
+  private func searchAgainSoon() {
+    guard !query.isEmpty else { return }
+    searches += 1
+    searching?.cancel()
+    askSoon()
+  }
+
+  private func searchNow() async {
+    searches += 1
+    await ask(searches)
+  }
+
+  private func ask(_ asked: Int) async {
+    guard let client else { return }
+    let next: SearchState
+    do {
+      let answer = try await client.call(
+        Methods.HermesSessionsSearch.self,
+        HermesSessionSearch(query: query, limit: Self.searchLimit, matchTitles: true))
+      guard asked == searches else { return }
+      results = answer
+      next = answer.hits.isEmpty ? .empty : .results
+    } catch {
+      guard asked == searches else { return }
+      results = HermesSessionSearchResults()
+      next = .failed
+    }
+    if searchState != next { searchState = next }
+    republish()
+  }
+
+  // MARK: Actions
+
+  public func setPinned(_ id: String, _ pinned: Bool) async {
+    await change(id, failing: .update) {
+      try await $0.call(Methods.HermesSessionsUpdate.self, HermesSessionUpdate(id: id, pinned: pinned))
+    }
+  }
+
+  public func setArchived(_ id: String, _ archived: Bool) async {
+    await change(id, failing: .update, leaves: archived) {
+      try await $0.call(
+        Methods.HermesSessionsUpdate.self, HermesSessionUpdate(id: id, archived: archived))
+    }
+  }
+
+  /// Out of every list; Hermes settings' Hidden Chats has it.
+  public func hide(_ id: String) async {
+    let hidden = await change(id, failing: .update, leaves: true, offHits: true) {
+      try await $0.call(Methods.HermesSessionsUpdate.self, HermesSessionUpdate(id: id, hidden: true))
+    }
+    if hidden { notice = .hidden }
+  }
+
+  public func rename(_ id: String, to title: String) async {
+    let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    await change(id, failing: .rename) {
+      try await $0.call(Methods.HermesRenameSession.self, HermesRename(id: id, title: trimmed))
+    }
+  }
+
+  /// Asked once the person has confirmed it.
+  public func delete(_ id: String) async {
+    await change(id, failing: .delete, leaves: true, offHits: true) {
+      try await $0.call(Methods.HermesDeleteSession.self, HermesRef(id: id))
+    }
+  }
+
+  /// A copy to go on from, listed as Hermes lists it; it does not open, as
+  /// in the Flutter sidebar.
+  public func fork(_ id: String) async {
+    guard let client else { return }
+    do {
+      _ = try await client.call(Methods.HermesForkSession.self, HermesRef(id: id))
+    } catch {
+      failure = .fork
+      return
+    }
+    relist()
+    if !query.isEmpty { await searchNow() }
+  }
+
+  /// Runs an action on session `id` and shows the lists it answers with. A
+  /// session that `leaves` is off at once, and back if refused. A search
+  /// showing is asked again; a session gone from every list (`offHits`) is
+  /// off the hits too, as a change may overtake that search. Says whether
+  /// it happened.
+  @discardableResult
+  private func change(
+    _ id: String,
+    failing: HermesActionFailure,
+    leaves: Bool = false,
+    offHits: Bool = false,
+    _ call: (ScreenHostClient) async throws -> HermesSessions
+  ) async -> Bool {
+    guard let client else { return false }
+    if leaves {
+      departing.insert(id)
+      republish()
+    }
+    sent += 1
+    let request = sent
+    let answer: HermesSessions
+    do {
+      answer = try await call(client)
+    } catch {
+      if leaves {
+        departing.remove(id)
+        republish()
+      }
+      failure = failing
+      return false
+    }
+    if !show(answer, answering: request) { republish() }
+    if !query.isEmpty { await searchNow() }
+    if offHits {
+      results.hits.removeAll { $0.sessionId == id }
+      if searchState == .results, results.hits.isEmpty { searchState = .empty }
+    }
+    if leaves {
+      departing.remove(id)
+      republish()
+    }
+    return true
+  }
+
+  // MARK: Publishing
+
+  /// Shows `answer` unless a newer one is shown; says whether it did.
+  @discardableResult
+  private func show(_ answer: HermesSessions, answering request: Int) -> Bool {
+    guard request > shownAnswer else { return false }
+    shownAnswer = request
+    list = answer
+    publish()
+    return true
+  }
+
+  private func republish() {
+    guard list != nil || searchState != .idle else { return }
+    publish()
+  }
+
+  /// Sets only what changed: a list that repeats the rows publishes nothing.
+  private func publish() {
+    let next = searchState == .idle ? listRows() : searchRows()
+    var byID: [String: HermesListRow] = [:]
+    var changed: Set<String> = []
+    for section in next {
+      for row in section.rows {
+        byID[row.id] = row
+        if let old = rowsByID[row.id], old != row { changed.insert(row.id) }
+      }
+    }
+    if sections != next {
+      changedRows = changed
+      rowsByID = byID
+      sections = next
+    }
+    if list != nil, !loaded { loaded = true }
+  }
+
+  private func line(_ session: HermesSessionDto, inSearch: Bool = false) -> HermesListRow {
+    var line = HermesSessionLine(
+      session: session, selected: session.chatId == shownChatId, opening: session.id == opening)
+    line.inSearch = inSearch
+    return .session(line)
+  }
+
+  /// The sections, as `_sessionSlivers` in hermes_sessions_tab.dart builds
+  /// them.
+  private func listRows() -> [HermesListSection] {
+    guard let list else { return [] }
+    // A session once, as the later read (the archived one) has it: one that
+    // moved between the two reads, or across a page, is listed twice, and
+    // the collection view refuses a repeated row.
+    var seen = departing
+    let archived = list.archived.filter { seen.insert($0.id).inserted }
+    let sessions = list.sessions.filter { seen.insert($0.id).inserted }
+    let pinned = sessions.filter(\.pinned)
+    let recent = sessions.filter { !$0.pinned }
+    var sections: [HermesListSection] = []
+    if sessions.isEmpty, archived.isEmpty, !list.archivedFailed, list.hiddenScheduledRuns == 0 {
+      return [HermesListSection(kind: .empty, rows: [.empty])]
+    }
+    if !pinned.isEmpty {
+      sections.append(
+        HermesListSection(
+          kind: .pinned,
+          rows: [.header(.pinned, count: pinned.count, open: nil)] + pinned.map { line($0) }))
+    }
+    if !recent.isEmpty {
+      sections.append(
+        HermesListSection(
+          kind: .conversations,
+          rows: [.header(.conversations, count: recent.count, open: nil)] + recent.map { line($0) }))
+    }
+    if list.hiddenScheduledRuns > 0 {
+      sections.append(
+        HermesListSection(kind: .hiddenRuns, rows: [.hiddenRuns(count: list.hiddenScheduledRuns)]))
+    }
+    var archivedRows: [HermesListRow] = []
+    if !archived.isEmpty {
+      archivedRows.append(.header(.archived, count: archived.count, open: archivedOpen))
+      if archivedOpen { archivedRows += archived.map { line($0) } }
+    }
+    if list.archivedFailed {
+      if archived.isEmpty { archivedRows.append(.header(.archived, count: nil, open: nil)) }
+      archivedRows.append(.archivedFailed)
+    }
+    if !archivedRows.isEmpty {
+      sections.append(HermesListSection(kind: .archived, rows: archivedRows))
+    }
+    return sections
+  }
+
+  /// The search's hits, flat, each drawn as the list has the session where
+  /// it holds it, else as the hit names it; a note first when only titles
+  /// were matched.
+  private func searchRows() -> [HermesListSection] {
+    var rows: [HermesListRow] = []
+    if searchState == .results || searchState == .empty, let why = results.titlesOnly {
+      rows.append(.titlesOnly(why))
+    }
+    if searchState == .results {
+      // The archived copy of a session both reads list, as the list's rows.
+      let listed = (list?.archived ?? []) + (list?.sessions ?? [])
+      let known = Dictionary(listed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+      var seen: Set<String> = []
+      for hit in results.hits where !departing.contains(hit.sessionId) && seen.insert(hit.sessionId).inserted {
+        let session =
+          known[hit.sessionId]
+          ?? HermesSessionDto(
+            id: hit.sessionId, chatId: hit.chatId, title: hit.title,
+            listTitle: hit.title.isEmpty ? nil : hit.title, updatedAtMs: hit.updatedAtMs,
+            archived: hit.archived)
+        rows.append(line(session, inSearch: true))
+      }
+    }
+    if !rows.contains(where: { if case .session = $0 { true } else { false } }) {
+      rows.append(.searchStatus(searchState == .results ? .empty : searchState))
+    }
+    return [HermesListSection(kind: .search, rows: rows)]
+  }
+}
