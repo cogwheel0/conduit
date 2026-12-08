@@ -251,6 +251,15 @@ const String kReplyStillRunningMessage =
 bool isReplyStillRunningError(String? message) =>
     message?.trim() == kReplyStillRunningMessage;
 
+/// The error of a message a send refused while it prepared it, before
+/// anything went to a server: the question stays in the chat for Try Again.
+/// The apps show it in the user's language.
+const String kMessageNotSentMessage = "Your message wasn't sent. Try again.";
+
+/// Whether a stored reply error is [kMessageNotSentMessage].
+bool isMessageNotSentError(String? message) =>
+    message?.trim() == kMessageNotSentMessage;
+
 /// Ends the byte stream of a held completion whose saved reply was still not
 /// finished when Conduit stopped waiting for it: the server may still be
 /// writing it. The turn shows [kHeldReplyUnresolvedMessage] instead of closing

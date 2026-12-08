@@ -32,6 +32,11 @@
       "expected": "heldReplyStillRunning"
     },
     {
+      "name": "any backend: a message its send refused while preparing it",
+      "error": { "content": "Your message wasn't sent. Try again." },
+      "expected": "channelSendError"
+    },
+    {
       "name": "Open WebUI: a Tether relay that broke",
       "error": { "content": "relay closed", "relay": "interrupted" },
       "expected": "tetherRelayInterrupted"

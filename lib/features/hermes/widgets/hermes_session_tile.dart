@@ -548,12 +548,7 @@ Future<void> openHermesSessionReading(
     var hermesModel = hermesSyntheticModel(name: service.config.name);
     try {
       final models = await read(modelsProvider.future);
-      for (final model in models) {
-        if (isHermesModel(model)) {
-          hermesModel = model;
-          break;
-        }
-      }
+      hermesModel = hermesSessionChatModel(models) ?? hermesModel;
     } catch (_) {
       // The model list may not be ready in Hermes-only or degraded startup.
       // Keep the locally minted fallback so transport routing stays Hermes-safe.
