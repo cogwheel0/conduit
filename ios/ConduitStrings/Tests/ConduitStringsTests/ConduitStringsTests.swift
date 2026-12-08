@@ -19,15 +19,21 @@ final class ConduitStringsTests: XCTestCase {
     let strings = ConduitStrings(languageTag: "en")
     XCTAssertEqual(strings.localization, "en")
     let english = try englishTemplate()
-    // Every listed key is a property but the one with a count.
+    // Every listed key is a property but the ones with counts.
+    let counted: Set = ["hermesScheduledRunsHidden", "hermesSchedulesSummary"]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),
-      try listedKeys().filter { $0 != "hermesScheduledRunsHidden" })
+      try listedKeys().filter { !counted.contains($0) })
     XCTAssertEqual(strings.hermesScheduledRunsHidden(count: 1), "1 scheduled run hidden")
     XCTAssertEqual(strings.hermesScheduledRunsHidden(count: 3), "3 scheduled runs hidden")
     XCTAssertEqual(
       ConduitStrings(languageTag: "ru").hermesScheduledRunsHidden(count: 21),
       "Скрыт 21 запланированный запуск")
+    XCTAssertEqual(strings.hermesSchedulesSummary(active: 2, total: 1), "2 active · 1 schedule")
+    XCTAssertEqual(strings.hermesSchedulesSummary(active: 1, total: 3), "1 active · 3 schedules")
+    let polish = ConduitStrings(languageTag: "pl")
+    XCTAssertEqual(polish.hermesSchedulesSummary(active: 1, total: 1), "1 aktywny · 1 harmonogram")
+    XCTAssertEqual(polish.hermesSchedulesSummary(active: 5, total: 22), "5 aktywnych · 22 harmonogramy")
     for (key, accessor) in ConduitStrings.textAccessors {
       XCTAssertEqual(strings[keyPath: accessor], english[key], key)
     }
