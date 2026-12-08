@@ -100,8 +100,10 @@ ChatGroupingRow chatGroupingRowOf(
 /// alone, exactly as before grouped bars existed.
 ///
 /// [followsUnloadedRows] says [rows] continue earlier rows not loaded yet. Its
-/// first answer is drawn as announced by them, as it will be once they arrive,
-/// so their arrival does not change its height.
+/// first answer is drawn as if they had announced its model, which is
+/// usually so. It is a guess: when the last of them turns out to be another
+/// model's answer, the pass run again once they arrive gives that answer its
+/// header, and the row grows.
 List<ChatGroupingPlacement> resolveAssistantGrouping(
   List<ChatGroupingRow> rows, {
   bool followsUnloadedRows = false,
@@ -190,8 +192,11 @@ List<ChatGroupingPlacement> resolveAssistantGrouping(
 /// How one row of a transcript is laid out.
 ///
 /// [showModelHeader], [showActionBar] and [groupIndices] are its place in its
-/// grouped response ([resolveAssistantGrouping]). [showFollowUps] says it is
-/// the last user or assistant row, the only one that may offer follow-ups.
+/// grouped response ([resolveAssistantGrouping]). [showFollowUps] marks each
+/// row that is not the user's and has no user or assistant row below it:
+/// the last answer, and any other row after it. Only user and assistant rows
+/// count as below, so an answer followed by a `system` row is marked, and so
+/// is the `system` row.
 /// [isArchivedVariant] rows are drawn as a placeholder, and
 /// [replacesArchivedAssistant] marks the answer right after one.
 typedef TranscriptRowLayout = ({

@@ -1,10 +1,22 @@
 {
-  "about": "Shared cases for the rows of one grouped response (the core's groupHermesToolStatuses and canCollapseGroupedAssistantRow). In cases, histories lists each row's status lines in display order, given by action; a Hermes tool status is one whose action starts with hermes_tool_. Expected lists the actions each row shows afterwards; unchanged is true when the rows keep their histories as they were. In collapse, a row of a grouped response is drawn as nothing when it shows neither the header nor the bar and has nothing of its own to show: message gives what it holds (content, statusCount, fileCount, followUpCount, errorContent, and the counts of attachmentIds, output, embeds, codeExecutions and sources). Every name is invented.",
+  "about": "Shared cases for the rows of one grouped response (the core's groupHermesToolStatuses and canCollapseGroupedAssistantRow). In cases, histories lists each row's status lines in display order, each given by its action alone or as the whole line (action, description, done); a Hermes tool status is one whose action starts with hermes_tool_. Expected lists the lines each row shows afterwards, in the same form, and a moved line keeps everything it holds; unchanged is true when the rows keep their histories as they were. In collapse, a row of a grouped response is drawn as nothing when it shows neither the header nor the bar and has nothing of its own to show: message gives what it holds (content, statusCount, fileCount, followUpCount, errorContent, and the counts of attachmentIds, output, embeds, codeExecutions and sources). Every name is invented.",
   "cases": [
     {
       "name": "tool calls move onto the first row that has one, so no blank gap shows above",
-      "histories": [["hermes_tool_web_search"], ["reasoning", "hermes_tool_terminal"]],
-      "expected": [["hermes_tool_web_search", "hermes_tool_terminal"], ["reasoning"]],
+      "histories": [
+        [{ "action": "hermes_tool_web_search", "description": "web_search", "done": true }],
+        [
+          { "action": "reasoning", "description": "Thinking", "done": true },
+          { "action": "hermes_tool_terminal", "description": "terminal", "done": true }
+        ]
+      ],
+      "expected": [
+        [
+          { "action": "hermes_tool_web_search", "description": "web_search", "done": true },
+          { "action": "hermes_tool_terminal", "description": "terminal", "done": true }
+        ],
+        [{ "action": "reasoning", "description": "Thinking", "done": true }]
+      ],
       "unchanged": false
     },
     {
