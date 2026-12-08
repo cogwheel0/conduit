@@ -304,18 +304,21 @@ impl NavigationStore {
         if from == to {
             return;
         }
+        // A stored chat, or a Hermes session's (Hermes moved its running
+        // answer to another session). A new Hermes chat's first answer names
+        // its session: the sidebar's row for it is selected from then on.
+        let moved = |step: &Selection| step.chat_id().as_deref() == Some(from);
+        let to = match hermes_session_of(to) {
+            Some(session) => Selection::Area(AreaItem::HermesSession(session.to_string())),
+            None => Selection::Chat(to.to_string()),
+        };
         for step in self.back.iter_mut().chain(self.forward.iter_mut()) {
-            if *step == Selection::Chat(from.to_string()) {
-                *step = Selection::Chat(to.to_string());
+            if moved(step) {
+                *step = to.clone();
             }
         }
-        if self.selected_chat() == Some(from) {
-            // A new Hermes chat's first answer names its session: the
-            // sidebar's row for it is selected from then on.
-            self.selection = match hermes_session_of(to) {
-                Some(session) => Selection::Area(AreaItem::HermesSession(session.to_string())),
-                None => Selection::Chat(to.to_string()),
-            };
+        if moved(&self.selection) {
+            self.selection = to;
             cx.notify();
         }
     }
@@ -556,5 +559,24 @@ mod tests {
         });
         assert_eq!(hermes_session_of("local:hermes_"), None);
         assert_eq!(hermes_chat_id("s3"), "local:hermes_s3");
+    }
+
+    /// Hermes continued a running answer in another session: the open
+    /// session's chat moves to it, and so do Back's steps to it.
+    #[gpui_kit::test]
+    fn a_hermes_chat_moved_to_another_session_stays_open(cx: &mut TestAppContext) {
+        let store = cx.new(|_| NavigationStore::new());
+        store.update(cx, |s, cx| {
+            s.open("local:hermes_s1", cx);
+            s.open_item(AreaItem::Calendar, cx);
+            s.open("local:hermes_s1", cx);
+            s.on_remap("local:hermes_s1", "local:hermes_s2", cx);
+            let moved = Selection::Area(AreaItem::HermesSession("s2".into()));
+            assert_eq!(s.selection(), &moved);
+            assert_eq!(s.selection().chat_id().as_deref(), Some("local:hermes_s2"));
+            s.go_back(|_| true, cx);
+            s.go_back(|_| true, cx);
+            assert_eq!(s.selection(), &moved, "Back's step follows the chat");
+        });
     }
 }

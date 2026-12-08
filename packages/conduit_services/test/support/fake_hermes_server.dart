@@ -72,6 +72,18 @@ final class FakeHermesServer {
   final Map<String, Map<String, dynamic>> _runs = {};
   var _next = 0;
 
+  /// Responses' chains: the session each stored response was answered in.
+  /// A seeded row's `response_id` belongs here too.
+  final Map<String, String> responseSessions = {};
+
+  /// Sessions Hermes has moved their chain out of (deleted, or compressed
+  /// under a new lineage root): a response chained onto one of them is
+  /// answered in a fresh session, which `X-Hermes-Session-Id` names.
+  final Set<String> movedChains = {};
+
+  /// Every `/v1/responses` body, oldest first.
+  final List<Map<String, dynamic>> responseRequests = [];
+
   String get baseUrl => 'http://127.0.0.1:${_server.port}/v1';
 
   /// Listens on [port], or on a free one when it is 0.
@@ -246,6 +258,8 @@ final class FakeHermesServer {
         final id = _id('run');
         _runs[id] = run;
         return json(<String, dynamic>{'run_id': id, 'status': 'queued'});
+      case ('POST', '/v1/responses'):
+        return _respond(await body(), response);
       case ('GET', '/api/jobs'):
         if (refuseJobList) {
           return json(<String, dynamic>{'error': 'busy'}, 409);
@@ -342,6 +356,111 @@ final class FakeHermesServer {
       }
     }
     return json(<String, dynamic>{'error': 'not found'}, 404);
+  }
+
+  /// A `/v1/responses` turn: answered in the session its chain lives in
+  /// (a new chain's, or the one Hermes moved it to), streamed as Responses
+  /// events. `hold:<key>` holds it after its first word as a run is held.
+  Future<void> _respond(
+    Map<String, dynamic> body,
+    HttpResponse response,
+  ) async {
+    responseRequests.add(body);
+    final previous = body['previous_response_id'] as String?;
+    var sessionId = previous == null ? null : responseSessions[previous];
+    if (sessionId == null || movedChains.contains(sessionId)) {
+      sessionId = _id('sess');
+      sessions[sessionId] = <String, dynamic>{
+        'id': sessionId,
+        'title': null,
+        'source': 'api_server',
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      messages[sessionId] = <Map<String, dynamic>>[];
+    }
+    final responseId = _id('resp');
+    responseSessions[responseId] = sessionId;
+    final rawInput = body['input'];
+    final input = rawInput is String ? rawInput : jsonEncode(rawInput);
+    var answer = 'Echo: $input';
+    String? hold;
+    if (input.startsWith('hold:')) {
+      final space = input.indexOf(' ');
+      hold = space < 0 ? input.substring(5) : input.substring(5, space);
+      answer = space < 0 ? hold : input.substring(space + 1);
+    }
+    response
+      ..statusCode = 200
+      ..headers.contentType = ContentType('text', 'event-stream')
+      ..headers.set('x-hermes-session-id', sessionId);
+    response.bufferOutput = false;
+    void send(Map<String, dynamic> event) =>
+        response.write('data: ${jsonEncode(event)}\n\n');
+    send(<String, dynamic>{
+      'type': 'response.created',
+      'response': <String, dynamic>{'id': responseId, 'status': 'in_progress'},
+    });
+    final words = answer.split(' ');
+    try {
+      for (final (index, word) in words.indexed) {
+        send(<String, dynamic>{
+          'type': 'response.output_text.delta',
+          'delta': index == words.length - 1 ? word : '$word ',
+        });
+        await response.flush();
+        if (index == 0 && hold != null) {
+          final reached = _heldReached.putIfAbsent(hold, Completer<void>.new);
+          if (!reached.isCompleted) reached.complete();
+          // The client going away ends the hold too, as a cut-off reply.
+          final gone = response.done.then<bool>(
+            (_) => true,
+            onError: (Object _) => true,
+          );
+          final released = _holds
+              .putIfAbsent(hold, Completer<void>.new)
+              .future
+              .then((_) => false);
+          if (await Future.any(<Future<bool>>[released, gone])) {
+            _settleHeld(hold, false);
+            return;
+          }
+        }
+      }
+      send(<String, dynamic>{
+        'type': 'response.completed',
+        'response': <String, dynamic>{
+          'id': responseId,
+          'status': 'completed',
+          'output': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'type': 'message',
+              'role': 'assistant',
+              'content': <Map<String, dynamic>>[
+                <String, dynamic>{'type': 'output_text', 'text': answer},
+              ],
+            },
+          ],
+        },
+      });
+      await response.close();
+    } on Object {
+      // The client went away mid-answer: nothing is recorded.
+      if (hold != null) _settleHeld(hold, false);
+      return;
+    }
+    messages[sessionId]!
+      ..add(<String, dynamic>{
+        'id': _id('msg'),
+        'role': 'user',
+        'content': input,
+      })
+      ..add(<String, dynamic>{
+        'id': _id('msg'),
+        'role': 'assistant',
+        'content': answer,
+        'response_id': responseId,
+      });
+    if (hold != null) _settleHeld(hold, true);
   }
 
   Future<void> _stream(
