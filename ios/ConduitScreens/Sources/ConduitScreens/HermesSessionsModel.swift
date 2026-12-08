@@ -342,6 +342,9 @@ public final class HermesSessionsModel: ObservableObject {
   private var followingRooms = false
   private var rooming: Task<Void, Never>?
   private var readRoomsAgain = false
+  /// The last list or unlist sent: each goes out after the one before has
+  /// answered, so the host takes them in the order they were asked.
+  private var roomsCall: Task<Void, Never>?
 
   public init(
     client: ScreenHostClient?,
@@ -468,6 +471,7 @@ public final class HermesSessionsModel: ObservableObject {
     }
     while let rostering { await rostering.value }
     while let rooming { await rooming.value }
+    await roomsCall?.value
     while let picturing { await picturing.value }
   }
 
@@ -695,10 +699,17 @@ public final class HermesSessionsModel: ObservableObject {
   private func readRoomsOnce() async {
     let asked = readsOf
     await preferencesFirst()
+    // An unlist on its way first.
+    await roomsCall?.value
     guard let client, asked == readsOf, onScreen else { return }
     followingRooms = true
-    let answer = try? await client.call(Methods.HermesRoomsList.self)
-    guard asked == readsOf, let answer else { return }
+    let before = roomsCall
+    let call = Task {
+      await before?.value
+      return try? await client.call(Methods.HermesRoomsList.self)
+    }
+    roomsCall = Task { _ = await call.value }
+    guard let answer = await call.value, asked == readsOf else { return }
     showRooms(answer)
   }
 
@@ -717,7 +728,11 @@ public final class HermesSessionsModel: ObservableObject {
     readRoomsAgain = false
     guard followingRooms, let client else { return }
     followingRooms = false
-    Task { _ = try? await client.call(Methods.HermesRoomsUnlist.self) }
+    let before = roomsCall
+    roomsCall = Task {
+      await before?.value
+      _ = try? await client.call(Methods.HermesRoomsUnlist.self)
+    }
   }
 
   /// Opens or closes Rooms, and keeps that in the app's preferences, which

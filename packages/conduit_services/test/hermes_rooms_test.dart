@@ -576,6 +576,57 @@ void main() {
     expect(list.rooms.single.unread, isFalse);
   });
 
+  /// Its page hidden behind another destination, the room is no longer the
+  /// app's: its bots' work is followed every five seconds until they stop.
+  test('the room the app stops showing is read until its bots stop', () {
+    fakeAsync((async) {
+      script.state = _roomJson(working: true);
+      final openRoom = container.read(core.hermesOpenRoomProvider.notifier);
+      openRoom.set('room-1');
+      container.read(core.hermesRoomProvider('room-1').notifier).refresh();
+      async.flushMicrotasks();
+      final read = script.reads;
+      async.elapse(kHermesRoomLingerInterval * 2);
+      expect(script.reads, read, reason: 'the page reads it, not the service');
+
+      openRoom.clear('room-1');
+      async.flushMicrotasks();
+      async.elapse(kHermesRoomLingerInterval);
+      async.flushMicrotasks();
+      expect(script.reads, read + 1, reason: 'read while its bots work');
+
+      script.state = _roomJson();
+      async.elapse(kHermesRoomLingerInterval);
+      async.flushMicrotasks();
+      final stopped = script.reads;
+      async.elapse(kHermesRoomLingerInterval * 3);
+      async.flushMicrotasks();
+      expect(script.reads, stopped, reason: 'not once they stop');
+    });
+  });
+
+  /// The page stays mounted across a switch away and back (or an identity
+  /// edit), and names the same room throughout.
+  test('the room the app shows stays read after a new client', () async {
+    container.read(core.hermesOpenRoomProvider.notifier).set('room-1');
+    await container.read(core.hermesRoomProvider('room-1').notifier).refresh();
+    await _sent();
+
+    container.read(_connection.notifier).use(null);
+    await _sent();
+    container
+        .read(_connection.notifier)
+        .use(_gateway('https://hermes.example'));
+    await _sent();
+    var list = await rooms.rooms('w1');
+    script.state = _roomJson(latest: 7, working: true);
+    await container.read(core.hermesRoomProvider('room-1').notifier).refresh();
+    await _sent();
+    list = await rooms.rooms('w1');
+    expect(list.rooms.single.unread, isFalse, reason: 'read where it shows');
+    expect(list.rooms.single.working, isTrue);
+  });
+
   test('a window that stops following the list is read for no more', () {
     fakeAsync((async) {
       var reads = 0;

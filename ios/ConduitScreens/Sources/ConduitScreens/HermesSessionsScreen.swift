@@ -705,7 +705,10 @@
             accessibilityValue = open ? strings.chatListSectionExpanded : strings.chatListSectionCollapsed
           }
         }
-        if adds { showAdd(colors: colors) }
+        if adds {
+          trailing = SidebarMetrics.gap + SidebarMetrics.button + SidebarMetrics.contentInset
+          showAdd(colors: colors)
+        }
 
       case .hiddenRuns(let total):
         note(strings.hermesScheduledRunsHidden(count: total), color: colors.secondary)

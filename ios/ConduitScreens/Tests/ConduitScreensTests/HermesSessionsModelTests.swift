@@ -843,6 +843,42 @@ final class HermesSessionsModelTests: XCTestCase {
     XCTAssertEqual(host.count(Methods.HermesRoomsList.self), read + 1)
   }
 
+  /// The list and the unlist go out one at a time, each after the last
+  /// one's answer: a late unlist would stop the host following a list read
+  /// after it.
+  func testTheUnlistAndTheNextListGoOutInOrder() async {
+    host.answer(Methods.HermesRoomsList.self, roomList(room("r1")))
+    let model = await onScreen(HermesSessions(sessions: [session("s")]))
+    XCTAssertEqual(host.count(Methods.HermesRoomsList.self), 1)
+
+    // Closed and opened again while the unlist is on its way.
+    host.hold(Methods.HermesRoomsUnlist.self)
+    model.onScreen = false
+    await settle()
+    model.onScreen = true
+    await settle()
+    XCTAssertEqual(host.count(Methods.HermesRoomsUnlist.self), 1)
+    XCTAssertEqual(host.count(Methods.HermesRoomsList.self), 1, "not before the unlist's answer")
+    host.release(Methods.HermesRoomsUnlist.self)
+    await model.settled()
+    XCTAssertEqual(
+      host.calls.map(\.method).filter { $0.hasPrefix("hermes.rooms") },
+      ["hermes.rooms.list", "hermes.rooms.unlist", "hermes.rooms.list"])
+
+    // And an unlist waits for the list on its way.
+    host.hold(Methods.HermesRoomsList.self)
+    let pulling = Task { await model.refresh() }
+    await settle()
+    XCTAssertTrue(host.holding(Methods.HermesRoomsList.self))
+    model.onScreen = false
+    await settle()
+    XCTAssertEqual(host.count(Methods.HermesRoomsUnlist.self), 1, "not before the list's answer")
+    host.release(Methods.HermesRoomsList.self)
+    await pulling.value
+    await settle()
+    XCTAssertEqual(host.count(Methods.HermesRoomsUnlist.self), 2)
+  }
+
   /// A read waiting for the section's state when the history leaves the
   /// screen is not sent, and nothing needs undoing.
   func testARoomsReadNotYetSentIsNotSentOnceOffScreen() async {

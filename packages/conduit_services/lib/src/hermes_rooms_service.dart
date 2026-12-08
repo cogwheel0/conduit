@@ -77,6 +77,8 @@ final class HermesRoomsService implements HermesBotChats {
         _close(watch);
       }
       _lastList = null;
+      // The app's page outlives the client and still names its room.
+      _attachApp();
       if (_listWindows.isNotEmpty) unawaited(_announceList());
     });
     // The phone's room page reads its room through this container and names
@@ -496,15 +498,22 @@ final class HermesRoomsService implements HermesBotChats {
     if (last == roomId) return;
     final left = last == null ? null : _watches[last];
     if (left != null && left.windows.remove(_appWindow)) _left(left);
-    if (roomId == null || _desktop == null) return;
+    if (_attachApp()) unawaited(_announceList(fresh: false));
+  }
+
+  /// Puts the app's window on the room it shows, while a Hermes Desktop
+  /// service is in use; says whether it was not there yet.
+  bool _attachApp() {
+    final roomId = _appRoom;
+    if (roomId == null || _desktop == null) return false;
     final watch = _watchFor(roomId);
-    if (!watch.windows.add(_appWindow)) return;
+    if (!watch.windows.add(_appWindow)) return false;
     if (watch.lingering) {
       watch.lingering = false;
       watch.timer?.cancel();
       watch.timer = null;
     }
-    unawaited(_announceList(fresh: false));
+    return true;
   }
 
   OkResult unwatch(String sessionId, String roomId) {
