@@ -184,10 +184,11 @@ void main() {
     for (final (version, answer, once, isHint, madeOnce) in [
       ('0.13.5', _key, false, false, false),
       ('0.14.0', hint, true, true, true),
-      // No version: a key reads as a key and a hint as a hint, and a key
-      // just made is told to be copied now.
+      // No version: a key reads as a key and a hint as a hint, for the
+      // section and the value alike, and a key just made is told to be
+      // copied now.
       ('', _key, false, false, true),
-      ('', hint, false, true, true),
+      ('', hint, true, true, true),
     ]) {
       owui.answer('GET', '/api/v1/auths/api_key', 200, {'api_key': answer});
       about = ServerAboutInfo(name: 'Open WebUI', version: version);

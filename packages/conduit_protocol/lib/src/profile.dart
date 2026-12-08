@@ -153,8 +153,8 @@ abstract class AccountSecurityDto with _$AccountSecurityDto {
 
     /// The server shows a key once, when it is made (Open WebUI from
     /// 0.14.0): `profile.apiKey.get` then answers a hint of the key, which
-    /// is never offered to copy. False for a server whose version could not
-    /// be read, whose answer to that read says what it is ([ApiKeyValue]).
+    /// is never offered to copy. For a server whose version could not be
+    /// read, whether the key it holds reads as a hint.
     @Default(false) bool apiKeyShownOnce,
 
     /// Two-step verification, or null when there is none to show: the

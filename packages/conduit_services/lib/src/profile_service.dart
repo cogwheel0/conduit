@@ -485,7 +485,8 @@ final class ProfileService {
 
   /// Whether the server shows an API key once, or null when its version
   /// cannot be read. What a read of the key answers then tells by its shape
-  /// ([_isKeyHint]), and a key just made is told as one shown once.
+  /// ([_isKeyHint]), for the section and for the value alike, and a key
+  /// just made is told as one shown once.
   bool? _apiKeyShownOnce(ServerAboutInfo? about) =>
       ServerVersionCompat.knownAtLeast(
         about?.version,
@@ -551,9 +552,12 @@ final class ProfileService {
     final api = _api();
     var offered = await _apiKeysOffered(api, session);
     var hasKey = false;
+    var keyIsHint = false;
     if (offered) {
       try {
-        hasKey = await api.getApiKey() != null;
+        final key = await api.getApiKey();
+        hasKey = key != null;
+        keyIsHint = key != null && _isKeyHint(key);
       } on OpenWebUiAccountSecurityException catch (error) {
         _stillIn(session, api);
         if (error.failure != OpenWebUiAccountSecurityFailure.refused) {
@@ -602,7 +606,7 @@ final class ProfileService {
     return AccountSecurityDto(
       apiKeyOffered: offered,
       hasApiKey: hasKey,
-      apiKeyShownOnce: _apiKeyShownOnce(about) == true,
+      apiKeyShownOnce: _apiKeyShownOnce(about) ?? keyIsHint,
       twoStep: twoStep,
       twoStepUnread: twoStepUnread,
     );
