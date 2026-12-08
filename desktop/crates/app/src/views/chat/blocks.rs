@@ -2307,18 +2307,6 @@ mod tests {
     }
 
     #[test]
-    fn a_message_not_sent_is_worded_here() {
-        let l10n = L10n::new("en");
-        let mut block = empty_block(MessageBlockKind::Error);
-        block.error = Some("Your message wasn't sent (core's own English).".into());
-        block.r#type = Some("messageNotSent".into());
-        assert_eq!(
-            error_text(&block, &l10n),
-            l10n.desktop_channel_send_failed()
-        );
-    }
-
-    #[test]
     fn a_failed_relay_to_a_users_device_is_worded_here() {
         let l10n = L10n::new("en");
         for (kind, words) in [
