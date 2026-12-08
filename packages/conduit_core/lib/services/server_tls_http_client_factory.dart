@@ -37,13 +37,9 @@ class ServerTlsHttpClientFactory {
     return parsed;
   }
 
-  /// Whether the server needs a custom `HttpClient`: for its TLS settings,
-  /// or to keep its own Tailscale route where a server saved for its
-  /// address has another (a plain client takes that one).
+  /// Whether the server needs a custom `HttpClient` for TLS.
   static bool requiresCustomHttpClient(ServerConfig serverConfig) =>
-      !_kIsWeb &&
-      (serverConfig.needsCustomTlsClient ||
-          TailscaleRouter.instance.savesRouteFor(serverConfig.url));
+      !_kIsWeb && serverConfig.needsCustomTlsClient;
 
   /// Configures Dio to use the server's TLS settings for all requests.
   static void configureDio(

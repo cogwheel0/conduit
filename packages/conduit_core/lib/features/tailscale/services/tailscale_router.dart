@@ -96,14 +96,6 @@ final class TailscaleRouter {
     }
   }
 
-  /// Whether a server saved as Always or Direct only has [url]'s address.
-  bool savesRouteFor(String url) {
-    final uri = _parseServerUri(url);
-    return uri != null &&
-        uri.host.isNotEmpty &&
-        _originOverrides.containsKey(_originKey(uri));
-  }
-
   /// Clears runtime state and overrides (for tests and sign-out).
   void reset() {
     _config = const TailscaleConfig();
@@ -114,9 +106,11 @@ final class TailscaleRouter {
   }
 
   /// Decides whether [uri] should go direct or through the loopback `tsnet`
-  /// proxy. [explicitOverride] is the route of the connection asking, and
-  /// is final, Automatic included, so a draft is tried as it is set;
-  /// without one, a saved server's route is found by its address.
+  /// proxy. An [explicitOverride] of Always or Direct only is the asking
+  /// connection's own route. Automatic follows the route saved for the
+  /// address, the one every client of it takes (sockets, images and web
+  /// views too), so a draft set back to Automatic is tried on that route
+  /// until it is saved.
   TailscaleRouteDecision decide(
     Uri uri, {
     ServerTailscaleRouting? explicitOverride,
@@ -143,7 +137,11 @@ final class TailscaleRouter {
       return const TailscaleDirectRoute();
     }
 
-    final effectiveOverride = explicitOverride ?? _lookupServerOverride(uri);
+    final effectiveOverride =
+        (explicitOverride != null &&
+            explicitOverride != ServerTailscaleRouting.auto)
+        ? explicitOverride
+        : _lookupServerOverride(uri);
 
     switch (effectiveOverride) {
       case ServerTailscaleRouting.never:

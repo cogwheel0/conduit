@@ -192,26 +192,13 @@ void main() {
         router.decide(Uri.parse('http://homelab.tail1234.ts.net:11434/api')),
       ).isA<TailscaleProxyRoute>();
 
-      // A connection's own route beats the saved one for its address, and
-      // Automatic is one too: a draft is tried as it is set.
+      // Explicit override beats registered override.
       check(
         router.decide(
           Uri.parse('https://homelab.tail1234.ts.net/api/models'),
           explicitOverride: ServerTailscaleRouting.always,
         ),
       ).isA<TailscaleProxyRoute>();
-      check(
-        router.decide(
-          Uri.parse('https://homelab.tail1234.ts.net/api/models'),
-          explicitOverride: ServerTailscaleRouting.auto,
-        ),
-      ).isA<TailscaleProxyRoute>();
-      check(
-        router.decide(
-          Uri.parse('https://ai.internal.lan/api/models'),
-          explicitOverride: ServerTailscaleRouting.auto,
-        ),
-      ).isA<TailscaleDirectRoute>();
 
       // A proxy that cannot exclude (Android's reverse bypass) is given no
       // Direct only host, nor a wildcard that covers one.
