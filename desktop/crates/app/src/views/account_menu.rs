@@ -258,10 +258,13 @@ fn status_editable(stores: &Stores, cx: &App) -> Option<bool> {
         .map(|f| f.editable)
 }
 
-/// Whether an opening of the menu asks the server again: until it has
-/// said the account may set a status. A no is never final: the profile
-/// also answers no when its lookup of the server's features didn't finish
-/// in time, and a server can turn statuses on later.
+/// Whether an opening of the menu asks again: until the answer is that
+/// the account may set a status. A no is never kept as final here: the
+/// profile also answers no while its lookup of the server's features
+/// hasn't finished, and says yes once it has. (A server that turns
+/// statuses on later is seen when the daemon reads the server's features
+/// again, which it does when an account takes charge, as for every other
+/// feature.)
 fn asks_status_again(stores: &Stores, cx: &App) -> bool {
     status_editable(stores, cx) != Some(true)
 }
