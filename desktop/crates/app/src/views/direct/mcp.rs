@@ -714,6 +714,11 @@ impl McpServerSheet {
 }
 
 impl SheetBody for McpServerSheet {
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        self.on_choice(choice, cx);
+    }
+
     fn footer(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let l10n = cx.l10n().clone();
         let can_save = self.can_save(cx);
@@ -936,7 +941,6 @@ impl Render for McpServerSheet {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .on_action(cx.listener(|this, a: &SettingsChoice, _, cx| this.on_choice(a, cx)))
             .child(
                 div()
                     .flex()

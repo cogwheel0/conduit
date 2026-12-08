@@ -1227,6 +1227,11 @@ fn is_agent(editor: &AutomationEditor, model_id: &str) -> bool {
 }
 
 impl SheetBody for TaskEditor {
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        self.on_choice(choice, cx);
+    }
+
     fn busy(&self, _: &App) -> bool {
         self.saving
     }
@@ -1513,7 +1518,6 @@ impl Render for TaskEditor {
                     cx.stop_propagation();
                 }
             }))
-            .on_action(cx.listener(|this, a: &SettingsChoice, _, cx| this.on_choice(a, cx)))
             .children(body)
     }
 }
