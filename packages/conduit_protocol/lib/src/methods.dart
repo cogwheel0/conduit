@@ -840,11 +840,13 @@ abstract final class ConduitMethods {
   /// ([AccountSecurityDto]): no secret.
   static const String profileSecurity = 'profile.security';
 
-  /// The account's API key, to show or copy it.
+  /// The account's API key, to show or copy it, or only a hint of it from
+  /// a server that shows a key once ([ApiKeyValue]).
   static const String profileApiKeyGet = 'profile.apiKey.get';
 
-  /// A new API key, in place of any the account had. Its value is never
-  /// in the reply: `profile.security` and `profile.apiKey.get` read it back.
+  /// A new API key, in place of any the account had, with its value
+  /// ([ApiKeyCreated]): a server that shows a key once shows it nowhere
+  /// else.
   static const String profileApiKeyCreate = 'profile.apiKey.create';
 
   /// Deletes the account's API key.

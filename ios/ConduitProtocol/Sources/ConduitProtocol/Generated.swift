@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.126.0"
+public let protocolVersion = "1.128.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -34345,13 +34345,18 @@ public struct SignOutAll: Codable, Equatable, Sendable {
 /// The Open WebUI account's API key and two-step verification status, as
 /// Settings › Profile shows them. Reply to `profile.security`. Carries no
 /// secret: the key's value comes only from `profile.apiKey.get`, when it is
-/// shown or copied.
+/// shown or copied, and from `profile.apiKey.create`, when it is made.
 public struct AccountSecurityDto: Codable, Equatable, Sendable {
   /// The server lets this account make an API key: API keys are on, and
   /// the account is an admin or holds the API keys permission.
   public var apiKeyOffered: Bool
   /// The account has an API key.
   public var hasApiKey: Bool
+  /// The server shows a key once, when it is made (Open WebUI from
+  /// 0.14.0): `profile.apiKey.get` then answers a hint of the key, which
+  /// is never offered to copy. For a server whose version could not be
+  /// read, whether the key it holds reads as a hint.
+  public var apiKeyShownOnce: Bool
   /// Two-step verification, or null when there is none to show: the
   /// server could not say for this session (one signed in with an API
   /// key), or [twoStepUnread].
@@ -34363,11 +34368,13 @@ public struct AccountSecurityDto: Codable, Equatable, Sendable {
   public init(
     apiKeyOffered: Bool = false,
     hasApiKey: Bool = false,
+    apiKeyShownOnce: Bool = false,
     twoStep: TwoStepStatusDto? = nil,
     twoStepUnread: Bool = false
   ) {
     self.apiKeyOffered = apiKeyOffered
     self.hasApiKey = hasApiKey
+    self.apiKeyShownOnce = apiKeyShownOnce
     self.twoStep = twoStep
     self.twoStepUnread = twoStepUnread
   }
@@ -34375,6 +34382,7 @@ public struct AccountSecurityDto: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case apiKeyOffered
     case hasApiKey
+    case apiKeyShownOnce
     case twoStep
     case twoStepUnread
   }
@@ -34383,6 +34391,7 @@ public struct AccountSecurityDto: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.apiKeyOffered = try container.decodeIfPresent(Bool.self, forKey: .apiKeyOffered) ?? false
     self.hasApiKey = try container.decodeIfPresent(Bool.self, forKey: .hasApiKey) ?? false
+    self.apiKeyShownOnce = try container.decodeIfPresent(Bool.self, forKey: .apiKeyShownOnce) ?? false
     self.twoStep = try container.decodeIfPresent(TwoStepStatusDto.self, forKey: .twoStep)
     self.twoStepUnread = try container.decodeIfPresent(Bool.self, forKey: .twoStepUnread) ?? false
   }
@@ -34391,6 +34400,7 @@ public struct AccountSecurityDto: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.apiKeyOffered, forKey: .apiKeyOffered)
     try container.encode(self.hasApiKey, forKey: .hasApiKey)
+    try container.encode(self.apiKeyShownOnce, forKey: .apiKeyShownOnce)
     try container.encodeIfPresent(self.twoStep, forKey: .twoStep)
     try container.encode(self.twoStepUnread, forKey: .twoStepUnread)
   }
@@ -34509,27 +34519,79 @@ public struct AccountTwoStepCode: Codable, Equatable, Sendable, CustomStringConv
 
 /// Reply to `profile.apiKey.get`: the key. The window keeps it only while
 /// it shows or copies it.
-public struct ApiKeyValue: Codable, Equatable, Sendable {
+public struct ApiKeyValue: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "ApiKeyValue(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var key: String
+  /// [key] is only a hint of the key (`sk-…abcd`), from a server that
+  /// shows a key once: shown as a hint and never copied. For a server
+  /// whose version could not be read, the value's own shape says which it
+  /// is. It is kept as secret as a key all the same.
+  public var hint: Bool
 
   public init(
-    key: String
+    key: String,
+    hint: Bool = false
   ) {
     self.key = key
+    self.hint = hint
   }
 
   private enum CodingKeys: String, CodingKey {
     case key
+    case hint
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.key = try container.decode(String.self, forKey: .key)
+    self.hint = try container.decodeIfPresent(Bool.self, forKey: .hint) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.key, forKey: .key)
+    try container.encode(self.hint, forKey: .hint)
+  }
+}
+
+/// Reply to `profile.apiKey.create`: the key was made.
+public struct ApiKeyCreated: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "ApiKeyCreated(<redacted>)" }
+  public var debugDescription: String { description }
+
+  /// The new key, from the answer that made it, or null when that answer
+  /// carried none that could be read: the window then reads the key back
+  /// (`profile.apiKey.get`), as far as the server shows it.
+  public var key: String?
+  /// The server shows a key once, or may be such a server: [key] cannot
+  /// be read again.
+  public var shownOnce: Bool
+
+  public init(
+    key: String? = nil,
+    shownOnce: Bool = false
+  ) {
+    self.key = key
+    self.shownOnce = shownOnce
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case key
+    case shownOnce
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.key = try container.decodeIfPresent(String.self, forKey: .key)
+    self.shownOnce = try container.decodeIfPresent(Bool.self, forKey: .shownOnce) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.key, forKey: .key)
+    try container.encode(self.shownOnce, forKey: .shownOnce)
   }
 }
 
@@ -46088,7 +46150,8 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AccountSecurityDto
   }
 
-  /// The account's API key, to show or copy it.
+  /// The account's API key, to show or copy it, or only a hint of it from
+  /// a server that shows a key once ([ApiKeyValue]).
   ///
   /// `profile.apiKey.get`: no params -> ApiKeyValue.
   public enum ProfileApiKeyGet: ConduitMethod {
@@ -46097,14 +46160,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ApiKeyValue
   }
 
-  /// A new API key, in place of any the account had. Its value is never
-  /// in the reply: `profile.security` and `profile.apiKey.get` read it back.
+  /// A new API key, in place of any the account had, with its value
+  /// ([ApiKeyCreated]): a server that shows a key once shows it nowhere
+  /// else.
   ///
-  /// `profile.apiKey.create`: AccountChangeRef -> OkResult.
+  /// `profile.apiKey.create`: AccountChangeRef -> ApiKeyCreated.
   public enum ProfileApiKeyCreate: ConduitMethod {
     public static let name = "profile.apiKey.create"
     public typealias Params = ConduitProtocol.AccountChangeRef
-    public typealias Result = ConduitProtocol.OkResult
+    public typealias Result = ConduitProtocol.ApiKeyCreated
   }
 
   /// Deletes the account's API key.
@@ -50196,7 +50260,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "profile.signOutAll", params: "SignOutAll", result: "AccountChangeResult"),
   MethodSpec(name: "profile.security", params: nil, result: "AccountSecurityDto"),
   MethodSpec(name: "profile.apiKey.get", params: nil, result: "ApiKeyValue"),
-  MethodSpec(name: "profile.apiKey.create", params: "AccountChangeRef", result: "OkResult"),
+  MethodSpec(name: "profile.apiKey.create", params: "AccountChangeRef", result: "ApiKeyCreated"),
   MethodSpec(name: "profile.apiKey.delete", params: "AccountChangeRef", result: "OkResult"),
   MethodSpec(name: "profile.twoStep.regenerate", params: "AccountTwoStepCode", result: "OkResult"),
   MethodSpec(name: "profile.twoStep.replace", params: "AccountTwoStepCode", result: "OkResult"),
@@ -51397,6 +51461,7 @@ public enum Conformance {
     "AnswerNotice",
     "AnswerRef",
     "AnswerText",
+    "ApiKeyCreated",
     "ApiKeyLogin",
     "ApiKeyValue",
     "AppPreferences",
@@ -52197,6 +52262,7 @@ public enum Conformance {
     case "AnswerNotice": return try json.roundTrip(AnswerNotice.self)
     case "AnswerRef": return try json.roundTrip(AnswerRef.self)
     case "AnswerText": return try json.roundTrip(AnswerText.self)
+    case "ApiKeyCreated": return try json.roundTrip(ApiKeyCreated.self)
     case "ApiKeyLogin": return try json.roundTrip(ApiKeyLogin.self)
     case "ApiKeyValue": return try json.roundTrip(ApiKeyValue.self)
     case "AppPreferences": return try json.roundTrip(AppPreferences.self)

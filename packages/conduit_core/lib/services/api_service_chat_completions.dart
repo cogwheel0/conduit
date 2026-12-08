@@ -701,8 +701,9 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
 
   /// Merges several answers to one prompt into a single response.
   ///
-  /// `POST /api/v1/tasks/moa/completions` with exactly
-  /// `{model, prompt, responses, stream: true}`, as Open WebUI's own client
+  /// `POST /api/v1/tasks/moa/completions`
+  /// (`/api/v1/system_model/moa/completions` from Open WebUI 0.14.0) with
+  /// exactly `{model, prompt, responses, stream: true}`, as Open WebUI's own client
   /// sends it, answered as an SSE text stream that the chat parser reads. It is
   /// never a chat completion: a server without the endpoint says so with
   /// [MoaCompletionUnavailable] and nothing is generated in its place.
@@ -714,7 +715,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
   }) async {
     final cancelToken = CancelToken();
     final resp = await _dio.post<ResponseBody>(
-      '/api/v1/tasks/moa/completions',
+      await _systemModelPath('moa'),
       data: <String, dynamic>{
         'model': model,
         'prompt': prompt,
@@ -757,7 +758,8 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     );
   }
 
-  /// POST `/api/v1/tasks/title/completions`: a title for a chat that begins
+  /// POST `/api/v1/tasks/title/completions`
+  /// (`/api/v1/system_model/title/completions` from Open WebUI 0.14.0): a title for a chat that begins
   /// with [messages], or null when the server makes none, such as with title
   /// generation turned off. Read as Open WebUI's web client reads it.
   Future<String?> generateChatTitle({
@@ -767,7 +769,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     final title = (await _generateTaskJson(
-      '/api/v1/tasks/title/completions',
+      await _systemModelPath('title'),
       model: model,
       messages: messages,
       chatId: chatId,
@@ -785,7 +787,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     final tags = (await _generateTaskJson(
-      '/api/v1/tasks/tags/completions',
+      await _systemModelPath('tags'),
       model: model,
       messages: messages,
       chatId: chatId,
@@ -844,7 +846,8 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
   // === Tasks control (parity with Web client) ===
   Future<void> stopTask(String taskId) => stopTaskRaw(taskId);
 
-  /// POST `/api/tasks/stop/{id}`, which only an administrator may ask. Sent
+  /// POST `/api/tasks/stop/{id}` (`/api/v1/runs/{id}/cancel` from Open WebUI
+  /// 0.14.0), which only an administrator may ask. Sent
   /// with [authSnapshot], it goes only while that session is the current
   /// one. Throws [TaskStopNotAcknowledged] when the server holds no such
   /// task, and the request's error when it refuses the stop.
@@ -853,7 +856,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     final response = await _dio.post(
-      '/api/tasks/stop/$taskId',
+      _runCancelPath(taskId),
       options: _withAuthSnapshot(Options(), authSnapshot),
     );
     // A task the server does not hold is answered with HTTP 200 and
@@ -868,8 +871,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
 
   Future<void> stopTasksByChat(String chatId) async {
     try {
-      final encodedChatId = Uri.encodeComponent(chatId);
-      await _dio.post('/api/tasks/chat/$encodedChatId/stop');
+      await _dio.post(_chatRunsCancelPath(Uri.encodeComponent(chatId)));
     } catch (e) {
       rethrow;
     }
@@ -894,10 +896,12 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
             _ApiServiceBase._temporaryChatResumeRecheck) {
       return null;
     }
+    final path = await _chatRunsPath(Uri.encodeComponent(chatId), '/resume');
+    final askedRuns = _servesRuns == true;
     final Response<dynamic> resp;
     try {
       resp = await _dio.post(
-        '/api/tasks/chat/${Uri.encodeComponent(chatId)}/resume',
+        path,
         data: <String, dynamic>{'session_id': sessionId},
       );
     } on DioException catch (e) {
@@ -913,14 +917,18 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       // Any other unknown route: a server, or a proxy before it, without
       // the endpoint (older servers match the GET route and answer 405).
       if (status == 404 || status == 405) {
-        _temporaryChatResumeUnsupportedAt = DateTime.now();
+        // Not when the server was found to have run routes while the older
+        // one was out: the next resume asks those.
+        if (askedRuns == (_servesRuns == true)) {
+          _temporaryChatResumeUnsupportedAt = DateTime.now();
+        }
         return null;
       }
       rethrow;
     }
     final data = resp.data;
     if (data is! Map) return null;
-    final rawTaskIds = data['task_ids'];
+    final rawTaskIds = data['run_ids'] ?? data['task_ids'];
     final rawStreams = data['streams'];
     return TemporaryChatResume(
       taskIds: rawTaskIds is List
@@ -936,7 +944,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
   }
 
   Future<List<String>> getTaskIdsByChat(String chatId) async {
-    final resp = await _dio.get('/api/tasks/chat/$chatId');
+    final resp = await _dio.get(await _chatRunsPath(chatId));
     return _chatTaskIds(resp.data, chatId);
   }
 
@@ -958,14 +966,15 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     );
     final data = response.data;
     if (data is! Map) return const <String>[];
-    final rawTaskIds = data['task_ids'];
+    final rawTaskIds = data['run_ids'] ?? data['task_ids'];
+    final rawTaskId = data['run_id'] ?? data['task_id'];
     final taskIds = rawTaskIds is List
         ? rawTaskIds
               .map((value) => value?.toString().trim() ?? '')
               .where((value) => value.isNotEmpty)
-        : data['task_id'] == null
+        : rawTaskId == null
         ? const Iterable<String>.empty()
-        : <String>[data['task_id'].toString().trim()]
+        : <String>[rawTaskId.toString().trim()]
               .where((value) => value.isNotEmpty);
     return taskIds.toSet().toList(growable: false);
   }
