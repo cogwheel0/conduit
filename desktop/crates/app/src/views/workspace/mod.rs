@@ -368,6 +368,7 @@ impl WorkspacePane {
                     ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => {
                         this.refresh_all(cx);
                     }
+                    ConnectionEvent::Reachable => this.read_failed_again(cx),
                     _ => {}
                 },
             ),
@@ -532,6 +533,20 @@ impl WorkspacePane {
         });
         self.loads.insert(section, task);
         cx.notify();
+    }
+
+    /// The network came back, or the machine woke: each section whose
+    /// last read failed (and is not being read) is read once more.
+    fn read_failed_again(&mut self, cx: &mut Context<Self>) {
+        let failed: Vec<WorkspaceSection> = self
+            .lists
+            .iter()
+            .filter(|(_, l)| l.error.is_some() && !l.loading)
+            .map(|(s, _)| *s)
+            .collect();
+        for section in failed {
+            self.load(section, false, cx);
+        }
     }
 
     fn refresh_all(&mut self, cx: &mut Context<Self>) {
@@ -2127,5 +2142,51 @@ mod tests {
             access_kind(WorkspaceSection::Tools),
             AccessResourceKind::Tool
         );
+    }
+
+    /// A section's list could not be read: when the network comes back it
+    /// is read once more and shows its items. Again with no offline between
+    /// reads nothing.
+    #[gpui_kit::test]
+    fn a_failed_section_is_read_again_when_the_network_returns(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::sheet::bench::bench;
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.once::<methods::WorkspaceList>(Err(conduit_daemon::protocol::error(
+            "server.unreachable",
+            "offline",
+        )));
+        daemon.returns::<methods::WorkspaceList>(
+            serde_json::from_value(serde_json::json!({
+                "kind": "models",
+                "items": [{"kind": "models", "id": "trail-guide", "name": "Trail Guide"}],
+                "total": 1,
+            }))
+            .unwrap(),
+        );
+        let pane = vcx.update(|window, cx| {
+            let stores = stores.clone();
+            cx.new(|cx| WorkspacePane::new(stores, WorkspaceSection::Models, window, cx))
+        });
+        vcx.run_until_parked();
+        pane.read_with(vcx, |p, _| {
+            assert!(p.lists[&WorkspaceSection::Models].error.is_some())
+        });
+        let online = |online: bool, vcx: &mut gpui_kit::VisualTestContext| {
+            stores
+                .connection
+                .update(vcx, |c, cx| c.set_online(online, cx));
+            vcx.run_until_parked();
+        };
+        online(false, vcx);
+        online(true, vcx);
+        assert_eq!(daemon.calls::<methods::WorkspaceList>().len(), 2);
+        pane.read_with(vcx, |p, _| {
+            let list = &p.lists[&WorkspaceSection::Models];
+            assert!(list.error.is_none());
+            let names: Vec<&str> = list.items.iter().map(|i| i.name.as_str()).collect();
+            assert_eq!(names, ["Trail Guide"]);
+        });
+        online(true, vcx);
+        assert_eq!(daemon.calls::<methods::WorkspaceList>().len(), 2);
     }
 }
