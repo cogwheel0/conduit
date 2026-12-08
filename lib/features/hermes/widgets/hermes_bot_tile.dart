@@ -105,7 +105,8 @@ Future<HermesSessionOpenOutcome> openHermesBotChat(
 }) async {
   final navigation = ref.read(hermesSessionNavigationEpochProvider.notifier);
   final opening = ref.read(hermesOpeningSessionIdProvider.notifier);
-  final open = begun ?? navigation.beginOpen();
+  final open = begun ?? beginHermesClaimedOpen(navigation, opening);
+  final asked = ref.read(hermesApiServiceProvider);
   // The resolve and the open under one handler, as the row's own open was:
   // an open that breaks part-way says so instead of escaping the tap.
   try {
@@ -131,8 +132,12 @@ Future<HermesSessionOpenOutcome> openHermesBotChat(
     );
   } catch (error) {
     endHermesOpenUnread(navigation, opening, open.cancelToken);
-    // A refusal that comes after a newer pick is no longer the person's.
-    if (open.cancelToken.isCancelled || stillWanted?.call() == false) {
+    // A refusal that comes after a newer pick is no longer the person's,
+    // nor one from a connection replaced meanwhile.
+    if (open.cancelToken.isCancelled ||
+        stillWanted?.call() == false ||
+        (context.mounted &&
+            !identical(ref.read(hermesApiServiceProvider), asked))) {
       return HermesSessionOpenOutcome.overtaken;
     }
     DebugLogger.error(
@@ -168,7 +173,7 @@ Future<HermesSessionOpenOutcome?> openHermesBot(
 }) async {
   final navigation = ref.read(hermesSessionNavigationEpochProvider.notifier);
   final opening = ref.read(hermesOpeningSessionIdProvider.notifier);
-  final open = navigation.beginOpen();
+  final open = beginHermesClaimedOpen(navigation, opening);
   final asked = ref.read(hermesApiServiceProvider);
   bool left() => open.cancelToken.isCancelled || stillWanted?.call() == false;
   List<HermesBot> roster;
