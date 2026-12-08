@@ -54,9 +54,13 @@
 #   release; a key rotation's bridge release (an app carrying the next key)
 #   only with --next-public-key naming that key, its update and feed signed
 #   with the current key; the release after it, with the keys swapped,
-#   keeping the bridge's item; an attach hdiutil fails once is tried
-#   again, one that keeps failing stops with hdiutil's message, and a
-#   volume still busy at detach does not stop the release (macOS).
+#   keeping the bridge's item; each refusal for its own reason. Only the
+#   first release mounts its DMG for real; the rest read the app through a
+#   stub hdiutil (macOS).
+# * hdiutil_retry: an attach hdiutil refuses is tried again after 2, 4, 8,
+#   16 and 30 s (a stub sleep records the waits, none taken), one that
+#   keeps failing stops the release after six tries with hdiutil's message,
+#   and a volume still busy at detach does not stop the release.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/conduit-release-test.XXXXXX")"
@@ -847,14 +851,10 @@ if [ -n "$sparkle" ]; then
     done
     plutil -insert SURequireSignedFeed -bool true "$app/Contents/Info.plist"
     codesign --force --sign - "$app" 2>/dev/null || return 1
-    # As in bundle.sh: hdiutil sometimes fails with "Resource busy" on a
-    # hosted CI runner, and a later try succeeds.
-    local try
-    for try in 1 2 3; do
-      hdiutil create -quiet -ov -srcfolder "$src" -format UDZO -volname Conduit "$1" && return 0
-      sleep 5
-    done
-    return 1
+    bash -c ". '$here/lib.sh'; hdiutil_retry \"create \$(basename \"\$1\")\" create -ov -srcfolder \"\$2\" -format UDZO -volname Conduit \"\$1\"" \
+      _ "$1" "$src" || return 1
+    # What the stub hdiutil below "mounts" in place of the image.
+    ln -s "$src" "$1.contents"
   }
   dmg_with "$tmp/release/Conduit-1.3.0.dmg" "$key_a" 1.3.0 || fail "could not make the release's DMG"
   dmg_with "$tmp/bridge/Conduit-1.3.0.dmg" "$key_b" 1.3.0 || fail "could not make the bridge's DMG"
@@ -870,26 +870,101 @@ if [ -n "$sparkle" ]; then
       "$rc" "$public" "$(printf ' %q' "${run[@]}")" >&2
     return "$rc"
   }
+  # The one release that mounts its DMG for real (hdiutil verifies an
+  # image on its first attach, the step that fails on a busy runner).
   expect 0 "a release whose app carries the signing key goes through generate_appcast" \
     appcast "$tmp/key-a.der" "$key_a" "$tmp/feed-release" "$tmp/release/Conduit-1.3.0.dmg" 1.3.0 --fresh
   expect 0 "its feed passes verify_feed with that key" feed_check "$tmp/feed-release/appcast.xml" "$key_a"
   expect 1 "and not with another key" feed_check "$tmp/feed-release/appcast.xml" "$key_b"
-  expect 1 "an app built for the next key is refused without --next-public-key" \
-    appcast "$tmp/key-a.der" "$key_a" "$tmp/feed-unasked" "$tmp/bridge/Conduit-1.3.0.dmg" 1.3.0 --fresh
-  expect 1 "--next-public-key naming another key than the app's is refused" \
-    appcast "$tmp/key-a.der" "$key_a" "$tmp/feed-wrong-next" "$tmp/bridge/Conduit-1.3.0.dmg" 1.3.0 --fresh \
+
+  # The other cases read the app through a stub hdiutil: no disk image is
+  # mounted (generate_appcast still opens the copy it signs, with its own
+  # /usr/bin/hdiutil). Its `sleep` records the waits asked for and takes
+  # none.
+  mkdir -p "$tmp/disk-bin" "$tmp/mounts"
+  cat >"$tmp/disk-bin/hdiutil" <<'STUB'
+#!/bin/bash
+# `attach ... -mountpoint M IMAGE` copies IMAGE.contents (the folder
+# dmg_with made IMAGE from) into M. STUB_FAILS=N: the first N attaches or
+# creates fail, as on a busy runner (calls counted in $STUB_CALLS).
+# STUB_DETACH=busy: a detach without -force fails, the volume busy;
+# STUB_DETACH=stuck: every detach fails.
+refuse() { echo "$1" >&2; exit "$2"; }
+case "$1" in
+  attach | create)
+    n=$(($(cat "$STUB_CALLS" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$STUB_CALLS"
+    [ "$n" -gt "${STUB_FAILS:-0}" ] || refuse "hdiutil: $1 failed - Resource temporarily unavailable" 1
+    [ "$1" = attach ] || exit 0
+    mount="" prev=""
+    for arg in "$@"; do
+      [ "$prev" = -mountpoint ] && mount="$arg"
+      prev="$arg"
+    done
+    image="${*: -1}"
+    { [ -d "$mount" ] && [ -d "$image.contents" ]; } || refuse "stub hdiutil: cannot attach $*" 2
+    cp -R "$image.contents/." "$mount/" && printf '/dev/disk9s1\tApple_HFS\t%s\n' "$mount"
+    ;;
+  detach)
+    case "${STUB_DETACH:-}" in
+      stuck) refuse 'hdiutil: couldn'\''t unmount "disk9" - Resource busy' 16 ;;
+      busy) [[ " $* " == *" -force "* ]] || refuse 'hdiutil: couldn'\''t unmount "disk9" - Resource busy' 16 ;;
+    esac
+    ;;
+  *) refuse "stub hdiutil: unexpected $*" 2 ;;
+esac
+STUB
+  printf '#!/bin/bash\necho "$*" >>"$STUB_SLEEPS"\n' >"$tmp/disk-bin/sleep"
+  chmod +x "$tmp/disk-bin/hdiutil" "$tmp/disk-bin/sleep"
+  stub() { # [VAR=value...] -- appcast's arguments: appcast with the stub hdiutil and sleep
+    (
+      export PATH="$tmp/disk-bin:$PATH" TMPDIR="$tmp/mounts"
+      while [ "$1" != -- ]; do
+        export "${1?}"
+        shift
+      done
+      shift
+      export STUB_CALLS="$3.calls" STUB_SLEEPS="$3.sleeps"
+      appcast "$@"
+    )
+  }
+  waits() { if [ -f "$1.sleeps" ]; then tr '\n' ' ' <"$1.sleeps"; fi; }
+  calls() { cat "$1.calls" 2>/dev/null || echo 0; }
+  # A refusal passes only for its own reason: a DMG that could not be read
+  # stops too, and must not pass for one.
+  refused_for() { # reason label command...
+    local reason="$1" label="$2" rc
+    shift 2
+    "$@" >"$tmp/out.txt" 2>&1
+    rc=$?
+    if [ "$rc" != 0 ] && grep -qF -- "$reason" "$tmp/out.txt"; then
+      pass "$label"
+    else
+      fail "$label (exit $rc, not for: $reason)"
+      sed 's/^/      /' "$tmp/out.txt"
+    fi
+  }
+  refused_for "was built for another Sparkle key than SPARKLE_ED_PRIVATE_KEY's" \
+    "an app built for the next key is refused without --next-public-key" \
+    stub -- "$tmp/key-a.der" "$key_a" "$tmp/feed-unasked" "$tmp/bridge/Conduit-1.3.0.dmg" 1.3.0 --fresh
+  refused_for "carries another key than --next-public-key" \
+    "--next-public-key naming another key than the app's is refused" \
+    stub -- "$tmp/key-a.der" "$key_a" "$tmp/feed-wrong-next" "$tmp/bridge/Conduit-1.3.0.dmg" 1.3.0 --fresh \
     --next-public-key "$key_c"
-  expect 1 "--next-public-key naming the signing key itself is refused" \
-    appcast "$tmp/key-a.der" "$key_a" "$tmp/feed-same" "$tmp/release/Conduit-1.3.0.dmg" 1.3.0 --fresh \
+  refused_for "is SPARKLE_ED_PRIVATE_KEY's own public key" \
+    "--next-public-key naming the signing key itself is refused" \
+    stub -- "$tmp/key-a.der" "$key_a" "$tmp/feed-same" "$tmp/release/Conduit-1.3.0.dmg" 1.3.0 --fresh \
     --next-public-key "$key_a"
-  expect 1 "--next-public-key without SPARKLE_PUBLIC_ED_KEY is refused" \
-    appcast "$tmp/key-a.der" "" "$tmp/feed-no-public" "$tmp/bridge/Conduit-1.3.0.dmg" 1.3.0 --fresh \
+  refused_for "--next-public-key needs SPARKLE_PUBLIC_ED_KEY" \
+    "--next-public-key without SPARKLE_PUBLIC_ED_KEY is refused" \
+    stub -- "$tmp/key-a.der" "" "$tmp/feed-no-public" "$tmp/bridge/Conduit-1.3.0.dmg" 1.3.0 --fresh \
     --next-public-key "$key_b"
-  expect 1 "--next-public-key that is not a key is refused" \
-    appcast "$tmp/key-a.der" "$key_a" "$tmp/feed-not-key" "$tmp/bridge/Conduit-1.3.0.dmg" 1.3.0 --fresh \
+  refused_for "--next-public-key is not a Sparkle public key" \
+    "--next-public-key that is not a key is refused" \
+    stub -- "$tmp/key-a.der" "$key_a" "$tmp/feed-not-key" "$tmp/bridge/Conduit-1.3.0.dmg" 1.3.0 --fresh \
     --next-public-key not-a-key
   expect 0 "a bridge release (its app carries the next key) goes through with --next-public-key" \
-    appcast "$tmp/key-a.der" "$key_a" "$tmp/feed-bridge" "$tmp/bridge/Conduit-1.3.0.dmg" 1.3.0 --fresh \
+    stub -- "$tmp/key-a.der" "$key_a" "$tmp/feed-bridge" "$tmp/bridge/Conduit-1.3.0.dmg" 1.3.0 --fresh \
     --next-public-key "$key_b"
   expect 0 "the bridge's update is signed with the current key" \
     enclosure "$tmp/feed-bridge/appcast.xml" 1030099 "$tmp/bridge/Conduit-1.3.0.dmg" "$key_a"
@@ -898,77 +973,49 @@ if [ -n "$sparkle" ]; then
   expect 1 "and not with the next key" feed_check "$tmp/feed-bridge/appcast.xml" "$key_b"
   # The rotation done: the next key signs, and the feed keeps the bridge.
   expect 0 "the release after the bridge, signed with the next key, keeps the bridge's item" \
-    appcast "$tmp/key-b.der" "$key_b" "$tmp/feed-after" "$tmp/after/Conduit-1.4.0.dmg" 1.4.0 \
+    stub -- "$tmp/key-b.der" "$key_b" "$tmp/feed-after" "$tmp/after/Conduit-1.4.0.dmg" 1.4.0 \
     --existing "$tmp/feed-bridge/appcast.xml"
   expect 0 "its feed is signed with the next key" feed_check "$tmp/feed-after/appcast.xml" "$key_b"
   expect 1 "and not with the old one" feed_check "$tmp/feed-after/appcast.xml" "$key_a"
 
-  # On a hosted runner hdiutil now and then fails to attach an image, or to
-  # detach one a system service still reads; a later try, or -force,
-  # succeeds. A stub hdiutil fails as the real one does (with -quiet it
-  # says nothing) and otherwise runs it. Its `sleep` skips the wait.
-  mkdir -p "$tmp/busy-bin"
-  cat >"$tmp/busy-bin/hdiutil" <<'STUB'
-#!/bin/bash
-# STUB_ATTACH_FAILS=N: the first N attaches fail. STUB_DETACH=busy: a
-# detach without -force fails, the volume busy. STUB_DETACH=stuck: every
-# detach fails, -force or not (the volume is still let go, so the test
-# leaves nothing mounted).
-quiet() { case " $* " in *" -quiet "*) exec >/dev/null 2>&1 ;; esac; }
-case "$1" in
-  attach)
-    n=$(($(cat "$STUB_ATTACHES" 2>/dev/null || echo 0) + 1))
-    echo "$n" >"$STUB_ATTACHES"
-    if [ "$n" -le "${STUB_ATTACH_FAILS:-0}" ]; then
-      quiet "$@"
-      echo "hdiutil: attach failed - Resource temporarily unavailable" >&2
-      exit 1
-    fi
-    ;;
-  detach)
-    if [ "${STUB_DETACH:-}" = stuck ]; then
-      /usr/bin/hdiutil detach -force "${@: -1}" >/dev/null 2>&1 || true
-      quiet "$@"
-      echo 'hdiutil: couldn'\''t unmount "disk9" - Resource busy' >&2
-      exit 16
-    fi
-    if [ "${STUB_DETACH:-}" = busy ] && [[ " $* " != *" -force "* ]]; then
-      quiet "$@"
-      echo 'hdiutil: couldn'\''t unmount "disk9" - Resource busy' >&2
-      exit 16
-    fi
-    ;;
-esac
-exec /usr/bin/hdiutil "$@"
-STUB
-  printf '#!/bin/bash\nexit 0\n' >"$tmp/busy-bin/sleep"
-  chmod +x "$tmp/busy-bin/hdiutil" "$tmp/busy-bin/sleep"
-  busy() { # work [VAR=value...]: the release through appcast.sh, with the stub hdiutil
-    local work="$1"
-    shift
-    (
-      export PATH="$tmp/busy-bin:$PATH" STUB_ATTACHES="$work.attaches" "$@"
-      appcast "$tmp/key-a.der" "$key_a" "$work" "$tmp/release/Conduit-1.3.0.dmg" 1.3.0 --fresh
-    )
+  # On a hosted runner hdiutil now and then refuses an image for tens of
+  # seconds (on its first attach, when it verifies it), or fails to detach
+  # one a system service still reads; a later try, or -force, succeeds.
+  attach_fails() { # work fails: the release through the stub, its first FAILS attaches refused
+    stub STUB_FAILS="$2" -- "$tmp/key-a.der" "$key_a" "$1" "$tmp/release/Conduit-1.3.0.dmg" 1.3.0 --fresh
   }
   expect 0 "an attach that fails once, as on a busy runner, is tried again" \
-    busy "$tmp/feed-attach-once" STUB_ATTACH_FAILS=1
-  expect 0 "and that release's feed passes verify_feed" \
-    feed_check "$tmp/feed-attach-once/appcast.xml" "$key_a"
-  expect 1 "an attach that keeps failing stops the release" \
-    busy "$tmp/feed-attach-fails" STUB_ATTACH_FAILS=99
-  if grep -q 'Resource temporarily unavailable' "$tmp/out.txt"; then
-    pass "and says what hdiutil said"
+    attach_fails "$tmp/feed-attach-once" 1
+  [ "$(waits "$tmp/feed-attach-once")" = "2 " ] && pass "after 2 s" ||
+    fail "an attach that failed once waited: $(waits "$tmp/feed-attach-once")"
+  expect 0 "an attach refused five times, past the old three tries, mounts on the sixth" \
+    attach_fails "$tmp/feed-attach-late" 5
+  if [ "$(waits "$tmp/feed-attach-late")" = "2 4 8 16 30 " ] && [ "$(calls "$tmp/feed-attach-late")" = 6 ]; then
+    pass "after waits of 2, 4, 8, 16 and 30 s, a minute in all"
   else
-    fail "an attach that keeps failing stopped without hdiutil's message"
+    fail "an attach refused five times: $(calls "$tmp/feed-attach-late") attaches, waits: $(waits "$tmp/feed-attach-late")"
+  fi
+  grep -q 'could not attach Conduit-1.3.0.dmg (try 5 of 6), trying again in 30 s: hdiutil: attach failed - Resource temporarily unavailable' \
+    "$tmp/out.txt" && pass "and each retry says what hdiutil said" ||
+    { fail "a retried attach said:"; sed 's/^/      /' "$tmp/out.txt"; }
+  expect 0 "and that release's feed passes verify_feed" \
+    feed_check "$tmp/feed-attach-late/appcast.xml" "$key_a"
+  expect 1 "an attach that keeps failing stops the release" \
+    attach_fails "$tmp/feed-attach-fails" 99
+  if grep -q 'error:.* could not attach Conduit-1.3.0.dmg (6 tries): hdiutil: attach failed - Resource temporarily unavailable' "$tmp/out.txt" &&
+    [ "$(calls "$tmp/feed-attach-fails")" = 6 ] && [ "$(waits "$tmp/feed-attach-fails")" = "2 4 8 16 30 " ] &&
+    [ ! -e "$tmp/feed-attach-fails/appcast.xml" ]; then
+    pass "after six tries, saying what hdiutil said, with no appcast made"
+  else
+    fail "an attach that keeps failing: $(calls "$tmp/feed-attach-fails") attaches, waits: $(waits "$tmp/feed-attach-fails")"
     sed 's/^/      /' "$tmp/out.txt"
   fi
   expect 0 "a volume still busy when it is detached does not stop the release" \
-    busy "$tmp/feed-detach-busy" STUB_DETACH=busy
+    stub STUB_DETACH=busy -- "$tmp/key-a.der" "$key_a" "$tmp/feed-detach-busy" "$tmp/release/Conduit-1.3.0.dmg" 1.3.0 --fresh
   expect 0 "and that release's feed passes verify_feed" \
     feed_check "$tmp/feed-detach-busy/appcast.xml" "$key_a"
   expect 0 "a volume that won't detach even with -force only warns" \
-    busy "$tmp/feed-detach-stuck" STUB_DETACH=stuck
+    stub STUB_DETACH=stuck -- "$tmp/key-a.der" "$key_a" "$tmp/feed-detach-stuck" "$tmp/release/Conduit-1.3.0.dmg" 1.3.0 --fresh
   if grep -q 'could not detach' "$tmp/out.txt" && grep -q 'Resource busy' "$tmp/out.txt"; then
     pass "and the warning says what hdiutil said"
   else
@@ -977,6 +1024,26 @@ STUB
   fi
   expect 0 "and that release's feed passes verify_feed" \
     feed_check "$tmp/feed-detach-stuck/appcast.xml" "$key_a"
+
+  # bundle.sh's DMG: a create hdiutil refuses is tried again, what a failed
+  # try left moved aside first.
+  create_fails() { # fails: hdiutil_retry with the stub, its FN logging each call
+    (
+      export PATH="$tmp/disk-bin:$PATH" STUB_FAILS="$1" STUB_CALLS="$tmp/create-$1.calls" \
+        STUB_SLEEPS="$tmp/create-$1.sleeps" ASIDE_LOG="$tmp/create-$1.aside"
+      bash -c ". '$here/lib.sh'; aside() { echo aside >>\"\$ASIDE_LOG\"; }
+        hdiutil_retry --before-retry aside 'create Conduit.dmg' create -srcfolder stage Conduit.dmg"
+    )
+  }
+  expect 0 "a create refused twice is made on the third try" create_fails 2
+  if [ "$(waits "$tmp/create-2")" = "2 4 " ] && [ "$(grep -c aside "$tmp/create-2.aside" 2>/dev/null)" = 2 ]; then
+    pass "after 2 and 4 s, what each failed try left moved aside first"
+  else
+    fail "a create refused twice: waits $(waits "$tmp/create-2"), moved aside $(grep -c aside "$tmp/create-2.aside" 2>/dev/null) times"
+  fi
+  expect 1 "a create that keeps failing stops after six tries" create_fails 99
+  grep -q 'could not create Conduit.dmg (6 tries): hdiutil: create failed' "$tmp/out.txt" &&
+    pass "and says what hdiutil said" || { fail "a create that keeps failing said:"; sed 's/^/      /' "$tmp/out.txt"; }
 fi
 
 echo
