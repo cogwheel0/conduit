@@ -114,6 +114,8 @@ pub struct AreasStore {
     hidden_fetch: Option<Task<()>>,
     /// A Hidden Chats read is out (a failed one is not asked twice).
     hidden_out: bool,
+    /// A `hermes.sessions` read is out.
+    hermes_out: bool,
 }
 
 impl AreasStore {
@@ -187,10 +189,11 @@ impl AreasStore {
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 this.update(cx, |s, cx| {
+                    // The read kept is the only one that can answer.
+                    s.hidden_out = false;
                     if s.generation != generation {
                         return;
                     }
-                    s.hidden_out = false;
                     s.hermes_hidden = Some(match result {
                         Ok(list) => {
                             s.hermes_hidden_known = list.sessions.clone();
@@ -244,9 +247,8 @@ impl AreasStore {
             }
             Area::Hermes => {
                 self.hermes = None;
+                self.hermes_out = false;
                 self.hermes_hidden = None;
-                self.hidden_fetch = None;
-                self.hidden_out = false;
                 self.hermes_hidden_known.clear();
                 self.hermes_unread_here.clear();
             }
@@ -281,18 +283,29 @@ impl AreasStore {
     /// read failed are read once more (Hidden Chats with them). A list
     /// that did not fail, or whose read is still out, is left alone.
     pub fn read_failed_again(&mut self, cx: &mut Context<Self>) {
-        let hermes_failed = self.failed.contains(&Area::Hermes);
-        for area in self.failed.clone() {
-            self.refresh(area, cx);
+        let mut failed = self.failed.clone();
+        // The Archived row's own failure comes in a list that was read.
+        if self.hermes.as_ref().is_some_and(|h| h.archived_failed) && !self.hermes_out {
+            failed.insert(Area::Hermes);
         }
-        // Listing Hermes again reads Hidden Chats too.
-        if !hermes_failed && matches!(self.hermes_hidden, Some(Err(_))) && !self.hidden_out {
+        for area in failed {
+            self.read_list(area, cx);
+        }
+        if matches!(self.hermes_hidden, Some(Err(_))) && !self.hidden_out {
             self.refresh_hermes_hidden(cx);
         }
     }
 
     /// Lists `area` again, if it is shown.
     pub fn refresh(&mut self, area: Area, cx: &mut Context<Self>) {
+        // Hidden Chats, while its pane has been read, follows Hermes.
+        if area == Area::Hermes && self.wanted.contains(&area) && self.hermes_hidden.is_some() {
+            self.refresh_hermes_hidden(cx);
+        }
+        self.read_list(area, cx);
+    }
+
+    fn read_list(&mut self, area: Area, cx: &mut Context<Self>) {
         if !self.wanted.contains(&area) {
             return;
         }
@@ -346,14 +359,13 @@ impl AreasStore {
                 })
             }
             Area::Hermes => {
-                // Hidden Chats, while its pane has been read, follows too.
-                if self.hermes_hidden.is_some() {
-                    self.refresh_hermes_hidden(cx);
-                }
                 let call = rpc.call::<methods::HermesSessions>(&NoParams);
+                self.hermes_out = true;
                 cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                     let result = call.await;
                     this.update(cx, |s, cx| {
+                        // The read kept is the only one that can answer.
+                        s.hermes_out = false;
                         if s.generation == generation {
                             match result {
                                 Ok(sessions) => s.hermes = Some(sessions),
@@ -1059,5 +1071,90 @@ mod tests {
         stores
             .areas
             .read_with(cx, |a, _| assert!(a.hermes.is_some()));
+    }
+
+    /// The Hermes list failed and Hidden Chats were read: on the network's
+    /// return only the Hermes list is read. Both failed: each is read once.
+    /// Hidden Chats still being read: not asked again.
+    #[gpui_kit::test]
+    fn hermes_and_hidden_chats_are_read_again_each_on_its_own(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesSessions>(Err(unreachable()));
+        daemon.returns::<methods::HermesSessions>(sessions(&["Kite repairs"]));
+        daemon.returns::<methods::HermesHiddenList>(sessions(&["Quiet notes"]));
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores
+            .areas
+            .update(cx, |a, cx| a.set_wanted(&[Area::Hermes], cx));
+        cx.run_until_parked();
+        stores.areas.update(cx, |a, cx| a.refresh_hermes_hidden(cx));
+        cx.run_until_parked();
+        offline_then_online(&stores, cx);
+        assert_eq!(daemon.calls::<methods::HermesSessions>().len(), 2);
+        assert_eq!(
+            daemon.calls::<methods::HermesHiddenList>().len(),
+            1,
+            "Hidden Chats, which had been read, were read again"
+        );
+
+        // Both fail: each is read once.
+        daemon.once::<methods::HermesSessions>(Err(unreachable()));
+        daemon.once::<methods::HermesHiddenList>(Err(unreachable()));
+        stores.areas.update(cx, |a, cx| a.refresh(Area::Hermes, cx));
+        cx.run_until_parked();
+        stores.areas.read_with(cx, |a, _| {
+            assert!(a.failed.contains(&Area::Hermes));
+            assert!(matches!(a.hermes_hidden, Some(Err(_))));
+        });
+        offline_then_online(&stores, cx);
+        assert_eq!(daemon.calls::<methods::HermesSessions>().len(), 4);
+        assert_eq!(daemon.calls::<methods::HermesHiddenList>().len(), 3);
+
+        // Hidden Chats failed again, and a read of them is out when the
+        // network comes back: it is not asked twice.
+        daemon.once::<methods::HermesHiddenList>(Err(unreachable()));
+        stores.areas.update(cx, |a, cx| a.refresh_hermes_hidden(cx));
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::HermesHiddenList>();
+        stores.areas.update(cx, |a, cx| a.refresh_hermes_hidden(cx));
+        cx.run_until_parked();
+        offline_then_online(&stores, cx);
+        assert_eq!(
+            daemon.calls::<methods::HermesHiddenList>().len(),
+            5,
+            "Hidden Chats being read were asked again"
+        );
+        drop(held);
+        cx.run_until_parked();
+    }
+
+    /// The conversations were read but the Archived row could not be (the
+    /// daemon says so in the list): the list is read again on the
+    /// network's return.
+    #[gpui_kit::test]
+    fn a_list_whose_archived_row_failed_is_read_again(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesSessions>(Ok(HermesSessions {
+            archived_failed: true,
+            ..sessions(&["Kite repairs"])
+        }));
+        daemon.returns::<methods::HermesSessions>(sessions(&["Kite repairs"]));
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores
+            .areas
+            .update(cx, |a, cx| a.set_wanted(&[Area::Hermes], cx));
+        cx.run_until_parked();
+        offline_then_online(&stores, cx);
+        assert_eq!(
+            daemon.calls::<methods::HermesSessions>().len(),
+            2,
+            "a list whose Archived row failed was not read again"
+        );
+        stores.areas.read_with(cx, |a, _| {
+            assert!(!a.hermes.as_ref().unwrap().archived_failed)
+        });
+        stores.connection.update(cx, |c, cx| c.woke(cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesSessions>().len(), 2);
     }
 }

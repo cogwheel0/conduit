@@ -112,9 +112,14 @@ pub enum HermesAdminEvent {
 pub struct HermesAdminStore {
     rpc: Option<Rpc>,
     pub connections: Option<HermesConnections>,
-    /// The newest connections-list read failed: it is read again when the
-    /// network comes back ([`HermesAdminStore::read_failed_again`]).
+    /// A connections-list read failed and nothing newer was taken since:
+    /// it is read again when the network comes back
+    /// ([`HermesAdminStore::read_failed_again`]).
     connections_failed: bool,
+    /// The reads of each kind still out (not actions), counted when asked
+    /// and when they answer or fail: the answer order's tickets also count
+    /// actions, whose failures answer none of them.
+    reads_out: ReadsOut,
     pub status: Option<Loaded<HermesStatus>>,
     pub catalog: Option<Loaded<HermesCatalog>>,
     pub mcp: Option<Loaded<HermesMcpServers>>,
@@ -190,6 +195,15 @@ pub struct HermesAdminStore {
     shown_page: Option<(AreaItem, Option<Option<InUse>>)>,
 }
 
+#[derive(Default)]
+struct ReadsOut {
+    connections: usize,
+    status: usize,
+    catalog: usize,
+    mcp: usize,
+    jobs: usize,
+}
+
 /// When the reads and actions of one thing were asked, and the newest
 /// whose answer was taken.
 #[derive(Default)]
@@ -212,12 +226,6 @@ impl Order {
         }
         self.taken = seq;
         true
-    }
-
-    /// Nothing is out: every read or action asked has answered (or been
-    /// let go of).
-    fn idle(&self) -> bool {
-        self.asked == self.taken
     }
 
     /// Nothing asked so far is taken any more.
@@ -468,19 +476,21 @@ impl HermesAdminStore {
         let Some(rpc) = self.rpc() else { return };
         let call = rpc.call::<methods::HermesConnectionsList>(&NoParams);
         let ticket = self.ask_list();
-        self.connections_failed = false;
+        self.reads_out.connections += 1;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
-            let _ = this.update(cx, |s, cx| match result {
-                Ok(list) => {
-                    s.answer_list(ticket, list, cx);
-                }
-                Err(e) => {
-                    log::info!("hermes.connections.list: {e}");
-                    // Only the newest read's failure counts: one asked
-                    // since may still answer.
-                    if ticket.list == s.list_order.asked && ticket.list > s.list_order.taken {
-                        s.connections_failed = true;
+            let _ = this.update(cx, |s, cx| {
+                s.reads_out.connections -= 1;
+                match result {
+                    Ok(list) => {
+                        s.answer_list(ticket, list, cx);
+                    }
+                    Err(e) => {
+                        log::info!("hermes.connections.list: {e}");
+                        // A list taken since (or a reset) makes it old news.
+                        if ticket.list > s.list_order.taken {
+                            s.connections_failed = true;
+                        }
                     }
                 }
             });
@@ -493,22 +503,34 @@ impl HermesAdminStore {
     /// servers and (while shown) jobs whose last read failed. Nothing still
     /// being read, and nothing that did not fail, is asked again.
     pub fn read_failed_again(&mut self, cx: &mut Context<Self>) {
-        if self.connections_failed {
+        fn failed<T>(loaded: &Option<Loaded<T>>) -> bool {
+            matches!(loaded, Some(Loaded::Failed(_)))
+        }
+        let out = &self.reads_out;
+        let connections = self.connections_failed && out.connections == 0;
+        // Out of reach, the daemon answers the status with `reachable`
+        // false rather than an error.
+        let unreachable = matches!(
+            &self.status,
+            Some(Loaded::Ready(status)) if status.configured && !status.reachable
+        );
+        let status = (failed(&self.status) || unreachable) && out.status == 0;
+        let catalog = failed(&self.catalog) && out.catalog == 0;
+        let mcp = failed(&self.mcp) && out.mcp == 0;
+        let jobs = self.watching_jobs && failed(&self.jobs) && out.jobs == 0;
+        if connections {
             self.refresh_connections(cx);
         }
-        if matches!(self.status, Some(Loaded::Failed(_))) && self.status_order.idle() {
+        if status {
             self.refresh_status(cx);
         }
-        if matches!(self.catalog, Some(Loaded::Failed(_))) && self.catalog_order.idle() {
+        if catalog {
             self.refresh_catalog(cx);
         }
-        if matches!(self.mcp, Some(Loaded::Failed(_))) && self.mcp_order.idle() {
+        if mcp {
             self.refresh_mcp(cx);
         }
-        if self.watching_jobs
-            && matches!(self.jobs, Some(Loaded::Failed(_)))
-            && self.jobs_order.idle()
-        {
+        if jobs {
             self.refresh_jobs(cx);
         }
     }
@@ -1162,9 +1184,11 @@ impl HermesAdminStore {
         let call = rpc.call::<methods::HermesStatus>(&NoParams);
         let seq = self.status_order.ask();
         let ticket = self.ticket(seq);
+        self.reads_out.status += 1;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
+                s.reads_out.status -= 1;
                 if !s.is_current(ticket.generation) || !s.status_order.take(ticket.seq) {
                     return;
                 }
@@ -1186,9 +1210,11 @@ impl HermesAdminStore {
         let call = rpc.call::<methods::HermesCatalog>(&NoParams);
         let seq = self.catalog_order.ask();
         let ticket = self.ticket(seq);
+        self.reads_out.catalog += 1;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
+                s.reads_out.catalog -= 1;
                 if !s.is_current(ticket.generation) || !s.catalog_order.take(ticket.seq) {
                     return;
                 }
@@ -1309,9 +1335,11 @@ impl HermesAdminStore {
         }
         let call = rpc.call::<methods::HermesMcpList>(&NoParams);
         let ticket = self.ask_mcp();
+        self.reads_out.mcp += 1;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
+                s.reads_out.mcp -= 1;
                 if !s.answers(ticket, |s| &mut s.mcp_order) {
                     return;
                 }
@@ -1463,20 +1491,24 @@ impl HermesAdminStore {
         }
         let call = rpc.call::<methods::HermesJobs>(&NoParams);
         let ticket = self.ask_jobs();
+        self.reads_out.jobs += 1;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
-            let _ = this.update(cx, |s, cx| match result {
-                Ok(jobs) => {
-                    s.answer_jobs(ticket, jobs, cx);
-                }
-                Err(_) if !s.answers(ticket, |s| &mut s.jobs_order) => {}
-                Err(e) => {
-                    // A failed poll keeps the list shown; a first read says so.
-                    if !matches!(s.jobs, Some(Loaded::Ready(_))) {
-                        s.jobs = Some(Loaded::Failed(e.to_string()));
+            let _ = this.update(cx, |s, cx| {
+                s.reads_out.jobs -= 1;
+                match result {
+                    Ok(jobs) => {
+                        s.answer_jobs(ticket, jobs, cx);
                     }
-                    s.changed(cx);
-                    s.sync_poll(cx);
+                    Err(_) if !s.answers(ticket, |s| &mut s.jobs_order) => {}
+                    Err(e) => {
+                        // A failed poll keeps the list shown; a first read says so.
+                        if !matches!(s.jobs, Some(Loaded::Ready(_))) {
+                            s.jobs = Some(Loaded::Failed(e.to_string()));
+                        }
+                        s.changed(cx);
+                        s.sync_poll(cx);
+                    }
                 }
             });
         })
@@ -2795,5 +2827,96 @@ mod tests {
         admin.read_with(cx, |a, _| {
             assert_eq!(a.active().map(|c| c.name.as_str()), Some("Greenhouse"))
         });
+    }
+
+    /// An MCP read and a key save are out together and both fail (the
+    /// network went): the failed save never answers its ticket. When the
+    /// network comes back the MCP list is read again all the same.
+    #[gpui_kit::test]
+    fn a_failed_action_does_not_hold_back_reading_a_failed_list_again(cx: &mut TestAppContext) {
+        use crate::stores::event_tests::{offline_then_online, over_network, unreachable};
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesMcpList>(Err(unreachable()));
+        daemon.returns::<methods::HermesMcpList>(servers("tide-gauge"));
+        let (stores, _scratch) = over_network(&daemon, cx);
+        let admin = stores.hermes_admin.clone();
+        let read = daemon.hold::<methods::HermesMcpList>();
+        admin.update(cx, |a, cx| a.refresh_mcp(cx));
+        cx.run_until_parked();
+        // The save's ticket; its failure leaves it unanswered, as the
+        // sheet's does.
+        admin.update(cx, |a, _| {
+            a.ask_mcp();
+        });
+        drop(read);
+        cx.run_until_parked();
+        admin.read_with(cx, |a, _| assert!(matches!(a.mcp, Some(Loaded::Failed(_)))));
+
+        offline_then_online(&stores, cx);
+        assert_eq!(
+            daemon.calls::<methods::HermesMcpList>().len(),
+            2,
+            "a failed action's ticket kept the failed list from being read again"
+        );
+        admin.read_with(cx, |a, _| assert!(matches!(a.mcp, Some(Loaded::Ready(_)))));
+    }
+
+    /// The same for the connections: an action asked after a read that
+    /// then fails, and whose own failure answers nothing, does not keep the
+    /// failed list from being read again.
+    #[gpui_kit::test]
+    fn a_failed_action_does_not_hold_back_reading_the_connections_again(cx: &mut TestAppContext) {
+        use crate::stores::event_tests::{offline_then_online, over_network, unreachable};
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesConnectionsList>(Err(unreachable()));
+        daemon.returns::<methods::HermesConnectionsList>(list("a"));
+        let (stores, _scratch) = over_network(&daemon, cx);
+        let admin = stores.hermes_admin.clone();
+        let read = daemon.hold::<methods::HermesConnectionsList>();
+        admin.update(cx, |a, cx| a.refresh_connections(cx));
+        cx.run_until_parked();
+        admin.update(cx, |a, _| {
+            a.ask_list();
+        });
+        drop(read);
+        cx.run_until_parked();
+
+        offline_then_online(&stores, cx);
+        assert_eq!(
+            daemon.calls::<methods::HermesConnectionsList>().len(),
+            2,
+            "a failed action's ticket kept the failed connections from being read again"
+        );
+        admin.read_with(cx, |a, _| {
+            assert_eq!(a.active().map(|c| c.name.as_str()), Some("Potting shed"))
+        });
+    }
+
+    /// Out of reach, the daemon answers the status as not reachable rather
+    /// than with an error: on the network's return it is read again.
+    #[gpui_kit::test]
+    fn an_unreachable_status_is_read_again_when_the_network_returns(cx: &mut TestAppContext) {
+        use crate::stores::event_tests::{offline_then_online, over_network};
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesStatus>(Ok(serde_json::from_value(
+            json!({"configured": true, "reachable": false}),
+        )
+        .unwrap()));
+        daemon.returns::<methods::HermesStatus>(
+            serde_json::from_value(json!({"configured": true, "reachable": true})).unwrap(),
+        );
+        let (stores, _scratch) = over_network(&daemon, cx);
+        let admin = stores.hermes_admin.clone();
+        admin.update(cx, |a, cx| a.refresh_status(cx));
+        cx.run_until_parked();
+        offline_then_online(&stores, cx);
+        assert_eq!(
+            daemon.calls::<methods::HermesStatus>().len(),
+            2,
+            "a status that said the gateway was out of reach was not read again"
+        );
+        stores.connection.update(cx, |c, cx| c.woke(cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesStatus>().len(), 2);
     }
 }
