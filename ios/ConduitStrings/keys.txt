@@ -111,6 +111,14 @@ hermesSessionDeleteMessage
 hermesSessionDeleteFailed
 hermesSessionUpdateFailed
 
+# The Hermes list's Scheduled Agents row (hermes_sessions_tab.dart's
+# _ScheduledAgentsTile): its title and what it says under it.
+hermesScheduledAgentsTitle
+hermesSchedulesLoading
+hermesSchedulesUnavailable
+hermesNoSchedulesYet
+hermesSchedulesSummary
+
 # The chat list's folder menu and the Folders header's New Folder
 # (chats_drawer.dart's _buildFolderActions, its move sheet and prompts).
 moveFolder

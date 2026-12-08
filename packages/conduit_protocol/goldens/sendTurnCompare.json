@@ -13,5 +13,6 @@
     "gpt-4o",
     "llama3.2:1b"
   ],
-  "temporary": false
+  "temporary": false,
+  "openChat": false
 }

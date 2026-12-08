@@ -21,7 +21,9 @@ part of 'chat_providers.dart';
 /// the model and conversation lists, the Direct and Hermes run registries and
 /// the saved preferences. Those belong to every chat at once.
 ///
-/// Mobile never opens one; it is additive.
+/// The phone's own interface runs in the root, and a host inside the phone
+/// app opens scopes only for chats other than the one the app has open: that
+/// one it serves from the root itself ([ChatSessionScope.overRoot]).
 ///
 /// Two things a scope cannot learn from the root, because the root only
 /// updates its own copies:
@@ -32,7 +34,17 @@ part of 'chat_providers.dart';
 ///   own open chat. The host disposes its scopes then: a chat is another
 ///   account's once the account changes.
 final class ChatSessionScope {
-  ChatSessionScope._(this._parent, this.container);
+  ChatSessionScope._(this._parent, this.container, {bool overRoot = false})
+    : _overRoot = overRoot;
+
+  /// The root's own open chat, seen through a scope's interface: reads and
+  /// entry points act on [root] itself. [dispose] only marks it disposed,
+  /// for the host that let go of it: the root is the app's, never closed
+  /// here.
+  factory ChatSessionScope.overRoot(ProviderContainer root) =>
+      ChatSessionScope._(root, root, overRoot: true);
+
+  final bool _overRoot;
 
   /// Opens a scope under [parent], the host's root container.
   ///
@@ -85,7 +97,7 @@ final class ChatSessionScope {
   /// Disposes the container, and with it every stream, socket handler and
   /// database watch the scope's transcript held. Idempotent.
   void dispose() {
-    if (_markDisposed()) container.dispose();
+    if (_markDisposed() && !_overRoot) container.dispose();
   }
 
   /// [dispose], from a provider listener: the listener runs inside whichever
@@ -93,12 +105,13 @@ final class ChatSessionScope {
   /// disposing the container under that read breaks it. The scope reads as
   /// disposed at once; its container goes once the read is done.
   void disposeAfterRead() {
-    if (_markDisposed()) scheduleMicrotask(container.dispose);
+    if (_markDisposed() && !_overRoot) scheduleMicrotask(container.dispose);
   }
 
   bool _markDisposed() {
     if (_disposed) return false;
     _disposed = true;
+    if (_overRoot) return true;
     try {
       _parent.read(chatSessionRegistryProvider)._remove(this);
     } catch (_) {
@@ -113,7 +126,7 @@ final class ChatSessionScope {
 /// Read by the outbox's completion runner, which runs in the root: a queued
 /// Open WebUI completion for a chat a scope has open streams live into that
 /// scope, as one for the root's own open chat streams into the root, instead
-/// of running headless. Empty on mobile.
+/// of running headless. Never holds a [ChatSessionScope.overRoot].
 final class ChatSessionRegistry {
   final List<ChatSessionScope> _scopes = <ChatSessionScope>[];
 
@@ -135,7 +148,7 @@ final chatSessionRegistryProvider = Provider<ChatSessionRegistry>(
 /// notifier or create function.
 ///
 /// Composed from each library's share so the private create functions stay
-/// private. Mobile never reads it. Kept as one list so the audit of what a
+/// private. The root never reads it. Kept as one list so the audit of what a
 /// chat owns is in one place:
 ///
 /// * the conversation and its transcript: [activeConversationProvider],
