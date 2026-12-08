@@ -92,9 +92,10 @@ use super::sidebar_keys::{
     pick, row_of_selection, selection_row,
 };
 use super::sidebar_model::{
-    AreaHint, AreaLists, AreaRow, DateBucket, HermesGroup, Hint, Section, SidebarItem, TerminalRow,
-    TopRow, area_rows, build_sidebar, collapse, compose, flatten, list_areas, parse_snippet,
-    terminal_row, top_rows, with_new_folder, workspace_target,
+    AreaHint, AreaLists, AreaRow, ChatParts, DateBucket, HermesGroup, Hint, ListGroup, Section,
+    SidebarItem, TerminalRow, TopRow, area_rows, build_sidebar, collapse, compose, flatten,
+    folder_path_to, folder_rows, list_areas, model_rows, parse_snippet, terminal_row, top_rows,
+    with_new_folder, workspace_target,
 };
 use crate::actions::{DeleteChat, FocusComposer, NewChat, OpenSettings, ToggleSidebar};
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -1035,17 +1036,16 @@ impl SidebarView {
             return;
         }
         let sections = self.stores.sections.read(cx);
-        let mut chats = collapse(build_rows(store, has_account, &now), |s| {
-            sections.is_collapsed(&s.key())
-        });
+        let (mut folders, chats) = build_rows(store, has_account, &now);
+        let chats = collapse(chats, |s| sections.is_collapsed(&s.key()));
         // A folder being made shows where it will go (its parent is open).
         if let Some(parent) = &new_folder
             && !store.is_searching()
-            && let Some(with) = with_new_folder(chats.clone(), parent.as_deref())
+            && let Some(with) = with_new_folder(folders.clone(), parent.as_deref())
         {
-            chats = with;
+            folders = with;
         }
-        // Search lists chats alone; otherwise every area, each under its
+        // Search lists chats alone; otherwise every section, each under its
         // heading when there is more than one.
         let rows = if store.is_searching() {
             chats
@@ -1072,9 +1072,14 @@ impl SidebarView {
                 bots_open: !sections.is_collapsed(HermesGroup::Bots.key()),
                 rooms_open: !sections.is_collapsed(HermesGroup::Rooms.key()),
             };
+            let parts = ChatParts {
+                models: model_rows(&store.pinned_models),
+                folders,
+                chats,
+            };
             compose(
                 &areas,
-                chats,
+                parts,
                 |area| {
                     area_rows(
                         area,
@@ -1083,12 +1088,15 @@ impl SidebarView {
                         self.hermes_archived,
                     )
                 },
-                |area| sections.is_collapsed(area.id()),
+                |key| sections.is_collapsed(key),
             )
         };
-        self.areas_shown = rows
-            .first()
-            .is_some_and(|r| matches!(r, SidebarItem::AreaHeader { .. }));
+        self.areas_shown = rows.first().is_some_and(|r| {
+            matches!(
+                r,
+                SidebarItem::AreaHeader { .. } | SidebarItem::GroupHeader { .. }
+            )
+        });
         let last = rows.len().saturating_sub(1);
         // The list runs down to the footer's rule, so rows scroll under it
         // rather than being cut short of it; the last row keeps a little
@@ -1102,9 +1110,24 @@ impl SidebarView {
                 size(px(0.), px(row_height(item, previous, &t) + tail))
             })
             .collect();
+        // Rows that come or go above the first one in sight (the pinned
+        // models read after the chats, a section filling in) leave it where
+        // it is, as a list holds its place: by its identity, not its index.
+        let anchor = self.scroll_anchor();
         self.rows = Rc::new(rows);
         self.sizes = Rc::new(sizes);
         self.key = Some(key);
+        if let Some((row, within)) = anchor
+            && let Some(ix) = index_of(&self.rows, &row)
+        {
+            let top: f32 = self.sizes[..ix].iter().map(|s| f32::from(s.height)).sum();
+            let scrolled = -f32::from(self.scroll.offset().y);
+            if (top + within - scrolled).abs() > 0.5 {
+                self.scroll
+                    .base_handle()
+                    .set_offset(gpui_kit::point(px(0.), px(-(top + within))));
+            }
+        }
         if let Some(item) = self.pending_reveal_item.clone()
             && let Some(ix) = self.rows.iter().position(|r| r.area_item() == Some(&item))
         {
@@ -1135,6 +1158,26 @@ impl SidebarView {
             self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
             self.pending_new_folder = false;
         }
+    }
+
+    /// While the list is scrolled, the first row in sight the keyboard
+    /// could stand on, and how far the list is scrolled past its top.
+    fn scroll_anchor(&self) -> Option<(KeyRow, f32)> {
+        let scrolled = -f32::from(self.scroll.offset().y);
+        if scrolled <= 0. {
+            return None;
+        }
+        let mut top = 0.;
+        for (row, size) in self.rows.iter().zip(self.sizes.iter()) {
+            let height = f32::from(size.height);
+            if top + height > scrolled
+                && let Some(key) = KeyRow::of(row)
+            {
+                return Some((key, scrolled - top));
+            }
+            top += height;
+        }
+        None
     }
 
     /// Opens the area holding `item` and scrolls to its row.
@@ -1298,6 +1341,13 @@ impl SidebarView {
             .set_offset(gpui_kit::point(px(0.), px(-(above + gap))));
     }
 
+    /// Opens or closes the Models or Folders section.
+    pub fn toggle_group(&mut self, group: ListGroup, cx: &mut Context<Self>) {
+        self.stores
+            .sections
+            .update(cx, |s, cx| s.toggle_collapsed(group.key(), cx));
+    }
+
     /// Opens or closes area `area`'s section.
     pub fn toggle_area(&mut self, area: Area, cx: &mut Context<Self>) {
         self.stores
@@ -1312,9 +1362,22 @@ impl SidebarView {
 
     /// Opens the folders around `chat_id` and scrolls to it.
     fn reveal(&mut self, chat_id: String, cx: &mut Context<Self>) {
+        // The section holding it opens: Folders for a chat in a folder,
+        // else Chats.
+        let filed = self
+            .stores
+            .chat_list
+            .read(cx)
+            .sections(Local::now())
+            .is_some_and(|s| folder_path_to(&chat_id, &s.folders).is_some());
+        let key = if filed {
+            ListGroup::Folders.key()
+        } else {
+            Area::Chats.id()
+        };
         self.stores
             .sections
-            .update(cx, |s, cx| s.set_collapsed(Area::Chats.id(), false, cx));
+            .update(cx, |s, cx| s.set_collapsed(key, false, cx));
         self.stores
             .chat_list
             .update(cx, |c, cx| c.reveal_chat(&chat_id, cx));
@@ -1368,6 +1431,20 @@ impl SidebarView {
             SidebarItem::AreaHeader { area, expanded } => {
                 self.area_heading(*area, *expanded, t, cx)
             }
+            SidebarItem::GroupHeader { group, expanded } => {
+                self.group_heading(*group, *expanded, t, cx)
+            }
+            SidebarItem::Model(model) => self.model_row(model, t, cx),
+            // A rule between groups: drawn, not an item (VoiceOver passes
+            // it by).
+            SidebarItem::Hairline => div()
+                .h_full()
+                .flex()
+                .items_center()
+                .pl(px(ROW_CONTENT_INSET + ROW_STATUS_GUTTER))
+                .pr(px(ROW_CONTENT_INSET))
+                .child(div().h(px(1.)).flex_1().bg(r.divider))
+                .into_any_element(),
             SidebarItem::AreaRow(row) => self.area_row(row, now, t, cx),
             SidebarItem::ShowAll { area, all } => {
                 let (area, all) = (*area, *all);
@@ -1674,6 +1751,136 @@ impl SidebarView {
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.cursor = Some(KeyRow::Area(area));
                 this.toggle_area(area, cx);
+            }))
+            .into_any_element()
+    }
+
+    /// The Models or Folders heading: a click (or ← and →) closes and
+    /// opens it. Folders carries New Folder ("+") for an account that may
+    /// make one: always there, so it can be pointed at, tabbed to and named
+    /// by VoiceOver.
+    fn group_heading(
+        &mut self,
+        group: ListGroup,
+        expanded: bool,
+        t: &ConduitTheme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let l = cx.l10n().clone();
+        let label: SharedString = match group {
+            ListGroup::Models => l.desktop_mention_models(),
+            ListGroup::Folders => l.folders(),
+        }
+        .into();
+        let row = KeyRow::Group(group);
+        let add = (group == ListGroup::Folders && self.can_make_folders(cx)).then(|| {
+            let this = cx.entity().downgrade();
+            IconButton::new("new-folder", IconName::Plus, l.desktop_new_folder())
+                .size(20., 13.)
+                .on_click(Rc::new(move |_, window, cx| {
+                    // The heading under it would close the section.
+                    cx.stop_propagation();
+                    this.update(cx, |s, cx| s.start_new_folder(None, window, cx))
+                        .ok();
+                }))
+        });
+        area_header(group.id(), &label, expanded, self.row_state(&row, ""), t)
+            .children(add)
+            .when(self.is_cursor(&row), |d| d.aria_active_descendant())
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.cursor = Some(KeyRow::Group(group));
+                this.toggle_group(group, cx);
+            }))
+            .into_any_element()
+    }
+
+    /// A pinned model's row: a click (or Return) starts a new chat with it.
+    fn model_row(
+        &mut self,
+        model: &conduit_protocol::ModelSummary,
+        t: &ConduitTheme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (r, m) = (t.roles, t.metrics);
+        let l = cx.l10n().clone();
+        let key = KeyRow::Model(model.id.clone());
+        let selected = self.is_selection(&key);
+        let hover_id = format!("model-{}", model.id);
+        let hovered = self.hovered.as_deref() == Some(hover_id.as_str());
+        let fill = selection_fill(t, self.list_focused);
+        let mark: AnyElement = match model
+            .logo
+            .as_deref()
+            .and_then(|id| crate::views::model_logo::logo(id, 14., r.sidebar_text))
+        {
+            Some(svg) => svg.into_any_element(),
+            None => conduit_components::views::kit::avatar(
+                &model
+                    .name
+                    .chars()
+                    .next()
+                    .map(String::from)
+                    .unwrap_or_default(),
+                16.,
+                r.hover,
+                r.sidebar_text,
+            )
+            .into_any_element(),
+        };
+        let id = model.id.clone();
+        div()
+            .id(ElementId::Name(hover_id.clone().into()))
+            .debug_selector({
+                let id = hover_id.clone();
+                move || id.clone()
+            })
+            .role(Role::TreeItem)
+            .aria_label(SharedString::from(
+                l.desktop_new_chat_with_model(&model.name),
+            ))
+            .aria_selected(spoken_selection(selected, self.list_focused))
+            .when(self.is_cursor(&key), |d| d.aria_active_descendant())
+            .h(px(m.row_height))
+            .pl(px(if self.areas_shown {
+                ROW_CONTENT_INSET + ROW_STATUS_GUTTER
+            } else {
+                ROW_CONTENT_INSET
+            }))
+            .pr(px(ROW_CONTENT_INSET))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(t.row_radius())
+            .cursor_pointer()
+            .when(hovered && !selected, |d| d.bg(r.hover))
+            .when(selected, |d| d.bg(fill))
+            .text_size(px(m.control))
+            .text_color(r.sidebar_text)
+            .child(
+                div()
+                    .size(px(16.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(mark),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(model.name.clone()),
+            )
+            .on_hover(self.hover_listener(hover_id, cx))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.cursor = Some(KeyRow::Model(id.clone()));
+                window.dispatch_action(
+                    Box::new(crate::actions::NewChatWithModel {
+                        model_id: id.clone(),
+                    }),
+                    cx,
+                );
             }))
             .into_any_element()
     }
@@ -2348,7 +2555,6 @@ impl SidebarView {
         let l = cx.l10n();
         let label: SharedString = match section {
             Section::Pinned => l.pinned(),
-            Section::Folders => l.folders(),
             Section::Date(DateBucket::Today) => l.today(),
             Section::Date(DateBucket::Yesterday) => l.yesterday(),
             Section::Date(DateBucket::Previous7Days) => l.previous7_days(),
@@ -2368,24 +2574,9 @@ impl SidebarView {
         let expanded = section
             .collapsible()
             .then(|| !self.stores.sections.read(cx).is_collapsed(&key));
-        // The Folders heading carries New Folder ("+"), as the phone's
-        // drawer and the design's sidebar head that section: always there,
-        // so it can be pointed at, tabbed to and named by VoiceOver.
-        let add = (section == Section::Folders && self.can_make_folders(cx)).then(|| {
-            let this = cx.entity().downgrade();
-            IconButton::new("new-folder", IconName::Plus, l.desktop_new_folder())
-                .size(20., 13.)
-                .on_click(Rc::new(move |_, window, cx| {
-                    // The heading under it would close the section.
-                    cx.stop_propagation();
-                    this.update(cx, |s, cx| s.start_new_folder(None, window, cx))
-                        .ok();
-                }))
-                .into_any_element()
-        });
         let header = match expanded {
             Some(open) if section.quiet_chevron() => quiet_section_header(&id, &label, open, t),
-            _ => section_header(&id, &label, add, expanded, t),
+            _ => section_header(&id, &label, None, expanded, t),
         };
         // Under an area's heading, the Chats area's own sections step in to
         // the titles' column, a level below it.
@@ -3172,116 +3363,6 @@ impl SidebarView {
         }
     }
 
-    /// The models pinned in the picker, above the chats while the list
-    /// shows (not search results): each starts a new chat with it.
-    fn pinned_models(
-        &self,
-        t: &ConduitTheme,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let store = self.stores.chat_list.read(cx);
-        if store.is_searching() || store.pinned_models.is_empty() {
-            return None;
-        }
-        let models = store.pinned_models.clone();
-        let (r, m) = (t.roles, t.metrics);
-        let l = cx.l10n().clone();
-        let rows: Vec<AnyElement> = models
-            .into_iter()
-            .enumerate()
-            .map(|(ix, model)| {
-                let mark: AnyElement = match model
-                    .logo
-                    .as_deref()
-                    .and_then(|id| crate::views::model_logo::logo(id, 14., r.sidebar_text))
-                {
-                    Some(svg) => svg.into_any_element(),
-                    None => conduit_components::views::kit::avatar(
-                        &model
-                            .name
-                            .chars()
-                            .next()
-                            .map(String::from)
-                            .unwrap_or_default(),
-                        16.,
-                        r.hover,
-                        r.sidebar_text,
-                    )
-                    .into_any_element(),
-                };
-                let id = model.id.clone();
-                div()
-                    .id(("pinned-model", ix))
-                    .debug_selector(move || format!("pinned-model-{ix}"))
-                    // Its own height in the capped group, which scrolls.
-                    .flex_none()
-                    .role(Role::Button)
-                    .aria_label(SharedString::from(
-                        l.desktop_new_chat_with_model(&model.name),
-                    ))
-                    .h(px(m.row_height))
-                    .px(px(conduit_components::views::sidebar::ROW_CONTENT_INSET))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(t.row_radius())
-                    .cursor_pointer()
-                    .hover(|s| s.bg(r.hover))
-                    .text_size(px(m.control))
-                    .text_color(r.sidebar_text)
-                    .child(
-                        div()
-                            .size(px(16.))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(mark),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(model.name.clone()),
-                    )
-                    .on_click(move |_, window, cx| {
-                        window.dispatch_action(
-                            Box::new(crate::actions::NewChatWithModel {
-                                model_id: id.clone(),
-                            }),
-                            cx,
-                        )
-                    })
-                    .keyboard_control(
-                        conduit_components::views::focus::Ring::Inset(6.),
-                        window,
-                        cx,
-                    )
-                    .into_any_element()
-            })
-            .collect();
-        Some(
-            div()
-                .id("sidebar-pinned-models")
-                .debug_selector(|| "sidebar-pinned-models".into())
-                .role(Role::Group)
-                .aria_label(SharedString::from(l.desktop_pinned_models()))
-                // At most a few rows' height, scrolling past them, so the
-                // chats keep their room however many are pinned.
-                .flex_shrink(1.)
-                .min_h_0()
-                .max_h(px(m.row_height * PINNED_MODELS_SHOWN + 6.))
-                .overflow_y_scroll()
-                .pb(px(6.))
-                .flex()
-                .flex_col()
-                .children(rows)
-                .into_any_element(),
-        )
-    }
-
     /// Searches for `query`, as if typed in the search field.
     pub fn search_for(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.search
@@ -3376,6 +3457,7 @@ impl SidebarView {
                     .update(cx, |c, cx| c.toggle_folder(&folder, cx));
             }
             ListMove::ToggleArea(area) => self.toggle_area(area, cx),
+            ListMove::ToggleGroup(group) => self.toggle_group(group, cx),
             ListMove::Stay => {}
         }
         cx.notify();
@@ -3455,6 +3537,10 @@ impl SidebarView {
                     .detach();
             }
             Some(KeyRow::Area(area)) => self.toggle_area(area, cx),
+            Some(KeyRow::Group(group)) => self.toggle_group(group, cx),
+            Some(KeyRow::Model(model_id)) => {
+                window.dispatch_action(Box::new(crate::actions::NewChatWithModel { model_id }), cx)
+            }
             Some(KeyRow::ShowAll(area)) => self.toggle_show_all(area, cx),
             Some(KeyRow::HermesArchived) => {
                 self.hermes_archived = !self.hermes_archived;
@@ -4221,10 +4307,9 @@ impl SidebarView {
                 .chat_list
                 .update(cx, |c, cx| c.reveal_folders(&path, cx));
         }
-        // Where it will be is open: the Chats area and its Folders.
+        // Where it will be is open: the Folders section.
         self.stores.sections.update(cx, |s, cx| {
-            s.set_collapsed(Area::Chats.id(), false, cx);
-            s.set_collapsed(&Section::Folders.key(), false, cx);
+            s.set_collapsed(ListGroup::Folders.key(), false, cx)
         });
         self.edit_name(NameTarget::NewFolder { parent }, name, window, cx);
         // Scrolled to once the rows hold it (next frame).
@@ -4911,9 +4996,6 @@ impl SidebarView {
     }
 }
 
-/// The pinned models shown above the chats before they scroll.
-pub const PINNED_MODELS_SHOWN: f32 = 5.;
-
 /// How long a closed folder stays under a dragged chat before it springs
 /// open (Finder waits about as long).
 pub const SPRING_LOAD_DELAY: Duration = Duration::from_millis(700);
@@ -5130,6 +5212,9 @@ const NEST_INDENT: f32 = 20.;
 /// footer's rule).
 const LIST_TAIL: f32 = 6.;
 
+/// The rule between a section's groups, with the space around it.
+const HAIRLINE_ROW: f32 = 9.;
+
 /// The line a search hit's snippet adds under its title, and how far it
 /// tucks up under it.
 const SNIPPET_LINE: f32 = 16.;
@@ -5141,10 +5226,10 @@ const SNIPPET_LIFT: f32 = 4.;
 fn header_gap(item: &SidebarItem, previous: Option<&SidebarItem>) -> f32 {
     match (item, previous) {
         (_, None) => 0.,
-        (SidebarItem::AreaHeader { .. }, Some(_)) => AREA_GAP,
+        (SidebarItem::AreaHeader { .. } | SidebarItem::GroupHeader { .. }, Some(_)) => AREA_GAP,
         (
             SidebarItem::Header(_) | SidebarItem::HermesGroup { .. },
-            Some(SidebarItem::AreaHeader { .. }),
+            Some(SidebarItem::AreaHeader { .. } | SidebarItem::GroupHeader { .. }),
         ) => 0.,
         (SidebarItem::Header(_) | SidebarItem::HermesGroup { .. }, Some(_)) => 10.,
         _ => 0.,
@@ -5157,7 +5242,9 @@ fn row_height(item: &SidebarItem, previous: Option<&SidebarItem>, t: &ConduitThe
     match item {
         SidebarItem::Header(_)
         | SidebarItem::AreaHeader { .. }
+        | SidebarItem::GroupHeader { .. }
         | SidebarItem::HermesGroup { .. } => SECTION_HEADER_HEIGHT + header_gap(item, previous),
+        SidebarItem::Hairline => HAIRLINE_ROW,
         SidebarItem::SearchHit(hit) if visible_snippet(hit).is_some() => row + SNIPPET_LINE,
         SidebarItem::Hint(_) => 52.,
         _ => row,
@@ -5236,9 +5323,14 @@ fn area_hint_text(area: Area, hint: AreaHint, l: &L10n) -> String {
     }
 }
 
-/// The rows for the store as it is: search hits while a query is typed,
-/// else the sections; a hint when there is nothing to list.
-fn build_rows(store: &ChatListStore, has_account: bool, now: &DateTime<Local>) -> Vec<SidebarItem> {
+/// The rows for the store as it is, the folder tree's and the chats':
+/// search hits while a query is typed (no folders), else the sections; a
+/// hint when there is nothing to list.
+fn build_rows(
+    store: &ChatListStore,
+    has_account: bool,
+    now: &DateTime<Local>,
+) -> (Vec<SidebarItem>, Vec<SidebarItem>) {
     if store.is_searching() {
         let mut rows = vec![SidebarItem::Header(Section::Results)];
         // Hits for another query (one still on its way, or one that failed)
@@ -5270,28 +5362,31 @@ fn build_rows(store: &ChatListStore, has_account: bool, now: &DateTime<Local>) -
             }
             None => rows.push(SidebarItem::Hint(Hint::Loading)),
         }
-        return rows;
+        return (vec![], rows);
     }
     let Some(list) = store.merged() else {
-        return vec![SidebarItem::Hint(if store.load_error.is_some() {
+        let hint = if store.load_error.is_some() {
             Hint::Failed
         } else {
             Hint::Loading
-        })];
+        };
+        return (vec![], vec![SidebarItem::Hint(hint)]);
     };
     let sections = build_sidebar(&list, now);
-    let rows = flatten(&sections, &store.expanded(), &list);
-    if rows.is_empty() {
+    let folders = folder_rows(&sections, &store.expanded());
+    let chats = flatten(&sections, &list);
+    if chats.is_empty() && folders.is_empty() {
         // "No conversations yet" is only true once a sync has finished, or
         // when there is no server to sync with (direct or Hermes only).
         let synced = store.sync.as_ref().is_none_or(|s| s.ever_completed);
-        return vec![SidebarItem::Hint(if synced || !has_account {
+        let hint = if synced || !has_account {
             Hint::NoChats
         } else {
             Hint::Syncing
-        })];
+        };
+        return (vec![], vec![SidebarItem::Hint(hint)]);
     }
-    rows
+    (folders, chats)
 }
 
 impl Render for SidebarView {
@@ -5329,6 +5424,7 @@ impl Render for SidebarView {
         }
         let body = div()
             .id("sidebar-list")
+            .debug_selector(|| "sidebar-list".into())
             // An outline, as Finder's and Mail's sidebars: rows with their
             // level, selected and expanded states.
             .role(Role::Tree)
@@ -5383,14 +5479,6 @@ impl Render for SidebarView {
             .relative()
             .child(list)
             .child(self.edges(window, &t, cx));
-        let pinned = self.pinned_models(&t, window, cx);
-        let body = div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .children(pinned)
-            .child(body);
         let search = bare_input(&self.search, l.desktop_search_chats(), t.metrics.control)
             .accessibility_id("sidebar-search-field");
         // While it holds a query: its ⓧ, in the hint's place.
@@ -5551,6 +5639,48 @@ mod selection_tests {
         daemon
     }
 
+    /// A chat opened from elsewhere (the palette, a link) inside a closed
+    /// folder of a closed Folders section shows: the section holding it
+    /// and its folder open, and nothing else (the Chats section stays as it
+    /// was).
+    #[gpui_kit::test]
+    fn opening_a_filed_chat_opens_the_folders_section_and_its_folder(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let now = Local::now().timestamp_millis();
+        let list: conduit_protocol::ChatList = serde_json::from_value(serde_json::json!({
+            "chats": [
+                {"id": "chat-a", "title": "Tide tables", "updatedAtMs": now},
+                {"id": "filed", "title": "Sourdough", "updatedAtMs": now - 1,
+                 "folderId": "recipes"},
+            ],
+            "folders": [{"id": "recipes", "name": "Recipes"}],
+        }))
+        .unwrap();
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(list);
+        let (stores, view, vcx) = bench_on(daemon, cx);
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        stores.sections.update(vcx, |s, cx| {
+            s.set_collapsed("chats.folders", true, cx);
+            s.set_collapsed("chats", true, cx);
+        });
+        vcx.run_until_parked();
+        stores.navigation.update(vcx, |n, cx| n.open("filed", cx));
+        vcx.run_until_parked();
+        view.update(vcx, |s, cx| s.rebuild_if_needed(cx));
+        view.read_with(vcx, |s, _| {
+            assert!(
+                s.rows.iter().any(|r| r.chat_id() == Some("filed")),
+                "{:?}",
+                s.rows
+            );
+        });
+        stores.sections.read_with(vcx, |s, _| {
+            assert!(!s.is_collapsed("chats.folders"));
+            assert!(s.is_collapsed("chats"), "the Chats section was opened too");
+        });
+    }
+
     /// Return in a chat's name field saves the name typed, with the list's
     /// keyboard row on a folder (where a click on it leaves the row): not
     /// the list's Return, which edits that folder's name instead.
@@ -5645,10 +5775,13 @@ mod selection_tests {
         assert!(daemon.calls::<methods::ChatsRename>().is_empty());
     }
 
-    /// The pinned models show above the chats, and go while a search's
-    /// results show.
+    /// The pinned models are the list's first section, Models, under its
+    /// heading and inside the list's scroller; a search's results replace
+    /// them with the rest of the list.
     #[gpui_kit::test]
-    fn pinned_models_show_above_the_list_but_not_over_search_results(cx: &mut TestAppContext) {
+    fn pinned_models_are_the_lists_first_section_but_not_in_search_results(
+        cx: &mut TestAppContext,
+    ) {
         use conduit_protocol::methods;
         let daemon = two_chats_and_a_folder();
         daemon.returns::<methods::ModelsList>(
@@ -5664,22 +5797,43 @@ mod selection_tests {
             c.refresh_pinned_models(cx);
         });
         vcx.run_until_parked();
-        let shown = |vcx: &mut VisualTestContext| {
+        let models = |vcx: &mut VisualTestContext| -> Vec<String> {
             view.update(vcx, |_, cx| cx.notify());
             vcx.run_until_parked();
-            vcx.debug_bounds("sidebar-pinned-models").is_some()
+            view.read_with(vcx, |s, _| {
+                s.rows
+                    .iter()
+                    .map(|r| format!("{r:?}"))
+                    .take_while(|r| r.contains("Models") || r.starts_with("Model("))
+                    .map(|r| {
+                        r.split(['{', '(', ' '])
+                            .next()
+                            .unwrap_or_default()
+                            .to_string()
+                    })
+                    .collect()
+            })
         };
-        assert!(shown(vcx));
+        assert_eq!(models(vcx), ["GroupHeader", "Model"]);
+        let list = vcx.debug_bounds("sidebar-list").expect("the list");
+        let row = vcx.debug_bounds("model-kestrel").expect("the pinned model");
+        assert!(list.contains(&row.origin), "{row:?} outside {list:?}");
         stores
             .chat_list
-            .update(vcx, |c, _| c.set_query_for_test("bread", "bread"));
-        assert!(!shown(vcx));
+            .update(vcx, |c, cx| c.set_query("bread", cx));
+        assert!(
+            models(vcx).iter().all(|r| r != "Model"),
+            "{:?}",
+            models(vcx)
+        );
     }
 
-    /// However many models are pinned, they take a few rows' height and
-    /// scroll, so the chats keep their room.
+    /// However many models are pinned, each is a row of the list, which
+    /// scrolls with them; closing Models gives the chats the room.
     #[gpui_kit::test]
-    fn many_pinned_models_leave_the_chats_their_room(cx: &mut TestAppContext) {
+    fn many_pinned_models_scroll_with_the_list_and_close_with_their_heading(
+        cx: &mut TestAppContext,
+    ) {
         use conduit_protocol::methods;
         let daemon = two_chats_and_a_folder();
         let models: Vec<_> = (0..30)
@@ -5688,25 +5842,91 @@ mod selection_tests {
         daemon.returns::<methods::ModelsList>(
             serde_json::from_value(serde_json::json!({"models": models})).unwrap(),
         );
-        let (stores, _view, vcx) = bench_on(daemon, cx);
+        let (stores, view, vcx) = bench_on(daemon, cx);
         vcx.simulate_resize(gpui_kit::size(px(280.), px(600.)));
         stores.chat_list.update(vcx, |c, cx| {
             c.refresh(cx);
             c.refresh_pinned_models(cx);
         });
         vcx.run_until_parked();
+        let count = |vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |s, _| {
+                s.rows
+                    .iter()
+                    .filter(|r| format!("{r:?}").starts_with("Model("))
+                    .count()
+            })
+        };
+        assert_eq!(count(vcx), 30, "every pinned model is a row");
         let row = vcx.update(|_, cx| cx.conduit().metrics.row_height);
-        let pinned = vcx
-            .debug_bounds("sidebar-pinned-models")
-            .expect("the pinned models");
-        assert!(
-            pinned.size.height <= px(row * PINNED_MODELS_SHOWN + 6.5),
-            "{pinned:?}"
-        );
-        // Each keeps its height: the group scrolls, its rows are not
-        // pressed together.
-        let first = vcx.debug_bounds("pinned-model-0").expect("the first pin");
+        let first = vcx.debug_bounds("model-m0").expect("the first pin");
         assert_eq!(first.size.height, px(row));
+        view.update(vcx, |s, cx| {
+            s.stores
+                .sections
+                .update(cx, |st, cx| st.toggle_collapsed("models", cx))
+        });
+        vcx.run_until_parked();
+        assert_eq!(count(vcx), 0, "closed, Models keeps its heading only");
+    }
+
+    /// The pinned models read after the chats, while the list is
+    /// scrolled: Models comes in above what shows, and what shows stays
+    /// where it is.
+    #[gpui_kit::test]
+    fn models_read_after_the_chats_leave_a_scrolled_list_where_it_is(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let now = Local::now().timestamp_millis();
+        let chats: Vec<_> = (0..40)
+            .map(|n| serde_json::json!({"id": format!("c{n}"), "title": format!("Chat {n}"), "updatedAtMs": now - n}))
+            .collect();
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(
+            serde_json::from_value(serde_json::json!({"chats": chats})).unwrap(),
+        );
+        daemon.returns::<methods::ModelsList>(
+            serde_json::from_value(serde_json::json!({"models": [
+                {"id": "kestrel", "name": "Kestrel", "pinned": true},
+                {"id": "wren", "name": "Wren", "pinned": true},
+            ]}))
+            .unwrap(),
+        );
+        let (stores, view, vcx) = bench_on(daemon, cx);
+        vcx.simulate_resize(gpui_kit::size(px(280.), px(500.)));
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        view.update(vcx, |s, cx| {
+            s.scroll
+                .base_handle()
+                .set_offset(gpui_kit::point(px(0.), px(-300.)));
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let at = |vcx: &mut VisualTestContext| {
+            view.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+            vcx.debug_bounds("row-time-c15")
+                .expect("chat 15 in sight")
+                .origin
+                .y
+        };
+        let before = at(vcx);
+        stores
+            .chat_list
+            .update(vcx, |c, cx| c.refresh_pinned_models(cx));
+        vcx.run_until_parked();
+        let after = at(vcx);
+        assert!(
+            (f32::from(after) - f32::from(before)).abs() < 0.5,
+            "chat 15 moved from {before:?} to {after:?}"
+        );
+        view.read_with(vcx, |s, _| {
+            assert!(
+                s.rows
+                    .iter()
+                    .any(|r| format!("{r:?}").starts_with("Model("))
+            )
+        });
     }
 
     /// Tags… is offered where the core says the chat keeps tags (an Open
@@ -6508,12 +6728,12 @@ mod selection_tests {
                 .navigation
                 .read_with(vcx, |n, _| n.selection().clone())
         };
-        // ↓ from the last top row: the list's first row; ↑ back up opens
-        // the row's pane.
+        // ↓ from the last top row: the list's first row (the Folders
+        // heading); ↑ back up opens the row's pane.
         view.update(vcx, |s, cx| {
             s.cursor = Some(KeyRow::Top(TopRow::Calendar));
             s.key(ListKey::Down, cx);
-            assert_eq!(s.cursor, Some(KeyRow::Folder("recipes".into())));
+            assert_eq!(s.cursor, Some(KeyRow::Group(ListGroup::Folders)));
             s.key(ListKey::Up, cx);
         });
         vcx.run_until_parked();
@@ -6606,7 +6826,7 @@ mod selection_tests {
         view.update_in(vcx, |s, window, cx| window.focus(&s.list_focus, cx));
         vcx.update(|window, cx| window.draw(cx).clear(cx));
         view.update(vcx, |s, _| {
-            s.cursor = Some(KeyRow::Folder("recipes".into()))
+            s.cursor = Some(KeyRow::Group(ListGroup::Folders))
         });
         // Which element has focus: the list, or the top rows' group.
         let owner = |vcx: &mut VisualTestContext| {
@@ -6623,7 +6843,7 @@ mod selection_tests {
         );
         vcx.simulate_keystrokes("down");
         vcx.run_until_parked();
-        assert_eq!(owner(vcx), (true, Some(KeyRow::Folder("recipes".into()))));
+        assert_eq!(owner(vcx), (true, Some(KeyRow::Group(ListGroup::Folders))));
         vcx.simulate_keystrokes("home");
         vcx.run_until_parked();
         assert_eq!(owner(vcx), (false, Some(KeyRow::Top(TopRow::NewChat))));
@@ -6883,7 +7103,7 @@ mod selection_tests {
             ],
             complete: true,
         });
-        let hint = |store: &ChatListStore| build_rows(store, true, &now)[1..].to_vec();
+        let hint = |store: &ChatListStore| build_rows(store, true, &now).1[1..].to_vec();
         // The Hermes sessions could not be searched: not "nothing matched".
         store.set_query_for_test("bread", "bread");
         let found = store.results.clone();
@@ -6911,7 +7131,7 @@ mod selection_tests {
         store.load_error = Some(conduit_daemon::protocol::error("rpc.timeout", "slow"));
         assert_eq!(
             build_rows(&store, true, &now),
-            vec![SidebarItem::Hint(Hint::Failed)]
+            (vec![], vec![SidebarItem::Hint(Hint::Failed)])
         );
     }
 

@@ -3,9 +3,9 @@
 //! Signs in to the local Open WebUI (seven notes, three channels, an admin
 //! who manages every workspace section), then: New Chat and the
 //! destinations (Notes, Workspace, Calendar, Scheduled Tasks, Terminal) are
-//! the rows above the search field, and Chats, the pinned notes and
-//! Channels the list's sections under their headings, as
-//! `system.capabilities` says; a channel shows its unread count; a heading
+//! the rows above the search field, and the pinned notes, Channels and
+//! Chats the list's sections under their headings, in Open WebUI's order,
+//! as `system.capabilities` says; a channel shows its unread count; a heading
 //! closes its section and the state is written per account; the arrow keys
 //! cross the sections, ← and → close and open them, and ↑ from the list's
 //! first row reaches the top rows; `conduit://note` and `conduit://channel`
@@ -205,7 +205,9 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         TopRow::ScheduledTasks,
         TopRow::Terminal,
     ];
-    let listed = [Area::Chats, Area::Notes, Area::Channels];
+    // Open WebUI's order: Notes, Channels, then Chats (Models and Folders,
+    // when there are any, are headings of their own around them).
+    let listed = [Area::Notes, Area::Channels, Area::Chats];
     let shown = wait_until(cx, Duration::from_secs(60), |cx| {
         top(cx) == rows_expected
             && headings(cx).iter().map(|(a, _)| *a).collect::<Vec<_>>() == listed
@@ -407,10 +409,11 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         mw.sidebar.update(cx, |s, cx| s.key(ListKey::Right, cx))
     });
     settle(cx, 300).await;
-    // From the Chats area's last row, ↓ reaches the next heading.
+    // From the last row of the section above Chats (Channels' last
+    // channel, or Folders), ↓ reaches the Chats heading.
     in_main(cx, |mw, window, cx| {
         mw.sidebar
-            .update(cx, |s, cx| s.go_to_area(Area::Notes, window, cx))
+            .update(cx, |s, cx| s.go_to_area(Area::Chats, window, cx))
     });
     settle(cx, 200).await;
     press(main, "up", cx);
@@ -419,17 +422,24 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     press(main, "down", cx);
     settle(cx, 200).await;
     pass &= ok(
-        &format!("↓ from the chats' last row reaches the Notes heading ({above:?})"),
+        &format!("↓ from the last row above Chats reaches its heading ({above:?})"),
         above.is_some_and(|k| !matches!(k, KeyRow::Area(_)))
-            && cx.update(cursor) == Some(KeyRow::Area(Area::Notes)),
+            && cx.update(cursor) == Some(KeyRow::Area(Area::Chats)),
     );
     // ↑ from the list's first row: the last top row, whose pane opens.
+    // The first row is the first section's heading: ↑ walks up to it.
     in_main(cx, |mw, window, cx| {
         mw.sidebar
-            .update(cx, |s, cx| s.go_to_area(Area::Chats, window, cx))
+            .update(cx, |s, cx| s.go_to_area(Area::Notes, window, cx))
     });
     settle(cx, 200).await;
-    press(main, "up", cx);
+    for _ in 0..40 {
+        if matches!(cx.update(cursor), Some(KeyRow::Top(_))) {
+            break;
+        }
+        press(main, "up", cx);
+        settle(cx, 150).await;
+    }
     settle(cx, 300).await;
     pass &= ok(
         "↑ from the list's first row reaches the top rows",
@@ -603,8 +613,13 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             })
             .await;
             pass &= ok(
-                "Hermes's section appears beside Chats (capabilities.changed)",
-                added && cx.update(|cx| headings(cx).get(1).map(|(a, _)| *a)) == Some(Area::Hermes),
+                "Hermes's section appears after Chats (capabilities.changed)",
+                added
+                    && cx.update(|cx| {
+                        let h: Vec<Area> = headings(cx).iter().map(|(a, _)| *a).collect();
+                        let chats = h.iter().position(|a| *a == Area::Chats);
+                        chats.and_then(|i| h.get(i + 1)).copied()
+                    }) == Some(Area::Hermes),
             );
             // Its rows as the phone's tab has them: the connection in use
             // atop (the switcher, which comes with the connection list a
