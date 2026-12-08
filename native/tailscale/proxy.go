@@ -190,11 +190,9 @@ func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	stripHopByHopHeaders(resp.Header, false)
 	dstHeaders := w.Header()
 	for k, vals := range resp.Header {
-		if isHopByHopHeader(k, false) {
-			continue
-		}
 		for _, v := range vals {
 			dstHeaders.Add(k, v)
 		}
@@ -269,15 +267,25 @@ func tunnelBidirectional(clientConn net.Conn, clientBuf *bufio.ReadWriter, upstr
 	wg.Wait()
 }
 
+// tunnelRW ends both sides as soon as either stops: an upgraded upstream
+// cannot be half-closed, so a client gone without a close frame would leave
+// the other copy blocked until the server timed out.
 func tunnelRW(clientConn net.Conn, clientBuf *bufio.ReadWriter, upstream io.ReadWriteCloser) {
-	defer clientConn.Close()
-	defer upstream.Close()
+	var closeOnce sync.Once
+	closeBoth := func() {
+		closeOnce.Do(func() {
+			_ = clientConn.Close()
+			_ = upstream.Close()
+		})
+	}
+	defer closeBoth()
 
 	var wg sync.WaitGroup
 	wg.Add(2)
 
 	go func() {
 		defer wg.Done()
+		defer closeBoth()
 		var reader io.Reader = clientConn
 		if clientBuf != nil && clientBuf.Reader.Buffered() > 0 {
 			reader = io.MultiReader(clientBuf.Reader, clientConn)
@@ -287,6 +295,7 @@ func tunnelRW(clientConn net.Conn, clientBuf *bufio.ReadWriter, upstream io.Read
 
 	go func() {
 		defer wg.Done()
+		defer closeBoth()
 		_, _ = io.Copy(clientConn, upstream)
 	}()
 

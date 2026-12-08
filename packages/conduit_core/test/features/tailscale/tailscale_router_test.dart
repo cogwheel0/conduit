@@ -112,6 +112,13 @@ void main() {
       check(
         router.decide(Uri.parse('https://homelab.tail1234.ts.net/api/models')),
       ).isA<TailscaleDirectRoute>();
+      check(
+        router.decide(Uri.parse('wss://homelab.tail1234.ts.net/ws/socket.io/')),
+      ).isA<TailscaleDirectRoute>();
+      // Another server on the same host keeps its own (automatic) route.
+      check(
+        router.decide(Uri.parse('http://homelab.tail1234.ts.net:11434/api')),
+      ).isA<TailscaleProxyRoute>();
 
       // Explicit override beats registered override.
       check(

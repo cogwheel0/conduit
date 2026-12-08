@@ -402,6 +402,7 @@ impl ServerForm {
         let subscriptions = vec![
             cx.subscribe_in(&url, window, submit_on_enter),
             cx.subscribe_in(&name, window, submit_on_enter),
+            cx.observe(&stores.tailscale, |_, _, cx| cx.notify()),
         ];
         Self {
             stores,
@@ -790,6 +791,7 @@ impl Render for ServerForm {
                         url.update(cx, |i, cx| i.set_value(picked, window, cx));
                     })
                 },
+                window,
                 cx,
             ))
             .child(

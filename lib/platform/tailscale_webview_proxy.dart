@@ -2,10 +2,11 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,8 +17,50 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 final tailscaleWebViewProxyProvider = Provider<void>((ref) {
   final snapshot = ref.watch(tailscaleControllerProvider);
   final router = ref.watch(tailscaleRouterProvider);
-  unawaited(_syncWebViewProxy(snapshot, router));
+  // The router holds the saved servers' overrides; a change to them changes
+  // the rules without a new snapshot.
+  ref.watch(tailscaleServerOverridesSyncProvider);
+  _webViewProxySync.request((snapshot: snapshot, router: router));
 });
+
+final _webViewProxySync =
+    WebViewProxySync<({TailscaleSnapshot snapshot, TailscaleRouter router})>(
+      (state) => _syncWebViewProxy(state.snapshot, state.router),
+    );
+
+/// Runs one sync at a time. The platform calls of an older sync can finish
+/// after a newer one starts, so a request made while one runs waits for it,
+/// and only the newest of those runs next.
+@visibleForTesting
+final class WebViewProxySync<T> {
+  WebViewProxySync(this._apply);
+
+  final Future<void> Function(T state) _apply;
+  T? _next;
+  bool _hasNext = false;
+  bool _running = false;
+
+  void request(T state) {
+    _next = state;
+    _hasNext = true;
+    if (_running) return;
+    _running = true;
+    unawaited(_drain());
+  }
+
+  Future<void> _drain() async {
+    try {
+      while (_hasNext) {
+        final state = _next as T;
+        _hasNext = false;
+        _next = null;
+        await _apply(state);
+      }
+    } finally {
+      _running = false;
+    }
+  }
+}
 
 Future<void> _syncWebViewProxy(
   TailscaleSnapshot snapshot,

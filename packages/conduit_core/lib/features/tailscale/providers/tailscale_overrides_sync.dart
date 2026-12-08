@@ -13,43 +13,50 @@ import 'package:conduit_core/providers/app_providers.dart'
 
 /// Keeps [TailscaleRouter] synchronized with every saved server's per-server
 /// [ServerTailscaleRouting] override across Open WebUI, LibreChat, Direct
-/// connections, and Hermes.
-final tailscaleServerOverridesSyncProvider = Provider<void>((ref) {
-  final router = ref.watch(tailscaleRouterProvider);
-  final entries = <({String url, ServerTailscaleRouting routing})>[];
+/// connections, and Hermes. Its value is a new list on every change, so what
+/// watches it rebuilds when the overrides do.
+final tailscaleServerOverridesSyncProvider =
+    Provider<List<({String url, ServerTailscaleRouting routing})>>((ref) {
+      final router = ref.watch(tailscaleRouterProvider);
+      final entries = <({String url, ServerTailscaleRouting routing})>[];
 
-  final openWebUi = ref.watch(serverConfigsProvider).value ?? const [];
-  for (final server in openWebUi) {
-    if (server.tailscaleRouting != ServerTailscaleRouting.auto) {
-      entries.add((url: server.url, routing: server.tailscaleRouting));
-    }
-  }
-
-  final libreChatRegistry = ref.watch(libreChatRegistryProvider).value;
-  if (libreChatRegistry != null) {
-    for (final account in libreChatRegistry.accounts) {
-      if (account.server.tailscaleRouting != ServerTailscaleRouting.auto) {
-        entries.add((
-          url: account.server.baseUrl,
-          routing: account.server.tailscaleRouting,
-        ));
+      final openWebUi = ref.watch(serverConfigsProvider).value ?? const [];
+      for (final server in openWebUi) {
+        if (server.tailscaleRouting != ServerTailscaleRouting.auto) {
+          entries.add((url: server.url, routing: server.tailscaleRouting));
+        }
       }
-    }
-  }
 
-  final direct = ref.watch(directConnectionProfilesProvider).value ?? const [];
-  for (final profile in direct) {
-    if (profile.tailscaleRouting != ServerTailscaleRouting.auto) {
-      entries.add((url: profile.baseUrl, routing: profile.tailscaleRouting));
-    }
-  }
+      final libreChatRegistry = ref.watch(libreChatRegistryProvider).value;
+      if (libreChatRegistry != null) {
+        for (final account in libreChatRegistry.accounts) {
+          if (account.server.tailscaleRouting != ServerTailscaleRouting.auto) {
+            entries.add((
+              url: account.server.baseUrl,
+              routing: account.server.tailscaleRouting,
+            ));
+          }
+        }
+      }
 
-  final hermes = ref.watch(hermesConnectionsProvider);
-  for (final conn in hermes) {
-    if (conn.tailscaleRouting != ServerTailscaleRouting.auto) {
-      entries.add((url: conn.baseUrl, routing: conn.tailscaleRouting));
-    }
-  }
+      final direct =
+          ref.watch(directConnectionProfilesProvider).value ?? const [];
+      for (final profile in direct) {
+        if (profile.tailscaleRouting != ServerTailscaleRouting.auto) {
+          entries.add((
+            url: profile.baseUrl,
+            routing: profile.tailscaleRouting,
+          ));
+        }
+      }
 
-  router.setServerOverrides(entries);
-});
+      final hermes = ref.watch(hermesConnectionsProvider);
+      for (final conn in hermes) {
+        if (conn.tailscaleRouting != ServerTailscaleRouting.auto) {
+          entries.add((url: conn.baseUrl, routing: conn.tailscaleRouting));
+        }
+      }
+
+      router.setServerOverrides(entries);
+      return entries;
+    });

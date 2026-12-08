@@ -37,6 +37,17 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
   Future<void>? _bootstrapFuture;
   bool _disposed = false;
 
+  /// Starts, stops and sign-outs run one at a time: each waits on storage
+  /// before it reaches the node, and one that overtook another would leave
+  /// the node in the state the earlier one asked for.
+  Future<void> _lifecycle = Future<void>.value();
+
+  Future<void> _serialized(Future<void> Function() change) {
+    final run = _lifecycle.then((_) => change());
+    _lifecycle = run.then<void>((_) {}, onError: (Object _) {});
+    return run;
+  }
+
   @override
   TailscaleSnapshot build() {
     _disposed = false;
@@ -81,7 +92,9 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     );
 
     if (config.enabled && runtime.isAvailable) {
-      await _startNode(config);
+      await _serialized(() async {
+        if (state.config.enabled) await _startNode(state.config);
+      });
     }
   }
 
@@ -96,6 +109,26 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     bool clearAuthKey = false,
   }) async {
     await bootstrap();
+    await _serialized(
+      () => _updateConfig(
+        enabled: enabled,
+        routingMode: routingMode,
+        controlUrl: controlUrl,
+        hostname: hostname,
+        authKey: authKey,
+        clearAuthKey: clearAuthKey,
+      ),
+    );
+  }
+
+  Future<void> _updateConfig({
+    required bool? enabled,
+    required TailscaleRoutingMode? routingMode,
+    required String? controlUrl,
+    required String? hostname,
+    required String? authKey,
+    required bool clearAuthKey,
+  }) async {
     final storage = ref.read(tailscaleStorageProvider);
     final previous = state.config;
 
@@ -153,6 +186,10 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
   /// inbuilt Tailscale.
   Future<void> logout() async {
     await bootstrap();
+    await _serialized(_logout);
+  }
+
+  Future<void> _logout() async {
     final runtime = ref.read(tailscaleRuntimePortProvider);
     final storage = ref.read(tailscaleStorageProvider);
 
@@ -176,8 +213,23 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
       await runtime.stop();
     }
 
-    await storage.clearStateStore();
-    await storage.saveAuthKey(null);
+    try {
+      await storage.clearStateStore();
+      await storage.saveAuthKey(null);
+    } catch (error) {
+      // The node is stopped, but its keys may still be stored: settings stay
+      // as they were, so signing out again tries the removal again.
+      if (_disposed) return;
+      _setSnapshot(
+        state.copyWith(
+          status: const TailscaleStatus().copyWith(
+            state: TailscaleConnectionState.error,
+            errorMessage: error.toString(),
+          ),
+        ),
+      );
+      return;
+    }
     final nextConfig = state.config.copyWith(enabled: false, hasAuthKey: false);
     await storage.saveConfig(nextConfig);
     if (_disposed) return;
@@ -301,10 +353,11 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
             ? const TailscaleStatus()
             : status;
         _setSnapshot(state.copyWith(status: nextStatus));
+      // Failures are logged by the storage queue.
       case TailscaleStateWriteEvent(:final key, :final valueBase64):
-        unawaited(storage.writeStateEntry(key, valueBase64));
+        storage.writeStateEntry(key, valueBase64).ignore();
       case TailscaleStateClearEvent():
-        unawaited(storage.clearStateStore());
+        storage.clearStateStore().ignore();
     }
   }
 

@@ -131,6 +131,7 @@ void main() {
           nativeAppLanguageId,
           NativeSheetRoutes.chats,
           NativeSheetRoutes.voice,
+          NativeSheetRoutes.tailscale,
         ],
         [NativeSheetRoutes.calendar, NativeSheetRoutes.workspace],
         [
@@ -373,6 +374,7 @@ void main() {
         nativeAppLanguageId,
         NativeSheetRoutes.chats,
         NativeSheetRoutes.voice,
+        NativeSheetRoutes.tailscale,
         NativeSheetRoutes.notificationSettings,
       ]);
       // With an account it stays among the account's rows, listed once.

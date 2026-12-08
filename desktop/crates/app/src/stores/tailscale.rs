@@ -88,7 +88,11 @@ impl TailscaleStore {
         );
     }
 
-    pub fn configure(&mut self, patch: TailscaleConfigPatchDto, cx: &mut Context<Self>) {
+    pub fn configure(
+        &mut self,
+        patch: TailscaleConfigPatchDto,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), RpcError>> {
         self.busy = true;
         self.error = None;
         cx.notify();
@@ -97,21 +101,21 @@ impl TailscaleStore {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 s.busy = false;
-                match result {
+                match &result {
                     Ok(snapshot) => {
-                        s.snapshot = snapshot;
+                        s.snapshot = snapshot.clone();
                         s.loaded = true;
                         s.error = None;
                     }
                     Err(e) => {
                         log::warn!("tailscale.configure: {e}");
-                        s.error = Some(e);
+                        s.error = Some(e.clone());
                     }
                 }
                 cx.notify();
             });
+            result.map(|_| ())
         })
-        .detach();
     }
 
     pub fn logout(&mut self, cx: &mut Context<Self>) {

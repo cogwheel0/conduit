@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLocalTailscaleProxyAuthRequired(t *testing.T) {
@@ -39,6 +40,8 @@ func TestLocalTailscaleProxyHTTPForwardAndStripsProxyAuth(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedProxyAuth = r.Header.Get("Proxy-Authorization")
 		w.Header().Set("X-Backend", "tailnet")
+		w.Header().Set("Connection", "X-Temporary")
+		w.Header().Set("X-Temporary", "this hop only")
 		_, _ = w.Write([]byte("ok:" + r.URL.Path))
 	}))
 	defer upstream.Close()
@@ -83,6 +86,62 @@ func TestLocalTailscaleProxyHTTPForwardAndStripsProxyAuth(t *testing.T) {
 	}
 	if receivedProxyAuth != "" {
 		t.Fatalf("Proxy-Authorization leaked upstream: %q", receivedProxyAuth)
+	}
+	if got := resp.Header.Get("X-Temporary"); got != "" {
+		t.Fatalf("a header named by Connection was forwarded: %q", got)
+	}
+	if got := resp.Header.Get("X-Backend"); got != "tailnet" {
+		t.Fatalf("X-Backend = %q, want tailnet", got)
+	}
+}
+
+func TestLocalTailscaleProxyUpgradeEndsWhenTheClientDrops(t *testing.T) {
+	upstreamDone := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+		_ = rw.Flush()
+		// Never writes again: only the proxy closing this side ends the read.
+		_, _ = io.Copy(io.Discard, conn)
+		close(upstreamDone)
+	}))
+	defer upstream.Close()
+	upstreamURL, _ := url.Parse(upstream.URL)
+
+	proxy, err := newLocalTailscaleProxy(func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, upstreamURL.Host)
+	})
+	if err != nil {
+		t.Fatalf("newLocalTailscaleProxy: %v", err)
+	}
+	defer proxy.Close()
+
+	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", proxy.port))
+	if err != nil {
+		t.Fatalf("dial proxy: %v", err)
+	}
+	creds := base64.StdEncoding.EncodeToString([]byte(proxy.username + ":" + proxy.password))
+	req := "GET http://chat.tail1234.ts.net/ws HTTP/1.1\r\nHost: chat.tail1234.ts.net\r\n" +
+		"Upgrade: websocket\r\nConnection: Upgrade\r\nProxy-Authorization: Basic " + creds + "\r\n\r\n"
+	if _, err := conn.Write([]byte(req)); err != nil {
+		t.Fatalf("write upgrade: %v", err)
+	}
+	status, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil || !strings.Contains(status, "101") {
+		t.Fatalf("upgrade response = %q, %v", status, err)
+	}
+
+	// Gone without a close frame.
+	_ = conn.Close()
+
+	select {
+	case <-upstreamDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the upstream connection stayed open after the client dropped")
 	}
 }
 

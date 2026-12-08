@@ -130,7 +130,7 @@ final class TailscaleRouter {
         (explicitOverride != null &&
             explicitOverride != ServerTailscaleRouting.auto)
         ? explicitOverride
-        : _lookupServerOverride(uri, host);
+        : _lookupServerOverride(uri);
 
     switch (effectiveOverride) {
       case ServerTailscaleRouting.never:
@@ -211,14 +211,18 @@ final class TailscaleRouter {
     return domains.toList(growable: false);
   }
 
+  /// Hosts of servers saved as [ServerTailscaleRouting.never]. A web view's
+  /// proxy rules work by host, so every port on such a host stays direct.
+  Set<String> get directOnlyHosts => {
+    for (final entry in _hostOverrides.entries)
+      if (entry.value == ServerTailscaleRouting.never) entry.key,
+  };
+
   /// [webViewMatchDomains] for a proxy that cannot also exclude hosts
   /// (Android's reverse bypass): a [ServerTailscaleRouting.never] host is
   /// left out, and so is any wildcard that would cover it.
   List<String> webViewProxiedDomains() {
-    final direct = {
-      for (final entry in _hostOverrides.entries)
-        if (entry.value == ServerTailscaleRouting.never) entry.key,
-    };
+    final direct = directOnlyHosts;
     bool covers(String domain, String host) =>
         domain == host ||
         (domain.startsWith('*.') && host.endsWith(domain.substring(1)));
@@ -239,11 +243,7 @@ final class TailscaleRouter {
       excluded.add('*.tailscale.com');
       excluded.add('*.tailscale.io');
     }
-    for (final entry in _hostOverrides.entries) {
-      if (entry.value == ServerTailscaleRouting.never) {
-        excluded.add(entry.key);
-      }
-    }
+    excluded.addAll(directOnlyHosts);
     return excluded.toList(growable: false);
   }
 
@@ -254,11 +254,8 @@ final class TailscaleRouter {
     password: _status.proxyPassword!,
   );
 
-  ServerTailscaleRouting _lookupServerOverride(Uri uri, String host) {
-    final byOrigin = _originOverrides[_originKey(uri)];
-    if (byOrigin != null) return byOrigin;
-    return _hostOverrides[host] ?? ServerTailscaleRouting.auto;
-  }
+  ServerTailscaleRouting _lookupServerOverride(Uri uri) =>
+      _originOverrides[_originKey(uri)] ?? ServerTailscaleRouting.auto;
 
   bool _isControlPlaneHost(String host) {
     final customControl = _parseServerUri(_config.controlUrl);

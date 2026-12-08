@@ -30,7 +30,9 @@ final class TailscaleService {
         );
       },
     );
-    unawaited(_container.read(tailscaleControllerProvider.notifier).bootstrap());
+    unawaited(
+      _container.read(tailscaleControllerProvider.notifier).bootstrap(),
+    );
   }
 
   final ProviderContainer _container;
@@ -58,14 +60,16 @@ final class TailscaleService {
       routingMode = TailscaleRoutingMode.fromStorage(normalized);
     }
 
-    await _container.read(tailscaleControllerProvider.notifier).updateConfig(
-      enabled: patch.enabled,
-      routingMode: routingMode,
-      controlUrl: patch.controlUrl,
-      hostname: patch.hostname,
-      authKey: patch.authKey,
-      clearAuthKey: patch.clearAuthKey,
-    );
+    await _container
+        .read(tailscaleControllerProvider.notifier)
+        .updateConfig(
+          enabled: patch.enabled,
+          routingMode: routingMode,
+          controlUrl: patch.controlUrl,
+          hostname: patch.hostname,
+          authKey: patch.authKey,
+          clearAuthKey: patch.clearAuthKey,
+        );
     return toDto(_container.read(tailscaleControllerProvider));
   }
 
@@ -100,17 +104,24 @@ final class TailscaleService {
       return const TailscaleWebViewProxyDto(enabled: false);
     }
 
+    final router = _container.read(tailscaleRouterProvider);
     final targetUri = request.targetUrl != null
         ? Uri.tryParse(request.targetUrl!.trim())
         : null;
-    if (targetUri != null && targetUri.host.isNotEmpty) {
-      final decision = TailscaleRouter.instance.decide(targetUri);
-      if (decision is TailscaleDirectRoute) {
-        return const TailscaleWebViewProxyDto(enabled: false);
-      }
-    }
+    // A sign-in can be sent on from where it starts to a tailnet host, so the
+    // window always gets the node's rules; the target only adds itself when
+    // it goes through the node.
+    final targetProxied =
+        targetUri != null &&
+        targetUri.host.isNotEmpty &&
+        router.decide(targetUri) is TailscaleProxyRoute;
 
-    final excluded = <String>{'localhost', '127.0.0.1', '::1'};
+    final excluded = <String>{
+      'localhost',
+      '127.0.0.1',
+      '::1',
+      ...router.directOnlyHosts,
+    };
     final controlUri = Uri.tryParse(config.controlUrl.trim());
     if (controlUri != null && controlUri.host.isNotEmpty) {
       excluded.add(controlUri.host.toLowerCase());
@@ -127,7 +138,10 @@ final class TailscaleService {
         matchDomains.add(suffix.startsWith('.') ? suffix : '.$suffix');
       }
       for (final peer in status.peers) {
-        final dns = peer.dnsName.trim().toLowerCase().replaceAll(RegExp(r'\.+$'), '');
+        final dns = peer.dnsName.trim().toLowerCase().replaceAll(
+          RegExp(r'\.+$'),
+          '',
+        );
         if (dns.isNotEmpty) matchDomains.add(dns);
         final host = peer.hostName.trim().toLowerCase();
         if (host.isNotEmpty) matchDomains.add(host);
@@ -135,9 +149,7 @@ final class TailscaleService {
           if (ip.trim().isNotEmpty) matchDomains.add(ip.trim());
         }
       }
-      if (targetUri != null && targetUri.host.isNotEmpty) {
-        matchDomains.add(targetUri.host.toLowerCase());
-      }
+      if (targetProxied) matchDomains.add(targetUri.host.toLowerCase());
     }
 
     return TailscaleWebViewProxyDto(

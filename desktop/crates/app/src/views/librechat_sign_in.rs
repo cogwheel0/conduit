@@ -122,6 +122,7 @@ impl LibreChatSignInView {
             cx.subscribe_in(&email, window, on_input),
             cx.subscribe_in(&password, window, on_input),
             cx.subscribe_in(&code, window, on_input),
+            cx.observe(&stores.tailscale, |_, _, cx| cx.notify()),
         ];
         Self {
             stores,
@@ -769,6 +770,7 @@ impl Render for LibreChatSignInView {
                             });
                         })
                     },
+                    window,
                     cx,
                 ) {
                     rows.push(

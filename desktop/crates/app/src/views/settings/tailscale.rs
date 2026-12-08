@@ -10,7 +10,8 @@ use conduit_protocol::{NoticeLevel, TailscaleConfigPatchDto, TailscalePeerDto};
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, Entity, SharedString, Subscription, Window, div, px,
+    AnyElement, App, AsyncWindowContext, ClipboardItem, Context, Entity, SharedString,
+    Subscription, WeakEntity, Window, div, px,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -59,9 +60,17 @@ pub fn server_routing_row(
     setting_row(l10n.tailscale_server_routing_label(), None, control, cx).into_any_element()
 }
 
+/// Device chips the picker shows before its Show All chip.
+const PEER_PICKER_SHOWN: usize = 6;
+
 /// Renders a compact Tailscale device picker row for Add/Edit Server forms
 /// when inbuilt Tailscale is connected and peers are available.
-pub fn peer_picker_bar(stores: &Stores, on_pick: OnPick, cx: &mut App) -> Option<AnyElement> {
+pub fn peer_picker_bar(
+    stores: &Stores,
+    on_pick: OnPick,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
     let l10n = cx.l10n().clone();
     let t = cx.conduit().clone();
     let snap = stores.tailscale.read(cx).snapshot.clone();
@@ -95,13 +104,16 @@ pub fn peer_picker_bar(stores: &Stores, on_pick: OnPick, cx: &mut App) -> Option
         .peers
         .into_iter()
         .filter(|p| p.preferred_server_url.is_some())
-        .take(6)
         .collect();
     if peers.is_empty() {
         return None;
     }
-    let mut chips = Vec::with_capacity(peers.len());
-    for (idx, peer) in peers.into_iter().enumerate() {
+    let show_all = window.use_keyed_state("ts-peer-picker-all", cx, |_, _| false);
+    let all = *show_all.read(cx);
+    let overflow = peers.len() > PEER_PICKER_SHOWN;
+    let shown = if all { peers.len() } else { PEER_PICKER_SHOWN };
+    let mut chips = Vec::new();
+    for (idx, peer) in peers.into_iter().take(shown).enumerate() {
         let Some(url) = peer.preferred_server_url.clone() else {
             continue;
         };
@@ -117,6 +129,23 @@ pub fn peer_picker_bar(stores: &Stores, on_pick: OnPick, cx: &mut App) -> Option
             Button::new(format!("ts-peer-chip-{idx}"), label)
                 .on_click(Rc::new(move |_, window, cx| {
                     on_pick(url.clone(), window, cx);
+                }))
+                .into_any_element(),
+        );
+    }
+    if overflow {
+        let label = if all {
+            l10n.markdown_show_less()
+        } else {
+            l10n.desktop_show_all()
+        };
+        chips.push(
+            Button::new("ts-peer-chip-all", label)
+                .on_click(Rc::new(move |_, _, cx| {
+                    show_all.update(cx, |all, cx| {
+                        *all = !*all;
+                        cx.notify();
+                    });
                 }))
                 .into_any_element(),
         );
@@ -144,6 +173,7 @@ pub struct TailscalePane {
     control_url: Entity<InputState>,
     auth_key: Entity<InputState>,
     seeded: bool,
+    save_failed: bool,
     _sub: Subscription,
 }
 
@@ -161,6 +191,7 @@ impl TailscalePane {
             control_url,
             auth_key,
             seeded: false,
+            save_failed: false,
             _sub: sub,
         }
     }
@@ -184,27 +215,42 @@ impl TailscalePane {
     fn save_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let hostname = self.hostname.read(cx).value().trim().to_string();
         let control_url = self.control_url.read(cx).value().trim().to_string();
-        let auth_key_raw = self.auth_key.read(cx).value().trim().to_string();
-        let auth_key = if auth_key_raw.is_empty() {
-            None
-        } else {
-            self.auth_key
-                .update(cx, |i, cx| i.set_value("", window, cx));
-            Some(auth_key_raw)
-        };
+        let auth_key =
+            Some(self.auth_key.read(cx).value().trim().to_string()).filter(|k| !k.is_empty());
+        let sent_key = auth_key.is_some();
         let patch = TailscaleConfigPatchDto {
             hostname: Some(hostname),
             control_url: Some(control_url),
             auth_key,
             ..Default::default()
         };
-        self.stores
+        self.save_failed = false;
+        cx.notify();
+        let saved = self
+            .stores
             .tailscale
             .update(cx, |s, cx| s.configure(patch, cx));
-        let msg = cx.l10n().tailscale_settings_saved();
-        self.stores
-            .toasts
-            .update(cx, |t, cx| t.show(NoticeLevel::Success, msg, cx));
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let result = saved.await;
+                let _ = this.update_in(cx, |s, window, cx| {
+                    if result.is_err() {
+                        s.save_failed = true;
+                    } else {
+                        if sent_key {
+                            s.auth_key.update(cx, |i, cx| i.set_value("", window, cx));
+                        }
+                        let msg = cx.l10n().tailscale_settings_saved();
+                        s.stores
+                            .toasts
+                            .update(cx, |t, cx| t.show(NoticeLevel::Success, msg, cx));
+                    }
+                    cx.notify();
+                });
+            },
+        )
+        .detach();
     }
 }
 
@@ -245,7 +291,8 @@ impl Render for TailscalePane {
                         ..Default::default()
                     },
                     cx,
-                );
+                )
+                .detach();
             });
         }));
 
@@ -377,7 +424,8 @@ impl Render for TailscalePane {
                             ..Default::default()
                         },
                         cx,
-                    );
+                    )
+                    .detach();
                 });
             }
         }));
@@ -428,7 +476,8 @@ impl Render for TailscalePane {
                                     ..Default::default()
                                 },
                                 cx,
-                            );
+                            )
+                            .detach();
                         });
                     }))
                     .into_any_element(),
@@ -496,6 +545,12 @@ impl Render for TailscalePane {
             )
             .into_any_element(),
         );
+        if self.save_failed {
+            sections.push(
+                forms::form_error("tailscale-save-error", l10n.error_message(), cx)
+                    .into_any_element(),
+            );
+        }
 
         // Tailnet devices section
         if st.state == "connected" {
@@ -598,5 +653,55 @@ fn status_badge(
         "error" => (theme.roles.danger, l10n.tailscale_status_error()),
         "unavailable" => (theme.roles.text_subtle, l10n.tailscale_status_unavailable()),
         _ => (theme.roles.text_subtle, l10n.tailscale_status_disabled()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::{
+        ErrorCode, NoticeLevel, RpcError, TailscaleConfigDto, TailscaleSnapshotDto,
+        TailscaleStatusDto, methods,
+    };
+    use gpui_kit::{AppContext as _, VisualTestContext};
+
+    use super::TailscalePane;
+    use crate::views::sheet::bench::bench;
+
+    /// A refused save keeps the typed auth key and shows the error, with no
+    /// "saved" toast; the next save, accepted, clears the key and says so.
+    #[gpui_kit::test]
+    fn a_refused_save_keeps_the_key_and_shows_the_error(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.once::<methods::TailscaleConfigure>(Err(RpcError::new(ErrorCode::Internal)));
+        daemon.once::<methods::TailscaleConfigure>(Ok(TailscaleSnapshotDto {
+            config: TailscaleConfigDto::default(),
+            status: TailscaleStatusDto::default(),
+        }));
+        let s = stores.clone();
+        let pane = vcx.update(|window, cx| cx.new(|cx| TailscalePane::new(s, window, cx)));
+        pane.update_in(vcx, |p, window, cx| {
+            p.auth_key
+                .update(cx, |i, cx| i.set_value("tskey-auth-k", window, cx))
+        });
+        let save = |vcx: &mut VisualTestContext| {
+            pane.update_in(vcx, |p, window, cx| p.save_fields(window, cx));
+            vcx.run_until_parked();
+            let (key, failed) = pane.read_with(vcx, |p, cx| {
+                (p.auth_key.read(cx).value().to_string(), p.save_failed)
+            });
+            let saved = stores.toasts.read_with(vcx, |t, _| {
+                t.toasts
+                    .iter()
+                    .filter(|t| t.level == NoticeLevel::Success)
+                    .count()
+            });
+            (key, failed, saved)
+        };
+
+        assert_eq!(save(vcx), ("tskey-auth-k".to_string(), true, 0));
+        assert_eq!(save(vcx), (String::new(), false, 1));
+        let sent = daemon.calls::<methods::TailscaleConfigure>();
+        assert_eq!(sent.len(), 2);
+        assert!(sent.iter().all(|p| p["authKey"] == "tskey-auth-k"));
     }
 }

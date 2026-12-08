@@ -117,37 +117,37 @@ final class TailscaleStorage {
     }
   }
 
-  Future<void> writeStateEntry(String key, String valueBase64) {
-    _writeQueue = _writeQueue.then((_) async {
-      final current = await readStateStore();
-      current[key] = valueBase64;
-      _cachedStateMap = current;
-      await _secureStorage.write(
-        key: _stateStoreStorageKey,
-        value: jsonEncode(current),
-      );
-    }).catchError((Object error) {
-      DebugLogger.warning(
-        'state-store-write-failed',
-        scope: 'tailscale/storage',
-        data: {'error': error.toString()},
-      );
-    });
-    return _writeQueue;
-  }
+  /// Fails when secure storage refuses the write; the cache follows only
+  /// what was stored.
+  Future<void> writeStateEntry(String key, String valueBase64) =>
+      _enqueue('state-store-write-failed', () async {
+        final current = await readStateStore();
+        current[key] = valueBase64;
+        await _secureStorage.write(
+          key: _stateStoreStorageKey,
+          value: jsonEncode(current),
+        );
+        _cachedStateMap = current;
+      });
 
-  Future<void> clearStateStore() {
-    _writeQueue = _writeQueue.then((_) async {
-      _cachedStateMap = <String, String>{};
-      await _secureStorage.delete(key: _stateStoreStorageKey);
-    }).catchError((Object error) {
+  /// Fails when secure storage refuses the delete, so a reset is never
+  /// reported while the node keys are still stored.
+  Future<void> clearStateStore() =>
+      _enqueue('state-store-clear-failed', () async {
+        await _secureStorage.delete(key: _stateStoreStorageKey);
+        _cachedStateMap = <String, String>{};
+      });
+
+  Future<void> _enqueue(String failure, Future<void> Function() change) {
+    final run = _writeQueue.then((_) => change());
+    _writeQueue = run.catchError((Object error) {
       DebugLogger.warning(
-        'state-store-clear-failed',
+        failure,
         scope: 'tailscale/storage',
         data: {'error': error.toString()},
       );
     });
-    return _writeQueue;
+    return run;
   }
 
   Future<void> clearAll() async {

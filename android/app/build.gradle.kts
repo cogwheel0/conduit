@@ -81,7 +81,9 @@ android {
             // FCM, ML Kit, or the stand-ins that report them unavailable.
             kotlin.srcDir("src/$conduitPushVariant/kotlin")
             // Embedded Go tsnet shared libraries (when built from native/tailscale/).
-            jniLibs.srcDir(layout.buildDirectory.dir("tailscale/jniLibs"))
+            // A File, not a Provider, which the SourceSet API refuses; the
+            // merge tasks depend on buildTailscaleNative below.
+            jniLibs.srcDir(layout.buildDirectory.dir("tailscale/jniLibs").get().asFile)
         }
         getByName("test") {
             // The shared push test vectors (docs/push/PROTOCOL.md).

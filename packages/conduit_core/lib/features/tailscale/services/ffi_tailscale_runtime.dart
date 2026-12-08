@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
@@ -30,10 +31,7 @@ typedef _LogoutNative = Int32 Function(
   Int64 handle,
   Pointer<Pointer<Utf8>> errorOut,
 );
-typedef _LogoutDart = int Function(
-  int handle,
-  Pointer<Pointer<Utf8>> errorOut,
-);
+typedef _LogoutDart = int Function(int handle, Pointer<Pointer<Utf8>> errorOut);
 
 typedef _StopNative = Void Function(Int64 handle);
 typedef _StopDart = void Function(int handle);
@@ -53,6 +51,7 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
 
   NativeCallable<_EventCbNative>? _eventCallback;
   int _handle = 0;
+  Future<void>? _starting;
   bool _disposed = false;
 
   @override
@@ -66,11 +65,28 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
     if (_disposed) return;
     final bindings = _bindings;
     if (bindings == null) {
-      throw StateError('Embedded Tailscale library is not bundled in this build.');
+      throw StateError(
+        'Embedded Tailscale library is not bundled in this build.',
+      );
     }
 
     await stop();
+    if (_disposed) return;
+    // A stop that comes in while the node starts waits for it, so it never
+    // closes the callback the new node is about to be handed.
+    final starting = _start(bindings, params);
+    _starting = starting;
+    try {
+      await starting;
+    } finally {
+      if (identical(_starting, starting)) _starting = null;
+    }
+  }
 
+  Future<void> _start(
+    _TailscaleNativeBindings bindings,
+    TailscaleStartParams params,
+  ) async {
     _eventCallback = NativeCallable<_EventCbNative>.listener(_onNativeEvent);
 
     final configPayload = jsonEncode(<String, Object?>{
@@ -81,103 +97,82 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
       'initialState': params.initialState,
     });
 
-    final configPtr = configPayload.toNativeUtf8();
-    final errOut = calloc<Pointer<Utf8>>();
-    errOut.value = nullptr;
-
-    try {
-      final handle = bindings.start(
-        configPtr,
-        _eventCallback!.nativeFunction,
-        errOut,
-      );
-      if (handle == 0) {
-        final errPtr = errOut.value;
-        final message = errPtr != nullptr
-            ? errPtr.toDartString()
-            : 'Failed to start Tailscale node.';
-        if (errPtr != nullptr) {
-          bindings.freeString(errPtr);
-        }
-        _closeCallback();
-        throw StateError(message);
-      }
-      _handle = handle;
-    } finally {
-      calloc.free(configPtr);
-      calloc.free(errOut);
+    final addresses = bindings.addresses;
+    final callbackAddress = _eventCallback!.nativeFunction.address;
+    final (:handle, :error) = await _startOffIsolate(
+      addresses,
+      configPayload,
+      callbackAddress,
+    );
+    if (handle == 0) {
+      _closeCallback();
+      throw StateError(error ?? 'Failed to start Tailscale node.');
     }
+    _handle = handle;
   }
 
   @override
   Future<TailscaleStatus?> refreshStatus() async {
     final bindings = _bindings;
-    if (bindings == null || _handle == 0) return null;
+    final handle = _handle;
+    if (bindings == null || handle == 0) return null;
 
-    final rawPtr = bindings.status(_handle);
-    if (rawPtr == nullptr) return null;
-    try {
-      final decoded = jsonDecode(rawPtr.toDartString());
-      if (decoded is Map) {
-        return TailscaleStatus.fromNativeJson(
-          Map<String, dynamic>.from(decoded),
-        );
-      }
-      return null;
-    } finally {
-      bindings.freeString(rawPtr);
+    final addresses = bindings.addresses;
+    final raw = await _statusOffIsolate(addresses, handle);
+    if (raw == null) return null;
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) {
+      return TailscaleStatus.fromNativeJson(Map<String, dynamic>.from(decoded));
     }
+    return null;
   }
 
   @override
   Future<void> logout() async {
+    // No await when nothing is starting: what this stops is read now, never
+    // after a later start has handed the node its callback.
+    final starting = _starting;
+    if (starting != null) await starting.catchError((Object _) {});
     final bindings = _bindings;
     final handle = _handle;
     _handle = 0;
     if (bindings == null || handle == 0) return;
 
-    final errOut = calloc<Pointer<Utf8>>();
-    errOut.value = nullptr;
+    final addresses = bindings.addresses;
+    final String? error;
     try {
-      final code = bindings.logout(handle, errOut);
-      if (code != 0) {
-        final errPtr = errOut.value;
-        final message = errPtr != nullptr
-            ? errPtr.toDartString()
-            : 'Failed to sign out of Tailscale.';
-        if (errPtr != nullptr) {
-          bindings.freeString(errPtr);
-        }
-        throw StateError(message);
-      }
+      error = await _logoutOffIsolate(addresses, handle);
     } finally {
-      calloc.free(errOut);
+      // Only now: the node calls back until conduit_ts_logout returns.
       _closeCallback();
     }
+    if (error != null) throw StateError(error);
   }
 
   @override
   Future<void> stop() async {
+    // No await when nothing is starting: what this stops is read now, never
+    // after a later start has handed the node its callback.
+    final starting = _starting;
+    if (starting != null) await starting.catchError((Object _) {});
     final bindings = _bindings;
     final handle = _handle;
     _handle = 0;
+    final callback = _eventCallback;
+    _eventCallback = null;
     if (bindings != null && handle != 0) {
-      bindings.stop(handle);
+      final addresses = bindings.addresses;
+      // Only then close: the node calls back until conduit_ts_stop returns.
+      await _stopOffIsolate(addresses, handle);
     }
-    _closeCallback();
+    callback?.close();
   }
 
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    final bindings = _bindings;
-    final handle = _handle;
-    _handle = 0;
-    if (bindings != null && handle != 0) {
-      bindings.stop(handle);
-    }
-    _closeCallback();
+    unawaited(stop());
     unawaited(_events.close());
   }
 
@@ -209,9 +204,7 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
           final key = map['key']?.toString();
           final value = map['valueBase64']?.toString();
           if (key != null && key.isNotEmpty && value != null) {
-            _events.add(
-              TailscaleStateWriteEvent(key: key, valueBase64: value),
-            );
+            _events.add(TailscaleStateWriteEvent(key: key, valueBase64: value));
           }
         case 'state_clear':
           _events.add(const TailscaleStateClearEvent());
@@ -231,24 +224,119 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
   }
 }
 
+/// Where the library's functions are, as plain numbers a helper isolate can
+/// be given: a call into the node can wait on the network (logout up to 10 s,
+/// stop while the proxy drains), so none runs on the caller's isolate.
+typedef _NativeAddresses = ({
+  int start,
+  int status,
+  int logout,
+  int stop,
+  int freeString,
+});
+
+// Each call into the node runs on a helper isolate. These are synchronous
+// and top-level so the closure sent there holds only their arguments: one
+// made inside the runtime's async methods would carry its callback along,
+// which cannot be sent.
+Future<({int handle, String? error})> _startOffIsolate(
+  _NativeAddresses at,
+  String configPayload,
+  int callbackAddress,
+) => Isolate.run(() => _startNative(at, configPayload, callbackAddress));
+
+Future<String?> _statusOffIsolate(_NativeAddresses at, int handle) =>
+    Isolate.run(() => _statusNative(at, handle));
+
+Future<String?> _logoutOffIsolate(_NativeAddresses at, int handle) =>
+    Isolate.run(() => _logoutNative(at, handle));
+
+Future<void> _stopOffIsolate(_NativeAddresses at, int handle) =>
+    Isolate.run(() => _stopNative(at, handle));
+
+({int handle, String? error}) _startNative(
+  _NativeAddresses at,
+  String configPayload,
+  int callbackAddress,
+) {
+  final start = Pointer<NativeFunction<_StartNative>>.fromAddress(at.start)
+      .asFunction<_StartDart>();
+  final configPtr = configPayload.toNativeUtf8();
+  final errOut = calloc<Pointer<Utf8>>()..value = nullptr;
+  try {
+    final handle = start(
+      configPtr,
+      Pointer<NativeFunction<_EventCbNative>>.fromAddress(callbackAddress),
+      errOut,
+    );
+    return (handle: handle, error: _takeString(at, errOut.value));
+  } finally {
+    calloc.free(configPtr);
+    calloc.free(errOut);
+  }
+}
+
+String? _statusNative(_NativeAddresses at, int handle) {
+  final status = Pointer<NativeFunction<_StatusNative>>.fromAddress(at.status)
+      .asFunction<_StatusDart>();
+  final raw = status(handle);
+  return _takeString(at, raw);
+}
+
+String? _logoutNative(_NativeAddresses at, int handle) {
+  final logout = Pointer<NativeFunction<_LogoutNative>>.fromAddress(at.logout)
+      .asFunction<_LogoutDart>();
+  final errOut = calloc<Pointer<Utf8>>()..value = nullptr;
+  try {
+    final code = logout(handle, errOut);
+    final message = _takeString(at, errOut.value);
+    if (code == 0) return null;
+    return message ?? 'Failed to sign out of Tailscale.';
+  } finally {
+    calloc.free(errOut);
+  }
+}
+
+void _stopNative(_NativeAddresses at, int handle) {
+  Pointer<NativeFunction<_StopNative>>.fromAddress(at.stop)
+      .asFunction<_StopDart>()(handle);
+}
+
+/// Reads and frees a string the library allocated.
+String? _takeString(_NativeAddresses at, Pointer<Utf8> ptr) {
+  if (ptr == nullptr) return null;
+  try {
+    return ptr.toDartString();
+  } finally {
+    Pointer<NativeFunction<_FreeStringNative>>.fromAddress(at.freeString)
+        .asFunction<_FreeStringDart>()(ptr);
+  }
+}
+
 final class _TailscaleNativeBindings {
   _TailscaleNativeBindings(DynamicLibrary lib)
-    : start = lib.lookupFunction<_StartNative, _StartDart>('conduit_ts_start'),
-      status = lib.lookupFunction<_StatusNative, _StatusDart>(
-        'conduit_ts_status',
+    : addresses = (
+        start: lib
+            .lookup<NativeFunction<_StartNative>>('conduit_ts_start')
+            .address,
+        status: lib
+            .lookup<NativeFunction<_StatusNative>>('conduit_ts_status')
+            .address,
+        logout: lib
+            .lookup<NativeFunction<_LogoutNative>>('conduit_ts_logout')
+            .address,
+        stop: lib
+            .lookup<NativeFunction<_StopNative>>('conduit_ts_stop')
+            .address,
+        freeString: lib
+            .lookup<NativeFunction<_FreeStringNative>>('conduit_ts_free_string')
+            .address,
       ),
-      logout = lib.lookupFunction<_LogoutNative, _LogoutDart>(
-        'conduit_ts_logout',
-      ),
-      stop = lib.lookupFunction<_StopNative, _StopDart>('conduit_ts_stop'),
       freeString = lib.lookupFunction<_FreeStringNative, _FreeStringDart>(
         'conduit_ts_free_string',
       );
 
-  final _StartDart start;
-  final _StatusDart status;
-  final _LogoutDart logout;
-  final _StopDart stop;
+  final _NativeAddresses addresses;
   final _FreeStringDart freeString;
 
   static _TailscaleNativeBindings? tryLoad({String? libraryPath}) {

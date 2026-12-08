@@ -281,7 +281,7 @@ impl DirectView {
                 .auto_grow(3, 8)
                 .placeholder("model-a\nmodel-b")
         });
-        let mut subscriptions = vec![];
+        let mut subscriptions = vec![cx.observe(&stores.tailscale, |_, _, cx| cx.notify())];
         // Return is Save's (while it is on); typing clears the last error.
         for input in [
             &name,
@@ -978,6 +978,7 @@ impl DirectView {
                     });
                 })
             },
+            window,
             cx,
         ) {
             rows.push(

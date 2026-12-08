@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -81,6 +82,8 @@ void main() {
       bus.close();
       container.dispose();
       runtime.dispose();
+      TailscaleRouter.instance.reset();
+      PreferencesStore.debugReset();
     });
 
     final initial = await service.get();
@@ -103,9 +106,8 @@ void main() {
     check(live.status.state).equals('connected');
     check(live.status.selfIp).equals('100.64.0.10');
     check(live.status.peers.length).equals(1);
-    check(live.status.peers.first.preferredServerUrl).equals(
-      'https://nas.demo.ts.net',
-    );
+    check(live.status.peers.first.preferredServerUrl)
+        .equals('https://nas.demo.ts.net');
 
     final proxy = await service.webviewProxy(
       const TailscaleWebViewProxyRequest(targetUrl: 'https://nas.demo.ts.net'),
@@ -116,6 +118,23 @@ void main() {
     check(proxy.username).equals('u');
     check(proxy.password).equals('p');
     check(proxy.excludedDomains).contains('headscale.example.com');
+
+    // A sign-in that starts on a public server can still be sent on to a
+    // tailnet one, so the window gets the node's rules; a server saved as
+    // Direct only is kept off them.
+    TailscaleRouter.instance.setServerOverrides([
+      (url: 'https://lab.demo.ts.net', routing: ServerTailscaleRouting.never),
+    ]);
+    await service.configure(
+      const TailscaleConfigPatchDto(routingMode: 'smart_auto'),
+    );
+    final fromPublic = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(targetUrl: 'https://chat.example.com'),
+    );
+    check(fromPublic.enabled).isTrue();
+    check(fromPublic.matchDomains).contains('nas.demo.ts.net');
+    check(fromPublic.matchDomains).not((it) => it.contains('chat.example.com'));
+    check(fromPublic.excludedDomains).contains('lab.demo.ts.net');
 
     final disconnected = await service.disconnect();
     check(disconnected.config.enabled).isFalse();

@@ -20,6 +20,7 @@ final class _FakeTailscaleRuntime implements TailscaleRuntimePort {
   final List<TailscaleStartParams> starts = <TailscaleStartParams>[];
   int stopCalls = 0;
   int logoutCalls = 0;
+  bool running = false;
 
   @override
   bool isAvailable = true;
@@ -32,6 +33,7 @@ final class _FakeTailscaleRuntime implements TailscaleRuntimePort {
   @override
   Future<void> start(TailscaleStartParams params) async {
     starts.add(params);
+    running = true;
   }
 
   @override
@@ -40,17 +42,30 @@ final class _FakeTailscaleRuntime implements TailscaleRuntimePort {
   @override
   Future<void> logout() async {
     logoutCalls++;
+    running = false;
     _events.add(const TailscaleStateClearEvent());
   }
 
   @override
   Future<void> stop() async {
     stopCalls++;
+    running = false;
   }
 
   @override
   void dispose() {
     unawaited(_events.close());
+  }
+}
+
+/// Secure storage that will not remove the saved node state.
+final class _KeepsNodeStateStore extends InMemorySecureKeyValueStore {
+  @override
+  Future<void> delete({required String key}) async {
+    if (key == 'tailscale_tsnet_state_v1') {
+      throw StateError('Keychain refused the delete');
+    }
+    await super.delete(key: key);
   }
 }
 
@@ -81,6 +96,17 @@ void main() {
     container.dispose();
     runtime.dispose();
     router.reset();
+    PreferencesStore.debugReset();
+  });
+
+  test('turning off while a start is still reading leaves no node running', () async {
+    final controller = container.read(tailscaleControllerProvider.notifier);
+    await controller.bootstrap();
+
+    await Future.wait([controller.connect(), controller.disconnect()]);
+
+    check(runtime.running).isFalse();
+    check(container.read(tailscaleControllerProvider).config.enabled).isFalse();
   });
 
   test('connects, persists tsnet state writes securely, updates router, and logs out cleanly', () async {
@@ -142,6 +168,25 @@ void main() {
     check(
       await container.read(tailscaleStorageProvider).readStateStore(),
     ).isEmpty();
+  });
+
+  test('a sign-out that cannot remove the node keys says so', () async {
+    final keeps = ProviderContainer(
+      overrides: [
+        secureStorageProvider.overrideWithValue(_KeepsNodeStateStore()),
+        tailscaleRuntimePortProvider.overrideWithValue(runtime),
+        tailscaleRouterProvider.overrideWithValue(router),
+      ],
+    );
+    addTearDown(keeps.dispose);
+    final controller = keeps.read(tailscaleControllerProvider.notifier);
+    await controller.updateConfig(enabled: true, authKey: 'tskey-auth-sample');
+
+    await controller.logout();
+
+    final after = keeps.read(tailscaleControllerProvider);
+    check(after.status.state).equals(TailscaleConnectionState.error);
+    check(after.config.enabled).isTrue();
   });
 
   test('degrades cleanly when native runtime is unavailable', () async {

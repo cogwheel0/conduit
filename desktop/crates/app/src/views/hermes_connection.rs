@@ -279,6 +279,8 @@ impl HermesConnectionSheet {
             error: None,
             _subscriptions: vec![],
         };
+        this._subscriptions
+            .push(cx.observe(&this.stores.tailscale, |_, _, cx| cx.notify()));
         for input in [
             this.name.clone(),
             this.url.clone(),
@@ -1578,6 +1580,7 @@ impl Render for HermesConnectionSheet {
                     });
                 })
             },
+            window,
             cx,
         ) {
             details.push(

@@ -5,6 +5,8 @@ import 'package:conduit/features/settings/pages/tailscale_settings_pages.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -75,12 +77,14 @@ void main() {
       overrides: [
         secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
         tailscaleRuntimePortProvider.overrideWithValue(runtime),
+        tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
       ],
     );
     addTearDown(() {
       NativeSheetBridge.instance.debugIsIOSOverride = previousIosOverride;
       container.dispose();
       runtime.dispose();
+      PreferencesStore.debugReset();
     });
 
     final l10n = AppLocalizationsEn();
