@@ -308,6 +308,7 @@ pub fn bind_keys(keymap: &Keymap, cx: &mut App) {
             Some(crate::views::chat_pane::CHAT_PANE_CONTEXT),
         ),
     ]);
+    cx.bind_keys(crate::views::sidebar::top_rows_bindings());
     let table = keymap.table();
     let mut bindings = vec![];
     for shortcut in &table {
@@ -1096,8 +1097,8 @@ fn help_menu_items(l10n: &L10n) -> Vec<MenuItem> {
 /// * Windows: File's items, then Edit, View, Go and Chat as submenus, then
 ///   Quick Ask, Settings…, Help (with the Conduit menu's About and Check for
 ///   Updates…) and Exit.
-/// * GNOME's primary menu: the new items but New Chat (its header bar has
-///   the button), a zoom row, Preferences, Keyboard Shortcuts, Help and
+/// * GNOME's primary menu: the new items but New Chat (the sidebar's first
+///   row, or the header bar's button while the sidebar hides), a zoom row, Preferences, Keyboard Shortcuts, Help and
 ///   About; no Quit, as GNOME apps leave it to Ctrl+Q.
 pub fn primary_menu(
     l10n: &L10n,
@@ -1146,8 +1147,9 @@ pub fn primary_menu(
             items
         }
         ChromeStyle::Gnome => {
-            // File's new items; New Chat is the header bar's button, and
-            // Close Window the window controls'.
+            // File's new items; New Chat is the sidebar's first row (the
+            // header bar's button while it hides), and Close Window the
+            // window controls'.
             let mut items: Vec<ChromeMenuItem> = from_gpui(file_menu_items(l10n, state))
                 .into_iter()
                 .filter(|i| match i {
@@ -1305,8 +1307,9 @@ fn format_menu(l10n: &L10n) -> Menu {
     ])
 }
 
-/// The Go menu, as Finder's: Back and Forward, then each section the
-/// sidebar shows, ⌘1 for the first.
+/// The Go menu, as Finder's: Back and Forward, then each area the account
+/// has, in 0.2.0's order (a destination that is a top row now keeps its
+/// number), ⌘1 for the first.
 fn go_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
     let mut items = vec![
         MenuItem::action(l10n.desktop_menu_back(), GoBack).disabled(!state.can_go_back),
@@ -1757,7 +1760,7 @@ mod tests {
         assert_eq!(
             rows,
             [
-                // No New Chat: the header bar has the button.
+                // No New Chat: the sidebar's first row is it.
                 "New Temporary Chat",
                 "New Folder",
                 "New Channel…",
@@ -1897,16 +1900,18 @@ mod tests {
         );
         assert!(disabled(menu(&none, "Go"), "Back"));
         let state = MenuState {
-            areas: vec![Area::Chats, Area::Notes, Area::Channels],
+            areas: vec![Area::Chats, Area::Notes, Area::Channels, Area::Calendar],
             can_go_back: true,
             ..MenuState::default()
         };
         let menus = build_menus(&l, &state);
         let go = menu(&menus, "Go");
+        // 0.2.0's order, the top rows' destinations among the sections.
         assert_eq!(
             titles(go),
             [
-                "Back", "Forward", "—", "Chats", "Notes", "Channels", "—", focus[0], focus[1]
+                "Back", "Forward", "—", "Chats", "Notes", "Channels", "Calendar", "—", focus[0],
+                focus[1]
             ]
         );
         assert!(!disabled(go, "Back"));

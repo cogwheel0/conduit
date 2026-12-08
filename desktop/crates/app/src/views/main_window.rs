@@ -62,6 +62,7 @@ use crate::views::panes::AreaPane;
 use crate::views::sidebar::{
     ActOnSelected, ChatCommand, ChatMenu, FolderMenu, MoveSelected, SidebarView,
 };
+use crate::views::sidebar_model::TopRow;
 use crate::views::status::{offline_banner, reconnect_banner, status_screen};
 use crate::views::toasts::toast_overlay;
 
@@ -596,21 +597,26 @@ impl MainWindow {
         });
     }
 
-    /// Go › a section (⌘1…): the `index`th area the sidebar shows, the
-    /// sidebar shown first.
+    /// Go › a section (⌘1…): the `index`th area the account has, in
+    /// 0.2.0's order, the sidebar shown first. A destination that is a top
+    /// row now opens its pane, the keyboard on its row; Notes' opens every
+    /// note (its section may be hidden).
     pub fn go_to_section(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if !self.shows_main(cx) {
             return;
         }
-        let areas = self.sidebar.read(cx).areas(cx);
-        let Some(area) = index.checked_sub(1).and_then(|i| areas.get(i)).copied() else {
+        let order = self.sidebar.read(cx).areas(cx);
+        let Some(area) = index.checked_sub(1).and_then(|i| order.get(i)).copied() else {
             return;
         };
         if !self.layout.read(cx).state.sidebar_visible {
             self.layout.update(cx, |l, cx| l.toggle_sidebar(cx));
         }
         self.sidebar
-            .update(cx, |s, cx| s.go_to_area(area, window, cx));
+            .update(cx, |s, cx| match TopRow::of_area(area) {
+                Some(row) => s.go_to_top(row, window, cx),
+                None => s.go_to_area(area, window, cx),
+            });
     }
 
     fn main_frame(
@@ -1484,6 +1490,352 @@ mod chat_menu_tests {
             )
         });
         daemon
+    }
+
+    /// ⌘1… keep 0.2.0's order (Chats, Hermes, Notes, Terminal, Channels,
+    /// Workspace, Calendar, Scheduled Tasks, each the account has), for
+    /// each setup; a destination's number opens its row's pane, and a
+    /// number past the last does nothing.
+    #[gpui_kit::test]
+    fn each_go_shortcut_lands_on_the_row_it_names(cx: &mut TestAppContext) {
+        use crate::stores::navigation::{Area, AreaItem, Selection};
+        use crate::views::sidebar_keys::KeyRow;
+        use conduit_protocol::Capabilities;
+        let daemon = chats();
+        let (stores, _settings, view, vcx) = bench_with_settings(&daemon, cx);
+        let set = |caps: Capabilities, vcx: &mut VisualTestContext| {
+            stores.session.update(vcx, |s, cx| {
+                s.system_capabilities = Some(caps);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        let go = |n: usize, vcx: &mut VisualTestContext| {
+            view.update_in(vcx, |v, window, cx| v.go_to_section(n, window, cx));
+            vcx.run_until_parked();
+            let cursor = view.read_with(vcx, |v, cx| v.sidebar.read(cx).cursor().cloned());
+            let shown = stores
+                .navigation
+                .read_with(vcx, |n, _| n.selection().clone());
+            (cursor, shown)
+        };
+        // An Open WebUI user with Notes, Calendar and Channels.
+        set(
+            Capabilities {
+                notes: true,
+                calendar: true,
+                channels: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        assert_eq!(go(1, vcx).0, Some(KeyRow::Area(Area::Chats)));
+        // Notes' number opens every note: its section may be hidden.
+        assert_eq!(
+            go(2, vcx),
+            (
+                Some(KeyRow::Top(TopRow::Notes)),
+                Selection::Area(AreaItem::AllNotes)
+            )
+        );
+        assert_eq!(go(3, vcx).0, Some(KeyRow::Area(Area::Channels)));
+        assert_eq!(
+            go(4, vcx),
+            (
+                Some(KeyRow::Top(TopRow::Calendar)),
+                Selection::Area(AreaItem::Calendar)
+            )
+        );
+        let before = go(4, vcx);
+        assert_eq!(go(5, vcx), before, "⌘5 names nothing");
+        // A destination's number ends a search, as a section's does.
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.search
+                .update(cx, |i, cx| i.set_value("bread", window, cx));
+        });
+        stores
+            .chat_list
+            .update(vcx, |c, cx| c.set_query("bread", cx));
+        assert!(stores.chat_list.read_with(vcx, |c, _| c.is_searching()));
+        go(2, vcx);
+        assert!(
+            !stores.chat_list.read_with(vcx, |c, _| c.is_searching()),
+            "⌘2 (Notes) stayed on the search's chats"
+        );
+        // Without Notes, Calendar is ⌘2, as it was in 0.2.0.
+        set(
+            Capabilities {
+                calendar: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        assert_eq!(go(2, vcx).0, Some(KeyRow::Top(TopRow::Calendar)));
+        // LibreChat or Direct: the chats alone; ⌘2 names nothing.
+        set(Capabilities::default(), vcx);
+        let chats = go(1, vcx);
+        assert!(
+            matches!(chats.0, Some(KeyRow::Folder(_) | KeyRow::Chat(_))),
+            "{chats:?}"
+        );
+        assert_eq!(go(2, vcx), chats);
+    }
+
+    /// The top rows and the list are one area for moving between areas,
+    /// and focus goes up to the top rows only by a move made in the source
+    /// list: with the keyboard on a top row, Next Area and Tab leave the
+    /// sidebar (as from the list), Shift-Tab reaches the search field, and
+    /// coming back in (Previous Area, Tab from the search field) lands in
+    /// the list with the cursor there; from the search field Next Area
+    /// leaves too; from a list row the same.
+    #[gpui_kit::test]
+    fn the_top_rows_and_the_list_are_one_area_for_focus_moves(cx: &mut TestAppContext) {
+        use crate::actions::{MoveFocusToNextArea, MoveFocusToPreviousArea};
+        use crate::stores::navigation::Area;
+        use crate::views::sidebar_keys::KeyRow;
+        use conduit_protocol::Capabilities;
+        let daemon = chats();
+        let (stores, _settings, view, vcx) = bench_with_settings(&daemon, cx);
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(Capabilities {
+                notes: true,
+                calendar: true,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        // Focus listeners hear an active window only.
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        // Where focus is: on a top row, the list, the search field, or
+        // outside the sidebar.
+        let at = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| {
+                let s = sidebar.read(cx);
+                let search = gpui_kit::Focusable::focus_handle(s.search.read(cx), cx);
+                if s.top_focus.is_focused(window) {
+                    "top"
+                } else if s.list_focus.is_focused(window) {
+                    "list"
+                } else if search.is_focused(window) {
+                    "search"
+                } else {
+                    "outside"
+                }
+            })
+        };
+        let step = |action: Box<dyn Action>, vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.update(|window, cx| window.dispatch_action(action, cx));
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        };
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.go_to_top(crate::views::sidebar_model::TopRow::Notes, window, cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(at(vcx), "top");
+        step(Box::new(MoveFocusToNextArea), vcx);
+        assert_eq!(
+            at(vcx),
+            "outside",
+            "Next Area from a top row stayed in the sidebar"
+        );
+        step(Box::new(MoveFocusToPreviousArea), vcx);
+        let cursor =
+            |vcx: &mut VisualTestContext| sidebar.read_with(vcx, |s, _| s.cursor().cloned());
+        assert_eq!(at(vcx), "list", "Previous Area came back somewhere else");
+        assert!(
+            !matches!(cursor(vcx), Some(KeyRow::Top(_))),
+            "the cursor stayed up on a top row: {:?}",
+            cursor(vcx)
+        );
+        // Tab and Shift-Tab from a top row: as from the list. (The Notes
+        // row's pane has a stop of its own, its search field.)
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.go_to_top(crate::views::sidebar_model::TopRow::Notes, window, cx)
+        });
+        vcx.run_until_parked();
+        step(Box::new(crate::actions::FocusNextControl), vcx);
+        assert_eq!(at(vcx), "outside");
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.go_to_top(crate::views::sidebar_model::TopRow::Notes, window, cx)
+        });
+        vcx.run_until_parked();
+        step(Box::new(crate::actions::FocusPreviousControl), vcx);
+        assert_eq!(at(vcx), "search");
+        // Next Area from the search field: out of the sidebar.
+        step(Box::new(MoveFocusToNextArea), vcx);
+        assert_eq!(
+            at(vcx),
+            "outside",
+            "Next Area from search stayed in the sidebar"
+        );
+        // Tab from the search field, the cursor on a top row: the list,
+        // the cursor in it, and Tab again leaves (no loop back up).
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.go_to_top(crate::views::sidebar_model::TopRow::Notes, window, cx)
+        });
+        vcx.run_until_parked();
+        step(Box::new(crate::actions::FocusPreviousControl), vcx);
+        assert_eq!(at(vcx), "search");
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            at(vcx),
+            "list",
+            "Tab from search went back up to the top rows"
+        );
+        assert!(!matches!(cursor(vcx), Some(KeyRow::Top(_))));
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(at(vcx), "outside", "Tab from the list looped back");
+        // From a list row: out, and back to the list.
+        sidebar.update_in(vcx, |s, window, cx| s.go_to_area(Area::Chats, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(at(vcx), "list");
+        step(Box::new(MoveFocusToNextArea), vcx);
+        assert_eq!(at(vcx), "outside");
+        step(Box::new(MoveFocusToPreviousArea), vcx);
+        assert_eq!(at(vcx), "list");
+        assert!(!matches!(cursor(vcx), Some(KeyRow::Top(_))));
+    }
+
+    /// A destination row always opens its page, and the page shows the
+    /// destination once there is something to show: the workspace once its
+    /// sections are known, the terminal once a server can open.
+    #[gpui_kit::test]
+    fn a_destination_page_shows_its_content_once_known(cx: &mut TestAppContext) {
+        use crate::stores::navigation::{Area, AreaItem, Selection, WorkspaceSection};
+        use conduit_protocol::Capabilities;
+        let daemon = chats();
+        let (stores, _settings, view, vcx) = bench_with_settings(&daemon, cx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        let shown = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selection().clone())
+        };
+        // The server status says Workspace, the section flags are not in.
+        let caps = |sections: bool| Capabilities {
+            workspace: true,
+            workspace_prompts: sections,
+            terminal: true,
+            ..Default::default()
+        };
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(caps(false));
+            cx.notify();
+        });
+        stores.areas.update(vcx, |a, _| a.terminals = None);
+        vcx.run_until_parked();
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::Workspace, window, cx)
+        });
+        assert_eq!(shown(vcx), Selection::Area(AreaItem::WorkspaceSections));
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(caps(true));
+            cx.notify();
+        });
+        assert_eq!(
+            shown(vcx),
+            Selection::Area(AreaItem::Workspace(WorkspaceSection::Prompts))
+        );
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::Terminal, window, cx)
+        });
+        assert_eq!(shown(vcx), Selection::Area(AreaItem::TerminalServers));
+        stores.areas.update(vcx, |a, cx| {
+            a.failed.remove(&Area::Terminal);
+            a.terminals = Some(vec![conduit_protocol::TerminalServerDto {
+                id: "box".into(),
+                name: "Box".into(),
+                kind: "system".into(),
+                requires_saved_chat: false,
+                device: false,
+            }]);
+            cx.notify();
+        });
+        assert_eq!(
+            shown(vcx),
+            Selection::Area(AreaItem::Terminal("box".into()))
+        );
+    }
+
+    /// The workspace switcher's pop-up form sends its choice from a native
+    /// menu, from wherever focus is: often nowhere in the main window (the
+    /// sidebar's rows take none), where the window's own handlers are never
+    /// reached. The choice opens the section all the same.
+    #[gpui_kit::test]
+    fn a_section_picked_from_the_pop_up_opens_wherever_focus_is(cx: &mut TestAppContext) {
+        use crate::stores::navigation::{AreaItem, Selection, WorkspaceSection::*};
+        use crate::views::panes::workspace::ShowWorkspaceSection;
+        let daemon = chats();
+        let (stores, settings, view, vcx) = bench_with_settings(&daemon, cx);
+        crate::install_main_for_test(stores.clone(), settings, view, vcx);
+        vcx.update(|_, cx| crate::register_actions(cx));
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open_item(AreaItem::Workspace(Tools), cx));
+        vcx.run_until_parked();
+        vcx.update(|_, cx| cx.dispatch_action(&ShowWorkspaceSection(Knowledge)));
+        vcx.run_until_parked();
+        assert_eq!(
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selection().clone()),
+            Selection::Area(AreaItem::Workspace(Knowledge))
+        );
+    }
+
+    /// Back to a workspace section the account may no longer manage shows
+    /// the section the Workspace row would open instead, and the selection
+    /// (which the switcher marks) says the same.
+    #[gpui_kit::test]
+    fn back_to_a_withdrawn_workspace_section_shows_an_allowed_one(cx: &mut TestAppContext) {
+        use crate::stores::navigation::{AreaItem, Selection, WorkspaceSection::*};
+        use conduit_protocol::Capabilities;
+        let daemon = chats();
+        let (stores, _settings, view, vcx) = bench_with_settings(&daemon, cx);
+        let set = |tools: bool, vcx: &mut VisualTestContext| {
+            stores.session.update(vcx, |s, cx| {
+                s.system_capabilities = Some(Capabilities {
+                    workspace: true,
+                    workspace_models: true,
+                    workspace_knowledge: true,
+                    workspace_tools: tools,
+                    ..Default::default()
+                });
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        set(true, vcx);
+        for section in [Tools, Models] {
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open_item(AreaItem::Workspace(section), cx));
+            vcx.run_until_parked();
+        }
+        set(false, vcx);
+        view.update(vcx, |v, cx| v.go(true, cx));
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selection().clone()),
+            Selection::Area(AreaItem::Workspace(Models))
+        );
     }
 
     /// The main window going full screen (F11, View › Enter Full Screen)

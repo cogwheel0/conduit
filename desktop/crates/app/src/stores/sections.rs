@@ -2,7 +2,10 @@
 //! account (`sidebar-sections.json`).
 //!
 //! A section is named by a key: an area (`notes`), or one of the Chats
-//! area's own sections (`chats.pinned`, `chats.date.today`). Each account
+//! area's own sections (`chats.pinned`, `chats.date.today`). A key no
+//! section answers to any more (an area that became a top row) is kept as
+//! it is and means nothing. Beside them, the workspace section and the
+//! terminal server the top rows last opened. Each account
 //! (an Open WebUI account by id; the Direct, Hermes and demo setups by
 //! kind) keeps its own, as the phone keeps each account's tab. Saved a
 //! moment after a change, so a run of clicks writes once.
@@ -24,6 +27,12 @@ pub struct SectionState {
     pub collapsed: BTreeSet<String>,
     /// Areas listing every item rather than the first few.
     pub show_all: BTreeSet<String>,
+    /// The workspace section last opened (the Workspace row opens it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    /// The terminal server last opened (the Terminal row opens it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<String>,
 }
 
 /// The file: each account's sections, by scope.
@@ -121,6 +130,37 @@ impl SectionsStore {
         self.changed(cx);
     }
 
+    /// The workspace section last opened, by id.
+    pub fn last_workspace(&self) -> Option<&str> {
+        self.state().and_then(|s| s.workspace.as_deref())
+    }
+
+    /// The terminal server last opened, by id.
+    pub fn last_terminal(&self) -> Option<&str> {
+        self.state().and_then(|s| s.terminal.as_deref())
+    }
+
+    /// Workspace section `id` was opened. Nothing is kept before the
+    /// sections know whose they are.
+    pub fn set_last_workspace(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.scope.is_empty() || self.last_workspace() == Some(id) {
+            return;
+        }
+        let state = self.file.accounts.entry(self.scope.clone()).or_default();
+        state.workspace = Some(id.to_string());
+        self.changed(cx);
+    }
+
+    /// Terminal server `id` was opened (as above, never for no account).
+    pub fn set_last_terminal(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.scope.is_empty() || self.last_terminal() == Some(id) {
+            return;
+        }
+        let state = self.file.accounts.entry(self.scope.clone()).or_default();
+        state.terminal = Some(id.to_string());
+        self.changed(cx);
+    }
+
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.revision += 1;
         cx.notify();
@@ -174,5 +214,67 @@ mod tests {
         assert!(read("direct").collapsed.contains("chats.pinned"));
         assert!(!read("direct").collapsed.contains("notes"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Before the sections know whose they are, nothing is remembered
+    /// under no account.
+    #[gpui_kit::test]
+    fn nothing_is_remembered_for_no_account(cx: &mut TestAppContext) {
+        let store = cx.new(|_| SectionsStore::load(None));
+        store.update(cx, |s, cx| {
+            s.set_last_workspace("tools", cx);
+            s.set_last_terminal("box", cx);
+            assert!(s.file.accounts.is_empty(), "{:?}", s.file.accounts);
+        });
+    }
+
+    /// A file as 0.2.0 wrote it, with keys for areas that are top rows
+    /// now: it loads, its other keys still count, and saving keeps every
+    /// key as it was, beside the workspace section and terminal each
+    /// account opened last.
+    #[gpui_kit::test]
+    fn an_older_file_loads_and_keeps_its_keys(cx: &mut TestAppContext) {
+        let temp = crate::temp_dir_for_test();
+        let path = temp.path().join("sidebar-sections.json");
+        let old = r#"{
+  "accounts": {
+    "account:a": {
+      "collapsed": ["calendar", "chats.pinned", "notes", "terminal", "workspace"],
+      "showAll": ["automations", "channels", "notes"]
+    },
+    "direct": {
+      "collapsed": ["chats.date.today"],
+      "showAll": []
+    }
+  }
+}"#;
+        std::fs::write(&path, old).unwrap();
+        let store = cx.new(|_| SectionsStore::load(Some(path.clone())));
+        store.update(cx, |s, cx| {
+            s.set_scope("account:a".into(), cx);
+            assert!(s.is_collapsed("chats.pinned") && s.is_collapsed("notes"));
+            assert!(s.shows_all("channels"));
+            assert_eq!(s.last_workspace(), None);
+            s.set_last_workspace("prompts", cx);
+            s.set_last_terminal("box", cx);
+            s.set_scope("direct".into(), cx);
+            assert_eq!(s.last_workspace(), None, "another account's");
+            s.save_now();
+        });
+        let again = SectionsStore::load(Some(path.clone()));
+        let a = again.file.accounts["account:a"].clone();
+        let keys = |set: &BTreeSet<String>| set.iter().cloned().collect::<Vec<_>>();
+        assert_eq!(
+            keys(&a.collapsed),
+            ["calendar", "chats.pinned", "notes", "terminal", "workspace"]
+        );
+        assert_eq!(keys(&a.show_all), ["automations", "channels", "notes"]);
+        assert_eq!(a.workspace.as_deref(), Some("prompts"));
+        assert_eq!(a.terminal.as_deref(), Some("box"));
+        assert!(
+            again.file.accounts["direct"]
+                .collapsed
+                .contains("chats.date.today")
+        );
     }
 }
