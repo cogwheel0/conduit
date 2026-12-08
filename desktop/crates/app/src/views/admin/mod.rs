@@ -547,12 +547,18 @@ impl AdminWindow {
     }
 
     /// The server's models, for the model lists' names and Add Model…:
-    /// asked with the models config on each entry to a model list while
-    /// none are read.
+    /// asked with the models config on each entry to a model list, and when
+    /// a save that held the ask back ends.
     fn ask_catalog(&mut self, cx: &mut Context<Self>) {
-        if self.settings.catalog_missing() {
+        if self.settings.catalog_askable() {
             self.read_settings(conduit_protocol::AdminSettingsObject::Models, cx);
         }
+    }
+
+    /// A model list is on screen: the Models page, or a group's General tab.
+    fn model_list_shown(&self) -> bool {
+        self.section == Section::Models
+            || (self.section == Section::Groups && self.group_tab == GroupTab::General)
     }
 
     fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
@@ -1329,11 +1335,9 @@ impl AdminWindow {
             // Back on Access: an entry to it.
             self.read_access(cx);
         }
-        // The server's models, while missing, on every entry to a model
-        // list, whichever way the page's settings were read.
-        if section == Section::Models
-            || (section == Section::Groups && self.group_tab == GroupTab::General)
-        {
+        // The server's models, on every entry to a model list, whichever
+        // way the page's settings were read.
+        if self.model_list_shown() {
             self.ask_catalog(cx);
         }
         cx.notify();
@@ -3414,21 +3418,19 @@ mod tests {
         assert_eq!(asks.get(), 1, "Quit did not start over and ask the sheet");
     }
 
-    /// A page of the other settings object, entered while a save is out,
-    /// reads once the save ends: its entry read was skipped (no settings
+    /// A model list entered while a save is out (the Models page, of the
+    /// other settings object, or a group's General tab) asks for the models
+    /// config once the save ends: its entry ask was held back (no settings
     /// read starts during a save), and the save's answer brings only the
-    /// object saved, so nothing else would ever read it.
+    /// object saved, so nothing else would ever ask.
     #[gpui_kit::test]
-    fn a_page_of_the_other_object_entered_during_a_save_reads_when_it_ends(
-        cx: &mut gpui_kit::TestAppContext,
-    ) {
+    fn a_model_list_entered_during_a_save_asks_when_it_ends(cx: &mut gpui_kit::TestAppContext) {
         use crate::views::admin::settings::Page;
         use conduit_protocol::methods::{AdminSettingsGet, AdminSettingsSave};
 
         let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
         // Groups' server: the settings pages are offered.
         view.update(vcx, |v, _| v.groups_offered = true);
-        settings_drafts(&view, vcx, &["ENABLE_NOTES"]);
         let models_reads = || {
             daemon
                 .calls::<AdminSettingsGet>()
@@ -3436,37 +3438,50 @@ mod tests {
                 .filter(|p| p["object"] == "models")
                 .count()
         };
-        let held = daemon.hold::<AdminSettingsSave>();
-        vcx.update(|window, cx| {
-            view.update(cx, |v, cx| {
-                v.section = Section::General;
-                v.save_settings(Page::General, window, cx);
-                v.show_section(Section::Models, cx);
-            })
-        });
-        vcx.run_until_parked();
-        assert!(view.read_with(vcx, |v, _| v.settings.saving));
-        assert_eq!(models_reads(), 0, "a settings read started during a save");
-        held.release();
-        for _ in 0..3 {
+        for (name, to) in [
+            ("Models", Section::Models),
+            ("Groups, on General", Section::Groups),
+        ] {
+            settings_drafts(&view, vcx, &["ENABLE_NOTES"]);
+            let before = models_reads();
+            let held = daemon.hold::<AdminSettingsSave>();
+            vcx.update(|window, cx| {
+                view.update(cx, |v, cx| {
+                    v.section = Section::General;
+                    v.group_tab = GroupTab::General;
+                    v.save_settings(Page::General, window, cx);
+                    v.show_section(to, cx);
+                })
+            });
             vcx.run_until_parked();
+            assert!(view.read_with(vcx, |v, _| v.settings.saving), "{name}");
+            assert_eq!(
+                models_reads(),
+                before,
+                "{name}: a settings read started during a save"
+            );
+            held.release();
+            for _ in 0..3 {
+                vcx.run_until_parked();
+            }
+            assert!(!view.read_with(vcx, |v, _| v.settings.saving), "{name}");
+            assert_eq!(
+                models_reads(),
+                before + 1,
+                "{name}, entered during the save, never asked"
+            );
         }
-        assert!(!view.read_with(vcx, |v, _| v.settings.saving));
-        assert_eq!(
-            models_reads(),
-            1,
-            "Models, entered during the save, never read"
-        );
     }
 
     /// The model lists offer and name only the models the Open WebUI
     /// server lists, read with the models config: never the app's own
-    /// models of other backends (Direct, Hermes, agents). While those
-    /// aren't read, every entry to a model list asks again, also when
-    /// Models reads again after a change elsewhere; a stored id the server
-    /// doesn't list is not available, and can be removed.
+    /// models of other backends (Direct, Hermes, agents). Every entry to a
+    /// model list asks again, also when Models reads again after a change
+    /// elsewhere and when a list was read (the server may have added a
+    /// model); a stored id the server doesn't list is not available, and
+    /// can be removed.
     #[gpui_kit::test]
-    fn the_model_lists_offer_only_the_servers_models_asked_on_each_entry_while_missing(
+    fn the_model_lists_offer_only_the_servers_models_asked_on_each_entry(
         cx: &mut gpui_kit::TestAppContext,
     ) {
         use crate::views::admin::settings::Catalog;
@@ -3526,36 +3541,38 @@ mod tests {
             );
         }
         // Answered: Default Models holds an id only the app lists.
-        daemon.on::<AdminSettingsGet>(|p| {
-            Ok(serde_json::to_value(AdminSettings {
-                account_id: p["accountId"].as_str().unwrap_or_default().into(),
-                object: AdminSettingsObject::Models,
-                settings: vec![AdminSetting {
-                    key: "DEFAULT_MODELS".into(),
-                    value: AdminSettingValue {
-                        flag: None,
-                        text: None,
-                        ids: Some(vec!["model-lark".into(), "direct-kite".into()]),
-                    },
-                    asks_when: None,
-                }],
-                groups: vec![],
-                groups_unread: false,
-                server_models: vec![AdminModelRef {
-                    id: "model-lark".into(),
-                    name: "Lark".into(),
-                }],
-                server_models_unread: false,
-                failure: None,
-            })
-            .unwrap())
-        });
+        let answer = |server: &'static [(&'static str, &'static str)]| {
+            move |p: &serde_json::Value| {
+                Ok(serde_json::to_value(AdminSettings {
+                    account_id: p["accountId"].as_str().unwrap_or_default().into(),
+                    object: AdminSettingsObject::Models,
+                    settings: vec![AdminSetting {
+                        key: "DEFAULT_MODELS".into(),
+                        value: AdminSettingValue {
+                            flag: None,
+                            text: None,
+                            ids: Some(vec!["model-lark".into(), "direct-kite".into()]),
+                        },
+                        asks_when: None,
+                    }],
+                    groups: vec![],
+                    groups_unread: false,
+                    server_models: server
+                        .iter()
+                        .map(|(id, name)| AdminModelRef {
+                            id: id.to_string(),
+                            name: name.to_string(),
+                        })
+                        .collect(),
+                    server_models_unread: false,
+                    failure: None,
+                })
+                .unwrap())
+            }
+        };
+        daemon.on::<AdminSettingsGet>(answer(&[("model-lark", "Lark")]));
         view.update(vcx, |v, cx| v.enter_tab(GroupTab::General, cx));
         vcx.run_until_parked();
-        let before = models_reads();
-        view.update(vcx, |v, cx| v.enter_tab(GroupTab::General, cx));
-        vcx.run_until_parked();
-        assert_eq!(models_reads(), before, "asked again with the models read");
         view.update(vcx, |v, cx| {
             let l = cx.l10n().clone();
             let catalog = v.settings.catalog();
@@ -3573,6 +3590,22 @@ mod tests {
             );
             assert!(v.settings.remove_id("DEFAULT_MODELS", "direct-kite"));
             assert_eq!(v.settings.ids("DEFAULT_MODELS"), ["model-lark"]);
+        });
+        // A model the server added since: offered on the next entry.
+        daemon.on::<AdminSettingsGet>(answer(&[("model-lark", "Lark"), ("model-heron", "Heron")]));
+        let before = models_reads();
+        view.update(vcx, |v, cx| v.enter_tab(GroupTab::General, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            models_reads(),
+            before + 1,
+            "not asked again with a list read"
+        );
+        view.read_with(vcx, |v, _| {
+            assert_eq!(
+                model_list_view::addable(&["model-lark".into()], v.settings.catalog()),
+                [("model-heron".to_string(), "Heron".to_string())]
+            );
         });
     }
 

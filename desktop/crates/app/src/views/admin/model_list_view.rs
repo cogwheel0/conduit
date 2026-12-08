@@ -30,15 +30,16 @@ pub(super) struct RowActions {
 }
 
 /// A model id as a row names it: the model's name, or, with the server's
-/// models read and this one not among them, "{id} (not available)".
+/// models read (or kept from the last read) and this one not among them,
+/// "{id} (not available)".
 pub(super) fn model_label(id: &str, models: Catalog<'_>, l: &L10n) -> String {
-    match models {
-        Catalog::Read(list) => list
+    match models.models() {
+        Some(list) => list
             .iter()
             .find(|m| m.id == id)
             .map(|m| m.name.clone())
             .unwrap_or_else(|| l.desktop_admin_model_not_available(id)),
-        _ => id.to_string(),
+        None => id.to_string(),
     }
 }
 
@@ -98,13 +99,13 @@ pub(super) fn rows(
 /// What Add Model… offers: the server's models `ids` doesn't hold, as (id,
 /// name); none with the server's models not read.
 pub(super) fn addable(ids: &[String], models: Catalog<'_>) -> Vec<(String, String)> {
-    match models {
-        Catalog::Read(list) => list
+    match models.models() {
+        Some(list) => list
             .iter()
             .filter(|m| !ids.contains(&m.id))
             .map(|m| (m.id.clone(), m.name.clone()))
             .collect(),
-        _ => vec![],
+        None => vec![],
     }
 }
 
@@ -141,8 +142,8 @@ pub(super) fn add_button(
     }))
 }
 
-/// With the server's models unread: a line saying they couldn't be listed
-/// (so none can be added), with Try Again.
+/// When the latest ask couldn't list the server's models: a line saying so,
+/// with Try Again (beside the last list read, if any).
 pub(super) fn unread_line(
     id: &str,
     models: Catalog<'_>,
@@ -150,7 +151,7 @@ pub(super) fn unread_line(
     on_try_again: Rc<dyn Fn(&mut App)>,
     cx: &App,
 ) -> Option<AnyElement> {
-    if models != Catalog::Unread {
+    if !models.failed() {
         return None;
     }
     let l = cx.l10n();

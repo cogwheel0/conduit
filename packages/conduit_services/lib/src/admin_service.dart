@@ -795,10 +795,7 @@ final class AdminService {
     // device offers through Tether is that person's, not the server's.
     if (object == AdminSettingsObject.models) {
       try {
-        final models = await api.getModels(
-          includeHidden: true,
-          authSnapshot: snapshot,
-        );
+        final models = await api.getServerModels(authSnapshot: snapshot);
         _stillIn(accountId, session, api, snapshot);
         return AdminSettings(
           accountId: accountId,
@@ -809,7 +806,8 @@ final class AdminService {
               if (!isTetherModel(m)) AdminModelRef(id: m.id, name: m.name),
           ],
         );
-      } on DioException {
+      } on Object catch (e) {
+        if (e is! DioException && e is! FormatException) rethrow;
         _stillIn(accountId, session, api, snapshot);
         return AdminSettings(
           accountId: accountId,

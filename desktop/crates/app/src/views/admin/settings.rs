@@ -9,6 +9,21 @@
 //! | saving | `saving` | nothing else changes in the window; a read out is dropped, the save's answer brings the settings |
 //! | checking | `checking` | Check Again's answer (or failure) counts for its page's draft as asked, and for nothing once that page's draft changed or a save went out or ended since; a read asked meanwhile replaces the check |
 //!
+//! The server's models (the catalog), which the model lists offer in Add
+//! Model… and name their rows by, come with each read of the models config.
+//! They are asked on every entry to a model list (the Models page, a
+//! group's General tab, picking a group) and when a save that held the ask
+//! back ends, one ask out at a time ([`SettingsState::catalog_askable`]).
+//! What a list shows follows the latest answer:
+//!
+//! | Catalog | Fields | A model list shows |
+//! |---|---|---|
+//! | not asked | `catalog` none, none out, `catalog_unread` false | rows by id; Add Model… off |
+//! | asked | `catalog` none, a models read out | rows by id; Add Model… off |
+//! | unread | `catalog` none, `catalog_unread` | rows by id; Add Model… off; "couldn't be listed" with Try Again |
+//! | read | `catalog` some, `catalog_unread` false | names, "(not available)" for ids not listed; Add Model… offers the rest |
+//! | kept | `catalog` some, `catalog_unread` | as read, from the last list the server gave (still the best knowledge), with "couldn't be listed" and Try Again |
+//!
 //! General and Authentication show one read of the admin config; Models
 //! shows the models config, another object, read and saved on its own (its
 //! fresh read, changed elsewhere, not stored and not known are decided
@@ -176,15 +191,32 @@ pub struct AskedSettings {
 }
 
 /// The models the Open WebUI server lists, which the model lists offer in
-/// Add Model… and name their rows by. Read with the models config.
+/// Add Model… and name their rows by. Read with the models config; the
+/// module's table says what each state shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Catalog<'a> {
     NotAsked,
     Asked,
-    /// The latest ask went unanswered or couldn't read them: shown with
-    /// Try Again, and asked again on each entry to a model list.
+    /// The latest answer couldn't list them, and none were listed before.
     Unread,
     Read(&'a [AdminModelRef]),
+    /// The latest answer couldn't list them: the last list read.
+    Kept(&'a [AdminModelRef]),
+}
+
+impl<'a> Catalog<'a> {
+    /// The list to offer and name rows by, if any was read.
+    pub fn models(self) -> Option<&'a [AdminModelRef]> {
+        match self {
+            Catalog::Read(models) | Catalog::Kept(models) => Some(models),
+            _ => None,
+        }
+    }
+
+    /// Whether the latest answer couldn't list them (said, with Try Again).
+    pub fn failed(self) -> bool {
+        matches!(self, Catalog::Unread | Catalog::Kept(_))
+    }
 }
 
 /// What a way out of the settings page does now.
@@ -286,6 +318,7 @@ impl SettingsState {
     /// The server's models for the model lists.
     pub fn catalog(&self) -> Catalog<'_> {
         match &self.catalog {
+            Some(models) if self.catalog_unread => Catalog::Kept(models),
             Some(models) => Catalog::Read(models),
             None if self.generations[at(AdminSettingsObject::Models)] != 0 => Catalog::Asked,
             None if self.catalog_unread => Catalog::Unread,
@@ -293,12 +326,13 @@ impl SettingsState {
         }
     }
 
-    /// Whether entering a model list asks for the server's models: none
-    /// read, none asked, and no read or check of the models config out
-    /// (a read would replace a check).
-    pub fn catalog_missing(&self) -> bool {
-        self.catalog.is_none()
-            && self.generations[at(AdminSettingsObject::Models)] == 0
+    /// Whether the server's models can be asked for now (on each entry to a
+    /// model list, and when a save ends): no read or check of the models
+    /// config out (a read would replace a check), no save out, still an
+    /// admin. A list already read is asked again too: the server may have
+    /// added a model since.
+    pub fn catalog_askable(&self) -> bool {
+        self.generations[at(AdminSettingsObject::Models)] == 0
             && !self
                 .checking
                 .is_some_and(|(page, _, _)| page.object() == AdminSettingsObject::Models)
@@ -1880,7 +1914,7 @@ mod tests {
     }
 
     #[test]
-    fn the_servers_models_are_asked_read_or_unread_with_the_models_config() {
+    fn the_servers_models_follow_the_latest_answer_and_are_asked_on_each_entry() {
         let lark = || AdminModelRef {
             id: "model-lark".into(),
             name: "Lark".into(),
@@ -1893,7 +1927,7 @@ mod tests {
         };
         let mut s = read_both();
         assert_eq!(s.catalog(), Catalog::NotAsked);
-        assert!(s.catalog_missing());
+        assert!(s.catalog_askable());
         // The admin config's read brings none.
         let (g, _) = s.request(AdminSettingsObject::Config, 2).unwrap();
         assert!(s.adopt(g, settings(false, "pending", false)));
@@ -1901,7 +1935,7 @@ mod tests {
         // Asked: not asked again while out.
         let (g, _) = s.request(AdminSettingsObject::Models, 3).unwrap();
         assert_eq!(s.catalog(), Catalog::Asked);
-        assert!(!s.catalog_missing());
+        assert!(!s.catalog_askable());
         // Another account's late answer is dropped.
         let mut other = with_models(false);
         other.account_id = "account-other".into();
@@ -1910,21 +1944,35 @@ mod tests {
         // The config read but the models not: unread, asked again on entry.
         assert!(s.adopt(g, with_models(true)));
         assert_eq!(s.catalog(), Catalog::Unread);
-        assert!(s.catalog_missing());
+        assert!(s.catalog_askable());
         // A read that failed says the same.
         let (g, _) = s.request(AdminSettingsObject::Models, 4).unwrap();
         let mut failed = with_models(false);
         failed.failure = Some(AdminReadFailure::Unreachable);
         assert!(s.adopt(g, failed));
         assert_eq!(s.catalog(), Catalog::Unread);
-        // Read; a later read that couldn't keeps the last list.
+        // Read, and asked again on entry with the list held (the server may
+        // have added a model), but not during a save or once not an admin.
         let (g, _) = s.request(AdminSettingsObject::Models, 6).unwrap();
         assert!(s.adopt(g, with_models(false)));
         assert_eq!(s.catalog(), Catalog::Read(&[lark()]));
-        assert!(!s.catalog_missing());
+        assert!(s.catalog_askable());
+        s.saving = true;
+        assert!(!s.catalog_askable());
+        s.saving = false;
+        // A later ask that couldn't list them: the last list kept, said
+        // with Try Again; the next good answer reads again.
         let (g, _) = s.request(AdminSettingsObject::Models, 7).unwrap();
-        assert!(s.adopt(g, with_models(true)));
         assert_eq!(s.catalog(), Catalog::Read(&[lark()]));
+        assert!(s.adopt(g, with_models(true)));
+        assert_eq!(s.catalog(), Catalog::Kept(&[lark()]));
+        assert!(s.catalog().failed());
+        assert!(s.catalog_askable());
+        let (g, _) = s.request(AdminSettingsObject::Models, 9).unwrap();
+        assert!(s.adopt(g, with_models(false)));
+        assert_eq!(s.catalog(), Catalog::Read(&[lark()]));
+        s.not_admin = true;
+        assert!(!s.catalog_askable());
         // A read that ended unanswered (the session went): unread too.
         let mut ended = read_both();
         ended.request(AdminSettingsObject::Models, 8).unwrap();

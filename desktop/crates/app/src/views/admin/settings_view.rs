@@ -469,6 +469,11 @@ impl AdminWindow {
                     let shown = this.section;
                     this.refresh_section(shown, cx);
                 }
+                // The server's models, held back while the save was out,
+                // for a model list on screen.
+                if this.model_list_shown() {
+                    this.ask_catalog(cx);
+                }
                 cx.notify();
             });
         }));

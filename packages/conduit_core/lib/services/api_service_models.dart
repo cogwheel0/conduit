@@ -14,7 +14,31 @@ mixin _ModelsApi on _ApiServiceBase {
 
     final rawModels = _rawModelList(response.data);
     if (rawModels == null) return const [];
+    return _modelsFrom(rawModels, includeHidden: includeHidden);
+  }
 
+  /// The models the server lists, hidden ones included, for the Admin
+  /// Panel's model lists. Stricter than [getModels]: an answer that holds no
+  /// model list throws a [FormatException], so it is never taken for a
+  /// server with no models (an empty list is a real answer).
+  Future<List<Model>> getServerModels({
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final response = await _dio.get(
+      '/api/models',
+      options: _withAuthSnapshot(Options(), authSnapshot),
+    );
+    final rawModels = _rawModelList(response.data);
+    if (rawModels == null) {
+      throw const FormatException('The answer holds no model list.');
+    }
+    return _modelsFrom(rawModels, includeHidden: true);
+  }
+
+  List<Model> _modelsFrom(
+    List<dynamic> rawModels, {
+    required bool includeHidden,
+  }) {
     final models = <Model>[];
     var hiddenModelCount = 0;
     for (final raw in rawModels) {

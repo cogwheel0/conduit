@@ -1271,6 +1271,17 @@ void main() {
     check(unread.settings).length.equals(2);
     check(unread.serverModels).isEmpty();
     check(unread.serverModelsUnread).isTrue();
+    // An answer that holds no model list is unread too, never a server
+    // with no models.
+    owui.answer('GET', '/api/models', 200, {'detail': 'busy'});
+    final malformed = await admin.settings(
+      const AdminSettingsQuery(
+        accountId: _account,
+        object: AdminSettingsObject.models,
+      ),
+    );
+    check(malformed.settings).length.equals(2);
+    check(malformed.serverModelsUnread).isTrue();
     // A save: every key of the read just before, the changed list joined.
     owui.answer('POST', modelsPath, 200, models(defaults: 'model-heron'));
     owui.answerAfter(
