@@ -371,7 +371,9 @@ Future<void> durableSend(
     if (prepared != null) await prepared;
   }
 
-  if (isTemporaryChat(activeAtSendStart?.id)) {
+  // The first rule of [chatSendRoute], taken before anything below is read.
+  final temporaryChat = isTemporaryChat(activeAtSendStart?.id);
+  if (temporaryChat) {
     await inlineSend();
     return;
   }
@@ -383,7 +385,6 @@ Future<void> durableSend(
   final trustedDirectBinding = selectedModel == null
       ? null
       : ref.read(directModelRegistryProvider).resolve(selectedModel);
-  final hasTrustedDirectBinding = trustedDirectBinding != null;
   final hasDeviceDirectBinding =
       trustedDirectBinding?.source == DirectModelSource.device;
 
@@ -396,22 +397,22 @@ Future<void> durableSend(
     );
   }
 
-  // Hermes agent chats never touch the OpenWebUI outbox/sync engine — route
-  // them through the inline path, which dispatches to the Hermes runs transport.
-  if (selectedModel != null && isHermesModel(selectedModel)) {
-    await inlineSend();
-    return;
-  }
+  final route = chatSendRoute((
+    temporaryChat: temporaryChat,
+    temporaryChatEnabled: temporary,
+    hasDatabase: db != null,
+    reviewerMode: reviewerMode,
+    modelSelected: selectedModel != null,
+    hermesModel: selectedModel != null && isHermesModel(selectedModel),
+    libreChatModel: selectedModel != null && isLibreChatModel(selectedModel),
+    libreChatChat: isLibreChatConversation(activeAtSendStart),
+    directBinding: trustedDirectBinding?.source,
+  ));
 
-  // LibreChat runs its turns on its server, which keeps them across a
-  // dropped connection; they never touch Open WebUI's outbox either.
-  if ((selectedModel != null && isLibreChatModel(selectedModel)) ||
-      isLibreChatConversation(activeAtSendStart)) {
-    await inlineSend();
-    return;
-  }
-
-  if (hasTrustedDirectBinding) {
+  // Hermes, LibreChat and Direct turns never touch Open WebUI's outbox.
+  if (route == ChatSendRoute.hermes ||
+      route == ChatSendRoute.libreChat ||
+      route == ChatSendRoute.direct) {
     await inlineSend();
     return;
   }
@@ -419,9 +420,9 @@ Future<void> durableSend(
     throw StateError('The selected direct connection is no longer available.');
   }
 
-  // No durable backend (reviewer mode, no active server) OR a temporary chat
-  // (never persisted): fall back to the legacy inline send path unchanged.
-  if (db == null || reviewerMode || selectedModel == null || temporary) {
+  // No durable backend (reviewer mode, no active server, no model) OR a
+  // temporary chat (never persisted): the inline send path.
+  if (route != ChatSendRoute.outbox || db == null || selectedModel == null) {
     await inlineSend();
     return;
   }
