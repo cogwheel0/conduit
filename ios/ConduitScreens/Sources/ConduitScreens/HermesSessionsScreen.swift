@@ -83,6 +83,11 @@
       didSet { restyle() }
     }
 
+    /// Whether a tap on the status bar scrolls the rows to the top.
+    var scrollsToTop = true {
+      didSet { if isViewLoaded { collectionView.scrollsToTop = scrollsToTop } }
+    }
+
     /// Room for the floating chrome and the keyboard, set by the chat list.
     var contentInsets = UIEdgeInsets.zero {
       didSet {
@@ -116,6 +121,7 @@
       collectionView.verticalScrollIndicatorInsets = contentInsets
       collectionView.alwaysBounceVertical = true
       collectionView.delegate = self
+      collectionView.scrollsToTop = scrollsToTop
       let refresh = UIRefreshControl()
       refresh.addAction(
         UIAction { [weak self, weak refresh] _ in
