@@ -832,6 +832,7 @@ mod tests {
                 })
                 .collect(),
             tasks: None,
+            change: None,
         })
     }
 
@@ -1170,6 +1171,7 @@ mod tests {
                     blocks: vec![text],
                     artifacts: vec![],
                     tasks: None,
+                    change: None,
                 }),
                 cx,
             )
@@ -1236,6 +1238,7 @@ mod tests {
                     blocks: vec![text],
                     artifacts: vec![],
                     tasks: None,
+                    change: None,
                 }),
                 cx,
             )
@@ -1332,6 +1335,7 @@ mod tests {
                 })
                 .collect(),
             tasks: None,
+            change: None,
         })
     }
 
@@ -1385,6 +1389,7 @@ mod tests {
                         content: "<p>two</p>".into(),
                     }],
                     tasks: None,
+                    change: None,
                 }),
                 cx,
             )
