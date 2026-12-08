@@ -590,6 +590,7 @@ fn model_rows(
     let offered = model.verified_option().cloned();
     let mut rows = vec![];
     rows.extend(super::hermes_model::default_model_row(stores, drawn, l, cx));
+    rows.extend(super::hermes_tasks::stale_tasks_row(stores, drawn, l, cx));
     if let Some(f) = s.field(keys::CONTEXT_LENGTH) {
         let input = fields.read(cx).context.clone();
         let title = l.desktop_hermes_context_length();
@@ -665,6 +666,7 @@ fn model_rows(
             cx,
         ));
     }
+    rows.extend(super::hermes_tasks::tasks_row(stores, drawn, l, cx));
     rows
 }
 
@@ -689,7 +691,7 @@ pub fn offers_fast(model: Option<&conduit_protocol::HermesGatewayModelOptionDto>
 }
 
 /// A reasoning effort's name.
-fn effort_label(effort: &str, l: &L10n) -> String {
+pub(super) fn effort_label(effort: &str, l: &L10n) -> String {
     match effort {
         "none" => l.reasoning_effort_none(),
         "minimal" => l.reasoning_effort_minimal(),
