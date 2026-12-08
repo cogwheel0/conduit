@@ -979,6 +979,7 @@ impl SidebarView {
             window.dispatch_action(Box::new(NewChat), cx);
             return;
         }
+        self.end_search(window, cx);
         self.open_top(row, cx);
     }
 
@@ -992,6 +993,7 @@ impl SidebarView {
     /// Go › a destination (⌘1…): its pane opened, the keyboard on its
     /// row.
     pub fn go_to_top(&mut self, row: TopRow, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_search(window, cx);
         self.open_top(row, cx);
         self.top_focus.focus(window, cx);
         self.cursor = Some(KeyRow::Top(row));
@@ -1233,11 +1235,7 @@ impl SidebarView {
     /// puts the keyboard on that chat's row instead, so it stays the
     /// selection.
     pub fn go_to_area(&mut self, area: Area, window: &mut Window, cx: &mut Context<Self>) {
-        // Search lists chats alone: the sections come back first.
-        if !self.search.read(cx).value().is_empty() || self.stores.chat_list.read(cx).is_searching()
-        {
-            self.clear_search(window, cx);
-        }
+        self.end_search(window, cx);
         self.stores
             .sections
             .update(cx, |s, cx| s.set_collapsed(area.id(), false, cx));
@@ -3292,6 +3290,15 @@ impl SidebarView {
         self.stores
             .chat_list
             .update(cx, |c, cx| c.set_query(query, cx));
+    }
+
+    /// Going somewhere (Go, or a destination's row) ends a search: search
+    /// lists chats alone, and the sections come back first.
+    fn end_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.search.read(cx).value().is_empty() || self.stores.chat_list.read(cx).is_searching()
+        {
+            self.clear_search(window, cx);
+        }
     }
 
     /// The search field's ⓧ (or Esc): empties it, the list back.
@@ -6320,6 +6327,39 @@ mod selection_tests {
             assert!(!c.is_searching(), "Go stayed on the search's chats");
         });
         view.read_with(vcx, |s, cx| assert!(s.search.read(cx).value().is_empty()));
+        // A destination ends it too, by Go (its number) or by its row; New
+        // Chat leaves it, as the New Chat command always has.
+        let search = |vcx: &mut VisualTestContext| {
+            view.update_in(vcx, |s, window, cx| {
+                s.search
+                    .update(cx, |i, cx| i.set_value("bread", window, cx));
+            });
+            stores
+                .chat_list
+                .update(vcx, |c, cx| c.set_query("bread", cx));
+        };
+        let searching = |vcx: &mut VisualTestContext| {
+            stores.chat_list.read_with(vcx, |c, _| c.is_searching())
+                || view.read_with(vcx, |s, cx| !s.search.read(cx).value().is_empty())
+        };
+        search(vcx);
+        view.update_in(vcx, |s, window, cx| s.go_to_top(TopRow::Notes, window, cx));
+        assert!(!searching(vcx), "Go › Notes stayed on the search's chats");
+        search(vcx);
+        view.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::Notes, window, cx)
+        });
+        assert!(
+            !searching(vcx),
+            "the Notes row stayed on the search's chats"
+        );
+        search(vcx);
+        view.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::NewChat, window, cx)
+        });
+        vcx.run_until_parked();
+        assert!(searching(vcx), "New Chat ended the search");
+        view.update_in(vcx, |s, window, cx| s.clear_search(window, cx));
         stores
             .sections
             .update(vcx, |s, cx| s.set_collapsed(Area::Chats.id(), true, cx));

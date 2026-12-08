@@ -1548,6 +1548,21 @@ mod chat_menu_tests {
         );
         let before = go(4, vcx);
         assert_eq!(go(5, vcx), before, "⌘5 names nothing");
+        // A destination's number ends a search, as a section's does.
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.search
+                .update(cx, |i, cx| i.set_value("bread", window, cx));
+        });
+        stores
+            .chat_list
+            .update(vcx, |c, cx| c.set_query("bread", cx));
+        assert!(stores.chat_list.read_with(vcx, |c, _| c.is_searching()));
+        go(2, vcx);
+        assert!(
+            !stores.chat_list.read_with(vcx, |c, _| c.is_searching()),
+            "⌘2 (Notes) stayed on the search's chats"
+        );
         // Without Notes, Calendar is ⌘2, as it was in 0.2.0.
         set(
             Capabilities {
