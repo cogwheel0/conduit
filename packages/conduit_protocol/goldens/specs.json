@@ -747,6 +747,11 @@
       "result": "OkResult"
     },
     {
+      "name": "chats.open",
+      "params": null,
+      "result": "OpenChat"
+    },
+    {
       "name": "chats.saveTemporary",
       "params": "ChatRef",
       "result": "ChatForked"
@@ -2601,6 +2606,11 @@
     {
       "name": "chats.changed",
       "payload": "ChatsChanged",
+      "scoped": false
+    },
+    {
+      "name": "chats.openChanged",
+      "payload": "OpenChat",
       "scoped": false
     },
     {

@@ -954,7 +954,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "tidy"
   ],
   "compareModels": [],
-  "temporary": false
+  "temporary": false,
+  "openChat": false
 }''',
 
   'sendTurnCompare': r'''
@@ -973,7 +974,25 @@ const Map<String, String> protocolGoldens = <String, String>{
     "gpt-4o",
     "llama3.2:1b"
   ],
-  "temporary": false
+  "temporary": false,
+  "openChat": false
+}''',
+
+  'sendTurnInOpenChat': r'''
+{
+  "text": "What changed since yesterday?",
+  "toolIds": [],
+  "knowledge": [],
+  "webSearch": false,
+  "imageGeneration": false,
+  "codeInterpreter": false,
+  "fileIds": [],
+  "context": [],
+  "mentions": [],
+  "filterIds": [],
+  "compareModels": [],
+  "temporary": false,
+  "openChat": true
 }''',
 
   'steerTurn': r'''
@@ -6079,6 +6098,14 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-7c1f0b2a"
 }''',
 
+  'openChat': r'''
+{
+  "chatId": "chat-7c1f0b2a"
+}''',
+
+  'openChatNew': r'''
+{}''',
+
   'routeRemap': r'''
 {
   "fromId": "local:4b1c9e2d",
@@ -9197,7 +9224,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "folderId": "folder-1",
   "chatParams": {
     "seed": 42
-  }
+  },
+  "openChat": false
 }''',
 
   'folderSummaryIcon': r'''

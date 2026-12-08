@@ -476,6 +476,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     text: 'Which is faster?',
     compareModels: <String>['gpt-4o', 'llama3.2:1b'],
   ),
+  'sendTurnInOpenChat': const SendTurn(
+    text: 'What changed since yesterday?',
+    openChat: true,
+  ),
   'steerTurn': const SteerTurn(
     chatId: 'local:hermes_7c1f',
     text: 'Use the smaller dataset',
@@ -3118,6 +3122,8 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'syncState': const SyncState(running: true, progress: 0.4, online: false),
   'chatsChanged': const ChatsChanged(chatId: 'chat-7c1f0b2a'),
+  'openChat': const OpenChat(chatId: 'chat-7c1f0b2a'),
+  'openChatNew': const OpenChat(),
   'routeRemap': const RouteRemap(
     fromId: 'local:4b1c9e2d',
     toId: 'chat-7c1f0b2a',
@@ -6351,6 +6357,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'modelList': ModelList.fromJson,
       'selectModel': SelectModel.fromJson,
       'sendTurn': SendTurn.fromJson,
+      'sendTurnInOpenChat': SendTurn.fromJson,
       'sendTurnCompare': SendTurn.fromJson,
       'steerTurn': SteerTurn.fromJson,
       'steerTurnRedirect': SteerTurn.fromJson,
@@ -6803,6 +6810,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'queueSendNowResult': QueueSendNowResult.fromJson,
       'syncState': SyncState.fromJson,
       'chatsChanged': ChatsChanged.fromJson,
+      'openChat': OpenChat.fromJson,
+      'openChatNew': OpenChat.fromJson,
       'routeRemap': RouteRemap.fromJson,
       'editTurn': EditTurn.fromJson,
       'editTurnWithComposer': EditTurn.fromJson,

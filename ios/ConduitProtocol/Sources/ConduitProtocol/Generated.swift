@@ -16167,12 +16167,49 @@ public struct ChatsChanged: Codable, Equatable, Sendable {
   }
 }
 
+/// Reply to `chats.open` and payload of `chats.openChanged`: the chat the
+/// phone app's own interface has open, which a native screen shows rather
+/// than a copy of its own.
+///
+/// While it is open its transcript is the app's, and every turn in it,
+/// whoever started it, streams to the windows subscribed to [chatId] as
+/// any chat's does. `turns.*` naming it act in the app's chat.
+public struct OpenChat: Codable, Equatable, Sendable {
+  /// Null while the app shows a new chat that has no answer yet: send in
+  /// it with `turns.send` and [SendTurn.openChat].
+  public var chatId: String?
+
+  public init(
+    chatId: String? = nil
+  ) {
+    self.chatId = chatId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+  }
+}
+
 /// Payload of `route.remap`.
 ///
 /// A chat made on this computer -- a direct-connection chat mirrored to
 /// Open WebUI -- starts with a `local:` id and is given the server's on its
 /// first sync. A window showing it rewrites its address rather than
 /// losing the conversation.
+///
+/// A host inside the phone's app also sends it for its open chat when a
+/// Hermes answer is continued in another session: the same chat, open
+/// still, under the new session's id.
 public struct RouteRemap: Codable, Equatable, Sendable {
   public var fromId: String
   public var toId: String
@@ -41182,6 +41219,12 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// A new chat's own settings (`chatSettings.*` keeps them for the
   /// window until the chat exists): its system prompt and parameters.
   public var chatParams: [String: JSONValue]?
+  /// Send in the app's open chat (`chats.open`), the one the phone's own
+  /// interface shows: [chatId] is that chat's id, or null while it is a
+  /// new chat. Refused (`rpc.unsupported`) by a host with no such chat,
+  /// such as the desktop's daemon; refused (`conflict`) once another chat
+  /// is open.
+  public var openChat: Bool
 
   public init(
     chatId: String? = nil,
@@ -41199,7 +41242,8 @@ public struct SendTurn: Codable, Equatable, Sendable {
     compareModels: [String] = [],
     temporary: Bool = false,
     folderId: String? = nil,
-    chatParams: [String: JSONValue]? = nil
+    chatParams: [String: JSONValue]? = nil,
+    openChat: Bool = false
   ) {
     self.chatId = chatId
     self.model = model
@@ -41217,6 +41261,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     self.temporary = temporary
     self.folderId = folderId
     self.chatParams = chatParams
+    self.openChat = openChat
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -41236,6 +41281,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     case temporary
     case folderId
     case chatParams
+    case openChat
   }
 
   public init(from decoder: Decoder) throws {
@@ -41256,6 +41302,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     self.temporary = try container.decodeIfPresent(Bool.self, forKey: .temporary) ?? false
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
     self.chatParams = try container.decodeIfPresent([String: JSONValue].self, forKey: .chatParams)
+    self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -41276,6 +41323,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     try container.encode(self.temporary, forKey: .temporary)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
     try container.encodeIfPresent(self.chatParams, forKey: .chatParams)
+    try container.encode(self.openChat, forKey: .openChat)
   }
 }
 
@@ -47555,6 +47603,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
+  /// The chat the app's own interface has open ([OpenChat]), on a host
+  /// inside the phone's app; `rpc.unsupported` elsewhere.
+  ///
+  /// `chats.open`: no params -> OpenChat.
+  public enum ChatsOpen: ConduitMethod {
+    public static let name = "chats.open"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.OpenChat
+  }
+
   /// Makes a temporary chat a normal, stored one (Save Chat); answers with
   /// its new id, and windows showing it hear `route.remap`.
   ///
@@ -50997,6 +51055,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.compact", params: "CompactChat", result: "ChatCompacted"),
   MethodSpec(name: "chats.markUnread", params: "MarkUnread", result: "ChatList"),
   MethodSpec(name: "chats.setShown", params: "ShownChat", result: "OkResult"),
+  MethodSpec(name: "chats.open", params: nil, result: "OpenChat"),
   MethodSpec(name: "chats.saveTemporary", params: "ChatRef", result: "ChatForked"),
   MethodSpec(name: "chats.runCode", params: "RunCode", result: "CodeRunResult"),
   MethodSpec(name: "messages.delete", params: "DeleteMessages", result: "MessagesDeleted"),
@@ -51377,6 +51436,10 @@ public enum EventNames {
   /// notifications about chats no window shows.
   public static let turnFinished = "turn.finished"
   public static let chatsChanged = "chats.changed"
+  /// The app's own interface opened another chat, or a new one ([OpenChat]);
+  /// unscoped. Only a host inside the phone's app sends it. It ends the
+  /// previous open chat's `turn.*` events from that host.
+  public static let chatsOpenChanged = "chats.openChanged"
   /// The saved accounts, or which one is active, changed: an account was
   /// added, switched to, signed in to or removed, from any window. Payload
   /// [AccountsChanged].
@@ -51537,6 +51600,7 @@ public let eventSpecs: [EventSpec] = [
   EventSpec(name: "turn.failed", payload: "TurnFailed", scoped: true),
   EventSpec(name: "turn.finished", payload: "TurnFinished", scoped: false),
   EventSpec(name: "chats.changed", payload: "ChatsChanged", scoped: false),
+  EventSpec(name: "chats.openChanged", payload: "OpenChat", scoped: false),
   EventSpec(name: "accounts.changed", payload: "AccountsChanged", scoped: false),
   EventSpec(name: "servers.changed", payload: "ServersChanged", scoped: false),
   EventSpec(name: "notes.changed", payload: "NotesChanged", scoped: false),
@@ -51612,6 +51676,12 @@ public enum ConduitEvent: Equatable, Sendable {
   case turnFinished(TurnFinished)
   /// `chats.changed`.
   case chatsChanged(ChatsChanged)
+  /// The app's own interface opened another chat, or a new one ([OpenChat]);
+  /// unscoped. Only a host inside the phone's app sends it. It ends the
+  /// previous open chat's `turn.*` events from that host.
+  ///
+  /// `chats.openChanged`.
+  case chatsOpenChanged(OpenChat)
   /// The saved accounts, or which one is active, changed: an account was
   /// added, switched to, signed in to or removed, from any window. Payload
   /// [AccountsChanged].
@@ -51869,6 +51939,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case EventNames.turnFailed: return .turnFailed(try payload.decode(TurnFailed.self))
     case EventNames.turnFinished: return .turnFinished(try payload.decode(TurnFinished.self))
     case EventNames.chatsChanged: return .chatsChanged(try payload.decode(ChatsChanged.self))
+    case EventNames.chatsOpenChanged: return .chatsOpenChanged(try payload.decode(OpenChat.self))
     case EventNames.accountsChanged: return .accountsChanged(try payload.decode(AccountsChanged.self))
     case EventNames.serversChanged: return .serversChanged(try payload.decode(ServersChanged.self))
     case EventNames.notesChanged: return .notesChanged(try payload.decode(NotesChanged.self))
@@ -51930,6 +52001,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .turnFailed: return EventNames.turnFailed
     case .turnFinished: return EventNames.turnFinished
     case .chatsChanged: return EventNames.chatsChanged
+    case .chatsOpenChanged: return EventNames.chatsOpenChanged
     case .accountsChanged: return EventNames.accountsChanged
     case .serversChanged: return EventNames.serversChanged
     case .notesChanged: return EventNames.notesChanged
@@ -52001,6 +52073,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .turnFailed(let payload): return try JSONValue(encoding: payload)
     case .turnFinished(let payload): return try JSONValue(encoding: payload)
     case .chatsChanged(let payload): return try JSONValue(encoding: payload)
+    case .chatsOpenChanged(let payload): return try JSONValue(encoding: payload)
     case .accountsChanged(let payload): return try JSONValue(encoding: payload)
     case .serversChanged(let payload): return try JSONValue(encoding: payload)
     case .notesChanged(let payload): return try JSONValue(encoding: payload)
@@ -52627,6 +52700,7 @@ public enum Conformance {
     "OllamaModelAction",
     "OllamaModelList",
     "OllamaModelStatus",
+    "OpenChat",
     "OpenUrl",
     "PasswordChange",
     "PasswordChangeResult",
@@ -53435,6 +53509,7 @@ public enum Conformance {
     case "OllamaModelAction": return try json.roundTrip(OllamaModelAction.self)
     case "OllamaModelList": return try json.roundTrip(OllamaModelList.self)
     case "OllamaModelStatus": return try json.roundTrip(OllamaModelStatus.self)
+    case "OpenChat": return try json.roundTrip(OpenChat.self)
     case "OpenUrl": return try json.roundTrip(OpenUrl.self)
     case "PasswordChange": return try json.roundTrip(PasswordChange.self)
     case "PasswordChangeResult": return try json.roundTrip(PasswordChangeResult.self)

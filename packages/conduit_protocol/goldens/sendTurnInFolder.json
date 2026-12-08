@@ -14,5 +14,6 @@
   "folderId": "folder-1",
   "chatParams": {
     "seed": 42
-  }
+  },
+  "openChat": false
 }

@@ -993,6 +993,7 @@ class RpcSession {
       _shownViews.add(r.view);
       return const OkResult(ok: true);
     });
+    _on(ConduitMethodSpecs.chatsOpen, (_) => _requireTurns().openChat());
     _on(
       ConduitMethodSpecs.chatsSaveTemporary,
       (r) => _requireTurns().saveTemporary(r.id),
