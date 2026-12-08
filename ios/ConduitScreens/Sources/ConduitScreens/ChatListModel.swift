@@ -816,6 +816,7 @@ public final class ChatListModel: ObservableObject {
     // Hiding them forgets their chats' reads: kept here for a refusal,
     // when the host may not be there to read them again.
     let kept = reads
+    let shownThen = shownAnswer
     departingFolders.insert(id)
     republish()
     let deleted = await changeFolder(failing: .deleteFolder) {
@@ -823,8 +824,12 @@ public final class ChatListModel: ObservableObject {
     }
     departingFolders.remove(id)
     if !deleted {
+      // A list shown meanwhile (a chat moved out, say) is newer than the
+      // reads kept: they show again, and are asked again.
+      let overtaken = shownAnswer != shownThen
       for (folder, var read) in kept where reads[folder] == nil {
         read.ask = 0
+        if overtaken { read.current = false }
         reads[folder] = read
       }
     }

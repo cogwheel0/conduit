@@ -1414,6 +1414,22 @@ extension ChatListModelTests {
     XCTAssertEqual(model.failure, .deleteFolder)
     XCTAssertEqual(host.params(Methods.FoldersDelete.self), [FolderRef(folderId: "k")])
 
+    // A list shown while a refused delete was out is newer than the reads
+    // kept for it: the folders put back are asked again.
+    host.answer(
+      Methods.ChatsFolder.self, FolderContents(folder: kites, chats: [chat("a", folderId: "k")]))
+    host.hold(Methods.FoldersDelete.self)
+    let asked = host.params(Methods.ChatsFolder.self).filter { $0.folderId == "k" }.count
+    let overtaken = Task { await model.deleteFolder("k") }
+    await settle()
+    changed()
+    await model.settled()
+    await settle()
+    host.release(Methods.FoldersDelete.self)
+    await overtaken.value
+    await settle()
+    XCTAssertEqual(host.params(Methods.ChatsFolder.self).filter { $0.folderId == "k" }.count, asked + 1)
+
     // Deleted: its chats go where the server puts them, out of any folder.
     model.failure = nil
     host.answer(
