@@ -19,12 +19,16 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelDiscoveryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show kHermesSessionConversationIdPrefix, markNativeHermesConversation;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
+        ActiveConversationRemapNamespace,
         activeChatIdsProvider,
+        activeConversationInPlaceRemapProvider,
         activeConversationProvider,
         isManualModelSelectionProvider,
         loadConversationProvider,
@@ -382,18 +386,22 @@ void main() {
           ),
         );
       });
-      final made = await turns
-          .send(
-            SendTurn(
-              model: model,
-              text: 'Meant for a new chat',
-              openChat: true,
-              webSearch: true,
-            ),
-          )
-          .then<bool>((_) => true, onError: (_) => false);
+      await expectLater(
+        turns.send(
+          SendTurn(
+            model: model,
+            text: 'Meant for a new chat',
+            openChat: true,
+            webSearch: true,
+          ),
+        ),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+              .having((e) => e.args['reason'], 'reason', 'closed'),
+        ),
+      );
       toggled.close();
-      expect(made, isFalse);
       expect(openInApp()!.id, otherId);
 
       final next = await turns.send(
@@ -430,6 +438,7 @@ void main() {
       final chat = openInApp()!;
       runtime.container.read(activeConversationProvider.notifier).clear();
       await chatOpenInApp('another chat');
+      final other = openInApp()!;
       show(<String>[chatId]);
 
       // Not the app's open chat: told by a scope of its own.
@@ -450,6 +459,28 @@ void main() {
             'code',
             ConduitErrorCodes.conflict,
           ),
+        ),
+      );
+      expect(provider.requests, hasLength(asked));
+
+      // A send for the app's open chat, which the app leaves while the send
+      // waits for its model: the chat is no longer the one it was asked for,
+      // whatever still answers there.
+      final left = turns.send(
+        SendTurn(
+          chatId: chatId,
+          model: model,
+          text: 'A third question',
+          openChat: true,
+        ),
+      );
+      runtime.container.read(activeConversationProvider.notifier).set(other);
+      await expectLater(
+        left,
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+              .having((e) => e.args['reason'], 'reason', 'closed'),
         ),
       );
       expect(provider.requests, hasLength(asked));
@@ -563,6 +594,58 @@ void main() {
         reason: 'nothing more of the chat no longer open',
       );
     });
+  });
+
+  test('a Hermes chat the app keeps open under a new session id tells the '
+      'windows its new id', () async {
+    final now = DateTime.utc(2026, 12, 8);
+    Conversation hermesChat(String session) => markNativeHermesConversation(
+      Conversation(
+        id: '$kHermesSessionConversationIdPrefix$session',
+        title: 'Tide tables',
+        createdAt: now,
+        updatedAt: now,
+        metadata: <String, dynamic>{
+          'backend': 'hermes',
+          'hermesSessionId': session,
+        },
+      ),
+    );
+    final first = hermesChat('harbour-1');
+    final moved = hermesChat('harbour-2');
+    runtime.container.read(activeConversationProvider.notifier).set(first);
+    show(<String>[first.id]);
+    await hears(
+      (e) =>
+          e.event == ConduitEvents.chatsOpenChanged &&
+          e.payload['chatId'] == first.id,
+    );
+
+    // As a Hermes answer does when the gateway continues it in another
+    // session: the chat stays open, under the new session's id.
+    runtime.container
+        .read(activeConversationInPlaceRemapProvider.notifier)
+        .mark(
+          fromId: first.id,
+          toId: moved.id,
+          namespace: ActiveConversationRemapNamespace.hermes,
+        );
+    runtime.container.read(activeConversationProvider.notifier).set(moved);
+
+    final remap = RouteRemap.fromJson(
+      (await hears(event(ConduitEvents.routeRemap))).payload,
+    );
+    expect(remap.fromId, first.id);
+    expect(remap.toId, moved.id);
+    // The same chat, not another one opened.
+    expect(
+      heard.where(
+        (e) =>
+            e.event == ConduitEvents.chatsOpenChanged &&
+            e.payload['chatId'] == moved.id,
+      ),
+      isEmpty,
+    );
   });
 
   group('Open WebUI', () {

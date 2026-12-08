@@ -92,13 +92,7 @@
       let probe = await started(OpenChat(chatId: "chat-kettle"))
       host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-garden"))
 
-      host.emit(
-        .connected(
-          HandshakeResponse(
-            protocolVersion: protocolVersion, daemonVersion: "0.0.0", sessionId: "s2",
-            capabilities: Capabilities(),
-            paths: DaemonPaths(userData: "", database: "", cache: "", logs: "", staging: ""),
-            platform: "ios")))
+      newSession()
       await settle()
 
       XCTAssertEqual(subscribed(), [["chat-kettle"], ["chat-garden"]])
@@ -157,6 +151,70 @@
       XCTAssertEqual(probe.chatId, "chat-kettle")
       XCTAssertEqual(subscribed(), [["chat-kettle"]])
       XCTAssertEqual(probe.rows.map(\.chatId), ["chat-kettle"])
+    }
+
+    private func newSession() {
+      host.emit(
+        .connected(
+          HandshakeResponse(
+            protocolVersion: protocolVersion, daemonVersion: "0.0.0", sessionId: "s2",
+            capabilities: Capabilities(),
+            paths: DaemonPaths(userData: "", database: "", cache: "", logs: "", staging: ""),
+            platform: "ios")))
+    }
+
+    func testOneSubscriptionIsOutAtATimeAndTheLastChatOpenedIsTheLastSent() async {
+      let probe = await started(OpenChat(chatId: "chat-kettle"))
+      host.hold(Methods.EventsSubscribe.self)
+
+      host.send(.chatsOpenChanged(OpenChat(chatId: "chat-garden")), named: "chats.openChanged")
+      await settle()
+      host.send(.chatsOpenChanged(OpenChat(chatId: "chat-harbour")), named: "chats.openChanged")
+      await settle()
+      host.send(.chatsOpenChanged(OpenChat(chatId: "chat-ferry")), named: "chats.openChanged")
+      await settle()
+
+      // The garden's is still out: the host takes subscriptions in the order
+      // they reach it, so the next waits for this one's reply.
+      XCTAssertEqual(subscribed(), [["chat-kettle"], ["chat-garden"]])
+      host.release(Methods.EventsSubscribe.self)
+      await settle()
+
+      XCTAssertEqual(subscribed(), [["chat-kettle"], ["chat-garden"], ["chat-ferry"]])
+      XCTAssertEqual(probe.chatId, "chat-ferry")
+    }
+
+    func testAnotherChatOpenAtANewSessionIsFollowedThoughTheLastOneGetsItsServerId() async {
+      let probe = await started(OpenChat(chatId: "local:kettle"))
+      host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-garden"))
+      host.hold(Methods.ChatsOpen.self)
+      newSession()
+      await settle()
+
+      host.send(
+        .routeRemap(RouteRemap(fromId: "local:kettle", toId: "chat-kettle")), named: "route.remap")
+      await settle()
+      host.release(Methods.ChatsOpen.self)
+      await settle()
+
+      XCTAssertEqual(probe.chatId, "chat-garden")
+      XCTAssertEqual(subscribed(), [["local:kettle"], ["chat-garden"]])
+    }
+
+    func testAServerIdGivenWhileAnAskThatFailsIsOutIsStillFollowed() async {
+      let probe = await started(OpenChat(chatId: "local:kettle"))
+      host.fail(Methods.ChatsOpen.self, .unsupported)
+      host.hold(Methods.ChatsOpen.self)
+      newSession()
+      await settle()
+
+      host.send(
+        .routeRemap(RouteRemap(fromId: "local:kettle", toId: "chat-kettle")), named: "route.remap")
+      host.release(Methods.ChatsOpen.self)
+      await settle()
+
+      XCTAssertEqual(probe.chatId, "chat-kettle")
+      XCTAssertEqual(subscribed(), [["local:kettle"], ["chat-kettle"]])
     }
 
     func testAnotherChatsTurnEventsAreLeftOut() async {

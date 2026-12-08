@@ -43,6 +43,10 @@
     /// Server ids given while `chats.open` is out, old id to new: its reply
     /// may name a chat by the id it had when the reply was made.
     private var remapsWhileAsking: [String: String]?
+    /// Bumped by each subscription wanted. The host keeps the last one to
+    /// reach it, so one goes out at a time, the next after its reply.
+    private var subscriptionsWanted = 0
+    private var subscribing = false
     private static let limit = 500
 
     public init(client: ScreenHostClient, log: @escaping (String) -> Void) {
@@ -80,8 +84,14 @@
         await subscribe(to: chatId, revision: asked)
       } catch {
         guard asked == revision else { return }
+        var chatId = self.chatId
+        while let id = chatId, let moved = remapsWhileAsking?.removeValue(forKey: id) {
+          chatId = moved
+        }
         remapsWhileAsking = nil
         record(Row(event: "chats.open", failure: Self.code(error)))
+        // The chat still followed got its server id meanwhile.
+        if chatId != self.chatId { move(to: chatId) }
       }
     }
 
@@ -90,6 +100,7 @@
     private func move(to chatId: String?) {
       revision += 1
       let moved = revision
+      remapsWhileAsking = nil
       self.chatId = chatId
       Task { await self.subscribe(to: chatId, revision: moved) }
     }
@@ -100,13 +111,21 @@
     private func subscribe(to chatId: String?, revision asked: Int) async {
       guard asked == revision else { return }
       self.chatId = chatId
-      do {
-        _ = try await client.call(
-          Methods.EventsSubscribe.self,
-          EventSubscription(scopes: chatId.map { [$0] } ?? []))
-      } catch {
-        record(Row(event: "events.subscribe", failure: Self.code(error)))
-      }
+      subscriptionsWanted += 1
+      guard !subscribing else { return }
+      subscribing = true
+      defer { subscribing = false }
+      var sent: Int
+      repeat {
+        sent = subscriptionsWanted
+        do {
+          _ = try await client.call(
+            Methods.EventsSubscribe.self,
+            EventSubscription(scopes: self.chatId.map { [$0] } ?? []))
+        } catch {
+          record(Row(event: "events.subscribe", failure: Self.code(error)))
+        }
+      } while sent != subscriptionsWanted
     }
 
     private func take(_ event: HostConnectionEvent) {
@@ -147,14 +166,16 @@
       case .chatsOpenChanged(let open):
         move(to: open.chatId)
         record(Row(event: "chats.openChanged", chatId: open.chatId))
-      // The app's chat made on this device got its server id: the app keeps
-      // it open (no `chats.openChanged`), and its events come under the new
-      // id from now on.
+      // While `chats.open` is out its reply decides the chat followed, which
+      // may be another by now: a server id given meanwhile is kept for it.
+      case .routeRemap(let remap) where remapsWhileAsking != nil:
+        remapsWhileAsking?[remap.fromId] = remap.toId
+      // The app's chat got a new id (its server id, or a Hermes answer
+      // continued in another session): the app keeps it open (no
+      // `chats.openChanged`), and its events come under the new id from now on.
       case .routeRemap(let remap) where chatId != nil && remap.fromId == chatId:
         move(to: remap.toId)
         record(Row(event: "route.remap", chatId: remap.toId))
-      case .routeRemap(let remap) where remapsWhileAsking != nil:
-        remapsWhileAsking?[remap.fromId] = remap.toId
       default:
         break
       }

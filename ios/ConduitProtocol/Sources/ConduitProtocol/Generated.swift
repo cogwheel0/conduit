@@ -16206,6 +16206,10 @@ public struct OpenChat: Codable, Equatable, Sendable {
 /// Open WebUI -- starts with a `local:` id and is given the server's on its
 /// first sync. A window showing it rewrites its address rather than
 /// losing the conversation.
+///
+/// A host inside the phone's app also sends it for its open chat when a
+/// Hermes answer is continued in another session: the same chat, open
+/// still, under the new session's id.
 public struct RouteRemap: Codable, Equatable, Sendable {
   public var fromId: String
   public var toId: String
