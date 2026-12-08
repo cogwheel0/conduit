@@ -1684,8 +1684,8 @@ void main() {
     ).length.equals(1);
   });
 
-  testWidgets('a Bot Chat still resolving gives way to an open begun after '
-      'it', (tester) async {
+  testWidgets('a bot picked while an older open is finishing still opens: '
+      'the latest pick wins', (tester) async {
     const bot = HermesBot(
       name: 'researcher',
       title: 'Research',
@@ -1741,23 +1741,46 @@ void main() {
 
     final opening = openHermesBotChat(actionContext, widgetRef, bot);
     await tester.pump();
-    // Another session's open begins while the bot's picture is read.
-    container.read(hermesSessionNavigationEpochProvider.notifier).beginOpen();
+    // A session picked before the bot finishes opening while the bot's
+    // picture is read: selecting it moves the navigation epoch on.
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: 'local:hermes_older-1',
+            title: 'Tide notes',
+            createdAt: DateTime.utc(2026, 1, 2),
+            updatedAt: DateTime.utc(2026, 1, 2),
+          ),
+        );
     picture.complete(null);
     await tester.pumpAndSettle();
 
-    check(await opening).equals(HermesSessionOpenOutcome.overtaken);
-    check(container.read(activeConversationProvider)).isNull();
+    check(await opening).equals(HermesSessionOpenOutcome.opened);
+    check(
+      container.read(activeConversationProvider)?.id,
+    ).equals('local:hermes_bot-root-1');
 
-    // Named by the drawer: an open begun while the roster is read wins too.
+    // Named by the drawer: the same while the roster is read.
     final byName = openHermesBot(actionContext, widgetRef, 'researcher');
     await tester.pump();
-    container.read(hermesSessionNavigationEpochProvider.notifier).beginOpen();
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: 'local:hermes_older-2',
+            title: 'Tide notes',
+            createdAt: DateTime.utc(2026, 1, 2),
+            updatedAt: DateTime.utc(2026, 1, 2),
+          ),
+        );
     roster.complete([bot]);
     await tester.pumpAndSettle();
 
-    check(await byName).equals(HermesSessionOpenOutcome.overtaken);
-    check(container.read(activeConversationProvider)).isNull();
+    check(await byName).equals(HermesSessionOpenOutcome.opened);
+    check(
+      container.read(activeConversationProvider)?.id,
+    ).equals('local:hermes_bot-root-1');
   });
 
   testWidgets(
