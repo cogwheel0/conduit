@@ -5733,6 +5733,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         share: AdminGroupShare.noOne,
       ),
     ],
+    unassignsTasks: true,
   ),
   'adminGroupKey': const AdminGroupKey(
     accountId: 'account-1',

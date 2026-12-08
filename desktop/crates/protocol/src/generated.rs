@@ -920,6 +920,12 @@ pub struct AdminGroupList {
     pub account_id: String,
     #[serde(default)]
     pub groups: Vec<AdminGroup>,
+    /// Whether this server (Open WebUI 0.14.0 and later, known) unassigns
+    /// folder tasks when a group change takes edit access away: a parent
+    /// move, a member's removal or a group's deletion. False when the
+    /// version isn't known.
+    #[serde(default)]
+    pub unassigns_tasks: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<AdminReadFailure>,
 }

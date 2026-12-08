@@ -11494,7 +11494,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "customPermissions": false,
       "defaultModels": []
     }
-  ]
+  ],
+  "unassignsTasks": true
 }''',
 
   'adminGroupKey': r'''

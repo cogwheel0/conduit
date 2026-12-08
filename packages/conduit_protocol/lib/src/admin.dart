@@ -434,6 +434,12 @@ abstract class AdminGroupList with _$AdminGroupList {
   const factory AdminGroupList({
     required String accountId,
     @Default(<AdminGroup>[]) List<AdminGroup> groups,
+
+    /// Whether this server (Open WebUI 0.14.0 and later, known) unassigns
+    /// folder tasks when a group change takes edit access away: a parent
+    /// move, a member's removal or a group's deletion. False when the
+    /// version isn't known.
+    @Default(false) bool unassignsTasks,
     AdminReadFailure? failure,
   }) = _AdminGroupList;
 

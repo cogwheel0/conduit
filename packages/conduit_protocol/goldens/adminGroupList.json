@@ -21,5 +21,6 @@
       "customPermissions": false,
       "defaultModels": []
     }
-  ]
+  ],
+  "unassignsTasks": true
 }

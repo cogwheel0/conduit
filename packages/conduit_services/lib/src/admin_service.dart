@@ -21,6 +21,8 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'settled.dart';
+
 /// `admin.*`: the Admin Panel of the Open WebUI account in use, through
 /// core's admin user calls.
 ///
@@ -349,9 +351,15 @@ final class AdminService {
     try {
       final groups = await api.getAdminGroups(authSnapshot: snapshot);
       _stillIn(q.accountId, session, api, snapshot);
+      final unassignsTasks = await _unassignsTasks();
+      // That wait is a second place another account can come in: none of
+      // this account's groups is answered then, and the flag is not
+      // another server's.
+      _stillIn(q.accountId, session, api, snapshot);
       return AdminGroupList(
         accountId: q.accountId,
         groups: [for (final g in groups) _group(g)],
+        unassignsTasks: unassignsTasks,
       );
     } on OpenWebUiAdminException catch (e) {
       _stillIn(q.accountId, session, api, snapshot);
@@ -361,6 +369,30 @@ final class AdminService {
       );
     }
   });
+
+  /// Whether a group change unassigns tasks on this account's server, as
+  /// a config read for it says. The config at hand answers when it knows;
+  /// when it doesn't (none read yet, another server's, a version this app
+  /// can't read), it is read again once and the answer waits for that one
+  /// request, never for the provider's retries. A read that fails says
+  /// nothing (false), and the groups are answered either way.
+  Future<bool> _unassignsTasks() async {
+    bool? known() =>
+        _container.read(openWebUiGroupChangesUnassignTasksProvider);
+    try {
+      await readSettled(_container, backendConfigProvider.future);
+    } on Object {
+      // The read below decides.
+    }
+    if (known() == null) {
+      try {
+        await _container.read(backendConfigProvider.notifier).refresh();
+      } on Object {
+        // Not known: nothing is said.
+      }
+    }
+    return known() ?? false;
+  }
 
   /// One group.
   Future<AdminGroupDetail> getGroup(AdminGroupKey key) => _guard(() async {
