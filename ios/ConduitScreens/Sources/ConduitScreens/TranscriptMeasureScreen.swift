@@ -39,7 +39,13 @@
     private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
     private let readout = UILabel()
     private let renderer = ChunkRenderer()
-    private var shown: [String: TranscriptRow] = [:]
+    /// The rows as last told, by id, and the items the list shows: each
+    /// row's pieces, every stable chunk its own item (`TranscriptItems`).
+    private var rows: [String: TranscriptRow] = [:]
+    private var items: [String: TranscriptItem] = [:]
+    private var rowItems: [String: [String]] = [:]
+    /// Settled parts' chunks, by their text.
+    private var chunkCache: [String: [String]] = [:]
     private var paces: [String: LivePace] = [:]
     /// Keeps the trailing edge in view while an answer grows.
     private var following = true
@@ -90,6 +96,7 @@
       monitor.phase = { [weak self] in self?.phase ?? .away }
       monitor.onFrame = { [weak self] in self?.tick($0) }
       monitor.onSecond = { [weak self] in self?.readout.text = self?.readoutText($0) }
+      monitor.extra = { TextViewCensus.line() }
       monitor.start()
       started = CACurrentMediaTime()
       Task { await model.start() }
@@ -103,6 +110,7 @@
       monitor.phase = { .away }
       monitor.onFrame = nil
       monitor.onSecond = nil
+      monitor.extra = { "" }
       if !monitorWasRunning { monitor.stop() }
       meter?.onReply(nil)
       Task { await model.stop() }
@@ -137,10 +145,10 @@
       collectionView.selfSizingInvalidation = .enabledIncludingConstraints
       collectionView.delegate = self
       view.addSubview(collectionView)
-      let registration = UICollectionView.CellRegistration<TranscriptCell, String> {
+      let registration = UICollectionView.CellRegistration<TranscriptItemCell, String> {
         [weak self] cell, _, id in
-        guard let self, let row = self.shown[id] else { return }
-        cell.show(row, renderer: self.renderer, pace: self.paces[id])
+        guard let self, let item = self.items[id] else { return }
+        cell.show(item, renderer: self.renderer)
       }
       dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) {
         collectionView, indexPath, id in
@@ -188,21 +196,15 @@
     private func rowsChanged() {
       let interval = signposter.beginInterval("transcript.apply", id: signposter.makeSignpostID())
       defer { signposter.endInterval("transcript.apply", interval) }
-      var changed: [String] = []
       var next: [String: TranscriptRow] = [:]
       for row in model.rows {
         next[row.id] = row
-        if let old = shown[row.id], old != row { changed.append(row.id) }
         if row.live, paces[row.id] == nil { paces[row.id] = LivePace(row: row, now: CACurrentMediaTime()) }
       }
       for id in paces.keys where next[id]?.live != true { paces[id] = nil }
-      shown = next
-      var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
-      snapshot.appendSections([0])
-      snapshot.appendItems(model.rows.map(\.id))
-      snapshot.reconfigureItems(changed.filter { snapshot.indexOfItem($0) != nil })
+      rows = next
       let first = !firstRowsLogged && !model.rows.isEmpty
-      dataSource.apply(snapshot, animatingDifferences: false) { [weak self] in
+      applyItems { [weak self] in
         guard let self, first else { return }
         self.firstRowsLogged = true
         self.collectionView.layoutIfNeeded()
@@ -211,53 +213,128 @@
         let now = CACurrentMediaTime()
         MeasureMonitor.log(
           String(
-            format: "first-row ms=%.0f open=%.0f subscribe=%.0f get=%.0f rows=%d",
+            format: "first-row ms=%.0f open=%.0f subscribe=%.0f get=%.0f rows=%d items=%d",
             (now - self.started) * 1000, (self.steps["opened"] ?? 0) * 1000,
             (self.steps["subscribed"] ?? 0) * 1000, (self.steps["fetched"] ?? 0) * 1000,
-            self.model.rows.count))
+            self.model.rows.count, self.items.count))
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
           MeasureMonitor.log(MeasureMonitor.footprintLine("open"))
         }
       }
     }
 
+    private func chunked(_ text: String) -> [String] {
+      if let cached = chunkCache[text] { return cached }
+      if chunkCache.count > 8_000 { chunkCache = [:] }
+      let chunks = TranscriptItems.chunks(text)
+      chunkCache[text] = chunks
+      return chunks
+    }
+
+    /// Every row's items again; only items whose content changed are
+    /// configured again.
+    private func applyItems(completion: (() -> Void)? = nil) {
+      let built = TranscriptItems.items(model.rows, paced: paces, chunker: chunked)
+      var next: [String: TranscriptItem] = [:]
+      var byRow: [String: [String]] = [:]
+      var changed: [String] = []
+      for item in built {
+        next[item.id] = item
+        byRow[item.row, default: []].append(item.id)
+        if let old = items[item.id], old != item { changed.append(item.id) }
+      }
+      items = next
+      rowItems = byRow
+      var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+      snapshot.appendSections([0])
+      snapshot.appendItems(built.map(\.id))
+      snapshot.reconfigureItems(changed)
+      dataSource.apply(snapshot, animatingDifferences: false, completion: completion)
+    }
+
     private func liveChanged(_ id: String) {
       guard let row = model.rows.first(where: { $0.id == id }) else { return }
-      let old = shown[id]
-      shown[id] = row
+      let old = rows[id]
+      rows[id] = row
       if paces[id] == nil { paces[id] = LivePace(row: row, now: CACurrentMediaTime()) }
-      // Only a change of shape (a block came or went) reconfigures the row;
-      // the paced text grows on the display link.
+      // Only a change of shape (a block came or went) builds the items
+      // again; the paced text grows on the display link.
       if old?.parts.count != row.parts.count || old.map({ !LivePace.sameShape($0, row) }) ?? true
         || paces[id]?.replaced(by: row) == true
       {
-        paces[id]?.restart(row: row)
-        var snapshot = dataSource.snapshot()
-        if snapshot.indexOfItem(id) != nil {
-          snapshot.reconfigureItems([id])
-          dataSource.apply(snapshot, animatingDifferences: false)
-        }
+        paces[id]?.restart(row: row, now: CACurrentMediaTime())
+        applyItems()
       }
     }
 
-    /// Each display frame: every live answer's paced text moves on, and only
-    /// its row's last chunk is laid out again.
+    /// Each display frame: every live answer's paced text moves on. Its last
+    /// chunk item is drawn again in place, and a chunk that begins is
+    /// inserted after it: no other item is touched.
     private func tick(_ now: Double) {
       guard !paces.isEmpty else { return }
       let interval = signposter.beginInterval("transcript.tick", id: signposter.makeSignpostID())
       defer { signposter.endInterval("transcript.tick", interval) }
       for (id, var pace) in paces {
         let done = model.live[id]?.ended ?? true
-        guard let change = pace.step(row: shown[id], done: done, now: now) else {
-          paces[id] = pace
+        let change = pace.step(row: rows[id], done: done, now: now)
+        paces[id] = pace
+        guard let change, let row = rows[id] else { continue }
+        updateLive(row, change)
+      }
+    }
+
+    private func updateLive(_ row: TranscriptRow, _ change: LivePace.Change) {
+      let built = TranscriptItems.items([row], paced: paces, chunker: chunked)
+      let old = rowItems[row.id] ?? []
+      var added: [String] = []
+      for item in built {
+        guard let previous = items[item.id] else {
+          added.append(item.id)
+          items[item.id] = item
           continue
         }
-        paces[id] = pace
-        guard let index = dataSource.indexPath(for: id),
-          let cell = collectionView.cellForItem(at: index) as? TranscriptCell
-        else { continue }
-        cell.showPaced(change, renderer: renderer)
+        guard previous != item else { continue }
+        items[item.id] = item
+        if let path = dataSource.indexPath(for: item.id),
+          let cell = collectionView.cellForItem(at: path) as? TranscriptItemCell
+        {
+          cell.show(item, renderer: renderer)
+        }
       }
+      guard !added.isEmpty else { return }
+      rowItems[row.id] = built.map(\.id)
+      let prefix = "\(row.id)/p\(change.part)/c"
+      var snapshot = dataSource.snapshot()
+      guard let after = old.last(where: { $0.hasPrefix(prefix) && snapshot.indexOfItem($0) != nil })
+      else {
+        applyItems()
+        return
+      }
+      snapshot.insertItems(added, afterItem: after)
+      dataSource.apply(snapshot, animatingDifferences: false)
+    }
+
+    // MARK: Cells in and out of view
+
+    func collectionView(
+      _ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell,
+      forItemAt indexPath: IndexPath
+    ) {
+      // A cell prepared earlier may show an item that has changed since, or
+      // have let go of its drawing.
+      guard let cell = cell as? TranscriptItemCell, let id = dataSource.itemIdentifier(for: indexPath),
+        let item = items[id], cell.item != item || cell.released
+      else { return }
+      cell.show(item, renderer: renderer)
+    }
+
+    func collectionView(
+      _ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell,
+      forItemAt indexPath: IndexPath
+    ) {
+      // Out of view a cell keeps no text, so no drawing: only what is in
+      // view, and what UIKit prepares near it, holds pixels.
+      (cell as? TranscriptItemCell)?.release()
     }
 
     private func milestone(_ milestone: TranscriptModel.Milestone) {
@@ -265,6 +342,7 @@
       switch milestone {
       case .opened: steps["opened"] = since
       case .subscribed: steps["subscribed"] = since
+      case .reading(let reasons): MeasureMonitor.log("get reason=\(reasons.joined(separator: "+"))")
       case .fetched(let messages):
         if steps["fetched"] == nil { steps["fetched"] = since }
         MeasureMonitor.log("get messages=\(messages)")
@@ -442,100 +520,6 @@
     }
   }
 
-  // MARK: Pace
-
-  /// A live answer's paced part: the last markdown part of its row, released
-  /// by `StreamPace`, and its stable chunks so far.
-  struct LivePace {
-    /// Which part is paced (the row's last, when it is markdown).
-    var part: Int?
-    var bytes: [UInt8] = []
-    var pace: StreamPace
-    var shown = 0
-    /// Where each chunk of what is shown starts; the last is the growing one.
-    var chunkStarts = [0]
-    var caughtUp = false
-
-    /// What changed in the paced part: its chunks, from `from` on.
-    struct Change {
-      var part: Int
-      var chunks: [String]
-      var from: Int
-    }
-
-    init(row: TranscriptRow, now: Double) {
-      pace = StreamPace([], target: 0, now: now)
-      restart(row: row, now: now)
-    }
-
-    static func pacedPart(_ row: TranscriptRow) -> (Int, String)? {
-      guard let last = row.parts.indices.last, case .markdown(let text) = row.parts[last] else { return nil }
-      return (last, text)
-    }
-
-    static func sameShape(_ a: TranscriptRow, _ b: TranscriptRow) -> Bool {
-      zip(a.parts, b.parts).allSatisfy { pair in
-        switch pair {
-        case (.markdown, .markdown), (.note, .note), (.plain, .plain): true
-        default: false
-        }
-      }
-    }
-
-    /// Whether `row`'s paced text no longer starts with what is shown.
-    func replaced(by row: TranscriptRow) -> Bool {
-      guard let (index, text) = Self.pacedPart(row), index == part else { return true }
-      return !pace.extends(Array(text.utf8))
-    }
-
-    mutating func restart(row: TranscriptRow, now: Double = CACurrentMediaTime()) {
-      guard let (index, text) = Self.pacedPart(row) else {
-        part = nil
-        caughtUp = true
-        return
-      }
-      part = index
-      bytes = Array(text.utf8)
-      pace = StreamPace(bytes, target: StreamMarkdown.streamingCut(bytes), now: now)
-      shown = pace.shown
-      chunkStarts = [0]
-      advanceChunks()
-      caughtUp = false
-    }
-
-    /// Moves on to `now`; the change to draw, if anything moved.
-    mutating func step(row: TranscriptRow?, done: Bool, now: Double) -> Change? {
-      guard let row, let part, let (index, text) = Self.pacedPart(row), index == part else { return nil }
-      if text.utf8.count != bytes.count { bytes = Array(text.utf8) }
-      let target = pace.target(bytes, done: done)
-      let next = pace.step(bytes, target: target, done: done, now: now)
-      caughtUp = done && next >= bytes.count
-      guard next != shown else { return nil }
-      shown = next
-      let before = chunkStarts.count
-      advanceChunks()
-      return Change(part: part, chunks: chunks(), from: before - 1)
-    }
-
-    /// Chunks only change at the end: only what follows the last start is
-    /// split again.
-    private mutating func advanceChunks() {
-      guard let last = chunkStarts.last, last < shown else { return }
-      var start = last
-      for length in StreamMarkdown.stableChunks(Array(bytes[last..<shown])).dropLast() {
-        start += length
-        chunkStarts.append(start)
-      }
-    }
-
-    func chunks() -> [String] {
-      chunkStarts.indices.map { k in
-        let end = k + 1 < chunkStarts.count ? chunkStarts[k + 1] : shown
-        return String(decoding: bytes[chunkStarts[k]..<end], as: UTF8.self)
-      }
-    }
-  }
-
   // MARK: Rows
 
   /// Renders chunks of markdown into segments, keeping settled chunks' by
@@ -558,112 +542,83 @@
       if settled { cache.setObject(Box(segments), forKey: chunk as NSString) }
       return segments
     }
-
-    func chunks(_ markdown: String) -> [String] {
-      let bytes = Array(markdown.utf8)
-      var start = 0
-      return StreamMarkdown.stableChunks(bytes).map { length in
-        defer { start += length }
-        return String(decoding: bytes[start..<(start + length)], as: UTF8.self)
-      }
-    }
   }
 
-  final class TranscriptCell: UICollectionViewListCell {
-    private let stack = UIStackView()
-    /// The paced part's chunk views, by part index.
-    private var chunkViews: [ChunkView] = []
-    private var pacedPart: Int?
+  /// One item: a question bubble, a model header, a chunk, a note or the bar.
+  final class TranscriptItemCell: UICollectionViewListCell {
+    private(set) var item: TranscriptItem?
+    /// Let go of its text when it left the display.
+    private(set) var released = false
+    private var body: UIView?
+    private var chunk: ChunkView?
 
     override init(frame: CGRect) {
       super.init(frame: frame)
-      stack.axis = .vertical
-      stack.spacing = 8
-      stack.translatesAutoresizingMaskIntoConstraints = false
-      contentView.addSubview(stack)
-      let guide = contentView.layoutMarginsGuide
-      NSLayoutConstraint.activate([
-        stack.topAnchor.constraint(equalTo: guide.topAnchor),
-        stack.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
-        stack.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
-        stack.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
-      ])
       backgroundConfiguration = .clear()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func show(_ row: TranscriptRow, renderer: ChunkRenderer, pace: LivePace?) {
-      stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-      chunkViews = []
-      pacedPart = nil
-      if let header = row.header {
-        stack.addArrangedSubview(Self.label(header.isEmpty ? "Unknown model" : header, .footnote, .secondaryLabel))
+    func show(_ item: TranscriptItem, renderer: ChunkRenderer) {
+      released = false
+      self.item = item
+      var top: CGFloat = 2
+      switch item.content {
+      case .chunk(let text, let settled):
+        let view = chunk ?? ChunkView()
+        chunk = view
+        install(view)
+        view.show(renderer.segments(text, settled: settled))
+      case .question(let text):
+        top = 14
+        install(Self.bubble(text))
+      case .header(let name):
+        top = 12
+        install(Self.label(name.isEmpty ? "Unknown model" : name, .footnote, .secondaryLabel))
+      case .note(let text):
+        install(Self.label("[\(text)]", .caption1, .tertiaryLabel))
+      case .bar:
+        install(Self.label("[Copy · Regenerate · versions: not in M1]", .caption1, .tertiaryLabel))
       }
-      for (index, part) in row.parts.enumerated() {
-        switch part {
-        case .plain(let text):
-          let label = Self.label(text, .body, .label)
-          label.textAlignment = .natural
-          let bubble = UIView()
-          bubble.backgroundColor = .secondarySystemBackground
-          bubble.layer.cornerRadius = 14
-          label.translatesAutoresizingMaskIntoConstraints = false
-          bubble.addSubview(label)
-          NSLayoutConstraint.activate([
-            label.topAnchor.constraint(equalTo: bubble.topAnchor, constant: 8),
-            label.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -8),
-            label.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 12),
-            label.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -12),
-          ])
-          stack.addArrangedSubview(bubble)
-        case .note(let text):
-          stack.addArrangedSubview(Self.label("[\(text)]", .caption1, .tertiaryLabel))
-        case .markdown(let text):
-          if let pace, pace.part == index {
-            pacedPart = index
-            let chunks = pace.chunks()
-            for (k, chunk) in chunks.enumerated() {
-              let view = ChunkView()
-              view.show(renderer.segments(chunk, settled: k < chunks.count - 1))
-              chunkViews.append(view)
-              stack.addArrangedSubview(view)
-            }
-          } else {
-            for chunk in renderer.chunks(text) {
-              let view = ChunkView()
-              view.show(renderer.segments(chunk, settled: !row.live))
-              stack.addArrangedSubview(view)
-            }
-          }
-        }
-      }
-      if row.ownsBar {
-        stack.addArrangedSubview(
-          Self.label("[Copy · Regenerate · versions: not in M1]", .caption1, .tertiaryLabel))
-      }
+      contentView.directionalLayoutMargins = NSDirectionalEdgeInsets(
+        top: top, leading: 16, bottom: 2, trailing: 16)
     }
 
-    /// The paced part grew: chunks before `from` are as they were; the one
-    /// at `from` (now settled, or still growing) and any after it are drawn.
-    func showPaced(_ change: LivePace.Change, renderer: ChunkRenderer) {
-      guard pacedPart == change.part else { return }
-      let insertAfter = chunkViews.last ?? stack.arrangedSubviews.last
-      var position = insertAfter.flatMap { stack.arrangedSubviews.firstIndex(of: $0) }.map { $0 + 1 }
-        ?? stack.arrangedSubviews.count
-      for k in max(0, change.from)..<change.chunks.count {
-        let settled = k < change.chunks.count - 1
-        if k < chunkViews.count {
-          chunkViews[k].show(renderer.segments(change.chunks[k], settled: settled))
-        } else {
-          let view = ChunkView()
-          view.show(renderer.segments(change.chunks[k], settled: settled))
-          chunkViews.append(view)
-          stack.insertArrangedSubview(view, at: position)
-          position += 1
-        }
-      }
+    func release() {
+      chunk?.release()
+      released = true
+    }
+
+    private func install(_ view: UIView) {
+      guard body !== view else { return }
+      body?.removeFromSuperview()
+      body = view
+      view.translatesAutoresizingMaskIntoConstraints = false
+      contentView.addSubview(view)
+      let guide = contentView.layoutMarginsGuide
+      NSLayoutConstraint.activate([
+        view.topAnchor.constraint(equalTo: guide.topAnchor),
+        view.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
+        view.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+        view.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+      ])
+    }
+
+    static func bubble(_ text: String) -> UIView {
+      let label = label(text, .body, .label)
+      let bubble = UIView()
+      bubble.backgroundColor = .secondarySystemBackground
+      bubble.layer.cornerRadius = 14
+      label.translatesAutoresizingMaskIntoConstraints = false
+      bubble.addSubview(label)
+      NSLayoutConstraint.activate([
+        label.topAnchor.constraint(equalTo: bubble.topAnchor, constant: 8),
+        label.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -8),
+        label.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 12),
+        label.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -12),
+      ])
+      return bubble
     }
 
     static func label(_ text: String, _ style: UIFont.TextStyle, _ color: UIColor) -> UILabel {
@@ -677,11 +632,34 @@
     }
   }
 
+  /// The text views the measuring transcript has made, for the readout:
+  /// how many are alive, how many are in a window, and the backing their
+  /// area in a window would take (width × height × scale² × 4 bytes).
+  @MainActor
+  enum TextViewCensus {
+    static let all = NSHashTable<UITextView>.weakObjects()
+
+    static func line() -> String {
+      var alive = 0
+      var inWindow = 0
+      var bytes = 0.0
+      for view in all.allObjects {
+        alive += 1
+        guard view.window != nil, view.attributedText.length > 0 else { continue }
+        inWindow += 1
+        let scale = view.traitCollection.displayScale
+        bytes += Double(view.bounds.width * view.bounds.height * scale * scale) * 4
+      }
+      return String(format: "tv=%d inWindow=%d backingMB=%.1f", alive, inWindow, bytes / 1_048_576)
+    }
+  }
+
   /// One chunk: its text segments in TextKit 2 text views, its code and
   /// tables in boxes that scroll sideways. A chunk shown again with the same
   /// kinds of segments keeps its views and only sets their text.
   final class ChunkView: UIStackView {
     private var kinds: [Int] = []
+    private var released = false
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -699,6 +677,7 @@
         for kind in next { addArrangedSubview(kind == 0 ? Self.textView() : CodeBox()) }
         kinds = next
       }
+      released = false
       for (view, segment) in zip(arrangedSubviews, segments) {
         switch segment {
         case .text(let text):
@@ -710,6 +689,17 @@
         case .table(let rows):
           (view as? CodeBox)?.show(title: "table (grid not in M1)", text: Self.grid(rows))
         }
+      }
+    }
+
+    /// Lets go of every text, so nothing of it stays drawn; `show` sets it
+    /// again.
+    func release() {
+      guard !released else { return }
+      released = true
+      for view in arrangedSubviews {
+        (view as? UITextView)?.attributedText = NSAttributedString()
+        (view as? CodeBox)?.show(title: "", text: "")
       }
     }
 
@@ -726,6 +716,7 @@
       view.textContainerInset = .zero
       view.textContainer.lineFragmentPadding = 0
       view.setContentCompressionResistancePriority(.required, for: .vertical)
+      TextViewCensus.all.add(view)
       return view
     }
 
@@ -744,7 +735,7 @@
   /// Code or a table: a monospace block that scrolls sideways, under a
   /// one-line title.
   final class CodeBox: UIView {
-    private let title = TranscriptCell.label("", .caption2, .secondaryLabel)
+    private let title = TranscriptItemCell.label("", .caption2, .secondaryLabel)
     private let scroll = UIScrollView()
     private let body = UILabel()
 

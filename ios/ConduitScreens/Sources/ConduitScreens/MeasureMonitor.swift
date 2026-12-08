@@ -23,6 +23,8 @@
     public var onFrame: ((Double) -> Void)?
     /// Told each second's line, for a readout.
     public var onSecond: ((String) -> Void)?
+    /// More for each second's line (the measuring screen's text views).
+    public var extra: () -> String = { "" }
     public private(set) var counter = FrameCounter()
     public var isRunning: Bool { link != nil }
 
@@ -92,7 +94,9 @@
       counter.frame(at: now, phase: phase)
       if let started = secondStarted, now - started >= 1 {
         let tally = counter.takeWindow()
-        let line = "tick " + Self.describe(tally, phase: phase) + String(format: " mb=%.1f", Self.footprintMB())
+        var line = "tick " + Self.describe(tally, phase: phase) + String(format: " mb=%.1f", Self.footprintMB())
+        let more = extra()
+        if !more.isEmpty { line += " " + more }
         Self.log(line)
         onSecond?(line)
         secondStarted = now

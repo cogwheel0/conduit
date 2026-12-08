@@ -107,7 +107,8 @@ final class TranscriptModelTests: XCTestCase {
     // turn keeps its own bar.
     XCTAssertEqual(model.rows.map(\.header), [nil, "tide-model", nil, nil])
     XCTAssertEqual(model.rows.map(\.ownsBar), [false, true, false, true])
-    XCTAssertEqual(milestones, [.opened, .subscribed, .fetched(messages: 4)])
+    XCTAssertEqual(milestones, [.opened, .subscribed, .reading(["open"]), .fetched(messages: 4)])
+    XCTAssertEqual(slept, [], "the open read waits no window")
   }
 
   func testBlocksTheRowsDoNotDrawYetArePlainLinesSayingWhatTheyAre() async {
@@ -369,5 +370,76 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(sent.map(\.chatId), ["chat-tide"])
     XCTAssertEqual(sent.map(\.openChat), [true])
     XCTAssertEqual(sent.map(\.text), ["A long survey, please"])
+  }
+
+  // MARK: Folded reads
+
+  /// A model whose waits hold until the test opens the gate.
+  private func gated(_ chatId: String) async -> (TranscriptModel, SleepGate) {
+    let gate = SleepGate()
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: chatId))
+    host.answer(Methods.ChatsGet.self, Self.chat(chatId, [Self.question("q1", "Tell me about tides")]))
+    let model = TranscriptModel(client: host) { delay in await gate.wait(delay) }
+    model.onMilestone = { [weak self] in self?.milestones.append($0) }
+    await model.start()
+    await settle()
+    return (model, gate)
+  }
+
+  private func reads() -> [[String]] {
+    milestones.compactMap { if case .reading(let reasons) = $0 { reasons } else { nil } }
+  }
+
+  func testAsksWithinTheWindowAreOneReadWithTheirReasons() async {
+    let (model, gate) = await gated("chat-tide")
+    defer { withExtendedLifetime(model) {} }
+    for _ in 0..<3 { send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed") }
+    await settle()
+    XCTAssertEqual(gate.waiting, [.milliseconds(300)], "one window, not three")
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 1, "nothing goes out before the window ends")
+    gate.open()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 2)
+    XCTAssertEqual(reads(), [["open"], ["changed"]])
+  }
+
+  func testAChangeWhileAnAnswerStreamsWaitsForItsEnd() async {
+    let (model, gate) = await gated("chat-tide")
+    defer { withExtendedLifetime(model) {} }
+    started("chat-tide", "a1")
+    await settle()
+    gate.open()
+    await settle()
+    XCTAssertEqual(reads(), [["open"], ["turn-start"]])
+    append("chat-tide", "a1", 0, "Tides")
+    for _ in 0..<3 { send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed") }
+    await settle()
+    XCTAssertEqual(gate.waiting, [], "the frames draw the live answer")
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 2)
+    send(.turnCompleted(TurnCompleted(chatId: "chat-tide", messageId: "a1", text: "Tides")), "turn.completed")
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    gate.open()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 3)
+    XCTAssertEqual(reads(), [["open"], ["turn-start"], ["changed", "turn-end"]])
+  }
+}
+
+/// Waits that hold until the test opens them.
+@MainActor
+final class SleepGate {
+  private var held: [(Duration, CheckedContinuation<Void, Never>)] = []
+
+  var waiting: [Duration] { held.map(\.0) }
+
+  func wait(_ delay: Duration) async {
+    await withCheckedContinuation { held.append((delay, $0)) }
+  }
+
+  func open() {
+    let all = held
+    held = []
+    for (_, continuation) in all { continuation.resume() }
   }
 }

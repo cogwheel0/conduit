@@ -46,6 +46,9 @@ public final class TranscriptModel {
   public enum Milestone: Equatable, Sendable {
     case opened
     case subscribed
+    /// A read of the stored copy goes out, for these reasons
+    /// (`ReadReason`'s names), folded.
+    case reading([String])
     case fetched(messages: Int)
     case started(String)
     case ended(String)
@@ -77,6 +80,7 @@ public final class TranscriptModel {
 
   private let client: ScreenHostClient
   private let retryDelay: Duration
+  private let foldDelay: Duration
   private let sleep: @Sendable (Duration) async -> Void
   private var token: AnyObject?
   private var stopped = false
@@ -93,6 +97,8 @@ public final class TranscriptModel {
   private var readAfterSubscribing = false
   private var reading = false
   private var readAgain = false
+  /// The reasons asked since the last read went out, in order.
+  private var pendingReasons: [ReadReason] = []
   private var frames = TurnFrames()
   /// Answers out of step since a reset was last asked for: asked once.
   private var awaitingReset: Set<String> = []
@@ -106,10 +112,12 @@ public final class TranscriptModel {
   public init(
     client: ScreenHostClient,
     retryDelay: Duration = .milliseconds(500),
+    foldDelay: Duration = .milliseconds(300),
     sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
   ) {
     self.client = client
     self.retryDelay = retryDelay
+    self.foldDelay = foldDelay
     self.sleep = sleep
   }
 
@@ -214,13 +222,31 @@ public final class TranscriptModel {
     } else {
       // Read after subscribing: an answer that ends in between is in the
       // stored copy.
-      read()
+      read(.open)
     }
   }
 
-  /// Reads the stored copy: one read out, and one more waiting at most.
-  private func read() {
+  /// Why the stored copy is read.
+  public enum ReadReason: String, Sendable {
+    /// The chat was opened, or the app opened another: read at once.
+    case open
+    /// An answer started: its question is in the stored copy.
+    case turnStart = "turn-start"
+    /// An answer ended: its final blocks are in the stored copy.
+    case turnEnd = "turn-end"
+    /// The host said the chat changed (`chats.changed`).
+    case changed
+  }
+
+  /// Reads the stored copy. Every read but the open waits `foldDelay`, and
+  /// whatever else asks meanwhile folds into it; one read is out at a time,
+  /// and asks while it is out fold into one more. A change while an answer
+  /// streams waits for that answer's end, which reads anyway: the live
+  /// answer is drawn from its frames.
+  private func read(_ reason: ReadReason) {
     guard chatId != nil, !stopped else { return }
+    if !pendingReasons.contains(reason) { pendingReasons.append(reason) }
+    if reason == .changed, live.values.contains(where: { !$0.ended }) { return }
     if reading {
       readAgain = true
       return
@@ -229,8 +255,12 @@ public final class TranscriptModel {
     Task {
       repeat {
         readAgain = false
+        if !pendingReasons.contains(.open) { await sleep(foldDelay) }
         let asked = revision
         guard let id = chatId, !stopped else { break }
+        let reasons = pendingReasons
+        pendingReasons = []
+        onMilestone?(.reading(reasons.map(\.rawValue)))
         do {
           let result = try await client.call(Methods.ChatsGet.self, ChatRef(id: id))
           guard asked == revision, !stopped else { continue }
@@ -258,6 +288,7 @@ public final class TranscriptModel {
   }
 
   private func forget() {
+    pendingReasons = []
     frames.removeAll()
     awaitingReset = []
     live = [:]
@@ -293,7 +324,7 @@ public final class TranscriptModel {
       onMilestone?(.started(e.messageId))
       rebuild()
       // The question is in the stored copy.
-      read()
+      read(.turnStart)
     case .turnDelta(let e) where e.chatId == chatId:
       guard took(frames.apply(e), e.messageId) else { return }
       live[e.messageId, default: Live()].text = frames.text(e.messageId)
@@ -316,12 +347,12 @@ public final class TranscriptModel {
       if e.held {
         live[e.messageId] = nil
         rebuild()
-        read()
+        read(.turnEnd)
       } else if live[e.messageId]?.ended == false {
         end(e.messageId) { if !e.ok { $0.failure = e.code ?? "failed" } }
       }
     case .chatsChanged(let e) where e.chatId == nil || e.chatId == chatId:
-      read()
+      read(.changed)
     case .chatsOpenChanged(let open):
       move(to: open.chatId)
     // While `chats.open` is out its reply decides the chat followed: a
@@ -363,7 +394,7 @@ public final class TranscriptModel {
     awaitingReset.remove(id)
     if first { onMilestone?(.ended(id)) }
     changed(id)
-    read()
+    read(.turnEnd)
   }
 
   /// A live answer's content changed: its row alone, or every row when it
