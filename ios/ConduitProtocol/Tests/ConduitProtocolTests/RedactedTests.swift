@@ -51,6 +51,14 @@ final class RedactedTests: XCTestCase {
         )
       ),
       (
+        "AdminImportPreview",
+        AdminImportPreview(
+          accountId: "a",
+          importId: "u-nell",
+          rows: [AdminImportRow(line: 2, name: "Nell Brightwater", email: "nell.brightwater@example.test")]
+        )
+      ),
+      (
         "AdminGroupAccess",
         AdminGroupAccess(
           accountId: "a",

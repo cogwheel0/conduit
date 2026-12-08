@@ -340,6 +340,8 @@ class RpcSession {
     _hermesRooms?.forgetWindow(sessionId);
     // Its Apple engine runs nothing more; its commands are not answered.
     _apple?.forgetWindow(sessionId);
+    // The import it read, passwords and all, goes with it.
+    _admin?.forgetWindow(sessionId);
     // What this window was recording is kept for its next launch.
     await _recordings?.closeOwnedBy(sessionId);
     await _peer.close();
@@ -729,6 +731,22 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.adminGroupsPermissions,
       (p) => _need(_admin).groupPermissions(p),
+    );
+    _on(
+      ConduitMethodSpecs.adminImportPreview,
+      (p) => _need(_admin).importPreview(p, window: sessionId),
+    );
+    _on(
+      ConduitMethodSpecs.adminImportRow,
+      (p) => _need(_admin).importRow(p, window: sessionId),
+    );
+    _on(
+      ConduitMethodSpecs.adminImportCheck,
+      (p) => _need(_admin).importCheck(p, window: sessionId),
+    );
+    _on(
+      ConduitMethodSpecs.adminImportCancel,
+      (p) => _need(_admin).importCancel(p, window: sessionId),
     );
     _on(
       ConduitMethodSpecs.adminGroupsAccess,

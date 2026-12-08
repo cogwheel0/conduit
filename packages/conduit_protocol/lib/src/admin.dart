@@ -850,6 +850,177 @@ abstract class AdminGroupMemberChange with _$AdminGroupMemberChange {
   String toString() => 'AdminGroupMemberChange(<redacted>)';
 }
 
+/// What an import file adds: people to the server (Name, Email, Password,
+/// Role), or existing people to a group (Name, Email).
+enum AdminImportKind { users, members }
+
+/// What is wrong with one row of an import file; such a row is never sent.
+enum AdminImportProblem {
+  format,
+  role,
+  email,
+  noPassword,
+  noName,
+  duplicateInFile,
+}
+
+/// Why a whole import file is refused, holding no row. [header]: its first
+/// row doesn't name the kind's columns in order (Name, Email, Password,
+/// Role; or Name, Email).
+enum AdminImportFailure {
+  unreadable,
+  empty,
+  tooLarge,
+  tooManyRows,
+  notAdmin,
+  header,
+}
+
+/// Params for `admin.import.preview`: the file the daemon reads, by its
+/// path (its bytes, passwords included, never cross the protocol).
+@freezed
+@redactedOutsideDart
+abstract class AdminImportFile with _$AdminImportFile {
+  const AdminImportFile._();
+
+  const factory AdminImportFile({
+    required String accountId,
+    required String path,
+    @Default(AdminImportKind.users) AdminImportKind kind,
+
+    /// The group a members file adds to.
+    String? groupId,
+  }) = _AdminImportFile;
+
+  factory AdminImportFile.fromJson(Map<String, dynamic> json) =>
+      _$AdminImportFileFromJson(json);
+
+  @override
+  String toString() => 'AdminImportFile(<redacted>)';
+}
+
+/// One row of an import file as the preview shows it: whether it has a
+/// password, never the password.
+@freezed
+@redactedOutsideDart
+abstract class AdminImportRow with _$AdminImportRow {
+  const AdminImportRow._();
+
+  const factory AdminImportRow({
+    /// Its line in the file, from 1 (the header).
+    required int line,
+    @Default('') String name,
+    @Default('') String email,
+    AdminRole? role,
+    @Default(false) bool hasPassword,
+    AdminImportProblem? problem,
+  }) = _AdminImportRow;
+
+  factory AdminImportRow.fromJson(Map<String, dynamic> json) =>
+      _$AdminImportRowFromJson(json);
+
+  @override
+  String toString() => 'AdminImportRow(<redacted>)';
+}
+
+/// Reply to `admin.import.preview`: the file's rows under an [importId] the
+/// daemon holds them by; none with a [failure].
+@freezed
+@redactedOutsideDart
+abstract class AdminImportPreview with _$AdminImportPreview {
+  const AdminImportPreview._();
+
+  const factory AdminImportPreview({
+    required String accountId,
+    @Default('') String importId,
+    @Default(AdminImportKind.users) AdminImportKind kind,
+    String? groupId,
+    @Default(<AdminImportRow>[]) List<AdminImportRow> rows,
+    AdminImportFailure? failure,
+  }) = _AdminImportPreview;
+
+  factory AdminImportPreview.fromJson(Map<String, dynamic> json) =>
+      _$AdminImportPreviewFromJson(json);
+
+  @override
+  String toString() => 'AdminImportPreview(<redacted>)';
+}
+
+/// Params for `admin.import.row` and `admin.import.check`: a row, by its
+/// line, of the import held as [importId].
+@freezed
+@redactedOutsideDart
+abstract class AdminImportRowKey with _$AdminImportRowKey {
+  const AdminImportRowKey._();
+
+  const factory AdminImportRowKey({
+    required String accountId,
+    required String importId,
+    required int line,
+  }) = _AdminImportRowKey;
+
+  factory AdminImportRowKey.fromJson(Map<String, dynamic> json) =>
+      _$AdminImportRowKeyFromJson(json);
+
+  @override
+  String toString() => 'AdminImportRowKey(<redacted>)';
+}
+
+/// A row's outcome: made, refused with the reason the server gave, or not
+/// known (its answer never came). [retry]: the row may be sent again. For
+/// a members row, the email lookup may have failed before the add request
+/// (with [refusal] `notSent`): nothing of it was sent. Check Again may also
+/// have found no person with its email or, for members, the person not in
+/// the group (with no [refusal]); an add request may already have been
+/// sent for it then.
+@freezed
+@redactedOutsideDart
+abstract class AdminImportRowResult with _$AdminImportRowResult {
+  const AdminImportRowResult._();
+
+  const factory AdminImportRowResult({
+    required String accountId,
+    required String importId,
+    required int line,
+    required AdminChangeOutcome outcome,
+    AdminRefusal? refusal,
+    @Default(false) bool retry,
+
+    /// Refused because the account is no longer an admin.
+    @Default(false) bool notAdmin,
+
+    /// The group of a members import is no longer on the server: nothing
+    /// of the row was stored, and nothing more of the import can be sent.
+    @Default(false) bool groupGone,
+  }) = _AdminImportRowResult;
+
+  factory AdminImportRowResult.fromJson(Map<String, dynamic> json) =>
+      _$AdminImportRowResultFromJson(json);
+
+  @override
+  String toString() => 'AdminImportRowResult(<redacted>)';
+}
+
+/// Params for `admin.import.cancel`. An empty [importId] ends whatever
+/// the calling window holds or is still reading: a window whose preview
+/// call gave up never learned the id.
+@freezed
+@redactedOutsideDart
+abstract class AdminImportKey with _$AdminImportKey {
+  const AdminImportKey._();
+
+  const factory AdminImportKey({
+    required String accountId,
+    required String importId,
+  }) = _AdminImportKey;
+
+  factory AdminImportKey.fromJson(Map<String, dynamic> json) =>
+      _$AdminImportKeyFromJson(json);
+
+  @override
+  String toString() => 'AdminImportKey(<redacted>)';
+}
+
 /// How a save of the admin settings ended (`admin.settings.save`), from
 /// the server's answer and a read of the settings made after it.
 enum AdminSettingsOutcome {
