@@ -318,8 +318,9 @@ mixin _ChatsRawApi on _ApiServiceBase {
     }
   }
 
-  /// GET `/api/tasks/chat/{id}`: the tasks the session's account runs in
-  /// chat [chatId], as Open WebUI lists them (only that account's). Throws
+  /// GET `/api/tasks/chat/{id}` (`/api/v1/chats/{id}/runs` from Open WebUI
+  /// 0.14.0): the tasks the session's account runs in chat [chatId], as
+  /// Open WebUI lists them (only that account's). Throws
   /// [FormatException] for an answer that is not such a list, and
   /// [SyncTerminalException] for 401/403.
   Future<List<String>> getChatTaskIdsRaw(
@@ -328,7 +329,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
   }) async {
     try {
       final response = await _dio.get(
-        '/api/tasks/chat/${Uri.encodeComponent(chatId)}',
+        await _chatRunsPath(Uri.encodeComponent(chatId)),
         options: _withAuthSnapshot(Options(), authSnapshot),
       );
       return _chatTaskIds(response.data, chatId);
@@ -345,7 +346,8 @@ mixin _ChatsRawApi on _ApiServiceBase {
     }
   }
 
-  /// POST `/api/tasks/chat/{id}/stop`. With none of the account's tasks
+  /// POST `/api/tasks/chat/{id}/stop` (`/api/v1/chats/{id}/runs/cancel` from
+  /// Open WebUI 0.14.0). With none of the account's tasks
   /// running there, Open WebUI marks each of the account's answers in the
   /// chat that it holds as not done as done, keeping the text it stored.
   /// 401/403 -> [SyncTerminalException].
@@ -355,7 +357,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
   }) async {
     try {
       await _dio.post(
-        '/api/tasks/chat/${Uri.encodeComponent(chatId)}/stop',
+        _chatRunsCancelPath(Uri.encodeComponent(chatId)),
         options: _withAuthSnapshot(Options(), authSnapshot),
       );
     } on DioException catch (e) {
@@ -540,10 +542,11 @@ mixin _ChatsRawApi on _ApiServiceBase {
 }
 
 /// The task ids in [data], a chat's task list as Open WebUI answers it
-/// (`{"task_ids": [...]}`). Anything else is no answer: an empty list read
-/// from it would let the chat's stop be asked over a task still running.
+/// (`{"task_ids": [...]}`, or `{"run_ids": [...]}` from 0.14.0). Anything
+/// else is no answer: an empty list read from it would let the chat's stop
+/// be asked over a task still running.
 List<String> _chatTaskIds(Object? data, String chatId) {
-  final ids = data is Map ? data['task_ids'] : null;
+  final ids = data is Map ? data['run_ids'] ?? data['task_ids'] : null;
   if (ids is! List) {
     throw FormatException('no task list for chat $chatId');
   }
