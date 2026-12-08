@@ -861,12 +861,22 @@ final class HermesService {
     if (_known[id] case final known?) return known;
     await sessions();
     if (_known[id] == null) await hidden();
-    return _known[id] ??
-        (throw RpcError(
-          code: ConduitErrorCodes.notFound,
-          args: <String, String>{'sessionId': id},
-          debugMessage: 'no such Hermes session',
-        ));
+    if (_known[id] case final known?) return known;
+    // No list holds it (a search hit past the gateway's page): its row is
+    // read from the connection in use, and dropped if that changes meanwhile.
+    final service = _container.read(hermesApiServiceProvider);
+    if (service != null) {
+      final generation = _serverGeneration;
+      final row = await service.getSession(id);
+      _stillServer(generation);
+      final summary = row == null ? null : HermesSessionSummary.fromJson(row);
+      if (summary != null && summary.id == id) return summary;
+    }
+    throw RpcError(
+      code: ConduitErrorCodes.notFound,
+      args: <String, String>{'sessionId': id},
+      debugMessage: 'no such Hermes session',
+    );
   }
 
   Future<HermesSessions> rename(HermesRename request) =>

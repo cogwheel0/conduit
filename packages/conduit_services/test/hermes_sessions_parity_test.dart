@@ -465,6 +465,33 @@ void main() {
     });
   });
 
+  test('a session no list holds (a search hit past the page) is changed '
+      'from its row on the gateway, without being opened first', () async {
+    listing([
+      {'id': 'stored-1', 'title': 'Ferry times', 'unread': false},
+    ]);
+    await hermes.sessions();
+    gateway.rest['GET /api/sessions/stored-9'] = (_, _) =>
+        (200, {'id': 'stored-9', 'title': 'Old harbour notes'});
+    gateway.rest['PATCH /api/sessions/stored-9'] = (_, _) =>
+        (200, {'ok': true});
+
+    await hermes.update(const HermesSessionUpdate(id: 'stored-9', pinned: true));
+
+    expect(patches('stored-9'), isNotEmpty);
+    // One the gateway does not have is still refused.
+    await expectLater(
+      hermes.update(const HermesSessionUpdate(id: 'stored-0', pinned: true)),
+      throwsA(
+        isA<RpcError>().having(
+          (error) => error.code,
+          'code',
+          ConduitErrorCodes.notFound,
+        ),
+      ),
+    );
+  });
+
   group('a session opened past the list', () {
     /// Session stored-9, which the list's page does not hold, opened in a
     /// window: its row ([row]) read from the gateway and the windows told.
