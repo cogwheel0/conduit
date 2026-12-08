@@ -64,10 +64,18 @@ class DrawerShellPage extends ConsumerWidget {
         ? context.colorTokens.scrimMedium
         : context.colorTokens.scrimStrong;
     final nativeDrawer = !isTablet && ref.watch(nativeDrawerChosenProvider);
+    // iPhone Duo's inner display held upright: the list opens over the page
+    // at a sidebar's width rather than covering it.
+    final sidebarWideDrawer =
+        !isTablet &&
+        FoldableScope.isFoldablePhoneOf(context) &&
+        MediaQuery.sizeOf(context).shortestSide >= persistentSidebarBreakpoint;
 
     return ResponsiveDrawerLayout(
       maxFraction: isTablet
           ? 0.42
+          : sidebarWideDrawer
+          ? 0.5
           : sliding
           ? 0.84
           : 1.0,
@@ -104,12 +112,99 @@ class DrawerShellPage extends ConsumerWidget {
       drawer: const SidebarPage(),
       layoutBuilder: (layout) => SidebarOverlayDismissListener(
         child: AppKeyboardShortcuts(
-          child: kNativeScreensBuilt
-              ? _NativeDrawerHandOffScope(child: layout)
-              : layout,
+          child: _StripSections(
+            child: kNativeScreensBuilt
+                ? _NativeDrawerHandOffScope(child: layout)
+                : layout,
+          ),
         ),
       ),
       child: NestedNavigatorBackScope(child: child),
+    );
+  }
+}
+
+/// On iPhone Duo, the sidebar's sections at the bottom of the system bar
+/// strip, over the page and over the open sidebar alike. Choosing one shows
+/// its list in the sidebar, which opens if it is closed.
+class _StripSections extends ConsumerWidget {
+  const _StripSections({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shown = stripHoldsSidebarSections(context, ref);
+    final navigation = shown
+        ? ref.watch(sidebarNavigationSnapshotProvider)
+        : null;
+    final l10n = AppLocalizations.of(context)!;
+    // The Stack stays either way, so the layout keeps its state as the strip
+    // comes and goes with the pose.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Pages' buttons at the top of the strip keep clear of the sections.
+        SystemBarStripReserve(
+          bottom: stripSectionsExtent(context, ref),
+          child: child,
+        ),
+        if (navigation != null)
+          Positioned.fill(
+            child: SystemBarStripRail(
+              atBottom: true,
+              children: [
+                // The rail's glass shows what is under it. Over the page's
+                // own colour it stays the same while the sidebar's scrim
+                // sweeps under the strip, instead of greying for a moment.
+                DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    shape: const StadiumBorder(),
+                  ),
+                  child: AdaptiveTabRail(
+                    items: [
+                      for (final id in navigation.tabs)
+                        _stripSectionItem(sidebarTabDescriptor(id), l10n),
+                    ],
+                    selectedIndex: navigation.selectedIndex,
+                    tint: context.conduitTheme.buttonPrimary,
+                    onTap: (index) {
+                      ConduitHaptics.selectionClick();
+                      selectSidebarTab(context, ref, index);
+                      final drawer = SidebarDrawerControllerScope.maybeOf(
+                        context,
+                      );
+                      if (drawer != null && !drawer.isOpen) drawer.open();
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  static AdaptiveNavigationDestination _stripSectionItem(
+    SidebarTabDescriptor tab,
+    AppLocalizations l10n,
+  ) {
+    final asset = tab.nativeAssetName;
+    return AdaptiveNavigationDestination(
+      icon: asset != null
+          ? AdaptiveNavigationIcon.asset(
+              asset,
+              size: tab.nativeAssetIconSize ?? 24.0,
+            )
+          : AdaptiveNavigationIcon.symbol(tab.sfSymbol),
+      selectedIcon: asset != null
+          ? AdaptiveNavigationIcon.asset(
+              asset,
+              size: tab.nativeAssetIconSize ?? 24.0,
+            )
+          : AdaptiveNavigationIcon.symbol(tab.selectedSfSymbol),
+      label: tab.label(l10n),
     );
   }
 }
