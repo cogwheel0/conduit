@@ -3,9 +3,9 @@
 //! during a voice call, which it shows: the time beside the icon, and the
 //! call's state, Show Call and End Call at the top of its menu.
 //!
-//! The icon is the brand mark (`components/assets/brand/mark.svg`: an open
-//! C tilted towards a dot) drawn as a monochrome template image, so macOS
-//! tints it for the menu bar's appearance.
+//! The icon is the brand mark (`components/assets/brand/mark.svg`, the hub
+//! on the app icons) drawn as a monochrome template image, so macOS tints
+//! it for the menu bar's appearance.
 
 use tray_icon::menu::accelerator::Accelerator;
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
@@ -262,51 +262,57 @@ fn label(labels: &TrayLabels, command: TrayCommand) -> &str {
 /// The icon's size in pixels: an 18 pt menu-bar icon at 2×.
 pub const ICON_PX: u32 = 36;
 
-/// The mark as RGBA: black, with coverage in alpha (a template image).
-///
-/// `mark.svg` in a 24-unit box: an arc of radius 8 around (12.01, 11.93)
-/// from (17.6, 6.2) the long way round to (19.4, 15), stroked 2.4 wide with
-/// round caps, and a dot of radius 2 at (16.4, 11.6). The box's own margin
-/// (about 3 units a side) is the icon's padding.
+/// The space left clear around the mark on each side, in pixels at
+/// [`ICON_PX`] (scaled with the size): the hub then stands as tall as the
+/// system's own menu-bar symbols (about 13 pt).
+const ICON_PADDING_PX: u32 = 4;
+
+/// The mark as RGBA: black, with coverage in alpha (a template image),
+/// rasterised from the app's own `mark.svg` inside [`ICON_PADDING_PX`] and
+/// centred by its ink (the glyph sits a little high in its box).
 pub fn template_icon(size: u32) -> Vec<u8> {
-    const CENTER: (f64, f64) = (12.01, 11.93);
-    const RADIUS: f64 = 8.;
-    const HALF_STROKE: f64 = 1.2;
-    const START: (f64, f64) = (17.6, 6.2);
-    const END: (f64, f64) = (19.4, 15.);
-    const DOT: (f64, f64, f64) = (16.4, 11.6, 2.);
-    let angle = |(x, y): (f64, f64)| (y - CENTER.1).atan2(x - CENTER.0);
-    // The arc runs from START towards decreasing angles (SVG sweep 0) to
-    // END: it covers every angle except the gap (start, end).
-    let (gap_from, gap_to) = (angle(START), angle(END));
-    let in_gap = |a: f64| a > gap_from && a < gap_to;
-    let dist =
-        |(x, y): (f64, f64), (px, py): (f64, f64)| ((x - px).powi(2) + (y - py).powi(2)).sqrt();
-    let coverage_at = |p: (f64, f64)| -> bool {
-        let on_arc = if in_gap(angle(p)) {
-            dist(p, START).min(dist(p, END)) <= HALF_STROKE
-        } else {
-            (dist(p, CENTER) - RADIUS).abs() <= HALF_STROKE
-        };
-        on_arc || dist(p, (DOT.0, DOT.1)) <= DOT.2
-    };
-    const SAMPLES: u32 = 4;
-    let scale = 24. / f64::from(size);
+    use conduit_components::assets::{BRAND_MARK, ConduitAssets};
+    use gpui_kit::{AssetSource as _, DevicePixels, SvgRenderer, SvgSize, size as px_size};
+
     let mut rgba = vec![0u8; (size * size * 4) as usize];
-    for py in 0..size {
-        for px in 0..size {
-            let mut hits = 0;
-            for sy in 0..SAMPLES {
-                for sx in 0..SAMPLES {
-                    let x = (f64::from(px) + (f64::from(sx) + 0.5) / f64::from(SAMPLES)) * scale;
-                    let y = (f64::from(py) + (f64::from(sy) + 0.5) / f64::from(SAMPLES)) * scale;
-                    if coverage_at((x, y)) {
-                        hits += 1;
-                    }
-                }
-            }
-            let alpha = (hits * 255 / (SAMPLES * SAMPLES)) as u8;
-            rgba[((py * size + px) * 4 + 3) as usize] = alpha;
+    let pad = (ICON_PADDING_PX * size).div_ceil(ICON_PX);
+    let inner = size.saturating_sub(2 * pad);
+    let Some(svg) = ConduitAssets.load(BRAND_MARK).ok().flatten() else {
+        return rgba;
+    };
+    let renderer = SvgRenderer::new(std::sync::Arc::new(()));
+    let side = DevicePixels(inner as i32);
+    let Ok(image) = renderer
+        .parse_svg(&svg)
+        .and_then(|tree| renderer.render_parsed(&tree, SvgSize::ExactSize(px_size(side, side))))
+    else {
+        return rgba;
+    };
+    let Some(bgra) = image.as_bytes(0) else {
+        return rgba;
+    };
+    // The ink's bounds in the rendered square, to centre it in the icon.
+    let alpha = |x: u32, y: u32| bgra[((y * inner + x) * 4 + 3) as usize];
+    let inked_rows: Vec<u32> = (0..inner)
+        .filter(|&y| (0..inner).any(|x| alpha(x, y) > 0))
+        .collect();
+    let inked_cols: Vec<u32> = (0..inner)
+        .filter(|&x| (0..inner).any(|y| alpha(x, y) > 0))
+        .collect();
+    let (Some(&top), Some(&bottom), Some(&left), Some(&right)) = (
+        inked_rows.first(),
+        inked_rows.last(),
+        inked_cols.first(),
+        inked_cols.last(),
+    ) else {
+        return rgba;
+    };
+    let dx = (size - (right - left + 1)) / 2;
+    let dy = (size - (bottom - top + 1)) / 2;
+    for y in top..=bottom {
+        for x in left..=right {
+            let (ox, oy) = (x - left + dx, y - top + dy);
+            rgba[((oy * size + ox) * 4 + 3) as usize] = alpha(x, y);
         }
     }
     rgba
@@ -353,21 +359,39 @@ mod tests {
     }
 
     #[test]
-    fn the_icon_is_the_mark_in_black_on_clear() {
-        let icon = template_icon(ICON_PX);
-        assert_eq!(icon.len(), (ICON_PX * ICON_PX * 4) as usize);
-        // Only alpha carries the shape: a template image is black.
-        assert!(icon.chunks(4).all(|p| p[0] == 0 && p[1] == 0 && p[2] == 0));
-        // Corners are clear; the stroke and the dot are drawn.
-        assert_eq!(alpha(&icon, ICON_PX, 0, 0), 0);
-        assert_eq!(alpha(&icon, ICON_PX, ICON_PX - 1, ICON_PX - 1), 0);
-        let inked = icon.chunks(4).filter(|p| p[3] > 128).count();
-        let share = inked as f64 / f64::from(ICON_PX * ICON_PX);
-        assert!((0.12..0.35).contains(&share), "{share}");
-        // The C is open on the right: the left edge of the ring is inked,
-        // the mouth (between the arc's ends, right of the dot) is not.
-        let mid = ICON_PX / 2;
-        assert!((0..ICON_PX / 3).any(|x| alpha(&icon, ICON_PX, x, mid) > 200));
-        assert!(alpha(&icon, ICON_PX, ICON_PX - 4, mid) < 50);
+    fn the_icon_is_the_mark_in_black_on_clear_inside_its_padding() {
+        for size in [ICON_PX, ICON_PX / 2] {
+            let icon = template_icon(size);
+            assert_eq!(icon.len(), (size * size * 4) as usize);
+            // Only alpha carries the shape: a template image is black.
+            assert!(icon.chunks(4).all(|p| p[0] == 0 && p[1] == 0 && p[2] == 0));
+            // Nothing is drawn in the padding; the mark fills what is left
+            // edge to edge across, and is centred.
+            let pad = (ICON_PADDING_PX * size).div_ceil(ICON_PX);
+            let inked = |x: u32, y: u32| alpha(&icon, size, x, y) > 0;
+            let ink_x: Vec<u32> = (0..size)
+                .filter(|&x| (0..size).any(|y| inked(x, y)))
+                .collect();
+            let ink_y: Vec<u32> = (0..size)
+                .filter(|&y| (0..size).any(|x| inked(x, y)))
+                .collect();
+            assert_eq!(
+                (ink_x[0], *ink_x.last().unwrap()),
+                (pad, size - 1 - pad),
+                "{size}"
+            );
+            let (top, bottom) = (ink_y[0], *ink_y.last().unwrap());
+            assert!(top >= pad && bottom < size - pad, "{size}");
+            assert!(top.abs_diff(size - 1 - bottom) <= 1, "{size}");
+            // A drawn glyph, not a filled square.
+            let share =
+                icon.chunks(4).filter(|p| p[3] > 128).count() as f64 / f64::from(size * size);
+            assert!((0.15..0.45).contains(&share), "{size}: {share}");
+            // The hub's centre is solid; the space between its top and
+            // left nodes is clear.
+            let mid = size / 2;
+            assert!(alpha(&icon, size, mid, mid) > 200, "{size}");
+            assert!(alpha(&icon, size, size / 4, size / 4 + 1) < 50, "{size}");
+        }
     }
 }
