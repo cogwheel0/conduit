@@ -117,7 +117,9 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
       _isInlineExpanded = false;
       _persistInlineExpansionState();
     }
-    if (_isSheetOpen && _sheetContentNeedsRefresh(oldWidget.detailsData)) {
+    if (_isSheetOpen &&
+        (_sheetContentNeedsRefresh(oldWidget.detailsData) ||
+            oldWidget.deferHeavyContent != widget.deferHeavyContent)) {
       _scheduleSheetRefresh();
     }
   }

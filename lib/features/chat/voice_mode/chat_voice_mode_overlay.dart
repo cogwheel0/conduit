@@ -332,8 +332,8 @@ class _ExpandedVoicePanel extends ConsumerWidget {
             style: AppTypography.small.copyWith(
               color: Theme.of(context).colorScheme.error,
             ),
-            maxLines: _errorMaxLines,
-            overflow: TextOverflow.ellipsis,
+            maxLines: onGlass ? _errorMaxLines : null,
+            overflow: onGlass ? TextOverflow.ellipsis : null,
           );
     final controls = LayoutBuilder(
       builder: (context, constraints) {

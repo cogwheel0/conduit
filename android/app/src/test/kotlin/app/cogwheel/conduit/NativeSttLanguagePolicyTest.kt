@@ -156,24 +156,49 @@ class NativeSttLanguagePolicyTest {
         assertEquals(
             NativeSttLanguagePolicy.POWER_SAVE_ERROR_CODE,
             NativeSttLanguagePolicy.platformErrorCode(
+                error = 5, // ERROR_CLIENT
+                usesOnDeviceRecognizer = true,
+                isPowerSaveMode = true
+            )
+        )
+        assertEquals(
+            NativeSttLanguagePolicy.POWER_SAVE_ERROR_CODE,
+            NativeSttLanguagePolicy.platformErrorCode(
+                error = 11, // ERROR_SERVER_DISCONNECTED
+                usesOnDeviceRecognizer = true,
+                isPowerSaveMode = true
+            )
+        )
+        assertEquals(
+            "ANDROID_SPEECH_5",
+            NativeSttLanguagePolicy.platformErrorCode(
+                error = 5,
+                usesOnDeviceRecognizer = true,
+                isPowerSaveMode = false
+            )
+        )
+        assertEquals(
+            "ANDROID_SPEECH_5",
+            NativeSttLanguagePolicy.platformErrorCode(
+                error = 5,
+                usesOnDeviceRecognizer = false,
+                isPowerSaveMode = true
+            )
+        )
+        // Unrelated causes keep their original code even during Power saving.
+        assertEquals(
+            "ANDROID_SPEECH_9", // ERROR_INSUFFICIENT_PERMISSIONS
+            NativeSttLanguagePolicy.platformErrorCode(
                 error = 9,
                 usesOnDeviceRecognizer = true,
                 isPowerSaveMode = true
             )
         )
         assertEquals(
-            "ANDROID_SPEECH_9",
+            "ANDROID_SPEECH_13", // ERROR_LANGUAGE_UNAVAILABLE
             NativeSttLanguagePolicy.platformErrorCode(
-                error = 9,
+                error = 13,
                 usesOnDeviceRecognizer = true,
-                isPowerSaveMode = false
-            )
-        )
-        assertEquals(
-            "ANDROID_SPEECH_9",
-            NativeSttLanguagePolicy.platformErrorCode(
-                error = 9,
-                usesOnDeviceRecognizer = false,
                 isPowerSaveMode = true
             )
         )

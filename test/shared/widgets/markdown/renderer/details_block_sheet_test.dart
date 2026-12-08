@@ -154,7 +154,7 @@ void main() {
   );
 
   testWidgets(
-    'deferred heavy details sheet keeps SelectionArea off while updating',
+    'deferred heavy details sheet enables SelectionArea once streaming finishes',
     (tester) async {
       const detailsData = CompiledMarkdownDetailsData(
         summaryText: 'Thought for 2 seconds',
@@ -170,25 +170,31 @@ void main() {
         hasDuration: true,
       );
 
-      await tester.pumpWidget(
-        _harness(
-          MarkdownDetailsBlock(
-            detailsData: detailsData,
-            deferHeavyContent: true,
-            bodyBuilder: (context, data) => ConduitMarkdownWidget(
-              compiledDocument: compilePreparedMarkdownSync(
-                prepareMarkdownContent(data.bodyMarkdown, streaming: false),
-              ),
+      Widget buildBlock({required bool deferHeavyContent}) => _harness(
+        MarkdownDetailsBlock(
+          detailsData: detailsData,
+          deferHeavyContent: deferHeavyContent,
+          bodyBuilder: (context, data) => ConduitMarkdownWidget(
+            compiledDocument: compilePreparedMarkdownSync(
+              prepareMarkdownContent(data.bodyMarkdown, streaming: false),
             ),
           ),
         ),
       );
+
+      await tester.pumpWidget(buildBlock(deferHeavyContent: true));
       await tester.pumpAndSettle();
 
       await tester.tap(find.textContaining('Thought for'));
       await tester.pumpAndSettle();
 
       check(tester.any(find.byType(SelectionArea))).isFalse();
+
+      // Streaming ends while the reasoning sheet is still open.
+      await tester.pumpWidget(buildBlock(deferHeavyContent: false));
+      await tester.pumpAndSettle();
+
+      check(tester.any(find.byType(SelectionArea))).isTrue();
     },
   );
 }
