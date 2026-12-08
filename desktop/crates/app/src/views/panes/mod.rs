@@ -30,9 +30,7 @@ use conduit_components::theme::ConduitTheme;
 use conduit_components::views::focus::ControlExt as _;
 use conduit_components::views::kit::{IconButton, heading};
 use conduit_components::views::shell::toolbar_capsule;
-use conduit_components::window::{
-    TOOLBAR_HEIGHT, TRAFFIC_LIGHTS_WIDTH, leading_room, trailing_room,
-};
+use conduit_components::window::{TOOLBAR_HEIGHT, leading_room, trailing_room};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Context, Entity, FontWeight, Role, SharedString, Subscription, Window, div, px,
@@ -204,6 +202,36 @@ impl AreaPane {
     }
 }
 
+impl AreaPane {
+    /// A workspace section the account may no longer manage (Back to it
+    /// after its permission went) shows as the Workspace row would open it
+    /// instead, and the selection follows, so the pane and its switcher
+    /// name the same section.
+    fn allowed_workspace(&self, item: AreaItem, cx: &mut Context<Self>) -> AreaItem {
+        let AreaItem::Workspace(section) = item else {
+            return item;
+        };
+        let allowed =
+            crate::stores::areas::workspace_sections(&self.stores.session.read(cx).capabilities());
+        match crate::views::sidebar_model::workspace_target(Some(section), &allowed) {
+            Some(shown) if shown != section => {
+                let navigation = self.stores.navigation.clone();
+                cx.defer(move |cx| {
+                    navigation.update(cx, |n, cx| {
+                        n.replace_item(
+                            &AreaItem::Workspace(section),
+                            AreaItem::Workspace(shown),
+                            cx,
+                        )
+                    })
+                });
+                AreaItem::Workspace(shown)
+            }
+            _ => item,
+        }
+    }
+}
+
 /// `item`'s title, from the account's lists ("Untitled" until listed).
 pub fn title_of(item: &AreaItem, stores: &Stores, cx: &App) -> String {
     let areas = stores.areas.read(cx);
@@ -288,6 +316,7 @@ impl Render for AreaPane {
             self.room = None;
             return div().size_full().bg(r.content).into_any_element();
         };
+        let item = self.allowed_workspace(item, cx);
         let returning = self.last_item.as_ref() == Some(&item);
         self.last_item = Some(item.clone());
         channels::sync(self, Some(&item), window, cx);
@@ -380,6 +409,17 @@ impl Render for AreaPane {
         let blocks = style.is_some();
         let gnome = style == Some(ChromeStyle::Gnome);
         let trailing_pad = trailing_room(reveal >= 1., cx);
+        // The centred title (and the workspace's switcher) keeps clear of
+        // the controls at both ends.
+        let centre = workspace::centre_inset(trailing_pad);
+        let switcher = match &item {
+            AreaItem::Workspace(section) => {
+                let content = f32::from(window.viewport_size().width) - covered;
+                let room = content - 2. * centre;
+                workspace::switcher(&self.stores, *section, room, window, cx)
+            }
+            _ => None,
+        };
         let keys = conduit_components::views::focus::hints(cx);
         let room_actions = match &item {
             AreaItem::HermesRoom(id) => Some(crate::views::hermes_room::toolbar_actions(
@@ -426,17 +466,13 @@ impl Render for AreaPane {
                 )
             })
             .when(terminal.is_none(), |d| {
-                let switcher = match &item {
-                    AreaItem::Workspace(section) => workspace::switcher(&self.stores, *section, cx),
-                    _ => None,
-                };
                 d.child(
                     div()
                         .absolute()
                         .top_0()
                         .bottom_0()
-                        .left(px(TRAFFIC_LIGHTS_WIDTH + 48.))
-                        .right(px(TRAFFIC_LIGHTS_WIDTH + 48.))
+                        .left(px(centre))
+                        .right(px(centre))
                         .flex()
                         .items_center()
                         .justify_center()

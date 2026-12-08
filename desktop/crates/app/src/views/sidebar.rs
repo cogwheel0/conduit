@@ -92,9 +92,9 @@ use super::sidebar_keys::{
     pick, row_of_selection, selection_row,
 };
 use super::sidebar_model::{
-    AreaHint, AreaLists, AreaRow, DateBucket, HermesGroup, Hint, Section, SidebarItem, TopRow,
-    area_rows, build_sidebar, collapse, compose, flatten, list_areas, parse_snippet,
-    terminal_target, top_rows, with_new_folder, workspace_target,
+    AreaHint, AreaLists, AreaRow, DateBucket, HermesGroup, Hint, Section, SidebarItem, TerminalRow,
+    TopRow, area_rows, build_sidebar, collapse, compose, flatten, list_areas, parse_snippet,
+    top_rows, with_new_folder, workspace_target,
 };
 use crate::actions::{DeleteChat, FocusComposer, NewChat, OpenSettings, ToggleSidebar};
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -602,6 +602,9 @@ pub struct SidebarView {
     areas_shown: bool,
     /// An area item to scroll to once the rows hold it.
     pending_reveal_item: Option<AreaItem>,
+    /// A note opened before the notes were listed (a link), and the account
+    /// it was opened in: revealed once the list says it is pinned.
+    pending_note_reveal: Option<(Option<String>, String)>,
     renaming: Option<Rename>,
     /// The chosen chats (two or more, or any number with checkboxes).
     pub selecting: Option<BTreeSet<String>>,
@@ -621,6 +624,11 @@ pub struct SidebarView {
     /// The list as a keyboard stop (a source list: Tab reaches it, arrows
     /// move in it).
     pub list_focus: FocusHandle,
+    /// The top rows' group, focused while the keyboard stands on one of
+    /// them: GPUI tells a screen reader about a row (its active
+    /// descendant) only under the focused element. Not a Tab stop: Tab
+    /// reaches the list, and the arrows cross between the two.
+    pub top_focus: FocusHandle,
     /// The row the keyboard stands on while the list has focus: the
     /// list's selection then (a folder too, without opening it).
     cursor: Option<KeyRow>,
@@ -654,7 +662,10 @@ impl SidebarView {
         let subscriptions = vec![
             cx.observe(&stores.chat_list, |_, _, cx| cx.notify()),
             cx.observe(&stores.navigation, |_, _, cx| cx.notify()),
-            cx.observe(&stores.areas, |_, _, cx| cx.notify()),
+            cx.observe(&stores.areas, |this, _, cx| {
+                this.resume_note_reveal(cx);
+                cx.notify()
+            }),
             cx.observe(&stores.hermes_rooms, |_, _, cx| cx.notify()),
             // A paused LibreChat reply's row is marked while its card waits.
             cx.observe(&stores.ui_requests, |_, _, cx| cx.notify()),
@@ -678,6 +689,7 @@ impl SidebarView {
                     // A name being typed is the last account's: dropped
                     // unsaved, with the field that would save it.
                     this.renaming = None;
+                    this.pending_note_reveal = None;
                 }
                 cx.notify()
             }),
@@ -692,7 +704,7 @@ impl SidebarView {
                 // a new chat): the keyboard starts from there.
                 let NavigationEvent::Changed(selection) = e;
                 let top = this.top(cx);
-                this.cursor = row_of_selection(selection, &this.rows, &top);
+                this.cursor = row_of_selection(selection, &top, &|item| this.has_row(item, cx));
                 // The Workspace and Terminal rows open what was open last.
                 match selection {
                     Selection::Area(AreaItem::Workspace(section)) => {
@@ -757,6 +769,7 @@ impl SidebarView {
             hermes_archived: false,
             areas_shown: false,
             pending_reveal_item: None,
+            pending_note_reveal: None,
             renaming: None,
             selecting: None,
             account,
@@ -766,6 +779,7 @@ impl SidebarView {
             pending_reveal_folder: None,
             pending_new_folder: false,
             list_focus: cx.focus_handle().tab_stop(true),
+            top_focus: cx.focus_handle(),
             cursor: None,
             list_focused: false,
             selected_row: None,
@@ -876,42 +890,90 @@ impl SidebarView {
                     .and_then(WorkspaceSection::from_id);
                 workspace_target(remembered, &allowed).map(AreaItem::Workspace)
             }
-            TopRow::Terminal => terminal_target(
-                self.stores.areas.read(cx).terminals.as_deref(),
-                self.stores.sections.read(cx).last_terminal(),
-            )
-            .map(AreaItem::Terminal),
+            TopRow::Terminal => match self.terminal_row(cx) {
+                TerminalRow::Opens(id) => Some(AreaItem::Terminal(id)),
+                _ => None,
+            },
+        }
+    }
+
+    /// What the Terminal row can do now.
+    pub fn terminal_row(&self, cx: &App) -> TerminalRow {
+        let areas = self.stores.areas.read(cx);
+        super::sidebar_model::terminal_row(
+            areas.terminals.as_deref(),
+            areas.failed.contains(&Area::Terminal),
+            self.stores.sections.read(cx).last_terminal(),
+        )
+    }
+
+    /// A Terminal row chosen with nothing to open says why, in the old
+    /// section's words: the servers could not be read (Try Again, and read
+    /// again now), or none can be opened outside a chat. While they are
+    /// read the row itself says so.
+    fn say_why_not(&mut self, row: TopRow, cx: &mut Context<Self>) {
+        if row != TopRow::Terminal {
+            return;
+        }
+        let l = cx.l10n().clone();
+        match self.terminal_row(cx) {
+            TerminalRow::Failed => {
+                let areas = self.stores.areas.clone();
+                let retry = crate::stores::toasts::Retry::new(move |cx| {
+                    areas.update(cx, |a, cx| a.refresh(Area::Terminal, cx))
+                });
+                self.stores.toasts.update(cx, |t, cx| {
+                    t.show_with_retry(
+                        NoticeLevel::Error,
+                        area_hint_text(Area::Terminal, AreaHint::Failed, &l),
+                        Some(retry),
+                        cx,
+                    )
+                });
+                self.stores
+                    .areas
+                    .update(cx, |a, cx| a.refresh(Area::Terminal, cx));
+            }
+            TerminalRow::NoneToOpen => self.toast(
+                NoticeLevel::Info,
+                area_hint_text(Area::Terminal, AreaHint::Empty, &l),
+                cx,
+            ),
+            TerminalRow::Opens(_) | TerminalRow::Reading => {}
         }
     }
 
     /// A top row's click or Return: New Chat starts one; a destination
-    /// opens its pane (Terminal, with none to open yet, reads the servers
-    /// again).
+    /// opens its pane, or says why it can't.
     pub fn activate_top(&mut self, row: TopRow, window: &mut Window, cx: &mut Context<Self>) {
         if row == TopRow::NewChat {
             window.dispatch_action(Box::new(NewChat), cx);
             return;
         }
-        self.open_top(row, cx);
-    }
-
-    /// Opens destination `row`'s pane.
-    fn open_top(&mut self, row: TopRow, cx: &mut Context<Self>) {
-        match self.top_item(row, cx) {
-            Some(item) => self.open_hermes_item(item, cx),
-            None if row == TopRow::Terminal => self
-                .stores
-                .areas
-                .update(cx, |a, cx| a.refresh(Area::Terminal, cx)),
-            None => {}
+        if !self.open_top(row, cx) {
+            self.say_why_not(row, cx);
         }
     }
 
-    /// Go › a destination (⌘1…): its pane opened, the list focused with
-    /// the keyboard on its row.
+    /// Opens destination `row`'s pane, if it has one to open now (an arrow
+    /// passing over a Terminal row with none says nothing).
+    fn open_top(&mut self, row: TopRow, cx: &mut Context<Self>) -> bool {
+        match self.top_item(row, cx) {
+            Some(item) => {
+                self.open_hermes_item(item, cx);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Go › a destination (⌘1…): its pane opened (or why not said), the
+    /// keyboard on its row.
     pub fn go_to_top(&mut self, row: TopRow, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_top(row, cx);
-        self.list_focus.focus(window, cx);
+        if !self.open_top(row, cx) {
+            self.say_why_not(row, cx);
+        }
+        self.top_focus.focus(window, cx);
         self.cursor = Some(KeyRow::Top(row));
         cx.notify();
     }
@@ -1055,16 +1117,16 @@ impl SidebarView {
 
     /// Opens the area holding `item` and scrolls to its row.
     fn reveal_item(&mut self, item: AreaItem, cx: &mut Context<Self>) {
-        let listed = match &item {
-            AreaItem::Note(id) => self
-                .stores
-                .areas
-                .read(cx)
-                .note(id)
-                .is_some_and(|n| n.pinned),
-            other => TopRow::of_item(other).is_none(),
-        };
-        if !listed {
+        self.pending_note_reveal = None;
+        if let AreaItem::Note(id) = &item
+            && self.stores.areas.read(cx).notes.is_none()
+        {
+            // Whether it is pinned (and has a row) is known once the notes
+            // are listed.
+            self.pending_note_reveal = Some((self.account.clone(), id.clone()));
+            return;
+        }
+        if !self.lives_in_list(&item, cx) {
             return;
         }
         let area = item.area();
@@ -1095,6 +1157,48 @@ impl SidebarView {
             }
         }
         cx.notify();
+    }
+
+    /// The notes are listed: a note opened before them is revealed if it is
+    /// pinned (its row the cursor's) and still shown in the same account;
+    /// otherwise the Notes row stays its place.
+    fn resume_note_reveal(&mut self, cx: &mut Context<Self>) {
+        if self.stores.areas.read(cx).notes.is_none() {
+            return;
+        }
+        let Some((account, id)) = self.pending_note_reveal.take() else {
+            return;
+        };
+        let item = AreaItem::Note(id);
+        let shown = self.stores.navigation.read(cx).selected_item() == Some(&item);
+        if account != self.account || !shown || !self.lives_in_list(&item, cx) {
+            return;
+        }
+        if matches!(self.cursor, Some(KeyRow::Top(_))) || self.cursor.is_none() {
+            self.cursor = Some(KeyRow::Item(item.clone()));
+        }
+        self.reveal_item(item, cx);
+    }
+
+    /// Whether `item` has a row in the list, drawn now or once revealed:
+    /// any item of a section, and a pinned note; not a pane a top row
+    /// opens (every note, a note no section lists, the workspace, the
+    /// calendar, scheduled tasks, a terminal).
+    fn lives_in_list(&self, item: &AreaItem, cx: &App) -> bool {
+        match item {
+            AreaItem::Note(id) => self
+                .stores
+                .areas
+                .read(cx)
+                .note(id)
+                .is_some_and(|n| n.pinned),
+            other => TopRow::of_item(other).is_none(),
+        }
+    }
+
+    /// Whether `item` is the cursor's own row rather than a top row's.
+    fn has_row(&self, item: &AreaItem, cx: &App) -> bool {
+        index_of(&self.rows, &KeyRow::Item(item.clone())).is_some() || self.lives_in_list(item, cx)
     }
 
     /// Go › a section (⌘1…): the area opened and scrolled to, the list
@@ -2765,6 +2869,11 @@ impl SidebarView {
     fn top_rows(&mut self, top: &[TopRow], t: &ConduitTheme, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.l10n().clone();
         let new_chat_keys = conduit_components::views::focus::hints(cx).new_chat.clone();
+        // The Terminal row says while its servers are read, as Load More
+        // does, and that they could not be (a click offers Try Again).
+        let terminal = top
+            .contains(&TopRow::Terminal)
+            .then(|| self.terminal_row(cx));
         let rows: Vec<AnyElement> = top
             .iter()
             .map(|&row| {
@@ -2774,8 +2883,18 @@ impl SidebarView {
                     id: id.clone().into(),
                     icon: top_icon(row),
                     title: top_label(row, &l).into(),
-                    trailing: None,
-                    description: None,
+                    trailing: match (row, &terminal) {
+                        (TopRow::Terminal, Some(TerminalRow::Reading)) => {
+                            Some(l.loading_short().into())
+                        }
+                        _ => None,
+                    },
+                    description: match (row, &terminal) {
+                        (TopRow::Terminal, Some(TerminalRow::Failed)) => {
+                            Some(area_hint_text(Area::Terminal, AreaHint::Failed, &l).into())
+                        }
+                        _ => None,
+                    },
                     pinned: false,
                     emphasized: false,
                 };
@@ -2803,6 +2922,11 @@ impl SidebarView {
         div()
             .id("sidebar-top-rows")
             .role(Role::Tree)
+            .key_context(SIDEBAR_LIST_CONTEXT)
+            .track_focus(&self.top_focus)
+            .on_key_down(
+                cx.listener(|this, ev: &KeyDownEvent, window, cx| this.on_list_key(ev, window, cx)),
+            )
             .aria_label(SharedString::from(l.desktop_sidebar_quick_access()))
             .flex_none()
             .px(px(10.))
@@ -2815,6 +2939,56 @@ impl SidebarView {
     }
 
     // The keyboard.
+
+    /// Whether the keyboard is in the source list: on the list, or on
+    /// the top rows above it.
+    pub fn list_has_focus(&self, window: &Window) -> bool {
+        self.list_focus.is_focused(window) || self.top_focus.is_focused(window)
+    }
+
+    /// Focus follows the cursor between the top rows' group and the list,
+    /// while the keyboard is in either.
+    fn hand_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.list_has_focus(window) {
+            return;
+        }
+        let owner = match self.cursor {
+            Some(KeyRow::Top(_)) => &self.top_focus,
+            _ => &self.list_focus,
+        };
+        if !owner.is_focused(window) {
+            owner.clone().focus(window, cx);
+        }
+    }
+
+    /// A key down in the list or on the top rows.
+    fn on_list_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A row's name field passes on the keys it has no use for
+        // (Return, ↑ and ↓, ← at its start): they are not the list's.
+        if !self.list_has_focus(window) {
+            return;
+        }
+        let k = &ev.keystroke;
+        let m = &k.modifiers;
+        if m.shift && !(m.platform || m.alt || m.control) {
+            if let Some(key) = ListKey::from_key(&k.key) {
+                self.extend(key, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if m.platform || m.alt || m.control || m.shift {
+            return;
+        }
+        if let Some(key) = ListKey::from_key(&k.key) {
+            self.key(key, cx);
+            self.hand_focus(window, cx);
+            cx.stop_propagation();
+        } else if k.key == "enter" {
+            self.confirm(window, cx);
+            cx.stop_propagation();
+        }
+    }
 
     /// The list's one selection: while it has focus, the row the arrows
     /// stand on (a folder or footer row too); otherwise the open chat.
@@ -2836,11 +3010,9 @@ impl SidebarView {
     /// The row standing for what the main window shows.
     fn open_row(&self, cx: &App) -> Option<KeyRow> {
         let top = self.top(cx);
-        row_of_selection(
-            self.stores.navigation.read(cx).selection(),
-            &self.rows,
-            &top,
-        )
+        row_of_selection(self.stores.navigation.read(cx).selection(), &top, &|item| {
+            self.has_row(item, cx)
+        })
         .map(|row| {
             // A Bot Chat (a session no list shows) is its bot's row.
             match &row {
@@ -3087,8 +3259,7 @@ impl SidebarView {
             let open = self.open_row(cx);
             self.cursor = match open {
                 Some(row @ KeyRow::Top(_)) => Some(row),
-                open => initial_cursor(&self.rows, open.as_ref())
-                    .or_else(|| top.first().copied().map(KeyRow::Top)),
+                open => initial_cursor(&self.rows, open.as_ref()),
             };
         }
     }
@@ -5060,9 +5231,17 @@ impl Render for SidebarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let started = std::time::Instant::now();
         self.rebuild_if_needed(cx);
-        let focused = self.list_focus.is_focused(window);
+        let focused = self.list_has_focus(window);
         if focused && !self.list_focused {
             self.ensure_cursor(cx);
+        }
+        // Tab into the list with the cursor on a top row (the pane open is
+        // one), or a click on one: focus goes where the cursor is.
+        if focused {
+            let on_top = matches!(self.cursor, Some(KeyRow::Top(_)));
+            if on_top != self.top_focus.is_focused(window) {
+                cx.defer_in(window, |this, window, cx| this.hand_focus(window, cx));
+            }
         }
         self.list_focused = focused;
         self.selected_row = self.selection(cx);
@@ -5113,32 +5292,9 @@ impl Render for SidebarView {
             // A click opens a row without taking focus from the composer;
             // Tab is the way in, as in a source list.
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                // A row's name field passes on the keys it has no use for
-                // (Return, ↑ and ↓, ← at its start): they are not the list's.
-                if !this.list_focus.is_focused(window) {
-                    return;
-                }
-                let k = &ev.keystroke;
-                let m = &k.modifiers;
-                if m.shift && !(m.platform || m.alt || m.control) {
-                    if let Some(key) = ListKey::from_key(&k.key) {
-                        this.extend(key, cx);
-                        cx.stop_propagation();
-                    }
-                    return;
-                }
-                if m.platform || m.alt || m.control || m.shift {
-                    return;
-                }
-                if let Some(key) = ListKey::from_key(&k.key) {
-                    this.key(key, cx);
-                    cx.stop_propagation();
-                } else if k.key == "enter" {
-                    this.confirm(window, cx);
-                    cx.stop_propagation();
-                }
-            }))
+            .on_key_down(
+                cx.listener(|this, ev: &KeyDownEvent, window, cx| this.on_list_key(ev, window, cx)),
+            )
             // ⌘⌫ (Chat › Delete…) on the row the keyboard is on: a chat, or
             // the account's own folder (Delete Folder…, which asks first).
             .on_action(cx.listener(|this, _: &DeleteChat, window, cx| {
@@ -6260,6 +6416,260 @@ mod selection_tests {
         view.read_with(vcx, |s, _| {
             assert_eq!(s.cursor, Some(KeyRow::Top(TopRow::NewChat)));
         });
+    }
+
+    /// GPUI reports a row as the screen reader's focus (its active
+    /// descendant) only while the focused element holds it: the keyboard
+    /// crossing onto the top rows takes focus there, and back into the
+    /// list takes it back, by ↑, Home, Go and ↓ alike.
+    #[gpui_kit::test]
+    fn the_focus_follows_the_keyboard_onto_the_top_rows_and_back(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        main_with(
+            &stores,
+            conduit_protocol::Capabilities {
+                notes: true,
+                calendar: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        view.update(vcx, |s, cx| s.rebuild_if_needed(cx));
+        view.update_in(vcx, |s, window, cx| window.focus(&s.list_focus, cx));
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        view.update(vcx, |s, _| {
+            s.cursor = Some(KeyRow::Folder("recipes".into()))
+        });
+        // Which element has focus: the list, or the top rows' group.
+        let owner = |vcx: &mut VisualTestContext| {
+            view.update_in(vcx, |s, window, _| {
+                (s.list_focus.is_focused(window), s.cursor.clone())
+            })
+        };
+        vcx.simulate_keystrokes("up");
+        vcx.run_until_parked();
+        assert_eq!(
+            owner(vcx),
+            (false, Some(KeyRow::Top(TopRow::Calendar))),
+            "↑ onto a top row left focus on the list"
+        );
+        vcx.simulate_keystrokes("down");
+        vcx.run_until_parked();
+        assert_eq!(owner(vcx), (true, Some(KeyRow::Folder("recipes".into()))));
+        vcx.simulate_keystrokes("home");
+        vcx.run_until_parked();
+        assert_eq!(owner(vcx), (false, Some(KeyRow::Top(TopRow::NewChat))));
+        view.update_in(vcx, |s, window, cx| s.go_to_area(Area::Chats, window, cx));
+        vcx.run_until_parked();
+        assert!(owner(vcx).0, "Go to the list's section left focus above it");
+        view.update_in(vcx, |s, window, cx| s.go_to_top(TopRow::Notes, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(owner(vcx), (false, Some(KeyRow::Top(TopRow::Notes))));
+    }
+
+    /// The Terminal row with nothing to open says why, as the old Terminal
+    /// section did: the servers could not be read (Try Again, and read
+    /// again), or none opens outside a chat; while they are read it says
+    /// so on the row and a click is quiet.
+    #[gpui_kit::test]
+    fn a_terminal_row_with_nothing_to_open_says_why(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        main_with(
+            &stores,
+            conduit_protocol::Capabilities {
+                terminal: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        let toasts = |vcx: &mut VisualTestContext| {
+            stores.toasts.read_with(vcx, |t, _| {
+                t.toasts
+                    .iter()
+                    .map(|t| (t.level, t.message.clone(), t.retry.is_some()))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let click = |vcx: &mut VisualTestContext| {
+            view.update_in(vcx, |s, window, cx| {
+                s.activate_top(TopRow::Terminal, window, cx)
+            });
+            vcx.run_until_parked();
+        };
+        let l = crate::l10n::L10n::new("en");
+        // Being read: the row says so; a click says nothing more.
+        stores.areas.update(vcx, |a, _| {
+            a.terminals = None;
+            a.failed.remove(&Area::Terminal);
+        });
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.terminal_row(cx), TerminalRow::Reading)
+        });
+        click(vcx);
+        assert!(toasts(vcx).is_empty());
+        // Could not be read: the old section's words, with Try Again.
+        stores.areas.update(vcx, |a, _| {
+            a.terminals = None;
+            a.failed.insert(Area::Terminal);
+        });
+        click(vcx);
+        assert_eq!(
+            toasts(vcx),
+            [(NoticeLevel::Error, l.desktop_action_failed(), true)]
+        );
+        // Every server needs a saved chat: the old section's empty line.
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        stores.areas.update(vcx, |a, _| {
+            a.failed.remove(&Area::Terminal);
+            a.terminals = Some(vec![conduit_protocol::TerminalServerDto {
+                id: "per-chat".into(),
+                name: "Per chat".into(),
+                kind: "system".into(),
+                requires_saved_chat: true,
+                device: false,
+            }]);
+        });
+        click(vcx);
+        assert_eq!(
+            toasts(vcx),
+            [(NoticeLevel::Info, l.terminal_no_servers_configured(), false)]
+        );
+        stores
+            .navigation
+            .read_with(vcx, |n, _| assert_eq!(n.selected_item(), None));
+    }
+
+    /// A note opened (by a link) before the notes are listed: revealed
+    /// once the list says it is pinned, its row the cursor's; left to the
+    /// Notes row when it is not; and never revealed in another account.
+    #[gpui_kit::test]
+    fn a_note_opened_before_the_list_is_revealed_once_it_is_known_pinned(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        main_with(
+            &stores,
+            conduit_protocol::Capabilities {
+                notes: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        let note = |id: &str, pinned: bool| -> conduit_protocol::NoteSummary {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "title": id, "updatedAtMs": 1, "pinned": pinned,
+            }))
+            .unwrap()
+        };
+        let listed = |vcx: &mut VisualTestContext| {
+            stores.areas.update(vcx, |a, cx| {
+                let mut notes: Vec<_> = (1..=6).map(|i| note(&format!("p{i}"), true)).collect();
+                notes.push(note("loose", false));
+                a.notes = Some(notes);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        let unlist = |vcx: &mut VisualTestContext| {
+            stores.areas.update(vcx, |a, cx| {
+                a.notes = None;
+                cx.notify();
+            });
+        };
+        let open = |id: &str, vcx: &mut VisualTestContext| {
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open_item(AreaItem::Note(id.into()), cx));
+            vcx.run_until_parked();
+        };
+        let shows_all = |vcx: &mut VisualTestContext| {
+            stores
+                .sections
+                .read_with(vcx, |s, _| s.shows_all(Area::Notes.id()))
+        };
+        // Pinned, past the first five: revealed when the list comes.
+        unlist(vcx);
+        open("p6", vcx);
+        assert!(!shows_all(vcx));
+        listed(vcx);
+        assert!(shows_all(vcx), "the pinned note was never revealed");
+        view.read_with(vcx, |s, _| {
+            assert_eq!(s.cursor, Some(KeyRow::Item(AreaItem::Note("p6".into()))));
+            assert_eq!(s.pending_note_reveal, None);
+        });
+        // Not pinned: the Notes row is its place.
+        stores
+            .sections
+            .update(vcx, |s, cx| s.set_show_all(Area::Notes.id(), false, cx));
+        unlist(vcx);
+        open("loose", vcx);
+        listed(vcx);
+        assert!(!shows_all(vcx));
+        view.read_with(vcx, |s, _| {
+            assert_eq!(s.cursor, Some(KeyRow::Top(TopRow::Notes)));
+            assert_eq!(s.pending_note_reveal, None);
+        });
+        // Asked in one account, listed in another: nothing revealed.
+        unlist(vcx);
+        open("p6", vcx);
+        stores.accounts.update(vcx, |a, cx| {
+            a.adopt(list(vec![account("b", "Blake", true, true)]), cx)
+        });
+        vcx.run_until_parked();
+        listed(vcx);
+        assert!(!shows_all(vcx), "another account's list revealed the note");
+    }
+
+    /// A pinned note opened while its row is hidden (its section closed,
+    /// or past the first five) keeps the keyboard on its own row, which
+    /// the reveal brings: the Notes row is only for a note no section
+    /// lists.
+    #[gpui_kit::test]
+    fn a_pinned_note_opened_out_of_sight_keeps_its_own_row(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        main_with(
+            &stores,
+            conduit_protocol::Capabilities {
+                notes: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        let note = |id: &str, pinned: bool| -> conduit_protocol::NoteSummary {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "title": id, "updatedAtMs": 1, "pinned": pinned,
+            }))
+            .unwrap()
+        };
+        stores.areas.update(vcx, |a, _| {
+            let mut notes: Vec<_> = (1..=6).map(|i| note(&format!("p{i}"), true)).collect();
+            notes.push(note("loose", false));
+            a.notes = Some(notes);
+        });
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        let open = |item: AreaItem, vcx: &mut VisualTestContext| {
+            stores.navigation.update(vcx, |n, cx| n.open_item(item, cx));
+            vcx.run_until_parked();
+            view.update(vcx, |s, cx| s.rebuild_if_needed(cx));
+            view.read_with(vcx, |s, _| s.cursor.clone())
+        };
+        let item = |id: &str| AreaItem::Note(id.into());
+        // The sixth pinned note: past the first five.
+        assert_eq!(open(item("p6"), vcx), Some(KeyRow::Item(item("p6"))));
+        view.read_with(vcx, |s, _| {
+            assert!(index_of(&s.rows, &KeyRow::Item(item("p6"))).is_some());
+        });
+        // A pinned note in a closed section.
+        stores
+            .sections
+            .update(vcx, |s, cx| s.set_collapsed(Area::Notes.id(), true, cx));
+        assert_eq!(open(item("p2"), vcx), Some(KeyRow::Item(item("p2"))));
+        stores
+            .sections
+            .read_with(vcx, |s, _| assert!(!s.is_collapsed(Area::Notes.id())));
+        // A note no section lists: the Notes row.
+        assert_eq!(open(item("loose"), vcx), Some(KeyRow::Top(TopRow::Notes)));
     }
 
     #[test]

@@ -105,19 +105,21 @@ impl KeyRow {
     }
 }
 
-/// The row standing for `selection`: its own when `rows` list it, else
-/// the top row whose pane shows it (every note, a workspace section, the
+/// The row standing for `selection`: its own when the item has a row in
+/// the list, now or once revealed (`has_row`: a pinned note in a closed
+/// section or past the first five), else the top row whose pane shows it
+/// (every note, a note no section lists, a workspace section, the
 /// calendar, scheduled tasks, a terminal), when `top` holds that row.
 pub fn row_of_selection(
     selection: &Selection,
-    rows: &[SidebarItem],
     top: &[TopRow],
+    has_row: &dyn Fn(&AreaItem) -> bool,
 ) -> Option<KeyRow> {
     let row = KeyRow::of_selection(selection)?;
     let KeyRow::Item(item) = &row else {
         return Some(row);
     };
-    if index_of(rows, &row).is_some() {
+    if has_row(item) {
         return Some(row);
     }
     match TopRow::of_item(item).filter(|t| top.contains(t)) {
@@ -894,7 +896,12 @@ mod tests {
         use TopRow::*;
         let r = area_rows();
         let top = [NewChat, Notes, Workspace];
-        let of = |item: AreaItem| row_of_selection(&Selection::Area(item), &r, &top);
+        // n1 is listed; p7 is pinned past the rows drawn (it will be).
+        let has_row = |item: &AreaItem| {
+            index_of(&r, &KeyRow::Item(item.clone())).is_some()
+                || *item == AreaItem::Note("p7".into())
+        };
+        let of = |item: AreaItem| row_of_selection(&Selection::Area(item), &top, &has_row);
         assert_eq!(of(AreaItem::AllNotes), Some(KeyRow::Top(Notes)));
         assert_eq!(
             of(AreaItem::Workspace(
@@ -908,6 +915,10 @@ mod tests {
             Some(KeyRow::Item(AreaItem::Note("n1".into())))
         );
         assert_eq!(of(AreaItem::Note("n9".into())), Some(KeyRow::Top(Notes)));
+        assert_eq!(
+            of(AreaItem::Note("p7".into())),
+            Some(KeyRow::Item(AreaItem::Note("p7".into())))
+        );
         // No Calendar row: no stand-in.
         assert_eq!(
             of(AreaItem::Calendar),
@@ -915,7 +926,7 @@ mod tests {
         );
         // A new chat selects no row (New Chat is a command).
         assert_eq!(
-            row_of_selection(&Selection::New { temporary: false }, &r, &top),
+            row_of_selection(&Selection::New { temporary: false }, &top, &has_row),
             None
         );
     }

@@ -421,17 +421,6 @@ pub fn list_areas(areas: &[Area], notes: Option<&[NoteSummary]>) -> Vec<Area> {
         .collect()
 }
 
-/// What Go's sections (⌘1…) name, top to bottom: the destinations' rows,
-/// then the list's sections (the Notes section is the Notes row's).
-pub fn go_order(areas: &[Area]) -> Vec<Area> {
-    TopRow::DESTINATIONS
-        .into_iter()
-        .filter_map(TopRow::area)
-        .chain([Area::Chats, Area::Hermes, Area::Channels])
-        .filter(|area| areas.contains(area))
-        .collect()
-}
-
 /// The section the Workspace row opens: the one last opened while the
 /// account may still manage it, else the first it may.
 pub fn workspace_target(
@@ -459,6 +448,35 @@ pub fn terminal_target(
         .and_then(|id| page.iter().find(|t| t.id == id))
         .or_else(|| page.first())
         .map(|t| t.id.clone())
+}
+
+/// What the Terminal row can do now, as the old Terminal section showed
+/// it: open a server, or say the list is being read, could not be read,
+/// or holds no server the page can open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TerminalRow {
+    Opens(String),
+    Reading,
+    /// The list could not be read (and none is held): Try Again.
+    Failed,
+    /// Listed, but every server needs a saved chat (the composer's only),
+    /// or there are none: the old section's empty line.
+    NoneToOpen,
+}
+
+/// [`TerminalRow`] for the servers listed (`None`: not read yet),
+/// whether the last read failed, and the server opened last.
+pub fn terminal_row(
+    terminals: Option<&[TerminalServerDto]>,
+    failed: bool,
+    remembered: Option<&str>,
+) -> TerminalRow {
+    match terminal_target(terminals, remembered) {
+        Some(id) => TerminalRow::Opens(id),
+        None if terminals.is_some() => TerminalRow::NoneToOpen,
+        None if failed => TerminalRow::Failed,
+        None => TerminalRow::Reading,
+    }
 }
 
 /// How many items a long area lists before its Show All row, as Finder's
@@ -1865,6 +1883,19 @@ mod tests {
         );
         assert_eq!(terminal_target(Some(&only_chats), None), None);
         assert_eq!(terminal_target(None, Some("box")), None);
+        // What the row says when there is nothing to open, as the old
+        // section did: reading, Try Again, or its empty line.
+        assert_eq!(
+            terminal_row(Some(&both), false, Some("lab")),
+            TerminalRow::Opens("lab".into())
+        );
+        assert_eq!(terminal_row(None, false, None), TerminalRow::Reading);
+        assert_eq!(terminal_row(None, true, Some("box")), TerminalRow::Failed);
+        assert_eq!(
+            terminal_row(Some(&only_chats), false, None),
+            TerminalRow::NoneToOpen
+        );
+        assert_eq!(terminal_row(Some(&[]), true, None), TerminalRow::NoneToOpen);
     }
 
     #[test]
@@ -2142,7 +2173,8 @@ mod tests {
     }
 
     /// Each setup's top rows, list sections and Go sections (⌘1…), from
-    /// the capabilities the daemon reports for it.
+    /// the capabilities the daemon reports for it. Go keeps 0.2.0's order
+    /// (the areas' own), so each number names what it named before.
     #[test]
     fn each_setup_has_its_top_rows_list_and_go_sections() {
         use crate::stores::areas::visible_areas;
@@ -2195,13 +2227,13 @@ mod tests {
                 ],
                 vec![Area::Chats, Area::Channels],
                 vec![
+                    Area::Chats,
                     Area::Notes,
+                    Area::Terminal,
+                    Area::Channels,
                     Area::Workspace,
                     Area::Calendar,
                     Area::Automations,
-                    Area::Terminal,
-                    Area::Chats,
-                    Area::Channels,
                 ],
             ),
             (
@@ -2209,7 +2241,7 @@ mod tests {
                 &user,
                 vec![NewChat, Calendar],
                 vec![Area::Chats, Area::Channels],
-                vec![Area::Calendar, Area::Chats, Area::Channels],
+                vec![Area::Chats, Area::Channels, Area::Calendar],
             ),
             (
                 "both",
@@ -2224,14 +2256,14 @@ mod tests {
                 ],
                 vec![Area::Chats, Area::Hermes, Area::Channels],
                 vec![
+                    Area::Chats,
+                    Area::Hermes,
                     Area::Notes,
+                    Area::Terminal,
+                    Area::Channels,
                     Area::Workspace,
                     Area::Calendar,
                     Area::Automations,
-                    Area::Terminal,
-                    Area::Chats,
-                    Area::Hermes,
-                    Area::Channels,
                 ],
             ),
             (
@@ -2253,7 +2285,7 @@ mod tests {
             let areas = visible_areas(caps);
             assert_eq!(top_rows(&areas), top, "{setup}: top rows");
             assert_eq!(list_areas(&areas, Some(&unpinned)), list, "{setup}: list");
-            assert_eq!(go_order(&areas), go, "{setup}: Go");
+            assert_eq!(areas, go, "{setup}: Go");
             assert!(go.len() <= crate::actions::GO_SECTIONS, "{setup}: ⌘9");
         }
         // The Notes section shows while a note is pinned, after Chats.

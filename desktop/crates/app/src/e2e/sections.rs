@@ -429,6 +429,13 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         cx.update(cursor) == Some(KeyRow::Top(TopRow::Terminal))
             && matches!(cx.update(selection), Selection::Area(AreaItem::Terminal(_))),
     );
+    let up_ax = ax(main, "sections-top-row-focus", dir, cx).await;
+    pass &= ok(
+        "the screen reader's focus follows ↑ onto the Terminal row",
+        up_ax
+            .iter()
+            .any(|c| c.starts_with("TreeItem:Terminal") && c.contains("focused")),
+    );
     press(main, "home", cx);
     settle(cx, 200).await;
     pass &= ok(
@@ -495,9 +502,24 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     cx.update(|cx| dispatch(Box::new(crate::actions::GoToSection { index: 1 }), main, cx));
     settle(cx, 300).await;
     pass &= ok(
-        "⌘1 goes to the first destination, Notes, and opens every note",
+        "⌘1 goes to the first section, Chats, as in 0.2.0",
+        cx.update(cursor) == Some(KeyRow::Area(Area::Chats)),
+    );
+    // Notes keeps ⌘2 and opens every note, with the keyboard (and the
+    // screen reader's focus) on its row.
+    cx.update(|cx| dispatch(Box::new(crate::actions::GoToSection { index: 2 }), main, cx));
+    settle(cx, 300).await;
+    pass &= ok(
+        "⌘2 opens every note, the keyboard on the Notes row",
         cx.update(cursor) == Some(KeyRow::Top(TopRow::Notes))
             && cx.update(selection) == Selection::Area(AreaItem::AllNotes),
+    );
+    let go_ax = ax(main, "sections-go-notes", dir, cx).await;
+    pass &= ok(
+        "the screen reader's focus is on the Notes row",
+        go_ax
+            .iter()
+            .any(|c| c.starts_with("TreeItem:Notes") && c.contains("focused")),
     );
 
     // ── Lists follow notes.changed and channels.changed ───────────────

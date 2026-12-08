@@ -1299,18 +1299,18 @@ fn format_menu(l10n: &L10n) -> Menu {
     ])
 }
 
-/// The Go menu, as Finder's: Back and Forward, then the sidebar's
-/// destinations and sections top to bottom, ⌘1 for the first.
+/// The Go menu, as Finder's: Back and Forward, then each area the account
+/// has, in 0.2.0's order (a destination that is a top row now keeps its
+/// number), ⌘1 for the first.
 fn go_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
     let mut items = vec![
         MenuItem::action(l10n.desktop_menu_back(), GoBack).disabled(!state.can_go_back),
         MenuItem::action(l10n.desktop_menu_forward(), GoForward).disabled(!state.can_go_forward),
     ];
-    let order = crate::views::sidebar_model::go_order(&state.areas);
-    if !order.is_empty() {
+    if !state.areas.is_empty() {
         items.push(MenuItem::separator());
     }
-    for (i, area) in order.iter().take(GO_SECTIONS).enumerate() {
+    for (i, area) in state.areas.iter().take(GO_SECTIONS).enumerate() {
         items.push(MenuItem::action(
             crate::views::sidebar::area_label(*area, l10n),
             GoToSection { index: i + 1 },
@@ -1898,11 +1898,11 @@ mod tests {
         };
         let menus = build_menus(&l, &state);
         let go = menu(&menus, "Go");
-        // The sidebar top to bottom: its destinations' rows, then its list.
+        // 0.2.0's order, the top rows' destinations among the sections.
         assert_eq!(
             titles(go),
             [
-                "Back", "Forward", "—", "Notes", "Calendar", "Chats", "Channels", "—", focus[0],
+                "Back", "Forward", "—", "Chats", "Notes", "Channels", "Calendar", "—", focus[0],
                 focus[1]
             ]
         );
