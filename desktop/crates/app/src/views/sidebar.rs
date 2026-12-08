@@ -4431,6 +4431,9 @@ impl SidebarView {
                 list.update(cx, |c, cx| c.move_to(&id, None, cx)).detach();
             }
             ChatCommand::Select => {
+                // The checkboxes are in the account's list (a switch ends
+                // a selection, so first).
+                self.show_history(History::Chats, cx);
                 self.selecting = Some(BTreeSet::from([id]));
                 self.checkboxes = true;
                 cx.notify();
@@ -4492,11 +4495,22 @@ impl SidebarView {
             .detach();
     }
 
-    /// Starts renaming `chat_id` in place.
+    /// Starts renaming `chat_id` in its row, which is shown first (the
+    /// account's list, the folders around it).
     pub fn start_rename(&mut self, chat_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(chat) = self.stores.chat_list.read(cx).find(chat_id).cloned() else {
             return;
         };
+        self.show_history(History::Chats, cx);
+        self.reveal(chat_id.to_string(), cx);
+        self.rebuild_if_needed(cx);
+        // No row to draw the field in: nothing, rather than a field nobody
+        // sees with the keyboard in it.
+        if !self.rows.iter().any(|r| r.chat_id() == Some(chat_id)) {
+            return;
+        }
+        self.pending_reveal = None;
+        self.reveal_row(|r| r.chat_id() == Some(chat_id));
         self.edit_name(
             NameTarget::Chat(chat_id.to_string()),
             chat.title,
@@ -4542,6 +4556,8 @@ impl SidebarView {
         if !self.can_make_folders(cx) {
             return;
         }
+        // Folders are in the account's list.
+        self.show_history(History::Chats, cx);
         // Search hides the folders; the new one is made in the list.
         if self.stores.chat_list.read(cx).is_searching() {
             self.search.update(cx, |s, cx| s.set_value("", window, cx));
@@ -7178,6 +7194,65 @@ mod selection_tests {
                 "{:?}",
                 s.cursor()
             );
+        });
+    }
+
+    /// File › New Folder from Hermes's side: the account's list shows
+    /// first, with the new folder's row, never a name field nobody sees
+    /// holding the keyboard.
+    #[gpui_kit::test]
+    fn new_folder_from_hermes_side_shows_the_accounts_list(cx: &mut TestAppContext) {
+        let (_stores, view, vcx) = two_histories(cx);
+        view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+        drawn(&view, vcx);
+        view.update_in(vcx, |s, window, cx| s.start_new_folder(None, window, cx));
+        let rows = drawn(&view, vcx);
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.shown_history(cx), Some(History::Chats));
+            assert!(matches!(
+                s.name_target(),
+                Some(NameTarget::NewFolder { .. })
+            ));
+        });
+        assert!(rows.iter().any(|r| r.starts_with("NewFolder")), "{rows:?}");
+    }
+
+    /// Chat › Rename on the open account chat from Hermes's side: the
+    /// account's list shows first, with the chat's row (far down it), and
+    /// the name field in that row.
+    #[gpui_kit::test]
+    fn rename_from_hermes_side_shows_the_accounts_list(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = two_histories(cx);
+        stores.navigation.update(vcx, |n, cx| n.open("c30", cx));
+        vcx.run_until_parked();
+        view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+        drawn(&view, vcx);
+        view.update_in(vcx, |s, window, cx| s.start_rename("c30", window, cx));
+        let rows = drawn(&view, vcx);
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.shown_history(cx), Some(History::Chats));
+            assert_eq!(s.name_target(), Some(&NameTarget::Chat("c30".into())));
+        });
+        assert!(rows.iter().any(|r| r.contains("\"c30\"")), "{rows:?}");
+    }
+
+    /// Select Chats… on the open account chat from Hermes's side: the
+    /// account's list shows, with its checkboxes and the chat chosen, never
+    /// a choice in a list nobody sees that Delete… would then act on.
+    #[gpui_kit::test]
+    fn select_chats_from_hermes_side_shows_the_accounts_list(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = two_histories(cx);
+        stores.navigation.update(vcx, |n, cx| n.open("c4", cx));
+        vcx.run_until_parked();
+        view.update(vcx, |s, cx| s.show_history(History::Hermes, cx));
+        drawn(&view, vcx);
+        view.update_in(vcx, |s, window, cx| {
+            s.run("c4", ChatCommand::Select, window, cx)
+        });
+        drawn(&view, vcx);
+        view.read_with(vcx, |s, cx| {
+            assert_eq!(s.shown_history(cx), Some(History::Chats));
+            assert_eq!(s.selecting, Some(BTreeSet::from(["c4".to_string()])));
         });
     }
 
