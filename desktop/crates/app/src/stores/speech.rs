@@ -706,7 +706,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 }
                 _ => {}
             },
-            ConnectionEvent::LocalDataReset { .. } => {}
+            ConnectionEvent::LocalDataReset { .. } | ConnectionEvent::Reachable => {}
         }
     })
     .detach();

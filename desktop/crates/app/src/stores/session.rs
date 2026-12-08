@@ -404,6 +404,14 @@ impl SessionStore {
         }
     }
 
+    /// The network came back, or the machine woke: `system.capabilities`
+    /// is asked once more if its last read failed (none is out then).
+    pub fn read_failed_again(&mut self, cx: &mut Context<Self>) {
+        if self.capabilities_failed {
+            self.refresh_capabilities(cx);
+        }
+    }
+
     /// Asks `system.capabilities` again (`capabilities.changed`).
     pub fn refresh_capabilities(&mut self, cx: &mut Context<Self>) {
         if self.capabilities_failed {
