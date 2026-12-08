@@ -956,12 +956,28 @@ final class TurnsService implements ChatTurns, AddressReplies {
     );
     _appChat = session;
     _sessions.insert(0, session);
-    session.subscriptions.add(
+    session.subscriptions.addAll(<ProviderSubscription<Object?>>[
       _container.listen<List<ChatMessage>>(
         chatMessagesProvider,
         (_, _) => _project(session),
       ),
-    );
+      // The app's own queue, as its composer and its turns change it: told
+      // to the windows as a scope's is ([_openSession]). The open chat's
+      // queue, which [_queueState] reads: told once it has followed the
+      // change, never before.
+      _container.listen<ChatDraftQueue?>(
+        activeChatDraftQueueProvider,
+        (_, _) => _publishQueue(session),
+      ),
+      _container.listen<bool>(
+        chatDraftQueueOfferProvider,
+        (_, _) => _publishQueue(session),
+      ),
+      _container.listen<List<QueuedDraftAttachment>>(
+        queuedDraftAttachmentsProvider,
+        (_, _) => _publishQueue(session),
+      ),
+    ]);
     return session;
   }
 
@@ -1074,6 +1090,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // A comparison's answers, its first column the turn, as a window's own
     // comparison is followed ([_maybeStart]).
     final columns = _comparisonColumns(messages, streaming);
+    if (columns.any((c) => _publishedElsewhere(session, chatId, c.id))) {
+      return null;
+    }
     final answer = columns.first;
     // An answer of the turn just followed, still streaming as it was: the
     // same turn. Written again once it had settled (a continuation), it is a
@@ -5310,10 +5329,27 @@ final class TurnsService implements ChatTurns, AddressReplies {
       : movedChatId(_container, chatId);
 
   _ChatSession? _sessionOf(String chatId) {
+    _ChatSession? found;
     for (final session in _sessions) {
-      if (session.chatId == chatId) return session;
+      if (session.chatId != chatId) continue;
+      // A scope still answering in a chat that has since become the app's
+      // open chat publishes that answer, and is stopped, until it ends; the
+      // app's session ([_appChat], first) takes the chat's turns after it.
+      if (!session.root && _busy(session)) return session;
+      found ??= session;
     }
-    return null;
+    return found;
+  }
+
+  /// Whether a session other than [root] publishes, or published, answer
+  /// [answerId] in [chatId]: one answer is told by one session.
+  bool _publishedElsewhere(_ChatSession root, String chatId, String answerId) {
+    for (final other in _sessions) {
+      if (identical(other, root) || other.chatId != chatId) continue;
+      if (other.turn?.answers.contains(answerId) ?? false) return true;
+      if (other.pending?.assistantMessageId == answerId) return true;
+    }
+    return false;
   }
 
   /// [chatId]'s scope, opened with the chat in it; a new one for a new chat.

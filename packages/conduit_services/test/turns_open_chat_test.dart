@@ -14,6 +14,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         durableCompareSend,
         durableSend,
         webSearchEnabledProvider;
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
+    show chatDraftQueueProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelDiscoveryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
@@ -821,6 +823,138 @@ void main() {
       expect(openInApp()!.id, other);
       expect(owui.chats.stored.keys.toSet(), stored);
       expect(heard.where((e) => e.event == ConduitEvents.routeRemap), isEmpty);
+    });
+
+    test('an answer a window started in a chat the app then opens is told '
+        'once', () async {
+      final chatId = await glazeChatOpenInApp();
+      runtime.container.read(activeConversationProvider.notifier).clear();
+
+      // Not the app's open chat: the window's send runs in a scope of its
+      // own.
+      final stream = owui.chats.holdStream = Completer<void>();
+      addTearDown(() {
+        if (!stream.isCompleted) stream.complete();
+      });
+      final accepted = await turns.send(
+        SendTurn(chatId: chatId, model: 'harbor-model', text: 'And then?'),
+      );
+      show(<String>[chatId]);
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnDelta &&
+            e.payload['messageId'] == accepted.assistantMessageId &&
+            '${e.payload['text']}'.isNotEmpty,
+      );
+
+      // The app opens the chat while the answer runs; the window shows it on.
+      runtime.container.invalidate(loadConversationProvider(chatId));
+      runtime.container
+          .read(activeConversationProvider.notifier)
+          .set(
+            await readSettled(
+              runtime.container,
+              loadConversationProvider(chatId).future,
+            ),
+          );
+      show(<String>[chatId]);
+      final writing = Completer<void>();
+      final watch = runtime.container.listen<List<ChatMessage>>(
+        chatMessagesProvider,
+        (_, next) {
+          if (next.any(
+                (m) => m.id == accepted.assistantMessageId && m.isStreaming,
+              ) &&
+              !writing.isCompleted) {
+            writing.complete();
+          }
+        },
+        fireImmediately: true,
+      );
+      // The app shows the answer running too.
+      await writing.future;
+      watch.close();
+      show(<String>[chatId]);
+
+      stream.complete();
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      await turns.settled(chatId);
+      await appIdle(chatId);
+
+      for (final name in <String>[
+        ConduitEvents.turnStarted,
+        ConduitEvents.turnCompleted,
+        ConduitEvents.turnFinished,
+      ]) {
+        expect(
+          heard.where(
+            (e) =>
+                e.event == name &&
+                e.payload['messageId'] == accepted.assistantMessageId,
+          ),
+          hasLength(1),
+          reason: name,
+        );
+      }
+    });
+
+    test('the app\'s own queue changes reach a window that shows its open '
+        'chat', () async {
+      final chatId = await glazeChatOpenInApp();
+      final stream = owui.chats.holdStream = Completer<void>();
+      addTearDown(() {
+        if (!stream.isCompleted) stream.complete();
+      });
+      await sendInApp('And then?');
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnDelta &&
+            '${e.payload['text']}'.isNotEmpty,
+      );
+
+      // Queued in the app's own composer, as its page queues a draft behind
+      // the running answer.
+      expect(
+        runtime.container
+            .read(chatDraftQueueProvider.notifier)
+            .enqueue('And the south side?'),
+        isNotNull,
+      );
+      final queued = QueueState.fromJson(
+        (await hears(
+          (e) =>
+              e.event == ConduitEvents.queueChanged &&
+              ((e.payload['drafts'] as List?) ?? const <Object>[]).isNotEmpty,
+        )).payload,
+      );
+      expect(queued.chatId, chatId);
+      expect(queued.drafts.map((d) => d.text), <String>['And the south side?']);
+
+      // The draft goes out once the answer ends: the queue is empty again.
+      stream.complete();
+      final sentAt = heard.indexWhere(
+        (e) =>
+            e.event == ConduitEvents.queueChanged &&
+            ((e.payload['drafts'] as List?) ?? const <Object>[]).isNotEmpty,
+      );
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.queueChanged &&
+            ((e.payload['drafts'] as List?) ?? const <Object>[]).isEmpty &&
+            heard.indexOf(e) > sentAt,
+      );
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            heard.indexOf(e) > sentAt &&
+            heard.where((f) => f.event == ConduitEvents.turnFinished).length ==
+                2,
+      );
+      await appIdle(chatId);
     });
 
     test('an account change ends what a window showing the open chat is '
