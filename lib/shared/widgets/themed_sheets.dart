@@ -626,6 +626,7 @@ class ConduitModalSheetHeader extends StatelessWidget {
     required this.title,
     required this.titleStyle,
     required this.onClose,
+    this.trailing,
     this.closeTooltip,
     this.onVerticalDragEnd,
   });
@@ -634,6 +635,7 @@ class ConduitModalSheetHeader extends StatelessWidget {
   final String title;
   final TextStyle titleStyle;
   final VoidCallback onClose;
+  final Widget? trailing;
   final String? closeTooltip;
   final GestureDragEndCallback? onVerticalDragEnd;
 
@@ -662,6 +664,10 @@ class ConduitModalSheetHeader extends StatelessWidget {
                     style: titleStyle,
                   ),
                 ),
+                if (trailing != null) ...[
+                  trailing!,
+                  const SizedBox(width: Spacing.xs),
+                ],
                 SheetCloseButton(
                   onPressed: onClose,
                   color: theme.textSecondary,

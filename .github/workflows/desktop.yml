@@ -142,16 +142,17 @@ jobs:
           persist-credentials: false
       # The pub workspace resolves the app's path dependencies too, so the
       # third_party/ submodules are needed for `pub get`.
-      - name: Fetch third_party submodules
-        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          channel: 'stable'
-          cache: true
+      - parallel:
+          - name: Fetch third_party submodules
+            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+            with:
+              channel: 'stable'
+              cache: true
+          - name: Install the pinned Rust toolchain
+            working-directory: desktop
+            run: rustup toolchain install && rustup show active-toolchain
       - run: flutter pub get
-      - name: Install the pinned Rust toolchain
-        working-directory: desktop
-        run: rustup toolchain install && rustup show active-toolchain
       - name: Regenerate the Rust protocol types
         working-directory: packages/conduit_protocol
         run: dart run tool/generate_rust.dart
@@ -243,20 +244,22 @@ jobs:
       # Wayland and Vulkan are loaded at run time and need no headers. The
       # image's Android, .NET and Haskell SDKs make room for the target
       # folder.
-      - name: Install the Linux build dependencies
-        if: runner.os == 'Linux'
-        working-directory: .
-        run: |
-          df -h / | tail -1
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
-            libwayland-dev libfontconfig-dev libfreetype-dev
-          df -h / | tail -1
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install && rustup show active-toolchain
+      - parallel:
+          - name: Install the Linux build dependencies
+            if: runner.os == 'Linux'
+            working-directory: .
+            run: |
+              df -h / | tail -1
+              sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends \
+                libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
+                libwayland-dev libfontconfig-dev libfreetype-dev
+              df -h / | tail -1
+          - name: Install the pinned Rust toolchain
+            run: rustup toolchain install && rustup show active-toolchain
       - name: Restore the Cargo cache
+        id: cargo-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -264,14 +267,41 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             desktop/target
-          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
+          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml', 'desktop/vendor/**') }}
           restore-keys: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-
+      # actions/checkout stamps vendor/gpui-pre with the current clock, which
+      # would otherwise be newer than the restored target/ and force Cargo to
+      # recompile GPUI on every step. Pin vendor/ mtimes to a fixed epoch so an
+      # exact cache hit reuses gpui-pre, and clean gpui-pre on a miss/fallback
+      # so vendor changes always rebuild.
+      - name: Normalize vendored crate timestamps for Cargo cache reuse
+        shell: bash
+        run: |
+          py=python3
+          [ "$RUNNER_OS" = Windows ] && py=python
+          "$py" -c '
+          import os
+          for root, _, files in os.walk("vendor"):
+              for name in files:
+                  os.utime(os.path.join(root, name), (946684800, 946684800))
+          '
+          if [ "${{ steps.cargo-cache.outputs.cache-hit }}" != "true" ] && [ -d target ]; then
+            cargo clean -p gpui-pre
+          fi
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Clippy without the test harness (as a release would build)
         run: cargo clippy -p conduit-desktop --lib --bins --locked -- -D warnings
-      # Every test binary runs, so one failing crate hides none of the others.
-      - run: cargo test --workspace --locked --no-fail-fast
+      # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
+      # without compiling conduit-desktop a second time for its 0-test binary,
+      # 0-test doc-tests, or macOS-only UI integration tests (clippy --all-targets
+      # above already type-checks and lints them all).
+      - name: Test components, daemon and protocol
+        run: cargo test -p conduit-components -p conduit-daemon -p conduit-protocol --locked --no-fail-fast
+      - name: Test desktop app library
+        run: cargo test -p conduit-desktop --lib --locked --no-fail-fast
+      - name: Test gallery
+        run: cargo test -p conduit-gallery --bins --locked --no-fail-fast
       # The dev run scripts build the app (with the harness, as the tests
       # already did) and print the binary: they parse, and their path works.
       - name: The dev run script builds the app (Windows)
@@ -299,7 +329,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             desktop/target
-          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
+          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml', 'desktop/vendor/**') }}
 
   # macOS is the first desktop platform: the whole workspace, GPUI included.
   macos:
@@ -334,15 +364,17 @@ jobs:
           df -h / | tail -1
       # Xcode 26 builds the Apple models engine without its macOS 27 parts
       # (apple_models.sh sdk-gaps): named on the run, never silent.
-      - name: Name what this Xcode's SDK leaves out
-        run: packaging/macos/apple_models.sh sdk-gaps --github
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install && rustup show active-toolchain
       # GPUI compiles its Metal shaders at build time. Xcode 26 ships the
       # Metal compiler as a separate component.
-      - name: Make sure the Metal compiler is installed
-        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      - parallel:
+          - name: Name what this Xcode's SDK leaves out
+            run: packaging/macos/apple_models.sh sdk-gaps --github
+          - name: Install the pinned Rust toolchain
+            run: rustup toolchain install && rustup show active-toolchain
+          - name: Make sure the Metal compiler is installed
+            run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Restore the Cargo cache
+        id: cargo-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -350,18 +382,46 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             desktop/target
-          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
+          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml', 'desktop/vendor/**') }}
           restore-keys: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-
+      # Same vendor mtime normalization as other-os so an exact cache hit
+      # reuses gpui-pre and every GPUI crate that depends on it.
+      - name: Normalize vendored crate timestamps for Cargo cache reuse
+        shell: bash
+        run: |
+          python3 -c '
+          import os
+          for root, _, files in os.walk("vendor"):
+              for name in files:
+                  os.utime(os.path.join(root, name), (946684800, 946684800))
+          '
+          if [ "${{ steps.cargo-cache.outputs.cache-hit }}" != "true" ] && [ -d target ]; then
+            cargo clean -p gpui-pre
+          fi
+      # The release scripts' safeguards, against synthetic feeds and stubs:
+      # independent of Cargo, so run it beside clippy and tests.
+      - name: Release script checks
+        run: packaging/macos/release_test.sh
+        background: true
       - run: cargo fmt --all --check
-      # The release scripts' safeguards, against synthetic feeds and stubs.
-      - run: packaging/macos/release_test.sh
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Tests build the app with its test harness (`harness`, through the
       # crate's dev-dependency on itself); the release bundle builds it
       # without. Lint that configuration too.
       - name: Clippy without the test harness (as the release bundle builds)
         run: cargo clippy -p conduit-desktop --lib --bins --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
+      # without compiling conduit-desktop a second time for its 0-test binary,
+      # 0-test doc-tests, or the 4 UI-skipped integration tests (clippy
+      # --all-targets above already type-checks and lints them all).
+      - name: Test components, daemon and protocol
+        run: cargo test -p conduit-components -p conduit-daemon -p conduit-protocol --locked
+      - name: Test desktop app library
+        run: cargo test -p conduit-desktop --lib --locked
+      - name: Test gallery
+        run: cargo test -p conduit-gallery --bins --locked
+      - name: Wait for release script checks
+        wait-all:
       - name: Disk left
         if: always()
         run: df -h / | tail -1 && du -sh target 2>/dev/null || true
@@ -380,7 +440,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             desktop/target
-          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
+          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml', 'desktop/vendor/**') }}
 
   # The release path, without the secrets: packaging/macos/bundle.sh as a
   # rehearsal (--rehearsal: the release's strictness about the Sparkle key,
@@ -411,53 +471,64 @@ jobs:
           fi
           xcodebuild -version
           df -h / | tail -1
-      - name: Name what this Xcode's SDK leaves out
-        run: desktop/packaging/macos/apple_models.sh sdk-gaps --github
-      - name: Fetch third_party submodules
-        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          channel: 'stable'
-          cache: true
-      - run: flutter pub get
-      - name: Generate Dart code
-        shell: bash
-        run: |
-          for dir in packages/* apps/*; do
-            if [ -f "$dir/pubspec.yaml" ] && grep -q '^  build_runner:' "$dir/pubspec.yaml"; then
-              echo "::group::build_runner in $dir"
-              (cd "$dir" && dart run build_runner build)
-              echo "::endgroup::"
-            fi
-          done
-      - name: Install the pinned Rust toolchain
-        working-directory: desktop
-        run: rustup toolchain install && rustup show active-toolchain
-      - name: Make sure the Metal compiler is installed
-        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
-      # Cargo's downloads only: the release target (line tables, for the
-      # dSYMs) would crowd the cache out.
-      - name: Restore the Cargo registry
+      - parallel:
+          - name: Name what this Xcode's SDK leaves out
+            run: desktop/packaging/macos/apple_models.sh sdk-gaps --github
+          - name: Fetch third_party submodules
+            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+            with:
+              channel: 'stable'
+              cache: true
+          - name: Install the pinned Rust toolchain
+            working-directory: desktop
+            run: rustup toolchain install && rustup show active-toolchain
+          - name: Make sure the Metal compiler is installed
+            run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+          # Cargo's downloads only: the release target (line tables, for the
+          # dSYMs) would crowd the cache out.
+          - name: Restore the Cargo registry
+            uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+            with:
+              path: |
+                ~/.cargo/registry/index
+                ~/.cargo/registry/cache
+                ~/.cargo/git/db
+              key: desktop-registry-${{ hashFiles('desktop/Cargo.lock') }}
+              restore-keys: desktop-registry-
+          # bundle.sh builds whisper.cpp with CMake after the Rust build; a
+          # missing one would only show half an hour in.
+          - name: Make sure CMake is installed
+            run: command -v cmake >/dev/null || brew install cmake; cmake --version | head -1
+      - name: Restore cargo-about
+        id: cargo-about-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: desktop-registry-${{ hashFiles('desktop/Cargo.lock') }}
-          restore-keys: desktop-registry-
-      - name: Install cargo-about
-        run: cargo install cargo-about --locked --features cli --version 0.9.3
-      # bundle.sh builds whisper.cpp with CMake after the Rust build; a
-      # missing one would only show half an hour in.
-      - name: Make sure CMake is installed
-        run: command -v cmake >/dev/null || brew install cmake; cmake --version | head -1
+          path: ~/.cargo/bin/cargo-about
+          key: cargo-about-${{ runner.os }}-${{ runner.arch }}-0.9.3
+      - run: flutter pub get
+      - parallel:
+          - name: Generate Dart code (conduit_core)
+            working-directory: packages/conduit_core
+            run: dart run build_runner build
+          - name: Generate Dart code (conduit_protocol)
+            working-directory: packages/conduit_protocol
+            run: dart run build_runner build
+          - name: Install cargo-about
+            if: steps.cargo-about-cache.outputs.cache-hit != 'true'
+            run: cargo install cargo-about --locked --features cli --version 0.9.3
+          - name: Share extension tests
+            run: desktop/packaging/macos/share/test.sh
+      - name: Save cargo-about
+        if: steps.cargo-about-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cargo/bin/cargo-about
+          key: cargo-about-${{ runner.os }}-${{ runner.arch }}-0.9.3
       # THIRD_PARTY_NOTICES.md is generated, not committed: the generator
       # must run and find a licence for everything the app ships.
       - name: Third-party notices (generate, check the licence set)
         run: desktop/packaging/notices/notices.sh --check
-      - name: Share extension tests
-        run: desktop/packaging/macos/share/test.sh
       - name: Build, sign ad hoc, make the DMG and verify
         shell: bash
         run: |
@@ -515,33 +586,55 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Fetch third_party submodules
-        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          channel: 'stable'
-          cache: true
-      - run: flutter pub get
-      - name: Install the pinned Rust toolchain
-        working-directory: desktop
-        run: rustup toolchain install && rustup show active-toolchain
-      - name: Restore the Cargo registry
+      - parallel:
+          - name: Fetch third_party submodules
+            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+            with:
+              channel: 'stable'
+              cache: true
+          - name: Install the pinned Rust toolchain
+            working-directory: desktop
+            run: rustup toolchain install && rustup show active-toolchain
+          - name: Restore the Cargo registry
+            uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+            with:
+              path: |
+                ~/.cargo/registry/index
+                ~/.cargo/registry/cache
+                ~/.cargo/git/db
+              key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
+              restore-keys: desktop-registry-${{ runner.os }}-
+      - name: Restore cargo-about
+        id: cargo-about-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
-          restore-keys: desktop-registry-${{ runner.os }}-
-      - name: Install cargo-about
-        run: cargo install cargo-about --locked --features cli --version 0.9.3
-      - name: Make the notices and check the licence sets
-        run: |
-          desktop/packaging/notices/notices.sh --target x86_64-pc-windows-msvc \
-            --out notices/windows/THIRD_PARTY_NOTICES.md
-          desktop/packaging/notices/notices.sh --target x86_64-unknown-linux-gnu \
-            --out notices/linux/THIRD_PARTY_NOTICES.md
+          path: ~/.cargo/bin/cargo-about
+          key: cargo-about-${{ runner.os }}-${{ runner.arch }}-0.9.3
+      - parallel:
+          - run: flutter pub get
+          - name: Install cargo-about
+            if: steps.cargo-about-cache.outputs.cache-hit != 'true'
+            run: cargo install cargo-about --locked --features cli --version 0.9.3
+      - name: Save cargo-about
+        if: steps.cargo-about-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cargo/bin/cargo-about
+          key: cargo-about-${{ runner.os }}-${{ runner.arch }}-0.9.3
+      # Fetch Cargo.lock's crates once before both targets run side by side.
+      - name: Fetch Cargo.lock crates
+        working-directory: desktop
+        run: cargo fetch --locked
+      - parallel:
+          - name: Make Windows notices and check licence set
+            run: >-
+              desktop/packaging/notices/notices.sh --target x86_64-pc-windows-msvc
+              --out notices/windows/THIRD_PARTY_NOTICES.md
+          - name: Make Linux notices and check licence set
+            run: >-
+              desktop/packaging/notices/notices.sh --target x86_64-unknown-linux-gnu
+              --out notices/linux/THIRD_PARTY_NOTICES.md
       - name: Keep the notices
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -621,66 +714,65 @@ jobs:
       # The build libraries as the workspace job's, the checks the packages
       # get (desktop-file-validate, lintian, rpmlint, and rpm to list the
       # .rpm's modes), and room for the release target.
-      - name: Install the build and packaging tools
-        run: |
-          df -h / | tail -1
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
-            libwayland-dev libfontconfig-dev libfreetype-dev \
-            dpkg-dev desktop-file-utils lintian rpm rpmlint
-          df -h / | tail -1
-      - name: Fetch third_party submodules
-        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          channel: 'stable'
-          cache: true
+      - parallel:
+          - name: Install the build and packaging tools
+            run: |
+              df -h / | tail -1
+              sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends \
+                libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
+                libwayland-dev libfontconfig-dev libfreetype-dev \
+                dpkg-dev desktop-file-utils lintian rpm rpmlint
+              df -h / | tail -1
+          - name: Fetch third_party submodules
+            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+            with:
+              channel: 'stable'
+              cache: true
+          - name: Install the pinned Rust toolchain
+            working-directory: desktop
+            run: rustup toolchain install && rustup show active-toolchain
+          - name: Restore the Cargo registry
+            uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+            with:
+              path: |
+                ~/.cargo/registry/index
+                ~/.cargo/registry/cache
+                ~/.cargo/git/db
+              key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
+              restore-keys: desktop-registry-${{ runner.os }}-
+          - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+            with:
+              name: conduit-desktop-notices-${{ github.sha }}
+              path: notices
       - run: flutter pub get
-      - name: Generate Dart code
-        run: |
-          for dir in packages/* apps/*; do
-            if [ -f "$dir/pubspec.yaml" ] && grep -q '^  build_runner:' "$dir/pubspec.yaml"; then
-              echo "::group::build_runner in $dir"
-              (cd "$dir" && dart run build_runner build)
-              echo "::endgroup::"
-            fi
-          done
-      - name: Install the pinned Rust toolchain
-        working-directory: desktop
-        run: rustup toolchain install && rustup show active-toolchain
-      - name: Restore the Cargo registry
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
-          restore-keys: desktop-registry-${{ runner.os }}-
-      - name: Packaging helper tests
-        run: python3 desktop/packaging/winlinux_test.py
-      # The refusal itself: --notices inside --out (named through ..) stops
-      # the build before anything compiles, and nothing is moved or staged.
-      - name: package.sh refuses notices inside its output folder
-        run: |
-          out="$RUNNER_TEMP/guard-out"
-          mkdir -p "$out" "$RUNNER_TEMP/guard-x"
-          printf '# Third-party notices: Conduit Desktop for Linux\n' >"$out/THIRD_PARTY_NOTICES.md"
-          status=0
-          desktop/packaging/linux/package.sh --out "$RUNNER_TEMP/guard-x/../guard-out" \
-            --notices "$out/THIRD_PARTY_NOTICES.md" >"$RUNNER_TEMP/guard.log" 2>&1 || status=$?
-          cat "$RUNNER_TEMP/guard.log"
-          [ "$status" != 0 ] || { echo "::error::package.sh accepted notices inside --out"; exit 1; }
-          grep -q 'is inside --out' "$RUNNER_TEMP/guard.log" || { echo "::error::not the guard's refusal"; exit 1; }
-          [ -f "$out/THIRD_PARTY_NOTICES.md" ] && [ ! -e "$out/stage" ] &&
-            ! ls -d "$RUNNER_TEMP"/guard-out.old-* 2>/dev/null ||
-            { echo "::error::the refused build moved or staged something"; exit 1; }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: conduit-desktop-notices-${{ github.sha }}
-          path: notices
+      - parallel:
+          - name: Generate Dart code (conduit_core)
+            working-directory: packages/conduit_core
+            run: dart run build_runner build
+          - name: Generate Dart code (conduit_protocol)
+            working-directory: packages/conduit_protocol
+            run: dart run build_runner build
+          - name: Packaging helper tests
+            run: python3 desktop/packaging/winlinux_test.py
+          # The refusal itself: --notices inside --out (named through ..) stops
+          # the build before anything compiles, and nothing is moved or staged.
+          - name: package.sh refuses notices inside its output folder
+            run: |
+              out="$RUNNER_TEMP/guard-out"
+              mkdir -p "$out" "$RUNNER_TEMP/guard-x"
+              printf '# Third-party notices: Conduit Desktop for Linux\n' >"$out/THIRD_PARTY_NOTICES.md"
+              status=0
+              desktop/packaging/linux/package.sh --out "$RUNNER_TEMP/guard-x/../guard-out" \
+                --notices "$out/THIRD_PARTY_NOTICES.md" >"$RUNNER_TEMP/guard.log" 2>&1 || status=$?
+              cat "$RUNNER_TEMP/guard.log"
+              [ "$status" != 0 ] || { echo "::error::package.sh accepted notices inside --out"; exit 1; }
+              grep -q 'is inside --out' "$RUNNER_TEMP/guard.log" || { echo "::error::not the guard's refusal"; exit 1; }
+              [ -f "$out/THIRD_PARTY_NOTICES.md" ] && [ ! -e "$out/stage" ] &&
+                ! ls -d "$RUNNER_TEMP"/guard-out.old-* 2>/dev/null ||
+                { echo "::error::the refused build moved or staged something"; exit 1; }
       # Its update notice reads the rehearsal's feed on 127.0.0.1 (the install
       # smoke serves it), checked with the update-feeds job's throwaway key.
       - name: Build the .deb and the .rpm
@@ -797,37 +889,39 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Fetch third_party submodules
-        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          channel: 'stable'
-          cache: true
+      - parallel:
+          - name: Fetch third_party submodules
+            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+            with:
+              channel: 'stable'
+              cache: true
+          - name: Install the pinned Rust toolchain
+            working-directory: desktop
+            run: rustup toolchain install && rustup show active-toolchain
+          - name: Restore the Cargo registry
+            uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+            with:
+              path: |
+                ~/.cargo/registry/index
+                ~/.cargo/registry/cache
+                ~/.cargo/git/db
+              key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
+              restore-keys: desktop-registry-${{ runner.os }}-
+          - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+            with:
+              name: conduit-desktop-notices-${{ github.sha }}
+              path: notices
       - run: flutter pub get
-      - name: Generate Dart code
-        shell: bash
-        run: |
-          for dir in packages/* apps/*; do
-            if [ -f "$dir/pubspec.yaml" ] && grep -q '^  build_runner:' "$dir/pubspec.yaml"; then
-              echo "::group::build_runner in $dir"
-              (cd "$dir" && dart run build_runner build)
-              echo "::endgroup::"
-            fi
-          done
-      - name: Install the pinned Rust toolchain
-        working-directory: desktop
-        run: rustup toolchain install && rustup show active-toolchain
-      - name: Restore the Cargo registry
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
-          restore-keys: desktop-registry-${{ runner.os }}-
-      - name: Packaging helper tests
-        run: python desktop/packaging/winlinux_test.py
+      - parallel:
+          - name: Generate Dart code (conduit_core)
+            working-directory: packages/conduit_core
+            run: dart run build_runner build
+          - name: Generate Dart code (conduit_protocol)
+            working-directory: packages/conduit_protocol
+            run: dart run build_runner build
+          - name: Packaging helper tests
+            run: python desktop/packaging/winlinux_test.py
       # The refusal itself: -Notices inside -Out (named through ..) stops the
       # build before anything compiles, and nothing is moved or staged.
       - name: build.ps1 refuses notices inside its output folder
@@ -853,12 +947,6 @@ jobs:
             throw 'the refused build moved or staged something'
           }
           exit 0
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: conduit-desktop-notices-${{ github.sha }}
-          path: notices
-      # Its WinSparkle reads the rehearsal's feed on 127.0.0.1 (the install
-      # smoke serves it) and trusts the update-feeds job's throwaway key.
       - name: Build the installer
         shell: pwsh
         env:

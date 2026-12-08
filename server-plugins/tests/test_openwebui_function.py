@@ -404,7 +404,7 @@ def test_frontmatter_becomes_the_manifest():
         "license", "description", "conduit_protocol",
     }
     assert manifest["title"] == "Conduit Push"
-    assert manifest["version"] == "1.0.0"
+    assert manifest["version"] == "1.0.1"
     assert manifest["required_open_webui_version"] == "0.11.0"
     assert manifest["conduit_protocol"] == "1"
     assert manifest["license"] == "GPL-3.0"
@@ -504,6 +504,21 @@ def test_events_filter_and_failed_replies(world, fn):
     payload = assert_push(failures_only, post, "reply_failed", "chat:c1:m1", 86400)
     assert payload["t"] == "Trip ideas" and payload["b"] == ""
     assert payload["ids"] == {"chat": "c1", "msg": "m1"} and payload["g"] == "chat:c1"
+
+
+def test_replies_under_the_names_open_webui_0_14_gives_them(world, fn):
+    replies_only = Device(events=["reply"], origin="any")
+    failures_only = Device(events=["reply_failed"], origin="any")
+    world.subscribe("u1", replies_only, failures_only)
+
+    dispatch(fn, **{**finished(), "name": "chat.response_completed"})
+    (post,) = world.posts
+    assert_push(replies_only, post, "reply", "chat:c1:m1", 86400)
+
+    world.posts.clear()
+    dispatch(fn, **{**failed(), "name": "chat.response_failed"})
+    (post,) = world.posts
+    assert_push(failures_only, post, "reply_failed", "chat:c1:m1", 86400)
 
 
 def test_reply_preview_hides_reasoning_even_when_cut_short(world, fn):

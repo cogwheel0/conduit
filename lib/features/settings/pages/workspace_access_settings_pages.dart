@@ -699,6 +699,7 @@ final class WorkspaceAccessPages {
     bool mayGrant(WorkspacePrincipalType type) => switch (type) {
       WorkspacePrincipalType.user => capabilities?.allowUserGrants ?? false,
       WorkspacePrincipalType.group => capabilities?.allowGroupGrants ?? false,
+      WorkspacePrincipalType.team => false,
     };
     switch (row.field) {
       case 'access-general'

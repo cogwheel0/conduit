@@ -17,10 +17,10 @@ class ServerVersionCompat {
   /// Servers reporting a `/api/config` `version` strictly greater than this are
   /// shown a compatibility warning. Bump this (and re-verify against
   /// `openwebui-src/`) whenever a newer server release is validated.
-  static const String maxSupportedVersion = '0.13.5';
+  static const String maxSupportedVersion = '0.14.0';
 
   /// Parsed [maxSupportedVersion] components: `[major, minor, patch]`.
-  static const List<int> _maxSupported = [0, 13, 5];
+  static const List<int> _maxSupported = [0, 14, 0];
 
   /// Whether [rawVersion] is within the supported range (<= [maxSupportedVersion]).
   ///
@@ -109,6 +109,18 @@ class ServerVersionCompat {
   /// The first Open WebUI release that serves its terminals as machines, at
   /// `/api/v1/machines` instead of `/api/v1/terminals`.
   static const String machinesVersion = '0.13.5';
+
+  /// The first Open WebUI release that calls a reply still running a run:
+  /// it lists, cancels and resumes them at `/api/v1/chats/{id}/runs` and
+  /// `/api/v1/runs`, answers with `run_ids`, and serves titles, tags and
+  /// merged answers at `/api/v1/system_model`. `/api/v1/tasks` there is a
+  /// folder's task board.
+  static const String runsVersion = '0.14.0';
+
+  /// The first Open WebUI release that shows an API key once, in the answer
+  /// that makes it: it keeps the key hashed, and `GET /api/v1/auths/api_key`
+  /// answers a hint of it (`sk-…abcd`) where an older server answers the key.
+  static const String apiKeyShownOnceVersion = '0.14.0';
 
   /// Whether [rawVersion] is [minimum] or newer, or null when [rawVersion]
   /// cannot be read. For a choice that must not guess either way.
