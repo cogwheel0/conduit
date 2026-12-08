@@ -299,7 +299,9 @@ Future<HermesSessionOpenOutcome> openHermesSessionById(
 
 /// [openHermesSession] for [session], saying how it went: opened, overtaken
 /// by a newer open or by the person going elsewhere ([stillWanted]), or
-/// failed. A bot's chat carries [bot] and its picture [botAvatar].
+/// failed. A bot's chat carries [bot] and its picture [botAvatar]. [begun]
+/// is an open the caller already began, as [openHermesSessionReading] takes
+/// it.
 Future<HermesSessionOpenOutcome> openHermesSessionSaying(
   BuildContext context,
   WidgetRef ref,
@@ -307,6 +309,7 @@ Future<HermesSessionOpenOutcome> openHermesSessionSaying(
   bool Function()? stillWanted,
   HermesBot? bot,
   String? botAvatar,
+  ({int epoch, CancelToken cancelToken})? begun,
 }) async {
   final sessionId = session.id;
   // The open counts itself in the epoch: one more after it was newer.
@@ -319,6 +322,7 @@ Future<HermesSessionOpenOutcome> openHermesSessionSaying(
     invalidate: ref.invalidate,
     bot: bot,
     botAvatar: botAvatar,
+    begun: begun,
     stillWanted: stillWanted == null
         ? null
         : () {
@@ -329,6 +333,13 @@ Future<HermesSessionOpenOutcome> openHermesSessionSaying(
   if (!context.mounted || unwanted) return HermesSessionOpenOutcome.overtaken;
   if (ref.read(activeConversationProvider)?.id == 'local:hermes_$sessionId') {
     return HermesSessionOpenOutcome.opened;
+  }
+  // An open the caller began is overtaken exactly when a newer one
+  // cancelled it.
+  if (begun != null) {
+    return begun.cancelToken.isCancelled
+        ? HermesSessionOpenOutcome.overtaken
+        : HermesSessionOpenOutcome.failed;
   }
   return ref.read(hermesSessionNavigationEpochProvider) > ownEpoch
       ? HermesSessionOpenOutcome.overtaken
@@ -396,14 +407,21 @@ Future<void> openHermesSessionReading(
   String? botAvatar,
   List<Map<String, dynamic>>? transcript,
   bool Function()? stillWanted,
+  ({int epoch, CancelToken cancelToken})? begun,
 }) async {
   // Held rather than read again: the tile that started this can leave the
   // tree while the read is pending, and its `ref` cannot be used after.
   final navigation = read(hermesSessionNavigationEpochProvider.notifier);
   final opening = read(hermesOpeningSessionIdProvider.notifier);
-  final open = navigation.beginOpen();
+  // A caller that had to wait before this (a bot's chat resolving) began
+  // its open when it was picked, so a newer pick meanwhile cancels it.
+  final open = begun ?? navigation.beginOpen();
   final openEpoch = open.epoch;
   final cancelToken = open.cancelToken;
+  if (cancelToken.isCancelled) {
+    navigation.finishOpen(cancelToken);
+    return;
+  }
   final configController = read(hermesConfigProvider.notifier);
   final admission = configController.captureSessionActionAdmission();
   if (admission == null) {

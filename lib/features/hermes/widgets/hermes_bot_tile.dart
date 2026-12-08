@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dio/dio.dart' show CancelToken;
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -90,18 +91,28 @@ class _HermesBotTileState extends ConsumerState<HermesBotTile> {
 /// Opens [bot]'s Bot Chat, as its row in the sidebar does: resolved on the
 /// gateway ([resolveHermesBotChat]), then opened as a chat titled with the
 /// bot. A refusal is said under the page. Says how it went.
+///
+/// The open is claimed when the bot is picked, before anything is waited
+/// on, or [begun] by a caller that waited before this: a session picked
+/// meanwhile cancels it and wins, and an older open still loading is
+/// cancelled by it. The same open is carried through the transcript read.
 Future<HermesSessionOpenOutcome> openHermesBotChat(
   BuildContext context,
   WidgetRef ref,
   HermesBot bot, {
   bool Function()? stillWanted,
+  ({int epoch, CancelToken cancelToken})? begun,
 }) async {
+  final navigation = ref.read(hermesSessionNavigationEpochProvider.notifier);
+  final open = begun ?? navigation.beginOpen();
   // The resolve and the open under one handler, as the row's own open was:
   // an open that breaks part-way says so instead of escaping the tap.
   try {
     final chat = await resolveHermesBotChat(ref, bot);
-    // A connection edit during the resolve: the id is the last connection's.
-    if (chat == null || !context.mounted) {
+    // A newer pick meanwhile, or a connection edit during the resolve
+    // (the id is the last connection's).
+    if (chat == null || !context.mounted || open.cancelToken.isCancelled) {
+      navigation.finishOpen(open.cancelToken);
       return HermesSessionOpenOutcome.overtaken;
     }
     return await openHermesSessionSaying(
@@ -115,8 +126,10 @@ Future<HermesSessionOpenOutcome> openHermesBotChat(
       bot: bot,
       botAvatar: chat.avatar,
       stillWanted: stillWanted,
+      begun: open,
     );
   } catch (error) {
+    navigation.finishOpen(open.cancelToken);
     DebugLogger.error(
       'open-bot-chat-failed',
       scope: 'hermes/bots',
@@ -139,29 +152,47 @@ Future<HermesSessionOpenOutcome> openHermesBotChat(
 }
 
 /// Opens the bot named [name] on the roster, for the native drawer, which
-/// names it: as [openHermesBotChat]. Null when the roster has no such bot.
+/// names it: as [openHermesBotChat], the open claimed before the roster is
+/// read. Null when the roster of the connection in use has no such bot.
 Future<HermesSessionOpenOutcome?> openHermesBot(
   BuildContext context,
   WidgetRef ref,
   String name, {
   bool Function()? stillWanted,
 }) async {
+  final navigation = ref.read(hermesSessionNavigationEpochProvider.notifier);
+  final open = navigation.beginOpen();
   final asked = ref.read(hermesApiServiceProvider);
   List<HermesBot> roster;
   try {
-    roster =
-        ref.read(hermesBotsProvider).value ??
-        await ref.read(hermesBotsProvider.future);
+    // The roster read now, never the one held from before a connection
+    // change: during its rebuild the provider still holds the last one.
+    roster = await ref.read(hermesBotsProvider.future);
   } catch (_) {
+    navigation.finishOpen(open.cancelToken);
     return null;
   }
-  if (!context.mounted) return null;
+  if (!context.mounted) {
+    navigation.finishOpen(open.cancelToken);
+    return null;
+  }
   // Another connection came into use while the roster was read: a bot of
-  // this name there is not the one the person picked.
-  if (!identical(ref.read(hermesApiServiceProvider), asked)) {
+  // this name there is not the one the person picked. A newer pick wins.
+  if (!identical(ref.read(hermesApiServiceProvider), asked) ||
+      open.cancelToken.isCancelled) {
+    navigation.finishOpen(open.cancelToken);
     return HermesSessionOpenOutcome.overtaken;
   }
   final bot = roster.where((bot) => bot.name == name).firstOrNull;
-  if (bot == null) return null;
-  return openHermesBotChat(context, ref, bot, stillWanted: stillWanted);
+  if (bot == null) {
+    navigation.finishOpen(open.cancelToken);
+    return null;
+  }
+  return openHermesBotChat(
+    context,
+    ref,
+    bot,
+    stillWanted: stillWanted,
+    begun: open,
+  );
 }

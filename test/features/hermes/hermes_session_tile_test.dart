@@ -244,6 +244,7 @@ void main() {
     );
     addTearDown(router.dispose);
     NavigationService.attachRouter(router);
+    addTearDown(NavigationService.detachRouter);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -316,6 +317,7 @@ void main() {
       );
       addTearDown(router.dispose);
       NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -702,6 +704,7 @@ void main() {
       );
       addTearDown(router.dispose);
       NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -915,6 +918,7 @@ void main() {
       );
       addTearDown(router.dispose);
       NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -983,6 +987,7 @@ void main() {
     );
     addTearDown(router.dispose);
     NavigationService.attachRouter(router);
+    addTearDown(NavigationService.detachRouter);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -1060,6 +1065,7 @@ void main() {
       );
       addTearDown(router.dispose);
       NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
 
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -1162,6 +1168,7 @@ void main() {
         );
         addTearDown(router.dispose);
         NavigationService.attachRouter(router);
+        addTearDown(NavigationService.detachRouter);
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -1233,6 +1240,7 @@ void main() {
         );
         addTearDown(router.dispose);
         NavigationService.attachRouter(router);
+        addTearDown(NavigationService.detachRouter);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
@@ -1429,6 +1437,7 @@ void main() {
     );
     addTearDown(router.dispose);
     NavigationService.attachRouter(router);
+    addTearDown(NavigationService.detachRouter);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -1684,103 +1693,202 @@ void main() {
     ).length.equals(1);
   });
 
-  testWidgets('a bot picked while an older open is finishing still opens: '
-      'the latest pick wins', (tester) async {
+  group('the latest Hermes pick wins', () {
     const bot = HermesBot(
       name: 'researcher',
       title: 'Research',
       chatSessionId: 'bot-root-1',
       hasAvatar: true,
     );
-    final picture = Completer<String?>();
-    final roster = Completer<List<HermesBot>>();
-    final service = _scriptedBotDesktopService();
-    addTearDown(service.close);
+    late Completer<String?> picture;
+    late Completer<List<HermesBot>> roster;
+    late ProviderContainer container;
+    late BuildContext actionContext;
+    late WidgetRef widgetRef;
+
+    /// A gateway whose bot's picture and roster are read when the test
+    /// says, and an app that can open what they resolve.
+    Future<void> pump(WidgetTester tester) async {
+      picture = Completer<String?>();
+      roster = Completer<List<HermesBot>>();
+      final service = _scriptedBotDesktopService();
+      addTearDown(service.close);
+      container = ProviderContainer(
+        retry: (retryCount, error) => null,
+        overrides: [
+          secureStorageProvider.overrideWithValue(
+            FlutterSecureKeyValueStore(),
+          ),
+          hermesApiServiceProvider.overrideWithValue(service),
+          hermesBotAvatarProvider.overrideWith((ref, name) => picture.future),
+          hermesBotsProvider.overrideWith((ref) => roster.future),
+          modelsProvider.overrideWith(_FailingModels.new),
+          authStateManagerProvider.overrideWith(
+            _SignedOutAuthStateManager.new,
+          ),
+          reviewerModeProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) =>
+                const Scaffold(body: SizedBox.shrink()),
+          ),
+          GoRoute(
+            path: Routes.chat,
+            builder: (context, state) =>
+                const Scaffold(body: SizedBox.shrink()),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: Consumer(
+            builder: (context, ref, child) {
+              actionContext = context;
+              widgetRef = ref;
+              return MaterialApp.router(routerConfig: router);
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    /// Another session's open beginning, as `openHermesSessionReading`
+    /// begins one.
+    ({int epoch, CancelToken cancelToken}) sessionOpenBegins() =>
+        container.read(hermesSessionNavigationEpochProvider.notifier).beginOpen();
+
+    testWidgets('a bot tapped, then a session: the bot gives way', (
+      tester,
+    ) async {
+      await pump(tester);
+      final opening = openHermesBotChat(actionContext, widgetRef, bot);
+      await tester.pump();
+      final session = sessionOpenBegins();
+      picture.complete(null);
+      await tester.pumpAndSettle();
+
+      check(await opening).equals(HermesSessionOpenOutcome.overtaken);
+      check(container.read(activeConversationProvider)).isNull();
+      check(session.cancelToken.isCancelled).isFalse();
+    });
+
+    testWidgets('a session loading, then a bot tapped: the session\'s read '
+        'is cancelled and the bot opens', (tester) async {
+      await pump(tester);
+      final older = sessionOpenBegins();
+      final opening = openHermesBotChat(actionContext, widgetRef, bot);
+      await tester.pump();
+      check(older.cancelToken.isCancelled).isTrue();
+      picture.complete(null);
+      await tester.pumpAndSettle();
+
+      check(await opening).equals(HermesSessionOpenOutcome.opened);
+      check(
+        container.read(activeConversationProvider)?.id,
+      ).equals('local:hermes_bot-root-1');
+    });
+
+    testWidgets('named by the drawer, as the drawer asks it (still wanted '
+        'while Flutter shows the same), the bot is the latest pick across '
+        'the roster read', (tester) async {
+      await pump(tester);
+      picture.complete(null);
+      final shownAsked = container.read(activeConversationProvider)?.id;
+      bool stillWanted() =>
+          container.read(activeConversationProvider)?.id == shownAsked;
+
+      // A session loading, then the bot named: the bot opens.
+      final older = sessionOpenBegins();
+      final byName = openHermesBot(
+        actionContext,
+        widgetRef,
+        'researcher',
+        stillWanted: stillWanted,
+      );
+      await tester.pump();
+      check(older.cancelToken.isCancelled).isTrue();
+      roster.complete([bot]);
+      await tester.pumpAndSettle();
+      check(await byName).equals(HermesSessionOpenOutcome.opened);
+      check(
+        container.read(activeConversationProvider)?.id,
+      ).equals('local:hermes_bot-root-1');
+    });
+
+    testWidgets('named by the drawer, then a session picked during the '
+        'roster read: the bot gives way', (tester) async {
+      await pump(tester);
+      picture.complete(null);
+      final byName = openHermesBot(actionContext, widgetRef, 'researcher');
+      await tester.pump();
+      sessionOpenBegins();
+      roster.complete([bot]);
+      await tester.pumpAndSettle();
+      check(await byName).equals(HermesSessionOpenOutcome.overtaken);
+      check(container.read(activeConversationProvider)).isNull();
+    });
+  });
+
+  testWidgets('a bot named by the drawer is looked up on the roster of the '
+      'connection in use, not the one before it', (tester) async {
+    const bot = HermesBot(name: 'researcher', title: 'Research');
+    final first = _scriptedBotDesktopService();
+    addTearDown(first.close);
+    final second = _scriptedBotDesktopService();
+    addTearDown(second.close);
+    final inUse = [first];
     final container = ProviderContainer(
       retry: (retryCount, error) => null,
       overrides: [
-        secureStorageProvider.overrideWithValue(FlutterSecureKeyValueStore()),
-        hermesApiServiceProvider.overrideWithValue(service),
-        hermesBotAvatarProvider.overrideWith((ref, name) => picture.future),
-        hermesBotsProvider.overrideWith((ref) => roster.future),
-        modelsProvider.overrideWith(_FailingModels.new),
-        authStateManagerProvider.overrideWith(_SignedOutAuthStateManager.new),
-        reviewerModeProvider.overrideWithValue(false),
+        hermesApiServiceProvider.overrideWith((ref) => inUse.single),
+        hermesBotsProvider.overrideWith((ref) async {
+          // The first connection has the bot; the second has none.
+          return identical(ref.watch(hermesApiServiceProvider), first)
+              ? [bot]
+              : const <HermesBot>[];
+        }),
       ],
     );
     addTearDown(container.dispose);
-    final router = GoRouter(
-      routes: [
-        GoRoute(
-          path: '/',
-          builder: (context, state) => const Scaffold(body: SizedBox.shrink()),
-        ),
-        GoRoute(
-          path: Routes.chat,
-          builder: (context, state) => const Scaffold(body: SizedBox.shrink()),
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
     late BuildContext actionContext;
     late WidgetRef widgetRef;
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: Consumer(
-          builder: (context, ref, child) {
-            actionContext = context;
-            widgetRef = ref;
-            return MaterialApp.router(routerConfig: router);
-          },
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, child) {
+                actionContext = context;
+                widgetRef = ref;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
         ),
       ),
     );
     await tester.pumpAndSettle();
+    // The first connection's roster is held, then the second comes in.
+    await container.read(hermesBotsProvider.future);
+    inUse[0] = second;
+    container.invalidate(hermesApiServiceProvider);
 
-    final opening = openHermesBotChat(actionContext, widgetRef, bot);
-    await tester.pump();
-    // A session picked before the bot finishes opening while the bot's
-    // picture is read: selecting it moves the navigation epoch on.
-    container
-        .read(activeConversationProvider.notifier)
-        .set(
-          Conversation(
-            id: 'local:hermes_older-1',
-            title: 'Tide notes',
-            createdAt: DateTime.utc(2026, 1, 2),
-            updatedAt: DateTime.utc(2026, 1, 2),
-          ),
-        );
-    picture.complete(null);
-    await tester.pumpAndSettle();
-
-    check(await opening).equals(HermesSessionOpenOutcome.opened);
-    check(
-      container.read(activeConversationProvider)?.id,
-    ).equals('local:hermes_bot-root-1');
-
-    // Named by the drawer: the same while the roster is read.
     final byName = openHermesBot(actionContext, widgetRef, 'researcher');
-    await tester.pump();
-    container
-        .read(activeConversationProvider.notifier)
-        .set(
-          Conversation(
-            id: 'local:hermes_older-2',
-            title: 'Tide notes',
-            createdAt: DateTime.utc(2026, 1, 2),
-            updatedAt: DateTime.utc(2026, 1, 2),
-          ),
-        );
-    roster.complete([bot]);
     await tester.pumpAndSettle();
-
-    check(await byName).equals(HermesSessionOpenOutcome.opened);
-    check(
-      container.read(activeConversationProvider)?.id,
-    ).equals('local:hermes_bot-root-1');
+    check(await byName).isNull();
   });
 
   testWidgets(
@@ -1954,6 +2062,7 @@ void main() {
         ],
       );
       NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
       addTearDown(router.dispose);
 
       final container = ProviderContainer(
