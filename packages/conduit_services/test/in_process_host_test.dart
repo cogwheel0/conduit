@@ -939,6 +939,39 @@ void main() {
             .where((e) => e.event == ConduitEvents.turnDelta)
             .map((e) => TurnDelta.fromJson(e.payload).append),
       ).every((it) => it.isNotNull());
+
+      // A client that lost its place as the answer ended subscribes again,
+      // which is how it asks for a reset: the ended answer comes once more,
+      // whole. A session that did not ask is sent nothing again.
+      int ends(_Client client) => client.events
+          .where(
+            (e) =>
+                e.event == ConduitEvents.turnCompleted ||
+                e.event == ConduitEvents.turnBlocks,
+          )
+          .length;
+      final macHeard = ends(mac);
+      final again = phone.next(done);
+      for (final client in [phone, mac]) {
+        await client.ask(
+          ConduitMethods.eventsSubscribe,
+          EventSubscription(scopes: <String>[id]).toJson(),
+        );
+      }
+      check(TurnCompleted.fromJson((await again).payload).text)
+          .equals(completed.text);
+      final resent = TurnBlocks.fromJson(
+        phone.events
+            .lastWhere((e) => e.event == ConduitEvents.turnBlocks)
+            .payload,
+      );
+      check(resent.change).isNotNull()
+        ..has((c) => c.from, 'from').equals(0)
+        ..has((c) => c.grow, 'grow').isNull();
+      check(phone.frames.blocks(answer))
+          .isNotNull()
+          .deepEquals(wholeBlocks(whole.blocks));
+      check(ends(mac)).equals(macHeard);
     });
   });
 

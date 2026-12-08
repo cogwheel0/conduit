@@ -173,6 +173,7 @@
             event: "turn.completed", turn: e.messageId, textLength: e.text.utf16.count,
             assembled: frames.textLength(e.messageId),
             sameWords: frames.text(e.messageId).map { Self.sameWords($0, e.text) }))
+        ended(e.messageId)
       case .turnFailed(let e) where e.chatId == chatId:
         record(
           Row(
@@ -180,6 +181,7 @@
             assembled: frames.textLength(e.messageId),
             sameWords: frames.text(e.messageId).map { Self.sameWords($0, e.partialText) },
             failure: e.code))
+        ended(e.messageId)
       // Unscoped: every chat's end reaches every session.
       case .turnFinished(let e) where e.chatId == chatId:
         record(
@@ -187,6 +189,9 @@
             event: "turn.finished", turn: e.messageId,
             failure: e.code ?? (e.queued ? "queued" : e.held ? "held" : nil)))
       case .chatsOpenChanged(let open):
+        // The chat left is followed no more: nothing of its answers is kept.
+        frames.removeAll()
+        awaitingReset = []
         move(to: open.chatId)
         record(Row(event: "chats.openChanged", chatId: open.chatId))
       // While `chats.open` is out its reply decides the chat followed, which
@@ -218,6 +223,12 @@
         Task { await self.subscribe(to: self.chatId, revision: asked) }
       }
       return false
+    }
+
+    /// An answer that has ended is held no longer.
+    private func ended(_ turn: String) {
+      frames.forget([turn])
+      awaitingReset.remove(turn)
     }
 
     private static func sameWords(_ a: String, _ b: String) -> Bool {

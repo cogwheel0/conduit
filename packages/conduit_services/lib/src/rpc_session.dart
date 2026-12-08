@@ -486,7 +486,14 @@ class RpcSession {
       }
       // And a chat already answering, or one whose answer finished before
       // the window could listen: see [TurnsService.catchUp].
-      _turns?.catchUp(sessionId, subscription, alreadySubscribed: previous);
+      // A session that holds each answer from its frames subscribes again to
+      // start them afresh, an answer that ended meanwhile too: for it no
+      // chat counts as watched already.
+      _turns?.catchUp(
+        sessionId,
+        subscription,
+        alreadySubscribed: _frames == null ? previous : const <String>{},
+      );
       // Echo the accepted filter back so the client can assert on what the
       // daemon actually stored rather than on what it hoped it sent.
       return subscription;

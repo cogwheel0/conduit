@@ -114,6 +114,31 @@ final class TurnFramesTests: XCTestCase {
     XCTAssertEqual(send(TextAppend(offset: 7, text: "x", held: 8)), .outOfStep)
   }
 
+  /// A frame no host sends, which the decoder still takes: refused, not a
+  /// trap on an index before the text's start.
+  func testANegativeOffsetIsRefused() {
+    var frames = TurnFrames()
+    func delta(_ append: TextAppend) -> TurnDelta {
+      TurnDelta(chatId: "chat-kettle", messageId: "answer-1", text: "", append: append)
+    }
+    XCTAssertEqual(frames.apply(delta(TextAppend(offset: 0, text: "Tea"))), .applied)
+    XCTAssertEqual(frames.apply(delta(TextAppend(offset: -1, text: "x", held: 3))), .outOfStep)
+    XCTAssertNil(frames.text("answer-1"))
+
+    func blocks(_ change: BlocksChange) -> TurnBlocks {
+      TurnBlocks(chatId: "chat-kettle", messageId: "answer-1", change: change)
+    }
+    XCTAssertEqual(
+      frames.apply(
+        blocks(BlocksChange(from: 0, blocks: [MessageBlockDto(kind: .text, markdown: "Tea")]))),
+      .applied)
+    XCTAssertEqual(
+      frames.apply(
+        blocks(BlocksChange(from: 0, grow: TextAppend(offset: -1, text: "x", held: 3)))),
+      .outOfStep)
+    XCTAssertNil(frames.blocks("answer-1"))
+  }
+
   func testABlocksChangeThatDoesNotFitWhatIsHeldIsRefused() {
     var frames = TurnFrames()
     func change(_ change: BlocksChange) -> TurnFrames.Outcome {

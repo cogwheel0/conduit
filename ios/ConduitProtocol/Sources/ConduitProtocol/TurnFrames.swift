@@ -50,52 +50,50 @@ public struct TurnFrames: Sendable {
 
   public mutating func apply(_ delta: TurnDelta) -> Outcome {
     let id = delta.messageId
-    guard let append = delta.append else {
-      answers[id, default: Answer()].text = delta.text
-      answers[id, default: Answer()].textLength = delta.text.utf16.count
-      return .applied
+    // Taken out while it changes: held by the dictionary too, its text
+    // would be copied whole by every append. Left out when out of step.
+    var answer = answers.removeValue(forKey: id) ?? Answer()
+    if let append = delta.append {
+      guard Self.continued(&answer.text, &answer.textLength, append) else { return .outOfStep }
+    } else {
+      answer.text = delta.text
+      answer.textLength = delta.text.utf16.count
     }
-    var answer = answers[id] ?? Answer()
-    guard let (text, length) = Self.continued(answer.text, answer.textLength, append) else {
-      answers[id] = nil
-      return .outOfStep
-    }
-    answer.text = text
-    answer.textLength = length
     answers[id] = answer
     return .applied
   }
 
   public mutating func apply(_ frame: TurnBlocks) -> Outcome {
     let id = frame.messageId
+    var answer = answers.removeValue(forKey: id) ?? Answer()
     guard let change = frame.change else {
-      answers[id, default: Answer()].blocks = frame.blocks
-      answers[id, default: Answer()].markdownLengths = frame.blocks.map(Self.length)
+      answer.blocks = frame.blocks
+      answer.markdownLengths = frame.blocks.map(Self.length)
+      answers[id] = answer
       return .applied
     }
-    var answer = answers[id] ?? Answer()
     var blocks: [MessageBlockDto] = []
     var lengths: [Int] = []
     if change.from != 0 || change.grow != nil {
-      guard let held = answer.blocks, change.from >= 0, change.from <= held.count else {
-        answers[id] = nil
+      // The block that grows is kept with those before it.
+      let kept = change.from + (change.grow == nil ? 0 : 1)
+      guard let count = answer.blocks?.count, change.from >= 0, kept <= count else {
         return .outOfStep
       }
-      blocks = Array(held[..<change.from])
-      lengths = Array(answer.markdownLengths[..<change.from])
+      // Moved, not shared: a second holder would make the grow copy.
+      blocks = answer.blocks ?? []
+      answer.blocks = nil
+      blocks.removeSubrange(kept...)
+      lengths = Array(answer.markdownLengths[..<kept])
       if let grow = change.grow {
-        guard change.from < held.count, held[change.from].kind == .text,
-          let markdown = held[change.from].markdown,
-          let (text, length) = Self.continued(
-            markdown, answer.markdownLengths[change.from], grow)
-        else {
-          answers[id] = nil
+        guard blocks[change.from].kind == .text, blocks[change.from].markdown != nil else {
           return .outOfStep
         }
-        var grown = held[change.from]
-        grown.markdown = text
-        blocks.append(grown)
-        lengths.append(length)
+        // Out of its block while it grows, for the same reason.
+        var markdown = blocks[change.from].markdown
+        blocks[change.from].markdown = nil
+        guard Self.continued(&markdown, &lengths[change.from], grow) else { return .outOfStep }
+        blocks[change.from].markdown = markdown
       }
     }
     blocks += change.blocks
@@ -117,27 +115,36 @@ public struct TurnFrames: Sendable {
 
   private static func length(_ block: MessageBlockDto) -> Int { block.markdown?.utf16.count ?? 0 }
 
-  /// `held` (`length` UTF-16 code units) continued as `append` says, with
-  /// its new length; nil when `append` does not continue it. Offset 0
-  /// without `held` is a reset. Otherwise what is held must be exactly
-  /// `append.held` (a cut) or `append.offset` (an append) long.
+  /// Continues `held` (`length` UTF-16 code units) as `append` says, in
+  /// place; false, with nothing changed, when `append` does not continue
+  /// it. Offset 0 without `held` is a reset. Otherwise what is held must be
+  /// exactly `append.held` (a cut) or `append.offset` (an append) long.
   private static func continued(
-    _ held: String?, _ length: Int, _ append: TextAppend
-  ) -> (String, Int)? {
+    _ held: inout String?, _ length: inout Int, _ append: TextAppend
+  ) -> Bool {
     let added = append.text.utf16.count
-    if append.offset == 0 && append.held == nil { return (append.text, added) }
-    guard let held, length == (append.held ?? append.offset), append.offset <= length else {
-      return nil
+    if append.offset == 0 && append.held == nil {
+      held = append.text
+      length = added
+      return true
     }
-    if append.offset == length { return (held + append.text, length + added) }
-    // A cut on a Unicode scalar boundary: String itself would round it down
-    // to a whole character, dropping a base letter with its combining mark.
-    let scalars = held.unicodeScalars
-    guard
-      let cut = held.utf16.index(
-        held.utf16.startIndex, offsetBy: append.offset, limitedBy: held.utf16.endIndex),
-      let at = cut.samePosition(in: scalars)
-    else { return nil }
-    return (String(scalars[..<at]) + append.text, append.offset + added)
+    guard held != nil, append.offset >= 0, length == (append.held ?? append.offset),
+      append.offset <= length
+    else { return false }
+    if append.offset < length, let text = held {
+      // A cut on a Unicode scalar boundary: String itself would round it
+      // down to a whole character, dropping a base letter with its
+      // combining mark.
+      let scalars = text.unicodeScalars
+      guard
+        let cut = text.utf16.index(
+          text.utf16.startIndex, offsetBy: append.offset, limitedBy: text.utf16.endIndex),
+        let at = cut.samePosition(in: scalars)
+      else { return false }
+      held = String(scalars[..<at])
+    }
+    held?.append(append.text)
+    length = append.offset + added
+    return true
   }
 }

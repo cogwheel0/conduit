@@ -104,6 +104,11 @@
       XCTAssertEqual(probe.rows.last?.sameWords, true)
       XCTAssertEqual(logged.last, "turn.completed turn 1 length 19 assembled 19 same")
       XCTAssertEqual(subscribed(), [["chat-kettle"]])
+
+      // An answer that has ended is held no longer: a frame that would
+      // continue it finds nothing to continue.
+      delta(19, " again")
+      XCTAssertEqual(probe.rows.last?.failure, "outOfStep")
     }
 
     /// The host's last streamed text can end in a newline its final text
