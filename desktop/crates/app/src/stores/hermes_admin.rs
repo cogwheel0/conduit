@@ -199,11 +199,28 @@ pub struct HermesAdminStore {
 
 #[derive(Default)]
 struct ReadsOut {
+    /// The store's generation these counts are of: a read asked before a
+    /// reset or a connection switch is none of the new one's.
+    generation: u64,
     connections: usize,
     status: usize,
     catalog: usize,
     mcp: usize,
     jobs: usize,
+}
+
+impl ReadsOut {
+    /// The counts of `generation`, starting again from none when the store
+    /// has moved on since they were last kept.
+    fn of(&mut self, generation: u64) -> &mut Self {
+        if self.generation != generation {
+            *self = Self {
+                generation,
+                ..Self::default()
+            };
+        }
+        self
+    }
 }
 
 /// When the reads and actions of one thing were asked, and the newest
@@ -493,11 +510,15 @@ impl HermesAdminStore {
         let Some(rpc) = self.rpc() else { return };
         let call = rpc.call::<methods::HermesConnectionsList>(&NoParams);
         let ticket = self.ask_list();
-        self.reads_out.connections += 1;
+        let asked = self.generation;
+        self.reads_out.of(asked).connections += 1;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
-                s.reads_out.connections -= 1;
+                // Asked before a reset or a switch, it is not this one's.
+                if s.generation == asked {
+                    s.reads_out.of(asked).connections -= 1;
+                }
                 match result {
                     Ok(list) => {
                         s.answer_list(ticket, list, cx);
@@ -523,6 +544,8 @@ impl HermesAdminStore {
         fn failed<T>(loaded: &Option<Loaded<T>>) -> bool {
             matches!(loaded, Some(Loaded::Failed(_)))
         }
+        let generation = self.generation;
+        self.reads_out.of(generation);
         let out = &self.reads_out;
         let connections = self.connections_failed && out.connections == 0;
         // Out of reach, the daemon answers the status with `reachable`
@@ -1201,11 +1224,15 @@ impl HermesAdminStore {
         let call = rpc.call::<methods::HermesStatus>(&NoParams);
         let seq = self.status_order.ask();
         let ticket = self.ticket(seq);
-        self.reads_out.status += 1;
+        let asked = self.generation;
+        self.reads_out.of(asked).status += 1;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
-                s.reads_out.status -= 1;
+                // Asked before a reset or a switch, it is not this one's.
+                if s.generation == asked {
+                    s.reads_out.of(asked).status -= 1;
+                }
                 if !s.is_current(ticket.generation) || !s.status_order.take(ticket.seq) {
                     return;
                 }
@@ -1227,11 +1254,15 @@ impl HermesAdminStore {
         let call = rpc.call::<methods::HermesCatalog>(&NoParams);
         let seq = self.catalog_order.ask();
         let ticket = self.ticket(seq);
-        self.reads_out.catalog += 1;
+        let asked = self.generation;
+        self.reads_out.of(asked).catalog += 1;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
-                s.reads_out.catalog -= 1;
+                // Asked before a reset or a switch, it is not this one's.
+                if s.generation == asked {
+                    s.reads_out.of(asked).catalog -= 1;
+                }
                 if !s.is_current(ticket.generation) || !s.catalog_order.take(ticket.seq) {
                     return;
                 }
@@ -1352,11 +1383,15 @@ impl HermesAdminStore {
         }
         let call = rpc.call::<methods::HermesMcpList>(&NoParams);
         let ticket = self.ask_mcp();
-        self.reads_out.mcp += 1;
+        let asked = self.generation;
+        self.reads_out.of(asked).mcp += 1;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
-                s.reads_out.mcp -= 1;
+                // Asked before a reset or a switch, it is not this one's.
+                if s.generation == asked {
+                    s.reads_out.of(asked).mcp -= 1;
+                }
                 if !s.answers(ticket, |s| &mut s.mcp_order) {
                     return;
                 }
@@ -1508,11 +1543,15 @@ impl HermesAdminStore {
         }
         let call = rpc.call::<methods::HermesJobs>(&NoParams);
         let ticket = self.ask_jobs();
-        self.reads_out.jobs += 1;
+        let asked = self.generation;
+        self.reads_out.of(asked).jobs += 1;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
-                s.reads_out.jobs -= 1;
+                // Asked before a reset or a switch, it is not this one's.
+                if s.generation == asked {
+                    s.reads_out.of(asked).jobs -= 1;
+                }
                 match result {
                     Ok(jobs) => {
                         s.answer_jobs(ticket, jobs, cx);
@@ -2876,6 +2915,40 @@ mod tests {
             "a failed action's ticket kept the failed list from being read again"
         );
         admin.read_with(cx, |a, _| assert!(matches!(a.mcp, Some(Loaded::Ready(_)))));
+    }
+
+    /// A read asked under the last connection is still out when the new
+    /// connection's own read has failed and the network comes back: the old
+    /// read is none of the new connection's, so the failed list is read
+    /// again, and the old read's late answer changes nothing.
+    #[gpui_kit::test]
+    fn a_read_from_before_a_reset_does_not_hold_back_the_new_ones_retry(cx: &mut TestAppContext) {
+        use crate::stores::event_tests::{offline_then_online, over_network};
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesMcpList>(servers("tide-gauge"));
+        let (stores, _scratch) = over_network(&daemon, cx);
+        let admin = stores.hermes_admin.clone();
+        let held = daemon.hold::<methods::HermesMcpList>();
+        admin.update(cx, |a, cx| a.refresh_mcp(cx));
+        cx.run_until_parked();
+        admin.update(cx, |a, cx| {
+            a.reset(cx);
+            // The new connection's own read failed.
+            a.mcp = Some(Loaded::Failed("gateway unreachable".into()));
+        });
+
+        offline_then_online(&stores, cx);
+        assert_eq!(
+            daemon.calls::<methods::HermesMcpList>().len(),
+            2,
+            "a read from before the reset kept the failed list from being read again"
+        );
+        drop(held);
+        cx.run_until_parked();
+        admin.read_with(cx, |a, _| assert!(matches!(a.mcp, Some(Loaded::Ready(_)))));
+        // Nothing is counted as out once both have answered.
+        offline_then_online(&stores, cx);
+        assert_eq!(daemon.calls::<methods::HermesMcpList>().len(), 2);
     }
 
     /// The same for the connections: an action asked after a read that
