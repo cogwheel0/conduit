@@ -175,8 +175,30 @@ void main() {
     check((await profile.security()).apiKeyOffered).isTrue();
   });
 
-  test('a key or two-step status read under one account is never handed to '
-      'the next', () async {
+  test('a server that shows a key once, or whose version cannot be read, '
+      'answers a read with a hint, told as one, and its new key is told as '
+      'shown once; an older one answers the key', () async {
+    owui.answer('GET', '/api/v1/auths/api_key', 200, {'api_key': _key});
+    owui.answer('POST', '/api/v1/auths/api_key', 200, {'api_key': _key});
+    for (final (version, once) in [
+      ('0.13.5', false),
+      ('0.14.0', true),
+      ('', true),
+    ]) {
+      about = ServerAboutInfo(name: 'Open WebUI', version: version);
+      container.invalidate(serverAboutInfoProvider);
+      check((await profile.security()).apiKeyShownOnce).equals(once);
+      final read = await profile.apiKey();
+      check(read.key).equals(_key);
+      check(read.hint).equals(once);
+      final made = await profile.createApiKey(_mine);
+      check(made.key).equals(_key);
+      check(made.shownOnce).equals(once);
+    }
+  });
+
+  test('a key or two-step status read, or a key made, under one account is '
+      'never handed to the next', () async {
     final held = owui.hold('GET', '/api/v1/auths/api_key', 200, {
       'api_key': _key,
     });
@@ -185,6 +207,16 @@ void main() {
     switchAccount();
     held.release();
     await refused(reading, ConduitErrorCodes.sessionExpired);
+
+    final heldMade = owui.hold('POST', '/api/v1/auths/api_key', 200, {
+      'api_key': _key,
+    });
+    final making = profile.createApiKey(_mine);
+    await heldMade.arrived;
+    switchAccount();
+    heldMade.release();
+    // Made all the same, and told so.
+    check((await making).key).isNull();
 
     for (final status in [200, 503]) {
       final heldStatus = owui.hold('GET', _mfaStatus, status, _twoStep);
@@ -254,11 +286,11 @@ void main() {
         .equals(1);
   });
 
-  test('Create and Delete are made whatever their answer body says, and '
-      'the window reads the key back', () async {
+  test('Create and Delete are made whatever their answer body says: a key '
+      'made with none in its answer is left for the window to read', () async {
     owui.answer('POST', '/api/v1/auths/api_key', 200, 'not json');
     owui.answer('DELETE', '/api/v1/auths/api_key', 200, true);
-    check((await profile.createApiKey(_mine)).ok).isTrue();
+    check((await profile.createApiKey(_mine)).key).isNull();
     check((await profile.deleteApiKey(_mine)).ok).isTrue();
   });
 

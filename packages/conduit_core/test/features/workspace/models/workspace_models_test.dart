@@ -38,6 +38,23 @@ void main() {
     check(page.items.single.accessGrants.single.isPublic).isTrue();
   });
 
+  // Open WebUI 0.14.0 shares with teams. Read as a user's, a save handed the
+  // team's access to a user of that id.
+  test('a grant to a team goes back to the server as a team\'s', () {
+    final grant = WorkspaceAccessGrant.fromJson({
+      'id': 'grant-2',
+      'principal_type': 'team',
+      'principal_id': 'team-1',
+      'permission': 'write',
+    });
+
+    check(
+      workspaceGrantInputs([WorkspaceAccessGrantInput.fromGrant(grant)]),
+    ).deepEquals([
+      {'principal_type': 'team', 'principal_id': 'team-1', 'permission': 'write'},
+    ]);
+  });
+
   test('knowledge file pages retain directories and breadcrumbs', () {
     final page = WorkspaceKnowledgeFilePage.fromJson({
       'items': [

@@ -215,16 +215,17 @@ void main() {
       final tasks = [
         {'id': '1', 'content': 'Review references', 'status': 'completed'},
       ];
-      void emit(List<Map<String, dynamic>> value) =>
+      // Open WebUI 0.14.0 calls the checklist to-dos.
+      void emit(List<Map<String, dynamic>> value, {String name = 'tasks'}) =>
           socket.registrations.single.handler({
             'chat_id': 'c1',
             'session_id': 'another-client',
             'data': {
-              'type': 'chat:message:tasks',
-              'data': {'tasks': value},
+              'type': 'chat:message:$name',
+              'data': {name: value},
             },
           }, null);
-      emit(tasks);
+      emit(tasks, name: 'todos');
       await container.read(chatLocksProvider).runExclusive('c1', () async {});
       final row = (await db.chatsDao.getChat('c1'))!;
       expect(row.updatedAt, 1);

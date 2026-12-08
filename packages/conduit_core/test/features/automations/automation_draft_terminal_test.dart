@@ -73,6 +73,114 @@ void main() {
     });
   }
 
+  // Open WebUI 0.14.0 keeps what runs in `action` and when in `triggers`.
+  group('a task as Open WebUI 0.14.0 stores it', () {
+    const webhook = {'type': 'webhook', 'token': null, 'allow_get': false};
+    const weekends = {
+      'type': 'schedule',
+      'rrule': 'RRULE:FREQ=WEEKLY;BYDAY=SA,SU;BYHOUR=11;BYMINUTE=0',
+    };
+    final task = Automation.fromJson({
+      'id': 'a',
+      'user_id': 'user-1',
+      'name': 'Digest',
+      'data': {
+        'triggers': [
+          webhook,
+          {'type': 'schedule', 'rrule': 'RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0'},
+          weekends,
+        ],
+        'action': {
+          'type': 'prompt',
+          'prompt': 'Summarize the news',
+          'model_id': 'gpt-4o',
+          'machine': {'server_id': 'term-1', 'cwd': '/work'},
+          'target': {'type': 'chat', 'new_chat': false, 'chat_id': 'chat-9'},
+        },
+      },
+      'is_active': true,
+      'expires_at': 1900000000000000000,
+      'created_at': 1,
+      'updated_at': 1,
+    });
+
+    test('an edit reads it', () {
+      final draft = AutomationDraft.edit(task);
+      check(draft.prompt).equals('Summarize the news');
+      check(draft.modelId).equals('gpt-4o');
+      check(draft.schedule).equals(
+        const DailyAutomationSchedule(hour: 9, minute: 0),
+      );
+      check(draft.terminalId).equals('term-1');
+      check(draft.terminalCwd).equals('/work');
+      check(draft.isChanged).isFalse();
+    });
+
+    test('an edit of the prompt and the time keeps the webhook, the other '
+        'schedule, the ongoing chat and the expiry', () {
+      final form = AutomationDraft.edit(task)
+          .copyWith(
+            prompt: 'Summarize the weather',
+            schedule: const DailyAutomationSchedule(hour: 7, minute: 30),
+          )
+          .toForm();
+      check(form.data['triggers']).isA<List<dynamic>>().deepEquals([
+        webhook,
+        {'type': 'schedule', 'rrule': 'RRULE:FREQ=DAILY;BYHOUR=7;BYMINUTE=30'},
+        weekends,
+      ]);
+      check(form.data['action']).isA<Map<String, dynamic>>().deepEquals({
+        'type': 'prompt',
+        'prompt': 'Summarize the weather',
+        'model_id': 'gpt-4o',
+        'machine': {'server_id': 'term-1', 'cwd': '/work'},
+        'target': {'type': 'chat', 'new_chat': false, 'chat_id': 'chat-9'},
+      });
+      check(form.toJson()['expires_at']).equals(1900000000000000000);
+    });
+
+    test('a task that runs code keeps its code and needs no prompt', () {
+      final coded = Automation.fromJson({
+        'id': 'c',
+        'user_id': 'user-1',
+        'name': 'Watch',
+        'data': {
+          'triggers': <Object>[],
+          'action': {'type': 'code', 'code': 'return None', 'model_id': 'm'},
+        },
+      });
+      check(coded.runsCode).isTrue();
+      final draft = AutomationDraft.edit(coded);
+      check(draft.issues()).not(
+        (it) => it.contains(AutomationDraftIssue.promptRequired),
+      );
+      final action = draft.toForm().data['action'];
+      check(action).isA<Map<String, dynamic>>()
+        ..['type'].equals('code')
+        ..['code'].equals('return None');
+    });
+  });
+
+  // A draft cannot tell which server it is for, and each reads its own keys.
+  test('a new task is sent as both 0.14.0 and older servers read it', () {
+    final data = _new()
+        .copyWith(modelId: 'gpt-4o', terminalId: 'term-1')
+        .toForm()
+        .data;
+    check(data['rrule']).equals('RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0');
+    check(data['prompt']).equals('Summarize');
+    check(data['triggers']).isA<List<dynamic>>().deepEquals([
+      {'type': 'schedule', 'rrule': 'RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0'},
+    ]);
+    check(data['action']).isA<Map<String, dynamic>>().deepEquals({
+      'type': 'prompt',
+      'prompt': 'Summarize',
+      'model_id': 'gpt-4o',
+      'target': {'type': 'chat'},
+      'machine': {'server_id': 'term-1'},
+    });
+  });
+
   test('a new task with a terminal sends it', () {
     final form = _new()
         .copyWith(modelId: 'gpt-4o', terminalId: 'term-1', terminalCwd: '/w')

@@ -1733,8 +1733,12 @@ void main() {
 
     test('explicit empty metadata removes tags while omitted metadata preserves them', () async {
       final checklistClient = await setupChecklist();
-      checklistClient.fields = {'tasks': completed};
-      await pull.pullChat('chat-1');
+      // Open WebUI 0.14.0 stores the checklist as `todos`.
+      checklistClient.fields = {'todos': completed};
+      expect(
+        (await pull.pullChat('chat-1'))!.metadata['openwebui_tasks'],
+        completed,
+      );
       expect(jsonDecode((await db.chatsDao.getChat('chat-1'))!.meta)['tags'], [
         'old',
       ]);

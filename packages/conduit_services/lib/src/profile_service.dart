@@ -77,10 +77,15 @@ final class ProfileService {
     return _dto(await _metadata(), session, api);
   }
 
+  /// Whether the account in use is still the one [session] and [api] were
+  /// read in.
+  bool _isIn(Object session, ApiService api) =>
+      identical(session, _session()) &&
+      identical(api, _container.read(apiServiceProvider));
+
   /// Still the account [session] and [api] were read in.
   void _stillIn(Object session, ApiService api) {
-    if (!identical(session, _session()) ||
-        !identical(api, _container.read(apiServiceProvider))) {
+    if (!_isIn(session, api)) {
       throw const RpcError(
         code: ConduitErrorCodes.sessionExpired,
         debugMessage: 'the account changed while the profile was read',
@@ -473,7 +478,20 @@ final class ProfileService {
   // core's one rule ([openWebUiChangeOutcome]): made, refused, or not known
   // (`connectionFailed` with `reason: outcomeUnknown`), which the window
   // settles by reading the state again.
+  //
+  // A server from [ServerVersionCompat.apiKeyShownOnceVersion] shows a key
+  // once, in the answer that makes it, and answers a read with a hint of it.
   // ---------------------------------------------------------------------
+
+  /// Whether the server shows an API key once. One whose version cannot be
+  /// read counts as such: a hint copied as the key is the worse mistake
+  /// than an older server's key shown as a hint.
+  bool _apiKeyShownOnce(ServerAboutInfo? about) =>
+      ServerVersionCompat.knownAtLeast(
+        about?.version,
+        ServerVersionCompat.apiKeyShownOnceVersion,
+      ) !=
+      false;
 
   /// Refused unless [accountId] is the account whose client is in use.
   ApiService _apiFor(String accountId) {
@@ -580,6 +598,7 @@ final class ProfileService {
     return AccountSecurityDto(
       apiKeyOffered: offered,
       hasApiKey: hasKey,
+      apiKeyShownOnce: _apiKeyShownOnce(about),
       twoStep: twoStep,
       twoStepUnread: twoStepUnread,
     );
@@ -596,11 +615,14 @@ final class ProfileService {
     }
   }
 
-  /// `profile.apiKey.get`: the key, to show or copy it.
+  /// `profile.apiKey.get`: the key, to show or copy it, or the hint a server
+  /// that shows a key once answers in its place.
   Future<ApiKeyValue> apiKey() async {
     final session = _session();
     final api = _api();
     await _requireApiKeys(session, api);
+    final hint = _apiKeyShownOnce(await _about());
+    _stillIn(session, api);
     final String? key;
     try {
       key = await api.getApiKey();
@@ -616,23 +638,32 @@ final class ProfileService {
             code: ConduitErrorCodes.notFound,
             debugMessage: 'the account has no API key',
           )),
+      hint: hint,
     );
   }
 
   /// `profile.apiKey.create`: a new key, in place of any the account had,
-  /// as the web's Create New Key makes one. The window reads it back.
-  Future<OkResult> createApiKey(AccountChangeRef ref) {
+  /// as the web's Create New Key makes one, with the key its answer
+  /// carried. Made is made, whoever is signed in when the answer lands; the
+  /// key is handed only to the session that asked for it.
+  Future<ApiKeyCreated> createApiKey(AccountChangeRef ref) {
     final session = _session();
     return _oneAtATime(() async {
       final api = _apiFor(ref.accountId);
       _stillIn(session, api);
       await _requireApiKeys(session, api);
+      final shownOnce = _apiKeyShownOnce(await _about());
+      _stillIn(session, api);
+      final String? key;
       try {
-        await api.createApiKey();
+        key = await api.createApiKey();
       } on OpenWebUiAccountSecurityException catch (error) {
         throw await _accountError(error.failure, api);
       }
-      return const OkResult(ok: true);
+      return ApiKeyCreated(
+        key: _isIn(session, api) ? key : null,
+        shownOnce: shownOnce,
+      );
     });
   }
 

@@ -146,6 +146,9 @@ abstract class _ApiServiceBase {
   // Whether the server serves its terminals at `/api/v1/machines`: null until
   // its version says.
   bool? _servesMachines;
+  // Whether the server calls a reply still running a run
+  // ([ServerVersionCompat.runsVersion]): null until its version says.
+  bool? _servesRuns;
   // What memory is for an account with no Memory setting of its own: null
   // until a signed-in read of `/api/config`, or the app's saved copy of one
   // ([seedMemoryDefault]), says.
@@ -1311,6 +1314,39 @@ abstract class _ApiServiceBase {
     return _servesMachines;
   }
 
+  /// Whether the server calls a reply still running a run (Open WebUI 0.14.0
+  /// and later), reading its version when no read has told it. False while
+  /// the version cannot be told: the request then goes as to an older server.
+  Future<bool> _servesRunsNow() async {
+    await _readServerVersionIfUnknown();
+    return _servesRuns == true;
+  }
+
+  /// The route that lists (`''`) or resumes (`/resume`) the replies still
+  /// running in the chat whose path segment is [chat].
+  Future<String> _chatRunsPath(String chat, [String action = '']) async =>
+      await _servesRunsNow()
+      ? '/api/v1/chats/$chat/runs$action'
+      : '/api/tasks/chat/$chat$action';
+
+  /// The route that stops the replies running in the chat whose path segment
+  /// is [chat]. A stop never waits for a read of the version: the send it
+  /// stops, or the app's own read of the server's config, has told it.
+  String _chatRunsCancelPath(String chat) => _servesRuns == true
+      ? '/api/v1/chats/$chat/runs/cancel'
+      : '/api/tasks/chat/$chat/stop';
+
+  /// The route that stops the one reply [runId], which only an
+  /// administrator may ask. As [_chatRunsCancelPath], it waits for no read.
+  String _runCancelPath(String runId) => _servesRuns == true
+      ? '/api/v1/runs/$runId/cancel'
+      : '/api/tasks/stop/$runId';
+
+  /// The route of background generation [name] (`title`, `tags`, `moa`).
+  Future<String> _systemModelPath(String name) async =>
+      '/api/v1/${await _servesRunsNow() ? 'system_model' : 'tasks'}'
+      '/$name/completions';
+
   /// Whether the server is known to hold a message sent under a reply still
   /// running only when its request asks with `queue` (Open WebUI 0.13.5 and
   /// later). False while its version is not known.
@@ -1411,6 +1447,11 @@ abstract class _ApiServiceBase {
       ServerVersionCompat.machinesVersion,
     );
     if (servesMachines != null) _servesMachines = servesMachines;
+    final servesRuns = ServerVersionCompat.knownAtLeast(
+      rawVersion?.toString(),
+      ServerVersionCompat.runsVersion,
+    );
+    if (servesRuns != null) _servesRuns = servesRuns;
   }
 
   /// Open WebUI's web client turns memory on for an account with no setting
@@ -2364,8 +2405,9 @@ abstract class _ApiServiceBase {
     required Future<void> Function() abort,
   }) {
     // A multi-model request returns one task per answer, in request order.
+    // Open WebUI 0.14.0 names them runs.
     final taskIds = <String>[];
-    final rawTaskIds = json['task_ids'];
+    final rawTaskIds = json['run_ids'] ?? json['task_ids'];
     if (rawTaskIds is List) {
       for (final raw in rawTaskIds) {
         final id = raw?.toString().trim() ?? '';
@@ -2373,8 +2415,9 @@ abstract class _ApiServiceBase {
       }
     }
     final String? taskId;
-    if (json['task_id'] != null) {
-      taskId = json['task_id'].toString();
+    final rawTaskId = json['run_id'] ?? json['task_id'];
+    if (rawTaskId != null) {
+      taskId = rawTaskId.toString();
       if (taskIds.isEmpty) taskIds.add(taskId);
     } else {
       taskId = taskIds.isEmpty ? null : taskIds.first;

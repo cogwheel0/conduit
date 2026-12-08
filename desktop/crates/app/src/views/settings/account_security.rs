@@ -7,14 +7,21 @@
 //! Recovery Codes, which signs the account out; the sign-in shows the new
 //! codes. Where the server lets this account make an API key: Create API
 //! Key, or the key hidden until Show Key, with Copy API Key (shown or not),
-//! Create New Key and Delete… (asked first).
+//! Create New Key and Delete… (asked first). A key just made is shown right
+//! then, from the answer that made it.
 //!
-//! The key's value lives in this pane only while it is shown: it is read
-//! when shown or copied, and dropped when hidden, when the window leaves the
-//! front or the screen, on leaving the tab (the pane goes) or on another
-//! account. A code typed under Manage lives in its field until it is sent,
-//! Manage is closed, the pane goes or the account changes or signs out; it
-//! stays while the window is in the background, as the user reads it from
+//! A server that shows a key once (Open WebUI from 0.14.0, `Account.svelte`),
+//! or that may be one, answers a read with a hint of the key: Show Key Hint
+//! in place of Show Key, no Copy API Key, and a line saying why. The key it
+//! makes is shown with Copy API Key and Done, and a line saying it will not
+//! be shown again.
+//!
+//! The key's value (or its hint) lives in this pane only while it is shown:
+//! it is read when shown or copied, and dropped when hidden, when the window
+//! leaves the front or the screen, on leaving the tab (the pane goes) or on
+//! another account. A code typed under Manage lives in its field until it is
+//! sent, Manage is closed, the pane goes or the account changes or signs out;
+//! it stays while the window is in the background, as the user reads it from
 //! their authenticator app. The new recovery codes never come here.
 //!
 //! What each busy state blocks, and what alone frees it:
@@ -42,8 +49,8 @@ use conduit_components::views::onboarding::link;
 use conduit_components::views::settings::settings_section;
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    AccountChangeRef, AccountSecurityDto, AccountTwoStepCode, NoParams, NoticeLevel, TwoStepSetup,
-    methods,
+    AccountChangeRef, AccountSecurityDto, AccountTwoStepCode, ApiKeyCreated, NoParams, NoticeLevel,
+    TwoStepSetup, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -73,8 +80,10 @@ pub struct AccountSecurityPane {
     signed_in: bool,
     /// The last read failed: nothing is shown as current.
     pub load_failed: bool,
-    /// The API key's value, only while it is shown.
+    /// The API key's value, or its hint, only while it is shown.
     pub key: Option<String>,
+    /// What `key` holds.
+    pub key_is: Shown,
     /// An API key action is out, or its change is being read back.
     pub key_busy: bool,
     /// An API key change is out: only its own read-back frees the buttons.
@@ -150,6 +159,18 @@ pub enum RegenNote {
     NotKnownUnread,
     /// The replacement's step expired: back to a current code.
     Expired,
+}
+
+/// What the value shown for the API key is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shown {
+    /// The key: hidden, shown again and copied at will.
+    Key,
+    /// A hint of the key (`sk-…abcd`), or what may be one: never copied.
+    Hint,
+    /// A key just made on a server that shows a key once: copied now or
+    /// never, as nothing reads it again.
+    NewOnce,
 }
 
 /// The account an answer was asked for, and the pane's generation then.
@@ -281,6 +302,7 @@ impl AccountSecurityPane {
             signed_in,
             load_failed: false,
             key: None,
+            key_is: Shown::Key,
             key_busy: false,
             key_change_out: false,
             unknown: false,
@@ -998,7 +1020,8 @@ impl AccountSecurityPane {
 
     // The API key.
 
-    /// Show Key, or Hide Key.
+    /// Show Key, or Hide Key; for a hint, Show Key Hint or Hide Key Hint;
+    /// and Done, which drops a key that will not be shown again.
     pub fn toggle_key(&mut self, cx: &mut Context<Self>) {
         if self.key.take().is_some() {
             cx.notify();
@@ -1007,8 +1030,25 @@ impl AccountSecurityPane {
         self.read_key(false, cx);
     }
 
+    /// Whether Copy API Key is offered: for a key shown, or one a read would
+    /// answer; never for a hint. Asked by the button and by the copy alike.
+    pub fn can_copy(&self) -> bool {
+        match &self.key {
+            Some(_) => self.key_is != Shown::Hint,
+            None => !self.hint_only(),
+        }
+    }
+
+    /// The server answers a key read with a hint, or may.
+    fn hint_only(&self) -> bool {
+        self.security.as_ref().is_some_and(|s| s.api_key_shown_once)
+    }
+
     /// Copy API Key: the value goes to the clipboard only, shown or not.
     pub fn copy_key(&mut self, cx: &mut Context<Self>) {
+        if !self.can_copy() {
+            return;
+        }
         if let Some(key) = self.key.clone() {
             self.write_key(key, cx);
             return;
@@ -1044,8 +1084,18 @@ impl AccountSecurityPane {
                     let in_front = s.reveal_round == reveal;
                     match result {
                         Ok(value) if !in_front => drop(value),
+                        // A hint where a key was asked for (the server
+                        // changed meanwhile) is never copied: the section is
+                        // read again, and says so.
+                        Ok(value) if copy && value.hint => {
+                            s.key_busy = true;
+                            s.read(Part::Key, cx);
+                        }
                         Ok(value) if copy => s.write_key(value.key, cx),
-                        Ok(value) => s.key = Some(value.key),
+                        Ok(value) => {
+                            s.key_is = if value.hint { Shown::Hint } else { Shown::Key };
+                            s.key = Some(value.key);
+                        }
                         Err(e) => {
                             log::warn!("profile.apiKey.get: {}", e.code.as_str());
                             let text = cx.l10n().desktop_action_failed();
@@ -1062,8 +1112,8 @@ impl AccountSecurityPane {
     }
 
     /// Create API Key, or Create New Key in place of the current one (as
-    /// the web makes one, unasked). The controls stay locked until the key
-    /// is read back.
+    /// the web makes one, unasked). The new key is shown from the answer;
+    /// the controls stay locked until the state is read back.
     pub fn create_key(&mut self, cx: &mut Context<Self>) {
         let Some(account_id) = self.account_id(cx) else {
             return;
@@ -1074,17 +1124,19 @@ impl AccountSecurityPane {
         let call = self
             .rpc(cx)
             .call::<methods::ProfileApiKeyCreate>(&AccountChangeRef { account_id });
-        self.key_change(call, true, cx);
+        self.key_change(async move { call.await.map(Some) }, cx);
     }
 
-    /// Sends an API key change, then reads the state back, the controls
-    /// locked until that read settles.
+    /// Sends an API key change (answered with what a Create made, or `None`
+    /// for a Delete), then reads the state back, the controls locked until
+    /// that read settles. A key made is shown only if the window stayed in
+    /// front and on screen meanwhile, as one read is; an answer without a
+    /// key leaves it to Show Key.
     fn key_change(
         &mut self,
-        call: impl std::future::Future<Output = Result<conduit_protocol::OkResult, RpcError>>
+        call: impl std::future::Future<Output = Result<Option<ApiKeyCreated>, RpcError>>
         + Send
         + 'static,
-        created: bool,
         cx: &mut Context<Self>,
     ) {
         self.key_busy = true;
@@ -1093,6 +1145,7 @@ impl AccountSecurityPane {
         self.key = None;
         cx.notify();
         let asked = self.key_asked(cx);
+        let reveal = self.reveal_round;
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                 let result = call.await;
@@ -1102,13 +1155,26 @@ impl AccountSecurityPane {
                     }
                     s.key_change_out = false;
                     match result {
-                        Ok(_) => {
-                            let text = if created {
+                        Ok(made) => {
+                            let text = if made.is_some() {
                                 cx.l10n().desktop_account_api_key_created()
                             } else {
                                 cx.l10n().desktop_account_api_key_deleted()
                             };
                             s.toast(NoticeLevel::Success, text, cx);
+                            if let Some(ApiKeyCreated {
+                                key: Some(key),
+                                shown_once,
+                            }) = made
+                                && s.reveal_round == reveal
+                            {
+                                s.key_is = if shown_once {
+                                    Shown::NewOnce
+                                } else {
+                                    Shown::Key
+                                };
+                                s.key = Some(key);
+                            }
                             s.read(Part::Key, cx);
                         }
                         Err(e) if Self::outcome_unknown(&e) => s.changed_unknown(cx),
@@ -1158,7 +1224,7 @@ impl AccountSecurityPane {
                     }
                     let call =
                         rpc.call::<methods::ProfileApiKeyDelete>(&AccountChangeRef { account_id });
-                    s.key_change(call, false, cx);
+                    s.key_change(async move { call.await.map(|_| None) }, cx);
                 });
             },
         )
@@ -1474,8 +1540,20 @@ impl AccountSecurityPane {
         };
         let t = cx.conduit().clone();
         let busy = self.key_busy;
+        let mut note = None;
         let control = if security.has_api_key {
             let shown = self.key.clone();
+            let kind = shown.as_ref().map(|_| self.key_is);
+            // What is shown, or what a read would show, is a hint.
+            let hint = match kind {
+                Some(kind) => kind == Shown::Hint,
+                None => security.api_key_shown_once,
+            };
+            note = match kind {
+                Some(Shown::NewOnce) => Some(l10n.desktop_account_api_key_shown_once()),
+                _ if hint => Some(l10n.desktop_account_api_key_hint_note()),
+                _ => None,
+            };
             let value = div()
                 .id("account-api-key-value")
                 .min_w_0()
@@ -1497,6 +1575,32 @@ impl AccountSecurityPane {
                     Some(key) => SharedString::from(key.clone()),
                     None => SharedString::from("••••••••••••••••"),
                 });
+            let reveal = Button::new(
+                "account-api-key-show",
+                match kind {
+                    // Nothing shows it again: it goes for good.
+                    Some(Shown::NewOnce) => l10n.desktop_done(),
+                    Some(Shown::Hint) => l10n.desktop_account_api_key_hide_hint(),
+                    Some(Shown::Key) => l10n.desktop_account_api_key_hide(),
+                    None if hint => l10n.desktop_account_api_key_show_hint(),
+                    None => l10n.desktop_account_api_key_show(),
+                },
+            )
+            .disabled(busy)
+            .on_click(on(|s, _, cx| s.toggle_key(cx)));
+            let copy = self.can_copy().then(|| {
+                Button::new("account-api-key-copy", l10n.desktop_account_api_key_copy())
+                    .icon(conduit_components::assets::IconName::Copy)
+                    .disabled(busy)
+                    .on_click(on(|s, _, cx| s.copy_key(cx)))
+            });
+            let buttons = div().flex().flex_wrap().justify_end().gap(px(8.));
+            // Copy comes first for a key that can only be copied now.
+            let buttons = if kind == Some(Shown::NewOnce) {
+                buttons.children(copy).child(reveal)
+            } else {
+                buttons.child(reveal).children(copy)
+            };
             div()
                 .flex()
                 .flex_col()
@@ -1504,32 +1608,7 @@ impl AccountSecurityPane {
                 .gap(px(8.))
                 .child(value)
                 .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .justify_end()
-                        .gap(px(8.))
-                        .child(
-                            Button::new(
-                                "account-api-key-show",
-                                if shown.is_some() {
-                                    l10n.desktop_account_api_key_hide()
-                                } else {
-                                    l10n.desktop_account_api_key_show()
-                                },
-                            )
-                            .disabled(busy)
-                            .on_click(on(|s, _, cx| s.toggle_key(cx))),
-                        )
-                        .child(
-                            Button::new(
-                                "account-api-key-copy",
-                                l10n.desktop_account_api_key_copy(),
-                            )
-                            .icon(conduit_components::assets::IconName::Copy)
-                            .disabled(busy)
-                            .on_click(on(|s, _, cx| s.copy_key(cx))),
-                        )
+                    buttons
                         .child(
                             Button::new(
                                 "account-api-key-new",
@@ -1554,19 +1633,25 @@ impl AccountSecurityPane {
             .on_click(on(|s, _, cx| s.create_key(cx)))
             .into_any_element()
         };
+        let note = note.map(|text| {
+            div()
+                .px(px(12.))
+                .py(px(10.))
+                .child(forms::form_note(text, false, cx))
+                .into_any_element()
+        });
+        let row = setting_row(
+            l10n.api_key(),
+            Some(l10n.desktop_account_api_key_description().into()),
+            control,
+            cx,
+        )
+        .into_any_element();
         Some(
             settings_section(
                 l10n.api_key(),
                 None,
-                vec![
-                    setting_row(
-                        l10n.api_key(),
-                        Some(l10n.desktop_account_api_key_description().into()),
-                        control,
-                        cx,
-                    )
-                    .into_any_element(),
-                ],
+                std::iter::once(row).chain(note).collect(),
                 cx,
             )
             .into_any_element(),
@@ -1695,7 +1780,7 @@ mod tests {
         let unread = || serde_json::json!({"twoStepUnread": true});
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(with_two_step(false, unread()));
-        daemon.returns::<methods::ProfileApiKeyCreate>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::ProfileApiKeyCreate>(ApiKeyCreated::default());
         let (_stores, view, vcx) = pane(&daemon, cx);
         let state = |view: &Entity<AccountSecurityPane>, vcx: &mut VisualTestContext| {
             view.read_with(vcx, |v, _| {
@@ -1760,6 +1845,7 @@ mod tests {
         vcx.update(|window, _| window.activate_window());
         daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
             key: "demo-key-avery".into(),
+            hint: false,
         });
         let retry = daemon.hold_one::<methods::ProfileSecurity>(0);
         let reading = daemon.hold::<methods::ProfileApiKeyGet>();
@@ -2597,6 +2683,7 @@ mod tests {
         daemon.returns::<methods::ProfileSecurity>(security(true));
         daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
             key: "demo-key-avery".into(),
+            hint: false,
         });
         let held = daemon.hold::<methods::ProfileApiKeyGet>();
         let (stores, view, vcx) = pane(&daemon, cx);
@@ -2614,6 +2701,7 @@ mod tests {
         daemon.returns::<methods::ProfileSecurity>(security(true));
         daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
             key: "demo-key-avery".into(),
+            hint: false,
         });
         let (_stores, view, vcx) = pane(&daemon, cx);
         vcx.update(|window, _| window.activate_window());
@@ -2634,6 +2722,7 @@ mod tests {
         daemon.returns::<methods::ProfileSecurity>(security(true));
         daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
             key: "demo-key-avery".into(),
+            hint: false,
         });
         let (_stores, view, vcx) = pane(&daemon, cx);
         vcx.update(|window, _| window.activate_window());
@@ -2699,6 +2788,7 @@ mod tests {
         daemon.returns::<methods::ProfileSecurity>(security(true));
         daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
             key: "demo-key-avery".into(),
+            hint: false,
         });
         let (_stores, view, vcx) = pane(&daemon, cx);
         vcx.update(|window, _| window.activate_window());
@@ -2726,7 +2816,7 @@ mod tests {
     fn a_made_key_is_read_back_before_its_buttons_come_back(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(security(false));
-        daemon.returns::<methods::ProfileApiKeyCreate>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::ProfileApiKeyCreate>(ApiKeyCreated::default());
         let (_stores, view, vcx) = pane(&daemon, cx);
         let held = daemon.hold::<methods::ProfileSecurity>();
         view.update(vcx, |v, cx| v.create_key(cx));
@@ -2739,6 +2829,118 @@ mod tests {
         vcx.run_until_parked();
         assert!(!view.read_with(vcx, |v, _| v.key_busy));
         assert_eq!(daemon.calls::<methods::ProfileApiKeyCreate>().len(), 1);
+    }
+
+    fn clipboard(vcx: &mut VisualTestContext) -> Option<String> {
+        vcx.read_from_clipboard().and_then(|c| c.text())
+    }
+
+    /// A key made is shown from the answer that made it, with Copy API Key,
+    /// and nothing reads it: one a server shows once is told so, and goes for
+    /// good with Done; one made while the window left the front is not shown.
+    #[gpui_kit::test]
+    fn a_made_key_is_shown_from_its_answer_and_copied_from_there(cx: &mut TestAppContext) {
+        let made = |shown_once| ApiKeyCreated {
+            key: Some("demo-key-made".into()),
+            shown_once,
+        };
+        let once = || with_two_step(true, serde_json::json!({"apiKeyShownOnce": true}));
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(true));
+        daemon.returns::<methods::ProfileApiKeyCreate>(made(false));
+        let (_stores, view, vcx) = pane(&daemon, cx);
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        let state = |view: &Entity<AccountSecurityPane>, vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |v, _| (v.key.clone(), v.key_is, v.can_copy()))
+        };
+
+        view.update(vcx, |v, cx| v.create_key(cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            state(&view, vcx),
+            (Some("demo-key-made".into()), Shown::Key, true)
+        );
+
+        daemon.returns::<methods::ProfileSecurity>(once());
+        daemon.returns::<methods::ProfileApiKeyCreate>(made(true));
+        view.update(vcx, |v, cx| v.create_key(cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            state(&view, vcx),
+            (Some("demo-key-made".into()), Shown::NewOnce, true)
+        );
+        view.update(vcx, |v, cx| v.copy_key(cx));
+        assert_eq!(clipboard(vcx).as_deref(), Some("demo-key-made"));
+        // Done.
+        view.update(vcx, |v, cx| v.toggle_key(cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert!(v.key.is_none() && !v.can_copy(), "Copy offered for a hint");
+        });
+        assert!(
+            daemon.calls::<methods::ProfileApiKeyGet>().is_empty(),
+            "a key in the answer was read back"
+        );
+
+        let held = daemon.hold::<methods::ProfileApiKeyCreate>();
+        view.update(vcx, |v, cx| v.create_key(cx));
+        vcx.run_until_parked();
+        vcx.deactivate_window();
+        vcx.run_until_parked();
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(shown_key(&view, vcx), None, "a late answer showed the key");
+    }
+
+    /// What a server that shows a key once (or may be one) answers a read
+    /// with is a hint: shown as one, and never copied, shown or not, whatever
+    /// the section said when Copy was asked.
+    #[gpui_kit::test]
+    fn a_hint_is_shown_as_a_hint_and_never_copied(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(with_two_step(
+            true,
+            serde_json::json!({"apiKeyShownOnce": true}),
+        ));
+        daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
+            key: "sk-…demo".into(),
+            hint: true,
+        });
+        let (_stores, view, vcx) = pane(&daemon, cx);
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+
+        assert!(!view.read_with(vcx, |v, _| v.can_copy()));
+        view.update(vcx, |v, cx| v.copy_key(cx));
+        vcx.run_until_parked();
+        assert!(
+            daemon.calls::<methods::ProfileApiKeyGet>().is_empty(),
+            "a hint was read to copy it"
+        );
+
+        view.update(vcx, |v, cx| v.toggle_key(cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.key.as_deref(), Some("sk-…demo"));
+            assert_eq!(v.key_is, Shown::Hint);
+            assert!(!v.can_copy(), "Copy offered for a hint");
+        });
+        view.update(vcx, |v, cx| v.copy_key(cx));
+        assert_eq!(clipboard(vcx), None, "a shown hint was copied");
+
+        // The section last said the server answers the key, and the read
+        // answers a hint: not copied, and the section is read again.
+        view.update(vcx, |v, cx| v.toggle_key(cx));
+        view.update(vcx, |v, _| {
+            v.security.as_mut().unwrap().api_key_shown_once = false;
+        });
+        let reads = daemon.calls::<methods::ProfileSecurity>().len();
+        view.update(vcx, |v, cx| v.copy_key(cx));
+        vcx.run_until_parked();
+        assert_eq!(clipboard(vcx), None, "a hint was copied as the key");
+        assert_eq!(daemon.calls::<methods::ProfileSecurity>().len(), reads + 1);
+        assert!(!view.read_with(vcx, |v, _| v.can_copy() || v.key_busy));
     }
 
     /// A change whose reply this window lost (the daemon dropped) is not
@@ -2796,7 +2998,7 @@ mod tests {
     fn a_change_names_the_account_it_was_asked_for(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(security(false));
-        daemon.returns::<methods::ProfileApiKeyCreate>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::ProfileApiKeyCreate>(ApiKeyCreated::default());
         let (_stores, view, vcx) = pane(&daemon, cx);
         view.update(vcx, |v, cx| v.create_key(cx));
         vcx.run_until_parked();
@@ -2884,7 +3086,7 @@ mod tests {
     fn a_status_read_never_frees_a_key_change_still_out(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ProfileSecurity>(security(false));
-        daemon.returns::<methods::ProfileApiKeyCreate>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::ProfileApiKeyCreate>(ApiKeyCreated::default());
         let (_stores, view, vcx) = pane(&daemon, cx);
         let held = daemon.hold::<methods::ProfileApiKeyCreate>();
         view.update(vcx, |v, cx| {

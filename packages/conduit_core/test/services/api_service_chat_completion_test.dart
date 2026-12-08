@@ -921,6 +921,8 @@ void main() {
     test('a missing route is reported as unavailable, not retried as a chat '
         'request', () async {
       final adapter = _QueuedFakeAdapter([
+        // The read of the server's version, which says where the route is.
+        _FakeAdapter.json({'version': '0.13.5'}),
         _FakeAdapter.json({'detail': 'Not Found'}, statusCode: 404),
         _FakeAdapter.json({'choices': []}),
       ]);
@@ -934,8 +936,28 @@ void main() {
         ),
       ).throws<MoaCompletionUnavailable>();
       check(adapter.requests.map((request) => request.path)).deepEquals([
+        '/api/config',
         '/api/v1/tasks/moa/completions',
       ]);
+    });
+
+    test('Open WebUI 0.14.0 merges at its system model route', () async {
+      final adapter = _QueuedFakeAdapter([
+        _FakeAdapter.json({'version': '0.14.0'}),
+        _FakeAdapter.json({'detail': 'Not Found'}, statusCode: 404),
+      ]);
+      final api = _buildApiServiceForTest(adapter);
+
+      await check(
+        api.generateMoaCompletion(
+          model: 'gpt-4o',
+          prompt: 'p',
+          responses: const ['a', 'b'],
+        ),
+      ).throws<MoaCompletionUnavailable>();
+      check(adapter.requests.last.path).equals(
+        '/api/v1/system_model/moa/completions',
+      );
     });
 
     test('a refused or failed merge keeps its reason', () async {
@@ -1255,6 +1277,28 @@ void main() {
         check(session.abort).isNotNull();
       },
     );
+
+    // Open WebUI 0.14.0 names them runs. Read as a finished answer, the
+    // reply came out empty.
+    test('taskSocket classification from JSON response with run_ids', () async {
+      final adapter = _FakeAdapter.json({
+        'run_ids': ['run-a', 'run-b'],
+        'status': true,
+        'chat_id': 'chat-1',
+      });
+      final api = _buildApiServiceForTest(adapter);
+
+      final session = await api.sendMessageSession(
+        messages: _minimalMessages,
+        model: _model,
+        conversationId: 'chat-1',
+      );
+
+      check(session.transport).equals(ChatCompletionTransport.taskSocket);
+      check(session.taskId).equals('run-a');
+      check(session.taskIds).deepEquals(['run-a', 'run-b']);
+      check(session.jsonPayload).isNull();
+    });
 
     test('a multi-model request is ONE POST that lists every answer in order '
         'and keeps every task the server returns', () async {

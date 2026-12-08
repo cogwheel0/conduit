@@ -6,7 +6,9 @@ import 'package:conduit_core/features/channels/providers/channel_providers.dart'
 import 'package:conduit_core/features/channels/providers/channel_socket_handler.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -73,6 +75,118 @@ void main() {
     await settle();
     check(container.read(channelMessagesProvider('c1')).value!).isEmpty();
     check(container.read(threadMessagesProvider('c1', 'p2').exists)).isFalse();
+  });
+
+  // Open WebUI 0.14.0 sends a model's reply as it is written in
+  // `message:response:completion` events, and the whole message in a
+  // `message:update` only once it is done.
+  test('a model\'s reply grows as its stream events arrive, and the finished '
+      'message replaces what they added up to', () {
+    Map<String, dynamic> stream(String delta) => {
+      'channel_id': 'c1',
+      'message_id': 'm1',
+      'data': {
+        'type': 'message:response:completion',
+        'data': {
+          'id': 'm1',
+          'event': {
+            'type': 'response.output_text.delta',
+            'output_index': 0,
+            'content_index': 0,
+            'delta': delta,
+            'sequence': 1,
+          },
+        },
+      },
+    };
+    String shown() =>
+        container.read(channelMessagesProvider('c1')).value!.single.content;
+
+    fakeAsync((async) {
+      socket.deliver(
+        messageEvent({
+          'id': 'm1',
+          'content': '',
+          'data': <String, dynamic>{},
+          'user': {'id': 'model-1', 'name': 'Helper'},
+        }),
+      );
+      async.flushMicrotasks();
+
+      socket
+        ..deliver(stream('Pack '))
+        ..deliver(stream('a coat.'));
+      // One change of the list for both, not one each.
+      check(shown()).isEmpty();
+      async.elapse(const Duration(milliseconds: 100));
+      check(shown()).equals('Pack a coat.');
+      check(
+        container.read(channelMessagesProvider('c1')).value!.single.userName,
+      ).equals('Helper');
+
+      socket.deliver(stream(' And boots.'));
+      socket.deliver({
+        'channel_id': 'c1',
+        'message_id': 'm1',
+        'data': {
+          'type': 'message:update',
+          'data': {'id': 'm1', 'content': 'Pack a coat and boots.'},
+        },
+      });
+      async.elapse(const Duration(milliseconds: 100));
+      check(shown()).equals('Pack a coat and boots.');
+    });
+  });
+
+  // A list holds a reply without its output items (`data: true`), so one
+  // opened while the model writes is first read as it stands, as the web
+  // client reads it, and the events after that add to it.
+  test('a reply already under way is read before its stream events add to '
+      'it', () {
+    fakeAsync((async) {
+      final socket = _CapturingSocket();
+      final container = ProviderContainer(
+        overrides: [
+          socketServiceProvider.overrideWithValue(socket),
+          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+          apiServiceProvider.overrideWithValue(_ReplyUnderWayApi()),
+          channelsListProvider.overrideWith(_ListedChannels.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(channelSocketHandlerProvider, (_, _) {});
+      container.listen(channelMessagesProvider('c1'), (_, _) {});
+      async.flushMicrotasks();
+      container.read(channelSocketHandlerProvider.notifier).subscribe('c1');
+      String shown() =>
+          container.read(channelMessagesProvider('c1')).value!.single.content;
+      void deliver(String delta) => socket.deliver({
+        'channel_id': 'c1',
+        'message_id': 'm1',
+        'data': {
+          'type': 'message:response:completion',
+          'data': {
+            'id': 'm1',
+            'event': {
+              'type': 'response.output_text.delta',
+              'output_index': 0,
+              'content_index': 0,
+              'delta': delta,
+            },
+          },
+        },
+      });
+      check(shown()).equals('Pack');
+
+      // Left out: the read that it starts already holds it.
+      deliver(' a');
+      async.flushMicrotasks();
+      check(shown()).equals('Pack a');
+
+      deliver(' coat.');
+      async.elapse(const Duration(milliseconds: 100));
+      check(shown()).equals('Pack a coat.');
+    });
   });
 
   test('an update without a user keeps the sender and the reactions', () async {
@@ -188,6 +302,37 @@ void main() {
       }),
     ).isNull();
   });
+}
+
+/// A server on which the model has written "Pack a" of its reply `m1`, and
+/// whose list still holds the "Pack" it last saved.
+class _ReplyUnderWayApi implements ApiService {
+  @override
+  Future<List<Map<String, dynamic>>> getChannelMessages(
+    String channelId, {
+    int skip = 0,
+    int limit = 50,
+  }) async => [
+    {'id': 'm1', 'content': 'Pack', 'data': true},
+  ];
+
+  @override
+  Future<Map<String, dynamic>?> getMessageData(
+    String channelId,
+    String messageId,
+  ) async => {
+    'output': [
+      {
+        'type': 'message',
+        'content': [
+          {'type': 'output_text', 'text': 'Pack a'},
+        ],
+      },
+    ],
+  };
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 class _ListedChannels extends ChannelsList {
