@@ -2599,7 +2599,7 @@
   "desktopAdminUserStatus": "Stato degli utenti",
   "desktopAdminUserStatusHelp": "Lo stato delle persone viene mostrato nell’app.",
   "desktopAdminResponseWatermark": "Filigrana delle risposte",
-  "desktopAdminResponseWatermarkHelp": "Aggiunta alle risposte. Lascia vuoto per nessuna.",
+  "desktopAdminResponseWatermarkHelp": "Aggiunta a una risposta quando viene copiata. Lascia vuoto per nessuna.",
   "desktopAdminWebUiUrl": "URL di WebUI",
   "desktopAdminWebUiUrlHelp": "L’indirizzo pubblico del server, usato per i link nelle notifiche.",
   "desktopAdminNoLimit": "Nessun limite",

@@ -2599,7 +2599,7 @@
   "desktopAdminUserStatus": "Stav uživatele",
   "desktopAdminUserStatusHelp": "Stav lidí se zobrazuje v aplikaci.",
   "desktopAdminResponseWatermark": "Vodoznak odpovědí",
-  "desktopAdminResponseWatermarkHelp": "Přidá se k odpovědím. Ponechte prázdné pro žádný.",
+  "desktopAdminResponseWatermarkHelp": "Přidá se k odpovědi při jejím zkopírování. Ponechte prázdné pro žádný.",
   "desktopAdminWebUiUrl": "URL WebUI",
   "desktopAdminWebUiUrlHelp": "Veřejná adresa serveru, používaná pro odkazy v oznámeních.",
   "desktopAdminNoLimit": "Bez limitu",

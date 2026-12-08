@@ -2599,7 +2599,7 @@
   "desktopAdminUserStatus": "ユーザーのステータス",
   "desktopAdminUserStatusHelp": "ユーザーのステータスがアプリに表示されます。",
   "desktopAdminResponseWatermark": "回答の透かし",
-  "desktopAdminResponseWatermarkHelp": "回答に付け加えます。空欄にすると付けません。",
+  "desktopAdminResponseWatermarkHelp": "回答をコピーしたときに付け加えます。空欄にすると付けません。",
   "desktopAdminWebUiUrl": "WebUI の URL",
   "desktopAdminWebUiUrlHelp": "サーバーの公開アドレス。通知内のリンクに使われます。",
   "desktopAdminNoLimit": "上限なし",

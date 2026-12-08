@@ -2599,7 +2599,7 @@
   "desktopAdminUserStatus": "用户状态",
   "desktopAdminUserStatusHelp": "用户状态会显示在应用中。",
   "desktopAdminResponseWatermark": "回答水印",
-  "desktopAdminResponseWatermarkHelp": "附加到回答中。留空则不添加。",
+  "desktopAdminResponseWatermarkHelp": "复制回答时附加在末尾。留空则不添加。",
   "desktopAdminWebUiUrl": "WebUI URL",
   "desktopAdminWebUiUrlHelp": "服务器的公开地址，用于通知中的链接。",
   "desktopAdminNoLimit": "不限",

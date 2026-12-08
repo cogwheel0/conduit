@@ -2599,7 +2599,7 @@
   "desktopAdminUserStatus": "Benutzerstatus",
   "desktopAdminUserStatusHelp": "Der Status von Personen wird in der App angezeigt.",
   "desktopAdminResponseWatermark": "Wasserzeichen für Antworten",
-  "desktopAdminResponseWatermarkHelp": "Wird an Antworten angefügt. Leer lassen für keines.",
+  "desktopAdminResponseWatermarkHelp": "Wird an eine Antwort angefügt, wenn sie kopiert wird. Leer lassen für keines.",
   "desktopAdminWebUiUrl": "WebUI-URL",
   "desktopAdminWebUiUrlHelp": "Die öffentliche Adresse des Servers, für Links in Mitteilungen.",
   "desktopAdminNoLimit": "Keine Grenze",
