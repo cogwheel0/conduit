@@ -85,6 +85,15 @@ void main() {
         resolveSharedChat ??
         (id) => id == 'chat-ebb' ? _chat('chat-ebb') : null,
     shareChat: (chat) => did.add('share ${chat.id}'),
+    openHermesSession: (id) async {
+      did.add('hermes $id');
+      return opened;
+    },
+    newHermesChat: () async {
+      did.add('new hermes chat');
+      return _Outcome.committed;
+    },
+    selectHistory: (history) => did.add('history ${history.name}'),
     whereShown: whereShown,
   );
 
@@ -221,6 +230,54 @@ void main() {
         'cannot open',
         'cannot open',
       ]);
+    });
+  });
+
+  group('the Hermes history', () {
+    test('a session opens and answers as the open went; one with no id '
+        'fails and says so', () async {
+      for (final outcome in [_Outcome.committed, _Outcome.cancelled]) {
+        drawer.handOffs = handOffs(opened: outcome);
+        check(
+          await handOff(_Kind.openHermesSession, 'session-tide'),
+        ).equals(outcome);
+      }
+      check(await handOff(_Kind.openHermesSession)).equals(_Outcome.failed);
+      check(await handOff(_Kind.newHermesChat)).equals(_Outcome.committed);
+      check(did).deepEquals([
+        'hermes session-tide',
+        'hermes session-tide',
+        'cannot open',
+        'new hermes chat',
+      ]);
+    });
+
+    test('the switcher\'s choice reaches the sidebar; a name it does not '
+        'know changes nothing', () {
+      drawer.handOffs = handOffs();
+      drawer.historySelected('hermes');
+      drawer.historySelected('chats');
+      drawer.historySelected('notes');
+      check(did).deepEquals(['history hermes', 'history chats']);
+    });
+
+    test('the drawer opens on the history the sidebar shows, and hears '
+        'when it changes', () {
+      drawer
+        ..showDestinations([SidebarTabId.chats, SidebarTabId.hermes])
+        ..showHistory(SidebarTabId.hermes)
+        ..open(TextDirection.ltr);
+      final opened =
+          verify(() => api.open(captureAny())).captured.single
+              as PlatformNativeDrawerRequest;
+      check(
+        opened.shown,
+      ).equals(_shown(destinations: ['hermes'], history: 'hermes'));
+
+      drawer.showHistory(SidebarTabId.chats);
+      check(
+        verify(() => api.update(captureAny())).captured.single,
+      ).equals(_shown(destinations: ['hermes']));
     });
   });
 
@@ -374,6 +431,7 @@ PlatformNativeDrawerShown _shown({
   String? folderId,
   String? destination,
   List<String> destinations = const [],
+  String history = 'chats',
   Uint8List? profileImage,
   double cornerRadius = 36,
   int color = 0xFFFFFFFF,
@@ -383,6 +441,7 @@ PlatformNativeDrawerShown _shown({
   folderId: folderId,
   destination: destination,
   destinations: destinations,
+  history: history,
   profileImage: profileImage,
   pageCornerRadius: cornerRadius,
   pageColor: color,

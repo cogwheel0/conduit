@@ -229,6 +229,16 @@ int _userMessageCount(WidgetRef ref) {
       .length;
 }
 
+/// The native drawer's New Chat while it shows the Hermes history: as that
+/// history's own.
+Future<NewChatStart> startNewHermesChatFromNativeDrawer(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  await _startNewHermesChat(context, ref);
+  return NewChatStart.started;
+}
+
 Future<void> _startNewHermesChat(BuildContext context, WidgetRef ref) async {
   ConduitHaptics.selectionClick();
   if (ref.read(appSettingsProvider).slidingSidebarEnabled) {

@@ -257,6 +257,10 @@ extension NativeScreenBridge: NativeDrawerHostApi {
         guard let messenger = self?.host?.messenger else { return }
         NativeDrawerFlutterApi(binaryMessenger: messenger).archivedShown(shown: shown) { _ in }
       }
+      controller.onHistoryChosen = { [weak self] history in
+        guard let messenger = self?.host?.messenger else { return }
+        NativeDrawerFlutterApi(binaryMessenger: messenger).historySelected(history: history) { _ in }
+      }
       controller.onGone = { [weak self, weak controller] in
         // Gone, though a hand-off may still hold it: a new one may open.
         if self?.drawer === controller { self?.drawer = nil }
@@ -281,10 +285,15 @@ extension NativeScreenBridge: NativeDrawerHostApi {
           // The app's client of the host starts with the first native
           // screen.
           ProtocolProbeBridge.shared.connection?.start()
+          // The switcher draws the sliding sidebar's own tab marks.
           return ChatListScreen.make(
             client: ProtocolProbeBridge.shared.connection,
             drawer: drawer,
-            signposter: ProtocolProbeBridge.signposter)
+            signposter: ProtocolProbeBridge.signposter,
+            historyIcons: (
+              chats: loadFlutterAssetImage("assets/icons/open_webui_tab.png"),
+              hermes: loadFlutterAssetImage("assets/icons/hermes_agent.png")
+            ))
         }
       }
     }
@@ -300,6 +309,8 @@ extension NativeScreenBridge: NativeDrawerHostApi {
         case .openFolder(let id): PlatformNativeDrawerHandOff(kind: .openFolder, id: id)
         case .openDestination(let id): PlatformNativeDrawerHandOff(kind: .openDestination, id: id)
         case .shareChat(let id): PlatformNativeDrawerHandOff(kind: .shareChat, id: id)
+        case .openHermesSession(let id): PlatformNativeDrawerHandOff(kind: .openHermesSession, id: id)
+        case .newHermesChat: PlatformNativeDrawerHandOff(kind: .newHermesChat)
         }
       return await withCheckedContinuation { continuation in
         NativeDrawerFlutterApi(binaryMessenger: messenger).handOff(request: platform) { result in
@@ -322,7 +333,8 @@ extension NativeScreenBridge: NativeDrawerHostApi {
     fileprivate init(_ shown: PlatformNativeDrawerShown) {
       self.init(
         chatId: shown.chatId, folderId: shown.folderId, destination: shown.destination,
-        destinations: shown.destinations, profileImage: shown.profileImage?.data,
+        destinations: shown.destinations, history: shown.history,
+        profileImage: shown.profileImage?.data,
         pageCornerRadius: shown.pageCornerRadius,
         pageColor: UInt32(truncatingIfNeeded: shown.pageColor),
         pageTextColor: UInt32(truncatingIfNeeded: shown.pageTextColor))

@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.126.0";
+pub const PROTOCOL_VERSION: &str = "1.127.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8622,6 +8622,11 @@ pub struct HermesSessionDto {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
+    /// What a list names it, by the phone's rule (`hermesSessionListTitle`):
+    /// its title, else its preview's first line. Null with neither: the
+    /// window's own word for an untitled chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at_ms: Option<i64>,
     /// Kept at the top of the list, however old.
@@ -8735,6 +8740,12 @@ pub struct HermesSessionSearch {
     pub query: String,
     #[serde(default = "default_hermes_session_search_limit")]
     pub limit: i64,
+    /// Search as the phone's list does: where the gateway cannot search (no
+    /// search, or unreachable), answer with the listed sessions whose titles
+    /// hold `query` and say so in `HermesSessionSearchResults.titlesOnly`;
+    /// and leave out the sessions this device hid.
+    #[serde(default)]
+    pub match_titles: bool,
 }
 
 fn default_hermes_session_search_limit() -> i64 {
@@ -8756,6 +8767,9 @@ pub struct HermesSessionSearchHitDto {
     pub snippet: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at_ms: Option<i64>,
+    /// Set aside in the list's Archived row: its menu offers Unarchive.
+    #[serde(default)]
+    pub archived: bool,
 }
 
 /// Reply to `hermes.sessions.search`.
@@ -8765,9 +8779,30 @@ pub struct HermesSessionSearchResults {
     #[serde(default)]
     pub hits: Vec<HermesSessionSearchHitDto>,
     /// False when no Hermes connection in use can search its sessions (none
-    /// is set up, or its gateway has no search): the hits say nothing.
+    /// is set up, or its gateway has no search): the hits say nothing,
+    /// unless `titlesOnly` says they are title matches.
     #[serde(default)]
     pub offered: bool,
+    /// Set when `HermesSessionSearch.matchTitles` was asked and the hits
+    /// are the listed sessions whose titles match, and why: the gateway
+    /// has no search, or could not be reached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub titles_only: Option<HermesSearchTitlesOnly>,
+}
+
+/// Why a Hermes session search matched titles only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HermesSearchTitlesOnly {
+    /// The connection has no session search.
+    #[serde(rename = "noServerSearch")]
+    NoServerSearch,
+    /// The gateway's search could not be reached.
+    #[serde(rename = "unreachable")]
+    Unreachable,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
 }
 
 /// One checkpoint of a Hermes chat's working directory, which the gateway

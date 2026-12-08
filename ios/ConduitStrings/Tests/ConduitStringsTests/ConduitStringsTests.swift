@@ -19,8 +19,15 @@ final class ConduitStringsTests: XCTestCase {
     let strings = ConduitStrings(languageTag: "en")
     XCTAssertEqual(strings.localization, "en")
     let english = try englishTemplate()
-    // No listed key has a placeholder yet, so every accessor is a property.
-    XCTAssertEqual(ConduitStrings.textAccessors.map(\.key), try listedKeys())
+    // Every listed key is a property but the one with a count.
+    XCTAssertEqual(
+      ConduitStrings.textAccessors.map(\.key),
+      try listedKeys().filter { $0 != "hermesScheduledRunsHidden" })
+    XCTAssertEqual(strings.hermesScheduledRunsHidden(count: 1), "1 scheduled run hidden")
+    XCTAssertEqual(strings.hermesScheduledRunsHidden(count: 3), "3 scheduled runs hidden")
+    XCTAssertEqual(
+      ConduitStrings(languageTag: "ru").hermesScheduledRunsHidden(count: 21),
+      "Скрыт 21 запланированный запуск")
     for (key, accessor) in ConduitStrings.textAccessors {
       XCTAssertEqual(strings[keyPath: accessor], english[key], key)
     }

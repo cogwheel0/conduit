@@ -786,6 +786,7 @@ impl ChatListStore {
             let hermes = rpc.call::<methods::HermesSessionsSearch>(&HermesSessionSearch {
                 query: query.clone(),
                 limit: HERMES_SEARCH_LIMIT,
+                match_titles: false,
             });
             let account = {
                 let (this, query) = (this.clone(), query.clone());

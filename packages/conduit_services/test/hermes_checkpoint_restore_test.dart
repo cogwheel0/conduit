@@ -12,8 +12,13 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show chatDraftQueueSendProvider;
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart'
     show chatVoiceSendProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesActiveSessionProvider;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show openWebUiAuthSessionEpochProvider;
+    show activeConversationProvider, openWebUiAuthSessionEpochProvider;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
@@ -170,9 +175,12 @@ void main() {
   }
 
   /// A session opened past the list's page (a search hit) is listed with
-  /// its row kept here; once deleted it is listed no more. Here, not with
-  /// the other opened-session tests, as a delete needs the whole core.
-  test('a session opened past the list is gone once deleted', () async {
+  /// its row kept here; once deleted it is listed no more, and the app
+  /// leaves it where it had it open, as the phone's own list does: nothing
+  /// sends on into it. Here, not with the other opened-session tests, as a
+  /// delete needs the whole core.
+  test('a session opened past the list is gone once deleted, and the app '
+      'leaves it', () async {
     gateway.rest['GET /api/sessions'] = (uri, _) => (
       200,
       {
@@ -204,9 +212,33 @@ void main() {
         session.id,
     ];
     expect(ids(await hermes.sessions()), contains('stored-9'));
+    final container = runtime.container;
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_stored-9',
+              title: 'Old harbour notes',
+              createdAt: DateTime.utc(2026, 1, 2),
+              updatedAt: DateTime.utc(2026, 1, 2),
+              metadata: const {
+                'backend': 'hermes',
+                'hermesSessionId': 'stored-9',
+              },
+            ),
+          ),
+        );
+    container.read(hermesActiveSessionProvider.notifier).set('stored-9');
+    addTearDown(() {
+      container.read(activeConversationProvider.notifier).clear();
+      container.read(hermesActiveSessionProvider.notifier).set(null);
+    });
 
     expect(ids(await hermes.delete('stored-9')), isNot(contains('stored-9')));
     expect(ids(await hermes.sessions()), isNot(contains('stored-9')));
+    expect(container.read(hermesActiveSessionProvider), isNull);
+    expect(container.read(activeConversationProvider), isNull);
   });
 
   /// A chat of its own, which no other test here has held: its scope

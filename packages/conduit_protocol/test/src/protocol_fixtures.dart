@@ -1536,6 +1536,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'local:hermes_s1',
     title: 'Plan the trip',
     preview: 'Where to?',
+    listTitle: 'Plan the trip',
     updatedAtMs: 1767225600000,
     pinned: true,
   ),
@@ -1596,6 +1597,21 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     offered: true,
   ),
   'hermesSessionSearchUnavailable': const HermesSessionSearchResults(),
+  'hermesSessionSearchTitles': const HermesSessionSearch(
+    query: 'ferry',
+    matchTitles: true,
+  ),
+  'hermesSessionSearchTitlesOnly': const HermesSessionSearchResults(
+    hits: <HermesSessionSearchHitDto>[
+      HermesSessionSearchHitDto(
+        sessionId: 's6',
+        chatId: 'local:hermes_s6',
+        title: 'Ferry times',
+        archived: true,
+      ),
+    ],
+    titlesOnly: HermesSearchTitlesOnly.unreachable,
+  ),
   'hermesSessionSearchHitDto': const HermesSessionSearchHitDto(
     sessionId: 's7',
     chatId: 'local:hermes_s7',
@@ -6437,6 +6453,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesSessionSearch': HermesSessionSearch.fromJson,
       'hermesSessionSearchResults': HermesSessionSearchResults.fromJson,
       'hermesSessionSearchUnavailable': HermesSessionSearchResults.fromJson,
+      'hermesSessionSearchTitles': HermesSessionSearch.fromJson,
+      'hermesSessionSearchTitlesOnly': HermesSessionSearchResults.fromJson,
       'hermesSessionSearchHitDto': HermesSessionSearchHitDto.fromJson,
       'hermesCheckpointDto': HermesCheckpointDto.fromJson,
       'hermesCheckpointList': HermesCheckpointList.fromJson,
