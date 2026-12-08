@@ -118,7 +118,6 @@ final class PreferenceKeys {
   // Embedded Tailscale (non-secret preferences; auth key & tsnet keys live in
   // SecureKeyValueStore).
   static const String tailscaleEnabled = 'tailscale_enabled_v1';
-  static const String tailscaleRoutingMode = 'tailscale_routing_mode_v1';
   static const String tailscaleControlUrl = 'tailscale_control_url_v1';
   static const String tailscaleHostname = 'tailscale_hostname_v1';
 

@@ -1,6 +1,5 @@
 {
   "enabled": true,
-  "routingMode": "smart_auto",
   "controlUrl": "https://headscale.example.com",
   "hostname": "conduit-mac",
   "hasAuthKey": true

@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit/core/utils/account_display.dart';
 import 'package:conduit/features/auth/views/server_connection_page.dart';
+import 'package:conduit/features/tailscale/widgets/tailscale_peer_picker.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -105,6 +107,7 @@ void main() {
           name: 'Chat',
           url: 'https://chat.example',
           customHeaders: {'X-Gate': 'kept'},
+          tailscaleRouting: ServerTailscaleRouting.never,
         ),
       ]);
       return (await storage.getOpenWebUiRegistryStrict()).servers.single;
@@ -135,7 +138,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Typing before the read lands nowhere; the saved address fills the
-    // form whole, its header included, and is what Save is told apart from.
+    // form whole, its header and route included, and is what Save is told
+    // apart from.
     expect(find.text('https://typed.example'), findsNothing);
     expect(find.text('https://chat.example'), findsOneWidget);
     final save = tester.widget<ConduitButton>(
@@ -143,6 +147,14 @@ void main() {
     );
     expect(save.onPressed, isNotNull);
     expect(find.text('X-Gate'), findsOneWidget);
+    expect(
+      tester
+          .widget<TailscaleServerRoutingSelector>(
+            find.byType(TailscaleServerRoutingSelector),
+          )
+          .value,
+      ServerTailscaleRouting.never,
+    );
   });
 
   // Back abandons the edit: the address the server's accounts use stays.

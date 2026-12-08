@@ -4,7 +4,6 @@
   "port": 49152,
   "username": "conduit",
   "password": "sample-proxy-password",
-  "routingMode": "smart_auto",
   "matchDomains": [
     ".ts.net",
     "homelab.tailnet.ts.net"

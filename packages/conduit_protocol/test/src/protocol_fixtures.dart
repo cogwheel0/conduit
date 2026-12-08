@@ -737,7 +737,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'tailscaleConfigDto': const TailscaleConfigDto(
     enabled: true,
-    routingMode: 'smart_auto',
     controlUrl: 'https://headscale.example.com',
     hostname: 'conduit-mac',
     hasAuthKey: true,
@@ -767,7 +766,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'tailscaleSnapshotDto': const TailscaleSnapshotDto(
     config: TailscaleConfigDto(
       enabled: true,
-      routingMode: 'smart_auto',
       hostname: 'conduit-mac',
     ),
     status: TailscaleStatusDto(
@@ -779,7 +777,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'tailscaleConfigPatchDto': const TailscaleConfigPatchDto(
     enabled: true,
-    routingMode: 'all_traffic',
     controlUrl: 'https://headscale.example.com',
     hostname: 'conduit-mac',
     authKey: 'tskey-auth-sample',
@@ -793,7 +790,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     port: 49152,
     username: 'conduit',
     password: 'sample-proxy-password',
-    routingMode: 'smart_auto',
     matchDomains: <String>['.ts.net', 'homelab.tailnet.ts.net'],
     excludedDomains: <String>['localhost', '127.0.0.1', '::1'],
   ),

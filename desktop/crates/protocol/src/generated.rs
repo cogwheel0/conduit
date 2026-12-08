@@ -16816,36 +16816,17 @@ pub struct TailscalePeerDto {
 }
 
 /// Persisted (non-secret) settings for Conduit's inbuilt Tailscale node.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TailscaleConfigDto {
     #[serde(default)]
     pub enabled: bool,
-    /// `smart_auto` or `all_traffic`.
-    #[serde(default = "default_tailscale_config_dto_routing_mode")]
-    pub routing_mode: String,
     #[serde(default)]
     pub control_url: String,
     #[serde(default)]
     pub hostname: String,
     #[serde(default)]
     pub has_auth_key: bool,
-}
-
-impl Default for TailscaleConfigDto {
-    fn default() -> Self {
-        Self {
-            enabled: Default::default(),
-            routing_mode: default_tailscale_config_dto_routing_mode(),
-            control_url: Default::default(),
-            hostname: Default::default(),
-            has_auth_key: Default::default(),
-        }
-    }
-}
-
-fn default_tailscale_config_dto_routing_mode() -> String {
-    "smart_auto".to_owned()
 }
 
 /// Live runtime status of Conduit's embedded Tailscale (`tsnet`) node.
@@ -16925,9 +16906,6 @@ pub struct TailscaleSnapshotDto {
 pub struct TailscaleConfigPatchDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
-    /// `smart_auto` or `all_traffic`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub routing_mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -16968,9 +16946,6 @@ pub struct TailscaleWebViewProxyDto {
     pub username: String,
     #[serde(default)]
     pub password: String,
-    /// `smart_auto` or `all_traffic`.
-    #[serde(default = "default_tailscale_web_view_proxy_dto_routing_mode")]
-    pub routing_mode: String,
     #[serde(default)]
     pub match_domains: Vec<String>,
     #[serde(default)]
@@ -16991,7 +16966,6 @@ impl Default for TailscaleWebViewProxyDto {
             port: Default::default(),
             username: Default::default(),
             password: Default::default(),
-            routing_mode: default_tailscale_web_view_proxy_dto_routing_mode(),
             match_domains: Default::default(),
             excluded_domains: Default::default(),
         }
@@ -17000,10 +16974,6 @@ impl Default for TailscaleWebViewProxyDto {
 
 fn default_tailscale_web_view_proxy_dto_host() -> String {
     "127.0.0.1".to_owned()
-}
-
-fn default_tailscale_web_view_proxy_dto_routing_mode() -> String {
-    "smart_auto".to_owned()
 }
 
 /// A terminal server the account can use: one of Open WebUI's own

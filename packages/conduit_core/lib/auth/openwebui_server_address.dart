@@ -1,7 +1,9 @@
 import 'dart:convert';
-import 'dart:io' show HandshakeException, HttpException, SocketException;
+import 'dart:io'
+    show HandshakeException, HttpClient, HttpException, SocketException;
 
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart' show IOHttpClientAdapter;
 import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -9,6 +11,8 @@ import 'package:uuid/uuid.dart';
 import '../features/auth/providers/unified_auth_providers.dart'
     show authTokenProvider3;
 import '../features/tailscale/models/tailscale_models.dart';
+import '../features/tailscale/services/tailscale_router.dart'
+    show applyTailscaleProxyToHttpClient;
 import '../models/openwebui_registry.dart';
 import '../models/server_config.dart';
 import '../network/conduit_user_agent.dart';
@@ -938,10 +942,23 @@ bool hasExplicitHttpScheme(String input) {
 /// [url], typed without a scheme and so tried over http first, as the https
 /// address its server redirects to on the same host; else [url] itself. The
 /// probe carries no custom header, which may hold credentials.
-Future<String> upgradeSchemeLessServerUrl(String url) async {
+Future<String> upgradeSchemeLessServerUrl(
+  String url, {
+  ServerTailscaleRouting routing = ServerTailscaleRouting.auto,
+}) async {
   final original = Uri.parse(url);
   if (original.scheme != 'http') return url;
   final dio = Dio(buildSchemeLessPlaintextHealthProbeOptions(url));
+  // The address is not saved yet, so its route is not among the router's.
+  if (routing != ServerTailscaleRouting.auto) {
+    dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () {
+        final client = HttpClient();
+        applyTailscaleProxyToHttpClient(client, explicitOverride: routing);
+        return client;
+      },
+    );
+  }
   try {
     final response = await dio.get('/health');
     return _sameHostHttpsRedirect(
@@ -1241,7 +1258,10 @@ Future<ServerAddressCheck> checkServerAddressDraft(
   try {
     var url = formatServerAddressInput(draft.url);
     if (!hasExplicitHttpScheme(draft.url)) {
-      url = await upgradeSchemeLessServerUrl(url);
+      url = await upgradeSchemeLessServerUrl(
+        url,
+        routing: draft.tailscaleRouting,
+      );
     }
     final config = ServerConfig(
       id: const Uuid().v4(),

@@ -1143,18 +1143,20 @@ NativeSheetDetailConfig buildDirectConnectionAdvancedPage(
             ],
           ],
         ),
-      NativeSheetSectionConfig(
-        items: [
-          NativeSheetItemConfig(
-            id: directConnectionRowId('tailscale-routing', editorKey),
-            title: l10n.tailscaleServerRoutingLabel,
-            sfSymbol: 'network',
-            kind: NativeSheetItemKind.segment,
-            value: form.tailscaleRouting.storageValue,
-            options: tailscaleServerRoutingOptions(l10n),
-          ),
-        ],
-      ),
+      // Open WebUI keeps only its own fields for the connections it stores.
+      if (!form.mode.isOpenWebUi)
+        NativeSheetSectionConfig(
+          items: [
+            NativeSheetItemConfig(
+              id: directConnectionRowId('tailscale-routing', editorKey),
+              title: l10n.tailscaleServerRoutingLabel,
+              sfSymbol: 'network',
+              kind: NativeSheetItemKind.segment,
+              value: form.tailscaleRouting.storageValue,
+              options: tailscaleServerRoutingOptions(l10n),
+            ),
+          ],
+        ),
       NativeSheetSectionConfig(
         title: l10n.directCustomHeaders,
         footer: l10n.customHeadersDescription,

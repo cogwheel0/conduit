@@ -191,7 +191,8 @@ class _HermesDesktopConnectionSectionState
         draft.config.copyWith(enabled: true),
         service: switch (live) {
           final HermesDesktopApiService service
-              when hermesDesktopConnectionMatches(saved, draft.config) =>
+              when hermesDesktopConnectionMatches(saved, draft.config) &&
+                  hermesDesktopClientServes(service.config, draft.config) =>
             service,
           _ => null,
         },

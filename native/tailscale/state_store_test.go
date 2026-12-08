@@ -46,3 +46,41 @@ func TestMemoryStateStoreReadWriteAndInitialLoad(t *testing.T) {
 		t.Fatalf("ReadState after Clear = %v, want ErrStateNotExist", err)
 	}
 }
+
+func TestMemoryStateStoreDeletesOnNilOrEmptyWrite(t *testing.T) {
+	var writes []string
+	store := newMemoryStateStore(
+		map[string]string{
+			"profile": "cHJlZnM=", // "prefs"
+			"machine": "a2V5",     // "key"
+			"cleared": "",         // a deletion the host stored as a write
+		},
+		func(key, valueBase64 string) {
+			writes = append(writes, key+"="+valueBase64)
+		},
+	)
+
+	if _, err := store.ReadState(ipn.StateKey("cleared")); err != ipn.ErrStateNotExist {
+		t.Fatalf("ReadState(cleared) = %v, want ErrStateNotExist", err)
+	}
+
+	if err := store.WriteState(ipn.StateKey("profile"), nil); err != nil {
+		t.Fatalf("WriteState(profile, nil) unexpected error: %v", err)
+	}
+	if err := store.WriteState(ipn.StateKey("machine"), []byte{}); err != nil {
+		t.Fatalf("WriteState(machine, empty) unexpected error: %v", err)
+	}
+	// Deleting what is not there reports nothing.
+	if err := store.WriteState(ipn.StateKey("missing"), nil); err != nil {
+		t.Fatalf("WriteState(missing, nil) unexpected error: %v", err)
+	}
+
+	for _, key := range []string{"profile", "machine"} {
+		if _, err := store.ReadState(ipn.StateKey(key)); err != ipn.ErrStateNotExist {
+			t.Fatalf("ReadState(%s) after delete = %v, want ErrStateNotExist", key, err)
+		}
+	}
+	if len(writes) != 2 || writes[0] != "profile=" || writes[1] != "machine=" {
+		t.Fatalf("deletions reported as %v, want [profile= machine=]", writes)
+	}
+}

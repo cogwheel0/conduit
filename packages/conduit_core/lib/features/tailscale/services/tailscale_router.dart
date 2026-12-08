@@ -24,7 +24,9 @@ final class TailscaleProxyRoute extends TailscaleRouteDecision {
   final String username;
   final String password;
 
-  String get findProxyDirective => 'PROXY $host:$port';
+  /// Carries the credentials: `HttpClient` sends a CONNECT tunnel's first
+  /// request without asking `authenticateProxy`, and fails on its 407.
+  String get findProxyDirective => 'PROXY $username:$password@$host:$port';
 }
 
 /// Evaluates whether outbound HTTP/WebSocket URIs should traverse Conduit's
@@ -85,7 +87,12 @@ final class TailscaleRouter {
       if (uri == null || uri.host.isEmpty) continue;
       final originKey = _originKey(uri);
       _originOverrides[originKey] = entry.routing;
-      _hostOverrides[_normalizeHost(uri.host)] = entry.routing;
+      // Web view rules name hosts, not ports: when servers on one host
+      // disagree, Direct only wins.
+      final host = _normalizeHost(uri.host);
+      if (_hostOverrides[host] != ServerTailscaleRouting.never) {
+        _hostOverrides[host] = entry.routing;
+      }
     }
   }
 
@@ -141,10 +148,6 @@ final class TailscaleRouter {
         break;
     }
 
-    if (_config.routingMode == TailscaleRoutingMode.allTraffic) {
-      return _proxyDecision();
-    }
-
     if (isTailscaleTargetHost(
       host,
       magicDnsSuffix: _status.magicDnsSuffix,
@@ -170,13 +173,14 @@ final class TailscaleRouter {
   }
 
   /// Returns the proxy credentials if `(host, port)` matches our active local
-  /// Tailscale proxy, or null otherwise.
+  /// Tailscale proxy, or null otherwise. A null [port] checks the host only,
+  /// for a challenge that does not say which port asked.
   ({String username, String password})? credentialsForProxy(
     String host,
-    int port,
+    int? port,
   ) {
     if (!_status.hasProxyReady) return null;
-    if (port != _status.proxyPort) return null;
+    if (port != null && port != _status.proxyPort) return null;
     final cleanHost = _normalizeHost(host);
     if (cleanHost != '127.0.0.1' && cleanHost != 'localhost') return null;
     return (
@@ -203,11 +207,7 @@ final class TailscaleRouter {
         if (clean.isNotEmpty) domains.add(clean);
       }
     }
-    for (final entry in _hostOverrides.entries) {
-      if (entry.value == ServerTailscaleRouting.always) {
-        domains.add(entry.key);
-      }
-    }
+    domains.addAll(alwaysHosts);
     return domains.toList(growable: false);
   }
 
@@ -216,6 +216,12 @@ final class TailscaleRouter {
   Set<String> get directOnlyHosts => {
     for (final entry in _hostOverrides.entries)
       if (entry.value == ServerTailscaleRouting.never) entry.key,
+  };
+
+  /// Hosts of servers saved as [ServerTailscaleRouting.always].
+  Set<String> get alwaysHosts => {
+    for (final entry in _hostOverrides.entries)
+      if (entry.value == ServerTailscaleRouting.always) entry.key,
   };
 
   /// [webViewMatchDomains] for a proxy that cannot also exclude hosts

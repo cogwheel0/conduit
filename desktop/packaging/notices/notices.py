@@ -100,6 +100,19 @@ def bundled(repo: Path, args) -> list[str]:
                 ],
             )
         )
+        # native/tailscale/notices.sh writes these from the modules the
+        # library links; CI checks they match go.mod.
+        out.append(
+            section(
+                "Inbuilt Tailscale (Go standard library and modules)",
+                [
+                    "Built into conduitd's lib/libconduit_tailscale.dylib, which bundle.sh includes",
+                    "when Go is installed (always for --release).",
+                    "",
+                    fence(read(repo / "native/tailscale/THIRD_PARTY_NOTICES.md")),
+                ],
+            )
+        )
     # WinSparkle ships in the Windows install folder only, with the code it
     # links in: texts/winsparkle-* are the notices of the release
     # packaging/windows/tools.env pins (its source tree's third-party

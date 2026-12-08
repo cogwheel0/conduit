@@ -287,6 +287,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           draft.headers.isNotEmpty ||
           (!kIsWeb && draft.hasMutualTlsInput);
       _allowSelfSignedCertificates = draft.allowSelfSigned;
+      _tailscaleRouting = draft.tailscaleRouting;
       _mtlsCertificateChainPem = kIsWeb ? null : draft.certificatePem;
       _mtlsCertificateLabel = kIsWeb ? null : draft.certificateLabel;
       _mtlsPrivateKeyPem = kIsWeb ? null : draft.privateKeyPem;
@@ -351,6 +352,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           endpoint.customHeaders.isNotEmpty ||
           (!kIsWeb && endpoint.mtlsPrivateKeyPem != null);
       _allowSelfSignedCertificates = endpoint.allowSelfSignedCertificates;
+      _tailscaleRouting = endpoint.tailscaleRouting;
       _mtlsCertificateChainPem = kIsWeb
           ? null
           : endpoint.mtlsCertificateChainPem;
@@ -1092,7 +1094,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   bool _hasExplicitHttpScheme(String input) => hasExplicitHttpScheme(input);
 
   Future<String> _canonicalizeSchemeLessServerUrl(String url) =>
-      upgradeSchemeLessServerUrl(url);
+      upgradeSchemeLessServerUrl(url, routing: _tailscaleRouting);
 
   /// The saved server's own name while the form still reaches it: saving an
   /// added account's connection renames the server it joins after it, for
@@ -1475,6 +1477,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
             label: l10n.serverUrl,
             hint: l10n.serverUrlHint,
             controller: _urlController,
+            focusNode: _urlFocusNode,
             validator: (value) {
               final v = value ?? _urlController.text;
               return InputValidationService.combine([

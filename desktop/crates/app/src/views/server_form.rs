@@ -254,6 +254,7 @@ pub fn advanced_section<V: HasAdvanced>(
         crate::views::settings::tailscale::server_routing_row(
             "server-tailscale-routing",
             &fields.tailscale_routing,
+            locked,
             ts_routing,
             cx,
         ),

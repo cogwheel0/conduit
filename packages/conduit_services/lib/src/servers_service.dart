@@ -331,7 +331,10 @@ final class ServersService {
     // to: resolved first (the probe carries no header), so a saved address
     // reached again by its host alone keeps its values.
     if (formatted != null && !core.hasExplicitHttpScheme(form.url)) {
-      formatted = await core.upgradeSchemeLessServerUrl(formatted);
+      formatted = await core.upgradeSchemeLessServerUrl(
+        formatted,
+        routing: ServerTailscaleRouting.fromStorage(form.tailscaleRouting),
+      );
     }
     final draft = _draftFor(saved, resolvedUrl: formatted);
     draft

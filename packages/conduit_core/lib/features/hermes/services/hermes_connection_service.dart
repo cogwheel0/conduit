@@ -27,7 +27,7 @@ final class _RiverpodHermesConnectionGateway
     final current = _ref.read(hermesConfigProvider);
     final live = _ref.read(hermesApiServiceProvider);
     return draft.connectionId == current.connectionId &&
-            hermesDesktopConnectionMatches(current, draft) &&
+            hermesDesktopClientServes(current, draft) &&
             live is HermesDesktopApiService
         ? live
         : null;
@@ -156,6 +156,7 @@ final class _RiverpodHermesConnectionGateway
         desktopAuthKind: config.desktopAuthKind,
         desktopProfile: config.desktopProfile,
         allowSelfSignedCertificates: config.allowSelfSignedCertificates,
+        tailscaleRouting: config.tailscaleRouting,
         plainHttpConsentOrigin: config.plainHttpConsentOrigin,
         apiKey: config.apiKey,
         sessionKey: config.sessionKey,
@@ -171,6 +172,7 @@ final class _RiverpodHermesConnectionGateway
       desktopAuthKind: config.desktopAuthKind,
       desktopProfile: config.desktopProfile,
       allowSelfSignedCertificates: config.allowSelfSignedCertificates,
+      tailscaleRouting: config.tailscaleRouting,
       plainHttpConsentOrigin: config.plainHttpConsentOrigin,
       apiKeyChanged: draft.apiKeyChanged,
       apiKey: config.apiKey,
@@ -223,6 +225,7 @@ final class _RiverpodHermesConnectionGateway
         desktopAuthKind: previousConfig.desktopAuthKind,
         desktopProfile: previousConfig.desktopProfile,
         allowSelfSignedCertificates: previousConfig.allowSelfSignedCertificates,
+        tailscaleRouting: previousConfig.tailscaleRouting,
         plainHttpConsentOrigin: previousConfig.plainHttpConsentOrigin,
         apiKeyChanged: true,
         apiKey: previousConfig.apiKey,

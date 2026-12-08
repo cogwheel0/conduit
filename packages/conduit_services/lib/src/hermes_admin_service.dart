@@ -611,8 +611,7 @@ final class HermesAdminService {
         draft,
         service: switch (live) {
           final HermesDesktopApiService service
-              when editsActive &&
-                  hermesDesktopConnectionMatches(saved, draft) =>
+              when editsActive && hermesDesktopClientServes(saved, draft) =>
             service,
           _ => null,
         },

@@ -40072,21 +40072,17 @@ public struct TailscalePeerDto: Codable, Equatable, Sendable {
 /// Persisted (non-secret) settings for Conduit's inbuilt Tailscale node.
 public struct TailscaleConfigDto: Codable, Equatable, Sendable {
   public var enabled: Bool
-  /// `smart_auto` or `all_traffic`.
-  public var routingMode: String
   public var controlUrl: String
   public var hostname: String
   public var hasAuthKey: Bool
 
   public init(
     enabled: Bool = false,
-    routingMode: String = "smart_auto",
     controlUrl: String = "",
     hostname: String = "",
     hasAuthKey: Bool = false
   ) {
     self.enabled = enabled
-    self.routingMode = routingMode
     self.controlUrl = controlUrl
     self.hostname = hostname
     self.hasAuthKey = hasAuthKey
@@ -40094,7 +40090,6 @@ public struct TailscaleConfigDto: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case enabled
-    case routingMode
     case controlUrl
     case hostname
     case hasAuthKey
@@ -40103,7 +40098,6 @@ public struct TailscaleConfigDto: Codable, Equatable, Sendable {
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
-    self.routingMode = try container.decodeIfPresent(String.self, forKey: .routingMode) ?? "smart_auto"
     self.controlUrl = try container.decodeIfPresent(String.self, forKey: .controlUrl) ?? ""
     self.hostname = try container.decodeIfPresent(String.self, forKey: .hostname) ?? ""
     self.hasAuthKey = try container.decodeIfPresent(Bool.self, forKey: .hasAuthKey) ?? false
@@ -40112,7 +40106,6 @@ public struct TailscaleConfigDto: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.enabled, forKey: .enabled)
-    try container.encode(self.routingMode, forKey: .routingMode)
     try container.encode(self.controlUrl, forKey: .controlUrl)
     try container.encode(self.hostname, forKey: .hostname)
     try container.encode(self.hasAuthKey, forKey: .hasAuthKey)
@@ -40249,8 +40242,6 @@ public struct TailscaleConfigPatchDto: Codable, Equatable, Sendable, CustomStrin
   public var debugDescription: String { description }
 
   public var enabled: Bool?
-  /// `smart_auto` or `all_traffic`.
-  public var routingMode: String?
   public var controlUrl: String?
   public var hostname: String?
   public var authKey: String?
@@ -40258,14 +40249,12 @@ public struct TailscaleConfigPatchDto: Codable, Equatable, Sendable, CustomStrin
 
   public init(
     enabled: Bool? = nil,
-    routingMode: String? = nil,
     controlUrl: String? = nil,
     hostname: String? = nil,
     authKey: String? = nil,
     clearAuthKey: Bool = false
   ) {
     self.enabled = enabled
-    self.routingMode = routingMode
     self.controlUrl = controlUrl
     self.hostname = hostname
     self.authKey = authKey
@@ -40274,7 +40263,6 @@ public struct TailscaleConfigPatchDto: Codable, Equatable, Sendable, CustomStrin
 
   private enum CodingKeys: String, CodingKey {
     case enabled
-    case routingMode
     case controlUrl
     case hostname
     case authKey
@@ -40284,7 +40272,6 @@ public struct TailscaleConfigPatchDto: Codable, Equatable, Sendable, CustomStrin
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled)
-    self.routingMode = try container.decodeIfPresent(String.self, forKey: .routingMode)
     self.controlUrl = try container.decodeIfPresent(String.self, forKey: .controlUrl)
     self.hostname = try container.decodeIfPresent(String.self, forKey: .hostname)
     self.authKey = try container.decodeIfPresent(String.self, forKey: .authKey)
@@ -40294,7 +40281,6 @@ public struct TailscaleConfigPatchDto: Codable, Equatable, Sendable, CustomStrin
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.enabled, forKey: .enabled)
-    try container.encodeIfPresent(self.routingMode, forKey: .routingMode)
     try container.encodeIfPresent(self.controlUrl, forKey: .controlUrl)
     try container.encodeIfPresent(self.hostname, forKey: .hostname)
     try container.encodeIfPresent(self.authKey, forKey: .authKey)
@@ -40339,8 +40325,6 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
   public var port: Int
   public var username: String
   public var password: String
-  /// `smart_auto` or `all_traffic`.
-  public var routingMode: String
   public var matchDomains: [String]
   public var excludedDomains: [String]
 
@@ -40350,7 +40334,6 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     port: Int = 0,
     username: String = "",
     password: String = "",
-    routingMode: String = "smart_auto",
     matchDomains: [String] = [],
     excludedDomains: [String] = []
   ) {
@@ -40359,7 +40342,6 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     self.port = port
     self.username = username
     self.password = password
-    self.routingMode = routingMode
     self.matchDomains = matchDomains
     self.excludedDomains = excludedDomains
   }
@@ -40370,7 +40352,6 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     case port
     case username
     case password
-    case routingMode
     case matchDomains
     case excludedDomains
   }
@@ -40382,7 +40363,6 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     self.port = try container.decodeIfPresent(Int.self, forKey: .port) ?? 0
     self.username = try container.decodeIfPresent(String.self, forKey: .username) ?? ""
     self.password = try container.decodeIfPresent(String.self, forKey: .password) ?? ""
-    self.routingMode = try container.decodeIfPresent(String.self, forKey: .routingMode) ?? "smart_auto"
     self.matchDomains = try container.decodeIfPresent([String].self, forKey: .matchDomains) ?? []
     self.excludedDomains = try container.decodeIfPresent([String].self, forKey: .excludedDomains) ?? []
   }
@@ -40394,7 +40374,6 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     try container.encode(self.port, forKey: .port)
     try container.encode(self.username, forKey: .username)
     try container.encode(self.password, forKey: .password)
-    try container.encode(self.routingMode, forKey: .routingMode)
     try container.encode(self.matchDomains, forKey: .matchDomains)
     try container.encode(self.excludedDomains, forKey: .excludedDomains)
   }

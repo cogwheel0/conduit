@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -93,16 +94,23 @@ void main() {
     final configured = await service.configure(
       const TailscaleConfigPatchDto(
         enabled: true,
-        routingMode: 'all_traffic',
         hostname: 'conduit-test',
         controlUrl: 'https://headscale.example.com',
       ),
     );
-    await Future<void>.delayed(Duration.zero);
+    if (!container.read(tailscaleControllerProvider).status.isConnected) {
+      final connected = Completer<void>();
+      final sub = container.listen(tailscaleControllerProvider, (_, next) {
+        if (next.status.isConnected && !connected.isCompleted) {
+          connected.complete();
+        }
+      });
+      await connected.future;
+      sub.close();
+    }
     final live = await service.get();
 
     check(configured.config.enabled).isTrue();
-    check(live.config.routingMode).equals('all_traffic');
     check(live.status.state).equals('connected');
     check(live.status.selfIp).equals('100.64.0.10');
     check(live.status.peers.length).equals(1);
@@ -124,10 +132,8 @@ void main() {
     // Direct only is kept off them.
     TailscaleRouter.instance.setServerOverrides([
       (url: 'https://lab.demo.ts.net', routing: ServerTailscaleRouting.never),
+      (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.always),
     ]);
-    await service.configure(
-      const TailscaleConfigPatchDto(routingMode: 'smart_auto'),
-    );
     final fromPublic = await service.webviewProxy(
       const TailscaleWebViewProxyRequest(targetUrl: 'https://chat.example.com'),
     );
@@ -135,6 +141,8 @@ void main() {
     check(fromPublic.matchDomains).contains('nas.demo.ts.net');
     check(fromPublic.matchDomains).not((it) => it.contains('chat.example.com'));
     check(fromPublic.excludedDomains).contains('lab.demo.ts.net');
+    // A redirect can land on a server saved as Always.
+    check(fromPublic.matchDomains).contains('ai.internal.lan');
 
     final disconnected = await service.disconnect();
     check(disconnected.config.enabled).isFalse();

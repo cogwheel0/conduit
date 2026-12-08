@@ -62,11 +62,22 @@ type conduitNode struct {
 	local  *local.Client
 	emit   func(jsonPayload string)
 
-	ctx    context.Context
-	cancel context.CancelFunc
+	ctx       context.Context
+	cancel    context.CancelFunc
+	watchDone chan struct{}
+	closeOnce sync.Once
 
-	mu          sync.RWMutex
-	lastStatus  statusEvent
+	// emitMu serializes status events, and each one carries lastStatus as it
+	// stands when its turn comes, so events never go back in time.
+	emitMu sync.Mutex
+
+	mu         sync.RWMutex
+	lastStatus statusEvent
+	// statusSeq numbers status reads in the order they start; appliedSeq is
+	// the read lastStatus holds. A read that finishes after a later one has
+	// landed is stale and dropped.
+	statusSeq   uint64
+	appliedSeq  uint64
 	tempDir     string
 	closed      bool
 	lastAuthURL string
@@ -74,8 +85,6 @@ type conduitNode struct {
 }
 
 func startConduitNode(cfg startConfig, emit func(jsonPayload string)) (*conduitNode, error) {
-	ctx, cancel := context.WithCancel(context.Background())
-
 	hostname := strings.TrimSpace(cfg.Hostname)
 	if hostname == "" {
 		hostname = "conduit"
@@ -87,14 +96,12 @@ func startConduitNode(cfg startConfig, emit func(jsonPayload string)) (*conduitN
 		var err error
 		tempDir, err = os.MkdirTemp("", "conduit-tsnet-*")
 		if err != nil {
-			cancel()
 			return nil, fmt.Errorf("create tsnet temp dir: %w", err)
 		}
 		dir = tempDir
 	} else {
 		dir = filepath.Join(dir, "tsnet")
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			cancel()
 			return nil, fmt.Errorf("create tsnet cache dir: %w", err)
 		}
 	}
@@ -118,21 +125,54 @@ func startConduitNode(cfg startConfig, emit func(jsonPayload string)) (*conduitN
 
 	proxy, err := newLocalTailscaleProxy(srv.Dial)
 	if err != nil {
-		cancel()
 		if tempDir != "" {
 			_ = os.RemoveAll(tempDir)
 		}
 		return nil, fmt.Errorf("start local proxy: %w", err)
 	}
 
+	if err := srv.Start(); err != nil {
+		_ = proxy.Close()
+		_ = srv.Close()
+		if tempDir != "" {
+			_ = os.RemoveAll(tempDir)
+		}
+		return nil, fmt.Errorf("start tsnet: %w", err)
+	}
+
+	lc, err := srv.LocalClient()
+	if err != nil {
+		_ = proxy.Close()
+		_ = srv.Close()
+		if tempDir != "" {
+			_ = os.RemoveAll(tempDir)
+		}
+		return nil, fmt.Errorf("tsnet local client: %w", err)
+	}
+
+	return runConduitNode(srv, memStore, proxy, lc, emit, tempDir), nil
+}
+
+// runConduitNode emits the starting status and starts watching the IPN bus.
+func runConduitNode(
+	srv *tsnet.Server,
+	store *memoryStateStore,
+	proxy *localTailscaleProxy,
+	lc *local.Client,
+	emit func(jsonPayload string),
+	tempDir string,
+) *conduitNode {
+	ctx, cancel := context.WithCancel(context.Background())
 	node := &conduitNode{
-		server:  srv,
-		store:   memStore,
-		proxy:   proxy,
-		emit:    emit,
-		ctx:     ctx,
-		cancel:  cancel,
-		tempDir: tempDir,
+		server:    srv,
+		store:     store,
+		proxy:     proxy,
+		local:     lc,
+		emit:      emit,
+		ctx:       ctx,
+		cancel:    cancel,
+		watchDone: make(chan struct{}),
+		tempDir:   tempDir,
 		lastStatus: statusEvent{
 			Type:          "status",
 			State:         "starting",
@@ -145,32 +185,12 @@ func startConduitNode(cfg startConfig, emit func(jsonPayload string)) (*conduitN
 		},
 	}
 
-	if err := srv.Start(); err != nil {
-		_ = proxy.Close()
-		_ = srv.Close()
-		cancel()
-		if tempDir != "" {
-			_ = os.RemoveAll(tempDir)
-		}
-		return nil, fmt.Errorf("start tsnet: %w", err)
-	}
-
-	lc, err := srv.LocalClient()
-	if err != nil {
-		_ = proxy.Close()
-		_ = srv.Close()
-		cancel()
-		if tempDir != "" {
-			_ = os.RemoveAll(tempDir)
-		}
-		return nil, fmt.Errorf("tsnet local client: %w", err)
-	}
-	node.local = lc
-
-	node.emitStatusSnapshot(node.lastStatus)
-	go node.watchLoop()
-
-	return node, nil
+	node.emitLatestStatus()
+	go func() {
+		defer close(node.watchDone)
+		node.watchLoop()
+	}()
+	return node
 }
 
 func (n *conduitNode) watchLoop() {
@@ -234,43 +254,50 @@ func (n *conduitNode) watchLoop() {
 	}
 }
 
-func (n *conduitNode) refreshStatus() statusEvent {
+// refreshStatus reads the node's status and returns the latest known one,
+// reporting whether this read is what lastStatus now holds.
+func (n *conduitNode) refreshStatus() (statusEvent, bool) {
+	n.mu.Lock()
+	n.statusSeq++
+	seq := n.statusSeq
+	n.mu.Unlock()
+
 	ctx, cancel := context.WithTimeout(n.ctx, 5*time.Second)
 	defer cancel()
-
 	st, err := n.local.Status(ctx)
+
 	n.mu.Lock()
 	defer n.mu.Unlock()
-
-	if err != nil {
-		if n.closed || n.ctx.Err() != nil {
-			n.lastStatus.State = "stopped"
-			n.lastStatus.BackendState = "Stopped"
-			return n.lastStatus
-		}
-		n.lastStatus.ErrorMessage = err.Error()
-		return n.lastStatus
+	// A closed node stays stopped.
+	if n.closed || seq < n.appliedSeq {
+		return n.lastStatus, false
 	}
-
-	ev := n.buildStatusEventLocked(st)
-	n.lastStatus = ev
-	return ev
+	n.appliedSeq = seq
+	if err != nil {
+		n.lastStatus.ErrorMessage = err.Error()
+	} else {
+		n.lastStatus = n.buildStatusEventLocked(st)
+	}
+	return n.lastStatus, true
 }
 
 func (n *conduitNode) refreshAndEmit() {
-	ev := n.refreshStatus()
-	n.emitStatusSnapshot(ev)
+	if _, applied := n.refreshStatus(); applied {
+		n.emitLatestStatus()
+	}
 }
 
 func (n *conduitNode) recordError(msg string) {
 	n.mu.Lock()
+	if n.closed {
+		n.mu.Unlock()
+		return
+	}
 	n.lastErrMsg = msg
-	ev := n.lastStatus
-	ev.State = "error"
-	ev.ErrorMessage = msg
-	n.lastStatus = ev
+	n.lastStatus.State = "error"
+	n.lastStatus.ErrorMessage = msg
 	n.mu.Unlock()
-	n.emitStatusSnapshot(ev)
+	n.emitLatestStatus()
 }
 
 func (n *conduitNode) buildStatusEventLocked(st *ipnstate.Status) statusEvent {
@@ -403,10 +430,15 @@ func mapBackendState(backendState string, authURL string) string {
 	}
 }
 
-func (n *conduitNode) emitStatusSnapshot(ev statusEvent) {
+func (n *conduitNode) emitLatestStatus() {
 	if n.emit == nil {
 		return
 	}
+	n.emitMu.Lock()
+	defer n.emitMu.Unlock()
+	n.mu.RLock()
+	ev := n.lastStatus
+	n.mu.RUnlock()
 	raw, err := json.Marshal(ev)
 	if err != nil {
 		return
@@ -415,7 +447,7 @@ func (n *conduitNode) emitStatusSnapshot(ev statusEvent) {
 }
 
 func (n *conduitNode) statusJSON() string {
-	ev := n.refreshStatus()
+	ev, _ := n.refreshStatus()
 	raw, err := json.Marshal(ev)
 	if err != nil {
 		return `{"type":"status","state":"error","errorMessage":"failed to encode status"}`
@@ -439,30 +471,37 @@ func (n *conduitNode) logout() error {
 		n.emit(`{"type":"state_clear"}`)
 	}
 	n.close()
-	return err
+	if err != nil {
+		return fmt.Errorf(
+			"tailnet logout failed, so this device may still be listed in the tailnet; its local Tailscale state was cleared anyway: %w",
+			err,
+		)
+	}
+	return nil
 }
 
+// close stops the node. Once it returns, none of the node's goroutines are
+// left to call the host.
 func (n *conduitNode) close() {
-	n.mu.Lock()
-	if n.closed {
+	n.closeOnce.Do(func() {
+		n.mu.Lock()
+		n.closed = true
+		n.lastStatus.State = "stopped"
+		n.lastStatus.BackendState = "Stopped"
+		n.lastStatus.ProxyPort = 0
+		n.lastStatus.ProxyUsername = ""
+		n.lastStatus.ProxyPassword = ""
+		n.lastStatus.AuthURL = ""
 		n.mu.Unlock()
-		return
-	}
-	n.closed = true
-	n.lastStatus.State = "stopped"
-	n.lastStatus.BackendState = "Stopped"
-	n.lastStatus.ProxyPort = 0
-	n.lastStatus.ProxyUsername = ""
-	n.lastStatus.ProxyPassword = ""
-	n.lastStatus.AuthURL = ""
-	stoppedEv := n.lastStatus
-	n.mu.Unlock()
 
-	n.cancel()
-	_ = n.proxy.Close()
-	_ = n.server.Close()
-	if n.tempDir != "" {
-		_ = os.RemoveAll(n.tempDir)
-	}
-	n.emitStatusSnapshot(stoppedEv)
+		// Cancelling ends the watcher's bus read, status call, or retry wait.
+		n.cancel()
+		<-n.watchDone
+		_ = n.proxy.Close()
+		_ = n.server.Close()
+		if n.tempDir != "" {
+			_ = os.RemoveAll(n.tempDir)
+		}
+		n.emitLatestStatus()
+	})
 }

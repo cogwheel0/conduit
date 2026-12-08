@@ -4,6 +4,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/navigation/routes.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,7 +13,6 @@ import '../../../core/services/native_sheet_bridge.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/adaptive_selection_sheet.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
-import '../../settings/pages/tailscale_settings_pages.dart';
 
 const _configureTailscaleOptionId = '__tailscale_configure__';
 
@@ -20,69 +20,78 @@ const _configureTailscaleOptionId = '__tailscale_configure__';
 /// peer's [TailscalePeer.preferredServerUrl] (`https://<MagicDNS-FQDN>`,
 /// falling back to `http://<Tailscale-IP>`).
 ///
-/// On iOS, presents native UIKit sheets (`presentOptionsSelector` for devices,
-/// and the native Tailscale settings sheet when disconnected or configuring).
+/// On iOS, presents the native device list (`presentOptionsSelector`), and
+/// opens the Tailscale settings page when disconnected or configuring: the
+/// settings need live controls, which a sheet opened outside Settings lacks.
 Future<String?> showTailscalePeerPicker(
   BuildContext context,
   WidgetRef ref,
 ) async {
   final notifier = ref.read(tailscaleControllerProvider.notifier);
   await notifier.bootstrap();
-  if (ref.read(tailscaleControllerProvider).status.isConnected) {
-    unawaited(notifier.refreshStatus());
-  }
   if (!context.mounted) return null;
+  final connected = ref.read(tailscaleControllerProvider).status.isConnected;
 
   if (PlatformInfo.isIOS) {
+    // The native list is fixed once shown, so it waits for the refreshed
+    // peers; the Flutter sheet below follows them as they arrive.
+    if (connected) {
+      try {
+        await notifier.refreshStatus();
+      } catch (error) {
+        DebugLogger.warning(
+          'peer-refresh-failed',
+          scope: 'tailscale/picker',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
+      if (!context.mounted) return null;
+    }
     final l10n = AppLocalizations.of(context)!;
-    final container = ProviderScope.containerOf(context, listen: false);
     final status = ref.read(tailscaleControllerProvider).status;
     final peers = status.peers
         .where((peer) => peer.preferredServerUrl != null)
         .toList(growable: false);
 
     if (!status.isConnected || peers.isEmpty) {
-      final presented = await presentStandaloneTailscaleNativeSheet(
-        container,
-        l10n,
-      );
-      if (presented || !context.mounted) return null;
-    } else {
-      final options = <NativeSheetOptionConfig>[
-        for (final peer in peers)
-          NativeSheetOptionConfig(
-            id: peer.preferredServerUrl!,
-            label: peer.displayName,
-            subtitle: [
-              if (peer.dnsName.isNotEmpty) peer.dnsName,
-              if (peer.primaryIp != null) peer.primaryIp!,
-              if (peer.os.isNotEmpty) peer.os,
-              peer.online
-                  ? l10n.tailscaleDeviceOnline
-                  : l10n.tailscaleDeviceOffline,
-            ].join(' · '),
-            sfSymbol: peer.online ? 'circle.fill' : 'circle',
-          ),
-        NativeSheetOptionConfig(
-          id: _configureTailscaleOptionId,
-          label: l10n.tailscaleConfigureButton,
-          sfSymbol: 'gearshape',
-        ),
-      ];
-      final picked = await NativeSheetBridge.instance.presentOptionsSelector(
-        title: l10n.tailscalePickDeviceTitle,
-        subtitle: status.tailnetName,
-        options: options,
-        searchable: peers.length > 5,
-      );
-      if (picked == _configureTailscaleOptionId) {
-        await presentStandaloneTailscaleNativeSheet(container, l10n);
-        return null;
-      }
-      return picked;
+      unawaited(context.pushNamed<void>(RouteNames.tailscale));
+      return null;
     }
+    final options = <NativeSheetOptionConfig>[
+      for (final peer in peers)
+        NativeSheetOptionConfig(
+          id: peer.preferredServerUrl!,
+          label: peer.displayName,
+          subtitle: [
+            if (peer.dnsName.isNotEmpty) peer.dnsName,
+            if (peer.primaryIp != null) peer.primaryIp!,
+            if (peer.os.isNotEmpty) peer.os,
+            peer.online
+                ? l10n.tailscaleDeviceOnline
+                : l10n.tailscaleDeviceOffline,
+          ].join(' · '),
+          sfSymbol: peer.online ? 'circle.fill' : 'circle',
+        ),
+      NativeSheetOptionConfig(
+        id: _configureTailscaleOptionId,
+        label: l10n.tailscaleConfigureButton,
+        sfSymbol: 'gearshape',
+      ),
+    ];
+    final picked = await NativeSheetBridge.instance.presentOptionsSelector(
+      title: l10n.tailscalePickDeviceTitle,
+      subtitle: status.tailnetName,
+      options: options,
+      searchable: peers.length > 5,
+    );
+    if (picked != _configureTailscaleOptionId) return picked;
+    if (context.mounted) {
+      unawaited(context.pushNamed<void>(RouteNames.tailscale));
+    }
+    return null;
   }
 
+  if (connected) unawaited(notifier.refreshStatus());
   return showAdaptiveSelectionSheet<String>(
     context: context,
     builder: (sheetContext) => const _TailscalePeerPickerSheet(),
@@ -181,9 +190,14 @@ class TailscalePeerPickerButton extends ConsumerWidget {
   const TailscalePeerPickerButton({
     super.key,
     required this.onPeerUrlSelected,
+    this.enabled = true,
   });
 
   final ValueChanged<String> onPeerUrlSelected;
+
+  /// False while the form checks or saves the address it holds, which a
+  /// picked device would change underneath it.
+  final bool enabled;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -196,12 +210,13 @@ class TailscalePeerPickerButton extends ConsumerWidget {
       label: l10n.tailscalePickDevice,
       style: AdaptiveButtonStyle.plain,
       size: AdaptiveButtonSize.small,
-      onPressed: () async {
-        final url = await showTailscalePeerPicker(context, ref);
-        if (url != null && url.isNotEmpty) {
-          onPeerUrlSelected(url);
-        }
-      },
+      onPressed: enabled
+          ? () async {
+              final url = await showTailscalePeerPicker(context, ref);
+              if (!context.mounted || !enabled) return;
+              if (url != null && url.isNotEmpty) onPeerUrlSelected(url);
+            }
+          : null,
     );
   }
 }

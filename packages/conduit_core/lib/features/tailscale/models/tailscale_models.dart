@@ -1,33 +1,8 @@
 import 'package:meta/meta.dart';
 
-/// App-wide routing strategy when inbuilt Tailscale is connected.
-enum TailscaleRoutingMode {
-  /// Route Tailscale addresses (`*.ts.net`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`,
-  /// and known tailnet peer MagicDNS names) through Tailscale automatically.
-  smartAuto('smart_auto'),
-
-  /// Route all Conduit server and provider traffic through Tailscale.
-  allTraffic('all_traffic');
-
-  const TailscaleRoutingMode(this.storageValue);
-
-  final String storageValue;
-
-  static TailscaleRoutingMode fromStorage(Object? value) {
-    if (value == null) return smartAuto;
-    final raw = value.toString().trim().toLowerCase();
-    for (final mode in values) {
-      if (mode.storageValue == raw || mode.name.toLowerCase() == raw) {
-        return mode;
-      }
-    }
-    return smartAuto;
-  }
-}
-
 /// Per-server routing override for inbuilt Tailscale.
 enum ServerTailscaleRouting {
-  /// Follow the global Tailscale routing mode (smart auto or all traffic).
+  /// Through the node when the host is on the tailnet, otherwise direct.
   auto('auto'),
 
   /// Always route this server through inbuilt Tailscale when enabled.
@@ -196,14 +171,12 @@ final class TailscalePeer {
 final class TailscaleConfig {
   const TailscaleConfig({
     this.enabled = false,
-    this.routingMode = TailscaleRoutingMode.smartAuto,
     this.controlUrl = '',
     this.hostname = '',
     this.hasAuthKey = false,
   });
 
   final bool enabled;
-  final TailscaleRoutingMode routingMode;
 
   /// Optional custom coordination server URL (e.g., Headscale). Empty uses
   /// Tailscale's default control plane.
@@ -218,14 +191,12 @@ final class TailscaleConfig {
 
   TailscaleConfig copyWith({
     bool? enabled,
-    TailscaleRoutingMode? routingMode,
     String? controlUrl,
     String? hostname,
     bool? hasAuthKey,
   }) {
     return TailscaleConfig(
       enabled: enabled ?? this.enabled,
-      routingMode: routingMode ?? this.routingMode,
       controlUrl: controlUrl ?? this.controlUrl,
       hostname: hostname ?? this.hostname,
       hasAuthKey: hasAuthKey ?? this.hasAuthKey,
@@ -237,7 +208,6 @@ final class TailscaleConfig {
     if (identical(this, other)) return true;
     return other is TailscaleConfig &&
         other.enabled == enabled &&
-        other.routingMode == routingMode &&
         other.controlUrl == controlUrl &&
         other.hostname == hostname &&
         other.hasAuthKey == hasAuthKey;
@@ -246,7 +216,6 @@ final class TailscaleConfig {
   @override
   int get hashCode => Object.hash(
     enabled,
-    routingMode,
     controlUrl,
     hostname,
     hasAuthKey,
@@ -336,7 +305,7 @@ final class TailscaleStatus {
       selfHostName: _nonEmpty(json['selfHostName']),
       tailnetName: _nonEmpty(json['tailnetName']),
       magicDnsSuffix: _nonEmpty(json['magicDnsSuffix']),
-      authUrl: _nonEmpty(json['authUrl']),
+      authUrl: _webUrl(json['authUrl']),
       proxyPort: (json['proxyPort'] is num)
           ? (json['proxyPort'] as num).toInt()
           : 0,
@@ -484,6 +453,15 @@ String? _nonEmpty(Object? raw) {
   if (raw == null) return null;
   final text = raw.toString().trim();
   return text.isEmpty ? null : text;
+}
+
+/// The control server's sign-in link is opened in a browser, so only an
+/// http(s) page is kept.
+String? _webUrl(Object? raw) {
+  final text = _nonEmpty(raw);
+  final uri = text == null ? null : Uri.tryParse(text);
+  if (uri == null || uri.host.isEmpty) return null;
+  return uri.isScheme('https') || uri.isScheme('http') ? text : null;
 }
 
 List<String> _stringList(Object? raw) {

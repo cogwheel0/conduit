@@ -36,8 +36,11 @@ final class _FakeTailscaleRuntime implements TailscaleRuntimePort {
     running = true;
   }
 
+  /// When set, a refresh waits for this reply.
+  Completer<TailscaleStatus?>? refreshReply;
+
   @override
-  Future<TailscaleStatus?> refreshStatus() async => null;
+  Future<TailscaleStatus?> refreshStatus() async => refreshReply?.future;
 
   @override
   Future<void> logout() async {
@@ -58,6 +61,19 @@ final class _FakeTailscaleRuntime implements TailscaleRuntimePort {
   }
 }
 
+/// Secure storage whose node-state writes wait until [release]d.
+final class _SlowNodeStateWrites extends InMemorySecureKeyValueStore {
+  final _gate = Completer<void>();
+
+  void release() => _gate.complete();
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    if (key == 'tailscale_tsnet_state_v1') await _gate.future;
+    await super.write(key: key, value: value);
+  }
+}
+
 /// Secure storage that will not remove the saved node state.
 final class _KeepsNodeStateStore extends InMemorySecureKeyValueStore {
   @override
@@ -67,6 +83,23 @@ final class _KeepsNodeStateStore extends InMemorySecureKeyValueStore {
     }
     await super.delete(key: key);
   }
+}
+
+/// Secure storage that cannot read the saved node state, as with a locked
+/// keychain.
+final class _CannotReadNodeStateStore extends InMemorySecureKeyValueStore {
+  _CannotReadNodeStateStore() : super({'tailscale_tsnet_state_v1': '{"profile":"YWJj"}'});
+
+  @override
+  Future<String?> read({required String key}) async {
+    if (key == 'tailscale_tsnet_state_v1') {
+      throw StateError('Keychain is locked');
+    }
+    return super.read(key: key);
+  }
+
+  Future<String?> savedNodeState() =>
+      super.read(key: 'tailscale_tsnet_state_v1');
 }
 
 void main() {
@@ -170,6 +203,54 @@ void main() {
     ).isEmpty();
   });
 
+  test('a refresh that answers after the node stopped changes nothing', () async {
+    final controller = container.read(tailscaleControllerProvider.notifier);
+    await controller.connect();
+    final reply = runtime.refreshReply = Completer<TailscaleStatus?>();
+
+    final refreshing = controller.refreshStatus();
+    await controller.disconnect();
+    reply.complete(
+      const TailscaleStatus(
+        state: TailscaleConnectionState.connected,
+        proxyPort: 41234,
+        proxyUsername: 'u1',
+        proxyPassword: 'p1',
+      ),
+    );
+    await refreshing;
+
+    final status = container.read(tailscaleControllerProvider).status;
+    check(status.state).equals(TailscaleConnectionState.disabled);
+    check(status.proxyPort).equals(0);
+  });
+
+  test('a restart starts from node state that was still being saved', () async {
+    final slow = _SlowNodeStateWrites();
+    final restart = ProviderContainer(
+      overrides: [
+        secureStorageProvider.overrideWithValue(slow),
+        tailscaleRuntimePortProvider.overrideWithValue(runtime),
+        tailscaleRouterProvider.overrideWithValue(router),
+      ],
+    );
+    addTearDown(restart.dispose);
+    final controller = restart.read(tailscaleControllerProvider.notifier);
+    await controller.connect();
+
+    runtime.emit(
+      const TailscaleStateWriteEvent(key: 'profile', valueBase64: 'YWJj'),
+    );
+    await Future<void>.delayed(Duration.zero);
+    final restarting = controller.updateConfig(hostname: 'renamed');
+    await Future<void>.delayed(Duration.zero);
+    slow.release();
+    await restarting;
+
+    check(runtime.starts.length).equals(2);
+    check(runtime.starts.last.initialState['profile']).equals('YWJj');
+  });
+
   test('a sign-out that cannot remove the node keys says so', () async {
     final keeps = ProviderContainer(
       overrides: [
@@ -187,6 +268,56 @@ void main() {
     final after = keeps.read(tailscaleControllerProvider);
     check(after.status.state).equals(TailscaleConnectionState.error);
     check(after.config.enabled).isTrue();
+  });
+
+  test('signing out with Tailscale off still tells the tailnet', () async {
+    final saved = ProviderContainer(
+      overrides: [
+        secureStorageProvider.overrideWithValue(
+          InMemorySecureKeyValueStore({
+            'tailscale_tsnet_state_v1': '{"profile":"YWJj"}',
+          }),
+        ),
+        tailscaleRuntimePortProvider.overrideWithValue(runtime),
+        tailscaleRouterProvider.overrideWithValue(router),
+      ],
+    );
+    addTearDown(saved.dispose);
+    final controller = saved.read(tailscaleControllerProvider.notifier);
+    await controller.bootstrap();
+    check(runtime.starts).isEmpty();
+
+    await controller.logout();
+
+    check(runtime.starts.length).equals(1);
+    check(runtime.starts.single.initialState['profile']).equals('YWJj');
+    check(runtime.logoutCalls).equals(1);
+    check(runtime.running).isFalse();
+  });
+
+  test('a node never starts over node keys it could not read', () async {
+    final store = _CannotReadNodeStateStore();
+    final locked = ProviderContainer(
+      overrides: [
+        secureStorageProvider.overrideWithValue(store),
+        tailscaleRuntimePortProvider.overrideWithValue(runtime),
+        tailscaleRouterProvider.overrideWithValue(router),
+      ],
+    );
+    addTearDown(locked.dispose);
+    final controller = locked.read(tailscaleControllerProvider.notifier);
+
+    await controller.connect();
+    runtime.emit(
+      const TailscaleStateWriteEvent(key: 'profile', valueBase64: 'eHl6'),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    check(runtime.starts).isEmpty();
+    check(
+      locked.read(tailscaleControllerProvider).status.state,
+    ).equals(TailscaleConnectionState.error);
+    check(await store.savedNodeState()).equals('{"profile":"YWJj"}');
   });
 
   test('degrades cleanly when native runtime is unavailable', () async {

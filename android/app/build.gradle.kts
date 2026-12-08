@@ -82,8 +82,11 @@ android {
             kotlin.srcDir("src/$conduitPushVariant/kotlin")
             // Embedded Go tsnet shared libraries (when built from native/tailscale/).
             // A File, not a Provider, which the SourceSet API refuses; the
-            // merge tasks depend on buildTailscaleNative below.
-            jniLibs.srcDir(layout.buildDirectory.dir("tailscale/jniLibs").get().asFile)
+            // merge tasks depend on buildTailscaleNative below. Left out when
+            // Tailscale is turned off, so an earlier build's libraries stay out.
+            if (providers.gradleProperty("conduitTailscale").orNull?.lowercase() != "false") {
+                jniLibs.srcDir(layout.buildDirectory.dir("tailscale/jniLibs").get().asFile)
+            }
         }
         getByName("test") {
             // The shared push test vectors (docs/push/PROTOCOL.md).

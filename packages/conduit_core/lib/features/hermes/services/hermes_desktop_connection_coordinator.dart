@@ -86,6 +86,14 @@ bool hermesDesktopConnectionMatches(HermesConfig left, HermesConfig right) {
   );
 }
 
+/// Whether a client built from [client] can answer for [draft]: the same
+/// connection, reached the same way. Token writes judge by
+/// [hermesDesktopConnectionMatches] alone, since another route reaches the
+/// same gateway, whose tokens they are.
+bool hermesDesktopClientServes(HermesConfig client, HermesConfig draft) =>
+    client.tailscaleRouting == draft.tailscaleRouting &&
+    hermesDesktopConnectionMatches(client, draft);
+
 final class HermesDesktopConnectionCoordinator {
   const HermesDesktopConnectionCoordinator({
     this.openExternalUrl,

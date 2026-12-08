@@ -1042,22 +1042,7 @@ impl DirectView {
         // The completion API (OpenAI-compatible servers; OpenRouter uses
         // Chat Completions for its own tools).
         if self.preset != Preset::Ollama {
-            let ts_routing = {
-                let this = cx.entity().downgrade();
-                Rc::new(move |mode: String, _: &mut Window, cx: &mut App| {
-                    let _ = this.update(cx, |s, cx| {
-                        s.tailscale_routing = mode;
-                        cx.notify();
-                    });
-                })
-            };
-            let mut rows: Vec<AnyElement> =
-                vec![crate::views::settings::tailscale::server_routing_row(
-                    "direct-tailscale-routing",
-                    &self.tailscale_routing,
-                    ts_routing,
-                    cx,
-                )];
+            let mut rows: Vec<AnyElement> = vec![];
             if self.preset == Preset::OpenRouter {
                 rows.push(
                     form_row(
@@ -1206,6 +1191,32 @@ impl DirectView {
             .into_any_element(),
         );
 
+        let ts_routing = {
+            let this = cx.entity().downgrade();
+            Rc::new(move |mode: String, _: &mut Window, cx: &mut App| {
+                let _ = this.update(cx, |s, cx| {
+                    s.tailscale_routing = mode;
+                    cx.notify();
+                });
+            })
+        };
+        // Open WebUI keeps only its own fields for the connections it stores.
+        if !self.open_web_ui {
+            groups.push(
+                form_group(
+                    vec![crate::views::settings::tailscale::server_routing_row(
+                        "direct-tailscale-routing",
+                        &self.tailscale_routing,
+                        false,
+                        ts_routing,
+                        cx,
+                    )],
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
+
         // The connection's models in the picker.
         groups.push(
             form_group(
@@ -1293,22 +1304,7 @@ impl DirectView {
                 });
             let shown_cert = self.certificate.clone().or(saved_cert);
             let shown_key = self.private_key.clone().or(saved_key);
-            let ts_routing = {
-                let this = cx.entity().downgrade();
-                Rc::new(move |mode: String, _: &mut Window, cx: &mut App| {
-                    let _ = this.update(cx, |s, cx| {
-                        s.tailscale_routing = mode;
-                        cx.notify();
-                    });
-                })
-            };
             let mut rows: Vec<AnyElement> = vec![
-                crate::views::settings::tailscale::server_routing_row(
-                    "direct-tailscale-routing",
-                    &self.tailscale_routing,
-                    ts_routing,
-                    cx,
-                ),
                 setting_row(
                     l10n.desktop_allow_unverified_certificate(),
                     Some(l10n.desktop_self_signed_help().into()),

@@ -68,7 +68,7 @@ final class _FakeTailscaleRuntime implements TailscaleRuntimePort {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('TailscaleSettingsPages hydrates, toggles, updates routing, and signs out', () async {
+  test('TailscaleSettingsPages hydrates, toggles, and signs out', () async {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     final previousIosOverride = NativeSheetBridge.instance.debugIsIOSOverride;
     NativeSheetBridge.instance.debugIsIOSOverride = false;
@@ -107,19 +107,25 @@ void main() {
       isTrue,
     );
 
+    // The connected node reaches the page through its listener, after the
+    // toggle's own redraw.
+    final connected = Completer<void>();
+    final pages = container.listen(settingsPagesProvider, (_, next) {
+      final items = next[NativeSheetRoutes.tailscale]?.sections
+          .expand((s) => s.items)
+          .toList();
+      if (items != null &&
+          items.any(
+            (i) => i.id == 'tailscale.info.ip' && i.subtitle == '100.64.0.9',
+          ) &&
+          items.any((i) => i.id == '${tailscalePeerRowPrefix}p1') &&
+          !connected.isCompleted) {
+        connected.complete();
+      }
+    });
+    addTearDown(pages.close);
     await module.handleChange(tailscaleEnabledRowId, true, l10n);
-    await Future<void>.delayed(Duration.zero);
-    page = container.read(settingsPagesProvider)[NativeSheetRoutes.tailscale]!;
-    final items = page.sections.expand((s) => s.items).toList();
-    expect(items.any((i) => i.id == 'tailscale.info.ip' && i.subtitle == '100.64.0.9'), isTrue);
-    expect(items.any((i) => i.id == '${tailscalePeerRowPrefix}p1'), isTrue);
-
-    await module.handleChange(tailscaleRoutingModeRowId, 'all_traffic', l10n);
-    page = container.read(settingsPagesProvider)[NativeSheetRoutes.tailscale]!;
-    final routingRow = page.sections
-        .expand((s) => s.items)
-        .firstWhere((i) => i.id == tailscaleRoutingModeRowId);
-    expect(routingRow.value, 'all_traffic');
+    await connected.future;
 
     await module.handleChange(tailscaleSignOutRowId, true, l10n);
     page = container.read(settingsPagesProvider)[NativeSheetRoutes.tailscale]!;
@@ -130,4 +136,68 @@ void main() {
 
     module.pageLeft(NativeSheetRoutes.tailscale);
   });
+
+  test('a change the device cannot store says so and keeps the key', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    final previousIosOverride = NativeSheetBridge.instance.debugIsIOSOverride;
+    NativeSheetBridge.instance.debugIsIOSOverride = false;
+    final runtime = _FakeTailscaleRuntime();
+    final container = ProviderContainer(
+      overrides: [
+        secureStorageProvider.overrideWithValue(_RefusingSecrets()),
+        tailscaleRuntimePortProvider.overrideWithValue(runtime),
+        tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
+      ],
+    );
+    addTearDown(() {
+      NativeSheetBridge.instance.debugIsIOSOverride = previousIosOverride;
+      container.dispose();
+      runtime.dispose();
+      PreferencesStore.debugReset();
+    });
+    final l10n = AppLocalizationsEn();
+    container.read(settingsPagesProvider.notifier).register([
+      NativeSheetDetailConfig(
+        id: NativeSheetRoutes.tailscale,
+        title: l10n.tailscaleTitle,
+      ),
+    ]);
+    final module = container.read(
+      Provider((ref) => TailscaleSettingsPages(ref)),
+    );
+    await module.hydrate(NativeSheetRoutes.tailscale, l10n);
+    NativeSheetItemConfig row(String id) => container
+        .read(settingsPagesProvider)[NativeSheetRoutes.tailscale]!
+        .sections
+        .expand((s) => s.items)
+        .firstWhere((i) => i.id == id);
+    String? footer() => container
+        .read(settingsPagesProvider)[NativeSheetRoutes.tailscale]!
+        .sections
+        .firstWhere((s) => s.items.any((i) => i.id == tailscaleSaveRowId))
+        .footer;
+
+    await module.handleChange(tailscaleAuthKeyRowId, 'tskey-auth-1', l10n);
+    await module.handleChange(tailscaleSaveRowId, true, l10n);
+
+    expect(footer(), contains(l10n.errorMessage));
+    expect(row(tailscaleAuthKeyRowId).value, 'tskey-auth-1');
+    expect(row(tailscaleSaveRowId).pending, isFalse);
+
+    await module.handleChange(tailscaleClearAuthKeyRowId, true, l10n);
+    expect(footer(), contains(l10n.errorMessage));
+
+    module.pageLeft(NativeSheetRoutes.tailscale);
+  });
+}
+
+/// Secure storage that refuses every write.
+final class _RefusingSecrets extends InMemorySecureKeyValueStore {
+  @override
+  Future<void> write({required String key, required String? value}) async =>
+      throw StateError('secure storage unavailable');
+
+  @override
+  Future<void> delete({required String key}) async =>
+      throw StateError('secure storage unavailable');
 }

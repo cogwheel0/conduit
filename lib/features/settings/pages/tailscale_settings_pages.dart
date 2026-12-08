@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,7 +16,6 @@ const tailscaleEnabledRowId = 'tailscale.enabled';
 const tailscaleRefreshRowId = 'tailscale.refresh';
 const tailscaleSignInRowId = 'tailscale.sign-in';
 const tailscaleCopyAuthUrlRowId = 'tailscale.copy-auth-url';
-const tailscaleRoutingModeRowId = 'tailscale.routing-mode';
 const tailscaleHostnameRowId = 'tailscale.hostname';
 const tailscaleControlUrlRowId = 'tailscale.control-url';
 const tailscaleAuthKeyRowId = 'tailscale.auth-key';
@@ -81,6 +81,7 @@ NativeSheetDetailConfig buildTailscaleSettingsPage(
     status.nativeAvailable
         ? l10n.tailscaleEnableDescription
         : l10n.tailscaleUnavailableDescription,
+    if (status.nativeAvailable) l10n.tailscaleRoutingDescription,
     if (status.errorMessage != null && status.errorMessage!.isNotEmpty)
       status.errorMessage!,
   ];
@@ -165,31 +166,6 @@ NativeSheetDetailConfig buildTailscaleSettingsPage(
             ),
           ],
         ),
-      NativeSheetSectionConfig(
-        title: l10n.tailscaleRoutingSectionTitle,
-        footer: config.routingMode == TailscaleRoutingMode.smartAuto
-            ? l10n.tailscaleRoutingSmartAutoDescription
-            : l10n.tailscaleRoutingAllTrafficDescription,
-        items: [
-          NativeSheetItemConfig(
-            id: tailscaleRoutingModeRowId,
-            title: l10n.tailscaleRoutingSectionTitle,
-            sfSymbol: 'arrow.triangle.branch',
-            kind: NativeSheetItemKind.segment,
-            value: config.routingMode.storageValue,
-            options: [
-              NativeSheetOptionConfig(
-                id: TailscaleRoutingMode.smartAuto.storageValue,
-                label: l10n.tailscaleRoutingSmartAuto,
-              ),
-              NativeSheetOptionConfig(
-                id: TailscaleRoutingMode.allTraffic.storageValue,
-                label: l10n.tailscaleRoutingAllTraffic,
-              ),
-            ],
-          ),
-        ],
-      ),
       NativeSheetSectionConfig(
         title: l10n.tailscaleAuthSectionTitle,
         footer: nodeFooterParts.join('\n\n'),
@@ -441,14 +417,6 @@ class TailscaleSettingsPages extends SettingsPageModule {
         }
         return true;
 
-      case tailscaleRoutingModeRowId:
-        if (value is! String) return true;
-        await notifier.updateConfig(
-          routingMode: TailscaleRoutingMode.fromStorage(value),
-        );
-        await _apply(l10n);
-        return true;
-
       case tailscaleHostnameRowId:
         if (value is String) {
           _hostnameDraft = value;
@@ -488,6 +456,9 @@ class TailscaleSettingsPages extends SettingsPageModule {
           _draftsDirty = false;
           _syncDrafts(_ref.read(tailscaleControllerProvider).config);
           _saveNotice = l10n.tailscaleSettingsSaved;
+        } catch (error) {
+          // The drafts stay for another try.
+          _saveNotice = _saveFailed(l10n, error);
         } finally {
           _saving = false;
           await _apply(l10n);
@@ -502,6 +473,8 @@ class TailscaleSettingsPages extends SettingsPageModule {
           await notifier.updateConfig(clearAuthKey: true);
           _authKeyDraft = '';
           _saveNotice = l10n.tailscaleSettingsSaved;
+        } catch (error) {
+          _saveNotice = _saveFailed(l10n, error);
         } finally {
           _saving = false;
           await _apply(l10n);
@@ -539,187 +512,15 @@ class TailscaleSettingsPages extends SettingsPageModule {
 
     return false;
   }
-}
 
-/// Presents Tailscale settings in a standalone native iOS sheet (used outside
-/// Settings, such as from onboarding or Add Server forms). Returns `true` if
-/// presented natively on iOS, or `false` to fall back to the Flutter route.
-Future<bool> presentStandaloneTailscaleNativeSheet(
-  ProviderContainer container,
-  AppLocalizations l10n,
-) async {
-  final bridge = NativeSheetBridge.instance;
-  await container.read(tailscaleControllerProvider.notifier).bootstrap();
-
-  var hostnameDraft = container.read(tailscaleControllerProvider).config.hostname;
-  var controlUrlDraft = container.read(tailscaleControllerProvider).config.controlUrl;
-  var authKeyDraft = '';
-  var draftsDirty = false;
-  var saving = false;
-  String? authUrlNotice;
-  String? saveNotice;
-  String? peerNotice;
-  var closed = false;
-
-  NativeSheetDetailConfig buildPage() => buildTailscaleSettingsPage(
-    l10n,
-    container.read(tailscaleControllerProvider),
-    hostnameDraft: hostnameDraft,
-    controlUrlDraft: controlUrlDraft,
-    authKeyDraft: authKeyDraft,
-    saving: saving,
-    authUrlNotice: authUrlNotice,
-    saveNotice: saveNotice,
-    peerNotice: peerNotice,
-  );
-
-  Future<void> patch() async {
-    if (closed) return;
-    final page = buildPage();
-    await bridge.applyDetailPatch(
-      detailId: page.id,
-      items: page.items,
-      sections: page.sections,
-      title: page.title,
+  /// What the page says when the device could not store a change. Not that
+  /// nothing changed: the auth key may have been stored before it failed.
+  static String _saveFailed(AppLocalizations l10n, Object error) {
+    DebugLogger.error(
+      'settings-save-failed',
+      scope: 'tailscale/settings',
+      data: {'errorType': error.runtimeType.toString()},
     );
-  }
-
-  final stateSub = container.listen<TailscaleSnapshot>(
-    tailscaleControllerProvider,
-    (_, next) {
-      if (!draftsDirty) {
-        hostnameDraft = next.config.hostname;
-        controlUrlDraft = next.config.controlUrl;
-        authKeyDraft = '';
-      }
-      unawaited(patch());
-    },
-  );
-
-  final eventSub = bridge.events.listen((event) async {
-    if (closed) return;
-    if (event is! NativeSheetControlChanged) return;
-    final notifier = container.read(tailscaleControllerProvider.notifier);
-    final id = event.id;
-    final value = event.value;
-    switch (id) {
-      case tailscaleEnabledRowId:
-        if (value is bool) {
-          saveNotice = null;
-          await notifier.updateConfig(enabled: value);
-          await patch();
-        }
-      case tailscaleRefreshRowId:
-        await notifier.refreshStatus();
-        await patch();
-      case tailscaleCopyAuthUrlRowId:
-        final authUrl = container.read(tailscaleControllerProvider).status.authUrl;
-        if (authUrl != null && authUrl.isNotEmpty) {
-          await Clipboard.setData(ClipboardData(text: authUrl));
-          authUrlNotice = l10n.copiedToClipboard;
-          await patch();
-        }
-      case tailscaleRoutingModeRowId:
-        if (value is String) {
-          await notifier.updateConfig(
-            routingMode: TailscaleRoutingMode.fromStorage(value),
-          );
-          await patch();
-        }
-      case tailscaleHostnameRowId:
-        if (value is String) {
-          hostnameDraft = value;
-          draftsDirty = true;
-          saveNotice = null;
-        }
-      case tailscaleControlUrlRowId:
-        if (value is String) {
-          controlUrlDraft = value;
-          draftsDirty = true;
-          saveNotice = null;
-        }
-      case tailscaleAuthKeyRowId:
-        if (value is String) {
-          authKeyDraft = value;
-          draftsDirty = true;
-          saveNotice = null;
-        }
-      case tailscaleSaveRowId:
-        if (saving) return;
-        saving = true;
-        saveNotice = null;
-        await patch();
-        try {
-          final trimmedKey = authKeyDraft.trim();
-          await notifier.updateConfig(
-            hostname: hostnameDraft.trim(),
-            controlUrl: controlUrlDraft.trim(),
-            authKey: trimmedKey.isNotEmpty ? trimmedKey : null,
-          );
-          draftsDirty = false;
-          final cfg = container.read(tailscaleControllerProvider).config;
-          hostnameDraft = cfg.hostname;
-          controlUrlDraft = cfg.controlUrl;
-          authKeyDraft = '';
-          saveNotice = l10n.tailscaleSettingsSaved;
-        } finally {
-          saving = false;
-          await patch();
-        }
-      case tailscaleClearAuthKeyRowId:
-        if (saving) return;
-        saving = true;
-        await patch();
-        try {
-          await notifier.updateConfig(clearAuthKey: true);
-          authKeyDraft = '';
-          saveNotice = l10n.tailscaleSettingsSaved;
-        } finally {
-          saving = false;
-          await patch();
-        }
-      case tailscaleSignOutRowId:
-        await notifier.logout();
-        draftsDirty = false;
-        final cfg = container.read(tailscaleControllerProvider).config;
-        hostnameDraft = cfg.hostname;
-        controlUrlDraft = cfg.controlUrl;
-        authKeyDraft = '';
-        authUrlNotice = null;
-        saveNotice = null;
-        peerNotice = null;
-        await patch();
-      default:
-        if (id.startsWith(tailscalePeerRowPrefix)) {
-          final peerId = Uri.decodeComponent(
-            id.substring(tailscalePeerRowPrefix.length),
-          );
-          final peers = container.read(tailscaleControllerProvider).status.peers;
-          final peer = peers.cast<TailscalePeer?>().firstWhere(
-            (p) => p?.id == peerId,
-            orElse: () => null,
-          );
-          final url = peer?.preferredServerUrl;
-          if (url != null && url.isNotEmpty) {
-            await Clipboard.setData(ClipboardData(text: url));
-            peerNotice = '${l10n.tailscaleAddressCopied} ($url)';
-            await patch();
-          }
-        }
-    }
-  });
-
-  try {
-    final result = await bridge.presentSheet(
-      root: buildPage(),
-      rethrowErrors: true,
-    );
-    return result != null || true;
-  } catch (_) {
-    return false;
-  } finally {
-    closed = true;
-    stateSub.close();
-    await eventSub.cancel();
+    return l10n.errorMessage;
   }
 }

@@ -23,7 +23,8 @@ func newMemoryStateStore(
 ) *memoryStateStore {
 	data := make(map[ipn.StateKey][]byte, len(initial))
 	for key, encoded := range initial {
-		if decoded, err := base64.StdEncoding.DecodeString(encoded); err == nil {
+		// An empty value is a deletion the host has kept as a write.
+		if decoded, err := base64.StdEncoding.DecodeString(encoded); err == nil && len(decoded) > 0 {
 			data[ipn.StateKey(key)] = decoded
 		}
 	}
@@ -46,7 +47,23 @@ func (s *memoryStateStore) ReadState(id ipn.StateKey) ([]byte, error) {
 	return out, nil
 }
 
+// WriteState deletes id when bs is nil, as ipn.StateStore requires, and also
+// when bs is empty: the host keeps values as base64 strings, so a deletion
+// reaches it as an empty value and the two cannot be told apart.
 func (s *memoryStateStore) WriteState(id ipn.StateKey, bs []byte) error {
+	if len(bs) == 0 {
+		s.mu.Lock()
+		_, existed := s.data[id]
+		delete(s.data, id)
+		cb := s.onWrite
+		s.mu.Unlock()
+
+		if existed && cb != nil {
+			cb(string(id), "")
+		}
+		return nil
+	}
+
 	cp := make([]byte, len(bs))
 	copy(cp, bs)
 

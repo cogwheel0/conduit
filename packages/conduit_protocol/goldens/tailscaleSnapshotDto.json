@@ -1,7 +1,6 @@
 {
   "config": {
     "enabled": true,
-    "routingMode": "smart_auto",
     "controlUrl": "",
     "hostname": "conduit-mac",
     "hasAuthKey": false

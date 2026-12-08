@@ -5428,11 +5428,7 @@
   "tailscaleSignOutButton": "Esci e reimposta nodo",
   "tailscaleSignOutConfirmTitle": "Uscire da Tailscale?",
   "tailscaleSignOutConfirmMessage": "Disconnette questo dispositivo dalla tua tailnet e rimuove le chiavi Tailscale salvate.",
-  "tailscaleRoutingSectionTitle": "Routing",
-  "tailscaleRoutingSmartAuto": "Intelligente",
-  "tailscaleRoutingAllTraffic": "Tutto il traffico",
-  "tailscaleRoutingSmartAutoDescription": "Instrada automaticamente *.ts.net, 100.64.0.0/10 e i dispositivi tailnet tramite Tailscale.",
-  "tailscaleRoutingAllTrafficDescription": "Instrada tutto il traffico di server e provider di Conduit tramite Tailscale.",
+  "tailscaleRoutingDescription": "Instrada automaticamente *.ts.net, 100.64.0.0/10 e i dispositivi tailnet tramite Tailscale.",
   "tailscaleAuthSectionTitle": "Nodo e autenticazione",
   "tailscaleAuthKeyLabel": "Chiave di autenticazione (opzionale)",
   "tailscaleAuthKeyHint": "tskey-auth-...",
@@ -5460,5 +5456,5 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "IP Tailscale",
   "tailscaleAddressCopied": "Indirizzo copiato",
-  "tailscalePrivacyNote": "Se attivato, Conduit si connette al piano di controllo e ai relay DERP di Tailscale (o al tuo server Headscale personalizzato). La telemetria di Tailscale è disabilitata e le chiavi del nodo restano nell'archiviazione sicura del dispositivo."
+  "tailscalePrivacyNote": "Se attivato, Conduit si connette al piano di controllo e ai relay DERP di Tailscale (o al tuo server Headscale personalizzato). La registrazione della telemetria di Tailscale è disabilitata e le chiavi del nodo restano nell'archiviazione sicura del dispositivo."
 }

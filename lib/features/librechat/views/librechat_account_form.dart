@@ -98,6 +98,8 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
           activate: false,
         ),
     adapter: ref.read(libreChatHttpAdapterProvider),
+    serverAt: (baseUrl) async =>
+        (await ref.read(libreChatRegistryProvider.future)).serverAt(baseUrl),
   );
 
   final _serverFocus = FocusNode();
@@ -331,6 +333,7 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
       Align(
         alignment: Alignment.centerLeft,
         child: TailscalePeerPickerButton(
+          enabled: !busy,
           onPeerUrlSelected: (url) {
             _controller.address.text = url;
             _serverFocus.requestFocus();
@@ -588,6 +591,7 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
       Align(
         alignment: Alignment.centerLeft,
         child: TailscalePeerPickerButton(
+          enabled: !busy,
           onPeerUrlSelected: (url) {
             _controller.address.text = url;
             _serverFocus.requestFocus();

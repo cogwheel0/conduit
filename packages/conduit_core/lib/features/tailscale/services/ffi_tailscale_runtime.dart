@@ -136,7 +136,13 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
     final bindings = _bindings;
     final handle = _handle;
     _handle = 0;
-    if (bindings == null || handle == 0) return;
+    // Taken now, so a stop or dispose meanwhile finds nothing to close.
+    final callback = _eventCallback;
+    _eventCallback = null;
+    if (bindings == null || handle == 0) {
+      callback?.close();
+      return;
+    }
 
     final addresses = bindings.addresses;
     final String? error;
@@ -144,7 +150,7 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
       error = await _logoutOffIsolate(addresses, handle);
     } finally {
       // Only now: the node calls back until conduit_ts_logout returns.
-      _closeCallback();
+      callback?.close();
     }
     if (error != null) throw StateError(error);
   }

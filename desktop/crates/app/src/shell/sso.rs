@@ -520,11 +520,9 @@ mod macos {
                 {
                     nw_proxy_config_set_username_and_password(proxy, user.as_ptr(), pass.as_ptr());
                 }
-                if cfg.routing_mode == "smart_auto" {
-                    for domain in &cfg.match_domains {
-                        if let Ok(c) = CString::new(domain.as_str()) {
-                            nw_proxy_config_add_match_domain(proxy, c.as_ptr());
-                        }
+                for domain in &cfg.match_domains {
+                    if let Ok(c) = CString::new(domain.as_str()) {
+                        nw_proxy_config_add_match_domain(proxy, c.as_ptr());
                     }
                 }
                 for domain in &cfg.excluded_domains {

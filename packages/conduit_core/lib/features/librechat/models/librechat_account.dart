@@ -197,6 +197,16 @@ final class LibreChatRegistry {
   LibreChatAccount? byId(String id) =>
       accounts.where((account) => account.id == id).firstOrNull;
 
+  /// The server at [baseUrl] with the settings its saved accounts reach it
+  /// by, or a new one with none. A sign-in saves the server it went to over
+  /// the account's, so it starts from this one.
+  LibreChatServer serverAt(String baseUrl) =>
+      accounts
+          .where((account) => account.server.baseUrl == baseUrl)
+          .firstOrNull
+          ?.server ??
+      LibreChatServer(baseUrl: baseUrl);
+
   /// [account] added, or replacing the saved one with its id.
   LibreChatRegistry upsert(LibreChatAccount account, {bool activate = false}) {
     final index = accounts.indexWhere((saved) => saved.id == account.id);

@@ -16,12 +16,9 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
-use crate::views::forms::{self, field};
+use crate::views::forms;
 
 use super::controls::{buttons, value};
-
-/// Routing options in the segmented control's order.
-const ROUTING_MODES: [&str; 2] = ["smart_auto", "all_traffic"];
 
 /// Per-server routing overrides in the segmented control's order.
 pub const SERVER_ROUTING_MODES: [&str; 3] = ["auto", "always", "never"];
@@ -30,10 +27,12 @@ pub const SERVER_ROUTING_MODES: [&str; 3] = ["auto", "always", "never"];
 pub type OnPick = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
 /// Reusable per-server Tailscale routing override row (`Automatic` / `Always` /
-/// `Direct only`) for Open WebUI, Direct, and Hermes forms.
+/// `Direct only`) for Open WebUI, Direct, and Hermes forms. `locked` (a save
+/// of the form is out) dims it and takes no choice.
 pub fn server_routing_row(
     id: impl Into<SharedString>,
     current: &str,
+    locked: bool,
     on_select: OnPick,
     cx: &mut App,
 ) -> AnyElement {
@@ -42,7 +41,7 @@ pub fn server_routing_row(
         .iter()
         .position(|m| *m == current)
         .unwrap_or(0);
-    let control = Segmented::new(
+    let mut control = Segmented::new(
         id.into(),
         l10n.tailscale_server_routing_label(),
         vec![
@@ -51,12 +50,15 @@ pub fn server_routing_row(
             Segment::new(l10n.tailscale_server_routing_never()),
         ],
         idx,
-    )
-    .on_select(Rc::new(move |i, window, cx| {
-        if let Some(mode) = SERVER_ROUTING_MODES.get(i) {
-            on_select((*mode).to_string(), window, cx);
-        }
-    }));
+    );
+    if !locked {
+        control = control.on_select(Rc::new(move |i, window, cx| {
+            if let Some(mode) = SERVER_ROUTING_MODES.get(i) {
+                on_select((*mode).to_string(), window, cx);
+            }
+        }));
+    }
+    let control = div().when(locked, |d| d.opacity(0.45)).child(control);
     setting_row(l10n.tailscale_server_routing_label(), None, control, cx).into_any_element()
 }
 
@@ -173,6 +175,7 @@ pub struct TailscalePane {
     control_url: Entity<InputState>,
     auth_key: Entity<InputState>,
     seeded: bool,
+    saving: bool,
     save_failed: bool,
     _sub: Subscription,
 }
@@ -191,6 +194,7 @@ impl TailscalePane {
             control_url,
             auth_key,
             seeded: false,
+            saving: false,
             save_failed: false,
             _sub: sub,
         }
@@ -224,6 +228,7 @@ impl TailscalePane {
             auth_key,
             ..Default::default()
         };
+        self.saving = true;
         self.save_failed = false;
         cx.notify();
         let saved = self
@@ -235,6 +240,7 @@ impl TailscalePane {
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let result = saved.await;
                 let _ = this.update_in(cx, |s, window, cx| {
+                    s.saving = false;
                     if result.is_err() {
                         s.save_failed = true;
                     } else {
@@ -361,8 +367,12 @@ impl Render for TailscalePane {
             );
         }
 
+        let routing_note = st
+            .native_available
+            .then(|| SharedString::from(l10n.tailscale_routing_description()));
         let mut sections: Vec<AnyElement> = vec![
-            settings_section(l10n.tailscale_title(), None, status_rows, cx).into_any_element(),
+            settings_section(l10n.tailscale_title(), routing_note, status_rows, cx)
+                .into_any_element(),
         ];
 
         if let Some(auth_url) = st.auth_url.clone().filter(|u| !u.is_empty()) {
@@ -400,64 +410,13 @@ impl Render for TailscalePane {
             );
         }
 
-        // Routing section
-        let routing_idx = ROUTING_MODES
-            .iter()
-            .position(|m| *m == cfg.routing_mode.as_str())
-            .unwrap_or(0);
-        let ts_routing = self.stores.tailscale.clone();
-        let routing_control = Segmented::new(
-            "tailscale-routing-mode",
-            l10n.tailscale_routing_section_title(),
-            vec![
-                Segment::new(l10n.tailscale_routing_smart_auto()),
-                Segment::new(l10n.tailscale_routing_all_traffic()),
-            ],
-            routing_idx,
-        )
-        .on_select(Rc::new(move |i, _, cx| {
-            if let Some(mode) = ROUTING_MODES.get(i) {
-                ts_routing.update(cx, |s, cx| {
-                    s.configure(
-                        TailscaleConfigPatchDto {
-                            routing_mode: Some((*mode).to_string()),
-                            ..Default::default()
-                        },
-                        cx,
-                    )
-                    .detach();
-                });
-            }
-        }));
-        let routing_footer = if routing_idx == 0 {
-            l10n.tailscale_routing_smart_auto_description()
-        } else {
-            l10n.tailscale_routing_all_traffic_description()
-        };
-        sections.push(
-            settings_section(
-                l10n.tailscale_routing_section_title(),
-                Some(routing_footer.into()),
-                vec![
-                    setting_row(
-                        l10n.tailscale_routing_section_title(),
-                        None,
-                        routing_control,
-                        cx,
-                    )
-                    .into_any_element(),
-                ],
-                cx,
-            )
-            .into_any_element(),
-        );
-
         // Node & Authentication section
+        let locked = !self.seeded || self.saving;
         let this_save = cx.entity().downgrade();
         let mut action_buttons = vec![
             Button::new("tailscale-save", l10n.tailscale_save_settings())
                 .primary()
-                .disabled(busy)
+                .disabled(busy || locked)
                 .on_click(Rc::new(move |_, window, cx| {
                     let _ = this_save.update(cx, |this, cx| this.save_fields(window, cx));
                 }))
@@ -501,29 +460,32 @@ impl Render for TailscalePane {
             None
         };
         let node_rows = vec![
-            field(
+            forms::field_locked(
                 l10n.tailscale_hostname_label(),
                 &self.hostname,
                 None,
                 None,
+                locked,
                 window,
                 cx,
             )
             .into_any_element(),
-            field(
+            forms::field_locked(
                 l10n.tailscale_control_url_label(),
                 &self.control_url,
                 None,
                 None,
+                locked,
                 window,
                 cx,
             )
             .into_any_element(),
-            field(
+            forms::field_locked(
                 l10n.tailscale_auth_key_label(),
                 &self.auth_key,
                 None,
                 None,
+                locked,
                 window,
                 cx,
             )
@@ -703,5 +665,43 @@ mod tests {
         let sent = daemon.calls::<methods::TailscaleConfigure>();
         assert_eq!(sent.len(), 2);
         assert!(sent.iter().all(|p| p["authKey"] == "tskey-auth-k"));
+    }
+
+    /// While Save is out the key takes no typing: its answer clears the
+    /// field, which would drop a key typed meanwhile unsent.
+    #[gpui_kit::test]
+    fn a_save_out_takes_no_typing(cx: &mut gpui_kit::TestAppContext) {
+        let mut app = cx.clone();
+        let (daemon, stores, _) = bench(cx);
+        let snapshot = TailscaleSnapshotDto {
+            config: TailscaleConfigDto::default(),
+            status: TailscaleStatusDto::default(),
+        };
+        daemon.returns::<methods::TailscaleGet>(snapshot.clone());
+        daemon.returns::<methods::TailscaleConfigure>(snapshot);
+        let (pane, pcx) = app.add_window_view(|window, cx| TailscalePane::new(stores, window, cx));
+        pcx.run_until_parked();
+        pane.update_in(pcx, |p, window, cx| {
+            p.auth_key.update(cx, |i, cx| {
+                i.set_value("tskey-a", window, cx);
+                i.focus(window, cx);
+            })
+        });
+        let typed = |pcx: &mut VisualTestContext| {
+            pcx.update(|window, cx| window.draw(cx).clear(cx));
+            pcx.simulate_input("b");
+            pcx.run_until_parked();
+            pane.read_with(pcx, |p, cx| p.auth_key.read(cx).value().to_string())
+        };
+        assert_eq!(typed(pcx), "tskey-ab");
+
+        let held = daemon.hold::<methods::TailscaleConfigure>();
+        pane.update_in(pcx, |p, window, cx| p.save_fields(window, cx));
+        pcx.run_until_parked();
+        assert_eq!(typed(pcx), "tskey-ab", "typing went in while Save was out");
+        drop(held);
+        pcx.run_until_parked();
+        let sent = daemon.calls::<methods::TailscaleConfigure>();
+        assert_eq!(sent[0]["authKey"], "tskey-ab");
     }
 }

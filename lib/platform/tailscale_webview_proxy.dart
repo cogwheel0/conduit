@@ -6,7 +6,8 @@ import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sy
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb, visibleForTesting;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -77,7 +78,6 @@ Future<void> _syncWebViewProxy(
     }
 
     final proxyUrl = 'http://127.0.0.1:${status.proxyPort}';
-    final isSmart = config.routingMode == TailscaleRoutingMode.smartAuto;
     final matchDomains = router.webViewMatchDomains();
     final excludedDomains = router.webViewExcludedDomains();
 
@@ -89,7 +89,7 @@ Future<void> _syncWebViewProxy(
               url: proxyUrl,
               username: status.proxyUsername,
               password: status.proxyPassword,
-              matchDomains: isSmart ? matchDomains : null,
+              matchDomains: matchDomains,
               excludedDomains: excludedDomains,
               allowFailover: true,
             ),
@@ -108,14 +108,15 @@ Future<void> _syncWebViewProxy(
         WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
       );
 
-      final useReverseBypass = isSmart && supportsReverseBypass;
+      // Without reverse bypass the whole web view goes through the node,
+      // whose dialer reaches hosts outside the tailnet directly.
       await controller.setProxyOverride(
         settings: ProxySettings(
           proxyRules: <ProxyRule>[ProxyRule(url: proxyUrl)],
-          bypassRules: useReverseBypass
+          bypassRules: supportsReverseBypass
               ? router.webViewProxiedDomains()
               : excludedDomains,
-          reverseBypassEnabled: useReverseBypass,
+          reverseBypassEnabled: supportsReverseBypass,
         ),
       );
     }
@@ -137,11 +138,14 @@ HttpAuthResponse? handleTailscaleWebViewProxyAuth(
   TailscaleRouter? router,
 }) {
   final space = challenge.protectionSpace;
-  final port = space.port;
-  if (port == null) return null;
-  final isProxyChallenge =
-      space.proxyType != null || space.realm == 'conduit-tailscale';
-  if (!isProxyChallenge) return null;
+  final ourRealm = space.realm == 'conduit-tailscale';
+  if (space.proxyType == null && !ourRealm) return null;
+  // Android gives the page's port, not the proxy's; the loopback host the
+  // router still requires is what no page's own server can claim.
+  final port = defaultTargetPlatform == TargetPlatform.android && ourRealm
+      ? null
+      : space.port;
+  if (port == null && !ourRealm) return null;
   final activeRouter = router ?? TailscaleRouter.instance;
   final creds = activeRouter.credentialsForProxy(space.host, port);
   if (creds == null) return null;

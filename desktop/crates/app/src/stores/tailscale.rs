@@ -66,26 +66,25 @@ impl TailscaleStore {
         self.busy = true;
         cx.notify();
         let call = self.rpc.call::<methods::TailscaleRefresh>(&NoParams);
-        self._task = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    s.busy = false;
-                    match result {
-                        Ok(snapshot) => {
-                            s.snapshot = snapshot;
-                            s.loaded = true;
-                            s.error = None;
-                        }
-                        Err(e) => {
-                            log::warn!("tailscale.refresh: {e}");
-                            s.error = Some(e);
-                        }
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                s.busy = false;
+                match result {
+                    Ok(snapshot) => {
+                        s.snapshot = snapshot;
+                        s.loaded = true;
+                        s.error = None;
                     }
-                    cx.notify();
-                });
-            }),
-        );
+                    Err(e) => {
+                        log::warn!("tailscale.refresh: {e}");
+                        s.error = Some(e);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn configure(
@@ -175,4 +174,36 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::{TailscaleConfigDto, TailscaleSnapshotDto, TailscaleStatusDto, methods};
+    use gpui_kit::{AppContext as _, TestAppContext};
+
+    use super::TailscaleStore;
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    /// A load that starts while Retry waits (the pane opening, a reconnect)
+    /// leaves Retry to finish and the buttons it disabled usable again.
+    #[gpui_kit::test]
+    fn a_load_during_retry_does_not_leave_the_store_busy(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let snapshot = TailscaleSnapshotDto {
+            config: TailscaleConfigDto::default(),
+            status: TailscaleStatusDto::default(),
+        };
+        daemon.returns::<methods::TailscaleGet>(snapshot.clone());
+        daemon.returns::<methods::TailscaleRefresh>(snapshot);
+        let held = daemon.hold::<methods::TailscaleRefresh>();
+        let store = cx.new(|_| TailscaleStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh_live(cx));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| s.busy && s.loaded));
+
+        held.release();
+        cx.run_until_parked();
+        assert!(!store.read_with(cx, |s, _| s.busy));
+    }
 }

@@ -577,6 +577,7 @@ final class AccountsService {
       mtlsPrivateKeyPem: endpoint.mtlsPrivateKeyPem,
       mtlsPrivateKeyLabel: endpoint.mtlsPrivateKeyLabel,
       mtlsPrivateKeyPassword: endpoint.mtlsPrivateKeyPassword,
+      tailscaleRouting: endpoint.tailscaleRouting,
     );
   }
 

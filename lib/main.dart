@@ -192,6 +192,12 @@ void _registerBundledLicenses() {
       'pako',
     ], await rootBundle.loadString('assets/computer/novnc-LICENSE.txt'));
   });
+  // The inbuilt Tailscale library's Go modules (native/tailscale/notices.sh).
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(const [
+      'Inbuilt Tailscale (Go modules)',
+    ], await rootBundle.loadString('native/tailscale/THIRD_PARTY_NOTICES.md'));
+  });
   LicenseRegistry.addLicense(() async* {
     final notice = await rootBundle.loadString('THIRD_PARTY_NOTICES.md');
     yield LicenseEntryWithLineBreaks(const [

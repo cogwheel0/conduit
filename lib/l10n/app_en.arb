@@ -12330,25 +12330,9 @@
   "@tailscaleSignOutConfirmMessage": {
     "description": "Confirmation dialog body before signing out of Tailscale."
   },
-  "tailscaleRoutingSectionTitle": "Routing",
-  "@tailscaleRoutingSectionTitle": {
-    "description": "Section header for Tailscale traffic routing settings."
-  },
-  "tailscaleRoutingSmartAuto": "Smart",
-  "@tailscaleRoutingSmartAuto": {
-    "description": "Option label for automatic Tailscale routing of tailnet hosts."
-  },
-  "tailscaleRoutingAllTraffic": "All traffic",
-  "@tailscaleRoutingAllTraffic": {
-    "description": "Option label for routing all Conduit traffic through Tailscale."
-  },
-  "tailscaleRoutingSmartAutoDescription": "Automatically routes *.ts.net, 100.64.0.0/10, and tailnet devices through Tailscale.",
-  "@tailscaleRoutingSmartAutoDescription": {
-    "description": "Description of smart automatic Tailscale routing."
-  },
-  "tailscaleRoutingAllTrafficDescription": "Routes all Conduit server and provider traffic through Tailscale.",
-  "@tailscaleRoutingAllTrafficDescription": {
-    "description": "Description of routing all traffic through Tailscale."
+  "tailscaleRoutingDescription": "Automatically routes *.ts.net, 100.64.0.0/10, and tailnet devices through Tailscale.",
+  "@tailscaleRoutingDescription": {
+    "description": "Explains which addresses inbuilt Tailscale carries; everything else connects directly."
   },
   "tailscaleAuthSectionTitle": "Node & Authentication",
   "@tailscaleAuthSectionTitle": {

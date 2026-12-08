@@ -4,6 +4,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -58,33 +59,65 @@ class _TailscaleSettingsPageState extends ConsumerState<TailscaleSettingsPage> {
   Future<void> _saveSettings() async {
     if (_saving) return;
     setState(() => _saving = true);
-    try {
-      final authKeyInput = _authKeyController.text.trim();
-      await ref.read(tailscaleControllerProvider.notifier).updateConfig(
-        controlUrl: _controlUrlController.text.trim(),
-        hostname: _hostnameController.text.trim(),
-        authKey: authKeyInput.isNotEmpty ? authKeyInput : null,
-      );
-      if (authKeyInput.isNotEmpty) {
-        _authKeyController.clear();
-      }
-      if (!mounted) return;
-      final l10n = AppLocalizations.of(context)!;
-      AdaptiveSnackBar.show(
-        context,
-        message: l10n.tailscaleSettingsSaved,
-        type: AdaptiveSnackBarType.success,
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+    final typedKey = _authKeyController.text;
+    final authKeyInput = typedKey.trim();
+    final saved = await _updateConfig(
+      () => ref
+          .read(tailscaleControllerProvider.notifier)
+          .updateConfig(
+            controlUrl: _controlUrlController.text.trim(),
+            hostname: _hostnameController.text.trim(),
+            authKey: authKeyInput.isNotEmpty ? authKeyInput : null,
+          ),
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (!saved) return;
+    if (authKeyInput.isNotEmpty) _clearAuthKeyField(typedKey);
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!.tailscaleSettingsSaved,
+      type: AdaptiveSnackBarType.success,
+    );
   }
 
   Future<void> _clearAuthKey() async {
-    await ref
-        .read(tailscaleControllerProvider.notifier)
-        .updateConfig(clearAuthKey: true);
-    _authKeyController.clear();
+    final typedKey = _authKeyController.text;
+    final cleared = await _updateConfig(
+      () => ref
+          .read(tailscaleControllerProvider.notifier)
+          .updateConfig(clearAuthKey: true),
+    );
+    if (cleared && mounted) _clearAuthKeyField(typedKey);
+  }
+
+  /// Runs [update], saying so when the device could not store it. The
+  /// typed fields stay for another try.
+  Future<bool> _updateConfig(Future<void> Function() update) async {
+    try {
+      await update();
+      return true;
+    } catch (error) {
+      DebugLogger.error(
+        'settings-save-failed',
+        scope: 'tailscale/settings',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      if (mounted) {
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(context)!.errorMessage,
+          type: AdaptiveSnackBarType.error,
+        );
+      }
+      return false;
+    }
+  }
+
+  /// Empties the auth key field, unless another key was typed into it
+  /// while [typedKey] was being saved.
+  void _clearAuthKeyField(String typedKey) {
+    if (_authKeyController.text == typedKey) _authKeyController.clear();
   }
 
   Future<void> _refresh() async {
@@ -172,8 +205,6 @@ class _TailscaleSettingsPageState extends ConsumerState<TailscaleSettingsPage> {
               _buildAuthPromptCard(context, l10n, theme, status.authUrl!),
               const SizedBox(height: Spacing.md),
             ],
-            _buildRoutingSection(context, l10n, theme, config, status),
-            const SizedBox(height: Spacing.md),
             _buildAuthAndNodeSection(context, l10n, theme, config, status),
             const SizedBox(height: Spacing.md),
             if (status.isConnected) ...[
@@ -285,6 +316,16 @@ class _TailscaleSettingsPageState extends ConsumerState<TailscaleSettingsPage> {
                 color: theme.textSecondary,
               ),
             ),
+            if (status.nativeAvailable) ...[
+              const SizedBox(height: Spacing.xs),
+              Text(
+                l10n.tailscaleRoutingDescription,
+                style: TextStyle(
+                  fontSize: AppTypography.bodySmall,
+                  color: theme.textSecondary,
+                ),
+              ),
+            ],
             if (status.errorMessage != null &&
                 status.errorMessage!.isNotEmpty) ...[
               const SizedBox(height: Spacing.sm),
@@ -356,64 +397,6 @@ class _TailscaleSettingsPageState extends ConsumerState<TailscaleSettingsPage> {
               style: AdaptiveButtonStyle.plain,
               onPressed: () =>
                   _copyText(authUrl, l10n.tailscaleSignInUrlCopied),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRoutingSection(
-    BuildContext context,
-    AppLocalizations l10n,
-    ConduitThemeExtension theme,
-    TailscaleConfig config,
-    TailscaleStatus status,
-  ) {
-    return AdaptiveCard(
-      child: Padding(
-        padding: const EdgeInsets.all(Spacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              l10n.tailscaleRoutingSectionTitle,
-              style: TextStyle(
-                fontSize: AppTypography.bodyLarge,
-                fontWeight: FontWeight.w600,
-                color: theme.textPrimary,
-              ),
-            ),
-            const SizedBox(height: Spacing.sm),
-            AdaptiveValueSegmentedControl<TailscaleRoutingMode>(
-              value: config.routingMode,
-              onChanged: (mode) {
-                unawaited(
-                  ref
-                      .read(tailscaleControllerProvider.notifier)
-                      .updateConfig(routingMode: mode),
-                );
-              },
-              segments: [
-                AdaptiveSegment(
-                  value: TailscaleRoutingMode.smartAuto,
-                  label: Text(l10n.tailscaleRoutingSmartAuto),
-                ),
-                AdaptiveSegment(
-                  value: TailscaleRoutingMode.allTraffic,
-                  label: Text(l10n.tailscaleRoutingAllTraffic),
-                ),
-              ],
-            ),
-            const SizedBox(height: Spacing.sm),
-            Text(
-              config.routingMode == TailscaleRoutingMode.smartAuto
-                  ? l10n.tailscaleRoutingSmartAutoDescription
-                  : l10n.tailscaleRoutingAllTrafficDescription,
-              style: TextStyle(
-                fontSize: AppTypography.bodySmall,
-                color: theme.textSecondary,
-              ),
             ),
           ],
         ),

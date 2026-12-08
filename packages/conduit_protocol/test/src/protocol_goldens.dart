@@ -1447,7 +1447,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   'tailscaleConfigDto': r'''
 {
   "enabled": true,
-  "routingMode": "smart_auto",
   "controlUrl": "https://headscale.example.com",
   "hostname": "conduit-mac",
   "hasAuthKey": true
@@ -1487,7 +1486,6 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "config": {
     "enabled": true,
-    "routingMode": "smart_auto",
     "controlUrl": "",
     "hostname": "conduit-mac",
     "hasAuthKey": false
@@ -1505,7 +1503,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   'tailscaleConfigPatchDto': r'''
 {
   "enabled": true,
-  "routingMode": "all_traffic",
   "controlUrl": "https://headscale.example.com",
   "hostname": "conduit-mac",
   "authKey": "tskey-auth-sample",
@@ -1524,7 +1521,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   "port": 49152,
   "username": "conduit",
   "password": "sample-proxy-password",
-  "routingMode": "smart_auto",
   "matchDomains": [
     ".ts.net",
     "homelab.tailnet.ts.net"

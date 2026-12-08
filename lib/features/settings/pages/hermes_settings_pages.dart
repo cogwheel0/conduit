@@ -2282,7 +2282,8 @@ class HermesSettingsPages extends SettingsPageModule {
         service: switch (live) {
           final HermesDesktopApiService service
               when hermesDesktopConnectionMatches(saved, draft.config) &&
-                  hermesDesktopConnectionMatches(saved, service.config) =>
+                  hermesDesktopConnectionMatches(saved, service.config) &&
+                  hermesDesktopClientServes(service.config, draft.config) =>
             service,
           _ => null,
         },

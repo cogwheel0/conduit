@@ -605,10 +605,11 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: TailscalePeerPickerButton(
+                  enabled: !controller.operation.isBusy,
                   onPeerUrlSelected: (url) {
-                  controller.url.text = url;
-                  controller.markUrlChanged();
-                },
+                    controller.url.text = url;
+                    controller.markUrlChanged();
+                  },
                 ),
               ),
             ),
@@ -644,10 +645,11 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: TailscalePeerPickerButton(
+                  enabled: !controller.operation.isBusy,
                   onPeerUrlSelected: (url) {
-                  controller.url.text = url;
-                  controller.markUrlChanged();
-                },
+                    controller.url.text = url;
+                    controller.markUrlChanged();
+                  },
                 ),
               ),
               if (controller.mode == HermesBackendMode.responsesApi) ...[

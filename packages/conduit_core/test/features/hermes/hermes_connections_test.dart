@@ -19,6 +19,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -1439,6 +1440,14 @@ void main() {
           desktopProfile: 'work',
         ),
       ),
+      // And across a change of route to the same gateway.
+      (
+        'a route change',
+        (controller) => controller.saveConnection(
+          baseUrl: 'https://alpha.example',
+          tailscaleRouting: ServerTailscaleRouting.always,
+        ),
+      ),
     ]) {
       test('a token rotation landing after $change is kept', () async {
         _seedConnections([
@@ -1577,6 +1586,37 @@ void main() {
         await client.onCredentialsChanged!(_nativeCredentials('refresh-1'));
 
         check(await storedRefreshToken()).equals('refresh-1');
+      });
+
+      test('is replaced when only the route changes', () async {
+        final before = live();
+        await controller.saveConnection(
+          baseUrl: 'https://alpha.example',
+          tailscaleRouting: ServerTailscaleRouting.always,
+        );
+
+        final after = live();
+        check(identical(after, before)).isFalse();
+        check(
+          after.config.tailscaleRouting,
+        ).equals(ServerTailscaleRouting.always);
+      });
+
+      test('keeps the route across token writes and turning Hermes off and '
+          'on', () async {
+        await controller.saveConnection(
+          baseUrl: 'https://alpha.example',
+          tailscaleRouting: ServerTailscaleRouting.never,
+        );
+        await controller.credentialsWriterFor(
+          container.read(hermesConfigProvider),
+        )(_nativeCredentials('refresh-1'));
+        await controller.setEnabled(false);
+        await controller.setEnabled(true);
+
+        check(
+          container.read(hermesConfigProvider).tailscaleRouting,
+        ).equals(ServerTailscaleRouting.never);
       });
     });
 
@@ -1786,6 +1826,84 @@ void main() {
       check(config.apiKey).equals('first-key');
       check(await secrets.read(key: 'hermes_api_key_v1:$secondId'))
           .equals('second-key');
+    });
+
+    test('a saved draft keeps the route it chose', () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+      ], active: _a);
+      final container = await _ready(
+        _Secrets({'hermes_api_key_v1:$_a': 'alpha-key'}),
+      );
+      addTearDown(container.dispose);
+      final gateway = container.read(hermesConnectionGatewayProvider);
+      ServerTailscaleRouting routeOf(String id) => container
+          .read(hermesConnectionsProvider)
+          .singleWhere((profile) => profile.id == id)
+          .tailscaleRouting;
+
+      await gateway.persist(
+        HermesConnectionDraft(
+          config: container
+              .read(hermesConfigProvider)
+              .copyWith(tailscaleRouting: ServerTailscaleRouting.never),
+          apiKeyChanged: false,
+          sessionKeyChanged: false,
+        ),
+      );
+      check(routeOf(_a)).equals(ServerTailscaleRouting.never);
+
+      // A new connection beside the active one.
+      final created = await gateway.persist(
+        const HermesConnectionDraft(
+          config: HermesConfig(
+            baseUrl: 'https://beta.example',
+            apiKey: 'beta-key',
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+          apiKeyChanged: true,
+          sessionKeyChanged: true,
+          desktopCredentialsChanged: true,
+        ),
+      );
+      check(routeOf(created!)).equals(ServerTailscaleRouting.always);
+    });
+
+    test('an onboarding that fails puts the route back', () async {
+      _seedConnections([
+        _profile(
+          _a,
+          'Alpha',
+          'https://alpha.example',
+        ).copyWith(tailscaleRouting: ServerTailscaleRouting.never),
+      ], active: _a);
+      // The session key onboarding makes for the API server cannot be saved.
+      final secrets = _Secrets({'hermes_api_key_v1:$_a': 'alpha-key'})
+        ..failWritePrefixes.add('hermes_session_key_v1');
+      final container = await _ready(secrets);
+      addTearDown(container.dispose);
+
+      await check(
+        container
+            .read(hermesConnectionGatewayProvider)
+            .commitOnboarding(
+              HermesConnectionDraft(
+                config: container
+                    .read(hermesConfigProvider)
+                    .copyWith(tailscaleRouting: ServerTailscaleRouting.always),
+                apiKeyChanged: false,
+                sessionKeyChanged: false,
+              ),
+              isCurrent: () => true,
+            ),
+      ).throws<HermesConnectionCommitException>();
+
+      check(
+        container.read(hermesConfigProvider).tailscaleRouting,
+      ).equals(ServerTailscaleRouting.never);
+      check(
+        container.read(hermesConnectionsProvider).single.tailscaleRouting,
+      ).equals(ServerTailscaleRouting.never);
     });
 
     test('a save without an active connection respects the limit', () async {

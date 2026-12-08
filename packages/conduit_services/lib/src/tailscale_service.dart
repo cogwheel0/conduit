@@ -47,24 +47,10 @@ final class TailscaleService {
   }
 
   Future<TailscaleSnapshotDto> configure(TailscaleConfigPatchDto patch) async {
-    TailscaleRoutingMode? routingMode;
-    if (patch.routingMode case final raw?) {
-      final normalized = raw.trim().toLowerCase();
-      if (normalized != TailscaleRoutingMode.smartAuto.storageValue &&
-          normalized != TailscaleRoutingMode.allTraffic.storageValue) {
-        throw RpcError(
-          code: ConduitErrorCodes.invalidParams,
-          debugMessage: 'Unknown Tailscale routing mode: $raw',
-        );
-      }
-      routingMode = TailscaleRoutingMode.fromStorage(normalized);
-    }
-
     await _container
         .read(tailscaleControllerProvider.notifier)
         .updateConfig(
           enabled: patch.enabled,
-          routingMode: routingMode,
           controlUrl: patch.controlUrl,
           hostname: patch.hostname,
           authKey: patch.authKey,
@@ -130,27 +116,25 @@ final class TailscaleService {
       excluded.add('login.tailscale.com');
     }
 
-    final matchDomains = <String>{};
-    if (config.routingMode == TailscaleRoutingMode.smartAuto) {
-      matchDomains.add('.ts.net');
-      final suffix = status.magicDnsSuffix?.trim().toLowerCase() ?? '';
-      if (suffix.isNotEmpty) {
-        matchDomains.add(suffix.startsWith('.') ? suffix : '.$suffix');
-      }
-      for (final peer in status.peers) {
-        final dns = peer.dnsName.trim().toLowerCase().replaceAll(
-          RegExp(r'\.+$'),
-          '',
-        );
-        if (dns.isNotEmpty) matchDomains.add(dns);
-        final host = peer.hostName.trim().toLowerCase();
-        if (host.isNotEmpty) matchDomains.add(host);
-        for (final ip in peer.tailscaleIps) {
-          if (ip.trim().isNotEmpty) matchDomains.add(ip.trim());
-        }
-      }
-      if (targetProxied) matchDomains.add(targetUri.host.toLowerCase());
+    final matchDomains = <String>{'.ts.net'};
+    final suffix = status.magicDnsSuffix?.trim().toLowerCase() ?? '';
+    if (suffix.isNotEmpty) {
+      matchDomains.add(suffix.startsWith('.') ? suffix : '.$suffix');
     }
+    for (final peer in status.peers) {
+      final dns = peer.dnsName.trim().toLowerCase().replaceAll(
+        RegExp(r'\.+$'),
+        '',
+      );
+      if (dns.isNotEmpty) matchDomains.add(dns);
+      final host = peer.hostName.trim().toLowerCase();
+      if (host.isNotEmpty) matchDomains.add(host);
+      for (final ip in peer.tailscaleIps) {
+        if (ip.trim().isNotEmpty) matchDomains.add(ip.trim());
+      }
+    }
+    matchDomains.addAll(router.alwaysHosts);
+    if (targetProxied) matchDomains.add(targetUri.host.toLowerCase());
 
     return TailscaleWebViewProxyDto(
       enabled: true,
@@ -158,7 +142,6 @@ final class TailscaleService {
       port: status.proxyPort,
       username: status.proxyUsername ?? '',
       password: status.proxyPassword ?? '',
-      routingMode: config.routingMode.storageValue,
       matchDomains: matchDomains.toList(growable: false),
       excludedDomains: excluded.toList(growable: false),
     );
@@ -179,7 +162,6 @@ final class TailscaleService {
     return TailscaleSnapshotDto(
       config: TailscaleConfigDto(
         enabled: config.enabled,
-        routingMode: config.routingMode.storageValue,
         controlUrl: config.controlUrl,
         hostname: config.hostname,
         hasAuthKey: config.hasAuthKey,

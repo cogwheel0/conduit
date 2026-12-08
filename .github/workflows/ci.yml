@@ -660,3 +660,5 @@ jobs:
       - name: Run Go unit tests
         working-directory: native/tailscale
         run: go test -v ./...
+      - name: Check the Go licence notices match go.mod
+        run: native/tailscale/notices.sh --check

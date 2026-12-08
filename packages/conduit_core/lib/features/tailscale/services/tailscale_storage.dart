@@ -24,9 +24,6 @@ final class TailscaleStorage {
   Future<TailscaleConfig> readConfig() async {
     final enabled =
         PreferencesStore.getBool(PreferenceKeys.tailscaleEnabled) ?? false;
-    final routingMode = TailscaleRoutingMode.fromStorage(
-      PreferencesStore.getString(PreferenceKeys.tailscaleRoutingMode),
-    );
     final controlUrl =
         PreferencesStore.getString(PreferenceKeys.tailscaleControlUrl) ?? '';
     final hostname =
@@ -34,7 +31,6 @@ final class TailscaleStorage {
     final authKey = await readAuthKey();
     return TailscaleConfig(
       enabled: enabled,
-      routingMode: routingMode,
       controlUrl: controlUrl,
       hostname: hostname,
       hasAuthKey: authKey != null && authKey.isNotEmpty,
@@ -45,10 +41,6 @@ final class TailscaleStorage {
     await PreferencesStore.put(
       PreferenceKeys.tailscaleEnabled,
       config.enabled,
-    );
-    await PreferencesStore.put(
-      PreferenceKeys.tailscaleRoutingMode,
-      config.routingMode.storageValue,
     );
     await PreferencesStore.put(
       PreferenceKeys.tailscaleControlUrl,
@@ -106,14 +98,19 @@ final class TailscaleStorage {
       };
       _cachedStateMap = result;
       return Map<String, String>.from(result);
+    } on FormatException {
+      // Unreadable contents hold nothing to keep.
+      _cachedStateMap = <String, String>{};
+      return <String, String>{};
     } catch (error) {
+      // Storage that cannot be read now may still hold the node's keys:
+      // nothing is cached, so no write replaces them with an empty store.
       DebugLogger.warning(
         'state-store-read-failed',
         scope: 'tailscale/storage',
         data: {'error': error.toString()},
       );
-      _cachedStateMap = <String, String>{};
-      return <String, String>{};
+      rethrow;
     }
   }
 
@@ -122,7 +119,12 @@ final class TailscaleStorage {
   Future<void> writeStateEntry(String key, String valueBase64) =>
       _enqueue('state-store-write-failed', () async {
         final current = await readStateStore();
-        current[key] = valueBase64;
+        // The node writes an empty value to delete a key.
+        if (valueBase64.isEmpty) {
+          if (current.remove(key) == null) return;
+        } else {
+          current[key] = valueBase64;
+        }
         await _secureStorage.write(
           key: _stateStoreStorageKey,
           value: jsonEncode(current),
@@ -137,6 +139,9 @@ final class TailscaleStorage {
         await _secureStorage.delete(key: _stateStoreStorageKey);
         _cachedStateMap = <String, String>{};
       });
+
+  /// Completes once every state write queued so far has landed or failed.
+  Future<void> settled() => _writeQueue;
 
   Future<void> _enqueue(String failure, Future<void> Function() change) {
     final run = _writeQueue.then((_) => change());

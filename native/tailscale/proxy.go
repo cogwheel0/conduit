@@ -31,6 +31,13 @@ type localTailscaleProxy struct {
 	port      int
 
 	closeOnce sync.Once
+
+	// Shutdown does not track hijacked connections, so Close ends the open
+	// tunnels itself.
+	tunnelsMu     sync.Mutex
+	tunnelsClosed bool
+	nextTunnel    uint64
+	tunnels       map[uint64]func()
 }
 
 func newLocalTailscaleProxy(dial dialContextFunc) (*localTailscaleProxy, error) {
@@ -98,8 +105,40 @@ func (p *localTailscaleProxy) Close() error {
 		defer cancel()
 		closeErr = p.server.Shutdown(ctx)
 		_ = p.listener.Close()
+
+		p.tunnelsMu.Lock()
+		p.tunnelsClosed = true
+		open := p.tunnels
+		p.tunnels = nil
+		p.tunnelsMu.Unlock()
+		for _, closeTunnel := range open {
+			closeTunnel()
+		}
 	})
 	return closeErr
+}
+
+// trackTunnel lets Close end a hijacked tunnel, ending it at once if the
+// proxy is already closed. The returned func forgets it.
+func (p *localTailscaleProxy) trackTunnel(closeTunnel func()) (untrack func()) {
+	p.tunnelsMu.Lock()
+	if p.tunnelsClosed {
+		p.tunnelsMu.Unlock()
+		closeTunnel()
+		return func() {}
+	}
+	if p.tunnels == nil {
+		p.tunnels = map[uint64]func(){}
+	}
+	id := p.nextTunnel
+	p.nextTunnel++
+	p.tunnels[id] = closeTunnel
+	p.tunnelsMu.Unlock()
+	return func() {
+		p.tunnelsMu.Lock()
+		delete(p.tunnels, id)
+		p.tunnelsMu.Unlock()
+	}
 }
 
 func (p *localTailscaleProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -154,6 +193,10 @@ func (p *localTailscaleProxy) handleConnect(w http.ResponseWriter, r *http.Reque
 		_ = upstream.Close()
 		return
 	}
+	defer p.trackTunnel(func() {
+		_ = clientConn.Close()
+		_ = upstream.Close()
+	})()
 
 	_, err = clientConn.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
 	if err != nil {
@@ -199,11 +242,16 @@ func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request)
 	}
 	w.WriteHeader(resp.StatusCode)
 
-	flusher, canFlush := w.(http.Flusher)
-	if canFlush {
-		copyFlushing(w, flusher, resp.Body)
+	var copyErr error
+	if flusher, canFlush := w.(http.Flusher); canFlush {
+		copyErr = copyFlushing(w, flusher, resp.Body)
 	} else {
-		_, _ = io.Copy(w, resp.Body)
+		_, copyErr = io.Copy(w, resp.Body)
+	}
+	if copyErr != nil {
+		// The status is sent: dropping the connection is the only way left
+		// to tell the client its body is incomplete.
+		panic(http.ErrAbortHandler)
 	}
 }
 
@@ -224,6 +272,10 @@ func (p *localTailscaleProxy) handleProtocolUpgrade(w http.ResponseWriter, resp 
 		_ = upstreamRW.Close()
 		return
 	}
+	defer p.trackTunnel(func() {
+		_ = clientConn.Close()
+		_ = upstreamRW.Close()
+	})()
 
 	// Forward 101 status line and headers verbatim to the client.
 	respCopy := *resp
@@ -302,18 +354,23 @@ func tunnelRW(clientConn net.Conn, clientBuf *bufio.ReadWriter, upstream io.Read
 	wg.Wait()
 }
 
-func copyFlushing(dst io.Writer, flusher http.Flusher, src io.Reader) {
+// copyFlushing returns nil once src ends cleanly, or the first read or write
+// error.
+func copyFlushing(dst io.Writer, flusher http.Flusher, src io.Reader) error {
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
 			if _, writeErr := dst.Write(buf[:n]); writeErr != nil {
-				return
+				return writeErr
 			}
 			flusher.Flush()
 		}
+		if err == io.EOF {
+			return nil
+		}
 		if err != nil {
-			return
+			return err
 		}
 	}
 }

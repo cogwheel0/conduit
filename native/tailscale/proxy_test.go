@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -36,9 +37,9 @@ func TestLocalTailscaleProxyAuthRequired(t *testing.T) {
 }
 
 func TestLocalTailscaleProxyHTTPForwardAndStripsProxyAuth(t *testing.T) {
-	var receivedProxyAuth string
+	receivedProxyAuth := make(chan string, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		receivedProxyAuth = r.Header.Get("Proxy-Authorization")
+		keepFirst(receivedProxyAuth, r.Header.Get("Proxy-Authorization"))
 		w.Header().Set("X-Backend", "tailnet")
 		w.Header().Set("Connection", "X-Temporary")
 		w.Header().Set("X-Temporary", "this hop only")
@@ -51,9 +52,9 @@ func TestLocalTailscaleProxyHTTPForwardAndStripsProxyAuth(t *testing.T) {
 		t.Fatalf("parse upstream: %v", err)
 	}
 
-	var dialedAddr string
+	dialedAddr := make(chan string, 1)
 	proxy, err := newLocalTailscaleProxy(func(ctx context.Context, network, addr string) (net.Conn, error) {
-		dialedAddr = addr
+		keepFirst(dialedAddr, addr)
 		return (&net.Dialer{}).DialContext(ctx, network, upstreamURL.Host)
 	})
 	if err != nil {
@@ -81,11 +82,12 @@ func TestLocalTailscaleProxyHTTPForwardAndStripsProxyAuth(t *testing.T) {
 	if string(body) != "ok:/api/health" {
 		t.Fatalf("body = %q, want %q", string(body), "ok:/api/health")
 	}
-	if dialedAddr != "homelab.tail1234.ts.net:8080" {
-		t.Fatalf("dialedAddr = %q, want %q", dialedAddr, "homelab.tail1234.ts.net:8080")
+	// Both were sent before the response was written.
+	if got := <-dialedAddr; got != "homelab.tail1234.ts.net:8080" {
+		t.Fatalf("dialedAddr = %q, want %q", got, "homelab.tail1234.ts.net:8080")
 	}
-	if receivedProxyAuth != "" {
-		t.Fatalf("Proxy-Authorization leaked upstream: %q", receivedProxyAuth)
+	if got := <-receivedProxyAuth; got != "" {
+		t.Fatalf("Proxy-Authorization leaked upstream: %q", got)
 	}
 	if got := resp.Header.Get("X-Temporary"); got != "" {
 		t.Fatalf("a header named by Connection was forwarded: %q", got)
@@ -161,9 +163,9 @@ func TestLocalTailscaleProxyConnectTunnel(t *testing.T) {
 		_, _ = io.Copy(conn, conn)
 	}()
 
-	var dialedTarget string
+	dialedTarget := make(chan string, 1)
 	proxy, err := newLocalTailscaleProxy(func(ctx context.Context, network, addr string) (net.Conn, error) {
-		dialedTarget = addr
+		keepFirst(dialedTarget, addr)
 		return (&net.Dialer{}).DialContext(ctx, network, echoLn.Addr().String())
 	})
 	if err != nil {
@@ -212,7 +214,116 @@ func TestLocalTailscaleProxyConnectTunnel(t *testing.T) {
 	if echoed != "ping\n" {
 		t.Fatalf("echoed = %q, want %q", echoed, "ping\n")
 	}
-	if dialedTarget != "chat.tail1234.ts.net:443" {
-		t.Fatalf("dialedTarget = %q, want %q", dialedTarget, "chat.tail1234.ts.net:443")
+	// Sent before the tunnel was established.
+	if got := <-dialedTarget; got != "chat.tail1234.ts.net:443" {
+		t.Fatalf("dialedTarget = %q, want %q", got, "chat.tail1234.ts.net:443")
+	}
+}
+
+func TestLocalTailscaleProxyCloseEndsOpenTunnels(t *testing.T) {
+	upstreamLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen upstream: %v", err)
+	}
+	defer upstreamLn.Close()
+	upstreamEnded := make(chan struct{})
+	go func() {
+		conn, err := upstreamLn.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		// Never writes or closes: only the proxy ending the tunnel stops this.
+		_, _ = io.Copy(io.Discard, conn)
+		close(upstreamEnded)
+	}()
+
+	proxy, err := newLocalTailscaleProxy(func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, upstreamLn.Addr().String())
+	})
+	if err != nil {
+		t.Fatalf("newLocalTailscaleProxy: %v", err)
+	}
+	defer proxy.Close()
+
+	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", proxy.port))
+	if err != nil {
+		t.Fatalf("dial proxy: %v", err)
+	}
+	defer conn.Close()
+	creds := base64.StdEncoding.EncodeToString([]byte(proxy.username + ":" + proxy.password))
+	req := fmt.Sprintf("CONNECT chat.tail1234.ts.net:443 HTTP/1.1\r\nHost: chat.tail1234.ts.net:443\r\nProxy-Authorization: Basic %s\r\n\r\n", creds)
+	if _, err := conn.Write([]byte(req)); err != nil {
+		t.Fatalf("write CONNECT: %v", err)
+	}
+	reader := bufio.NewReader(conn)
+	if status, err := reader.ReadString('\n'); err != nil || !strings.Contains(status, "200") {
+		t.Fatalf("CONNECT response = %q, %v", status, err)
+	}
+
+	// The client keeps its side open; closing the proxy must still end both.
+	_ = proxy.Close()
+
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	for {
+		if _, err := reader.ReadByte(); err != nil {
+			var netErr net.Error
+			if errors.As(err, &netErr) && netErr.Timeout() {
+				t.Fatal("the client side of the tunnel stayed open after Close")
+			}
+			break
+		}
+	}
+	select {
+	case <-upstreamEnded:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the upstream side of the tunnel stayed open after Close")
+	}
+}
+
+func TestLocalTailscaleProxyAbortsAResponseWhoseUpstreamBodyBreaks(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		// One chunk, then gone without the terminating chunk.
+		_, _ = rw.WriteString("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n")
+		_ = rw.Flush()
+	}))
+	defer upstream.Close()
+	upstreamURL, _ := url.Parse(upstream.URL)
+
+	proxy, err := newLocalTailscaleProxy(func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, upstreamURL.Host)
+	})
+	if err != nil {
+		t.Fatalf("newLocalTailscaleProxy: %v", err)
+	}
+	defer proxy.Close()
+
+	proxyURL, _ := url.Parse(fmt.Sprintf("http://%s:%s@127.0.0.1:%d", proxy.username, proxy.password, proxy.port))
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}
+	resp, err := client.Get("http://homelab.tail1234.ts.net/stream")
+	if err != nil {
+		t.Fatalf("client.Get: %v", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err == nil {
+		t.Fatalf("a broken upstream body reached the client as complete: %q", body)
+	}
+	if string(body) != "hello" {
+		t.Fatalf("body before the failure = %q, want %q", body, "hello")
+	}
+}
+
+// keepFirst records the first value without ever blocking the sender.
+func keepFirst(ch chan<- string, v string) {
+	select {
+	case ch <- v:
+	default:
 	}
 }

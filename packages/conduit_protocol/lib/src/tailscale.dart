@@ -32,9 +32,6 @@ abstract class TailscalePeerDto with _$TailscalePeerDto {
 abstract class TailscaleConfigDto with _$TailscaleConfigDto {
   const factory TailscaleConfigDto({
     @Default(false) bool enabled,
-
-    /// `smart_auto` or `all_traffic`.
-    @Default('smart_auto') String routingMode,
     @Default('') String controlUrl,
     @Default('') String hostname,
     @Default(false) bool hasAuthKey,
@@ -88,9 +85,6 @@ abstract class TailscaleConfigPatchDto with _$TailscaleConfigPatchDto {
 
   const factory TailscaleConfigPatchDto({
     bool? enabled,
-
-    /// `smart_auto` or `all_traffic`.
-    String? routingMode,
     String? controlUrl,
     String? hostname,
     String? authKey,
@@ -129,9 +123,6 @@ abstract class TailscaleWebViewProxyDto with _$TailscaleWebViewProxyDto {
     @Default(0) int port,
     @Default('') String username,
     @Default('') String password,
-
-    /// `smart_auto` or `all_traffic`.
-    @Default('smart_auto') String routingMode,
     @Default(<String>[]) List<String> matchDomains,
     @Default(<String>[]) List<String> excludedDomains,
   }) = _TailscaleWebViewProxyDto;

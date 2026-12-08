@@ -1885,6 +1885,7 @@ impl Render for HermesConnectionSheet {
                     crate::views::settings::tailscale::server_routing_row(
                         "hermes-tailscale-routing",
                         &self.tailscale_routing,
+                        false,
                         {
                             let this = cx.entity().downgrade();
                             Rc::new(move |mode: String, _: &mut Window, cx: &mut App| {
