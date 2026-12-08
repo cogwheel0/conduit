@@ -15,7 +15,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart'
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show isHeldReplyUnresolvedError;
+    show isHeldReplyUnresolvedError, isMessageNotSentError;
 import 'package:conduit_core/services/structured_output.dart'
     show OutputCompactionStage, displayedChatFiles, outputCompactions;
 import 'package:conduit_core/utils/source_reference_helper.dart';
@@ -279,6 +279,9 @@ final class MessageBlocks {
           // A polling-only server's reply Conduit stopped waiting for: the
           // core keeps its words in English; the window says it its way.
           ? 'heldReplyStillRunning'
+          // A message its send refused while preparing it.
+          : isMessageNotSentError(block.text)
+          ? 'messageNotSent'
           : switch (block.relayFailure) {
               TetherRelayFailure.interrupted => 'tetherInterrupted',
               TetherRelayFailure.unavailable => 'tetherUnavailable',

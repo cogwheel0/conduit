@@ -4610,7 +4610,7 @@
   },
   "desktopChannelSendFailed": "Your message wasn't sent.",
   "@desktopChannelSendFailed": {
-    "description": "Toast when a channel message was not sent."
+    "description": "Said when a message was not sent: as a toast for a channel message, and under a chat message whose send was refused while it was being prepared (the message stays in the chat with Try Again)."
   },
   "desktopChannelEditFailed": "Your edit wasn't saved.",
   "@desktopChannelEditFailed": {

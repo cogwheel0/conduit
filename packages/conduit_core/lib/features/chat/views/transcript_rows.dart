@@ -7,7 +7,10 @@ import '../../../models/chat_comparison.dart';
 import '../../../models/chat_message.dart';
 import '../../../models/model.dart';
 import '../../../services/chat_completion_transport.dart'
-    show isHeldReplyUnresolvedError, isReplyStillRunningError;
+    show
+        isHeldReplyUnresolvedError,
+        isMessageNotSentError,
+        isReplyStillRunningError;
 import '../../../utils/model_display_name.dart';
 import '../../direct_connections/services/direct_adapter_helpers.dart'
     show isDirectToolLoopNoAnswerError;
@@ -471,6 +474,9 @@ enum AssistantErrorWording {
   /// The server was still writing a held reply when Conduit stopped waiting.
   heldReplyStillRunning,
 
+  /// A send refused while it was prepared, before anything went out.
+  channelSendError,
+
   /// A Tether relay broke after the request went out.
   tetherRelayInterrupted,
 
@@ -506,6 +512,9 @@ AssistantErrorWording assistantErrorWording(ChatMessageError error) {
   }
   if (isHeldReplyUnresolvedError(content)) {
     return AssistantErrorWording.heldReplyStillRunning;
+  }
+  if (isMessageNotSentError(content)) {
+    return AssistantErrorWording.channelSendError;
   }
   switch (error.relay) {
     case TetherRelayFailure.interrupted:
