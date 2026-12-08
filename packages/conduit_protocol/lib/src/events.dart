@@ -26,6 +26,11 @@ abstract final class ConduitEvents {
 
   static const String chatsChanged = 'chats.changed';
 
+  /// The app's own interface opened another chat, or a new one ([OpenChat]);
+  /// unscoped. Only a host inside the phone's app sends it. It ends the
+  /// previous open chat's `turn.*` events from that host.
+  static const String chatsOpenChanged = 'chats.openChanged';
+
   /// The saved accounts, or which one is active, changed: an account was
   /// added, switched to, signed in to or removed, from any window. Payload
   /// [AccountsChanged].
@@ -217,6 +222,7 @@ abstract final class ConduitEvents {
     turnFailed,
     turnFinished,
     chatsChanged,
+    chatsOpenChanged,
     accountsChanged,
     serversChanged,
     notesChanged,

@@ -351,6 +351,10 @@ abstract final class ConduitMethods {
   /// stored copy is read while it shows.
   static const String chatsSetShown = 'chats.setShown';
 
+  /// The chat the app's own interface has open ([OpenChat]), on a host
+  /// inside the phone's app; `rpc.unsupported` elsewhere.
+  static const String chatsOpen = 'chats.open';
+
   /// Makes a temporary chat a normal, stored one (Save Chat); answers with
   /// its new id, and windows showing it hear `route.remap`.
   static const String chatsSaveTemporary = 'chats.saveTemporary';

@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.130.0";
+pub const PROTOCOL_VERSION: &str = "1.131.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -6842,12 +6842,32 @@ pub struct ChatsChanged {
     pub chat_id: Option<String>,
 }
 
+/// Reply to `chats.open` and payload of `chats.openChanged`: the chat the
+/// phone app's own interface has open, which a native screen shows rather
+/// than a copy of its own.
+///
+/// While it is open its transcript is the app's, and every turn in it,
+/// whoever started it, streams to the windows subscribed to `chatId` as
+/// any chat's does. `turns.*` naming it act in the app's chat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenChat {
+    /// Null while the app shows a new chat that has no answer yet: send in
+    /// it with `turns.send` and `SendTurn.openChat`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+}
+
 /// Payload of `route.remap`.
 ///
 /// A chat made on this computer -- a direct-connection chat mirrored to
 /// Open WebUI -- starts with a `local:` id and is given the server's on its
 /// first sync. A window showing it rewrites its address rather than
 /// losing the conversation.
+///
+/// A host inside the phone's app also sends it for its open chat when a
+/// Hermes answer is continued in another session: the same chat, open
+/// still, under the new session's id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RouteRemap {
@@ -17032,6 +17052,13 @@ pub struct SendTurn {
     /// window until the chat exists): its system prompt and parameters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_params: Option<serde_json::Value>,
+    /// Send in the app's open chat (`chats.open`), the one the phone's own
+    /// interface shows: `chatId` is that chat's id, or null while it is a
+    /// new chat. Refused (`rpc.unsupported`) by a host with no such chat,
+    /// such as the desktop's daemon; refused (`conflict`) once another chat
+    /// is open.
+    #[serde(default)]
+    pub open_chat: bool,
 }
 
 /// Reply to `turns.send`.
@@ -20870,6 +20897,19 @@ pub mod methods {
         const NAME: &'static str = "chats.setShown";
         type Params = super::ShownChat;
         type Result = super::OkResult;
+    }
+
+    /// The chat the app's own interface has open (`OpenChat`), on a host
+    /// inside the phone's app; `rpc.unsupported` elsewhere.
+    ///
+    /// `chats.open`: no params -> OpenChat.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsOpen;
+
+    impl RpcMethod for ChatsOpen {
+        const NAME: &'static str = "chats.open";
+        type Params = NoParams;
+        type Result = super::OpenChat;
     }
 
     /// Makes a temporary chat a normal, stored one (Save Chat); answers with
@@ -25902,6 +25942,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("OkResult"),
     },
     MethodSpec {
+        name: "chats.open",
+        params: None,
+        result: Some("OpenChat"),
+    },
+    MethodSpec {
         name: "chats.saveTemporary",
         params: Some("ChatRef"),
         result: Some("ChatForked"),
@@ -27702,6 +27747,10 @@ pub mod events {
     /// notifications about chats no window shows.
     pub const TURN_FINISHED: &str = "turn.finished";
     pub const CHATS_CHANGED: &str = "chats.changed";
+    /// The app's own interface opened another chat, or a new one (`OpenChat`);
+    /// unscoped. Only a host inside the phone's app sends it. It ends the
+    /// previous open chat's `turn.*` events from that host.
+    pub const CHATS_OPEN_CHANGED: &str = "chats.openChanged";
     /// The saved accounts, or which one is active, changed: an account was
     /// added, switched to, signed in to or removed, from any window. Payload
     /// `AccountsChanged`.
@@ -27885,6 +27934,11 @@ pub const EVENTS: &[EventSpec] = &[
     EventSpec {
         name: "chats.changed",
         payload: Some("ChatsChanged"),
+        scoped: false,
+    },
+    EventSpec {
+        name: "chats.openChanged",
+        payload: Some("OpenChat"),
         scoped: false,
     },
     EventSpec {
@@ -28146,6 +28200,12 @@ pub enum Event {
     TurnFinished(TurnFinished),
     /// `chats.changed`.
     ChatsChanged(ChatsChanged),
+    /// The app's own interface opened another chat, or a new one (`OpenChat`);
+    /// unscoped. Only a host inside the phone's app sends it. It ends the
+    /// previous open chat's `turn.*` events from that host.
+    ///
+    /// `chats.openChanged`.
+    ChatsOpenChanged(OpenChat),
     /// The saved accounts, or which one is active, changed: an account was
     /// added, switched to, signed in to or removed, from any window. Payload
     /// `AccountsChanged`.
@@ -28403,6 +28463,7 @@ impl Event {
             events::TURN_FAILED => Self::TurnFailed(serde_json::from_value(payload)?),
             events::TURN_FINISHED => Self::TurnFinished(serde_json::from_value(payload)?),
             events::CHATS_CHANGED => Self::ChatsChanged(serde_json::from_value(payload)?),
+            events::CHATS_OPEN_CHANGED => Self::ChatsOpenChanged(serde_json::from_value(payload)?),
             events::ACCOUNTS_CHANGED => Self::AccountsChanged(serde_json::from_value(payload)?),
             events::SERVERS_CHANGED => Self::ServersChanged(serde_json::from_value(payload)?),
             events::NOTES_CHANGED => Self::NotesChanged(serde_json::from_value(payload)?),
@@ -28482,6 +28543,7 @@ impl Event {
             Self::TurnFailed(_) => events::TURN_FAILED,
             Self::TurnFinished(_) => events::TURN_FINISHED,
             Self::ChatsChanged(_) => events::CHATS_CHANGED,
+            Self::ChatsOpenChanged(_) => events::CHATS_OPEN_CHANGED,
             Self::AccountsChanged(_) => events::ACCOUNTS_CHANGED,
             Self::ServersChanged(_) => events::SERVERS_CHANGED,
             Self::NotesChanged(_) => events::NOTES_CHANGED,
@@ -28542,6 +28604,7 @@ impl Event {
             Self::TurnFailed(payload) => serde_json::to_value(payload),
             Self::TurnFinished(payload) => serde_json::to_value(payload),
             Self::ChatsChanged(payload) => serde_json::to_value(payload),
+            Self::ChatsOpenChanged(payload) => serde_json::to_value(payload),
             Self::AccountsChanged(payload) => serde_json::to_value(payload),
             Self::ServersChanged(payload) => serde_json::to_value(payload),
             Self::NotesChanged(payload) => serde_json::to_value(payload),
@@ -29174,6 +29237,7 @@ pub mod conformance {
         "OllamaModelAction",
         "OllamaModelList",
         "OllamaModelStatus",
+        "OpenChat",
         "OpenUrl",
         "PasswordChange",
         "PasswordChangeResult",
@@ -29993,6 +30057,7 @@ pub mod conformance {
             "OllamaModelAction" => roundtrip::<super::OllamaModelAction>(json),
             "OllamaModelList" => roundtrip::<super::OllamaModelList>(json),
             "OllamaModelStatus" => roundtrip::<super::OllamaModelStatus>(json),
+            "OpenChat" => roundtrip::<super::OpenChat>(json),
             "OpenUrl" => roundtrip::<super::OpenUrl>(json),
             "PasswordChange" => roundtrip::<super::PasswordChange>(json),
             "PasswordChangeResult" => roundtrip::<super::PasswordChangeResult>(json),

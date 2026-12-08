@@ -4460,6 +4460,8 @@ impl TurnOptions {
             temporary,
             folder_id: self.folder_id,
             chat_params: self.chat_params,
+            // Only the phone's app has an open chat of its own.
+            open_chat: false,
         }
     }
 
