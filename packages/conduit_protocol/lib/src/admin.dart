@@ -173,6 +173,22 @@ abstract class AdminUserRef with _$AdminUserRef {
   String toString() => 'AdminUserRef(<redacted>)';
 }
 
+/// A model the Open WebUI server lists: its id and name.
+@freezed
+@redactedOutsideDart
+abstract class AdminModelRef with _$AdminModelRef {
+  const AdminModelRef._();
+
+  const factory AdminModelRef({required String id, @Default('') String name}) =
+      _AdminModelRef;
+
+  factory AdminModelRef.fromJson(Map<String, dynamic> json) =>
+      _$AdminModelRefFromJson(json);
+
+  @override
+  String toString() => 'AdminModelRef(<redacted>)';
+}
+
 /// A group a person is in.
 @freezed
 @redactedOutsideDart
@@ -1131,6 +1147,15 @@ abstract class AdminSettings with _$AdminSettings {
     /// The settings were read but the groups weren't: [groups] is empty and
     /// says nothing about which groups the server has.
     @Default(false) bool groupsUnread,
+
+    /// With the models config: the models the Open WebUI server itself
+    /// lists for this account (never the app's own: Direct connections,
+    /// Hermes, coding agents, a device's), the ones a model list may hold.
+    @Default(<AdminModelRef>[]) List<AdminModelRef> serverModels,
+
+    /// The models config was read but the server's models weren't:
+    /// [serverModels] is empty and says nothing about them.
+    @Default(false) bool serverModelsUnread,
     AdminReadFailure? failure,
   }) = _AdminSettings;
 

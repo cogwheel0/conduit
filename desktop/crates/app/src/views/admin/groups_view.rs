@@ -305,6 +305,7 @@ impl AdminWindow {
         match tab {
             GroupTab::Permissions => self.read_permissions(cx),
             GroupTab::Access => self.read_access(cx),
+            GroupTab::General => self.ask_catalog(cx),
             _ => {}
         }
         cx.notify();
@@ -318,6 +319,7 @@ impl AdminWindow {
             self.group_tab = GroupTab::General;
             self.detail_to_top();
             self.read_members(cx);
+            self.ask_catalog(cx);
         }
         self.read_group(request, cx);
         cx.notify();
@@ -1662,8 +1664,8 @@ fn page_bar(
 const ADD_GROUP_MODEL_MENU: &str = "admin-group-add-model";
 
 impl AdminWindow {
-    /// The General form's Default Models: the list editor, or "Uses the
-    /// server's default models." while it is empty, Add Model… and the help.
+    /// The General form's Default Models: the list editor ("None" while it
+    /// is empty), Add Model… and the help.
     fn group_models(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.l10n().clone();
         let t = cx.conduit().clone();
@@ -1691,6 +1693,7 @@ impl AdminWindow {
                 });
             }),
         };
+        let models = self.settings.catalog();
         let mut list = div().flex().flex_col();
         if ids.is_empty() {
             list = list.child(
@@ -1698,13 +1701,13 @@ impl AdminWindow {
                     .py(px(4.))
                     .text_size(px(t.metrics.control))
                     .text_color(t.roles.text_subtle)
-                    .child(l.desktop_admin_group_default_models_none()),
+                    .child(l.desktop_admin_models_none()),
             );
         }
         list = list.children(model_list_view::rows(
             "admin-group-models",
             &ids,
-            self.models.as_ref(),
+            models,
             locked,
             &actions,
             &l,
@@ -1715,10 +1718,24 @@ impl AdminWindow {
             list.child(div().pt(px(4.)).flex().child(model_list_view::add_button(
                 ADD_GROUP_MODEL_MENU,
                 &ids,
-                self.models.as_ref(),
+                models,
                 locked,
                 &l,
             )))
+            .children({
+                let again = cx.entity().downgrade();
+                model_list_view::unread_line(
+                    "admin-group-models",
+                    models,
+                    self.settings.saving,
+                    Rc::new(move |cx| {
+                        let _ = again.update(cx, |v, cx| {
+                            v.read_settings(conduit_protocol::AdminSettingsObject::Models, cx)
+                        });
+                    }),
+                    cx,
+                )
+            })
             .child(note(
                 "admin-group-models-help",
                 l.desktop_admin_group_default_models_help(),

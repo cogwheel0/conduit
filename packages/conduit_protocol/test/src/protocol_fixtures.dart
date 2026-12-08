@@ -5864,6 +5864,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     accountId: 'account-1',
     object: AdminSettingsObject.models,
   ),
+  'adminModelRef': const AdminModelRef(id: 'model-lark', name: 'Lark'),
   'adminSettings': const AdminSettings(
     accountId: 'account-1',
     settings: [
@@ -5899,7 +5900,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     accountId: 'account-1',
     outcome: AdminSettingsOutcome.notStored,
     notStored: ['DEFAULT_USER_ROLE'],
-    read: AdminSettings(accountId: 'account-1', groupsUnread: true),
+    read: AdminSettings(
+      accountId: 'account-1',
+      object: AdminSettingsObject.models,
+      serverModels: [AdminModelRef(id: 'model-lark', name: 'Lark')],
+    ),
   ),
   'adminGroupChangeResult': const AdminGroupChangeResult(
     accountId: 'account-1',
@@ -7134,6 +7139,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'adminSettingValue': AdminSettingValue.fromJson,
       'adminSetting': AdminSetting.fromJson,
       'adminSettingsQuery': AdminSettingsQuery.fromJson,
+      'adminModelRef': AdminModelRef.fromJson,
       'adminSettings': AdminSettings.fromJson,
       'adminSettingChange': AdminSettingChange.fromJson,
       'adminSettingsEdit': AdminSettingsEdit.fromJson,

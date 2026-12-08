@@ -317,6 +317,8 @@ impl AdminWindow {
                             settings: vec![],
                             groups: vec![],
                             groups_unread: false,
+                            server_models: vec![],
+                            server_models_unread: false,
                             failure: Some(AdminReadFailure::Unreachable),
                         }
                     }
@@ -449,10 +451,7 @@ impl AdminWindow {
                     Page::Authentication => Section::Authentication,
                     Page::Models => Section::Models,
                 };
-                if this.ended_in(made_in) {
-                    let shown = this.section;
-                    this.refresh_section(shown, cx);
-                }
+                let refresh = this.ended_in(made_in);
                 match result {
                     Ok(result) => {
                         this.settings.adopt_save(result);
@@ -461,6 +460,14 @@ impl AdminWindow {
                         log::warn!("admin.settings.save: {}", e.code.as_str());
                         this.settings.save_failed();
                     }
+                }
+                // Only now, the save settled: no settings read starts while
+                // one is out, and a page of the other object entered
+                // meanwhile has nothing else to read it (the save's answer
+                // brings only its own object).
+                if refresh {
+                    let shown = this.section;
+                    this.refresh_section(shown, cx);
                 }
                 cx.notify();
             });
@@ -710,8 +717,22 @@ impl AdminWindow {
     fn models_sections(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let l = cx.l10n().clone();
         let locked = !self.settings.editable(Page::Models);
-        let models = self.models.clone();
+        let models = self.settings.catalog();
         let mut sections = vec![];
+        // Under a read of the page that failed, the page's own Try Again.
+        if self.settings.said_of(AdminSettingsObject::Models).is_none() {
+            let again = cx.entity().downgrade();
+            sections.extend(model_list_view::unread_line(
+                "admin-settings-models",
+                models,
+                self.settings.saving,
+                Rc::new(move |cx| {
+                    let _ =
+                        again.update(cx, |v, cx| v.read_settings(AdminSettingsObject::Models, cx));
+                }),
+                cx,
+            ));
+        }
         for (key, help) in [
             (DEFAULT_MODELS, l.desktop_admin_default_models_help()),
             (PINNED_MODELS, l.desktop_admin_pinned_models_help()),
@@ -740,7 +761,7 @@ impl AdminWindow {
             let mut rows = model_list_view::rows(
                 &format!("admin-settings-{key}"),
                 &ids,
-                models.as_ref(),
+                models,
                 locked,
                 &actions,
                 &l,
@@ -761,7 +782,7 @@ impl AdminWindow {
                     .child(model_list_view::add_button(
                         &add_menu(key),
                         &ids,
-                        models.as_ref(),
+                        models,
                         locked,
                         &l,
                     ));
@@ -866,13 +887,8 @@ impl AdminWindow {
         };
         let l = cx.l10n();
         let t = cx.conduit();
-        let line = l.desktop_admin_settings_now_on_server(&server_value(
-            key,
-            &now,
-            s,
-            self.models.as_ref(),
-            l,
-        ));
+        let line =
+            l.desktop_admin_settings_now_on_server(&server_value(key, &now, s, s.catalog(), l));
         div()
             .flex()
             .flex_col()
@@ -1039,7 +1055,7 @@ fn server_value(
     key: &str,
     v: &AdminSettingValue,
     s: &super::settings::SettingsState,
-    models: Option<&conduit_protocol::ModelList>,
+    models: super::settings::Catalog<'_>,
     l: &L10n,
 ) -> String {
     if let Some(ids) = &v.ids {

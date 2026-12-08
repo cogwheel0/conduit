@@ -2647,9 +2647,8 @@
   "desktopAdminSettingsAskEncrypted": "Cualquier conversación cifrada en curso termina para todos. El servidor no guarda nada de su contenido.",
   "desktopAdminAddModelEllipsis": "Añadir modelo…",
   "desktopAdminModelNotAvailable": "{id} (no disponible)",
-  "desktopAdminDefaultModelsHelp": "Los chats nuevos empiezan con estos modelos, salvo que el grupo de la persona tenga sus propios modelos predeterminados.",
-  "desktopAdminPinnedModelsHelp": "Fijados en la barra lateral de quien no haya fijado modelos propios.",
+  "desktopAdminDefaultModelsHelp": "Los chats nuevos empiezan con estos modelos. Los modelos predeterminados de un grupo los sustituyen para sus miembros, y el modelo predeterminado propio de una persona sustituye a ambos.",
+  "desktopAdminPinnedModelsHelp": "La app web de Open WebUI los fija en la barra lateral de quien no haya fijado modelos propios.",
   "desktopAdminModelsNone": "Ninguno",
-  "desktopAdminGroupDefaultModelsNone": "Usa los modelos predeterminados del servidor.",
-  "desktopAdminGroupDefaultModelsHelp": "Los miembros empiezan los chats nuevos con estos modelos; en varios grupos así, se usan los del grupo más profundo. Guardar un cambio desconecta las apps abiertas de cada miembro."
+  "desktopAdminGroupDefaultModelsHelp": "Los miembros sin modelo predeterminado propio empiezan los chats nuevos con estos. Para un miembro de varios grupos con modelos predeterminados, incluidos los superiores, se usan los del grupo más profundo; sin ninguno, los del servidor. Guardar un cambio desconecta las apps abiertas de cada miembro."
 }

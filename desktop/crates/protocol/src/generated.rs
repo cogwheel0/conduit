@@ -667,6 +667,21 @@ impl std::fmt::Debug for AdminUserRef {
     }
 }
 
+/// A model the Open WebUI server lists: its id and name.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminModelRef {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+impl std::fmt::Debug for AdminModelRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminModelRef(<redacted>)")
+    }
+}
+
 /// A group a person is in.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1652,6 +1667,15 @@ pub struct AdminSettings {
     /// says nothing about which groups the server has.
     #[serde(default)]
     pub groups_unread: bool,
+    /// With the models config: the models the Open WebUI server itself
+    /// lists for this account (never the app's own: Direct connections,
+    /// Hermes, coding agents, a device's), the ones a model list may hold.
+    #[serde(default)]
+    pub server_models: Vec<AdminModelRef>,
+    /// The models config was read but the server's models weren't:
+    /// `serverModels` is empty and says nothing about them.
+    #[serde(default)]
+    pub server_models_unread: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<AdminReadFailure>,
 }
@@ -28503,6 +28527,7 @@ pub mod conformance {
         "AdminImportRow",
         "AdminImportRowKey",
         "AdminImportRowResult",
+        "AdminModelRef",
         "AdminPasswordChange",
         "AdminPermission",
         "AdminPermissionChange",
@@ -29316,6 +29341,7 @@ pub mod conformance {
             "AdminImportRow" => roundtrip::<super::AdminImportRow>(json),
             "AdminImportRowKey" => roundtrip::<super::AdminImportRowKey>(json),
             "AdminImportRowResult" => roundtrip::<super::AdminImportRowResult>(json),
+            "AdminModelRef" => roundtrip::<super::AdminModelRef>(json),
             "AdminPasswordChange" => roundtrip::<super::AdminPasswordChange>(json),
             "AdminPermission" => roundtrip::<super::AdminPermission>(json),
             "AdminPermissionChange" => roundtrip::<super::AdminPermissionChange>(json),

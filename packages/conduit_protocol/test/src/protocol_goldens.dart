@@ -11699,6 +11699,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   "object": "models"
 }''',
 
+  'adminModelRef': r'''
+{
+  "id": "model-lark",
+  "name": "Lark"
+}''',
+
   'adminSettings': r'''
 {
   "accountId": "account-1",
@@ -11726,7 +11732,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "Harbour Crew"
     }
   ],
-  "groupsUnread": false
+  "groupsUnread": false,
+  "serverModels": [],
+  "serverModelsUnread": false
 }''',
 
   'adminSettingChange': r'''
@@ -11769,10 +11777,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "notKnown": [],
   "read": {
     "accountId": "account-1",
-    "object": "config",
+    "object": "models",
     "settings": [],
     "groups": [],
-    "groupsUnread": true
+    "groupsUnread": false,
+    "serverModels": [
+      {
+        "id": "model-lark",
+        "name": "Lark"
+      }
+    ],
+    "serverModelsUnread": false
   }
 }''',
 

@@ -1213,6 +1213,25 @@ void main() {
           ],
         );
     owui.answer('GET', modelsPath, 200, models());
+    // The server's own models, a hidden one included; a model a device
+    // offers through Tether is not the server's.
+    owui.answer('GET', '/api/models', 200, {
+      'data': [
+        {'id': 'model-lark', 'name': 'Lark'},
+        {
+          'id': 'model-wren',
+          'name': 'Wren',
+          'info': {
+            'meta': {'hidden': true},
+          },
+        },
+        {
+          'id': 'model-heron',
+          'name': 'Heron',
+          'base_url': 'tether://device-1',
+        },
+      ],
+    });
     owui.asked.clear();
     final read = await admin.settings(
       const AdminSettingsQuery(
@@ -1231,8 +1250,27 @@ void main() {
         value: AdminSettingValue(ids: []),
       ),
     ]);
-    // Only the models config is asked: no groups, never /api/config.
-    check(owui.asked).deepEquals(['GET $modelsPath']);
+    check(read.serverModels).deepEquals(const [
+      AdminModelRef(id: 'model-lark', name: 'Lark'),
+      AdminModelRef(id: 'model-wren', name: 'Wren'),
+    ]);
+    check(read.serverModelsUnread).isFalse();
+    // Only the models config and the server's models are asked: no
+    // groups, never /api/config.
+    check(owui.asked).deepEquals(['GET $modelsPath', 'GET /api/models']);
+    // The server's models unread: the config read stands, the models said
+    // unread.
+    owui.answer('GET', '/api/models', 500, {'detail': 'busy'});
+    final unread = await admin.settings(
+      const AdminSettingsQuery(
+        accountId: _account,
+        object: AdminSettingsObject.models,
+      ),
+    );
+    check(unread.failure).isNull();
+    check(unread.settings).length.equals(2);
+    check(unread.serverModels).isEmpty();
+    check(unread.serverModelsUnread).isTrue();
     // A save: every key of the read just before, the changed list joined.
     owui.answer('POST', modelsPath, 200, models(defaults: 'model-heron'));
     owui.answerAfter(
@@ -1270,7 +1308,7 @@ void main() {
       edit('DEFAULT_MODELS', ['model-wren'], ['model-lark']),
     );
     check(checked.outcome).equals(AdminSettingsOutcome.made);
-    check(owui.asked).deepEquals(['GET $modelsPath']);
+    check(owui.asked).deepEquals(['GET $modelsPath', 'GET /api/models']);
     // An admin config setting in a models edit: refused, nothing read or
     // sent.
     owui.asked.clear();
@@ -1411,6 +1449,17 @@ void main() {
       );
       check(demoted.failure).equals(AdminReadFailure.notAdmin);
       check(demoted.settings).isEmpty();
+      // Now that it is known, a read of the models config is refused as
+      // that object's: the window files an answer under the object it
+      // names.
+      final models = await admin.settings(
+        const AdminSettingsQuery(
+          accountId: _account,
+          object: AdminSettingsObject.models,
+        ),
+      );
+      check(models.failure).equals(AdminReadFailure.notAdmin);
+      check(models.object).equals(AdminSettingsObject.models);
     },
   );
 

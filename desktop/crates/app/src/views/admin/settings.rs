@@ -27,8 +27,8 @@
 use std::collections::BTreeMap;
 
 use conduit_protocol::{
-    AdminGroupRef, AdminReadFailure, AdminRefusal, AdminSettingChange, AdminSettingValue,
-    AdminSettings, AdminSettingsEdit, AdminSettingsObject, AdminSettingsOutcome,
+    AdminGroupRef, AdminModelRef, AdminReadFailure, AdminRefusal, AdminSettingChange,
+    AdminSettingValue, AdminSettings, AdminSettingsEdit, AdminSettingsObject, AdminSettingsOutcome,
     AdminSettingsQuery, AdminSettingsResult,
 };
 
@@ -175,6 +175,18 @@ pub struct AskedSettings {
     ended: u64,
 }
 
+/// The models the Open WebUI server lists, which the model lists offer in
+/// Add Model… and name their rows by. Read with the models config.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Catalog<'a> {
+    NotAsked,
+    Asked,
+    /// The latest ask went unanswered or couldn't read them: shown with
+    /// Try Again, and asked again on each entry to a model list.
+    Unread,
+    Read(&'a [AdminModelRef]),
+}
+
 /// What a way out of the settings page does now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Leaving {
@@ -199,6 +211,10 @@ pub struct SettingsState {
     /// settings read them too (a pick needs names that are current).
     names: Vec<AdminGroupRef>,
     groups_current: bool,
+    /// The server's models as last read, and whether the latest ask for
+    /// them failed.
+    catalog: Option<Vec<AdminModelRef>>,
+    catalog_unread: bool,
     /// The server's value of a changed setting, shown under it, for each
     /// setting whose change is based on that value (after a refusal or a
     /// save that read it back otherwise); gone once the change is.
@@ -236,6 +252,8 @@ impl SettingsState {
             saids: [None, None],
             names: vec![],
             groups_current: false,
+            catalog: None,
+            catalog_unread: false,
             elsewhere: BTreeMap::new(),
             check_pending: vec![],
             checking: None,
@@ -263,6 +281,29 @@ impl SettingsState {
     /// What `object`'s page says about its latest read.
     pub fn said_of(&self, object: AdminSettingsObject) -> Option<ReadSaid> {
         self.saids[at(object)]
+    }
+
+    /// The server's models for the model lists.
+    pub fn catalog(&self) -> Catalog<'_> {
+        match &self.catalog {
+            Some(models) => Catalog::Read(models),
+            None if self.generations[at(AdminSettingsObject::Models)] != 0 => Catalog::Asked,
+            None if self.catalog_unread => Catalog::Unread,
+            None => Catalog::NotAsked,
+        }
+    }
+
+    /// Whether entering a model list asks for the server's models: none
+    /// read, none asked, and no read or check of the models config out
+    /// (a read would replace a check).
+    pub fn catalog_missing(&self) -> bool {
+        self.catalog.is_none()
+            && self.generations[at(AdminSettingsObject::Models)] == 0
+            && !self
+                .checking
+                .is_some_and(|(page, _, _)| page.object() == AdminSettingsObject::Models)
+            && !self.not_admin
+            && !self.saving
     }
 
     /// Whether `key`'s value in the draft can't be sent: a limit that isn't
@@ -321,9 +362,11 @@ impl SettingsState {
     /// A read that ended without an answer (the session went): nothing is
     /// out any more.
     pub fn read_ended(&mut self, generation: u64) {
-        for out in &mut self.generations {
+        let models = at(AdminSettingsObject::Models);
+        for (object, out) in self.generations.iter_mut().enumerate() {
             if *out == generation {
                 *out = 0;
+                self.catalog_unread |= object == models;
             }
         }
     }
@@ -503,6 +546,7 @@ impl SettingsState {
                 }
                 // What was read before stays, the draft over it.
                 self.saids[at(object)] = Some(ReadSaid::Failed(f));
+                self.catalog_unread |= object == AdminSettingsObject::Models;
             }
             None => {
                 self.saids[at(object)] = reply.groups_unread.then_some(ReadSaid::GroupsUnread);
@@ -511,6 +555,14 @@ impl SettingsState {
                     self.groups_current = !reply.groups_unread;
                     if self.groups_current {
                         self.names = reply.groups.clone();
+                    }
+                }
+                // And only the models config's brings the server's models; a
+                // read that couldn't keeps the last list.
+                if object == AdminSettingsObject::Models {
+                    self.catalog_unread = reply.server_models_unread;
+                    if !reply.server_models_unread {
+                        self.catalog = Some(reply.server_models.clone());
                     }
                 }
                 let held = |key: &str| {
@@ -1020,6 +1072,8 @@ mod tests {
                 name: "Harbour Crew".into(),
             }],
             groups_unread: false,
+            server_models: vec![],
+            server_models_unread: false,
             failure: None,
         }
     }
@@ -1741,6 +1795,8 @@ mod tests {
             ],
             groups: vec![],
             groups_unread: false,
+            server_models: vec![],
+            server_models_unread: false,
             failure: None,
         }
     }
@@ -1821,6 +1877,57 @@ mod tests {
             s.check_again(Models).unwrap().object,
             AdminSettingsObject::Models
         );
+    }
+
+    #[test]
+    fn the_servers_models_are_asked_read_or_unread_with_the_models_config() {
+        let lark = || AdminModelRef {
+            id: "model-lark".into(),
+            name: "Lark".into(),
+        };
+        let with_models = |unread: bool| {
+            let mut r = models_read(&[]);
+            r.server_models = if unread { vec![] } else { vec![lark()] };
+            r.server_models_unread = unread;
+            r
+        };
+        let mut s = read_both();
+        assert_eq!(s.catalog(), Catalog::NotAsked);
+        assert!(s.catalog_missing());
+        // The admin config's read brings none.
+        let (g, _) = s.request(AdminSettingsObject::Config, 2).unwrap();
+        assert!(s.adopt(g, settings(false, "pending", false)));
+        assert_eq!(s.catalog(), Catalog::NotAsked);
+        // Asked: not asked again while out.
+        let (g, _) = s.request(AdminSettingsObject::Models, 3).unwrap();
+        assert_eq!(s.catalog(), Catalog::Asked);
+        assert!(!s.catalog_missing());
+        // Another account's late answer is dropped.
+        let mut other = with_models(false);
+        other.account_id = "account-other".into();
+        assert!(!s.adopt(g, other));
+        assert_eq!(s.catalog(), Catalog::Asked);
+        // The config read but the models not: unread, asked again on entry.
+        assert!(s.adopt(g, with_models(true)));
+        assert_eq!(s.catalog(), Catalog::Unread);
+        assert!(s.catalog_missing());
+        // A read that failed, or ended unanswered, says the same.
+        let (g, _) = s.request(AdminSettingsObject::Models, 4).unwrap();
+        let mut failed = with_models(false);
+        failed.failure = Some(AdminReadFailure::Unreachable);
+        assert!(s.adopt(g, failed));
+        assert_eq!(s.catalog(), Catalog::Unread);
+        s.request(AdminSettingsObject::Models, 5).unwrap();
+        s.read_ended(5);
+        assert_eq!(s.catalog(), Catalog::Unread);
+        // Read; a later read that couldn't keeps the last list.
+        let (g, _) = s.request(AdminSettingsObject::Models, 6).unwrap();
+        assert!(s.adopt(g, with_models(false)));
+        assert_eq!(s.catalog(), Catalog::Read(&[lark()]));
+        assert!(!s.catalog_missing());
+        let (g, _) = s.request(AdminSettingsObject::Models, 7).unwrap();
+        assert!(s.adopt(g, with_models(true)));
+        assert_eq!(s.catalog(), Catalog::Read(&[lark()]));
     }
 
     #[test]

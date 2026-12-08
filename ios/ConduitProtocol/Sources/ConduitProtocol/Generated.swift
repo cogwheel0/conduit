@@ -1453,6 +1453,40 @@ public struct AdminUserRef: Codable, Equatable, Sendable, CustomStringConvertibl
   }
 }
 
+/// A model the Open WebUI server lists: its id and name.
+public struct AdminModelRef: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminModelRef(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var id: String
+  public var name: String
+
+  public init(
+    id: String,
+    name: String = ""
+  ) {
+    self.id = id
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+  }
+}
+
 /// A group a person is in.
 public struct AdminGroupRef: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public var description: String { "AdminGroupRef(<redacted>)" }
@@ -3712,6 +3746,13 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
   /// The settings were read but the groups weren't: [groups] is empty and
   /// says nothing about which groups the server has.
   public var groupsUnread: Bool
+  /// With the models config: the models the Open WebUI server itself
+  /// lists for this account (never the app's own: Direct connections,
+  /// Hermes, coding agents, a device's), the ones a model list may hold.
+  public var serverModels: [AdminModelRef]
+  /// The models config was read but the server's models weren't:
+  /// [serverModels] is empty and says nothing about them.
+  public var serverModelsUnread: Bool
   public var failure: AdminReadFailure?
 
   public init(
@@ -3720,6 +3761,8 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
     settings: [AdminSetting] = [],
     groups: [AdminGroupRef] = [],
     groupsUnread: Bool = false,
+    serverModels: [AdminModelRef] = [],
+    serverModelsUnread: Bool = false,
     failure: AdminReadFailure? = nil
   ) {
     self.accountId = accountId
@@ -3727,6 +3770,8 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
     self.settings = settings
     self.groups = groups
     self.groupsUnread = groupsUnread
+    self.serverModels = serverModels
+    self.serverModelsUnread = serverModelsUnread
     self.failure = failure
   }
 
@@ -3736,6 +3781,8 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
     case settings
     case groups
     case groupsUnread
+    case serverModels
+    case serverModelsUnread
     case failure
   }
 
@@ -3746,6 +3793,8 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
     self.settings = try container.decodeIfPresent([AdminSetting].self, forKey: .settings) ?? []
     self.groups = try container.decodeIfPresent([AdminGroupRef].self, forKey: .groups) ?? []
     self.groupsUnread = try container.decodeIfPresent(Bool.self, forKey: .groupsUnread) ?? false
+    self.serverModels = try container.decodeIfPresent([AdminModelRef].self, forKey: .serverModels) ?? []
+    self.serverModelsUnread = try container.decodeIfPresent(Bool.self, forKey: .serverModelsUnread) ?? false
     self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
   }
 
@@ -3756,6 +3805,8 @@ public struct AdminSettings: Codable, Equatable, Sendable, CustomStringConvertib
     try container.encode(self.settings, forKey: .settings)
     try container.encode(self.groups, forKey: .groups)
     try container.encode(self.groupsUnread, forKey: .groupsUnread)
+    try container.encode(self.serverModels, forKey: .serverModels)
+    try container.encode(self.serverModelsUnread, forKey: .serverModelsUnread)
     try container.encodeIfPresent(self.failure, forKey: .failure)
   }
 }
@@ -51324,6 +51375,7 @@ public enum Conformance {
     "AdminImportRow",
     "AdminImportRowKey",
     "AdminImportRowResult",
+    "AdminModelRef",
     "AdminPasswordChange",
     "AdminPermission",
     "AdminPermissionChange",
@@ -52123,6 +52175,7 @@ public enum Conformance {
     case "AdminImportRow": return try json.roundTrip(AdminImportRow.self)
     case "AdminImportRowKey": return try json.roundTrip(AdminImportRowKey.self)
     case "AdminImportRowResult": return try json.roundTrip(AdminImportRowResult.self)
+    case "AdminModelRef": return try json.roundTrip(AdminModelRef.self)
     case "AdminPasswordChange": return try json.roundTrip(AdminPasswordChange.self)
     case "AdminPermission": return try json.roundTrip(AdminPermission.self)
     case "AdminPermissionChange": return try json.roundTrip(AdminPermissionChange.self)

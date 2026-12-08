@@ -2647,9 +2647,8 @@
   "desktopAdminSettingsAskEncrypted": "進行中の暗号化された会話は、すべての人について終了します。サーバーはその内容を一切保存していません。",
   "desktopAdminAddModelEllipsis": "モデルを追加…",
   "desktopAdminModelNotAvailable": "{id}（利用不可）",
-  "desktopAdminDefaultModelsHelp": "新しいチャットはこれらのモデルで始まります。その人のグループに独自の既定モデルがある場合を除きます。",
-  "desktopAdminPinnedModelsHelp": "自分でモデルを固定していない全員のサイドバーに固定されます。",
+  "desktopAdminDefaultModelsHelp": "新しいチャットはこれらのモデルで始まります。グループの既定モデルはそのメンバーに対してこれらに代わり、本人の既定モデルはその両方に代わります。",
+  "desktopAdminPinnedModelsHelp": "Open WebUI の Web アプリは、自分でモデルを固定していない全員のサイドバーにこれらを固定します。",
   "desktopAdminModelsNone": "なし",
-  "desktopAdminGroupDefaultModelsNone": "サーバーの既定モデルを使います。",
-  "desktopAdminGroupDefaultModelsHelp": "メンバーはこれらのモデルで新しいチャットを始めます。該当するグループが複数ある場合は、最も深いグループのものが使われます。変更を保存すると、全メンバーの開いているアプリの接続が切れます。"
+  "desktopAdminGroupDefaultModelsHelp": "自分の既定モデルがないメンバーは、これらのモデルで新しいチャットを始めます。既定モデルのあるグループ（親グループを含む）に複数所属するメンバーには最も深いグループのものが使われ、ない場合はサーバーのものが使われます。変更を保存すると、全メンバーの開いているアプリの接続が切れます。"
 }

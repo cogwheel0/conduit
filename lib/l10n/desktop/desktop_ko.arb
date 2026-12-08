@@ -2647,9 +2647,8 @@
   "desktopAdminSettingsAskEncrypted": "진행 중인 암호화된 대화는 모두 모든 사람에게서 끝납니다. 서버는 대화 내용을 전혀 보관하지 않습니다.",
   "desktopAdminAddModelEllipsis": "모델 추가…",
   "desktopAdminModelNotAvailable": "{id} (사용할 수 없음)",
-  "desktopAdminDefaultModelsHelp": "새 채팅은 이 모델로 시작합니다. 해당 사용자의 그룹에 자체 기본 모델이 있으면 그 모델을 씁니다.",
-  "desktopAdminPinnedModelsHelp": "직접 모델을 고정하지 않은 모든 사용자의 사이드바에 고정됩니다.",
+  "desktopAdminDefaultModelsHelp": "새 채팅은 이 모델로 시작합니다. 그룹의 기본 모델은 해당 멤버에게 이 모델을 대신하고, 본인의 기본 모델은 둘 다를 대신합니다.",
+  "desktopAdminPinnedModelsHelp": "Open WebUI 웹 앱은 직접 모델을 고정하지 않은 모든 사용자의 사이드바에 이 모델을 고정합니다.",
   "desktopAdminModelsNone": "없음",
-  "desktopAdminGroupDefaultModelsNone": "서버의 기본 모델을 사용합니다.",
-  "desktopAdminGroupDefaultModelsHelp": "멤버는 이 모델로 새 채팅을 시작합니다. 해당하는 그룹이 여러 개면 가장 깊은 그룹의 모델을 씁니다. 변경을 저장하면 모든 멤버의 열린 앱 연결이 끊어집니다."
+  "desktopAdminGroupDefaultModelsHelp": "자신의 기본 모델이 없는 멤버는 이 모델로 새 채팅을 시작합니다. 기본 모델이 있는 그룹(상위 그룹 포함)에 여러 개 속한 멤버는 가장 깊은 그룹의 모델을 쓰고, 그런 그룹이 없으면 서버의 모델을 씁니다. 변경을 저장하면 모든 멤버의 열린 앱 연결이 끊어집니다."
 }

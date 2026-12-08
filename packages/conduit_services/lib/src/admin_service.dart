@@ -13,10 +13,12 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
+import 'package:conduit_core/features/tether/tether_offers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// `admin.*`: the Admin Panel of the Open WebUI account in use, through
@@ -702,6 +704,7 @@ final class AdminService {
     if (!_offered()) {
       return AdminSettings(
         accountId: q.accountId,
+        object: q.object,
         failure: AdminReadFailure.notAdmin,
       );
     }
@@ -787,13 +790,34 @@ final class AdminService {
           },
         ),
     ];
-    // The models config names no group: no groups read.
+    // The models config names no group: no groups read. Its lists are
+    // picked from the models the server lists itself, read now; a model a
+    // device offers through Tether is that person's, not the server's.
     if (object == AdminSettingsObject.models) {
-      return AdminSettings(
-        accountId: accountId,
-        object: object,
-        settings: settings,
-      );
+      try {
+        final models = await api.getModels(
+          includeHidden: true,
+          authSnapshot: snapshot,
+        );
+        _stillIn(accountId, session, api, snapshot);
+        return AdminSettings(
+          accountId: accountId,
+          object: object,
+          settings: settings,
+          serverModels: [
+            for (final m in models)
+              if (!isTetherModel(m)) AdminModelRef(id: m.id, name: m.name),
+          ],
+        );
+      } on DioException {
+        _stillIn(accountId, session, api, snapshot);
+        return AdminSettings(
+          accountId: accountId,
+          object: object,
+          settings: settings,
+          serverModelsUnread: true,
+        );
+      }
     }
     // No groups request to a server known to be older than 0.12, also when
     // that became known during the config read (an unknown version is

@@ -24,5 +24,7 @@
       "name": "Harbour Crew"
     }
   ],
-  "groupsUnread": false
+  "groupsUnread": false,
+  "serverModels": [],
+  "serverModelsUnread": false
 }

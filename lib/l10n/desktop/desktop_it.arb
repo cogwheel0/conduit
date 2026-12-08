@@ -2647,9 +2647,8 @@
   "desktopAdminSettingsAskEncrypted": "Ogni conversazione cifrata in corso viene chiusa per tutti. Il server non ne conserva alcun contenuto.",
   "desktopAdminAddModelEllipsis": "Aggiungi modello…",
   "desktopAdminModelNotAvailable": "{id} (non disponibile)",
-  "desktopAdminDefaultModelsHelp": "Le nuove chat iniziano con questi modelli, a meno che il gruppo della persona non abbia modelli predefiniti propri.",
-  "desktopAdminPinnedModelsHelp": "Fissati nella barra laterale di chi non ha fissato modelli propri.",
+  "desktopAdminDefaultModelsHelp": "Le nuove chat iniziano con questi modelli. I modelli predefiniti di un gruppo li sostituiscono per i suoi membri, e il modello predefinito di una persona sostituisce entrambi.",
+  "desktopAdminPinnedModelsHelp": "L’app web di Open WebUI li fissa nella barra laterale di chi non ha fissato modelli propri.",
   "desktopAdminModelsNone": "Nessuno",
-  "desktopAdminGroupDefaultModelsNone": "Usa i modelli predefiniti del server.",
-  "desktopAdminGroupDefaultModelsHelp": "I membri iniziano le nuove chat con questi modelli; in più gruppi di questo tipo valgono quelli del gruppo più interno. Salvare una modifica disconnette le app aperte di ogni membro."
+  "desktopAdminGroupDefaultModelsHelp": "I membri senza un modello predefinito proprio iniziano le nuove chat con questi. Per un membro di più gruppi con modelli predefiniti, gruppi superiori compresi, valgono quelli del gruppo più interno; senza nessuno, quelli del server. Salvare una modifica disconnette le app aperte di ogni membro."
 }

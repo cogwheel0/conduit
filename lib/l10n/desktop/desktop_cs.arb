@@ -2647,9 +2647,8 @@
   "desktopAdminSettingsAskEncrypted": "Každá probíhající šifrovaná konverzace skončí pro všechny. Server z jejího obsahu nic neuchovává.",
   "desktopAdminAddModelEllipsis": "Přidat model…",
   "desktopAdminModelNotAvailable": "{id} (není k dispozici)",
-  "desktopAdminDefaultModelsHelp": "Nové chaty začínají s těmito modely, pokud skupina dané osoby nemá vlastní výchozí modely.",
-  "desktopAdminPinnedModelsHelp": "Připnuté v postranním panelu každého, kdo si nepřipnul vlastní modely.",
+  "desktopAdminDefaultModelsHelp": "Nové chaty začínají s těmito modely. Výchozí modely skupiny je pro její členy nahrazují a vlastní výchozí model dané osoby nahrazuje obojí.",
+  "desktopAdminPinnedModelsHelp": "Webová aplikace Open WebUI je připne do postranního panelu každému, kdo si nepřipnul vlastní modely.",
   "desktopAdminModelsNone": "Žádné",
-  "desktopAdminGroupDefaultModelsNone": "Používá výchozí modely serveru.",
-  "desktopAdminGroupDefaultModelsHelp": "Členové začínají nové chaty s těmito modely; ve více takových skupinách platí modely nejhlubší skupiny. Uložení změny odpojí otevřené aplikace všech členů."
+  "desktopAdminGroupDefaultModelsHelp": "Členové bez vlastního výchozího modelu začínají nové chaty s těmito. U člena více skupin s výchozími modely, včetně nadřazených, platí modely nejhlubší skupiny; bez nich modely serveru. Uložení změny odpojí otevřené aplikace všech členů."
 }

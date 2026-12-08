@@ -2647,9 +2647,8 @@
   "desktopAdminSettingsAskEncrypted": "任何進行中的加密對話都會對所有人結束。伺服器不保留其任何內容。",
   "desktopAdminAddModelEllipsis": "新增模型…",
   "desktopAdminModelNotAvailable": "{id}（無法使用）",
-  "desktopAdminDefaultModelsHelp": "新聊天會使用這些模型開始，除非此人所在的群組有自己的預設模型。",
-  "desktopAdminPinnedModelsHelp": "固定在所有未自行固定模型的使用者的側邊欄中。",
+  "desktopAdminDefaultModelsHelp": "新聊天會使用這些模型開始。群組的預設模型會為其成員取代它們，而個人自己的預設模型會取代兩者。",
+  "desktopAdminPinnedModelsHelp": "Open WebUI 網頁版會將這些模型固定在所有未自行固定模型的使用者的側邊欄中。",
   "desktopAdminModelsNone": "無",
-  "desktopAdminGroupDefaultModelsNone": "使用伺服器的預設模型。",
-  "desktopAdminGroupDefaultModelsHelp": "成員會使用這些模型開始新聊天；屬於多個此類群組時，使用層級最深的群組的模型。儲存變更會中斷每位成員已開啟的應用程式的連線。"
+  "desktopAdminGroupDefaultModelsHelp": "沒有自己預設模型的成員會使用這些模型開始新聊天。成員屬於多個設有預設模型的群組（包括上層群組）時，使用層級最深的群組的模型；若沒有，則使用伺服器的。儲存變更會中斷每位成員已開啟的應用程式的連線。"
 }

@@ -2647,9 +2647,8 @@
   "desktopAdminSettingsAskEncrypted": "Toute conversation chiffrée en cours prend fin pour tout le monde. Le serveur n’en conserve aucun contenu.",
   "desktopAdminAddModelEllipsis": "Ajouter un modèle…",
   "desktopAdminModelNotAvailable": "{id} (indisponible)",
-  "desktopAdminDefaultModelsHelp": "Les nouvelles discussions commencent avec ces modèles, sauf si le groupe de la personne a ses propres modèles par défaut.",
-  "desktopAdminPinnedModelsHelp": "Épinglés dans la barre latérale de toute personne qui n’a pas épinglé ses propres modèles.",
+  "desktopAdminDefaultModelsHelp": "Les nouvelles discussions commencent avec ces modèles. Les modèles par défaut d’un groupe les remplacent pour ses membres, et le modèle par défaut propre à une personne remplace les deux.",
+  "desktopAdminPinnedModelsHelp": "L’application web d’Open WebUI les épingle dans la barre latérale de toute personne qui n’a pas épinglé ses propres modèles.",
   "desktopAdminModelsNone": "Aucun",
-  "desktopAdminGroupDefaultModelsNone": "Utilise les modèles par défaut du serveur.",
-  "desktopAdminGroupDefaultModelsHelp": "Les membres commencent leurs nouvelles discussions avec ces modèles ; dans plusieurs groupes de ce type, ceux du groupe le plus profond s’appliquent. Enregistrer une modification déconnecte les apps ouvertes de chaque membre."
+  "desktopAdminGroupDefaultModelsHelp": "Les membres sans modèle par défaut propre commencent leurs nouvelles discussions avec ceux-ci. Pour un membre de plusieurs groupes ayant des modèles par défaut, groupes parents compris, ceux du groupe le plus profond s’appliquent ; sans aucun, ceux du serveur. Enregistrer une modification déconnecte les apps ouvertes de chaque membre."
 }
