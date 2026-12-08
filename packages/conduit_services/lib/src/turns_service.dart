@@ -3671,6 +3671,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     Future<void> sending;
     try {
       sending = begin((handle) {
+        pending.handle = handle;
         pending.assistantMessageId = handle.assistantMessageId;
         pending.userMessageId ??= handle.userMessageId;
         _project(session);
@@ -3695,6 +3696,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // Only the turn this send started: one handed off to the outbox
         // has ended already, and the chat's turn may be a later one now.
         final turn = session.turn;
+        final own =
+            turn != null && !turn.finished && identical(turn.pending, pending);
+        // Its placeholder ends with the send, however it failed: the scope's
+        // transcript is what the chat is read as while it is open.
+        if ((own || !pending.started.isCompleted) &&
+            !session.scope.isDisposed) {
+          recoverFailedChatSend(session.scope.container, error, pending.handle);
+        }
         if (turn != null &&
             !turn.finished &&
             identical(turn.pending, pending)) {
@@ -6899,6 +6908,9 @@ final class _PendingTurn {
 
   /// The answer's id, once the core's send has made its placeholder.
   String? assistantMessageId;
+
+  /// The core's send's placeholder, once made.
+  ChatSendPlaceholderHandle? handle;
 
   /// The answers in the transcript before this turn, as they were; the turn
   /// is the answer that starts streaming, or that changed, since.
