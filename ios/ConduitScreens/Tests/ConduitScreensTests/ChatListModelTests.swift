@@ -1456,6 +1456,22 @@ extension ChatListModelTests {
     await settle()
     XCTAssertEqual(asks("k"), kitesAsked + 1)
     XCTAssertEqual(asks("n"), knotsAsked + 1)
+    // Also one whose last read had failed: the pull lets it be read again.
+    host.fail(Methods.ChatsFolder.self, .daemonUnavailable)
+    await model.refresh()
+    await settle()
+    host.answer(
+      Methods.ChatsFolder.self, FolderContents(folder: kites, chats: [chat("a", folderId: "k")]))
+    host.hold(Methods.FoldersDelete.self)
+    let failedAsked = asks("k")
+    let afterFailure = Task { await model.deleteFolder("k") }
+    await settle()
+    await model.refresh()
+    await settle()
+    host.release(Methods.FoldersDelete.self)
+    await afterFailure.value
+    await settle()
+    XCTAssertEqual(asks("k"), failedAsked + 1)
     host.answer(Methods.ChatsList.self, list(chats, folders: [kites, knots, tides]))
     changed()
     await model.settled()

@@ -836,6 +836,7 @@ public final class ChatListModel: ObservableObject {
         // again, and is asked again. The others stay as they were.
         if pulls != pullsThen || (filed[folder] ?? []) != (filedThen[folder] ?? []) {
           read.current = false
+          read.failed = false
         }
         reads[folder] = read
       }
