@@ -8445,6 +8445,6 @@
   "@desktopAdminModelsNone": {"description": "Admin Panel › Settings › Models: the only row of an empty model list (no model in it)."},
   "desktopAdminGroupDefaultModelsNone": "Uses the server’s default models.",
   "@desktopAdminGroupDefaultModelsNone": {"description": "Admin Panel › Groups › a group › General: the only row of the group's Default Models while it has none: its members use the server's default models."},
-  "desktopAdminGroupDefaultModelsHelp": "Members start new chats with these models; in several such groups, the deepest group’s are used. Saving a change reconnects every member’s open apps.",
-  "@desktopAdminGroupDefaultModelsHelp": {"description": "Admin Panel › Groups › a group › General: under the group's Default Models: members start new chats with these; with several such groups, the deepest group's are used; saving a change disconnects every member's open apps, which reconnect."}
+  "desktopAdminGroupDefaultModelsHelp": "Members start new chats with these models; in several such groups, the deepest group’s are used. Saving a change disconnects every member’s open apps.",
+  "@desktopAdminGroupDefaultModelsHelp": {"description": "Admin Panel › Groups › a group › General: under the group's Default Models: members start new chats with these; with several such groups, the deepest group's are used; saving a change disconnects every member's open apps (the server ends their live connections; say nothing about when they connect again)."}
 }

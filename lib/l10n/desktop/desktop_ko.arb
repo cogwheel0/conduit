@@ -2651,5 +2651,5 @@
   "desktopAdminPinnedModelsHelp": "직접 모델을 고정하지 않은 모든 사용자의 사이드바에 고정됩니다.",
   "desktopAdminModelsNone": "없음",
   "desktopAdminGroupDefaultModelsNone": "서버의 기본 모델을 사용합니다.",
-  "desktopAdminGroupDefaultModelsHelp": "멤버는 이 모델로 새 채팅을 시작합니다. 해당하는 그룹이 여러 개면 가장 깊은 그룹의 모델을 씁니다. 변경을 저장하면 모든 멤버의 열린 앱이 다시 연결됩니다."
+  "desktopAdminGroupDefaultModelsHelp": "멤버는 이 모델로 새 채팅을 시작합니다. 해당하는 그룹이 여러 개면 가장 깊은 그룹의 모델을 씁니다. 변경을 저장하면 모든 멤버의 열린 앱 연결이 끊어집니다."
 }

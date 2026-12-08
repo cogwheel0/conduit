@@ -2651,5 +2651,5 @@
   "desktopAdminPinnedModelsHelp": "Fissati nella barra laterale di chi non ha fissato modelli propri.",
   "desktopAdminModelsNone": "Nessuno",
   "desktopAdminGroupDefaultModelsNone": "Usa i modelli predefiniti del server.",
-  "desktopAdminGroupDefaultModelsHelp": "I membri iniziano le nuove chat con questi modelli; in più gruppi di questo tipo valgono quelli del gruppo più interno. Salvare una modifica ricollega le app aperte di ogni membro."
+  "desktopAdminGroupDefaultModelsHelp": "I membri iniziano le nuove chat con questi modelli; in più gruppi di questo tipo valgono quelli del gruppo più interno. Salvare una modifica disconnette le app aperte di ogni membro."
 }

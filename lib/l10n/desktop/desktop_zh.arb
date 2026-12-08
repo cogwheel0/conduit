@@ -2651,5 +2651,5 @@
   "desktopAdminPinnedModelsHelp": "固定在所有未自行固定模型的用户的侧边栏中。",
   "desktopAdminModelsNone": "无",
   "desktopAdminGroupDefaultModelsNone": "使用服务器的默认模型。",
-  "desktopAdminGroupDefaultModelsHelp": "成员会使用这些模型开始新聊天；属于多个此类群组时，使用层级最深的群组的模型。保存更改会使每位成员已打开的应用重新连接。"
+  "desktopAdminGroupDefaultModelsHelp": "成员会使用这些模型开始新聊天；属于多个此类群组时，使用层级最深的群组的模型。保存更改会断开每位成员已打开的应用的连接。"
 }

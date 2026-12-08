@@ -2651,5 +2651,5 @@
   "desktopAdminPinnedModelsHelp": "In der Seitenleiste aller angeheftet, die keine eigenen Modelle angeheftet haben.",
   "desktopAdminModelsNone": "Keine",
   "desktopAdminGroupDefaultModelsNone": "Nutzt die Standardmodelle des Servers.",
-  "desktopAdminGroupDefaultModelsHelp": "Mitglieder beginnen neue Chats mit diesen Modellen; bei mehreren solchen Gruppen gelten die der tiefsten Gruppe. Das Sichern einer Änderung verbindet die geöffneten Apps aller Mitglieder neu."
+  "desktopAdminGroupDefaultModelsHelp": "Mitglieder beginnen neue Chats mit diesen Modellen; bei mehreren solchen Gruppen gelten die der tiefsten Gruppe. Das Sichern einer Änderung trennt die geöffneten Apps aller Mitglieder."
 }

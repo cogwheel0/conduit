@@ -2651,5 +2651,5 @@
   "desktopAdminPinnedModelsHelp": "Připnuté v postranním panelu každého, kdo si nepřipnul vlastní modely.",
   "desktopAdminModelsNone": "Žádné",
   "desktopAdminGroupDefaultModelsNone": "Používá výchozí modely serveru.",
-  "desktopAdminGroupDefaultModelsHelp": "Členové začínají nové chaty s těmito modely; ve více takových skupinách platí modely nejhlubší skupiny. Uložení změny znovu připojí otevřené aplikace všech členů."
+  "desktopAdminGroupDefaultModelsHelp": "Členové začínají nové chaty s těmito modely; ve více takových skupinách platí modely nejhlubší skupiny. Uložení změny odpojí otevřené aplikace všech členů."
 }

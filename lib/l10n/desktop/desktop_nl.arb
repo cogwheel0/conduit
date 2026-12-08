@@ -2651,5 +2651,5 @@
   "desktopAdminPinnedModelsHelp": "Vastgezet in de zijbalk van iedereen die zelf geen modellen heeft vastgezet.",
   "desktopAdminModelsNone": "Geen",
   "desktopAdminGroupDefaultModelsNone": "Gebruikt de standaardmodellen van de server.",
-  "desktopAdminGroupDefaultModelsHelp": "Leden beginnen nieuwe chats met deze modellen; bij meerdere zulke groepen gelden die van de diepste groep. Een wijziging bewaren verbindt de geopende apps van elk lid opnieuw."
+  "desktopAdminGroupDefaultModelsHelp": "Leden beginnen nieuwe chats met deze modellen; bij meerdere zulke groepen gelden die van de diepste groep. Een wijziging bewaren verbreekt de verbinding van de geopende apps van elk lid."
 }

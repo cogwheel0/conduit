@@ -2651,5 +2651,5 @@
   "desktopAdminPinnedModelsHelp": "Pripnuté na bočnom paneli každého, kto si nepripol vlastné modely.",
   "desktopAdminModelsNone": "Žiadne",
   "desktopAdminGroupDefaultModelsNone": "Používa predvolené modely servera.",
-  "desktopAdminGroupDefaultModelsHelp": "Členovia začínajú nové chaty s týmito modelmi; vo viacerých takých skupinách platia modely najhlbšej skupiny. Uloženie zmeny znova pripojí otvorené aplikácie všetkých členov."
+  "desktopAdminGroupDefaultModelsHelp": "Členovia začínajú nové chaty s týmito modelmi; vo viacerých takých skupinách platia modely najhlbšej skupiny. Uloženie zmeny odpojí otvorené aplikácie všetkých členov."
 }

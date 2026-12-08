@@ -2651,5 +2651,5 @@
   "desktopAdminPinnedModelsHelp": "自分でモデルを固定していない全員のサイドバーに固定されます。",
   "desktopAdminModelsNone": "なし",
   "desktopAdminGroupDefaultModelsNone": "サーバーの既定モデルを使います。",
-  "desktopAdminGroupDefaultModelsHelp": "メンバーはこれらのモデルで新しいチャットを始めます。該当するグループが複数ある場合は、最も深いグループのものが使われます。変更を保存すると、全メンバーの開いているアプリが再接続されます。"
+  "desktopAdminGroupDefaultModelsHelp": "メンバーはこれらのモデルで新しいチャットを始めます。該当するグループが複数ある場合は、最も深いグループのものが使われます。変更を保存すると、全メンバーの開いているアプリの接続が切れます。"
 }
