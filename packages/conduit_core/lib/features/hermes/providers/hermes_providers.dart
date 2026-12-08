@@ -3861,9 +3861,16 @@ class HermesSessionsController
   }
 }
 
+// Riverpod's default retry, and the daemon's on a dropped connection, read
+// a list ten more times over 38 s while a pull, or a first load, waits on
+// the last: a stopped gateway took that long to say so. A pull, and each
+// change that invalidates the list, is the retry.
+Duration? _doNotRetryHermesListRead(int retryCount, Object error) => null;
+
 final hermesSessionsProvider =
     AsyncNotifierProvider<HermesSessionsController, List<HermesSessionSummary>>(
       HermesSessionsController.new,
+      retry: _doNotRetryHermesListRead,
     );
 
 /// How many set-aside chats are looked up at once on a server that cannot
@@ -3981,7 +3988,7 @@ final hermesArchivedSessionsProvider =
         for (final session in _hermesSessionSummaries(raw))
           if (session.archived && !session.hidden) session,
       ]);
-    });
+    }, retry: _doNotRetryHermesListRead);
 
 /// Hermes sessions hidden from this device that are still hidden, newest
 /// first. Hermes lists no hidden sessions (Bot Mode keeps its own chats
