@@ -244,6 +244,12 @@ final class HermesRoomsService implements HermesBotChats {
       description: bot.description,
       preview: bot.preview,
       sessionId: sessionId ?? opened ?? bot.chatSessionId,
+      sessionIds: <String>{
+        ?sessionId,
+        ?opened,
+        ?bot.chatSessionId,
+        ...bot.chatSessionIds,
+      }.toList(),
       hasAvatar: bot.hasAvatar,
       shape: bot.avatarShape,
       color: bot.avatarColor,
@@ -276,6 +282,16 @@ final class HermesRoomsService implements HermesBotChats {
     connection.stillCurrent(began);
     _lastList = list;
     return list;
+  }
+
+  /// Window [sessionId] stops following the list (`hermes.rooms.unlist`):
+  /// the reads every [kHermesRoomListInterval] stop with the last window.
+  void unlist(String sessionId) {
+    _listWindows.remove(sessionId);
+    if (_listWindows.isEmpty) {
+      _listTimer?.cancel();
+      _listTimer = null;
+    }
   }
 
   /// Reads the list again and tells the windows when it changed.
@@ -464,11 +480,7 @@ final class HermesRoomsService implements HermesBotChats {
 
   /// A window went away: it shows no room and lists none any more.
   void forgetWindow(String sessionId) {
-    _listWindows.remove(sessionId);
-    if (_listWindows.isEmpty) {
-      _listTimer?.cancel();
-      _listTimer = null;
-    }
+    unlist(sessionId);
     for (final watch in _watches.values.toList()) {
       if (watch.windows.remove(sessionId)) _left(watch);
     }

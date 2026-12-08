@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.128.0",
+  "protocolVersion": "1.129.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.128.0",
+  "protocolVersion": "1.129.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -3354,6 +3354,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "bot": {
     "name": "fern",
     "title": "Fern",
+    "sessionIds": [],
     "hasAvatar": false,
     "shape": "cloud",
     "color": "#8b5cf6"
@@ -3367,6 +3368,10 @@ const Map<String, String> protocolGoldens = <String, String>{
   "description": "Keeps the greenhouse log",
   "preview": "Watered the tomatoes",
   "sessionId": "bc-7",
+  "sessionIds": [
+    "bc-7",
+    "bc-3"
+  ],
   "hasAvatar": true,
   "shape": "hexagon",
   "color": "#0ea5e9",
@@ -3380,6 +3385,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "name": "fern",
       "title": "Fern",
+      "sessionIds": [],
       "hasAvatar": false,
       "shape": "squircle",
       "color": "#8b5cf6"
@@ -3387,6 +3393,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "name": "moss",
       "title": "Moss",
+      "sessionIds": [],
       "hasAvatar": false,
       "shape": "drop",
       "color": "#8b5cf6"
@@ -7111,7 +7118,9 @@ const Map<String, String> protocolGoldens = <String, String>{
   "uiFontSize": 14,
   "drawerShowPinned": true,
   "drawerShowFolders": true,
-  "drawerShowRecent": true
+  "drawerShowRecent": true,
+  "hermesShowBots": true,
+  "hermesShowRooms": true
 }''',
 
   'appPreferencesFull': r'''
@@ -7122,7 +7131,9 @@ const Map<String, String> protocolGoldens = <String, String>{
   "localeCode": "zh-Hant",
   "drawerShowPinned": false,
   "drawerShowFolders": true,
-  "drawerShowRecent": false
+  "drawerShowRecent": false,
+  "hermesShowBots": false,
+  "hermesShowRooms": true
 }''',
 
   'appPreferencesPatch': r'''
@@ -7130,7 +7141,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "themePaletteId": "claude",
   "uiFontSize": 15,
   "clearLocaleCode": true,
-  "drawerShowFolders": false
+  "drawerShowFolders": false,
+  "hermesShowRooms": false
 }''',
 
   'okResult': r'''

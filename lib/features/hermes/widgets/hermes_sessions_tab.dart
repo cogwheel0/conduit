@@ -21,6 +21,8 @@ import '../../navigation/widgets/chats_drawer.dart'
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
+import 'package:conduit_core/features/hermes/models/hermes_job.dart'
+    show HermesSchedulesSummaryKind, hermesJobsOffered, hermesSchedulesSummary;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
@@ -111,7 +113,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     );
     final searching = _query.isNotEmpty;
     final caps = ref.watch(hermesCapabilitiesProvider).asData?.value;
-    final showJobs = caps?.jobs ?? true;
+    final showJobs = hermesJobsOffered(caps);
     final sessionsAsync = ref.watch(hermesSessionsProvider);
 
     // The sidebar tab host has no Material ancestor; provide a transparent one
@@ -434,18 +436,21 @@ class _ScheduledAgentsTile extends ConsumerWidget {
     final jobsAsync = ref.watch(hermesJobsProvider);
     final jobs = jobsAsync.value;
     final count = jobs?.length;
-    final activeCount = jobs?.where((job) => job.enabled).length;
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
-    final subtitle = switch ((count, activeCount, jobsAsync)) {
-      (null, _, AsyncLoading()) => l10n.hermesSchedulesLoading,
-      (null, _, AsyncError()) => l10n.hermesSchedulesUnavailable,
-      (0, _, _) => l10n.hermesNoSchedulesYet,
-      (final int total, final int active, _) => l10n.hermesSchedulesSummary(
-        active,
-        total,
+    final summary = hermesSchedulesSummary(
+      jobs,
+      loading: jobsAsync.isLoading,
+      failed: jobsAsync.hasError,
+    );
+    final subtitle = switch (summary.kind) {
+      HermesSchedulesSummaryKind.loading => l10n.hermesSchedulesLoading,
+      HermesSchedulesSummaryKind.unavailable => l10n.hermesSchedulesUnavailable,
+      HermesSchedulesSummaryKind.none => l10n.hermesNoSchedulesYet,
+      HermesSchedulesSummaryKind.active => l10n.hermesSchedulesSummary(
+        summary.active,
+        summary.total,
       ),
-      _ => l10n.hermesReviewSchedules,
     };
 
     return Padding(

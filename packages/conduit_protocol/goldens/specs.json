@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.128.0",
+  "protocolVersion": "1.129.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -2259,6 +2259,11 @@
     {
       "name": "hermes.rooms.unwatch",
       "params": "HermesRoomRef",
+      "result": "OkResult"
+    },
+    {
+      "name": "hermes.rooms.unlist",
+      "params": null,
       "result": "OkResult"
     },
     {

@@ -244,6 +244,7 @@ void main() {
     );
     addTearDown(router.dispose);
     NavigationService.attachRouter(router);
+    addTearDown(NavigationService.detachRouter);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -316,6 +317,7 @@ void main() {
       );
       addTearDown(router.dispose);
       NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -702,6 +704,7 @@ void main() {
       );
       addTearDown(router.dispose);
       NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -915,6 +918,7 @@ void main() {
       );
       addTearDown(router.dispose);
       NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -983,6 +987,7 @@ void main() {
     );
     addTearDown(router.dispose);
     NavigationService.attachRouter(router);
+    addTearDown(NavigationService.detachRouter);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -1060,6 +1065,7 @@ void main() {
       );
       addTearDown(router.dispose);
       NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
 
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -1162,6 +1168,7 @@ void main() {
         );
         addTearDown(router.dispose);
         NavigationService.attachRouter(router);
+        addTearDown(NavigationService.detachRouter);
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -1233,6 +1240,7 @@ void main() {
         );
         addTearDown(router.dispose);
         NavigationService.attachRouter(router);
+        addTearDown(NavigationService.detachRouter);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
@@ -1429,6 +1437,7 @@ void main() {
     );
     addTearDown(router.dispose);
     NavigationService.attachRouter(router);
+    addTearDown(NavigationService.detachRouter);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -1517,6 +1526,469 @@ void main() {
       ).length.equals(1);
     },
   );
+
+  testWidgets('the drawer opens a bot by its name as its row does; a bot '
+      'not on the roster does not open', (tester) async {
+    final l10n = AppLocalizationsEn();
+    final bot = HermesBot.fromJson({
+      'name': 'researcher',
+      'ui_meta': {
+        'hermes-bots': {'title': 'Research'},
+      },
+      'canonical_session': {'id': 'bot-root-1'},
+    })!;
+    final service = _scriptedBotDesktopService(
+      resumeError: const {
+        'code': 4001,
+        'message': 'profile_mismatch',
+        'data': {'reason': 'profile_mismatch'},
+      },
+    );
+    addTearDown(service.close);
+    final container = ProviderContainer(
+      retry: (retryCount, error) => null,
+      overrides: [
+        hermesApiServiceProvider.overrideWithValue(service),
+        hermesBotsProvider.overrideWith((ref) async => [bot]),
+      ],
+    );
+    addTearDown(container.dispose);
+    late BuildContext actionContext;
+    late WidgetRef widgetRef;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, child) {
+                actionContext = context;
+                widgetRef = ref;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    check(
+      await openHermesBot(actionContext, widgetRef, 'nobody'),
+    ).isNull();
+    final refused = openHermesBot(actionContext, widgetRef, 'researcher');
+    await tester.pumpAndSettle();
+    check(await refused).equals(HermesSessionOpenOutcome.failed);
+    check(
+      find.text(
+        l10n.hermesSessionLoadFailedDetail('profile_mismatch (4001)'),
+      ).evaluate(),
+    ).length.equals(1);
+  });
+
+  testWidgets('a Bot Chat that breaks while it opens says so, as the bot '
+      'row did', (tester) async {
+    final l10n = AppLocalizationsEn();
+    final bot = HermesBot.fromJson({
+      'name': 'researcher',
+      'ui_meta': {
+        'hermes-bots': {'title': 'Research'},
+      },
+    })!;
+    final service = _scriptedBotDesktopService();
+    addTearDown(service.close);
+    final container = ProviderContainer(
+      retry: (retryCount, error) => null,
+      overrides: [
+        secureStorageProvider.overrideWithValue(FlutterSecureKeyValueStore()),
+        hermesApiServiceProvider.overrideWithValue(service),
+        hermesConfigProvider.overrideWith(
+          () => _BreaksInsideTheOpen(service.config),
+        ),
+        modelsProvider.overrideWith(_FailingModels.new),
+        authStateManagerProvider.overrideWith(_SignedOutAuthStateManager.new),
+        reviewerModeProvider.overrideWithValue(false),
+      ],
+    );
+    addTearDown(container.dispose);
+    late BuildContext actionContext;
+    late WidgetRef widgetRef;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, child) {
+                actionContext = context;
+                widgetRef = ref;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final opened = openHermesBotChat(actionContext, widgetRef, bot);
+    await tester.pumpAndSettle();
+
+    check(await opened).equals(HermesSessionOpenOutcome.failed);
+    check(
+      find.text(l10n.hermesSessionLoadFailed).evaluate(),
+    ).length.equals(1);
+  });
+
+  group('the latest Hermes pick wins', () {
+    const bot = HermesBot(
+      name: 'researcher',
+      title: 'Research',
+      chatSessionId: 'bot-root-1',
+      hasAvatar: true,
+    );
+    late Completer<String?> picture;
+    late Completer<List<HermesBot>> roster;
+    late ProviderContainer container;
+    late BuildContext actionContext;
+    late WidgetRef widgetRef;
+    late List<HermesDesktopApiService> inUse;
+
+    /// A gateway whose bot's picture and roster are read when the test
+    /// says, and an app that can open what they resolve. A gateway that
+    /// [refuses] turns the Bot Chat away; with [admitsNoOpen] a connection
+    /// edit is under way.
+    Future<void> pump(
+      WidgetTester tester, {
+      bool refuses = false,
+      bool admitsNoOpen = false,
+    }) async {
+      picture = Completer<String?>();
+      roster = Completer<List<HermesBot>>();
+      final service = _scriptedBotDesktopService(
+        resumeError: refuses
+            ? const {
+                'code': 4001,
+                'message': 'profile_mismatch',
+                'data': {'reason': 'profile_mismatch'},
+              }
+            : null,
+      );
+      addTearDown(service.close);
+      inUse = [service];
+      container = ProviderContainer(
+        retry: (retryCount, error) => null,
+        overrides: [
+          secureStorageProvider.overrideWithValue(
+            FlutterSecureKeyValueStore(),
+          ),
+          hermesApiServiceProvider.overrideWith((ref) => inUse.single),
+          if (admitsNoOpen)
+            hermesConfigProvider.overrideWith(
+              () => _AdmitsNoOpen(service.config),
+            ),
+          hermesBotAvatarProvider.overrideWith((ref, name) => picture.future),
+          hermesBotsProvider.overrideWith((ref) => roster.future),
+          modelsProvider.overrideWith(_FailingModels.new),
+          authStateManagerProvider.overrideWith(
+            _SignedOutAuthStateManager.new,
+          ),
+          reviewerModeProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            // Under the app's localizations, as a sidebar row is.
+            builder: (context, state) => Consumer(
+              builder: (context, ref, child) {
+                actionContext = context;
+                widgetRef = ref;
+                return const Scaffold(body: SizedBox.shrink());
+              },
+            ),
+          ),
+          GoRoute(
+            path: Routes.chat,
+            builder: (context, state) =>
+                const Scaffold(body: SizedBox.shrink()),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            routerConfig: router,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    /// Another session's open beginning, as `openHermesSessionReading`
+    /// begins one.
+    ({int epoch, CancelToken cancelToken}) sessionOpenBegins() =>
+        container.read(hermesSessionNavigationEpochProvider.notifier).beginOpen();
+
+    /// A session row's open loading: begun and marked as opening, as
+    /// `openHermesSessionReading` does.
+    ({int epoch, CancelToken cancelToken}) sessionRowLoads(String id) {
+      final open = sessionOpenBegins();
+      container.read(hermesOpeningSessionIdProvider.notifier).set(id);
+      return open;
+    }
+
+    /// The session row's read ending, cancelled, as its `finally` ends it.
+    void sessionRowEnds(({int epoch, CancelToken cancelToken}) open) {
+      final navigation = container.read(
+        hermesSessionNavigationEpochProvider.notifier,
+      );
+      navigation.finishOpen(open.cancelToken);
+      if (!navigation.openInFlight) {
+        container.read(hermesOpeningSessionIdProvider.notifier).set(null);
+      }
+    }
+
+    String? spinning() => container.read(hermesOpeningSessionIdProvider);
+
+    testWidgets('a session row loading, then a bot whose chat is refused: '
+        'the row stops spinning', (tester) async {
+      await pump(tester, refuses: true);
+      final row = sessionRowLoads('older-1');
+      final opening = openHermesBotChat(actionContext, widgetRef, bot);
+      // The row's read, cancelled by the bot, ends while the bot resolves.
+      sessionRowEnds(row);
+      check(spinning()).equals('older-1');
+      await tester.pumpAndSettle();
+
+      check(await opening).equals(HermesSessionOpenOutcome.failed);
+      check(spinning()).isNull();
+    });
+
+    testWidgets('a session row loading, then a bot whose open is not '
+        'admitted: the row stops spinning', (tester) async {
+      await pump(tester, admitsNoOpen: true);
+      picture.complete(null);
+      final row = sessionRowLoads('older-1');
+      final opening = openHermesBotChat(actionContext, widgetRef, bot);
+      sessionRowEnds(row);
+      await tester.pumpAndSettle();
+
+      check(await opening).equals(HermesSessionOpenOutcome.failed);
+      check(spinning()).isNull();
+    });
+
+    testWidgets('a bot whose chat is refused after a newer pick, or once it '
+        'is no longer wanted, gives way without saying so', (tester) async {
+      await pump(tester, refuses: true);
+      final refusal = find.text(
+        AppLocalizationsEn().hermesSessionLoadFailedDetail(
+          'profile_mismatch (4001)',
+        ),
+      );
+      final picked = openHermesBotChat(actionContext, widgetRef, bot);
+      sessionOpenBegins();
+      await tester.pumpAndSettle();
+      check(await picked).equals(HermesSessionOpenOutcome.overtaken);
+      check(refusal.evaluate()).isEmpty();
+
+      final left = openHermesBotChat(
+        actionContext,
+        widgetRef,
+        bot,
+        stillWanted: () => false,
+      );
+      await tester.pumpAndSettle();
+      check(await left).equals(HermesSessionOpenOutcome.overtaken);
+      check(refusal.evaluate()).isEmpty();
+    });
+
+    testWidgets('named by the drawer, a lookup the person has left gives '
+        'way when the roster read fails or has no such bot', (tester) async {
+      await pump(tester);
+      final failed = openHermesBot(actionContext, widgetRef, 'researcher');
+      sessionOpenBegins();
+      roster.completeError(StateError('gateway went away'));
+      await tester.pumpAndSettle();
+      check(await failed).equals(HermesSessionOpenOutcome.overtaken);
+
+      roster = Completer<List<HermesBot>>();
+      container.invalidate(hermesBotsProvider);
+      final missing = openHermesBot(
+        actionContext,
+        widgetRef,
+        'nobody',
+        stillWanted: () => false,
+      );
+      roster.complete([bot]);
+      await tester.pumpAndSettle();
+      check(await missing).equals(HermesSessionOpenOutcome.overtaken);
+    });
+
+    testWidgets('a session row loading, then the drawer names a bot the '
+        'roster does not have, or one on a connection that went: the row '
+        'stops spinning', (tester) async {
+      await pump(tester);
+      picture.complete(null);
+      var row = sessionRowLoads('older-1');
+      final missing = openHermesBot(actionContext, widgetRef, 'nobody');
+      sessionRowEnds(row);
+      roster.complete([bot]);
+      await tester.pumpAndSettle();
+      check(await missing).isNull();
+      check(spinning()).isNull();
+
+      // The roster is held again; another connection comes in meanwhile.
+      roster = Completer<List<HermesBot>>();
+      container.invalidate(hermesBotsProvider);
+      row = sessionRowLoads('older-2');
+      final moved = openHermesBot(actionContext, widgetRef, 'researcher');
+      sessionRowEnds(row);
+      final other = _scriptedBotDesktopService();
+      addTearDown(other.close);
+      inUse[0] = other;
+      container.invalidate(hermesApiServiceProvider);
+      roster.complete([bot]);
+      await tester.pumpAndSettle();
+      check(await moved).equals(HermesSessionOpenOutcome.overtaken);
+      check(spinning()).isNull();
+    });
+
+    testWidgets('a bot tapped, then a session: the bot gives way', (
+      tester,
+    ) async {
+      await pump(tester);
+      final opening = openHermesBotChat(actionContext, widgetRef, bot);
+      await tester.pump();
+      final session = sessionOpenBegins();
+      picture.complete(null);
+      await tester.pumpAndSettle();
+
+      check(await opening).equals(HermesSessionOpenOutcome.overtaken);
+      check(container.read(activeConversationProvider)).isNull();
+      check(session.cancelToken.isCancelled).isFalse();
+    });
+
+    testWidgets('a session loading, then a bot tapped: the session\'s read '
+        'is cancelled and the bot opens', (tester) async {
+      await pump(tester);
+      final older = sessionOpenBegins();
+      final opening = openHermesBotChat(actionContext, widgetRef, bot);
+      await tester.pump();
+      check(older.cancelToken.isCancelled).isTrue();
+      picture.complete(null);
+      await tester.pumpAndSettle();
+
+      check(await opening).equals(HermesSessionOpenOutcome.opened);
+      check(
+        container.read(activeConversationProvider)?.id,
+      ).equals('local:hermes_bot-root-1');
+    });
+
+    testWidgets('named by the drawer, as the drawer asks it (still wanted '
+        'while Flutter shows the same), the bot is the latest pick across '
+        'the roster read', (tester) async {
+      await pump(tester);
+      picture.complete(null);
+      final shownAsked = container.read(activeConversationProvider)?.id;
+      bool stillWanted() =>
+          container.read(activeConversationProvider)?.id == shownAsked;
+
+      // A session loading, then the bot named: the bot opens.
+      final older = sessionOpenBegins();
+      final byName = openHermesBot(
+        actionContext,
+        widgetRef,
+        'researcher',
+        stillWanted: stillWanted,
+      );
+      await tester.pump();
+      check(older.cancelToken.isCancelled).isTrue();
+      roster.complete([bot]);
+      await tester.pumpAndSettle();
+      check(await byName).equals(HermesSessionOpenOutcome.opened);
+      check(
+        container.read(activeConversationProvider)?.id,
+      ).equals('local:hermes_bot-root-1');
+    });
+
+    testWidgets('named by the drawer, then a session picked during the '
+        'roster read: the bot gives way', (tester) async {
+      await pump(tester);
+      picture.complete(null);
+      final byName = openHermesBot(actionContext, widgetRef, 'researcher');
+      await tester.pump();
+      sessionOpenBegins();
+      roster.complete([bot]);
+      await tester.pumpAndSettle();
+      check(await byName).equals(HermesSessionOpenOutcome.overtaken);
+      check(container.read(activeConversationProvider)).isNull();
+    });
+  });
+
+  testWidgets('a bot named by the drawer is looked up on the roster of the '
+      'connection in use, not the one before it', (tester) async {
+    const bot = HermesBot(name: 'researcher', title: 'Research');
+    final first = _scriptedBotDesktopService();
+    addTearDown(first.close);
+    final second = _scriptedBotDesktopService();
+    addTearDown(second.close);
+    final inUse = [first];
+    final container = ProviderContainer(
+      retry: (retryCount, error) => null,
+      overrides: [
+        hermesApiServiceProvider.overrideWith((ref) => inUse.single),
+        hermesBotsProvider.overrideWith((ref) async {
+          // The first connection has the bot; the second has none.
+          return identical(ref.watch(hermesApiServiceProvider), first)
+              ? [bot]
+              : const <HermesBot>[];
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    late BuildContext actionContext;
+    late WidgetRef widgetRef;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, child) {
+                actionContext = context;
+                widgetRef = ref;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // The first connection's roster is held, then the second comes in.
+    await container.read(hermesBotsProvider.future);
+    inUse[0] = second;
+    container.invalidate(hermesApiServiceProvider);
+
+    final byName = openHermesBot(actionContext, widgetRef, 'researcher');
+    await tester.pumpAndSettle();
+    check(await byName).isNull();
+  });
 
   testWidgets(
     'HermesSessionTile opens on the latest tail page, shows loading state, and cancels on switch',
@@ -1688,8 +2160,9 @@ void main() {
           ),
         ],
       );
-      NavigationService.attachRouter(router);
       addTearDown(router.dispose);
+      NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
 
       final container = ProviderContainer(
         overrides: [
@@ -1799,7 +2272,7 @@ final class _TileStatusAdapter implements HttpClientAdapter {
 }
 
 HermesDesktopApiService _scriptedBotDesktopService({
-  required Map<String, Object?> resumeError,
+  Map<String, Object?>? resumeError,
 }) => HermesDesktopApiService(
   config: HermesConfig(
     enabled: true,
@@ -1840,9 +2313,24 @@ HermesDesktopApiService _scriptedBotDesktopService({
         final method = frame['method'];
         if (id == null) return;
         if (method == 'session.resume') {
+          final params = frame['params'] as Map<String, dynamic>;
+          final sid = params['session_id']?.toString() ?? 'bot-chat-1';
           scheduleMicrotask(
             () => incoming.add(
-              jsonEncode({'jsonrpc': '2.0', 'id': id, 'error': resumeError}),
+              jsonEncode({
+                'jsonrpc': '2.0',
+                'id': id,
+                if (resumeError != null)
+                  'error': resumeError
+                else
+                  'result': {
+                    'session_id': sid,
+                    'stored_session_id': sid,
+                    'running': false,
+                    'messages': const <Object?>[],
+                    'info': {'desktop_protocol': 2},
+                  },
+              }),
             ),
           );
           return;
@@ -1958,6 +2446,23 @@ class _FixedHermesConfigController extends HermesConfigController {
 
   @override
   HermesConfig build() => initialConfig;
+}
+
+/// Breaks once a Bot Chat has resolved and its open has begun, as a
+/// transcript the mapper cannot take breaks it.
+class _BreaksInsideTheOpen extends _FixedHermesConfigController {
+  _BreaksInsideTheOpen(super.initialConfig);
+
+  @override
+  String documentTrustPrincipalId() => throw StateError('socket closed');
+}
+
+/// A connection edit under way: no session action is admitted.
+class _AdmitsNoOpen extends _FixedHermesConfigController {
+  _AdmitsNoOpen(super.initialConfig);
+
+  @override
+  int? captureSessionActionAdmission() => null;
 }
 
 class _SeededSelectedModel extends SelectedModel {

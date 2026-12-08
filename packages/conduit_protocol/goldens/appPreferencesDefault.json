@@ -4,5 +4,7 @@
   "uiFontSize": 14,
   "drawerShowPinned": true,
   "drawerShowFolders": true,
-  "drawerShowRecent": true
+  "drawerShowRecent": true,
+  "hermesShowBots": true,
+  "hermesShowRooms": true
 }
