@@ -493,6 +493,47 @@ void main() {
       ),
     );
     expect(await admin.gatewayFallbacks(), const HermesGatewayFallbacksDto());
+
+    // The background tasks, the same way, for a change and the reset.
+    for (final send in <Future<Object?> Function(String?)>[
+      (c) => admin.setGatewayTask(
+        HermesGatewayTaskSet(task: 'vision', connection: c),
+      ),
+      (c) =>
+          admin.useMainModelForAllTasks(HermesGatewayTasksReset(connection: c)),
+    ]) {
+      await expectLater(
+        send(null),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.args['reason'],
+            'reason',
+            'connectionRequired',
+          ),
+        ),
+      );
+      await expectLater(
+        send('$now-before'),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
+      await expectLater(
+        send(now),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.unsupported,
+          ),
+        ),
+      );
+    }
+    expect(await admin.gatewayTasks(), const HermesGatewayTasksDto());
   });
 
   test('a dashboard sign-in is kept once the dashboard accepts it', () async {

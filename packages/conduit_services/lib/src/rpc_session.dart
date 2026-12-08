@@ -1568,6 +1568,18 @@ class RpcSession {
       (r) => _need(_hermesAdmin).setGatewayFallbacks(r),
     );
     _on(
+      ConduitMethodSpecs.hermesGatewayTasksGet,
+      (_) => _need(_hermesAdmin).gatewayTasks(),
+    );
+    _on(
+      ConduitMethodSpecs.hermesGatewayTasksSet,
+      (r) => _need(_hermesAdmin).setGatewayTask(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesGatewayTasksUseMainForAll,
+      (r) => _need(_hermesAdmin).useMainModelForAllTasks(r),
+    );
+    _on(
       ConduitMethodSpecs.hermesJobsRuns,
       (p) => _need(_hermesAdmin).jobRuns(p.id, connection: p.connection),
     );

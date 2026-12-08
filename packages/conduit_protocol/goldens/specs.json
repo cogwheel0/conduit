@@ -2032,6 +2032,21 @@
       "result": "HermesGatewayFallbacksChange"
     },
     {
+      "name": "hermes.gatewayTasks.get",
+      "params": null,
+      "result": "HermesGatewayTasksDto"
+    },
+    {
+      "name": "hermes.gatewayTasks.set",
+      "params": "HermesGatewayTaskSet",
+      "result": "HermesGatewayTasksChange"
+    },
+    {
+      "name": "hermes.gatewayTasks.useMainForAll",
+      "params": "HermesGatewayTasksReset",
+      "result": "HermesGatewayTasksChange"
+    },
+    {
       "name": "hermes.jobs.runs",
       "params": "HermesJobRef",
       "result": "HermesSessions"

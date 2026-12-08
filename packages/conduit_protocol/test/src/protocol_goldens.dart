@@ -4232,6 +4232,129 @@ const Map<String, String> protocolGoldens = <String, String>{
   "reason": "changedElsewhere"
 }''',
 
+  'hermesGatewayTasksDto': r'''
+{
+  "available": true,
+  "tasks": [
+    {
+      "task": "vision",
+      "plugin": false,
+      "route": {},
+      "onMainRoute": true
+    },
+    {
+      "task": "compression",
+      "plugin": false,
+      "route": {
+        "choice": {
+          "provider": "lumen-ai",
+          "model": "lumen-7b"
+        },
+        "effort": "high"
+      },
+      "onMainRoute": false
+    },
+    {
+      "task": "demo_digest",
+      "label": "Daily Digest",
+      "plugin": true,
+      "inheritsFrom": "compression",
+      "route": {},
+      "onMainRoute": true
+    }
+  ]
+}''',
+
+  'hermesGatewayTasksUnavailable': r'''
+{
+  "available": false,
+  "tasks": []
+}''',
+
+  'hermesTaskRouteDto': r'''
+{
+  "choice": {
+    "provider": "harbor-labs",
+    "model": "kestrel-mini"
+  },
+  "effort": "minimal"
+}''',
+
+  'hermesGatewayTaskDto': r'''
+{
+  "task": "demo_digest",
+  "label": "Daily Digest",
+  "plugin": true,
+  "route": {
+    "effort": "low"
+  },
+  "onMainRoute": true
+}''',
+
+  'hermesGatewayTaskSet': r'''
+{
+  "task": "title_generation",
+  "target": {
+    "choice": {
+      "provider": "harbor-labs",
+      "model": "kestrel-mini"
+    }
+  },
+  "seen": {
+    "effort": "low"
+  },
+  "confirmed": true,
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesGatewayTasksReset': r'''
+{
+  "seen": [
+    {
+      "task": "vision",
+      "plugin": false,
+      "route": {
+        "choice": {
+          "provider": "harbor-labs",
+          "model": "kestrel-pro"
+        }
+      },
+      "onMainRoute": true
+    },
+    {
+      "task": "voice_chat",
+      "plugin": false,
+      "route": {
+        "effort": "none"
+      },
+      "onMainRoute": true
+    }
+  ],
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesGatewayTasksChange': r'''
+{
+  "outcome": "made",
+  "current": {
+    "available": true,
+    "tasks": [
+      {
+        "task": "vision",
+        "plugin": false,
+        "route": {},
+        "onMainRoute": true
+      }
+    ]
+  }
+}''',
+
+  'hermesGatewayTasksChangeConfirm': r'''
+{
+  "outcome": "confirm",
+  "warning": "kestrel-contributor trains on the prompts it is sent."
+}''',
+
   'hermesJobDtoScheduled': r'''
 {
   "id": "j3",
