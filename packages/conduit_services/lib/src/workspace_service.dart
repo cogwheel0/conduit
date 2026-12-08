@@ -1531,9 +1531,7 @@ final class WorkspaceService {
 
   static WorkspaceAccessGrantInput _grantInput(WorkspaceGrant grant) =>
       WorkspaceAccessGrantInput(
-        principalType: grant.principalType == 'group'
-            ? WorkspacePrincipalType.group
-            : WorkspacePrincipalType.user,
+        principalType: WorkspacePrincipalType.named(grant.principalType),
         principalId: grant.principalId,
         permission: grant.write
             ? WorkspaceGrantPermission.write

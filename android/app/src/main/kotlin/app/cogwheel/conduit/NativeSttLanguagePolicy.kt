@@ -91,6 +91,30 @@ internal object NativeSttLanguagePolicy {
         }.distinct()
     }
 
+    const val POWER_SAVE_ERROR_CODE = "ANDROID_SPEECH_POWER_SAVE"
+
+    // SpeechRecognizer errors whose cause is independent of Power saving mode:
+    // ERROR_AUDIO (3), ERROR_SPEECH_TIMEOUT (6), ERROR_NO_MATCH (7),
+    // ERROR_INSUFFICIENT_PERMISSIONS (9), ERROR_LANGUAGE_NOT_SUPPORTED (12),
+    // ERROR_LANGUAGE_UNAVAILABLE (13).
+    private val NON_POWER_SAVE_ERRORS = setOf(3, 6, 7, 9, 12, 13)
+
+    fun platformErrorCode(
+        error: Int,
+        usesOnDeviceRecognizer: Boolean,
+        isPowerSaveMode: Boolean
+    ): String {
+        return if (
+            usesOnDeviceRecognizer &&
+            isPowerSaveMode &&
+            error !in NON_POWER_SAVE_ERRORS
+        ) {
+            POWER_SAVE_ERROR_CODE
+        } else {
+            "ANDROID_SPEECH_$error"
+        }
+    }
+
     private fun primaryLanguage(localeId: String): String? {
         return localeId
             .trim()

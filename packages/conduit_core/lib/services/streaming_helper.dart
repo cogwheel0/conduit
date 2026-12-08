@@ -3976,7 +3976,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           } catch (_) {}
           if (type == 'context_compaction') applyCompactionSummary(statusMap);
         }
-      } else if (type == 'chat:tasks:cancel') {
+      } else if (type == 'chat:tasks:cancel' || type == 'chat:runs:cancel') {
+        // Open WebUI 0.14.0 names it `chat:runs:cancel`.
         final targetId = resolveTargetMessageIdForStream(
           messageId,
           eventType: 'chat:tasks:cancel',

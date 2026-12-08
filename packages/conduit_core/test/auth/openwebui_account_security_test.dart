@@ -333,14 +333,25 @@ void main() {
       check(server.asked).deepEquals(['POST /api/v1/auths/api_key']);
     });
 
-    test('a change whose answer body cannot be used was still made', () async {
-      server.answer('POST', '/api/v1/auths/api_key', 200, 'x');
-      await api.createApiKey();
+    test('a key made is handed over from its own answer; a change whose '
+        'answer body cannot be used was still made, with no key', () async {
+      server.answer('POST', '/api/v1/auths/api_key', 200, {
+        'api_key': 'sk-demo-made',
+      });
+      check(await api.createApiKey()).equals('sk-demo-made');
+      for (final body in <Object>[
+        'x',
+        <String, Object?>{},
+        {'api_key': ''},
+      ]) {
+        server.answer('POST', '/api/v1/auths/api_key', 200, body);
+        check(await api.createApiKey()).isNull();
+      }
       server.answer('DELETE', '/api/v1/auths/api_key', 200, '<html></html>');
       await api.deleteApiKey();
       // Not JSON at all, under a JSON content type.
       server.answerRaw('POST', '/api/v1/auths/api_key', 200, '{"api_key": ');
-      await api.createApiKey();
+      check(await api.createApiKey()).isNull();
       server.answerRaw('DELETE', '/api/v1/auths/api_key', 200, '<html>');
       await api.deleteApiKey();
     });

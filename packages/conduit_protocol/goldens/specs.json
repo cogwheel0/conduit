@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.124.0",
+  "protocolVersion": "1.126.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -314,7 +314,7 @@
     {
       "name": "profile.apiKey.create",
       "params": "AccountChangeRef",
-      "result": "OkResult"
+      "result": "ApiKeyCreated"
     },
     {
       "name": "profile.apiKey.delete",

@@ -116,5 +116,32 @@ void main() {
       check(options.single.subtitle)
           .equals('English (United States) · Premium · Personal Voice');
     });
+
+    test('distinguishes on-device and network Android voices in subtitles', () {
+      final options = buildTtsVoiceOptions(l10n, TtsEngine.device, [
+        {
+          'identifier': 'en-us-x-iob-local',
+          'name': 'en-us-x-iob-local',
+          'locale': 'en-US',
+          'qualityName': 'High',
+          'requiresNetwork': false,
+        },
+        {
+          'identifier': 'en-us-x-iob-network',
+          'name': 'en-us-x-iob-network',
+          'locale': 'en-US',
+          'qualityName': 'High',
+          'requiresNetwork': true,
+        },
+      ]);
+
+      check(options).length.equals(2);
+      check(options[0].id).equals('en-us-x-iob-local');
+      check(options[0].label).equals('EN-US (IOB)');
+      check(options[0].subtitle).equals('en-US · High · On device');
+      check(options[1].id).equals('en-us-x-iob-network');
+      check(options[1].label).equals('EN-US (IOB)');
+      check(options[1].subtitle).equals('en-US · High · Requires network');
+    });
   });
 }

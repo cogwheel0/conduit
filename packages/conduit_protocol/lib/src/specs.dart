@@ -427,10 +427,10 @@ abstract final class ConduitMethodSpecs {
     result: ApiKeyValue.fromJson,
   );
   static const profileApiKeyCreate =
-      ConduitMethodSpec<AccountChangeRef, OkResult>(
+      ConduitMethodSpec<AccountChangeRef, ApiKeyCreated>(
         ConduitMethods.profileApiKeyCreate,
         params: AccountChangeRef.fromJson,
-        result: OkResult.fromJson,
+        result: ApiKeyCreated.fromJson,
       );
   static const profileApiKeyDelete =
       ConduitMethodSpec<AccountChangeRef, OkResult>(
