@@ -19,10 +19,17 @@ private let orchard = connection("o", "Orchard")
 final class HermesConnectionsModelTests: XCTestCase {
   private var host: FakeHost!
   private var switched = 0
+  private var onTheirWay = 0
 
   override func setUp() async throws {
     host = FakeHost()
     switched = 0
+    onTheirWay = 0
+  }
+
+  private func heard(_ model: HermesConnectionsModel) {
+    model.onSwitching = { [weak self] in self?.onTheirWay += 1 }
+    model.onSwitched = { [weak self] in self?.switched += 1 }
   }
 
   private func settle() async {
@@ -32,7 +39,7 @@ final class HermesConnectionsModelTests: XCTestCase {
   private func opened(_ first: HermesConnections) async -> HermesConnectionsModel {
     host.answer(Methods.HermesConnectionsList.self, first)
     let model = HermesConnectionsModel(client: host)
-    model.onSwitched = { [weak self] in self?.switched += 1 }
+    heard(model)
     model.activate()
     await model.settled()
     return model
@@ -46,6 +53,7 @@ final class HermesConnectionsModelTests: XCTestCase {
   func testThePillShowsOnlyWithAnotherConnectionToSwitchTo() async {
     host.answer(Methods.HermesConnectionsList.self, saved(greenhouse, active: "g"))
     let model = HermesConnectionsModel(client: host)
+    heard(model)
     await settle()
     XCTAssertEqual(
       host.count(Methods.HermesConnectionsList.self), 0, "nothing asked until the history shows")
@@ -61,12 +69,14 @@ final class HermesConnectionsModelTests: XCTestCase {
     XCTAssertEqual(host.count(Methods.HermesConnectionsList.self), 2)
     XCTAssertTrue(model.offered)
     XCTAssertEqual(model.current?.name, "Greenhouse")
+    XCTAssertEqual(switched, 0, "another saved is not another in use")
 
-    // None in use names nothing.
+    // None in use names nothing, and the list hears that its connection went.
     host.answer(Methods.HermesConnectionsList.self, saved(greenhouse, orchard, active: nil))
     await changed()
     XCTAssertFalse(model.offered)
-    XCTAssertEqual(switched, 0)
+    XCTAssertEqual(switched, 1)
+    XCTAssertEqual(onTheirWay, 0)
   }
 
   func testASwitchActivatesThePickAndTheListHearsOfIt() async {
@@ -78,6 +88,7 @@ final class HermesConnectionsModelTests: XCTestCase {
     await settle()
     XCTAssertEqual(host.params(Methods.HermesConnectionsActivate.self).map(\.id), ["o"])
     XCTAssertEqual(model.current?.name, "Orchard", "the pill names the pick while it is on its way")
+    XCTAssertEqual(onTheirWay, 1, "the list hears at once: its rows are the last connection's")
     XCTAssertEqual(switched, 0)
 
     host.release(Methods.HermesConnectionsActivate.self)
@@ -109,7 +120,8 @@ final class HermesConnectionsModelTests: XCTestCase {
     XCTAssertEqual(
       host.count(Methods.HermesConnectionsList.self), 2, "which one is in use is read again")
     XCTAssertEqual(model.current?.name, "Greenhouse")
-    XCTAssertEqual(switched, 0)
+    XCTAssertEqual(onTheirWay, 1)
+    XCTAssertEqual(switched, 1, "the list reads again, for the connection still in use")
   }
 
   func testASwitchMadeElsewhereIsHeard() async {
@@ -136,9 +148,11 @@ final class HermesConnectionsModelTests: XCTestCase {
     XCTAssertEqual(model.current?.name, "Toolshed")
     host.release(Methods.HermesConnectionsActivate.self, newest: true)
     await second.value
+    XCTAssertEqual(switched, 1)
     host.release(Methods.HermesConnectionsActivate.self)
     await first.value
     XCTAssertEqual(model.current?.name, "Toolshed", "the older answer does not overtake")
+    XCTAssertEqual(switched, 1, "nor tell the list of a connection no longer picked")
   }
 
   func testTheSummaryJoinsKindHostAndPlainHttp() {
@@ -262,8 +276,16 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     XCTAssertEqual(before, HermesSchedulesSummary(kind: .active, active: 1, total: 1))
 
     host.answer(Methods.HermesStatus.self, status(jobs: true, connection: "second"))
+    host.hold(Methods.HermesStatus.self)
     host.answer(Methods.HermesJobs.self, HermesJobs())
     model.connectionChanged()
+    await settle()
+    // The new connection's sessions are in, its schedules not yet.
+    guard case .scheduledAgents(let during)? = model.row("scheduledAgents") else {
+      return XCTFail("no Scheduled Agents row")
+    }
+    XCTAssertEqual(during.kind, .loading, "not the last connection's count")
+    host.release(Methods.HermesStatus.self)
     await model.settled()
     await settle()
 
@@ -271,6 +293,57 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
       return XCTFail("no Scheduled Agents row")
     }
     XCTAssertEqual(after.kind, HermesSchedulesSummary.Kind.none)
+  }
+
+  func testSchedulesReadBeforeTheSwitchAreNotShown() async {
+    host.answer(Methods.HermesStatus.self, status(jobs: true, connection: "first"))
+    host.answer(
+      Methods.HermesJobs.self,
+      HermesJobs(jobs: [HermesJobDto(id: "a", name: "Tide report", enabled: true)]))
+    host.hold(Methods.HermesJobs.self)
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("a")]))
+    let model = HermesSessionsModel(client: host, wait: { [clock] in await clock!.wait($0) })
+    model.activate()
+    await settle()
+
+    host.answer(Methods.HermesStatus.self, status(jobs: true, connection: "second"))
+    host.hold(Methods.HermesStatus.self)
+    model.connectionChanged()
+    await settle()
+    // The first connection's jobs land after the switch.
+    host.release(Methods.HermesJobs.self)
+    await settle()
+    guard case .scheduledAgents(let shown)? = model.row("scheduledAgents") else {
+      return XCTFail("no Scheduled Agents row")
+    }
+    XCTAssertEqual(shown.kind, .loading)
+
+    host.answer(Methods.HermesJobs.self, HermesJobs())
+    host.release(Methods.HermesStatus.self)
+    await model.settled()
+  }
+
+  /// While a switch is on its way the rows are the last connection's, and
+  /// an action on one would reach the new connection.
+  func testASwitchOnItsWayDropsTheRowsAndReadsNothingUntilItSettles() async {
+    let model = await opened("a")
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("x")]))
+    let asked = host.calls.count
+
+    model.connectionSwitching()
+    await settle()
+    XCTAssertEqual(model.content, .loading)
+    XCTAssertEqual(ids(model), [])
+
+    // What Hermes announces as it switches reads nothing either.
+    host.send(.hermesChanged(HermesChanged(connection: "second")), named: "hermes.changed")
+    await settle()
+    XCTAssertEqual(host.calls.count, asked, "nothing is read while it switches")
+    XCTAssertEqual(ids(model), [])
+
+    model.connectionChanged()
+    await model.settled()
+    XCTAssertEqual(ids(model), ["header:conversations", "session:x"])
   }
 
   func testASearchShowingIsAskedAgainWithoutTheLastConnectionsHits() async {

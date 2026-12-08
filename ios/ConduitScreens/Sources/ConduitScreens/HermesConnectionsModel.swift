@@ -55,8 +55,13 @@ public final class HermesConnectionsModel: ObservableObject {
   /// A switch did not happen; the screen clears it once said.
   @Published public var switchFailed = false
 
-  /// Another connection came into use, picked here or elsewhere: what was
-  /// listed for the last one is not this one's.
+  /// A pick made here is on its way to the host, which acts by session id
+  /// on whichever connection it has in use: what is listed is the last
+  /// connection's, and must not be acted on meanwhile.
+  public var onSwitching: (() -> Void)?
+  /// Another connection came into use, picked here or elsewhere, or a pick
+  /// made here ended without one: what is listed is read for the connection
+  /// in use now. Told once the last pick on its way has ended.
   public var onSwitched: (() -> Void)?
 
   private let client: ScreenHostClient?
@@ -107,6 +112,7 @@ public final class HermesConnectionsModel: ObservableObject {
     picks += 1
     let pick = picks
     picked = id
+    onSwitching?()
     sent += 1
     let request = sent
     do {
@@ -118,10 +124,12 @@ public final class HermesConnectionsModel: ObservableObject {
       switchFailed = true
       // Which one is in use now is the host's to say.
       relist()
+      onSwitched?()
       return
     }
     guard pick == picks else { return }
     picked = nil
+    onSwitched?()
   }
 
   // MARK: Listing
@@ -161,6 +169,7 @@ public final class HermesConnectionsModel: ObservableObject {
     let before = activeId
     if connections != answer.connections { connections = answer.connections }
     if activeId != answer.activeId { activeId = answer.activeId }
-    if let before, before != answer.activeId { onSwitched?() }
+    // With a pick on its way, its end tells.
+    if picked == nil, let before, before != answer.activeId { onSwitched?() }
   }
 }

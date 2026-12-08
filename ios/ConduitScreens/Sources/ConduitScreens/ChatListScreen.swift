@@ -35,6 +35,7 @@
       hermes.handOff = model.handOff
       // The pill that switches Hermes connections; a switch lists anew.
       let connections = HermesConnectionsModel(client: client)
+      connections.onSwitching = { [weak hermes] in hermes?.connectionSwitching() }
       connections.onSwitched = { [weak hermes] in hermes?.connectionChanged() }
       drawer.onShown = { [weak model, weak hermes, weak history] shown in
         model?.shown = shown
