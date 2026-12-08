@@ -230,6 +230,11 @@ public final class HermesSessionsModel: ObservableObject {
   private var jobs: [HermesJobDto]?
   private var jobsLoading = false
   private var jobsFailed = false
+  /// Bumped as another connection comes into use: a schedules read sent
+  /// before is the last connection's.
+  private var schedulesOf = 0
+  /// A switch of connection is on its way (`connectionSwitching`).
+  private var switching = false
   private var scheduling: Task<Void, Never>?
   private var readJobsAgain = false
   private var askStatusAgain = false
@@ -313,11 +318,13 @@ public final class HermesSessionsModel: ObservableObject {
   /// Lists once the changes that arrive now have all arrived, or once more
   /// after the list on its way.
   private func relist() {
-    guard client != nil else { return }
+    guard client != nil, !switching else { return }
     listAgain = true
     guard listing == nil else { return }
     listing = Task {
-      while listAgain {
+      // One queued before a switch of connection waits for its end, which
+      // lists anew.
+      while listAgain, !switching {
         listAgain = false
         await listOnce()
       }
@@ -337,12 +344,12 @@ public final class HermesSessionsModel: ObservableObject {
   /// capabilities (`hermesJobsOffered`): asked again `askingStatus`, or
   /// when it could not be read.
   private func readSchedules(askingStatus: Bool = false) {
-    guard client != nil else { return }
+    guard client != nil, !switching else { return }
     if askingStatus { askStatusAgain = true }
     readJobsAgain = true
     guard scheduling == nil else { return }
     scheduling = Task {
-      while readJobsAgain {
+      while readJobsAgain, !switching {
         readJobsAgain = false
         let asking = askStatusAgain || status == nil
         askStatusAgain = false
@@ -357,14 +364,19 @@ public final class HermesSessionsModel: ObservableObject {
 
   private func readSchedulesOnce(askingStatus: Bool) async {
     guard let client else { return }
+    let asked = schedulesOf
     // One that cannot be read keeps what the last one said.
-    if askingStatus, let read = try? await client.call(Methods.HermesStatus.self) {
-      // Another connection's jobs are not this one's.
-      if read.connection != status?.connection {
-        jobs = nil
-        jobsFailed = false
+    if askingStatus {
+      let read = try? await client.call(Methods.HermesStatus.self)
+      guard asked == schedulesOf else { return }
+      if let read {
+        // Another connection's jobs are not this one's.
+        if read.connection != status?.connection {
+          jobs = nil
+          jobsFailed = false
+        }
+        status = read
       }
-      status = read
     }
     guard jobsOffered else {
       republish()
@@ -374,6 +386,7 @@ public final class HermesSessionsModel: ObservableObject {
     republish()
     do {
       let answer = try await client.call(Methods.HermesJobs.self)
+      guard asked == schedulesOf else { return }
       if answer.listFailed {
         jobsFailed = true
       } else {
@@ -381,10 +394,53 @@ public final class HermesSessionsModel: ObservableObject {
         jobsFailed = false
       }
     } catch {
+      guard asked == schedulesOf else { return }
       jobsFailed = true
     }
     jobsLoading = false
     republish()
+  }
+
+  /// A switch to another Hermes connection is on its way. The host acts by
+  /// session id on whichever connection it has in use, so the rows showing,
+  /// the last connection's, go now, and nothing is read until
+  /// `connectionChanged` says the switch has ended.
+  public func connectionSwitching() {
+    guard active else { return }
+    switching = true
+    forgetConnection()
+    publish()
+  }
+
+  /// Another Hermes connection is in use, or a switch ended without one:
+  /// what was listed and found for the last one is not this one's, so the
+  /// list loads anew, as the Flutter tab's does, a search showing is asked
+  /// again, and so are the schedules. An answer to a read sent before is
+  /// not shown.
+  public func connectionChanged() {
+    guard active else { return }
+    switching = false
+    forgetConnection()
+    publish()
+    relist()
+    searchAgainSoon()
+    readSchedules(askingStatus: true)
+  }
+
+  private func forgetConnection() {
+    shownAnswer = sent
+    list = nil
+    loaded = false
+    loadError = nil
+    results = HermesSessionSearchResults()
+    searches += 1
+    searching?.cancel()
+    if searchState != .idle { searchState = .searching }
+    schedulesOf += 1
+    status = nil
+    jobs = nil
+    jobsLoading = false
+    jobsFailed = false
   }
 
   private func listOnce() async {
@@ -514,7 +570,8 @@ public final class HermesSessionsModel: ObservableObject {
   }
 
   private func ask(_ asked: Int) async {
-    guard let client else { return }
+    // Asked again once a switch of connection has ended.
+    guard let client, !switching else { return }
     let next: SearchState
     do {
       let answer = try await client.call(
