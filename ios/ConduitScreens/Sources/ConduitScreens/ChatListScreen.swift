@@ -62,6 +62,7 @@
           model: archived, chrome: .panel, shownChat: model?.shown.chatId)
       }
       list.archivedGone = { [weak drawer] in drawer?.archivedShown(false) }
+      list.closeDrawer = { [weak drawer] in drawer?.close() }
       return list
     }
   }
@@ -184,6 +185,8 @@
     /// Makes the archived chats' panel, and is told once it has gone.
     var makeArchived: (() -> ArchivedListViewController)?
     var archivedGone: (() -> Void)?
+    /// Closes the drawer, for Escape.
+    var closeDrawer: (() -> Void)?
     private var archived: ArchivedListViewController?
     private let syncBar = UIProgressView(progressViewStyle: .bar)
     private let status = UIActivityIndicatorView(style: .medium)
@@ -373,6 +376,80 @@
         .store(in: &watching)
       hermes.attach(to: self, above: collectionView) { [weak self] in self?.historyChanged() }
       restyle()
+      pickStatusBarList()
+    }
+
+    // MARK: Keyboard
+
+    /// The drawer gives this list the keys while it shows; Flutter keeps
+    /// its own shortcuts for the rest of the time.
+    override var canBecomeFirstResponder: Bool { true }
+
+    /// Flutter's shortcuts (`AppKeyboardShortcuts`), titled for the list
+    /// that holding Command shows; Escape, untitled, stays out of it.
+    override var keyCommands: [UIKeyCommand]? {
+      let strings = model.strings
+      var commands = [
+        UIKeyCommand(
+          title: strings.newChat, action: #selector(newChatKey), input: "n", modifierFlags: .command),
+        UIKeyCommand(
+          title: strings.searchConversations, action: #selector(searchKey), input: "k",
+          modifierFlags: .command),
+        UIKeyCommand(
+          title: strings.settingsTitle, action: #selector(settingsKey), input: ",",
+          modifierFlags: .command),
+        UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escapeKey)),
+      ]
+      for (index, tab) in hermes.history.tabs.enumerated() {
+        let title =
+          tab == SidebarHistory.Kind.chats.rawValue
+          ? strings.sidebarChatsTab : SidebarRowCell.destinationLabel(tab, strings)
+        commands.append(
+          UIKeyCommand(
+            title: title, action: #selector(tabKey(_:)), input: "\(index + 1)",
+            modifierFlags: .command, propertyList: index))
+      }
+      return commands
+    }
+
+    @objc private func newChatKey() { perform(.newChat) }
+    @objc private func searchKey() { perform(.search) }
+    @objc private func settingsKey() { perform(.settings) }
+    @objc private func escapeKey() { perform(.escape) }
+    @objc private func tabKey(_ command: UIKeyCommand) {
+      if let index = command.propertyList as? Int { perform(.tab(index)) }
+    }
+
+    private func perform(_ key: DrawerShortcut) {
+      guard
+        let action = hermes.history.shortcut(
+          key, searchOpen: searchOpen, archivedShown: archived != nil)
+      else { return }
+      let (model, hermesModel) = (model, hermes.model)
+      switch action {
+      case .newChat(.hermes): Task { await hermesModel.newChat() }
+      case .newChat: Task { await model.newChat() }
+      case .search:
+        hideArchived()
+        if searchOpen { searchField.becomeFirstResponder() } else { toggleSearch() }
+      case .settings: Task { await model.openSettings() }
+      case .leaveArchived: hideArchived()
+      case .closeSearch: toggleSearch()
+      case .closeDrawer: closeDrawer?()
+      case .history(let kind):
+        hideArchived()
+        hermes.history.choose(kind)
+      case .destination(let name): Task { await model.openDestination(name) }
+      }
+    }
+
+    /// Only the list showing scrolls to the top on a tap on the status bar:
+    /// UIKit scrolls none while more than one on screen allows it.
+    private func pickStatusBarList() {
+      let list = SidebarHistory.statusBarList(showing: hermes.showing, archivedShown: archived != nil)
+      collectionView.scrollsToTop = list == .chats
+      hermes.panel.scrollsToTop = list == .hermes
+      archived?.scrollsToTop = list == .archived
     }
 
     // MARK: Search
@@ -401,6 +478,13 @@
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
       textField.resignFirstResponder()
       return true
+    }
+
+    /// The field let the keys go: they come back to the shortcuts, unless
+    /// something presented over the drawer has them.
+    func textFieldDidEndEditing(_ textField: UITextField) {
+      guard view.window != nil, presentedViewController == nil else { return }
+      becomeFirstResponder()
     }
 
     /// Says what a search found when nothing on screen moves VoiceOver to it.
@@ -468,6 +552,7 @@
     private func showArchived() {
       guard archived == nil, let panel = makeArchived?() else { return }
       archived = panel
+      pickStatusBarList()
       panel.onBack = { [weak self] in self?.hideArchived() }
       addChild(panel)
       panel.view.frame = view.bounds
@@ -488,6 +573,8 @@
     private func hideArchived() {
       guard let panel = archived else { return }
       archived = nil
+      panel.scrollsToTop = false
+      pickStatusBarList()
       for subview in view.subviews where subview !== panel.view {
         subview.accessibilityElementsHidden = false
       }
@@ -646,6 +733,7 @@
       hermes.panel.view.isHidden = !showing
       if showing { hermes.model.activate() }
       showContent()
+      pickStatusBarList()
       let first: Any? = showing ? hermes.panel.view : collectionView
       UIAccessibility.post(notification: .layoutChanged, argument: first)
     }
@@ -859,7 +947,7 @@
       texts.setContentHuggingPriority(.defaultLow, for: .horizontal)
       count.adjustsFontForContentSizeCategory = true
       chevron.contentMode = .center
-      for mark in [badge, pin, hand, spinner, count, chevron, disclosure] as [UIView] {
+      for mark in [pin, hand, spinner, count, chevron, disclosure] as [UIView] {
         mark.setContentCompressionResistancePriority(.required, for: .horizontal)
         mark.setContentHuggingPriority(.required, for: .horizontal)
       }
@@ -1153,7 +1241,7 @@
 
       case .destination(let name, let isShown):
         selectedRow = isShown
-        title.text = destinationLabel(name)
+        title.text = Self.destinationLabel(name, strings)
         glyph.isHidden = false
         glyph.image = UIImage(systemName: Self.destinationSymbol(name))
         glyph.tintColor = colors.foreground
@@ -1327,7 +1415,7 @@
       }
     }
 
-    private func destinationLabel(_ name: String) -> String {
+    static func destinationLabel(_ name: String, _ strings: ConduitStrings) -> String {
       switch name {
       case "hermes": strings.sidebarHermesTab
       case "notes": strings.sidebarNotesTab
@@ -1499,7 +1587,9 @@
 
   /// A small label on a tinted plate: "On device", "Shared", as the Flutter
   /// sidebar's badges (10 pt semibold, 4 by 2 pt padding, 4 pt corners).
-  /// Read as part of its row, not on its own.
+  /// Read as part of its row, not on its own. At most 104 pt wide, its text
+  /// cut short beyond, as the Flutter tile's "On device": at the largest
+  /// text sizes the title keeps the rest of the row.
   private final class BadgeLabel: UILabel {
     var colors: ChatListColors? {
       didSet {
@@ -1515,9 +1605,15 @@
       font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
         for: .systemFont(ofSize: 10, weight: .semibold))
       adjustsFontForContentSizeCategory = true
+      lineBreakMode = .byTruncatingTail
       layer.cornerRadius = 4
       layer.masksToBounds = true
       isAccessibilityElement = false
+      // Below required, so the width's limit can cut it short; above the
+      // title, which gives way first.
+      setContentCompressionResistancePriority(.init(999), for: .horizontal)
+      setContentHuggingPriority(.required, for: .horizontal)
+      widthAnchor.constraint(lessThanOrEqualToConstant: 104).isActive = true
     }
 
     @available(*, unavailable)
