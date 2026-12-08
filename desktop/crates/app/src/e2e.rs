@@ -1664,29 +1664,29 @@ async fn type_name(name: &str, cx: &mut AsyncApp) -> bool {
 
 /// Scrolls the sidebar so the Chats heading (or, with none, the list's
 /// first row) is at the top: the chats come after Models, Notes, Channels
-/// and Folders.
+/// and Folders. The sidebar's own scroll to the top, as the kit's list
+/// scrolls a row only to the nearest edge.
 fn scroll_chats_to_top(cx: &mut AsyncApp) {
     use crate::stores::navigation::Area;
     use crate::views::sidebar_model::SidebarItem;
     in_main(cx, |mw, _, cx| {
-        let sidebar = mw.sidebar.read(cx);
-        let at = sidebar
-            .rows()
-            .iter()
-            .position(|r| {
-                matches!(
-                    r,
-                    SidebarItem::AreaHeader {
-                        area: Area::Chats,
-                        ..
-                    }
-                )
-            })
-            .unwrap_or(0);
-        sidebar
-            .scroll_handle()
-            .scroll_to_item(at, gpui_kit::ScrollStrategy::Top);
-        mw.sidebar.update(cx, |_, cx| cx.notify());
+        mw.sidebar.update(cx, |s, cx| {
+            let at = s
+                .rows()
+                .iter()
+                .position(|r| {
+                    matches!(
+                        r,
+                        SidebarItem::AreaHeader {
+                            area: Area::Chats,
+                            ..
+                        }
+                    )
+                })
+                .unwrap_or(0);
+            s.scroll_to_top(at);
+            cx.notify();
+        })
     });
 }
 

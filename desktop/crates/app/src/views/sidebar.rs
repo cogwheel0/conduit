@@ -1326,7 +1326,7 @@ impl SidebarView {
     /// group into view (Kit's virtual list scrolls only as far as the
     /// nearest edge, which would leave a heading at the bottom). The list
     /// keeps the offset within its bounds when it lays out.
-    fn scroll_to_top(&mut self, ix: usize) {
+    pub(crate) fn scroll_to_top(&mut self, ix: usize) {
         let above: f32 = self.sizes[..ix.min(self.sizes.len())]
             .iter()
             .map(|s| f32::from(s.height))
