@@ -2031,14 +2031,17 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     shoot_main(dir, "sidebar", cx).await;
     let controls = ax(main, "sidebar", dir, cx).await;
     // The list draws only what is on screen, and the chats come after the
-    // folders: the pinned chats with the Chats heading at the top.
+    // folders: the first screen shows open Garden and its first chat (the
+    // seed's "Raised bed layout"); the pinned chats ("Orbital period of a
+    // moon") show with the Chats heading at the top.
     scroll_chats_to_top(cx);
     settle(cx, 500).await;
     let chats = ax(main, "sidebar-chats", dir, cx).await;
     pass &= ok(
         "the sidebar's rows, folders and controls are labelled",
         has(&controls, "TreeItem", "Garden")
-            && has(&chats, "TreeItem", "Sourdough starter schedule")
+            && has(&controls, "TreeItem", "Raised bed layout")
+            && has(&chats, "TreeItem", "Orbital period of a moon")
             && has(&controls, "TextInput", "Search chats")
             && has(&controls, "TreeItem", "New Chat"),
     );
