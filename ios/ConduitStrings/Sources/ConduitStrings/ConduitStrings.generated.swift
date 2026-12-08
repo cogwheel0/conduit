@@ -95,6 +95,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Smazat tuto konverzaci Hermes? Tuto akci nelze vrátit zpět."),
         "hermesSessionDeleteFailed": .text("Konverzaci se nepodařilo smazat."),
         "hermesSessionUpdateFailed": .text("Tento chat se nepodařilo upravit. Zkuste to znovu."),
+        "hermesScheduledAgentsTitle": .text("Naplánovaní agenti"),
+        "hermesSchedulesLoading": .text("Načítání plánů…"),
+        "hermesSchedulesUnavailable": .text("Plány nejsou k dispozici"),
+        "hermesNoSchedulesYet": .text("Žádné plány"),
+        "hermesSchedulesSummary": .plural("Aktivní: %1$ld · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 plán", .few: "%2$ld plány", .other: "%2$ld plánů"])]),
         "moveFolder": .text("Přesunout složku"),
         "topLevel": .text("Nejvyšší úroveň"),
         "deleteFolderTitle": .text("Smazat složku"),
@@ -192,6 +197,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Diese Hermes-Unterhaltung löschen? Dies kann nicht rückgängig gemacht werden."),
         "hermesSessionDeleteFailed": .text("Die Unterhaltung konnte nicht gelöscht werden."),
         "hermesSessionUpdateFailed": .text("Dieser Chat konnte nicht aktualisiert werden. Versuche es erneut."),
+        "hermesScheduledAgentsTitle": .text("Geplante Agenten"),
+        "hermesSchedulesLoading": .text("Zeitpläne werden geladen…"),
+        "hermesSchedulesUnavailable": .text("Zeitpläne nicht verfügbar"),
+        "hermesNoSchedulesYet": .text("Keine Zeitpläne"),
+        "hermesSchedulesSummary": .plural("%1$ld aktiv · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 Zeitplan", .other: "%2$ld Zeitpläne"])]),
         "moveFolder": .text("Ordner verschieben"),
         "topLevel": .text("Oberste Ebene"),
         "deleteFolderTitle": .text("Ordner löschen"),
@@ -289,6 +299,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("¿Eliminar esta conversación de Hermes? Esta acción no se puede deshacer."),
         "hermesSessionDeleteFailed": .text("No se pudo eliminar la conversación."),
         "hermesSessionUpdateFailed": .text("No se pudo actualizar este chat. Inténtalo de nuevo."),
+        "hermesScheduledAgentsTitle": .text("Agentes programados"),
+        "hermesSchedulesLoading": .text("Cargando programaciones…"),
+        "hermesSchedulesUnavailable": .text("Las programaciones no están disponibles"),
+        "hermesNoSchedulesYet": .text("Aún no hay programaciones"),
+        "hermesSchedulesSummary": .plural("%1$ld activas · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 programación", .other: "%2$ld programaciones"])]),
         "moveFolder": .text("Mover carpeta"),
         "topLevel": .text("Nivel superior"),
         "deleteFolderTitle": .text("Eliminar carpeta"),
@@ -386,6 +401,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Supprimer cette conversation Hermes ? Cette action est irréversible."),
         "hermesSessionDeleteFailed": .text("Impossible de supprimer la conversation."),
         "hermesSessionUpdateFailed": .text("Impossible de mettre à jour cette conversation. Réessayez."),
+        "hermesScheduledAgentsTitle": .text("Agents planifiés"),
+        "hermesSchedulesLoading": .text("Chargement des planifications…"),
+        "hermesSchedulesUnavailable": .text("Planifications indisponibles"),
+        "hermesNoSchedulesYet": .text("Aucune planification pour le moment"),
+        "hermesSchedulesSummary": .plural("%1$ld actives · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 planification", .other: "%2$ld planifications"])]),
         "moveFolder": .text("Déplacer le dossier"),
         "topLevel": .text("Niveau supérieur"),
         "deleteFolderTitle": .text("Supprimer le dossier"),
@@ -483,6 +503,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Eliminare questa conversazione Hermes? Questa azione non può essere annullata."),
         "hermesSessionDeleteFailed": .text("Impossibile eliminare la conversazione."),
         "hermesSessionUpdateFailed": .text("Impossibile aggiornare questa chat. Riprova."),
+        "hermesScheduledAgentsTitle": .text("Agenti pianificati"),
+        "hermesSchedulesLoading": .text("Caricamento delle pianificazioni…"),
+        "hermesSchedulesUnavailable": .text("Pianificazioni non disponibili"),
+        "hermesNoSchedulesYet": .text("Nessuna pianificazione"),
+        "hermesSchedulesSummary": .plural("%1$ld attive · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 pianificazione", .other: "%2$ld pianificazioni"])]),
         "moveFolder": .text("Sposta cartella"),
         "topLevel": .text("Livello superiore"),
         "deleteFolderTitle": .text("Elimina cartella"),
@@ -580,6 +605,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("このHermesの会話を削除しますか？この操作は取り消せません。"),
         "hermesSessionDeleteFailed": .text("会話を削除できませんでした。"),
         "hermesSessionUpdateFailed": .text("このチャットを更新できませんでした。もう一度お試しください。"),
+        "hermesScheduledAgentsTitle": .text("スケジュールされたエージェント"),
+        "hermesSchedulesLoading": .text("スケジュールを読み込んでいます…"),
+        "hermesSchedulesUnavailable": .text("スケジュールを利用できません"),
+        "hermesNoSchedulesYet": .text("スケジュールはありません"),
+        "hermesSchedulesSummary": .plural("%1$ld 件が有効 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "%2$ld 件のスケジュール"])]),
         "moveFolder": .text("フォルダーを移動"),
         "topLevel": .text("最上位"),
         "deleteFolderTitle": .text("フォルダーを削除"),
@@ -677,6 +707,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("이 Hermes 대화를 삭제할까요? 이 작업은 취소할 수 없습니다."),
         "hermesSessionDeleteFailed": .text("대화를 삭제할 수 없습니다."),
         "hermesSessionUpdateFailed": .text("이 채팅을 업데이트할 수 없습니다. 다시 시도하세요."),
+        "hermesScheduledAgentsTitle": .text("예약된 에이전트"),
+        "hermesSchedulesLoading": .text("일정 불러오는 중…"),
+        "hermesSchedulesUnavailable": .text("일정을 사용할 수 없음"),
+        "hermesNoSchedulesYet": .text("아직 일정 없음"),
+        "hermesSchedulesSummary": .plural("활성 %1$ld개 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "일정 %2$ld개"])]),
         "moveFolder": .text("폴더 이동"),
         "topLevel": .text("최상위"),
         "deleteFolderTitle": .text("폴더 삭제"),
@@ -774,6 +809,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Dit Hermes-gesprek verwijderen? Dit kan niet ongedaan worden gemaakt."),
         "hermesSessionDeleteFailed": .text("Het gesprek kon niet worden verwijderd."),
         "hermesSessionUpdateFailed": .text("Deze chat kon niet worden bijgewerkt. Probeer het opnieuw."),
+        "hermesScheduledAgentsTitle": .text("Geplande agents"),
+        "hermesSchedulesLoading": .text("Planningen laden…"),
+        "hermesSchedulesUnavailable": .text("Planningen niet beschikbaar"),
+        "hermesNoSchedulesYet": .text("Geen planningen"),
+        "hermesSchedulesSummary": .plural("%1$ld actief · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 planning", .other: "%2$ld planningen"])]),
         "moveFolder": .text("Map verplaatsen"),
         "topLevel": .text("Bovenste niveau"),
         "deleteFolderTitle": .text("Map verwijderen"),
@@ -871,6 +911,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Usunąć tę rozmowę Hermes? Tej operacji nie można cofnąć."),
         "hermesSessionDeleteFailed": .text("Nie można usunąć rozmowy."),
         "hermesSessionUpdateFailed": .text("Nie można zaktualizować tego czatu. Spróbuj ponownie."),
+        "hermesScheduledAgentsTitle": .text("Zaplanowani agenci"),
+        "hermesSchedulesLoading": .text("Wczytywanie harmonogramów…"),
+        "hermesSchedulesUnavailable": .text("Harmonogramy niedostępne"),
+        "hermesNoSchedulesYet": .text("Brak harmonogramów"),
+        "hermesSchedulesSummary": .plural("%1$#@active_1@ · %2$#@total_2@", [.init(name: "active_1", argument: 1, cases: [.one: "%1$ld aktywny", .few: "%1$ld aktywne", .many: "%1$ld aktywnych", .other: "%1$ld aktywnych"]), .init(name: "total_2", argument: 2, cases: [.one: "%2$ld harmonogram", .few: "%2$ld harmonogramy", .many: "%2$ld harmonogramów", .other: "%2$ld harmonogramu"])]),
         "moveFolder": .text("Przenieś folder"),
         "topLevel": .text("Poziom główny"),
         "deleteFolderTitle": .text("Usuń folder"),
@@ -968,6 +1013,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Удалить этот разговор Hermes? Это действие нельзя отменить."),
         "hermesSessionDeleteFailed": .text("Не удалось удалить разговор."),
         "hermesSessionUpdateFailed": .text("Не удалось обновить этот чат. Повторите попытку."),
+        "hermesScheduledAgentsTitle": .text("Запланированные агенты"),
+        "hermesSchedulesLoading": .text("Загрузка расписаний…"),
+        "hermesSchedulesUnavailable": .text("Расписания недоступны"),
+        "hermesNoSchedulesYet": .text("Пока нет расписаний"),
+        "hermesSchedulesSummary": .format("Активно %1$ld из %2$ld"),
         "moveFolder": .text("Переместить папку"),
         "topLevel": .text("Верхний уровень"),
         "deleteFolderTitle": .text("Удалить папку"),
@@ -1065,6 +1115,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Odstrániť túto konverzáciu Hermes? Túto akciu nemožno vrátiť späť."),
         "hermesSessionDeleteFailed": .text("Konverzáciu sa nepodarilo odstrániť."),
         "hermesSessionUpdateFailed": .text("Tento chat sa nepodarilo upraviť. Skúste to znova."),
+        "hermesScheduledAgentsTitle": .text("Naplánovaní agenti"),
+        "hermesSchedulesLoading": .text("Načítavajú sa plány…"),
+        "hermesSchedulesUnavailable": .text("Plány nie sú k dispozícii"),
+        "hermesNoSchedulesYet": .text("Žiadne plány"),
+        "hermesSchedulesSummary": .plural("Aktívne: %1$ld · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 plán", .few: "%2$ld plány", .other: "%2$ld plánov"])]),
         "moveFolder": .text("Presunúť priečinok"),
         "topLevel": .text("Najvyššia úroveň"),
         "deleteFolderTitle": .text("Odstrániť priečinok"),
@@ -1162,6 +1217,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("要删除此 Hermes 对话吗？此操作无法撤销。"),
         "hermesSessionDeleteFailed": .text("无法删除对话。"),
         "hermesSessionUpdateFailed": .text("无法更新此聊天。请重试。"),
+        "hermesScheduledAgentsTitle": .text("定时智能体"),
+        "hermesSchedulesLoading": .text("正在加载定时任务…"),
+        "hermesSchedulesUnavailable": .text("定时任务不可用"),
+        "hermesNoSchedulesYet": .text("暂无定时任务"),
+        "hermesSchedulesSummary": .plural("%1$ld 个已启用 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "共 %2$ld 个定时任务"])]),
         "moveFolder": .text("移动文件夹"),
         "topLevel": .text("顶层"),
         "deleteFolderTitle": .text("删除文件夹"),
@@ -1259,6 +1319,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("要刪除此 Hermes 對話嗎？此操作無法復原。"),
         "hermesSessionDeleteFailed": .text("無法刪除對話。"),
         "hermesSessionUpdateFailed": .text("無法更新此聊天。請再試一次。"),
+        "hermesScheduledAgentsTitle": .text("排程代理程式"),
+        "hermesSchedulesLoading": .text("正在載入排程…"),
+        "hermesSchedulesUnavailable": .text("無法使用排程"),
+        "hermesNoSchedulesYet": .text("沒有排程"),
+        "hermesSchedulesSummary": .plural("%1$ld 個已啟用 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "共 %2$ld 個排程"])]),
         "moveFolder": .text("移動資料夾"),
         "topLevel": .text("頂層"),
         "deleteFolderTitle": .text("刪除文件夾"),
@@ -1356,6 +1421,11 @@ extension ConduitStrings {
         "hermesSessionDeleteMessage": .text("Delete this Hermes conversation? This cannot be undone."),
         "hermesSessionDeleteFailed": .text("Could not delete conversation."),
         "hermesSessionUpdateFailed": .text("Couldn't update this chat. Try again."),
+        "hermesScheduledAgentsTitle": .text("Scheduled Agents"),
+        "hermesSchedulesLoading": .text("Loading schedules…"),
+        "hermesSchedulesUnavailable": .text("Schedules unavailable"),
+        "hermesNoSchedulesYet": .text("No schedules"),
+        "hermesSchedulesSummary": .plural("%1$ld active · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 schedule", .other: "%2$ld schedules"])]),
         "moveFolder": .text("Move Folder"),
         "topLevel": .text("Top Level"),
         "deleteFolderTitle": .text("Delete Folder"),
@@ -1455,6 +1525,10 @@ extension ConduitStrings {
     ("hermesSessionDeleteMessage", \.hermesSessionDeleteMessage),
     ("hermesSessionDeleteFailed", \.hermesSessionDeleteFailed),
     ("hermesSessionUpdateFailed", \.hermesSessionUpdateFailed),
+    ("hermesScheduledAgentsTitle", \.hermesScheduledAgentsTitle),
+    ("hermesSchedulesLoading", \.hermesSchedulesLoading),
+    ("hermesSchedulesUnavailable", \.hermesSchedulesUnavailable),
+    ("hermesNoSchedulesYet", \.hermesNoSchedulesYet),
     ("moveFolder", \.moveFolder),
     ("topLevel", \.topLevel),
     ("deleteFolderTitle", \.deleteFolderTitle),
@@ -1880,6 +1954,33 @@ extension ConduitStrings {
   ///
   /// Error shown when pinning, archiving or hiding a Hermes chat fails.
   public var hermesSessionUpdateFailed: String { self.table.text("hermesSessionUpdateFailed") }
+
+  /// Scheduled Agents
+  ///
+  /// Title of the Hermes schedules launcher.
+  public var hermesScheduledAgentsTitle: String { self.table.text("hermesScheduledAgentsTitle") }
+
+  /// Loading schedules…
+  ///
+  /// Status shown while Hermes schedules are loading.
+  public var hermesSchedulesLoading: String { self.table.text("hermesSchedulesLoading") }
+
+  /// Schedules unavailable
+  ///
+  /// Status shown when Hermes schedules cannot be loaded.
+  public var hermesSchedulesUnavailable: String { self.table.text("hermesSchedulesUnavailable") }
+
+  /// No schedules
+  ///
+  /// Status shown when no Hermes schedules exist.
+  public var hermesNoSchedulesYet: String { self.table.text("hermesNoSchedulesYet") }
+
+  /// {active} active · {total, plural, one{1 schedule} other{{total} schedules}}
+  ///
+  /// Summary of active and total Hermes schedules.
+  public func hermesSchedulesSummary(active a1: Int, total a2: Int) -> String {
+    self.table.format("hermesSchedulesSummary", [a1, a2])
+  }
 
   /// Move Folder
   ///
