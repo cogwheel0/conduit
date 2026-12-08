@@ -11919,7 +11919,7 @@
   "@hermesShowScheduledRunsDescription": {
     "description": "Explains the Show Scheduled Runs switch in Hermes settings: scheduled agents start a new chat per run, and pinned chats stay listed when it is off."
   },
-  "hermesScheduledRunsHidden": "{count, plural, =1{1 scheduled run hidden} other{{count} scheduled runs hidden}}",
+  "hermesScheduledRunsHidden": "{count, plural, one{1 scheduled run hidden} other{{count} scheduled runs hidden}}",
   "@hermesScheduledRunsHidden": {
     "description": "Row in the Hermes chat list, shown while Show Scheduled Runs is off, saying how many chats that scheduled agents started were left out of the list.",
     "placeholders": {

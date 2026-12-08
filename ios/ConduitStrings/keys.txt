@@ -84,3 +84,29 @@ searchConversations
 close
 archive
 back
+
+# The Hermes sessions list in the native drawer
+# (ios/ConduitScreens/HermesSessionsScreen.swift, standing for
+# lib/features/hermes/widgets/hermes_sessions_tab.dart and
+# hermes_session_tile.dart): its sections, states, search notes, a row's
+# menu, its dialogs and what they say.
+hermesConversationsTitle
+hermesNoConversationsMessage
+hermesConversationsLoadError
+hermesScheduledRunsHidden
+hermesShowScheduledRunsAction
+hermesArchivedLoadError
+hermesSearchTitlesOnlyNoServerSearch
+hermesSearchTitlesOnlyUnreachable
+hermesSessionUntitled
+hermesSessionHide
+hermesSessionHiddenNotice
+hermesSessionFork
+hermesSessionForkFailed
+hermesSessionRenameTitle
+hermesSessionNameHint
+hermesSessionRenameFailed
+hermesSessionDeleteTitle
+hermesSessionDeleteMessage
+hermesSessionDeleteFailed
+hermesSessionUpdateFailed

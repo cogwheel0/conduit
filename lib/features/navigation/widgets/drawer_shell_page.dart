@@ -146,6 +146,11 @@ class _NativeDrawerHandOffScopeState
       (_, tabs) => drawer.showDestinations(tabs),
       fireImmediately: true,
     );
+    ref.listenManual(
+      sidebarSelectedHistoryTabProvider,
+      (_, history) => drawer.showHistory(history),
+      fireImmediately: true,
+    );
   }
 
   @override

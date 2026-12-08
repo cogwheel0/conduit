@@ -260,6 +260,44 @@ class HermesSessionTile extends ConsumerWidget {
 Future<void> deleteHermesSession(WidgetRef ref, String sessionId) =>
     deleteHermesSessionLeavingIt(ref, sessionId);
 
+/// How an open asked for by id went.
+enum HermesSessionOpenOutcome {
+  opened,
+
+  /// A newer open came first: this one stopped, and says nothing.
+  overtaken,
+
+  /// It did not open; where Hermes said why, the person was told.
+  failed,
+}
+
+/// Opens Hermes session [sessionId] as its row in the sidebar's Hermes list
+/// does, for the native drawer, which names it by id: from the summary the
+/// lists hold, or by its id alone, as a tapped notification opens one.
+Future<HermesSessionOpenOutcome> openHermesSessionById(
+  BuildContext context,
+  WidgetRef ref,
+  String sessionId,
+) async {
+  final listed = [
+    ...?ref.read(hermesSessionsProvider).value,
+    ...?ref.read(hermesArchivedSessionsProvider).value,
+  ];
+  final session =
+      listed.where((session) => session.id == sessionId).firstOrNull ??
+      HermesSessionSummary(id: sessionId, title: '');
+  // The open counts itself in the epoch: one more after it was newer.
+  final ownEpoch = ref.read(hermesSessionNavigationEpochProvider) + 1;
+  await openHermesSession(context, ref, session);
+  if (!context.mounted) return HermesSessionOpenOutcome.overtaken;
+  if (ref.read(activeConversationProvider)?.id == 'local:hermes_$sessionId') {
+    return HermesSessionOpenOutcome.opened;
+  }
+  return ref.read(hermesSessionNavigationEpochProvider) > ownEpoch
+      ? HermesSessionOpenOutcome.overtaken
+      : HermesSessionOpenOutcome.failed;
+}
+
 /// Picks the user-facing message for a failed session open.
 ///
 /// Server-provided text is bounded and stripped of control characters before

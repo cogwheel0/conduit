@@ -932,7 +932,9 @@ public final class ChatListModel: ObservableObject {
     }
 
     var sections: [ChatListSection] = []
-    let destinations = shown.destinations.map {
+    // Hermes is the switcher's other history (`SidebarHistory`), not a row,
+    // as in the sliding sidebar.
+    let destinations = shown.destinations.filter { $0 != SidebarHistory.Kind.hermes.rawValue }.map {
       ChatListRow.destination($0, selected: $0 == shown.destination)
     }
     if !destinations.isEmpty {

@@ -75,6 +75,26 @@ extension ConduitStrings {
         "close": .text("Zavřít"),
         "archive": .text("Archivovat"),
         "back": .text("Zpět"),
+        "hermesConversationsTitle": .text("Konverzace"),
+        "hermesNoConversationsMessage": .text("Zatím žádné konverzace"),
+        "hermesConversationsLoadError": .text("Konverzace Hermes se nepodařilo načíst.\nZkontrolujte připojení v části Nastavení → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Skryto 1 naplánované spuštění", .few: "Skryta %1$ld naplánovaná spuštění", .other: "Skryto %1$ld naplánovaných spuštění"])]),
+        "hermesShowScheduledRunsAction": .text("Zobrazit"),
+        "hermesArchivedLoadError": .text("Archivované chaty se nepodařilo načíst."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Toto připojení Hermes neumí prohledávat obsah chatů, proto se hledá jen v názvech chatů."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Vyhledávání Hermes teď není dostupné, proto se hledá jen v názvech už načtených chatů."),
+        "hermesSessionUntitled": .text("Konverzace bez názvu"),
+        "hermesSessionHide": .text("Skrýt"),
+        "hermesSessionHiddenNotice": .text("Chat je skrytý. Najdete ho v nastavení Hermes v části Skryté chaty."),
+        "hermesSessionFork": .text("Rozvětvit"),
+        "hermesSessionForkFailed": .text("Konverzaci se nepodařilo rozvětvit."),
+        "hermesSessionRenameTitle": .text("Přejmenovat konverzaci"),
+        "hermesSessionNameHint": .text("Název konverzace"),
+        "hermesSessionRenameFailed": .text("Konverzaci se nepodařilo přejmenovat."),
+        "hermesSessionDeleteTitle": .text("Smazat konverzaci"),
+        "hermesSessionDeleteMessage": .text("Smazat tuto konverzaci Hermes? Tuto akci nelze vrátit zpět."),
+        "hermesSessionDeleteFailed": .text("Konverzaci se nepodařilo smazat."),
+        "hermesSessionUpdateFailed": .text("Tento chat se nepodařilo upravit. Zkuste to znovu."),
       ])
     case "de":
       return (.oneOther, [
@@ -140,6 +160,26 @@ extension ConduitStrings {
         "close": .text("Schließen"),
         "archive": .text("Archivieren"),
         "back": .text("Zurück"),
+        "hermesConversationsTitle": .text("Unterhaltungen"),
+        "hermesNoConversationsMessage": .text("Noch keine Unterhaltungen"),
+        "hermesConversationsLoadError": .text("Hermes-Unterhaltungen konnten nicht geladen werden.\nPrüfe die Verbindung unter Einstellungen → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 geplante Ausführung ausgeblendet", .other: "%1$ld geplante Ausführungen ausgeblendet"])]),
+        "hermesShowScheduledRunsAction": .text("Zeigen"),
+        "hermesArchivedLoadError": .text("Archivierte Chats konnten nicht geladen werden."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Diese Hermes-Verbindung kann Chats nicht durchsuchen, daher werden nur Chat-Titel durchsucht."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Die Hermes-Suche ist gerade nicht erreichbar, daher werden nur die Titel der bereits geladenen Chats durchsucht."),
+        "hermesSessionUntitled": .text("Unbenannte Unterhaltung"),
+        "hermesSessionHide": .text("Ausblenden"),
+        "hermesSessionHiddenNotice": .text("Chat ausgeblendet. Du findest ihn in den Hermes-Einstellungen unter „Ausgeblendete Chats“."),
+        "hermesSessionFork": .text("Abzweigen"),
+        "hermesSessionForkFailed": .text("Die Unterhaltung konnte nicht abgezweigt werden."),
+        "hermesSessionRenameTitle": .text("Unterhaltung umbenennen"),
+        "hermesSessionNameHint": .text("Name der Unterhaltung"),
+        "hermesSessionRenameFailed": .text("Die Unterhaltung konnte nicht umbenannt werden."),
+        "hermesSessionDeleteTitle": .text("Unterhaltung löschen"),
+        "hermesSessionDeleteMessage": .text("Diese Hermes-Unterhaltung löschen? Dies kann nicht rückgängig gemacht werden."),
+        "hermesSessionDeleteFailed": .text("Die Unterhaltung konnte nicht gelöscht werden."),
+        "hermesSessionUpdateFailed": .text("Dieser Chat konnte nicht aktualisiert werden. Versuche es erneut."),
       ])
     case "es":
       return (.oneManyOther, [
@@ -205,6 +245,26 @@ extension ConduitStrings {
         "close": .text("Cerrar"),
         "archive": .text("Archivar"),
         "back": .text("Atrás"),
+        "hermesConversationsTitle": .text("Conversaciones"),
+        "hermesNoConversationsMessage": .text("Aún no hay conversaciones de Hermes.\nInicia un chat con el agente Hermes y aparecerá aquí."),
+        "hermesConversationsLoadError": .text("No se pudieron cargar las conversaciones de Hermes.\nComprueba la conexión en Ajustes → Agente Hermes."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 ejecución programada oculta", .other: "%1$ld ejecuciones programadas ocultas"])]),
+        "hermesShowScheduledRunsAction": .text("Mostrar"),
+        "hermesArchivedLoadError": .text("No se pudieron cargar los chats archivados."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Esta conexión de Hermes no puede buscar dentro de los chats, así que solo se buscan los títulos."),
+        "hermesSearchTitlesOnlyUnreachable": .text("La búsqueda de Hermes no está disponible ahora, así que solo se buscan los títulos de los chats ya cargados."),
+        "hermesSessionUntitled": .text("Conversación sin título"),
+        "hermesSessionHide": .text("Ocultar"),
+        "hermesSessionHiddenNotice": .text("Chat oculto. Lo encontrarás en Chats ocultos, en los ajustes de Hermes."),
+        "hermesSessionFork": .text("Bifurcar"),
+        "hermesSessionForkFailed": .text("No se pudo bifurcar la conversación."),
+        "hermesSessionRenameTitle": .text("Cambiar nombre de la conversación"),
+        "hermesSessionNameHint": .text("Nombre de la conversación"),
+        "hermesSessionRenameFailed": .text("No se pudo cambiar el nombre de la conversación."),
+        "hermesSessionDeleteTitle": .text("Eliminar conversación"),
+        "hermesSessionDeleteMessage": .text("¿Eliminar esta conversación de Hermes? Esta acción no se puede deshacer."),
+        "hermesSessionDeleteFailed": .text("No se pudo eliminar la conversación."),
+        "hermesSessionUpdateFailed": .text("No se pudo actualizar este chat. Inténtalo de nuevo."),
       ])
     case "fr":
       return (.french, [
@@ -270,6 +330,26 @@ extension ConduitStrings {
         "close": .text("Fermer"),
         "archive": .text("Archiver"),
         "back": .text("Retour"),
+        "hermesConversationsTitle": .text("Conversations"),
+        "hermesNoConversationsMessage": .text("Aucune conversation Hermes pour le moment.\nDémarrez un chat avec l’agent Hermes pour le retrouver ici."),
+        "hermesConversationsLoadError": .text("Impossible de charger les conversations Hermes.\nVérifiez la connexion dans Réglages → Agent Hermes."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 exécution planifiée masquée", .other: "%1$ld exécutions planifiées masquées"])]),
+        "hermesShowScheduledRunsAction": .text("Afficher"),
+        "hermesArchivedLoadError": .text("Impossible de charger les conversations archivées."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Cette connexion Hermes ne peut pas chercher dans le contenu des discussions : seuls les titres sont recherchés."),
+        "hermesSearchTitlesOnlyUnreachable": .text("La recherche Hermes est injoignable pour le moment : seuls les titres des discussions déjà chargées sont recherchés."),
+        "hermesSessionUntitled": .text("Conversation sans titre"),
+        "hermesSessionHide": .text("Masquer"),
+        "hermesSessionHiddenNotice": .text("Conversation masquée. Retrouvez-la dans Conversations masquées, dans les réglages Hermes."),
+        "hermesSessionFork": .text("Dupliquer"),
+        "hermesSessionForkFailed": .text("Impossible de dupliquer la conversation."),
+        "hermesSessionRenameTitle": .text("Renommer la conversation"),
+        "hermesSessionNameHint": .text("Nom de la conversation"),
+        "hermesSessionRenameFailed": .text("Impossible de renommer la conversation."),
+        "hermesSessionDeleteTitle": .text("Supprimer la conversation"),
+        "hermesSessionDeleteMessage": .text("Supprimer cette conversation Hermes ? Cette action est irréversible."),
+        "hermesSessionDeleteFailed": .text("Impossible de supprimer la conversation."),
+        "hermesSessionUpdateFailed": .text("Impossible de mettre à jour cette conversation. Réessayez."),
       ])
     case "it":
       return (.oneManyOther, [
@@ -335,6 +415,26 @@ extension ConduitStrings {
         "close": .text("Chiudi"),
         "archive": .text("Archivia"),
         "back": .text("Indietro"),
+        "hermesConversationsTitle": .text("Conversazioni"),
+        "hermesNoConversationsMessage": .text("Ancora nessuna conversazione"),
+        "hermesConversationsLoadError": .text("Impossibile caricare le conversazioni Hermes.\nControlla la connessione in Impostazioni → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 esecuzione pianificata nascosta", .other: "%1$ld esecuzioni pianificate nascoste"])]),
+        "hermesShowScheduledRunsAction": .text("Mostra"),
+        "hermesArchivedLoadError": .text("Impossibile caricare le chat archiviate."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Questa connessione Hermes non può cercare nel contenuto delle chat, quindi vengono cercati solo i titoli."),
+        "hermesSearchTitlesOnlyUnreachable": .text("La ricerca di Hermes non è raggiungibile al momento, quindi vengono cercati solo i titoli delle chat già caricate."),
+        "hermesSessionUntitled": .text("Conversazione senza titolo"),
+        "hermesSessionHide": .text("Nascondi"),
+        "hermesSessionHiddenNotice": .text("Chat nascosta. La trovi in Chat nascoste nelle impostazioni di Hermes."),
+        "hermesSessionFork": .text("Crea diramazione"),
+        "hermesSessionForkFailed": .text("Impossibile creare una diramazione della conversazione."),
+        "hermesSessionRenameTitle": .text("Rinomina conversazione"),
+        "hermesSessionNameHint": .text("Nome della conversazione"),
+        "hermesSessionRenameFailed": .text("Impossibile rinominare la conversazione."),
+        "hermesSessionDeleteTitle": .text("Elimina conversazione"),
+        "hermesSessionDeleteMessage": .text("Eliminare questa conversazione Hermes? Questa azione non può essere annullata."),
+        "hermesSessionDeleteFailed": .text("Impossibile eliminare la conversazione."),
+        "hermesSessionUpdateFailed": .text("Impossibile aggiornare questa chat. Riprova."),
       ])
     case "ja":
       return (.otherOnly, [
@@ -400,6 +500,26 @@ extension ConduitStrings {
         "close": .text("閉じる"),
         "archive": .text("アーカイブ"),
         "back": .text("戻る"),
+        "hermesConversationsTitle": .text("会話"),
+        "hermesNoConversationsMessage": .text("会話はまだありません"),
+        "hermesConversationsLoadError": .text("Hermes の会話を読み込めませんでした。\n設定 → Hermes Agent で接続を確認してください。"),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 件のスケジュール実行を非表示"])]),
+        "hermesShowScheduledRunsAction": .text("表示"),
+        "hermesArchivedLoadError": .text("アーカイブ済みのチャットを読み込めませんでした。"),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("この Hermes 接続ではチャットの内容を検索できないため、チャットのタイトルのみを検索します。"),
+        "hermesSearchTitlesOnlyUnreachable": .text("現在 Hermes の検索に接続できないため、読み込み済みのチャットのタイトルのみを検索します。"),
+        "hermesSessionUntitled": .text("無題の会話"),
+        "hermesSessionHide": .text("非表示"),
+        "hermesSessionHiddenNotice": .text("チャットを非表示にしました。Hermes の設定の「非表示のチャット」にあります。"),
+        "hermesSessionFork": .text("フォーク"),
+        "hermesSessionForkFailed": .text("会話をフォークできませんでした。"),
+        "hermesSessionRenameTitle": .text("会話名を変更"),
+        "hermesSessionNameHint": .text("会話名"),
+        "hermesSessionRenameFailed": .text("会話名を変更できませんでした。"),
+        "hermesSessionDeleteTitle": .text("会話を削除"),
+        "hermesSessionDeleteMessage": .text("このHermesの会話を削除しますか？この操作は取り消せません。"),
+        "hermesSessionDeleteFailed": .text("会話を削除できませんでした。"),
+        "hermesSessionUpdateFailed": .text("このチャットを更新できませんでした。もう一度お試しください。"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -465,6 +585,26 @@ extension ConduitStrings {
         "close": .text("닫기"),
         "archive": .text("보관"),
         "back": .text("뒤로"),
+        "hermesConversationsTitle": .text("대화"),
+        "hermesNoConversationsMessage": .text("아직 Hermes 대화가 없습니다.\nHermes Agent로 새 채팅을 시작하면 여기에 표시됩니다."),
+        "hermesConversationsLoadError": .text("Hermes 대화를 불러올 수 없습니다.\n설정 → Hermes Agent에서 연결 상태를 확인하세요."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "예약 실행 %1$ld개 숨김"])]),
+        "hermesShowScheduledRunsAction": .text("표시"),
+        "hermesArchivedLoadError": .text("보관된 채팅을 불러올 수 없습니다."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("이 Hermes 연결은 채팅 내용을 검색할 수 없어 채팅 제목만 검색합니다."),
+        "hermesSearchTitlesOnlyUnreachable": .text("지금은 Hermes 검색에 연결할 수 없어 이미 불러온 채팅의 제목만 검색합니다."),
+        "hermesSessionUntitled": .text("제목 없는 대화"),
+        "hermesSessionHide": .text("숨기기"),
+        "hermesSessionHiddenNotice": .text("채팅을 숨겼습니다. Hermes 설정의 숨긴 채팅에서 찾을 수 있습니다."),
+        "hermesSessionFork": .text("분기"),
+        "hermesSessionForkFailed": .text("대화를 분기할 수 없습니다."),
+        "hermesSessionRenameTitle": .text("대화 이름 변경"),
+        "hermesSessionNameHint": .text("대화 이름"),
+        "hermesSessionRenameFailed": .text("대화 이름을 변경할 수 없습니다."),
+        "hermesSessionDeleteTitle": .text("대화 삭제"),
+        "hermesSessionDeleteMessage": .text("이 Hermes 대화를 삭제할까요? 이 작업은 취소할 수 없습니다."),
+        "hermesSessionDeleteFailed": .text("대화를 삭제할 수 없습니다."),
+        "hermesSessionUpdateFailed": .text("이 채팅을 업데이트할 수 없습니다. 다시 시도하세요."),
       ])
     case "nl":
       return (.oneOther, [
@@ -530,6 +670,26 @@ extension ConduitStrings {
         "close": .text("Sluiten"),
         "archive": .text("Archiveren"),
         "back": .text("Terug"),
+        "hermesConversationsTitle": .text("Gesprekken"),
+        "hermesNoConversationsMessage": .text("Nog geen gesprekken"),
+        "hermesConversationsLoadError": .text("Kan Hermes-gesprekken niet laden.\nControleer de verbinding in Instellingen → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 geplande uitvoering verborgen", .other: "%1$ld geplande uitvoeringen verborgen"])]),
+        "hermesShowScheduledRunsAction": .text("Tonen"),
+        "hermesArchivedLoadError": .text("Gearchiveerde chats konden niet worden geladen."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Deze Hermes-verbinding kan niet in chats zoeken, dus alleen chattitels worden doorzocht."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Hermes-zoeken is nu niet bereikbaar, dus alleen de titels van al geladen chats worden doorzocht."),
+        "hermesSessionUntitled": .text("Naamloos gesprek"),
+        "hermesSessionHide": .text("Verbergen"),
+        "hermesSessionHiddenNotice": .text("Chat verborgen. Je vindt hem onder Verborgen chats in de Hermes-instellingen."),
+        "hermesSessionFork": .text("Afsplitsen"),
+        "hermesSessionForkFailed": .text("Het gesprek kon niet worden afgesplitst."),
+        "hermesSessionRenameTitle": .text("Gesprek hernoemen"),
+        "hermesSessionNameHint": .text("Naam van gesprek"),
+        "hermesSessionRenameFailed": .text("Het gesprek kon niet worden hernoemd."),
+        "hermesSessionDeleteTitle": .text("Gesprek verwijderen"),
+        "hermesSessionDeleteMessage": .text("Dit Hermes-gesprek verwijderen? Dit kan niet ongedaan worden gemaakt."),
+        "hermesSessionDeleteFailed": .text("Het gesprek kon niet worden verwijderd."),
+        "hermesSessionUpdateFailed": .text("Deze chat kon niet worden bijgewerkt. Probeer het opnieuw."),
       ])
     case "pl":
       return (.polish, [
@@ -595,6 +755,26 @@ extension ConduitStrings {
         "close": .text("Zamknij"),
         "archive": .text("Archiwizuj"),
         "back": .text("Wstecz"),
+        "hermesConversationsTitle": .text("Rozmowy"),
+        "hermesNoConversationsMessage": .text("Brak rozmów Hermes.\nRozpocznij nowy czat z Hermes Agent, a pojawi się tutaj."),
+        "hermesConversationsLoadError": .text("Nie można wczytać rozmów Hermes.\nSprawdź połączenie w Ustawienia → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Ukryto 1 zaplanowane uruchomienie", .few: "Ukryto %1$ld zaplanowane uruchomienia", .many: "Ukryto %1$ld zaplanowanych uruchomień", .other: "Ukryto %1$ld zaplanowanego uruchomienia"])]),
+        "hermesShowScheduledRunsAction": .text("Pokaż"),
+        "hermesArchivedLoadError": .text("Nie można wczytać zarchiwizowanych czatów."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("To połączenie Hermes nie umie przeszukiwać treści czatów, więc przeszukiwane są tylko tytuły."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Wyszukiwanie Hermes jest teraz niedostępne, więc przeszukiwane są tylko tytuły już wczytanych czatów."),
+        "hermesSessionUntitled": .text("Rozmowa bez tytułu"),
+        "hermesSessionHide": .text("Ukryj"),
+        "hermesSessionHiddenNotice": .text("Czat ukryty. Znajdziesz go w ustawieniach Hermes w sekcji Ukryte czaty."),
+        "hermesSessionFork": .text("Rozgałęź"),
+        "hermesSessionForkFailed": .text("Nie można rozgałęzić rozmowy."),
+        "hermesSessionRenameTitle": .text("Zmień nazwę rozmowy"),
+        "hermesSessionNameHint": .text("Nazwa rozmowy"),
+        "hermesSessionRenameFailed": .text("Nie można zmienić nazwy rozmowy."),
+        "hermesSessionDeleteTitle": .text("Usuń rozmowę"),
+        "hermesSessionDeleteMessage": .text("Usunąć tę rozmowę Hermes? Tej operacji nie można cofnąć."),
+        "hermesSessionDeleteFailed": .text("Nie można usunąć rozmowy."),
+        "hermesSessionUpdateFailed": .text("Nie można zaktualizować tego czatu. Spróbuj ponownie."),
       ])
     case "ru":
       return (.russian, [
@@ -660,6 +840,26 @@ extension ConduitStrings {
         "close": .text("Закрыть"),
         "archive": .text("Архивировать"),
         "back": .text("Назад"),
+        "hermesConversationsTitle": .text("Диалоги"),
+        "hermesNoConversationsMessage": .text("Пока нет диалогов Hermes.\nНачните новый чат с агентом Hermes, и он появится здесь."),
+        "hermesConversationsLoadError": .text("Не удалось загрузить диалоги Hermes.\nПроверьте подключение в Настройки → Агент Hermes."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Скрыт %1$ld запланированный запуск", .few: "Скрыто %1$ld запланированных запуска", .many: "Скрыто %1$ld запланированных запусков", .other: "Скрыто %1$ld запланированного запуска"])]),
+        "hermesShowScheduledRunsAction": .text("Показать"),
+        "hermesArchivedLoadError": .text("Не удалось загрузить архивные чаты."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Это подключение Hermes не умеет искать по содержимому чатов, поэтому поиск идёт только по названиям."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Поиск Hermes сейчас недоступен, поэтому поиск идёт только по названиям уже загруженных чатов."),
+        "hermesSessionUntitled": .text("Разговор без названия"),
+        "hermesSessionHide": .text("Скрыть"),
+        "hermesSessionHiddenNotice": .text("Чат скрыт. Он находится в разделе «Скрытые чаты» в настройках Hermes."),
+        "hermesSessionFork": .text("Ответвить"),
+        "hermesSessionForkFailed": .text("Не удалось ответвить разговор."),
+        "hermesSessionRenameTitle": .text("Переименовать разговор"),
+        "hermesSessionNameHint": .text("Название разговора"),
+        "hermesSessionRenameFailed": .text("Не удалось переименовать разговор."),
+        "hermesSessionDeleteTitle": .text("Удалить разговор"),
+        "hermesSessionDeleteMessage": .text("Удалить этот разговор Hermes? Это действие нельзя отменить."),
+        "hermesSessionDeleteFailed": .text("Не удалось удалить разговор."),
+        "hermesSessionUpdateFailed": .text("Не удалось обновить этот чат. Повторите попытку."),
       ])
     case "sk":
       return (.czech, [
@@ -725,6 +925,26 @@ extension ConduitStrings {
         "close": .text("Zavrieť"),
         "archive": .text("Archivovať"),
         "back": .text("Späť"),
+        "hermesConversationsTitle": .text("Konverzácie"),
+        "hermesNoConversationsMessage": .text("Zatiaľ žiadne konverzácie"),
+        "hermesConversationsLoadError": .text("Konverzácie Hermes sa nepodarilo načítať.\nSkontrolujte pripojenie v časti Nastavenia → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Skryté 1 naplánované spustenie", .few: "Skryté %1$ld naplánované spustenia", .other: "Skrytých %1$ld naplánovaných spustení"])]),
+        "hermesShowScheduledRunsAction": .text("Zobraziť"),
+        "hermesArchivedLoadError": .text("Archivované chaty sa nepodarilo načítať."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Toto pripojenie Hermes nevie prehľadávať obsah četov, preto sa hľadá len v názvoch četov."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Vyhľadávanie Hermes teraz nie je dostupné, preto sa hľadá len v názvoch už načítaných četov."),
+        "hermesSessionUntitled": .text("Konverzácia bez názvu"),
+        "hermesSessionHide": .text("Skryť"),
+        "hermesSessionHiddenNotice": .text("Chat je skrytý. Nájdete ho v nastaveniach Hermes v časti Skryté chaty."),
+        "hermesSessionFork": .text("Rozvetviť"),
+        "hermesSessionForkFailed": .text("Konverzáciu sa nepodarilo rozvetviť."),
+        "hermesSessionRenameTitle": .text("Premenovať konverzáciu"),
+        "hermesSessionNameHint": .text("Názov konverzácie"),
+        "hermesSessionRenameFailed": .text("Konverzáciu sa nepodarilo premenovať."),
+        "hermesSessionDeleteTitle": .text("Odstrániť konverzáciu"),
+        "hermesSessionDeleteMessage": .text("Odstrániť túto konverzáciu Hermes? Túto akciu nemožno vrátiť späť."),
+        "hermesSessionDeleteFailed": .text("Konverzáciu sa nepodarilo odstrániť."),
+        "hermesSessionUpdateFailed": .text("Tento chat sa nepodarilo upraviť. Skúste to znova."),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -790,6 +1010,26 @@ extension ConduitStrings {
         "close": .text("关闭"),
         "archive": .text("存档"),
         "back": .text("返回"),
+        "hermesConversationsTitle": .text("对话"),
+        "hermesNoConversationsMessage": .text("暂无对话"),
+        "hermesConversationsLoadError": .text("无法加载 Hermes 对话。\n请在“设置 → Hermes Agent”中检查连接。"),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "已隐藏 %1$ld 个定时运行"])]),
+        "hermesShowScheduledRunsAction": .text("显示"),
+        "hermesArchivedLoadError": .text("无法加载已存档的聊天。"),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("此 Hermes 连接无法搜索聊天内容，因此只搜索聊天标题。"),
+        "hermesSearchTitlesOnlyUnreachable": .text("目前无法连接 Hermes 搜索，因此只搜索已加载聊天的标题。"),
+        "hermesSessionUntitled": .text("未命名对话"),
+        "hermesSessionHide": .text("隐藏"),
+        "hermesSessionHiddenNotice": .text("聊天已隐藏。可在 Hermes 设置的“已隐藏的聊天”中找到。"),
+        "hermesSessionFork": .text("分叉"),
+        "hermesSessionForkFailed": .text("无法分叉对话。"),
+        "hermesSessionRenameTitle": .text("重命名对话"),
+        "hermesSessionNameHint": .text("对话名称"),
+        "hermesSessionRenameFailed": .text("无法重命名对话。"),
+        "hermesSessionDeleteTitle": .text("删除对话"),
+        "hermesSessionDeleteMessage": .text("要删除此 Hermes 对话吗？此操作无法撤销。"),
+        "hermesSessionDeleteFailed": .text("无法删除对话。"),
+        "hermesSessionUpdateFailed": .text("无法更新此聊天。请重试。"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -855,6 +1095,26 @@ extension ConduitStrings {
         "close": .text("關閉"),
         "archive": .text("存檔"),
         "back": .text("返回"),
+        "hermesConversationsTitle": .text("對話"),
+        "hermesNoConversationsMessage": .text("尚無對話"),
+        "hermesConversationsLoadError": .text("無法載入 Hermes 對話。\n請在「設定 → Hermes Agent」中檢查連線。"),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "已隱藏 %1$ld 個排程執行"])]),
+        "hermesShowScheduledRunsAction": .text("顯示"),
+        "hermesArchivedLoadError": .text("無法載入已存檔的聊天。"),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("此 Hermes 連線無法搜尋聊天內容，因此只搜尋聊天標題。"),
+        "hermesSearchTitlesOnlyUnreachable": .text("目前無法連線到 Hermes 搜尋，因此只搜尋已載入聊天的標題。"),
+        "hermesSessionUntitled": .text("未命名對話"),
+        "hermesSessionHide": .text("隱藏"),
+        "hermesSessionHiddenNotice": .text("聊天已隱藏。可在 Hermes 設定的「已隱藏的聊天」中找到。"),
+        "hermesSessionFork": .text("分支"),
+        "hermesSessionForkFailed": .text("無法建立對話分支。"),
+        "hermesSessionRenameTitle": .text("重新命名對話"),
+        "hermesSessionNameHint": .text("對話名稱"),
+        "hermesSessionRenameFailed": .text("無法重新命名對話。"),
+        "hermesSessionDeleteTitle": .text("刪除對話"),
+        "hermesSessionDeleteMessage": .text("要刪除此 Hermes 對話嗎？此操作無法復原。"),
+        "hermesSessionDeleteFailed": .text("無法刪除對話。"),
+        "hermesSessionUpdateFailed": .text("無法更新此聊天。請再試一次。"),
       ])
     default:
       return (.oneOther, [
@@ -920,6 +1180,26 @@ extension ConduitStrings {
         "close": .text("Close"),
         "archive": .text("Archive"),
         "back": .text("Back"),
+        "hermesConversationsTitle": .text("Conversations"),
+        "hermesNoConversationsMessage": .text("No conversations yet"),
+        "hermesConversationsLoadError": .text("Could not load Hermes conversations.\nCheck the connection in Settings → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 scheduled run hidden", .other: "%1$ld scheduled runs hidden"])]),
+        "hermesShowScheduledRunsAction": .text("Show"),
+        "hermesArchivedLoadError": .text("Couldn't load archived chats."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("This Hermes connection can't search inside chats, so only chat titles are searched."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Hermes search can't be reached right now, so only the titles of chats already listed are searched."),
+        "hermesSessionUntitled": .text("Untitled Conversation"),
+        "hermesSessionHide": .text("Hide"),
+        "hermesSessionHiddenNotice": .text("Chat hidden. Find it under Hidden Chats in Hermes settings."),
+        "hermesSessionFork": .text("Fork"),
+        "hermesSessionForkFailed": .text("Could not fork conversation."),
+        "hermesSessionRenameTitle": .text("Rename Conversation"),
+        "hermesSessionNameHint": .text("Conversation name"),
+        "hermesSessionRenameFailed": .text("Could not rename conversation."),
+        "hermesSessionDeleteTitle": .text("Delete Conversation"),
+        "hermesSessionDeleteMessage": .text("Delete this Hermes conversation? This cannot be undone."),
+        "hermesSessionDeleteFailed": .text("Could not delete conversation."),
+        "hermesSessionUpdateFailed": .text("Couldn't update this chat. Try again."),
       ])
     }
   }
@@ -988,6 +1268,25 @@ extension ConduitStrings {
     ("close", \.close),
     ("archive", \.archive),
     ("back", \.back),
+    ("hermesConversationsTitle", \.hermesConversationsTitle),
+    ("hermesNoConversationsMessage", \.hermesNoConversationsMessage),
+    ("hermesConversationsLoadError", \.hermesConversationsLoadError),
+    ("hermesShowScheduledRunsAction", \.hermesShowScheduledRunsAction),
+    ("hermesArchivedLoadError", \.hermesArchivedLoadError),
+    ("hermesSearchTitlesOnlyNoServerSearch", \.hermesSearchTitlesOnlyNoServerSearch),
+    ("hermesSearchTitlesOnlyUnreachable", \.hermesSearchTitlesOnlyUnreachable),
+    ("hermesSessionUntitled", \.hermesSessionUntitled),
+    ("hermesSessionHide", \.hermesSessionHide),
+    ("hermesSessionHiddenNotice", \.hermesSessionHiddenNotice),
+    ("hermesSessionFork", \.hermesSessionFork),
+    ("hermesSessionForkFailed", \.hermesSessionForkFailed),
+    ("hermesSessionRenameTitle", \.hermesSessionRenameTitle),
+    ("hermesSessionNameHint", \.hermesSessionNameHint),
+    ("hermesSessionRenameFailed", \.hermesSessionRenameFailed),
+    ("hermesSessionDeleteTitle", \.hermesSessionDeleteTitle),
+    ("hermesSessionDeleteMessage", \.hermesSessionDeleteMessage),
+    ("hermesSessionDeleteFailed", \.hermesSessionDeleteFailed),
+    ("hermesSessionUpdateFailed", \.hermesSessionUpdateFailed),
   ]
 
   /// Archived
@@ -1299,4 +1598,106 @@ extension ConduitStrings {
   ///
   /// Back navigation label/tooltip.
   public var back: String { self.table.text("back") }
+
+  /// Conversations
+  ///
+  /// Section title above the Hermes conversation list.
+  public var hermesConversationsTitle: String { self.table.text("hermesConversationsTitle") }
+
+  /// No conversations yet
+  ///
+  /// Empty-state message in the Hermes conversations sidebar.
+  public var hermesNoConversationsMessage: String { self.table.text("hermesNoConversationsMessage") }
+
+  /// Could not load Hermes conversations.\nCheck the connection in Settings → Hermes Agent.
+  ///
+  /// Error shown when Hermes conversations cannot be loaded.
+  public var hermesConversationsLoadError: String { self.table.text("hermesConversationsLoadError") }
+
+  /// {count, plural, one{1 scheduled run hidden} other{{count} scheduled runs hidden}}
+  ///
+  /// Row in the Hermes chat list, shown while Show Scheduled Runs is off, saying how many chats that scheduled agents started were left out of the list.
+  public func hermesScheduledRunsHidden(count a1: Int) -> String {
+    self.table.format("hermesScheduledRunsHidden", [a1])
+  }
+
+  /// Show
+  ///
+  /// Button on the row that says scheduled runs are hidden from the Hermes chat list; turns Show Scheduled Runs back on.
+  public var hermesShowScheduledRunsAction: String { self.table.text("hermesShowScheduledRunsAction") }
+
+  /// Couldn't load archived chats.
+  ///
+  /// Shown in the Hermes sessions list when its archived chats could not be loaded; a Retry button follows.
+  public var hermesArchivedLoadError: String { self.table.text("hermesArchivedLoadError") }
+
+  /// This Hermes connection can't search inside chats, so only chat titles are searched.
+  ///
+  /// Note above Hermes search results when the connection has no full-text chat search, so the search matched chat titles only.
+  public var hermesSearchTitlesOnlyNoServerSearch: String { self.table.text("hermesSearchTitlesOnlyNoServerSearch") }
+
+  /// Hermes search can't be reached right now, so only the titles of chats already listed are searched.
+  ///
+  /// Note above Hermes search results when the server search could not be reached (offline or failed), so the titles of already loaded chats were matched instead.
+  public var hermesSearchTitlesOnlyUnreachable: String { self.table.text("hermesSearchTitlesOnlyUnreachable") }
+
+  /// Untitled Conversation
+  ///
+  /// Fallback title for a Hermes conversation without a name.
+  public var hermesSessionUntitled: String { self.table.text("hermesSessionUntitled") }
+
+  /// Hide
+  ///
+  /// Session menu action that hides a Hermes chat from the session list.
+  public var hermesSessionHide: String { self.table.text("hermesSessionHide") }
+
+  /// Chat hidden. Find it under Hidden Chats in Hermes settings.
+  ///
+  /// Confirmation shown after a Hermes chat is hidden from the session list.
+  public var hermesSessionHiddenNotice: String { self.table.text("hermesSessionHiddenNotice") }
+
+  /// Fork
+  ///
+  /// Action that duplicates a Hermes conversation into a new session.
+  public var hermesSessionFork: String { self.table.text("hermesSessionFork") }
+
+  /// Could not fork conversation.
+  ///
+  /// Error shown when forking a Hermes conversation fails.
+  public var hermesSessionForkFailed: String { self.table.text("hermesSessionForkFailed") }
+
+  /// Rename Conversation
+  ///
+  /// Title of the dialog that renames a Hermes conversation.
+  public var hermesSessionRenameTitle: String { self.table.text("hermesSessionRenameTitle") }
+
+  /// Conversation name
+  ///
+  /// Placeholder for a Hermes conversation name field.
+  public var hermesSessionNameHint: String { self.table.text("hermesSessionNameHint") }
+
+  /// Could not rename conversation.
+  ///
+  /// Error shown when renaming a Hermes conversation fails.
+  public var hermesSessionRenameFailed: String { self.table.text("hermesSessionRenameFailed") }
+
+  /// Delete Conversation
+  ///
+  /// Title of the dialog that confirms deleting a Hermes conversation.
+  public var hermesSessionDeleteTitle: String { self.table.text("hermesSessionDeleteTitle") }
+
+  /// Delete this Hermes conversation? This cannot be undone.
+  ///
+  /// Confirmation body for deleting a Hermes conversation.
+  public var hermesSessionDeleteMessage: String { self.table.text("hermesSessionDeleteMessage") }
+
+  /// Could not delete conversation.
+  ///
+  /// Error shown when deleting a Hermes conversation fails.
+  public var hermesSessionDeleteFailed: String { self.table.text("hermesSessionDeleteFailed") }
+
+  /// Couldn't update this chat. Try again.
+  ///
+  /// Error shown when pinning, archiving or hiding a Hermes chat fails.
+  public var hermesSessionUpdateFailed: String { self.table.text("hermesSessionUpdateFailed") }
 }

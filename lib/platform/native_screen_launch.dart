@@ -12,10 +12,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/chat/widgets/chat_share_sheet.dart';
 import '../features/navigation/providers/conversation_selection_provider.dart';
+import '../features/hermes/widgets/hermes_session_tile.dart'
+    show HermesSessionOpenOutcome, openHermesSessionById;
 import '../features/navigation/utils/sidebar_create_action.dart'
-    show NewChatStart, startNewChatFromNativeDrawer;
+    show
+        NewChatStart,
+        startNewChatFromNativeDrawer,
+        startNewHermesChatFromNativeDrawer;
 import '../features/navigation/providers/sidebar_providers.dart'
-    show sidebarNavigationSnapshotProvider;
+    show
+        closeSidebarSearch,
+        sidebarHistoryTabProvider,
+        sidebarNavigationSnapshotProvider;
 import '../features/navigation/widgets/chats_drawer.dart'
     show openSidebarConversation, showSidebarFolderPage;
 import '../features/navigation/widgets/drawer_shell_page.dart'
@@ -74,10 +82,11 @@ Future<NativeScreenOutcome> presentNativeScreen(
 
 /// What the native drawer hands off goes where the sidebar's own controls
 /// take it: a chat opens as a tap in its Chats list opens one, New Chat as
-/// the Chats history's button does whichever history it shows, Settings as
-/// its button does, a folder as its row does, and Hermes, Notes, Terminal
-/// and Channels as the sliding sidebar's rows open their full pages, in
-/// either layout.
+/// the button of the history the drawer shows does, Settings as its button
+/// does, a folder as its row does, Notes, Terminal and Channels as the
+/// sliding sidebar's rows open their full pages, in either layout, a Hermes
+/// session as its row in the Hermes history does, and the switcher's choice
+/// as the sliding sidebar's switcher sets it.
 NativeDrawerHandOffs nativeDrawerHandOffs(
   BuildContext context,
   WidgetRef ref,
@@ -128,6 +137,27 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
   shareChat: (chat) {
     if (!context.mounted) return;
     unawaited(showChatShareSheet(context: context, conversation: chat));
+  },
+  openHermesSession: (sessionId) async {
+    if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
+    return switch (await openHermesSessionById(context, ref, sessionId)) {
+      HermesSessionOpenOutcome.opened =>
+        PlatformNativeDrawerHandOffOutcome.committed,
+      HermesSessionOpenOutcome.overtaken =>
+        PlatformNativeDrawerHandOffOutcome.cancelled,
+      HermesSessionOpenOutcome.failed =>
+        PlatformNativeDrawerHandOffOutcome.failed,
+    };
+  },
+  newHermesChat: () async {
+    if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
+    await startNewHermesChatFromNativeDrawer(context, ref);
+    return PlatformNativeDrawerHandOffOutcome.committed;
+  },
+  selectHistory: (history) {
+    if (!context.mounted) return;
+    closeSidebarSearch(ref);
+    ref.read(sidebarHistoryTabProvider.notifier).select(history);
   },
   whereShown: () => _whereShown(context, ref),
 );

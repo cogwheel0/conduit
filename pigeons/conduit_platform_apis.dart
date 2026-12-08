@@ -1400,6 +1400,7 @@ class PlatformNativeDrawerShown {
     this.folderId,
     this.destination,
     required this.destinations,
+    required this.history,
     this.profileImage,
     required this.pageCornerRadius,
     required this.pageColor,
@@ -1418,6 +1419,11 @@ class PlatformNativeDrawerShown {
   /// The sidebar's destinations besides its chats, in its order, by the
   /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
   List<String> destinations;
+
+  /// The history the sliding sidebar shows, `chats` or `hermes`
+  /// (`sidebarSelectedHistoryTabProvider`): the drawer's switcher shows the
+  /// same, with Hermes among [destinations].
+  String history;
 
   /// The sidebar profile button's image, as its native glass button draws
   /// it: the account's photo or initials centred on a 44 pt canvas (PNG).
@@ -1466,6 +1472,12 @@ enum PlatformNativeDrawerHandOffKind {
   /// Share the chat named by `id` with the app's share sheet, which shows
   /// once the drawer has gone.
   shareChat,
+
+  /// Open the Hermes session named by `id`, as `hermes.sessions` gives it.
+  openHermesSession,
+
+  /// Start a chat with Hermes, as the Hermes history's New Chat does.
+  newHermesChat,
 }
 
 class PlatformNativeDrawerHandOff {
@@ -1541,6 +1553,10 @@ abstract class NativeDrawerFlutterApi {
   /// the chat list the app's sidebar shares: while they show, the sidebar
   /// leaves that list's archived chats as they are, and sets them back after.
   void archivedShown(bool shown);
+
+  /// The drawer's switcher picked [history], `chats` or `hermes`: the
+  /// sidebar shows it from now on, in the drawer and without it.
+  void historySelected(String history);
 }
 
 /// Android only. Writes images to the shared Pictures collection.
