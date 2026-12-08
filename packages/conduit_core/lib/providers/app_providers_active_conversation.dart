@@ -448,6 +448,11 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
     return withChatStorageProvenance(pulled, ChatStorageKind.libreChat);
   }
 
+  // A Hermes session's chat is its gateway's: Open WebUI is never asked for
+  // it, which would also hand that server the session's id.
+  if (rawConversationId.startsWith(kHermesSessionConversationIdPrefix)) {
+    throw StateError('A Hermes chat is not stored on a server');
+  }
   if (openWebUiOwnership == null ||
       !openWebUiConversationReadIsCurrent(ref, openWebUiOwnership)) {
     throw OpenWebUiConversationOwnershipException(

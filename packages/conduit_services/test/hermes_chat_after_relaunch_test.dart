@@ -135,6 +135,14 @@ void main() {
     // The header: what the window's list for the chat selects.
     final shown = await models.list(ModelListQuery(chatId: chatId));
     expect(shown.selectedId, agent.id);
+    // What else the window reads as the chat opens. Whether Chat Settings
+    // has a form for it is not this test's: only what the reads ask.
+    await ChatSettingsService(runtime.container, scopeOf: turns.scopeOf)
+        .get(ChatSettingsQuery(chatId: chatId, modelId: shown.selectedId))
+        .then<void>((_) {}, onError: (Object _) {});
+    await ComposerService(runtime.container).options(
+      ComposerOptionsQuery(chatId: chatId, modelId: shown.selectedId),
+    );
 
     // The window sends with the model it shows.
     final ended = nextEnd(chatId);
@@ -144,7 +152,7 @@ void main() {
     expect((await ended).ok, isTrue);
     expect(hermesServer.runRequests.single['session_id'], session);
     expect(
-      owui.requests.where((r) => r.contains('local%3Ahermes_')),
+      owui.requests.where((r) => Uri.decodeFull(r).contains('local:hermes_')),
       isEmpty,
       reason: 'a Hermes chat is never asked of Open WebUI',
     );
