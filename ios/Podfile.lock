@@ -1,29 +1,16 @@
 PODS:
   - Flutter (1.0.0)
-  - onnxruntime-c (1.22.0)
-  - vad (0.0.6):
-    - Flutter
-    - onnxruntime-c (= 1.22.0)
 
 DEPENDENCIES:
   - Flutter (from `Flutter`)
-  - vad (from `.symlinks/plugins/vad/ios`)
-
-SPEC REPOS:
-  trunk:
-    - onnxruntime-c
 
 EXTERNAL SOURCES:
   Flutter:
     :path: Flutter
-  vad:
-    :path: ".symlinks/plugins/vad/ios"
 
 SPEC CHECKSUMS:
   Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
-  onnxruntime-c: 7f778680e96145956c0a31945f260321eed2611a
-  vad: 5ef9cad984e8a6f8ac9eb591ae60e3fb259fefc8
 
-PODFILE CHECKSUM: 2ab07c20958d210976cada96f4660f4fe1c06c1c
+PODFILE CHECKSUM: 887753104029829b205bf07d388a2bc7d8a3e75b
 
 COCOAPODS: 1.17.0

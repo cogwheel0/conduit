@@ -5,42 +5,47 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-// Flutter imports:
-import 'package:flutter/services.dart';
+// Package imports:
+import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 
 // Project imports:
 import 'package:vad/src/core/vad_event.dart';
 import 'package:vad/src/core/vad_log.dart';
 import 'package:vad/src/core/vad_model.dart';
-import 'package:vad/src/utils/model_utils.dart';
-import 'package:vad/src/platform/native/onnxruntime/ort_session.dart';
-import 'package:vad/src/platform/native/onnxruntime/ort_value.dart';
 import 'package:vad/src/platform/native/onnxruntime/ort_threading_config.dart';
+import 'package:vad/src/utils/model_utils.dart';
 
 class SileroV4Model implements VadModel {
   final OrtSession _session;
-  final OrtSessionOptions _sessionOptions;
-  final OrtValueTensor _srOrt;
-  final OrtPreparedRun _preparedRun;
-  final int _outputIdx;
-  final int _hIdx;
-  final int _cIdx;
+  final OrtValue _srOrt;
+  final String _inputName;
+  final String _srName;
+  final String _hInputName;
+  final String _cInputName;
+  final String _outputName;
+  final String _hOutputName;
+  final String _cOutputName;
 
   static const int _batch = 1;
   static const List<int> _stateShape = [2, _batch, 64];
+  static final Float32List _zeroState = Float32List(2 * _batch * 64);
 
-  final Float32List _hide = Float32List(2 * _batch * 64);
-  final Float32List _cell = Float32List(2 * _batch * 64);
   final List<int> _inputShape = [_batch, 0];
+  OrtValue? _hOrt;
+  OrtValue? _cOrt;
+  bool _stateNeedsReset = true;
+  bool _released = false;
 
   SileroV4Model._(
     this._session,
-    this._sessionOptions,
     this._srOrt,
-    this._preparedRun,
-    this._outputIdx,
-    this._hIdx,
-    this._cIdx,
+    this._inputName,
+    this._srName,
+    this._hInputName,
+    this._cInputName,
+    this._outputName,
+    this._hOutputName,
+    this._cOutputName,
   ) {
     resetState();
   }
@@ -54,36 +59,26 @@ class SileroV4Model implements VadModel {
   }) async {
     final log = onLog ?? print;
     final config = threadingConfig ?? OrtThreadingConfig.platformOptimal();
-    final bytes = await _loadModelBytes(modelPath);
     final context =
-        'model=v4 path=$modelPath bytes=${bytes.length} sampleRate=$sampleRate '
+        'model=v4 path=$modelPath sampleRate=$sampleRate '
         'intraOp=${config.intraOpNumThreads} interOp=${config.interOpNumThreads} '
         'os=${Platform.operatingSystem} osVersion=${Platform.operatingSystemVersion}';
     log('VadModel: creating OrtSession ($context)');
 
-    OrtSessionOptions? sessionOptions;
     OrtSession? session;
-    OrtValueTensor? srOrt;
-    OrtPreparedRun? preparedRun;
+    OrtValue? srOrt;
     try {
-      sessionOptions = OrtSessionOptions();
-      sessionOptions
-        ..setInterOpNumThreads(config.interOpNumThreads)
-        ..setIntraOpNumThreads(config.intraOpNumThreads)
-        ..setSessionGraphOptimizationLevel(GraphOptimizationLevel.ortEnableAll);
+      final sessionOptions = OrtSessionOptions(
+        interOpNumThreads: config.interOpNumThreads,
+        intraOpNumThreads: config.intraOpNumThreads,
+      );
 
-      session = OrtSession.fromBuffer(bytes, sessionOptions);
+      session = await _createSession(modelPath, sessionOptions);
       final inputNames = getModelInputNames('v4');
-      final outputIndices = getModelOutputIndices('v4');
-      srOrt = OrtValueTensor.createTensorWithData(sampleRate);
-      preparedRun = OrtPreparedRun(
-        [
-          inputNames['input']!,
-          inputNames['sr']!,
-          inputNames['h']!,
-          inputNames['c']!,
-        ],
-        session.outputNames,
+      final outputNames = getModelOutputNames('v4');
+      srOrt = await OrtValue.fromList(
+        Int64List.fromList([sampleRate]),
+        const <int>[],
       );
 
       if (isDebug) {
@@ -96,18 +91,20 @@ class SileroV4Model implements VadModel {
 
       return SileroV4Model._(
         session,
-        sessionOptions,
         srOrt,
-        preparedRun,
-        outputIndices['output']!,
-        outputIndices['h']!,
-        outputIndices['c']!,
+        inputNames['input']!,
+        inputNames['sr']!,
+        inputNames['h']!,
+        inputNames['c']!,
+        outputNames['output']!,
+        outputNames['h']!,
+        outputNames['c']!,
       );
     } catch (e, st) {
-      preparedRun?.release();
-      srOrt?.release();
-      session?.release();
-      sessionOptions?.release();
+      await _disposeQuietly(srOrt);
+      if (session != null) {
+        await session.close();
+      }
       log('VadModel: OrtSession creation failed ($context): $e\n$st');
       rethrow;
     }
@@ -115,38 +112,85 @@ class SileroV4Model implements VadModel {
 
   @override
   void resetState() {
-    _hide.fillRange(0, _hide.length, 0.0);
-    _cell.fillRange(0, _cell.length, 0.0);
+    _stateNeedsReset = true;
   }
 
   @override
   Future<SpeechProbabilities> process(Float32List frame) async {
+    if (_released) {
+      throw StateError('SileroV4Model has been released');
+    }
+
     _inputShape[1] = frame.length;
 
-    OrtValueTensor? inputOrt;
-    OrtValueTensor? hOrt;
-    OrtValueTensor? cOrt;
-    List<OrtValueTensor>? outputs;
+    OrtValue? inputOrt;
+    OrtValue? runHOrt;
+    OrtValue? runCOrt;
+    Map<String, OrtValue>? outputs;
+    OrtValue? nextHOrt;
+    OrtValue? nextCOrt;
+    var nextStateKept = false;
     try {
-      inputOrt = OrtValueTensor.createTensorWithDataList(frame, _inputShape);
-      hOrt = OrtValueTensor.createTensorWithDataList(_hide, _stateShape);
-      cOrt = OrtValueTensor.createTensorWithDataList(_cell, _stateShape);
-      outputs = _session.runPrepared(
-        _preparedRun,
-        [inputOrt, _srOrt, hOrt, cOrt],
-      );
+      if (_stateNeedsReset || _hOrt == null || _cOrt == null) {
+        final staleH = _hOrt;
+        final staleC = _cOrt;
+        _hOrt = null;
+        _cOrt = null;
+        await _disposeQuietly(staleH);
+        await _disposeQuietly(staleC);
+        final freshH = await OrtValue.fromList(_zeroState, _stateShape);
+        OrtValue? freshC;
+        try {
+          freshC = await OrtValue.fromList(_zeroState, _stateShape);
+        } catch (_) {
+          await _disposeQuietly(freshH);
+          rethrow;
+        }
+        if (_released) {
+          await _disposeQuietly(freshH);
+          await _disposeQuietly(freshC);
+          throw StateError('SileroV4Model has been released');
+        }
+        _hOrt = freshH;
+        _cOrt = freshC;
+        _stateNeedsReset = false;
+      }
+      runHOrt = _hOrt!;
+      runCOrt = _cOrt!;
 
-      if (outputs.length < 3 ||
-          _outputIdx >= outputs.length ||
-          _hIdx >= outputs.length ||
-          _cIdx >= outputs.length) {
+      inputOrt = await OrtValue.fromList(frame, _inputShape);
+      if (_released) {
+        throw StateError('SileroV4Model has been released');
+      }
+      outputs = await _session.run({
+        _inputName: inputOrt,
+        _srName: _srOrt,
+        _hInputName: runHOrt,
+        _cInputName: runCOrt,
+      });
+
+      final outputOrt = outputs[_outputName];
+      nextHOrt = outputs[_hOutputName];
+      nextCOrt = outputs[_cOutputName];
+      if (outputOrt == null || nextHOrt == null || nextCOrt == null) {
         throw Exception(
-            'Invalid model outputs: expected 3 outputs but got ${outputs.length}');
+            'Invalid model outputs: expected $_outputName, $_hOutputName and $_cOutputName, got ${outputs.keys.toList()}');
       }
 
-      final speechProb = outputs[_outputIdx].firstFloatValue();
-      outputs[_hIdx].copyFloatDataInto(_hide);
-      outputs[_cIdx].copyFloatDataInto(_cell);
+      final values = await outputOrt.asFlattenedList();
+      if (values.isEmpty) {
+        throw Exception('Invalid model output: $_outputName tensor is empty');
+      }
+      final speechProb = (values.first as num).toDouble();
+
+      if (!_released && !_stateNeedsReset) {
+        _hOrt = nextHOrt;
+        _cOrt = nextCOrt;
+        nextStateKept = true;
+      } else {
+        _hOrt = null;
+        _cOrt = null;
+      }
 
       return SpeechProbabilities(
         isSpeech: speechProb,
@@ -154,47 +198,84 @@ class SileroV4Model implements VadModel {
       );
     } finally {
       if (outputs != null) {
-        for (final output in outputs) {
-          output.release();
+        for (final entry in outputs.entries) {
+          if (nextStateKept &&
+              (identical(entry.value, nextHOrt) ||
+                  identical(entry.value, nextCOrt))) {
+            continue;
+          }
+          await _disposeQuietly(entry.value);
         }
       }
-      cOrt?.release();
-      hOrt?.release();
-      inputOrt?.release();
+      if (runHOrt != null && (_released || !identical(runHOrt, _hOrt))) {
+        if (identical(runHOrt, _hOrt)) {
+          _hOrt = null;
+        }
+        await _disposeQuietly(runHOrt);
+      }
+      if (runCOrt != null && (_released || !identical(runCOrt, _cOrt))) {
+        if (identical(runCOrt, _cOrt)) {
+          _cOrt = null;
+        }
+        await _disposeQuietly(runCOrt);
+      }
+      await _disposeQuietly(inputOrt);
     }
   }
 
   @override
   Future<void> release() async {
-    _preparedRun.release();
-    _srOrt.release();
-    _session.release();
-    _sessionOptions.release();
+    if (_released) return;
+    _released = true;
+    final h = _hOrt;
+    final c = _cOrt;
+    _hOrt = null;
+    _cOrt = null;
+    await _disposeQuietly(h);
+    await _disposeQuietly(c);
+    await _disposeQuietly(_srOrt);
+    await _session.close();
   }
 
-  static Future<Uint8List> _loadModelBytes(String modelPath) async {
+  static Future<void> _disposeQuietly(OrtValue? value) async {
+    if (value == null) return;
+    try {
+      await value.dispose();
+    } catch (_) {}
+  }
+
+  static Future<OrtSession> _createSession(
+    String modelPath,
+    OrtSessionOptions options,
+  ) async {
+    final ort = OnnxRuntime();
     if (modelPath.startsWith('http://') || modelPath.startsWith('https://')) {
       final client = HttpClient();
+      Directory? tempDir;
       try {
         final request = await client.getUrl(Uri.parse(modelPath));
         final response = await request.close();
-        if (response.statusCode == 200) {
-          final completer = BytesBuilder();
-          await for (final chunk in response) {
-            completer.add(chunk);
-          }
-          return completer.toBytes();
-        } else {
+        if (response.statusCode != 200) {
           throw Exception(
               'HTTP ${response.statusCode}: Failed to download model from $modelPath');
         }
+        final builder = BytesBuilder();
+        await for (final chunk in response) {
+          builder.add(chunk);
+        }
+        tempDir = await Directory.systemTemp.createTemp('conduit_vad_');
+        final file = File('${tempDir.path}/silero_vad_legacy.onnx');
+        await file.writeAsBytes(builder.takeBytes(), flush: true);
+        return await ort.createSession(file.path, options: options);
       } finally {
         client.close();
+        if (tempDir != null) {
+          try {
+            await tempDir.delete(recursive: true);
+          } catch (_) {}
+        }
       }
-    } else {
-      // Load from asset bundle (local file)
-      final rawAssetFile = await rootBundle.load(modelPath);
-      return rawAssetFile.buffer.asUint8List();
     }
+    return ort.createSessionFromAsset(modelPath, options: options);
   }
 }
