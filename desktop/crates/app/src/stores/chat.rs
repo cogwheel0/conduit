@@ -4651,6 +4651,7 @@ mod tests {
             message_id: message.into(),
             blocks,
             tasks: None,
+            change: None,
         })
     }
 
@@ -6174,6 +6175,7 @@ mod tests {
                     message_id: "a1".into(),
                     text: "Partial".into(),
                     reasoning: None,
+                    append: None,
                 }),
                 cx,
             );
@@ -8243,6 +8245,7 @@ mod tests {
                     message_id: "a0".into(),
                     text: "New words".into(),
                     reasoning: None,
+                    append: None,
                 }),
                 cx,
             );
@@ -8258,6 +8261,7 @@ mod tests {
                         ..empty_block(MessageBlockKind::Text)
                     }],
                     tasks: None,
+                    change: None,
                 }),
                 cx,
             );

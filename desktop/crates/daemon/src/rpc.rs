@@ -126,6 +126,7 @@ impl RpcConfig {
             },
             locale: self.locale.clone(),
             time_zone: iana_time_zone::get_timezone().ok(),
+            features: None,
         }
     }
 

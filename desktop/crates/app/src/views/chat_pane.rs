@@ -7662,6 +7662,7 @@ mod tests {
                             )
                         }],
                         tasks: None,
+                        change: None,
                     }),
                     cx,
                 );
