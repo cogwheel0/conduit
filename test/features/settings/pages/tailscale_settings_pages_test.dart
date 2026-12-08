@@ -170,6 +170,21 @@ void main() {
     expect(rig.page.sections, isEmpty);
   });
 
+  test('a save left while the page redraws saves what was typed', () async {
+    final rig = _Rig();
+    await rig.module.hydrate(NativeSheetRoutes.tailscale, rig.l10n);
+    await rig.change(tailscaleAuthKeyRowId, 'tskey-auth-example');
+
+    final saving = rig.change(tailscaleSaveRowId, true);
+    rig.module.pageLeft(NativeSheetRoutes.tailscale);
+    await saving;
+
+    expect(
+      rig.container.read(tailscaleControllerProvider).config.hasAuthKey,
+      isTrue,
+    );
+  });
+
   test('a key typed on an earlier visit is not saved on a later one', () async {
     final queue = _Queue();
     final rig = _Rig(controller: queue);

@@ -46,6 +46,10 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
   /// for an earlier node is dropped.
   int _nodeGeneration = 0;
 
+  /// Bumped on each status the node reports, so a refresh that answers
+  /// after a newer one is dropped.
+  int _statusEvents = 0;
+
   /// From [stopForWipe] until the wipe is done or called off: nothing starts
   /// the node, whose keys the wipe is removing.
   bool _heldForWipe = false;
@@ -170,7 +174,28 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
       hostname: hostname != null ? hostname.trim() : previous.hostname,
       hasAuthKey: hasAuthKey,
     );
-    await storage.saveConfig(next);
+    try {
+      await storage.saveConfig(next);
+    } catch (_) {
+      // Off is saved first: once it has landed, this process turns off
+      // with it, though the rest of the save was refused.
+      if (previous.enabled &&
+          !next.enabled &&
+          !storage.savedEnabled &&
+          !_disposed) {
+        _setSnapshot(
+          state.copyWith(
+            config: previous.copyWith(
+              enabled: false,
+              hasAuthKey: hasAuthKey,
+              hasSavedNode: state.config.hasSavedNode,
+            ),
+          ),
+        );
+        await _stopNode();
+      }
+      rethrow;
+    }
     if (_disposed) return;
 
     final needsRestart =
@@ -213,9 +238,12 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
   }
 
   Future<void> _logout() async {
-    _nodeGeneration++;
     final runtime = ref.read(tailscaleRuntimePortProvider);
     final storage = ref.read(tailscaleStorageProvider);
+    // Off lands before anything of the node goes: a launch that still read
+    // On would start a new device with nothing to sign it in.
+    await storage.saveEnabled(false);
+    _nodeGeneration++;
     final nodeRunning = switch (state.status.state) {
       TailscaleConnectionState.starting ||
       TailscaleConnectionState.needsLogin ||
@@ -358,8 +386,12 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
       return state.status;
     }
     final generation = _nodeGeneration;
+    final events = _statusEvents;
     final refreshed = await runtime.refreshStatus();
-    if (refreshed != null && !_disposed && generation == _nodeGeneration) {
+    if (refreshed != null &&
+        !_disposed &&
+        generation == _nodeGeneration &&
+        events == _statusEvents) {
       _setSnapshot(state.copyWith(status: refreshed));
       return refreshed;
     }
@@ -378,6 +410,13 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
 
     _nodeGeneration++;
     final storage = ref.read(tailscaleStorageProvider);
+    // Its proxy goes before the node does, so no request picks it as it
+    // closes.
+    _setSnapshot(
+      state.copyWith(
+        status: state.status.copyWith(proxyPort: 0, clearProxyCredentials: true),
+      ),
+    );
     // The node being replaced may still be saving keys: stop it and let its
     // writes land before reading the state the new one starts from.
     await runtime.stop();
@@ -477,6 +516,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     final storage = ref.read(tailscaleStorageProvider);
     switch (event) {
       case TailscaleStatusRuntimeEvent(:final status):
+        _statusEvents++;
         // Ignore stale stopped events if we are already disabled.
         final nextStatus =
             !state.config.enabled &&

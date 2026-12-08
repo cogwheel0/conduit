@@ -463,13 +463,18 @@ mod macos {
             fn nw_release(obj: *mut c_void);
         }
 
+        /// How long a sign-in waits for the proxy settings.
+        const LOOKUP_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
+
         /// Queries `conduitd` for loopback Tailscale WebView proxy settings for
         /// `target_url`. Returns `None` synchronously when Tailscale is not
-        /// connected.
+        /// connected. The task fails when the settings cannot be read in
+        /// time: a page meant to go through the node is never loaded
+        /// directly instead.
         pub fn fetch(
             target_url: String,
             cx: &App,
-        ) -> Option<Task<Option<TailscaleWebViewProxyDto>>> {
+        ) -> Option<Task<Result<Option<TailscaleWebViewProxyDto>, String>>> {
             let state = cx.try_global::<crate::AppState>()?;
             if state.stores.tailscale.read(cx).snapshot.status.state != "connected" {
                 return None;
@@ -478,14 +483,17 @@ mod macos {
             let call = rpc.call::<methods::TailscaleWebviewProxy>(&TailscaleWebViewProxyRequest {
                 target_url: Some(target_url),
             });
+            let deadline = cx.background_executor().timer(LOOKUP_DEADLINE);
             Some(cx.background_executor().spawn(async move {
-                match call.await {
-                    Ok(cfg) if cfg.enabled && cfg.port > 0 => Some(cfg),
-                    Ok(_) => None,
-                    Err(e) => {
+                use futures::future::{Either, select};
+                match select(Box::pin(call), Box::pin(deadline)).await {
+                    Either::Left((Ok(cfg), _)) if cfg.enabled && cfg.port > 0 => Ok(Some(cfg)),
+                    Either::Left((Ok(_), _)) => Ok(None),
+                    Either::Left((Err(e), _)) => {
                         log::warn!("tailscale.webviewProxy: {e}");
-                        None
+                        Err(format!("tailscale.webviewProxy: {e}"))
                     }
+                    Either::Right(_) => Err("tailscale.webviewProxy: no answer in time".into()),
                 }
             }))
         }
@@ -515,19 +523,24 @@ mod macos {
                 cx.spawn(
                     async move |webview: gpui_kit::WeakEntity<gpui_webview::WebView>,
                                 cx: &mut gpui_kit::AsyncApp| {
-                        let Some(cfg) = fetching.await else {
+                        // A lookup that failed keeps what the window has.
+                        let Ok(Some(cfg)) = fetching.await else {
                             return;
                         };
                         if applied.borrow().as_ref() == Some(&cfg) {
                             return;
                         }
                         // A window that opened without the proxy tried its
-                        // first page directly: it loads it again through
-                        // the node. One that had it keeps its page.
+                        // first page directly: while it is still there, it
+                        // loads it again through the node. One that went on
+                        // (to a sign-in provider, say) keeps its page.
                         let first = applied.borrow().is_none();
                         let _ = webview.update(cx, |webview, _| {
                             apply(webview.raw(), &cfg);
-                            if first {
+                            let at_start = webview.raw().url().is_ok_and(|url| {
+                                url.is_empty() || url == "about:blank" || url == target
+                            });
+                            if first && at_start {
                                 let _ = webview.raw().load_url(&target);
                             }
                         });
@@ -634,7 +647,10 @@ mod macos {
         let proxy_task = tailscale_proxy::fetch(start.clone(), cx);
         if let Some(proxy_task) = proxy_task {
             return cx.spawn(async move |cx: &mut AsyncApp| {
-                let proxy_cfg = proxy_task.await;
+                let proxy_cfg = match proxy_task.await {
+                    Ok(cfg) => cfg,
+                    Err(e) => return SsoOutcome::Failed(e),
+                };
                 let inner = cx.update(|cx| {
                     run_with_proxy(origin, start, server_url, title, proxy, proxy_cfg, cx)
                 });
@@ -829,7 +845,10 @@ mod macos {
     ) -> Task<SsoOutcome> {
         if let Some(proxy_task) = tailscale_proxy::fetch(plan.start_url.clone(), cx) {
             return cx.spawn(async move |cx: &mut AsyncApp| {
-                let proxy_cfg = proxy_task.await;
+                let proxy_cfg = match proxy_task.await {
+                    Ok(cfg) => cfg,
+                    Err(e) => return SsoOutcome::Failed(e),
+                };
                 let inner = cx.update(|cx| run_librechat_with_proxy(plan, title, proxy_cfg, cx));
                 inner.await
             });
@@ -1012,7 +1031,10 @@ mod macos {
     ) -> Task<DashboardOutcome> {
         if let Some(proxy_task) = tailscale_proxy::fetch(plan.login_url.clone(), cx) {
             return cx.spawn(async move |cx: &mut AsyncApp| {
-                let proxy_cfg = proxy_task.await;
+                let proxy_cfg = match proxy_task.await {
+                    Ok(cfg) => cfg,
+                    Err(e) => return DashboardOutcome::Failed(e),
+                };
                 let inner = cx.update(|cx| {
                     run_hermes_dashboard_with_proxy(
                         plan,

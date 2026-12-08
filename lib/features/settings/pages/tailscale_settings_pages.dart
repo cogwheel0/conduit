@@ -480,23 +480,32 @@ class TailscaleSettingsPages extends SettingsPageModule {
         if (_saving) return true;
         _saving = true;
         _saveNotice = null;
+        // What was typed when Save was tapped, for the visit it was tapped
+        // on: leaving while the page redraws empties the fields.
+        final savedVisit = _visit;
+        final hostname = _hostnameDraft.trim();
+        final controlUrl = _controlUrlDraft.trim();
+        final typedKey = _authKeyDraft.trim();
         await _apply(l10n);
         try {
-          final trimmedKey = _authKeyDraft.trim();
           await notifier.updateConfig(
-            hostname: _hostnameDraft.trim(),
-            controlUrl: _controlUrlDraft.trim(),
-            authKey: trimmedKey.isNotEmpty ? trimmedKey : null,
+            hostname: hostname,
+            controlUrl: controlUrl,
+            authKey: typedKey.isNotEmpty ? typedKey : null,
           );
-          _draftsDirty = false;
-          _syncDrafts(_ref.read(tailscaleControllerProvider).config);
-          _saveNotice = l10n.tailscaleSettingsSaved;
+          if (savedVisit == _visit) {
+            _draftsDirty = false;
+            _syncDrafts(_ref.read(tailscaleControllerProvider).config);
+            _saveNotice = l10n.tailscaleSettingsSaved;
+          }
         } catch (error) {
           // The drafts stay for another try.
-          _saveNotice = _saveFailed(l10n, error);
+          if (savedVisit == _visit) _saveNotice = _saveFailed(l10n, error);
         } finally {
-          _saving = false;
-          await _apply(l10n);
+          if (savedVisit == _visit) {
+            _saving = false;
+            await _apply(l10n);
+          }
         }
         return true;
 

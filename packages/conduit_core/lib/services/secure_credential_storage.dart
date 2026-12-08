@@ -661,6 +661,19 @@ class SecureCredentialStorage {
   Future<void> deleteHermesApiKey(String connectionId) =>
       deleteHermesSecret(HermesSecretKind.apiKey, connectionId);
 
+  static const String _tailscaleAuthKeyKey = 'tailscale_auth_key_v1';
+
+  /// Inbuilt Tailscale's auth key, or null when none is stored. Throws when
+  /// storage cannot be read.
+  Future<String?> getTailscaleAuthKey() =>
+      _secureStorage.read(key: _tailscaleAuthKeyKey);
+
+  Future<void> saveTailscaleAuthKey(String authKey) =>
+      _secureStorage.write(key: _tailscaleAuthKeyKey, value: authKey);
+
+  Future<void> deleteTailscaleAuthKey() =>
+      _secureStorage.delete(key: _tailscaleAuthKeyKey);
+
   /// Save a connection's long-term memory session key
   /// (`X-Hermes-Session-Key`).
   Future<void> saveHermesSessionKey(String connectionId, String sessionKey) =>

@@ -5,18 +5,20 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/services/secure_credential_storage.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 /// Persists Tailscale non-secret settings in [PreferencesStore] and stores
 /// sensitive auth keys plus `tsnet` machine state/keys in [SecureKeyValueStore].
 final class TailscaleStorage {
   TailscaleStorage({required SecureKeyValueStore secureStorage})
-    : _secureStorage = secureStorage;
+    : _secureStorage = secureStorage,
+      _credentials = SecureCredentialStorage(instance: secureStorage);
 
-  static const String _authKeyStorageKey = 'tailscale_auth_key_v1';
   static const String _stateStoreStorageKey = 'tailscale_tsnet_state_v1';
 
   final SecureKeyValueStore _secureStorage;
+  final SecureCredentialStorage _credentials;
 
   Map<String, String>? _cachedStateMap;
   Future<void> _writeQueue = Future<void>.value();
@@ -68,7 +70,7 @@ final class TailscaleStorage {
 
   Future<String?> readAuthKey() async {
     try {
-      final raw = await _secureStorage.read(key: _authKeyStorageKey);
+      final raw = await _credentials.getTailscaleAuthKey();
       if (raw == null || raw.trim().isEmpty) return null;
       return raw.trim();
     } catch (error) {
@@ -84,11 +86,19 @@ final class TailscaleStorage {
   Future<void> saveAuthKey(String? authKey) async {
     final trimmed = authKey?.trim() ?? '';
     if (trimmed.isEmpty) {
-      await _secureStorage.delete(key: _authKeyStorageKey);
+      await _credentials.deleteTailscaleAuthKey();
     } else {
-      await _secureStorage.write(key: _authKeyStorageKey, value: trimmed);
+      await _credentials.saveTailscaleAuthKey(trimmed);
     }
   }
+
+  /// Whether the next launch reads Tailscale as on.
+  bool get savedEnabled =>
+      PreferencesStore.getBool(PreferenceKeys.tailscaleEnabled) ?? false;
+
+  /// Saves only whether Tailscale is on. Fails when it was refused.
+  Future<void> saveEnabled(bool enabled) =>
+      PreferencesStore.putChecked(PreferenceKeys.tailscaleEnabled, enabled);
 
   Future<Map<String, String>> readStateStore() async {
     if (_cachedStateMap != null) {

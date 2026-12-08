@@ -49,8 +49,12 @@ final class _FakeTailscaleRuntime implements TailscaleRuntimePort {
     _events.add(const TailscaleStateClearEvent());
   }
 
+  /// Runs as each stop begins.
+  void Function()? onStop;
+
   @override
   Future<void> stop() async {
+    onStop?.call();
     stopCalls++;
     running = false;
   }
@@ -400,6 +404,87 @@ void main() {
     final status = container.read(tailscaleControllerProvider).status;
     check(status.state).equals(TailscaleConnectionState.disabled);
     check(status.proxyPort).equals(0);
+  });
+
+  test('a refresh does not undo a status the node reported meanwhile', () async {
+    final controller = container.read(tailscaleControllerProvider.notifier);
+    await controller.connect();
+    final reply = runtime.refreshReply = Completer<TailscaleStatus?>();
+
+    final refreshing = controller.refreshStatus();
+    runtime.emit(
+      const TailscaleStatusRuntimeEvent(
+        TailscaleStatus(state: TailscaleConnectionState.needsLogin),
+      ),
+    );
+    await pumpEventQueue();
+    reply.complete(
+      const TailscaleStatus(
+        state: TailscaleConnectionState.connected,
+        proxyPort: 41234,
+        proxyUsername: 'u1',
+        proxyPassword: 'p1',
+      ),
+    );
+    await refreshing;
+
+    check(
+      container.read(tailscaleControllerProvider).status.state,
+    ).equals(TailscaleConnectionState.needsLogin);
+  });
+
+  test('a restart withdraws the old proxy before the old node stops', () async {
+    final controller = container.read(tailscaleControllerProvider.notifier);
+    await controller.connect();
+    runtime.emit(
+      const TailscaleStatusRuntimeEvent(
+        TailscaleStatus(
+          state: TailscaleConnectionState.connected,
+          proxyPort: 41234,
+          proxyUsername: 'u1',
+          proxyPassword: 'p1',
+        ),
+      ),
+    );
+    await pumpEventQueue();
+    final tailnet = Uri.parse('https://homelab.tail1234.ts.net/');
+    check(router.decide(tailnet)).isA<TailscaleProxyRoute>();
+    TailscaleRouteDecision? atStop;
+    runtime.onStop = () => atStop = router.decide(tailnet);
+
+    await controller.updateConfig(hostname: 'renamed');
+
+    check(atStop).isA<TailscaleDirectRoute>();
+  });
+
+  test('turning off stops the node once Off is saved, though the rest '
+      'was refused', () async {
+    final controller = container.read(tailscaleControllerProvider.notifier);
+    await controller.connect();
+    check(runtime.running).isTrue();
+    PreferencesStore.debugOverride(_RefusesControlUrlWrites());
+
+    await check(controller.disconnect()).throws<StateError>();
+
+    check(runtime.running).isFalse();
+    check(container.read(tailscaleControllerProvider).config.enabled).isFalse();
+  });
+
+  test('a sign-out that cannot save Off leaves the node as it was', () async {
+    final controller = container.read(tailscaleControllerProvider.notifier);
+    await controller.connect();
+    runtime.emit(
+      const TailscaleStateWriteEvent(key: 'profile', valueBase64: 'YWJj'),
+    );
+    await pumpEventQueue();
+    PreferencesStore.debugOverride(_RefusesEnabledWrites());
+
+    await check(controller.logout()).throws<StateError>();
+
+    check(runtime.logoutCalls).equals(0);
+    check(
+      await secureStore.read(key: 'tailscale_tsnet_state_v1'),
+    ).isNotNull().contains('"profile":"YWJj"');
   });
 
   test('a restart starts from node state that was still being saved', () async {
