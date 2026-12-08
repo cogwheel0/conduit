@@ -511,6 +511,7 @@ mod macos {
                     return;
                 };
                 let applied = applied.clone();
+                let target = target_url.clone();
                 cx.spawn(
                     async move |webview: gpui_kit::WeakEntity<gpui_webview::WebView>,
                                 cx: &mut gpui_kit::AsyncApp| {
@@ -520,7 +521,16 @@ mod macos {
                         if applied.borrow().as_ref() == Some(&cfg) {
                             return;
                         }
-                        let _ = webview.update(cx, |webview, _| apply(webview.raw(), &cfg));
+                        // A window that opened without the proxy tried its
+                        // first page directly: it loads it again through
+                        // the node. One that had it keeps its page.
+                        let first = applied.borrow().is_none();
+                        let _ = webview.update(cx, |webview, _| {
+                            apply(webview.raw(), &cfg);
+                            if first {
+                                let _ = webview.raw().load_url(&target);
+                            }
+                        });
                         *applied.borrow_mut() = Some(cfg);
                     },
                 )
