@@ -3386,6 +3386,9 @@ public struct AdminImportRowResult: Codable, Equatable, Sendable, CustomStringCo
   public var retry: Bool
   /// Refused because the account is no longer an admin.
   public var notAdmin: Bool
+  /// The group of a members import is no longer on the server: nothing
+  /// of the row was stored, and nothing more of the import can be sent.
+  public var groupGone: Bool
 
   public init(
     accountId: String,
@@ -3394,7 +3397,8 @@ public struct AdminImportRowResult: Codable, Equatable, Sendable, CustomStringCo
     outcome: AdminChangeOutcome,
     refusal: AdminRefusal? = nil,
     retry: Bool = false,
-    notAdmin: Bool = false
+    notAdmin: Bool = false,
+    groupGone: Bool = false
   ) {
     self.accountId = accountId
     self.importId = importId
@@ -3403,6 +3407,7 @@ public struct AdminImportRowResult: Codable, Equatable, Sendable, CustomStringCo
     self.refusal = refusal
     self.retry = retry
     self.notAdmin = notAdmin
+    self.groupGone = groupGone
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -3413,6 +3418,7 @@ public struct AdminImportRowResult: Codable, Equatable, Sendable, CustomStringCo
     case refusal
     case retry
     case notAdmin
+    case groupGone
   }
 
   public init(from decoder: Decoder) throws {
@@ -3424,6 +3430,7 @@ public struct AdminImportRowResult: Codable, Equatable, Sendable, CustomStringCo
     self.refusal = try container.decodeIfPresent(AdminRefusal.self, forKey: .refusal)
     self.retry = try container.decodeIfPresent(Bool.self, forKey: .retry) ?? false
     self.notAdmin = try container.decodeIfPresent(Bool.self, forKey: .notAdmin) ?? false
+    self.groupGone = try container.decodeIfPresent(Bool.self, forKey: .groupGone) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -3435,6 +3442,7 @@ public struct AdminImportRowResult: Codable, Equatable, Sendable, CustomStringCo
     try container.encodeIfPresent(self.refusal, forKey: .refusal)
     try container.encode(self.retry, forKey: .retry)
     try container.encode(self.notAdmin, forKey: .notAdmin)
+    try container.encode(self.groupGone, forKey: .groupGone)
   }
 }
 

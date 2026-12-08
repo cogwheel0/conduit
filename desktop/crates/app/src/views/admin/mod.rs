@@ -3081,6 +3081,15 @@ mod tests {
         for (outcome, said) in rows {
             assert_eq!(state(outcome), said, "{outcome:?}");
         }
+        // The rows after a group that went stay not sent; the pane says
+        // once why (no refusal on each).
+        let mut ended = import::ImportState::new("a".into(), AdminImportKind::Members, None);
+        ended.gone = true;
+        ended.group_gone = true;
+        assert_eq!(
+            import_view::row_state(None, None, false, &ended, &l),
+            l.desktop_admin_import_not_sent()
+        );
     }
 
     /// An open import holds the window's ways out: while a row is out, ⌘W

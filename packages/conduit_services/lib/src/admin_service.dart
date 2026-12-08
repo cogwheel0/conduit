@@ -52,6 +52,7 @@ final class AdminService {
   /// | its window cancels with no import id (its preview call gave up) | nothing, and a preview it is reading installs nothing |
   /// | the account, server or session changes | nothing |
   /// | a send or a check finds the account no longer an admin | nothing |
+  /// | a members send or check finds the group gone | nothing |
   /// | its window's RPC session closes | nothing |
   ///
   /// Only the window that read it may send, check or cancel its rows
@@ -1587,6 +1588,44 @@ final class AdminService {
               [id],
               authSnapshot: snapshot,
             );
+            // The server skips an id it has no person for and answers made
+            // all the same: made only when the group, read after, holds
+            // them.
+            _stillIn(k.accountId, session, api, snapshot);
+            _groupsHere();
+            final Set<String> members;
+            try {
+              members = await api.getAdminGroupMemberIds(
+                held.groupId,
+                authSnapshot: snapshot,
+              );
+            } on OpenWebUiAdminException catch (e) {
+              _stillIn(k.accountId, session, api, snapshot);
+              _learn(e, session);
+              switch (e.failure) {
+                case OpenWebUiAdminFailure.notFound:
+                  held.outcomes.remove(k.line);
+                  return _importGroupGone(held, k.line);
+                case OpenWebUiAdminFailure.sessionExpired:
+                  held.outcomes[k.line] = _Outcome.unknown;
+                  throw _sessionExpired;
+                case OpenWebUiAdminFailure.notAdmin:
+                  held.outcomes[k.line] = _Outcome.unknown;
+                  return _importNotAdmin(held, k.line);
+                case _:
+                  // Sent, and not read back: not known, never made.
+                  held.outcomes[k.line] = _Outcome.unknown;
+                  return _settled(held, k.line);
+              }
+            }
+            _stillIn(k.accountId, session, api, snapshot);
+            if (!members.contains(id)) {
+              // Nothing of it was stored: as a check finding them not in
+              // the group.
+              held.outcomes[k.line] = _Outcome.retry;
+              held.refusals.remove(k.line);
+              return _settled(held, k.line);
+            }
           }
           _stillIn(k.accountId, session, api, snapshot);
           held.outcomes[k.line] = _Outcome.made;
@@ -1602,6 +1641,13 @@ final class AdminService {
               return _importNotAdmin(held, k.line);
             case OpenWebUiAdminFailure.outcomeUnknown:
               held.outcomes[k.line] = _Outcome.unknown;
+            // The people a members add names are found first, so its
+            // not-found is the group's.
+            case _
+                when held.kind == AdminImportKind.members &&
+                    e.refusal == OpenWebUiAdminRefusal.notFound:
+              held.outcomes.remove(k.line);
+              return _importGroupGone(held, k.line);
             case _:
               held.outcomes[k.line] = _Outcome.refused;
               held.refusals[k.line] =
@@ -1675,10 +1721,18 @@ final class AdminService {
           } else {
             _stillIn(k.accountId, session, api, snapshot);
             _groupsHere();
-            made = (await api.getAdminGroupMemberIds(
-              held.groupId,
-              authSnapshot: snapshot,
-            )).contains(id);
+            final Set<String> members;
+            try {
+              members = await api.getAdminGroupMemberIds(
+                held.groupId,
+                authSnapshot: snapshot,
+              );
+            } on OpenWebUiAdminException catch (e) {
+              if (e.failure != OpenWebUiAdminFailure.notFound) rethrow;
+              _stillIn(k.accountId, session, api, snapshot);
+              return _importGroupGone(held, k.line);
+            }
+            made = members.contains(id);
           }
           _stillIn(k.accountId, session, api, snapshot);
           held.outcomes[k.line] = made ? _Outcome.made : _Outcome.retry;
@@ -1705,6 +1759,13 @@ final class AdminService {
   AdminImportRowResult _importNotAdmin(_HeldImport held, int line) {
     if (identical(_held, held)) _dropHeld('not admin');
     return held.notAdmin(line);
+  }
+
+  /// A members import's group is gone: nothing more of it can be sent, and
+  /// the import ends here.
+  AdminImportRowResult _importGroupGone(_HeldImport held, int line) {
+    if (identical(_held, held)) _dropHeld('group gone');
+    return held.groupGone(line);
   }
 
   /// Drops what is held of the import, saying why (never what).
@@ -2092,6 +2153,16 @@ final class _HeldImport {
     line: line,
     outcome: AdminChangeOutcome.refused,
     notAdmin: true,
+  );
+
+  /// The group is no longer on the server: [line] stored nothing, and
+  /// nothing more is sent.
+  AdminImportRowResult groupGone(int line) => AdminImportRowResult(
+    accountId: accountId,
+    importId: id,
+    line: line,
+    outcome: AdminChangeOutcome.refused,
+    groupGone: true,
   );
 
   @override

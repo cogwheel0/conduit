@@ -988,6 +988,10 @@ abstract class AdminImportRowResult with _$AdminImportRowResult {
 
     /// Refused because the account is no longer an admin.
     @Default(false) bool notAdmin,
+
+    /// The group of a members import is no longer on the server: nothing
+    /// of the row was stored, and nothing more of the import can be sent.
+    @Default(false) bool groupGone,
   }) = _AdminImportRowResult;
 
   factory AdminImportRowResult.fromJson(Map<String, dynamic> json) =>

@@ -608,11 +608,12 @@ impl AdminWindow {
                 d.child(super::note("admin-import-status", s, &t))
             })
             .when(import.gone, |d| {
-                d.child(super::note(
-                    "admin-import-gone",
-                    l.desktop_admin_import_gone(),
-                    &t,
-                ))
+                let said = if import.group_gone {
+                    l.desktop_admin_group_gone()
+                } else {
+                    l.desktop_admin_import_gone()
+                };
+                d.child(super::note("admin-import-gone", said, &t))
             })
             .child(list)
             .child(actions)

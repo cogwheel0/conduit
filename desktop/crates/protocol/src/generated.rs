@@ -1504,6 +1504,10 @@ pub struct AdminImportRowResult {
     /// Refused because the account is no longer an admin.
     #[serde(default)]
     pub not_admin: bool,
+    /// The group of a members import is no longer on the server: nothing
+    /// of the row was stored, and nothing more of the import can be sent.
+    #[serde(default)]
+    pub group_gone: bool,
 }
 
 impl std::fmt::Debug for AdminImportRowResult {

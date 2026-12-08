@@ -11548,7 +11548,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "outcome": "refused",
   "refusal": "notFound",
   "retry": true,
-  "notAdmin": false
+  "notAdmin": false,
+  "groupGone": false
 }''',
 
   'adminImportKey': r'''

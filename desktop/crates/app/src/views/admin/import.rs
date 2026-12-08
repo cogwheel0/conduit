@@ -82,6 +82,9 @@ pub struct ImportState {
     /// ended, it restarted, or the import ended there): nothing of it can
     /// be sent or checked.
     pub gone: bool,
+    /// The members import's group is no longer on the server (also
+    /// [`Self::gone`]): said once in the pane.
+    pub group_gone: bool,
 }
 
 impl ImportState {
@@ -100,6 +103,7 @@ impl ImportState {
             stopping: false,
             not_admin: false,
             gone: false,
+            group_gone: false,
         }
     }
 
@@ -120,6 +124,7 @@ impl ImportState {
         self.preview = None;
         self.not_read = false;
         self.gone = false;
+        self.group_gone = false;
         self.outcomes.clear();
         self.not_admin = false;
         Some(AdminImportFile {
@@ -300,6 +305,15 @@ impl ImportState {
             self.run = None;
             return true;
         }
+        // The group is gone: the row stored nothing, and the import has
+        // ended in the daemon too.
+        if result.group_gone {
+            self.group_gone = true;
+            self.gone = true;
+            self.run = None;
+            self.stopping = false;
+            return true;
+        }
         let outcome = match result.outcome {
             AdminChangeOutcome::Made => RowOutcome::Added,
             AdminChangeOutcome::Unknown => RowOutcome::NotKnown,
@@ -368,7 +382,15 @@ impl ImportState {
         match () {
             _ if self.out.is_some() => Leaving::Refused,
             // Gone: nothing is held there, so nothing is lost by leaving.
-            _ if !self.gone && !self.unsent().is_empty() => Leaving::Ask,
+            _ if self.gone => Leaving::Go,
+            // Unsent, or never sent though answered (its lookup failed).
+            _ if !self.unsent().is_empty()
+                || !self
+                    .lines_where(|o| *o == RowOutcome::Retry(Some(AdminRefusal::NotSent)))
+                    .is_empty() =>
+            {
+                Leaving::Ask
+            }
             _ => Leaving::Go,
         }
     }
@@ -462,6 +484,7 @@ mod tests {
             refusal,
             retry,
             not_admin: false,
+            group_gone: false,
         }
     }
 
@@ -489,7 +512,7 @@ mod tests {
         type Step = fn() -> ImportState;
         // (Import, Retry, Check Again, Stop)
         type Offered = (bool, bool, bool, bool);
-        let rows: [(&str, Step, bool, Offered); 15] = [
+        let rows: [(&str, Step, bool, Offered); 16] = [
             (
                 "reading",
                 || {
@@ -648,6 +671,25 @@ mod tests {
                     assert!(s.start_check(false));
                     s.next_request(4);
                     s.call_gone(4);
+                    s
+                },
+                false,
+                (false, false, false, false),
+            ),
+            (
+                "a send answered the group is gone",
+                || {
+                    let mut s = previewed("i1", &[None, None]);
+                    let asked = s.import_of(false).unwrap();
+                    s.start(&asked, false);
+                    let (_, key) = s.next_request(2).unwrap();
+                    let mut a = answer("i1", key.line, AdminChangeOutcome::Refused, None, false);
+                    a.group_gone = true;
+                    assert!(s.adopt_row(2, &a));
+                    assert!(s.group_gone && s.gone && s.running().is_none());
+                    assert!(s.outcomes.is_empty(), "the row stored nothing");
+                    assert_eq!(s.leaving(), Leaving::Go);
+                    assert_eq!(s.cancel_of(), None);
                     s
                 },
                 false,
@@ -828,6 +870,26 @@ mod tests {
         let asked = s.import_of(false).unwrap();
         s.start(&asked, false);
         send(&mut s, 3, AdminChangeOutcome::Refused, false);
+        assert_eq!(s.leaving(), Leaving::Go);
+        // A row whose lookup failed before anything was sent is still to
+        // do: asked, as an unsent row is. Found not there: also asked.
+        let mut s = previewed("i1", &[None]);
+        let asked = s.import_of(false).unwrap();
+        s.start(&asked, false);
+        let (_, key) = s.next_request(2).unwrap();
+        s.adopt_row(
+            2,
+            &answer(
+                &key.import_id,
+                key.line,
+                AdminChangeOutcome::Refused,
+                Some(AdminRefusal::NotSent),
+                true,
+            ),
+        );
+        assert_eq!(s.leaving(), Leaving::Ask, "a row never sent left unasked");
+        // Gone: nothing is held, so nothing to lose.
+        s.gone = true;
         assert_eq!(s.leaving(), Leaving::Go);
         // Nothing ready at all: nothing to lose.
         assert_eq!(

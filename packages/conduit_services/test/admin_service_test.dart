@@ -1641,9 +1641,9 @@ void main() {
     noPassword('the log', records.lines.join('\n'));
   });
 
-  test('a row not known whose person is there is made when looked up; the '
-      'held rows go on cancel, on a new preview and when the session '
-      'changes; a file over a limit, or one not read, holds nothing', () async {
+  test('a row not known whose person is there is made when looked up; a '
+      'file over a limit, or one not read, holds nothing, and ends the '
+      'import before it', () async {
     String people(int n) =>
         'Name,Email,Password,Role\n${[for (var i = 0; i < n; i++) 'Person $i,person$i@example.test,tide-lamp-0101,user'].join('\n')}\n';
     Future<AdminImportPreview> preview(String text) => admin.importPreview(
@@ -1668,26 +1668,13 @@ void main() {
     check((await admin.importCheck(window: _w1, row(first, 2))).outcome)
         .equals(AdminChangeOutcome.made);
     check(owui.asked.where((a) => a.startsWith('POST'))).length.equals(adds);
-    // Cancel.
-    await admin.importCancel(
-      window: _w1,
-      AdminImportKey(accountId: _account, importId: first.importId),
-    );
-    await gone(first);
-    // A new preview.
-    final second = await preview(people(2));
-    final third = await preview(people(2));
-    await gone(second);
-    // Another session.
-    switchAccount();
-    await gone(third);
-    // Over a limit, or not a file: refused, holding nothing (and what was
-    // held before it is gone too).
-    final fourth = await preview(people(2));
+    // Over a limit, or not a file: refused, holding nothing, and what was
+    // held before it is gone too. (Cancel, a new preview and another
+    // account are rows of the lifetime table.)
     final big = await preview(people(1001));
     check(big.failure).equals(AdminImportFailure.tooManyRows);
     check(big.importId).isEmpty();
-    await gone(fourth);
+    await gone(first);
     final missing = await admin.importPreview(
       window: _w1,
       const AdminImportFile(
@@ -1770,6 +1757,10 @@ void main() {
       200,
       group('g-night'),
     );
+    owui.answer('GET', '/api/v1/groups/id/g-night/export', 200, {
+      'id': 'g-night',
+      'user_ids': ['u-linden'],
+    });
     check((await admin.importRow(window: _w1, row)).outcome)
         .equals(AdminChangeOutcome.made);
     check(owui.bodies.last).contains('u-linden');
@@ -1990,7 +1981,8 @@ void main() {
       events: EventBus(),
       services: () => CoreServices(admin: admin),
     );
-    unawaited(session.listen());
+    // The session ends as a closed window's does: its peer goes.
+    final listening = session.listen();
     final client = json_rpc.Peer(pipe.foreign);
     unawaited(client.listen());
     await client.sendRequest(
@@ -2017,7 +2009,7 @@ void main() {
     );
     check(p.importId).isNotEmpty();
     await client.close();
-    await session.close();
+    await listening;
     await check(admin.importRow(window: 'window-9', lineOf(p)))
         .throws<RpcError>(
           (e) =>
@@ -2026,36 +2018,64 @@ void main() {
     check(records.lines.join('\n')).contains('why=window');
   });
 
-  test(
-    'a preview whose window closes, or whose window cancels whatever it '
-    'holds (its preview call gave up), while it reads installs nothing',
-    () async {
-      final ends = <String, Future<void> Function()>{
-        'the window closes': () async => admin.forgetWindow('window-2'),
-        'the window cancels with no import id': () => admin.importCancel(
-          window: 'window-2',
-          const AdminImportKey(accountId: _account, importId: ''),
-        ),
-      };
-      for (final MapEntry(key: how, value: end) in ends.entries) {
-        final first = await onePerson();
-        final add = owui.hold('POST', '/api/v1/auths/add', 200, {
-          'id': 'u-nell',
-        });
-        final sending = admin.importRow(window: _w1, lineOf(first));
-        await add.arrived;
-        final reading = onePerson(window: 'window-2');
-        await pumpEventQueue();
-        await end();
-        add.release();
-        await sending;
-        await check(because: how, reading).throws<RpcError>(
-          (e) =>
-              e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
-        );
-      }
-    },
-  );
+  test('a preview still queued when its window closes, or cancels whatever it '
+      'holds (its preview call gave up), installs nothing', () async {
+    final ends = <String, Future<void> Function()>{
+      'the window closes': () async => admin.forgetWindow('window-2'),
+      'the window cancels with no import id': () => admin.importCancel(
+        window: 'window-2',
+        const AdminImportKey(accountId: _account, importId: ''),
+      ),
+    };
+    for (final MapEntry(key: how, value: end) in ends.entries) {
+      final first = await onePerson();
+      final add = owui.hold('POST', '/api/v1/auths/add', 200, {'id': 'u-nell'});
+      final sending = admin.importRow(window: _w1, lineOf(first));
+      await add.arrived;
+      final reading = onePerson(window: 'window-2');
+      await pumpEventQueue();
+      await end();
+      add.release();
+      await sending;
+      await check(because: how, reading).throws<RpcError>(
+        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+      );
+    }
+  });
+
+  test('a preview whose file is being read when its window closes, or cancels '
+      'whatever it holds, installs nothing', () async {
+    final dir = await Directory.systemTemp.createTemp('conduit-import-pipe-');
+    addTearDown(() => dir.delete(recursive: true));
+    final ends = <String, Future<void> Function()>{
+      'the window closes': () async => admin.forgetWindow('window-2'),
+      'the window cancels with no import id': () => admin.importCancel(
+        window: 'window-2',
+        const AdminImportKey(accountId: _account, importId: ''),
+      ),
+    };
+    var n = 0;
+    for (final MapEntry(key: how, value: end) in ends.entries) {
+      // A named pipe: the daemon's read waits on it, really, until the
+      // test writes; the test's own open returns once that read began.
+      final path = '${dir.path}/people-${n++}.csv';
+      check((await Process.run('mkfifo', [path])).exitCode).equals(0);
+      final reading = admin.importPreview(
+        window: 'window-2',
+        AdminImportFile(accountId: _account, path: path),
+      );
+      final writer = await File(path).open(mode: FileMode.writeOnly);
+      await end();
+      await writer.writeString(
+        'Name,Email,Password,Role\n'
+        'Nell Brightwater,nell@example.test,tide-lamp-0303,user\n',
+      );
+      await writer.close();
+      await check(because: how, reading).throws<RpcError>(
+        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+      );
+    }
+  }, skip: Platform.isWindows ? 'no named pipes there' : false);
 
   test('a member write is not sent once its import was cancelled, or groups '
       'became unsupported, while its email was looked up', () async {
@@ -2189,6 +2209,97 @@ void main() {
       check(posts()).equals(0);
       switchAccount();
     }
+  });
+
+  test('a member is said added only when the group, read after the add, '
+      'holds them; a group gone ends the import there', () async {
+    Map<String, Object?> holding(List<String> ids) => {
+      'id': 'g-night',
+      'user_ids': ids,
+    };
+    // (what the add answers, what the read after it answers) → the row.
+    final cases =
+        <
+          (String, (int, Object), (int, Object), AdminChangeOutcome, bool, bool)
+        >[
+          // (case, add, read, outcome, retry, group gone)
+          (
+            'the group holds them',
+            (200, group('g-night')),
+            (200, holding(['u-linden'])),
+            AdminChangeOutcome.made,
+            false,
+            false,
+          ),
+          (
+            'the server skipped them',
+            (200, group('g-night')),
+            (200, holding(['u-other'])),
+            AdminChangeOutcome.refused,
+            true,
+            false,
+          ),
+          (
+            'the read after can\'t be made',
+            (200, group('g-night')),
+            (500, {'detail': 'x'}),
+            AdminChangeOutcome.unknown,
+            false,
+            false,
+          ),
+          (
+            'the add finds no group',
+            (404, {'detail': 'Group not found.'}),
+            (200, holding([])),
+            AdminChangeOutcome.refused,
+            false,
+            true,
+          ),
+          (
+            'the read after finds no group',
+            (200, group('g-night')),
+            (404, {'detail': 'Not Found'}),
+            AdminChangeOutcome.refused,
+            false,
+            true,
+          ),
+        ];
+    for (final (label, add, read, outcome, retry, gone) in cases) {
+      final p = await oneMember();
+      owui.answer('GET', '/api/v1/users/', 200, linden);
+      owui.answer(
+        'POST',
+        '/api/v1/groups/id/g-night/users/add',
+        add.$1,
+        add.$2,
+      );
+      owui.answer('GET', '/api/v1/groups/id/g-night/export', read.$1, read.$2);
+      final r = await admin.importRow(window: _w1, lineOf(p));
+      check(because: label, r.outcome).equals(outcome);
+      check(because: label, r.retry).equals(retry);
+      check(because: label, r.refusal).isNull();
+      check(because: label, r.groupGone).equals(gone);
+      if (gone) {
+        // Nothing more of it can be sent: the import has ended.
+        await check(
+          because: label,
+          admin.importRow(window: _w1, lineOf(p)),
+        ).throws<RpcError>(
+          (e) =>
+              e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+        );
+      }
+    }
+    // Check Again reads the group too: one gone ends the import as well.
+    final p = await oneMember();
+    owui.lose('POST', '/api/v1/groups/id/g-night/users/add');
+    owui.answer('GET', '/api/v1/users/', 200, linden);
+    check((await admin.importRow(window: _w1, lineOf(p))).outcome)
+        .equals(AdminChangeOutcome.unknown);
+    owui.answer('GET', '/api/v1/groups/id/g-night/export', 404, {
+      'detail': 'Not Found',
+    });
+    check((await admin.importCheck(window: _w1, lineOf(p))).groupGone).isTrue();
   });
 
   test('on a server known to be older than 0.12 every group call is refused '
