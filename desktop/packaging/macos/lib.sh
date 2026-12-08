@@ -20,12 +20,18 @@ die() {
   exit 1
 }
 
-# Moves an existing path aside (`<path>.old-<timestamp>`) instead of
-# deleting it: these scripts never delete anything.
+# Moves an existing path aside (`<path>.old-<timestamp>`, numbered when
+# that is taken within the same second) instead of deleting it: these
+# scripts never delete anything.
 move_aside() {
   if [ -e "$1" ] || [ -L "$1" ]; then
-    local dest
-    dest="$1.old-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    local base dest n=1
+    base="$1.old-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    dest="$base"
+    while [ -e "$dest" ] || [ -L "$dest" ]; do
+      dest="$base.$n"
+      n=$((n + 1))
+    done
     mv "$1" "$dest"
     log "moved the previous $(basename "$1") aside to $dest"
   fi

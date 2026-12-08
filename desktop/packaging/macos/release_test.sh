@@ -879,23 +879,36 @@ if [ -n "$sparkle" ]; then
 
   # The other cases read the app through a stub hdiutil: no disk image is
   # mounted (generate_appcast still opens the copy it signs, with its own
-  # /usr/bin/hdiutil). Its `sleep` records the waits asked for and takes
-  # none.
+  # /usr/bin/hdiutil). Both write each step to $STUB_STEPS, in order; its
+  # `sleep` takes no time.
   mkdir -p "$tmp/disk-bin" "$tmp/mounts"
   cat >"$tmp/disk-bin/hdiutil" <<'STUB'
 #!/bin/bash
 # `attach ... -mountpoint M IMAGE` copies IMAGE.contents (the folder
 # dmg_with made IMAGE from) into M. STUB_FAILS=N: the first N attaches or
-# creates fail, as on a busy runner (calls counted in $STUB_CALLS).
+# creates fail, as on a busy runner (calls counted in $STUB_CALLS); a
+# failed create leaves a partial image, and a create refuses to write over
+# a file. Each call is logged in $STUB_STEPS.
 # STUB_DETACH=busy: a detach without -force fails, the volume busy;
 # STUB_DETACH=stuck: every detach fails.
 refuse() { echo "$1" >&2; exit "$2"; }
+echo "$1" >>"$STUB_STEPS"
 case "$1" in
-  attach | create)
+  create)
+    image="${*: -1}"
+    { [ ! -e "$image" ] && [ ! -L "$image" ]; } || refuse "hdiutil: create failed - File exists" 1
     n=$(($(cat "$STUB_CALLS" 2>/dev/null || echo 0) + 1))
     echo "$n" >"$STUB_CALLS"
-    [ "$n" -gt "${STUB_FAILS:-0}" ] || refuse "hdiutil: $1 failed - Resource temporarily unavailable" 1
-    [ "$1" = attach ] || exit 0
+    if [ "$n" -le "${STUB_FAILS:-0}" ]; then
+      printf 'partial\n' >"$image"
+      refuse "hdiutil: create failed - Resource temporarily unavailable" 1
+    fi
+    printf 'image\n' >"$image"
+    ;;
+  attach)
+    n=$(($(cat "$STUB_CALLS" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$STUB_CALLS"
+    [ "$n" -gt "${STUB_FAILS:-0}" ] || refuse "hdiutil: attach failed - Resource temporarily unavailable" 1
     mount="" prev=""
     for arg in "$@"; do
       [ "$prev" = -mountpoint ] && mount="$arg"
@@ -914,7 +927,7 @@ case "$1" in
   *) refuse "stub hdiutil: unexpected $*" 2 ;;
 esac
 STUB
-  printf '#!/bin/bash\necho "$*" >>"$STUB_SLEEPS"\n' >"$tmp/disk-bin/sleep"
+  printf '#!/bin/bash\necho "sleep $*" >>"$STUB_STEPS"\n' >"$tmp/disk-bin/sleep"
   chmod +x "$tmp/disk-bin/hdiutil" "$tmp/disk-bin/sleep"
   stub() { # [VAR=value...] -- appcast's arguments: appcast with the stub hdiutil and sleep
     (
@@ -924,12 +937,12 @@ STUB
         shift
       done
       shift
-      export STUB_CALLS="$3.calls" STUB_SLEEPS="$3.sleeps"
+      export STUB_CALLS="$3.calls" STUB_STEPS="$3.steps"
       appcast "$@"
     )
   }
-  waits() { if [ -f "$1.sleeps" ]; then tr '\n' ' ' <"$1.sleeps"; fi; }
-  calls() { cat "$1.calls" 2>/dev/null || echo 0; }
+  steps() { if [ -f "$1.steps" ]; then tr '\n' ' ' <"$1.steps"; fi; }
+  waits() { if [ -f "$1.steps" ]; then sed -n 's/^sleep //p' "$1.steps" | tr '\n' ' '; fi; }
   # A refusal passes only for its own reason: a DMG that could not be read
   # stops too, and must not pass for one.
   refused_for() { # reason label command...
@@ -990,10 +1003,13 @@ STUB
     fail "an attach that failed once waited: $(waits "$tmp/feed-attach-once")"
   expect 0 "an attach refused five times, past the old three tries, mounts on the sixth" \
     attach_fails "$tmp/feed-attach-late" 5
-  if [ "$(waits "$tmp/feed-attach-late")" = "2 4 8 16 30 " ] && [ "$(calls "$tmp/feed-attach-late")" = 6 ]; then
-    pass "after waits of 2, 4, 8, 16 and 30 s, a minute in all"
+  # Each wait comes after a refused attach and before the next one, and the
+  # volume is detached once, after the attach that worked.
+  late="attach sleep 2 attach sleep 4 attach sleep 8 attach sleep 16 attach sleep 30 attach detach "
+  if [ "$(steps "$tmp/feed-attach-late")" = "$late" ]; then
+    pass "after waits of 2, 4, 8, 16 and 30 s, a minute in all, each between two tries"
   else
-    fail "an attach refused five times: $(calls "$tmp/feed-attach-late") attaches, waits: $(waits "$tmp/feed-attach-late")"
+    fail "an attach refused five times went: $(steps "$tmp/feed-attach-late")"
   fi
   grep -q 'could not attach Conduit-1.3.0.dmg (try 5 of 6), trying again in 30 s: hdiutil: attach failed - Resource temporarily unavailable' \
     "$tmp/out.txt" && pass "and each retry says what hdiutil said" ||
@@ -1003,11 +1019,11 @@ STUB
   expect 1 "an attach that keeps failing stops the release" \
     attach_fails "$tmp/feed-attach-fails" 99
   if grep -q 'error:.* could not attach Conduit-1.3.0.dmg (6 tries): hdiutil: attach failed - Resource temporarily unavailable' "$tmp/out.txt" &&
-    [ "$(calls "$tmp/feed-attach-fails")" = 6 ] && [ "$(waits "$tmp/feed-attach-fails")" = "2 4 8 16 30 " ] &&
+    [ "$(steps "$tmp/feed-attach-fails")" = "attach sleep 2 attach sleep 4 attach sleep 8 attach sleep 16 attach sleep 30 attach " ] &&
     [ ! -e "$tmp/feed-attach-fails/appcast.xml" ]; then
     pass "after six tries, saying what hdiutil said, with no appcast made"
   else
-    fail "an attach that keeps failing: $(calls "$tmp/feed-attach-fails") attaches, waits: $(waits "$tmp/feed-attach-fails")"
+    fail "an attach that keeps failing went: $(steps "$tmp/feed-attach-fails")"
     sed 's/^/      /' "$tmp/out.txt"
   fi
   expect 0 "a volume still busy when it is detached does not stop the release" \
@@ -1025,24 +1041,28 @@ STUB
   expect 0 "and that release's feed passes verify_feed" \
     feed_check "$tmp/feed-detach-stuck/appcast.xml" "$key_a"
 
-  # bundle.sh's DMG: a create hdiutil refuses is tried again, what a failed
-  # try left moved aside first.
-  create_fails() { # fails: hdiutil_retry with the stub, its FN logging each call
+  # bundle.sh's DMG: a create hdiutil refuses is tried again, the partial
+  # image it left moved aside (lib.sh's move_aside, as bundle.sh does)
+  # before the next try, which refuses to write over it.
+  create_fails() { # fails dmg
     (
-      export PATH="$tmp/disk-bin:$PATH" STUB_FAILS="$1" STUB_CALLS="$tmp/create-$1.calls" \
-        STUB_SLEEPS="$tmp/create-$1.sleeps" ASIDE_LOG="$tmp/create-$1.aside"
-      bash -c ". '$here/lib.sh'; aside() { echo aside >>\"\$ASIDE_LOG\"; }
-        hdiutil_retry --before-retry aside 'create Conduit.dmg' create -srcfolder stage Conduit.dmg"
+      export PATH="$tmp/disk-bin:$PATH" STUB_FAILS="$1" STUB_CALLS="$2.calls" STUB_STEPS="$2.steps"
+      mkdir -p "$(dirname "$2")"
+      bash -c ". '$here/lib.sh'; dmg=\"\$1\"; dmg_aside() { move_aside \"\$dmg\"; }
+        hdiutil_retry --before-retry dmg_aside \"create \$(basename \"\$dmg\")\" create -srcfolder stage \"\$dmg\"" _ "$2"
     )
   }
-  expect 0 "a create refused twice is made on the third try" create_fails 2
-  if [ "$(waits "$tmp/create-2")" = "2 4 " ] && [ "$(grep -c aside "$tmp/create-2.aside" 2>/dev/null)" = 2 ]; then
-    pass "after 2 and 4 s, what each failed try left moved aside first"
+  asides() { cat "$1".old-* 2>/dev/null | tr '\n' ' '; }
+  expect 0 "a create refused twice is made on the third try" create_fails 2 "$tmp/create-twice/Conduit.dmg"
+  if [ "$(cat "$tmp/create-twice/Conduit.dmg")" = image ] && [ "$(asides "$tmp/create-twice/Conduit.dmg")" = "partial partial " ] &&
+    [ "$(steps "$tmp/create-twice/Conduit.dmg")" = "create sleep 2 create sleep 4 create " ]; then
+    pass "after 2 and 4 s, each failed try's partial image moved aside before the next"
   else
-    fail "a create refused twice: waits $(waits "$tmp/create-2"), moved aside $(grep -c aside "$tmp/create-2.aside" 2>/dev/null) times"
+    fail "a create refused twice: image '$(cat "$tmp/create-twice/Conduit.dmg" 2>/dev/null)', moved aside: $(asides "$tmp/create-twice/Conduit.dmg"), steps: $(steps "$tmp/create-twice/Conduit.dmg")"
+    sed 's/^/      /' "$tmp/out.txt"
   fi
-  expect 1 "a create that keeps failing stops after six tries" create_fails 99
-  grep -q 'could not create Conduit.dmg (6 tries): hdiutil: create failed' "$tmp/out.txt" &&
+  expect 1 "a create that keeps failing stops after six tries" create_fails 99 "$tmp/create-fails/Conduit.dmg"
+  grep -q 'could not create Conduit.dmg (6 tries): hdiutil: create failed - Resource temporarily unavailable' "$tmp/out.txt" &&
     pass "and says what hdiutil said" || { fail "a create that keeps failing said:"; sed 's/^/      /' "$tmp/out.txt"; }
 fi
 
