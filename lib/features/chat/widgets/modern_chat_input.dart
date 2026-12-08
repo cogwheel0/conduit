@@ -4602,13 +4602,22 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         ],
       ),
     );
+    final sideInsets = MediaQuery.paddingOf(context);
     return _wrapWithComposerLineMeasurement(
       compactControls: compactControls,
       child: _wrapWithNativePanelGapFill(
         _wrapWithFallbackAttachmentPanel(
-          composer: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [const SpeechPlaybackBar(), composer],
+          // Clear of a side safe area, as the top bar is: a notch in
+          // landscape, or the status bar strip down iPhone Duo's displays.
+          composer: Padding(
+            padding: EdgeInsets.only(
+              left: sideInsets.left,
+              right: sideInsets.right,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [const SpeechPlaybackBar(), composer],
+            ),
           ),
           localAttachmentsOnly: isHermesComposer,
           attachmentAvailability: attachmentAvailability,
@@ -4672,8 +4681,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         if (compactControls.showMic) {
           reservedWidth += controlSize + Spacing.xs;
         }
+        // The composer pads in from a side safe area below this builder.
+        final sideInsets = MediaQuery.paddingOf(context);
         final compactTextFieldWidth =
             constraints.maxWidth -
+            sideInsets.left -
+            sideInsets.right -
             (Spacing.screenPadding * 2) -
             (_composerHorizontalInset * 2) -
             reservedWidth;

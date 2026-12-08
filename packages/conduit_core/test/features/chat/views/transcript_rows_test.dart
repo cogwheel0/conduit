@@ -45,17 +45,9 @@ void main() {
     final file = _file('hermes_tool_statuses.json');
     for (final testCase in _list(file['cases'])) {
       test(testCase['name'] as String, () {
-        final histories = [
-          for (final row in testCase['histories'] as List<dynamic>)
-            [
-              for (final action in row as List<dynamic>)
-                ChatStatusUpdate(action: action as String),
-            ],
-        ];
+        final histories = _statusRows(testCase['histories']);
         final grouped = groupHermesToolStatuses(histories);
-        check([
-          for (final row in grouped) [for (final s in row) s.action],
-        ]).deepEquals(testCase['expected'] as List<dynamic>);
+        check(grouped).deepEquals(_statusRows(testCase['expected']));
         check(identical(grouped, histories))
             .equals(testCase['unchanged'] as bool);
       });
@@ -259,6 +251,17 @@ ChatMessage _message(Map<String, dynamic> json, {String id = 'm'}) {
         : null,
   );
 }
+
+/// Status lines given by action alone, or as the whole line.
+List<List<ChatStatusUpdate>> _statusRows(Object? raw) => [
+  for (final row in raw as List<dynamic>)
+    [
+      for (final line in row as List<dynamic>)
+        line is String
+            ? ChatStatusUpdate(action: line)
+            : ChatStatusUpdate.fromJson(line as Map<String, dynamic>),
+    ],
+];
 
 ChatMessageError _error(Map<String, dynamic> json) => ChatMessageError(
   content: json['content'] as String?,

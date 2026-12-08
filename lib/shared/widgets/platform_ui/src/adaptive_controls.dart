@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/services/haptic_service.dart';
 import '../../../../core/services/ios_native_dropdown_bridge.dart';
 import 'platform_ui_capabilities.dart';
+import 'popup_anchor.dart';
 import 'sf_symbols.dart';
 
 /// Native SF Symbol extent for 44-point iOS toolbar and composer controls.
@@ -1002,6 +1003,7 @@ class AdaptivePopupMenuButton<T> {
     final flat = _flatEntries<T>(items);
     final selected = await showCupertinoModalPopup<int>(
       context: context,
+      anchorPoint: popupAnchorOf(context),
       builder: (sheetContext) => CupertinoActionSheet(
         title: title == null ? null : Text(title),
         actions: [

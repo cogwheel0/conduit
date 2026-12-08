@@ -9,6 +9,7 @@ import '../../../theme/theme_extensions.dart';
 import 'adaptive_glass_controls.dart';
 import 'platform_ui_capabilities.dart';
 import 'placeholder_caret_gap.dart';
+import 'popup_anchor.dart';
 import 'ios_text_magnifier.dart';
 
 enum AdaptiveSnackBarType { info, success, warning, error }
@@ -357,6 +358,7 @@ class AdaptiveAlertDialog {
     if (PlatformUiCapabilities.isIOS) {
       await showCupertinoDialog<void>(
         context: context,
+        anchorPoint: popupAnchorOf(context),
         builder: (dialogContext) => CupertinoAlertDialog(
           title: Text(title),
           content: message == null ? null : Text(message),
@@ -382,6 +384,7 @@ class AdaptiveAlertDialog {
     }
     await showDialog<void>(
       context: context,
+      anchorPoint: popupAnchorOf(context),
       builder: (dialogContext) => AlertDialog(
         title: Text(title),
         content: message == null ? null : Text(message),
@@ -425,6 +428,7 @@ class AdaptiveAlertDialog {
       if (PlatformUiCapabilities.isIOS) {
         return await showCupertinoDialog<String?>(
           context: context,
+          anchorPoint: popupAnchorOf(context),
           builder: (dialogContext) {
             dialogRoute = ModalRoute.of(dialogContext);
             return CupertinoAlertDialog(
@@ -480,6 +484,7 @@ class AdaptiveAlertDialog {
       }
       return await showDialog<String?>(
         context: context,
+        anchorPoint: popupAnchorOf(context),
         builder: (dialogContext) {
           dialogRoute = ModalRoute.of(dialogContext);
           return AlertDialog(

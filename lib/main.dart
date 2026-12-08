@@ -645,7 +645,7 @@ void main() {
       runApp(
         UncontrolledProviderScope(
           container: providerContainer,
-          child: const ConduitApp(),
+          child: const FoldableScope(child: ConduitApp()),
         ),
       );
       developer.Timeline.instantSync('runApp_called');
