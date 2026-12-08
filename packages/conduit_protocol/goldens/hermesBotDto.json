@@ -4,6 +4,10 @@
   "description": "Keeps the greenhouse log",
   "preview": "Watered the tomatoes",
   "sessionId": "bc-7",
+  "sessionIds": [
+    "bc-7",
+    "bc-3"
+  ],
   "hasAvatar": true,
   "shape": "hexagon",
   "color": "#0ea5e9",

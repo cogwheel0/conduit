@@ -16,8 +16,14 @@ import 'package:conduit_core/features/direct_connections/providers/apple_pcc_pro
     show applePccHostProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show DirectModelId;
+import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
+    show hermesShowRoomsProvider;
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart'
-    show showFoldersProvider, showPinnedProvider, showRecentProvider;
+    show
+        hermesShowBotsProvider,
+        showFoldersProvider,
+        showPinnedProvider,
+        showRecentProvider;
 import 'package:conduit_core/persistence/persistence_keys.dart'
     show PreferenceKeys;
 import 'package:conduit_core/persistence/preferences_store.dart'
@@ -257,6 +263,20 @@ void main() {
       ..has((p) => p.drawerShowFolders, 'folders').isFalse()
       ..has((p) => p.drawerShowRecent, 'recent').isTrue();
     check(app.read(showPinnedProvider)).isFalse();
+
+    // The Hermes history's Bots and Rooms, both ways.
+    await phone.ask(
+      ConduitMethods.settingsSetApp,
+      const AppPreferencesPatch(hermesShowBots: false).toJson(),
+    );
+    check(app.read(hermesShowBotsProvider)).isFalse();
+    app.read(hermesShowRoomsProvider.notifier).toggle();
+    final hermes = AppPreferences.fromJson(
+      await phone.ask(ConduitMethods.settingsGetApp),
+    );
+    check(hermes)
+      ..has((p) => p.hermesShowBots, 'bots').isFalse()
+      ..has((p) => p.hermesShowRooms, 'rooms').isFalse();
   });
 
   test('a section change the store refuses is refused to the screen, and the '

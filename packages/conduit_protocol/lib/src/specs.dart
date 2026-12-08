@@ -2622,6 +2622,10 @@ abstract final class ConduitMethodSpecs {
     params: HermesRoomRef.fromJson,
     result: OkResult.fromJson,
   );
+  static const hermesRoomsUnlist = ConduitMethodSpec<void, OkResult>(
+    ConduitMethods.hermesRoomsUnlist,
+    result: OkResult.fromJson,
+  );
   static const hermesRoomsSend =
       ConduitMethodSpec<HermesRoomMessage, HermesRoomSendResult>(
         ConduitMethods.hermesRoomsSend,
@@ -3391,6 +3395,7 @@ abstract final class ConduitMethodSpecs {
         hermesRoomsCreate,
         hermesRoomsWatch,
         hermesRoomsUnwatch,
+        hermesRoomsUnlist,
         hermesRoomsSend,
         hermesRoomsStop,
         hermesRoomsContinue,

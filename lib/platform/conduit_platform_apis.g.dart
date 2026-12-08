@@ -233,6 +233,18 @@ enum PlatformNativeDrawerHandOffKind {
 
   /// Start a chat with Hermes, as the Hermes history's New Chat does.
   newHermesChat,
+
+  /// Show the Scheduled Agents sheet, once the drawer has gone.
+  openScheduledAgents,
+
+  /// Open the Bot Chat of the bot named by `id` (its profile name).
+  openHermesBot,
+
+  /// Open the Hermes room named by `id`.
+  openHermesRoom,
+
+  /// Show the sheet that makes a Hermes room, once the drawer has gone.
+  newHermesRoom,
 }
 
 /// How Flutter took a hand-off.
@@ -4846,6 +4858,8 @@ class PlatformNativeDrawerShown {
     this.folderId,
     this.destination,
     required this.destinations,
+    required this.histories,
+    this.roomId,
     required this.history,
     this.profileImage,
     required this.pageCornerRadius,
@@ -4865,6 +4879,14 @@ class PlatformNativeDrawerShown {
   /// The sidebar's destinations besides its chats, in its order, by the
   /// core's tab rule: `hermes`, `notes`, `terminal`, `channels`.
   List<String> destinations;
+
+  /// The histories the sidebar has, in its order: `chats` and `hermes`
+  /// with an account and Hermes, `chats` alone without Hermes, `hermes`
+  /// alone while Hermes is the only backend. The switcher shows with two.
+  List<String> histories;
+
+  /// The Hermes room Flutter shows, which the Rooms section marks.
+  String? roomId;
 
   /// The history the sliding sidebar shows, `chats` or `hermes`
   /// (`sidebarSelectedHistoryTabProvider`): the drawer's switcher shows the
@@ -4892,6 +4914,8 @@ class PlatformNativeDrawerShown {
       folderId,
       destination,
       destinations,
+      histories,
+      roomId,
       history,
       profileImage,
       pageCornerRadius,
@@ -4911,11 +4935,13 @@ class PlatformNativeDrawerShown {
       folderId: result[1] as String?,
       destination: result[2] as String?,
       destinations: (result[3]! as List<Object?>).cast<String>(),
-      history: result[4]! as String,
-      profileImage: result[5] as Uint8List?,
-      pageCornerRadius: result[6]! as double,
-      pageColor: result[7]! as int,
-      pageTextColor: result[8]! as int,
+      histories: (result[4]! as List<Object?>).cast<String>(),
+      roomId: result[5] as String?,
+      history: result[6]! as String,
+      profileImage: result[7] as Uint8List?,
+      pageCornerRadius: result[8]! as double,
+      pageColor: result[9]! as int,
+      pageTextColor: result[10]! as int,
     );
   }
 
@@ -4933,6 +4959,8 @@ class PlatformNativeDrawerShown {
         _deepEquals(folderId, other.folderId) &&
         _deepEquals(destination, other.destination) &&
         _deepEquals(destinations, other.destinations) &&
+        _deepEquals(histories, other.histories) &&
+        _deepEquals(roomId, other.roomId) &&
         _deepEquals(history, other.history) &&
         _deepEquals(profileImage, other.profileImage) &&
         _deepEquals(pageCornerRadius, other.pageCornerRadius) &&
@@ -4946,7 +4974,7 @@ class PlatformNativeDrawerShown {
 
   @override
   String toString() {
-    return 'PlatformNativeDrawerShown(chatId: $chatId, folderId: $folderId, destination: $destination, destinations: $destinations, history: $history, profileImage: $profileImage, pageCornerRadius: $pageCornerRadius, pageColor: $pageColor, pageTextColor: $pageTextColor)';
+    return 'PlatformNativeDrawerShown(chatId: $chatId, folderId: $folderId, destination: $destination, destinations: $destinations, histories: $histories, roomId: $roomId, history: $history, profileImage: $profileImage, pageCornerRadius: $pageCornerRadius, pageColor: $pageColor, pageTextColor: $pageTextColor)';
   }
 }
 

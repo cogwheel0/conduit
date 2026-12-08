@@ -311,6 +311,10 @@ extension NativeScreenBridge: NativeDrawerHostApi {
         case .shareChat(let id): PlatformNativeDrawerHandOff(kind: .shareChat, id: id)
         case .openHermesSession(let id): PlatformNativeDrawerHandOff(kind: .openHermesSession, id: id)
         case .newHermesChat: PlatformNativeDrawerHandOff(kind: .newHermesChat)
+        case .openScheduledAgents: PlatformNativeDrawerHandOff(kind: .openScheduledAgents)
+        case .openHermesBot(let name): PlatformNativeDrawerHandOff(kind: .openHermesBot, id: name)
+        case .openHermesRoom(let id): PlatformNativeDrawerHandOff(kind: .openHermesRoom, id: id)
+        case .newHermesRoom: PlatformNativeDrawerHandOff(kind: .newHermesRoom)
         }
       return await withCheckedContinuation { continuation in
         NativeDrawerFlutterApi(binaryMessenger: messenger).handOff(request: platform) { result in
@@ -333,7 +337,8 @@ extension NativeScreenBridge: NativeDrawerHostApi {
     fileprivate init(_ shown: PlatformNativeDrawerShown) {
       self.init(
         chatId: shown.chatId, folderId: shown.folderId, destination: shown.destination,
-        destinations: shown.destinations, history: shown.history,
+        destinations: shown.destinations, histories: shown.histories, roomId: shown.roomId,
+        history: shown.history,
         profileImage: shown.profileImage?.data,
         pageCornerRadius: shown.pageCornerRadius,
         pageColor: UInt32(truncatingIfNeeded: shown.pageColor),
