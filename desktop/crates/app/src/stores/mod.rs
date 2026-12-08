@@ -324,6 +324,17 @@ impl Stores {
         }
     }
 
+    /// A chat's id moved (`route.remap`): what shows it follows, the page
+    /// noted as the Hermes connection's with it, and the reads on their way.
+    pub(crate) fn on_route_remap(&self, from: String, to: String, cx: &mut App) {
+        self.navigation
+            .update(cx, |n, cx| n.on_remap(&from, &to, cx));
+        let shown = self.navigation.read(cx).selection().clone();
+        self.hermes_admin
+            .update(cx, |a, _| a.on_remap(&from, &to, &shown));
+        self.router.update(cx, |r, cx| r.on_remap(from, to, cx));
+    }
+
     fn on_event(&self, event: &Event, cx: &mut App) {
         match event {
             Event::AccountsChanged(_) => {
@@ -346,10 +357,7 @@ impl Stores {
                 self.toasts.update(cx, |t, cx| t.show(level, message, cx));
             }
             Event::RouteRemap(remap) => {
-                let (from, to) = (remap.from_id.clone(), remap.to_id.clone());
-                self.navigation
-                    .update(cx, |n, cx| n.on_remap(&from, &to, cx));
-                self.router.update(cx, |r, cx| r.on_remap(from, to, cx));
+                self.on_route_remap(remap.from_id.clone(), remap.to_id.clone(), cx);
             }
             Event::HermesChanged(_) => self.session.update(cx, |s, cx| s.refresh(cx)),
             // A second step, or a kept session turned away by its server:
