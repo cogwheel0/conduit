@@ -97,6 +97,10 @@ pub struct SheetHost<V: SheetBody> {
     /// The body is taller than the sheet: a hairline marks where it
     /// scrolls under the footer.
     overflowing: Rc<Cell<bool>>,
+    /// Takes focus back when the control holding it goes (a footer button
+    /// turned off while a change is out), or the sheet's keys and menu
+    /// picks would reach nothing until a click.
+    _refocus: Subscription,
 }
 
 /// What runs once a sheet has been dismissed (see [`after_dismiss`]).
@@ -276,6 +280,9 @@ pub(crate) fn open_on<V: SheetBody>(
                 requested: Rc::new(Cell::new(None)),
                 footer_height: Rc::new(Cell::new(0.)),
                 overflowing: Rc::new(Cell::new(false)),
+                _refocus: cx.on_focus_lost(window, |host: &mut SheetHost<V>, window, cx| {
+                    window.focus(&host.focus, cx);
+                }),
             });
             // A body that focuses no field of its own leaves the sheet
             // focused, so its keys (Esc) reach it.
@@ -1308,6 +1315,39 @@ mod tests {
             0,
             "Esc reached Stop Generating behind the sheet"
         );
+    }
+
+    /// A control that goes while it has focus (a footer button turned off
+    /// while a change is out) leaves the sheet focused, so its keys and
+    /// menu picks still reach it.
+    #[gpui_kit::test]
+    fn a_sheet_keeps_focus_when_its_focused_control_goes(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, _stores, vcx) = bench::bench(cx);
+        let cancels = Rc::new(Cell::new(0));
+        let counted = cancels.clone();
+        let body = vcx
+            .update(|window, cx| {
+                open(window, 400., cx, move |window, cx| {
+                    let field = cx.focus_handle();
+                    window.focus(&field, cx);
+                    Closer(counted, Some(field))
+                })
+            })
+            .expect("the sheet opens");
+        vcx.run_until_parked();
+        let sheet = vcx
+            .update(|_, cx| current_window(cx))
+            .expect("a sheet is down");
+        vcx.update(|_, cx| {
+            body.update(cx, |b, cx| {
+                b.1 = None;
+                cx.notify();
+            })
+        });
+        vcx.run_until_parked();
+        vcx.cx.simulate_keystrokes(sheet, "escape");
+        vcx.run_until_parked();
+        assert_eq!(cancels.get(), 1, "Esc went with the control that had focus");
     }
 
     /// The window manager's close (its × button, Alt+F4) is Cancel: the
