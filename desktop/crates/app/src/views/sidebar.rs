@@ -727,6 +727,11 @@ impl SidebarView {
                 if matches!(this.cursor, Some(KeyRow::Top(_))) {
                     let open = this.open_row(cx).filter(|r| !matches!(r, KeyRow::Top(_)));
                     this.cursor = initial_cursor(&this.rows, open.as_ref());
+                    // The list may be scrolled away from that row: bring it
+                    // into sight, or the row the keyboard is on goes undrawn.
+                    if let Some(ix) = this.cursor.as_ref().and_then(|c| index_of(&this.rows, c)) {
+                        this.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+                    }
                     cx.notify();
                 }
             }),
@@ -6482,6 +6487,60 @@ mod selection_tests {
         assert_eq!(shown(vcx), Selection::Area(AreaItem::Calendar));
         view.read_with(vcx, |s, _| {
             assert_eq!(s.cursor, Some(KeyRow::Top(TopRow::NewChat)));
+        });
+    }
+
+    /// Coming into the list with the cursor up on a top row brings the
+    /// cursor down into the list, and the list to it: a list scrolled away
+    /// would otherwise leave the row the keyboard is on undrawn (and so
+    /// unheard).
+    #[gpui_kit::test]
+    fn coming_into_a_scrolled_list_shows_the_cursors_row(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let now = Local::now().timestamp_millis();
+        let chats: Vec<_> = (0..80)
+            .map(|i| serde_json::json!({"id": format!("c{i}"), "title": format!("Chat {i}"), "updatedAtMs": now - i}))
+            .collect();
+        let list: conduit_protocol::ChatList =
+            serde_json::from_value(serde_json::json!({"chats": chats, "folders": []})).unwrap();
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(list);
+        let (stores, view, vcx) = bench_on(daemon, cx);
+        main_with(
+            &stores,
+            conduit_protocol::Capabilities {
+                notes: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        vcx.update(|window, _| window.activate_window());
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        vcx.simulate_resize(gpui_kit::size(px(300.), px(500.)));
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        // The keyboard up on the Notes row, the list scrolled to its end.
+        view.update_in(vcx, |s, window, cx| s.go_to_top(TopRow::Notes, window, cx));
+        vcx.run_until_parked();
+        view.update(vcx, |s, _| {
+            s.scroll
+                .base_handle()
+                .set_offset(gpui_kit::point(px(0.), px(-100_000.)))
+        });
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        // Tab into the list (from the search field, say).
+        view.update_in(vcx, |s, window, cx| window.focus(&s.list_focus, cx));
+        for _ in 0..3 {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        }
+        view.read_with(vcx, |s, _| {
+            let cursor = s.cursor.clone().expect("a cursor");
+            assert!(!matches!(cursor, KeyRow::Top(_)), "{cursor:?}");
+            assert!(
+                s.row_near_top(&cursor),
+                "the cursor's row {cursor:?} is out of sight"
+            );
         });
     }
 
