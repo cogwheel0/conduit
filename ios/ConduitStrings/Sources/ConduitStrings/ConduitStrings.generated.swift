@@ -75,6 +75,13 @@ extension ConduitStrings {
         "close": .text("Zavřít"),
         "archive": .text("Archivovat"),
         "back": .text("Zpět"),
+        "moveFolder": .text("Přesunout složku"),
+        "topLevel": .text("Nejvyšší úroveň"),
+        "deleteFolderTitle": .text("Smazat složku"),
+        "deleteFolderMessage": .text("Tato složka a odkazy na její přiřazení budou odstraněny."),
+        "failedToRenameFolder": .text("Složku se nepodařilo přejmenovat"),
+        "failedToMoveFolder": .text("Složku se nepodařilo přesunout"),
+        "failedToDeleteFolder": .text("Složku se nepodařilo smazat"),
       ])
     case "de":
       return (.oneOther, [
@@ -140,6 +147,13 @@ extension ConduitStrings {
         "close": .text("Schließen"),
         "archive": .text("Archivieren"),
         "back": .text("Zurück"),
+        "moveFolder": .text("Ordner verschieben"),
+        "topLevel": .text("Oberste Ebene"),
+        "deleteFolderTitle": .text("Ordner löschen"),
+        "deleteFolderMessage": .text("Dieser Ordner und seine Zuordnungen werden entfernt."),
+        "failedToRenameFolder": .text("Ordner konnte nicht umbenannt werden"),
+        "failedToMoveFolder": .text("Ordner konnte nicht verschoben werden"),
+        "failedToDeleteFolder": .text("Ordner konnte nicht gelöscht werden"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -205,6 +219,13 @@ extension ConduitStrings {
         "close": .text("Cerrar"),
         "archive": .text("Archivar"),
         "back": .text("Atrás"),
+        "moveFolder": .text("Mover carpeta"),
+        "topLevel": .text("Nivel superior"),
+        "deleteFolderTitle": .text("Eliminar carpeta"),
+        "deleteFolderMessage": .text("Esta carpeta y sus referencias de asignación se eliminarán."),
+        "failedToRenameFolder": .text("No se pudo cambiar el nombre de la carpeta"),
+        "failedToMoveFolder": .text("No se pudo mover la carpeta"),
+        "failedToDeleteFolder": .text("No se pudo eliminar la carpeta"),
       ])
     case "fr":
       return (.french, [
@@ -270,6 +291,13 @@ extension ConduitStrings {
         "close": .text("Fermer"),
         "archive": .text("Archiver"),
         "back": .text("Retour"),
+        "moveFolder": .text("Déplacer le dossier"),
+        "topLevel": .text("Niveau supérieur"),
+        "deleteFolderTitle": .text("Supprimer le dossier"),
+        "deleteFolderMessage": .text("Ce dossier et ses associations seront supprimés."),
+        "failedToRenameFolder": .text("Impossible de renommer le dossier"),
+        "failedToMoveFolder": .text("Impossible de déplacer le dossier"),
+        "failedToDeleteFolder": .text("Échec de la suppression du dossier"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -335,6 +363,13 @@ extension ConduitStrings {
         "close": .text("Chiudi"),
         "archive": .text("Archivia"),
         "back": .text("Indietro"),
+        "moveFolder": .text("Sposta cartella"),
+        "topLevel": .text("Livello superiore"),
+        "deleteFolderTitle": .text("Elimina cartella"),
+        "deleteFolderMessage": .text("Questa cartella e le sue associazioni verranno rimosse."),
+        "failedToRenameFolder": .text("Impossibile rinominare la cartella"),
+        "failedToMoveFolder": .text("Impossibile spostare la cartella"),
+        "failedToDeleteFolder": .text("Impossibile eliminare la cartella"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -400,6 +435,13 @@ extension ConduitStrings {
         "close": .text("閉じる"),
         "archive": .text("アーカイブ"),
         "back": .text("戻る"),
+        "moveFolder": .text("フォルダーを移動"),
+        "topLevel": .text("最上位"),
+        "deleteFolderTitle": .text("フォルダーを削除"),
+        "deleteFolderMessage": .text("このフォルダーとその割り当て参照が削除されます。"),
+        "failedToRenameFolder": .text("フォルダー名を変更できませんでした"),
+        "failedToMoveFolder": .text("フォルダーを移動できませんでした"),
+        "failedToDeleteFolder": .text("フォルダーの削除に失敗しました"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -465,6 +507,13 @@ extension ConduitStrings {
         "close": .text("닫기"),
         "archive": .text("보관"),
         "back": .text("뒤로"),
+        "moveFolder": .text("폴더 이동"),
+        "topLevel": .text("최상위"),
+        "deleteFolderTitle": .text("폴더 삭제"),
+        "deleteFolderMessage": .text("이 폴더와 할당 참조가 제거됩니다."),
+        "failedToRenameFolder": .text("폴더 이름을 변경하지 못했습니다"),
+        "failedToMoveFolder": .text("폴더를 이동하지 못했습니다"),
+        "failedToDeleteFolder": .text("폴더 삭제 실패"),
       ])
     case "nl":
       return (.oneOther, [
@@ -530,6 +579,13 @@ extension ConduitStrings {
         "close": .text("Sluiten"),
         "archive": .text("Archiveren"),
         "back": .text("Terug"),
+        "moveFolder": .text("Map verplaatsen"),
+        "topLevel": .text("Bovenste niveau"),
+        "deleteFolderTitle": .text("Map verwijderen"),
+        "deleteFolderMessage": .text("Deze map en zijn toewijzingen worden verwijderd."),
+        "failedToRenameFolder": .text("Kan map niet hernoemen"),
+        "failedToMoveFolder": .text("Kan map niet verplaatsen"),
+        "failedToDeleteFolder": .text("Kan map niet verwijderen"),
       ])
     case "pl":
       return (.polish, [
@@ -595,6 +651,13 @@ extension ConduitStrings {
         "close": .text("Zamknij"),
         "archive": .text("Archiwizuj"),
         "back": .text("Wstecz"),
+        "moveFolder": .text("Przenieś folder"),
+        "topLevel": .text("Poziom główny"),
+        "deleteFolderTitle": .text("Usuń folder"),
+        "deleteFolderMessage": .text("Ten folder i jego przypisania zostaną usunięte."),
+        "failedToRenameFolder": .text("Nie udało się zmienić nazwy folderu"),
+        "failedToMoveFolder": .text("Nie udało się przenieść folderu"),
+        "failedToDeleteFolder": .text("Nie udało się usunąć folderu"),
       ])
     case "ru":
       return (.russian, [
@@ -660,6 +723,13 @@ extension ConduitStrings {
         "close": .text("Закрыть"),
         "archive": .text("Архивировать"),
         "back": .text("Назад"),
+        "moveFolder": .text("Переместить папку"),
+        "topLevel": .text("Верхний уровень"),
+        "deleteFolderTitle": .text("Удалить папку"),
+        "deleteFolderMessage": .text("Эта папка и ее ссылки будут удалены."),
+        "failedToRenameFolder": .text("Не удалось переименовать папку"),
+        "failedToMoveFolder": .text("Не удалось переместить папку"),
+        "failedToDeleteFolder": .text("Не удалось удалить папку"),
       ])
     case "sk":
       return (.czech, [
@@ -725,6 +795,13 @@ extension ConduitStrings {
         "close": .text("Zavrieť"),
         "archive": .text("Archivovať"),
         "back": .text("Späť"),
+        "moveFolder": .text("Presunúť priečinok"),
+        "topLevel": .text("Najvyššia úroveň"),
+        "deleteFolderTitle": .text("Odstrániť priečinok"),
+        "deleteFolderMessage": .text("Tento priečinok a odkazy na jeho priradenia budú odstránené."),
+        "failedToRenameFolder": .text("Priečinok sa nepodarilo premenovať"),
+        "failedToMoveFolder": .text("Priečinok sa nepodarilo presunúť"),
+        "failedToDeleteFolder": .text("Priečinok sa nepodarilo odstrániť"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -790,6 +867,13 @@ extension ConduitStrings {
         "close": .text("关闭"),
         "archive": .text("存档"),
         "back": .text("返回"),
+        "moveFolder": .text("移动文件夹"),
+        "topLevel": .text("顶层"),
+        "deleteFolderTitle": .text("删除文件夹"),
+        "deleteFolderMessage": .text("此文件夹及其分配引用将被删除。"),
+        "failedToRenameFolder": .text("重命名文件夹失败"),
+        "failedToMoveFolder": .text("移动文件夹失败"),
+        "failedToDeleteFolder": .text("无法删除文件夹"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -855,6 +939,13 @@ extension ConduitStrings {
         "close": .text("關閉"),
         "archive": .text("存檔"),
         "back": .text("返回"),
+        "moveFolder": .text("移動資料夾"),
+        "topLevel": .text("頂層"),
+        "deleteFolderTitle": .text("刪除文件夾"),
+        "deleteFolderMessage": .text("此文件夾及其分配引用將被刪除。"),
+        "failedToRenameFolder": .text("重新命名資料夾失敗"),
+        "failedToMoveFolder": .text("移動資料夾失敗"),
+        "failedToDeleteFolder": .text("無法刪除文件夾"),
       ])
     default:
       return (.oneOther, [
@@ -920,6 +1011,13 @@ extension ConduitStrings {
         "close": .text("Close"),
         "archive": .text("Archive"),
         "back": .text("Back"),
+        "moveFolder": .text("Move Folder"),
+        "topLevel": .text("Top Level"),
+        "deleteFolderTitle": .text("Delete Folder"),
+        "deleteFolderMessage": .text("This folder and its assignment references will be removed."),
+        "failedToRenameFolder": .text("Failed to rename folder"),
+        "failedToMoveFolder": .text("Failed to move folder"),
+        "failedToDeleteFolder": .text("Failed to delete folder"),
       ])
     }
   }
@@ -988,6 +1086,13 @@ extension ConduitStrings {
     ("close", \.close),
     ("archive", \.archive),
     ("back", \.back),
+    ("moveFolder", \.moveFolder),
+    ("topLevel", \.topLevel),
+    ("deleteFolderTitle", \.deleteFolderTitle),
+    ("deleteFolderMessage", \.deleteFolderMessage),
+    ("failedToRenameFolder", \.failedToRenameFolder),
+    ("failedToMoveFolder", \.failedToMoveFolder),
+    ("failedToDeleteFolder", \.failedToDeleteFolder),
   ]
 
   /// Archived
@@ -1299,4 +1404,39 @@ extension ConduitStrings {
   ///
   /// Back navigation label/tooltip.
   public var back: String { self.table.text("back") }
+
+  /// Move Folder
+  ///
+  /// Title for choosing a destination parent for a folder.
+  public var moveFolder: String { self.table.text("moveFolder") }
+
+  /// Top Level
+  ///
+  /// Option to move a folder to the top level.
+  public var topLevel: String { self.table.text("topLevel") }
+
+  /// Delete Folder
+  ///
+  /// Dialog title asking to confirm deletion of a folder.
+  public var deleteFolderTitle: String { self.table.text("deleteFolderTitle") }
+
+  /// This folder and its assignment references will be removed.
+  ///
+  /// Warning that deleting a folder will remove it and its associations.
+  public var deleteFolderMessage: String { self.table.text("deleteFolderMessage") }
+
+  /// Failed to rename folder
+  ///
+  /// Error shown when renaming a folder fails.
+  public var failedToRenameFolder: String { self.table.text("failedToRenameFolder") }
+
+  /// Failed to move folder
+  ///
+  /// Error shown when moving a folder fails.
+  public var failedToMoveFolder: String { self.table.text("failedToMoveFolder") }
+
+  /// Failed to delete folder
+  ///
+  /// Error notice when deleting a folder fails.
+  public var failedToDeleteFolder: String { self.table.text("failedToDeleteFolder") }
 }

@@ -126,6 +126,8 @@
     /// stroke than SF's at that size; SF at 13 pt light draws it as large.
     static let disclosureSymbol: CGFloat = 13
     static let headerChevronColumn: CGFloat = 20
+    /// The Folders header's New Folder symbol (`IconSize.small`).
+    static let newFolderSymbol: CGFloat = 16
     static let headerChevronGap: CGFloat = 2
     /// A destination's symbol (`_SidebarDestinationGlyph`).
     static let destinationSymbol: CGFloat = 20
@@ -399,6 +401,15 @@
       contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
       point: CGPoint
     ) -> UIContextMenuConfiguration? {
+      if indexPaths.count == 1, let id = dataSource.itemIdentifier(for: indexPaths[0]),
+        case .folder(let folder, _, _, _, _)? = model.row(id)
+      {
+        let actions = folderRowActions(folder, in: model.folders)
+        guard !actions.isEmpty else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+          self?.menus.folderMenu(folder, actions)
+        }
+      }
       guard indexPaths.count == 1, let line = chatLine(at: indexPaths[0]), !line.actions.isEmpty
       else { return nil }
       return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
@@ -758,6 +769,11 @@
     /// A folder row's own element for VoiceOver, beside its disclosure
     /// button: activating it opens the folder page, as a tap does.
     private lazy var folderElement = ActivatingElement(accessibilityContainer: self)
+    /// The Folders header's New Folder, laid over the header's trailing end
+    /// as `SidebarSectionHeader` lays its trailing control, and the header's
+    /// own element for VoiceOver beside it.
+    private let newFolder = UIButton(configuration: .plain())
+    private lazy var headerElement = ActivatingElement(accessibilityContainer: self)
 
     private var highlightLeading: NSLayoutConstraint!
     private var guidesWidth: NSLayoutConstraint!
@@ -806,6 +822,20 @@
           guard let self, case .folder(let folder, _, _, _, _)? = self.row else { return }
           self.model?.toggleFolder(folder.id)
         }, for: .primaryActionTriggered)
+      newFolder.translatesAutoresizingMaskIntoConstraints = false
+      newFolder.isHidden = true
+      newFolder.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+      newFolder.setContentHuggingPriority(.defaultLow, for: .vertical)
+      newFolder.addAction(
+        UIAction { [weak self] _ in self?.menus?.promptNewFolder(in: nil) }, for: .primaryActionTriggered)
+      contentView.addSubview(newFolder)
+      NSLayoutConstraint.activate([
+        contentView.trailingAnchor.constraint(
+          equalTo: newFolder.trailingAnchor, constant: SidebarMetrics.contentInset),
+        newFolder.widthAnchor.constraint(equalToConstant: SidebarMetrics.button),
+        newFolder.topAnchor.constraint(equalTo: contentView.topAnchor),
+        newFolder.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+      ])
       line.axis = .horizontal
       line.alignment = .center
       line.spacing = SidebarMetrics.gap
@@ -923,6 +953,17 @@
         }
         folderElement.accessibilityFrameInContainerSpace = frame
       }
+      if !newFolder.isHidden {
+        let button = newFolder.convert(newFolder.bounds, to: self)
+        var frame = bounds
+        if effectiveUserInterfaceLayoutDirection == .rightToLeft {
+          frame.origin.x = button.maxX
+          frame.size.width = bounds.width - button.maxX
+        } else {
+          frame.size.width = button.minX
+        }
+        headerElement.accessibilityFrameInContainerSpace = frame
+      }
     }
 
     private static func font(_ size: CGFloat, _ weight: UIFont.Weight, _ style: UIFont.TextStyle)
@@ -935,7 +976,9 @@
     private func configure(first: Bool, turning previous: ChatListRow?) {
       guard let row, let colors else { return }
       // Reset to a plain row with nothing but the title.
-      for view in [glyph, dot, snippet, badge, pin, hand, spinner, count, chevron, disclosure] as [UIView] {
+      for view in [glyph, dot, snippet, badge, pin, hand, spinner, count, chevron, disclosure, newFolder]
+        as [UIView]
+      {
         view.isHidden = true
       }
       spinner.stopAnimating()
@@ -1042,6 +1085,12 @@
           guard let model = self?.model else { return }
           Task { await model.openFolder(folder.id) }
         }
+        // Its menu, read when VoiceOver asks: Move depends on the others.
+        folderElement.actions = { [weak self] in
+          guard let model = self?.model, let menus = self?.menus else { return nil }
+          let actions = folderRowActions(folder, in: model.folders)
+          return actions.isEmpty ? nil : menus.folderAccessibilityActions(folder, actions)
+        }
         isAccessibilityElement = false
         accessibilityElements = [folderElement, disclosure]
 
@@ -1082,9 +1131,10 @@
         title.textColor = colors.header
         title.font = Self.font(SidebarMetrics.headerSize, .semibold, .subheadline)
         // The chevron before the title, pointing down while open and toward
-        // the trailing edge while closed, turning as it changes.
+        // the trailing edge while closed, turning as it changes. With
+        // nothing to close, its column stays, empty.
         glyph.isHidden = false
-        glyph.image = UIImage(systemName: "chevron.down")
+        glyph.image = open == nil ? nil : UIImage(systemName: "chevron.down")
         glyph.tintColor = colors.header
         glyph.preferredSymbolConfiguration = .init(font: title.font, scale: .small)
         glyphWidth.constant = UIFontMetrics(forTextStyle: .subheadline).scaledValue(
@@ -1092,8 +1142,8 @@
         line.setCustomSpacing(SidebarMetrics.headerChevronGap, after: glyph)
         let closed = CGAffineTransform(
           rotationAngle: effectiveUserInterfaceLayoutDirection == .rightToLeft ? .pi / 2 : -.pi / 2)
-        let turned: CGAffineTransform = open ? .identity : closed
-        if case .header(let wasKind, let wasOpen)? = previous, wasKind == kind, wasOpen != open,
+        let turned: CGAffineTransform = open == false ? closed : .identity
+        if case .header(let wasKind, let wasOpen?)? = previous, let open, wasKind == kind, wasOpen != open,
           !UIAccessibility.isReduceMotionEnabled
         {
           glyph.transform = open ? closed : .identity
@@ -1104,8 +1154,12 @@
           glyph.transform = turned
         }
         accessibilityLabel = title.text
-        accessibilityTraits = [.header, .button]
+        accessibilityTraits = open == nil ? .header : [.header, .button]
         Self.setExpanded(open, on: self, strings: strings)
+        if kind == .folders {
+          trailing = SidebarMetrics.gap + SidebarMetrics.button + SidebarMetrics.contentInset
+          showNewFolder(open: open, colors: colors)
+        }
 
       case .archived(let total):
         title.text = strings.archived
@@ -1177,6 +1231,34 @@
       line.accessibilityElementsHidden = isAccessibilityElement
     }
 
+    /// New Folder at the Folders header's trailing end, drawn on the
+    /// title's line: half the difference between the space above the
+    /// title and below it. The header is then two elements for VoiceOver.
+    private func showNewFolder(open: Bool?, colors: ChatListColors) {
+      newFolder.isHidden = false
+      var button = UIButton.Configuration.plain()
+      button.image = UIImage(systemName: "folder.badge.plus")
+      button.preferredSymbolConfigurationForImage = .init(pointSize: SidebarMetrics.newFolderSymbol)
+      button.baseForegroundColor = colors.secondary
+      button.contentInsets = NSDirectionalEdgeInsets(
+        top: lineTop.constant - SidebarMetrics.headerBottom, leading: 0, bottom: 0, trailing: 0)
+      newFolder.configuration = button
+      newFolder.accessibilityLabel = strings.newFolder
+      headerElement.accessibilityLabel = title.text
+      headerElement.accessibilityTraits = accessibilityTraits
+      headerElement.accessibilityValue = nil
+      Self.setExpanded(open, on: headerElement, strings: strings)
+      headerElement.onActivate =
+        open == nil
+        ? nil
+        : { [weak self] in
+          guard let self, case .header(let kind, _)? = self.row else { return }
+          self.model?.toggleSection(kind)
+        }
+      isAccessibilityElement = false
+      accessibilityElements = [headerElement, newFolder]
+    }
+
     private func spoken(_ line: ChatLine) -> String {
       let chat = line.chat
       var parts = [chat.title.isEmpty ? strings.untitled : chat.title]
@@ -1220,7 +1302,7 @@
 
     /// Says whether a header or folder is open: the system's own words from
     /// iOS 18, the app's before.
-    private static func setExpanded(_ open: Bool?, on view: UIView, strings: ConduitStrings? = nil) {
+    private static func setExpanded(_ open: Bool?, on view: NSObject, strings: ConduitStrings? = nil) {
       if #available(iOS 18, *) {
         view.accessibilityExpandedStatus =
           switch open {
@@ -1408,6 +1490,13 @@
   /// An element VoiceOver activates by calling `onActivate`.
   private final class ActivatingElement: UIAccessibilityElement {
     var onActivate: (() -> Void)?
+    /// Its custom actions, made when VoiceOver asks for them.
+    var actions: (() -> [UIAccessibilityCustomAction]?)?
+
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+      get { actions?() }
+      set {}
+    }
 
     override func accessibilityActivate() -> Bool {
       onActivate?()
