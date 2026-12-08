@@ -26,6 +26,8 @@ final class HermesSessionsModelTests: XCTestCase {
     handedOff = []
     // A server without jobs, unless a test offers them: no Scheduled Agents.
     host.answer(Methods.HermesStatus.self, status(jobs: false))
+    // And without bots, unless a test gives some.
+    host.answer(Methods.HermesBotsList.self, HermesBots())
   }
 
   private func status(jobs: Bool, connection: String? = "first") -> HermesStatus {
@@ -376,6 +378,221 @@ final class HermesSessionsModelTests: XCTestCase {
     XCTAssertEqual(handedOff, [.newHermesChat])
   }
 
+  // MARK: Bots
+
+  /// A 1×1 PNG, as Hermes sends a bot's picture.
+  static let picture =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+  private func bot(_ name: String, chats: [String] = [], picture: Bool = false) -> HermesBotDto {
+    HermesBotDto(
+      name: name, title: "Lark \(name)", sessionId: chats.first, sessionIds: chats,
+      hasAvatar: picture, shape: "cloud", color: "#14b8a6")
+  }
+
+  private func roster(_ bots: HermesBotDto..., connection: String = "first") -> HermesBots {
+    HermesBots(available: !bots.isEmpty, bots: bots, connection: connection)
+  }
+
+  private func botLine(_ model: HermesSessionsModel, _ name: String) -> HermesBotLine? {
+    guard case .bot(let line)? = model.row("bot:\(name)") else { return nil }
+    return line
+  }
+
+  func testBotsComeFirstWithTheirCountOnlyWhenTheGatewayHasSome() async {
+    host.answer(Methods.HermesStatus.self, status(jobs: true))
+    host.answer(Methods.HermesJobs.self, HermesJobs())
+    host.answer(Methods.HermesBotsList.self, roster(bot("a"), bot("b")))
+    let model = await opened(HermesSessions(sessions: [session("s")]))
+    // Above Scheduled Agents, as Flutter's tab has them.
+    XCTAssertEqual(
+      ids(model),
+      ["header:bots", "bot:a", "bot:b", "scheduledAgents", "header:conversations", "session:s"])
+    XCTAssertEqual(model.row("header:bots"), .header(.bots, count: 2, open: true))
+    XCTAssertEqual(botLine(model, "a")?.title, "Lark a")
+
+    // A search shows its hits alone.
+    host.answer(Methods.HermesSessionsSearch.self, HermesSessionSearchResults(hits: [hit("s")]))
+    model.search("tide")
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(ids(model), ["hit:s"])
+    model.search("")
+
+    // None: an API server, or a gateway without Bot Mode.
+    host.answer(Methods.HermesBotsList.self, HermesBots())
+    await model.refresh()
+    XCTAssertEqual(ids(model), ["scheduledAgents", "header:conversations", "session:s"])
+  }
+
+  func testTheBotsSectionOpensAndClosesAndTheAppsPreferencesKeepIt() async {
+    host.answer(Methods.SettingsGetApp.self, AppPreferences(hermesShowBots: false))
+    host.answer(Methods.HermesBotsList.self, roster(bot("a")))
+    let model = await opened(HermesSessions(sessions: [session("s")]))
+    XCTAssertEqual(ids(model), ["header:bots", "header:conversations", "session:s"])
+    XCTAssertEqual(model.row("header:bots"), .header(.bots, count: 1, open: false))
+
+    model.toggleBots()
+    XCTAssertEqual(ids(model), ["header:bots", "bot:a", "header:conversations", "session:s"])
+    model.toggleBots()
+    await settle()
+    XCTAssertEqual(ids(model), ["header:bots", "header:conversations", "session:s"])
+    XCTAssertEqual(
+      host.params(Methods.SettingsSetApp.self),
+      [AppPreferencesPatch(hermesShowBots: true), AppPreferencesPatch(hermesShowBots: false)])
+
+    // Flutter's sidebar opened it: the app's preferences say so.
+    host.answer(Methods.SettingsGetApp.self, AppPreferences(hermesShowBots: true))
+    host.send(.settingsChanged, named: "settings.changed")
+    await model.settled()
+    XCTAssertEqual(model.row("header:bots"), .header(.bots, count: 1, open: true))
+
+    // A read that began before a tap here does not undo the tap.
+    host.hold(Methods.SettingsGetApp.self)
+    host.send(.settingsChanged, named: "settings.changed")
+    await settle()
+    model.toggleBots()
+    host.release(Methods.SettingsGetApp.self)
+    await model.settled()
+    XCTAssertEqual(model.row("header:bots"), .header(.bots, count: 1, open: false))
+  }
+
+  func testABotIsTintedWhileAnyOfItsChatsShows() async {
+    host.answer(
+      Methods.HermesBotsList.self,
+      roster(bot("a", chats: ["root-a", "tip-a"]), bot("b", chats: ["root-b"])))
+    let model = await opened(
+      HermesSessions(sessions: [session("s")]), shownChat: "local:hermes_tip-a")
+    XCTAssertEqual(botLine(model, "a")?.selected, true, "its older chat id")
+    XCTAssertEqual(botLine(model, "b")?.selected, false)
+
+    model.shownChatId = "local:hermes_root-b"
+    XCTAssertEqual(botLine(model, "a")?.selected, false)
+    XCTAssertEqual(botLine(model, "b")?.selected, true)
+    XCTAssertEqual(model.changedRows, ["bot:a", "bot:b"])
+
+    // Another backend's chat with the same id is not the bot's.
+    model.shownChatId = "root-b"
+    XCTAssertEqual(botLine(model, "b")?.selected, false)
+  }
+
+  func testOpeningABotHandsItOffAndOnlyTheLastPickSpins() async {
+    host.answer(Methods.HermesBotsList.self, roster(bot("a"), bot("b")))
+    let model = await opened(HermesSessions(sessions: [session("s")]))
+    var answers: [CheckedContinuation<DrawerHandOffOutcome, Never>] = []
+    model.handOff = { [weak self] request in
+      self?.handedOff.append(request)
+      return await withCheckedContinuation { answers.append($0) }
+    }
+
+    let first = Task { await model.openBot("a") }
+    await settle()
+    XCTAssertEqual(botLine(model, "a")?.opening, true)
+    let second = Task { await model.openBot("b") }
+    await settle()
+    XCTAssertEqual(botLine(model, "a")?.opening, false)
+    XCTAssertEqual(botLine(model, "b")?.opening, true)
+    let third = Task { await model.open("s") }
+    await settle()
+    XCTAssertEqual(botLine(model, "b")?.opening, false)
+    XCTAssertEqual(line(model, "session:s")?.opening, true)
+    XCTAssertEqual(handedOff, [.openHermesBot("a"), .openHermesBot("b"), .openHermesSession("s")])
+
+    // The older picks' answers change nothing.
+    answers[0].resume(returning: .cancelled)
+    answers[1].resume(returning: .cancelled)
+    _ = await first.value
+    _ = await second.value
+    XCTAssertEqual(line(model, "session:s")?.opening, true)
+    answers[2].resume(returning: .committed)
+    await third.value
+    XCTAssertEqual(line(model, "session:s")?.opening, false)
+
+    // A bot that does not open: Flutter says why, under the drawer, which
+    // goes; the row stops.
+    let failing = Task { await model.openBot("a") }
+    await settle()
+    answers[3].resume(returning: .failed)
+    let outcome = await failing.value
+    XCTAssertEqual(outcome, .failed)
+    XCTAssertTrue(outcome.closesDrawer)
+    XCTAssertEqual(botLine(model, "a")?.opening, false)
+  }
+
+  func testTheRosterIsReadWhenTheHistoryShowsOnAPullAndForAnotherConnection() async {
+    host.answer(Methods.HermesBotsList.self, roster(bot("a")))
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("s")]))
+    let model = made()
+    await settle()
+    XCTAssertEqual(host.count(Methods.HermesBotsList.self), 0, "not before the history shows")
+    model.activate()
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.HermesBotsList.self), 1)
+
+    // Sessions changing on the same connection read no roster: it is not
+    // polled either.
+    host.send(.hermesChanged(HermesChanged(connection: "first")), named: "hermes.changed")
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.HermesBotsList.self), 1)
+
+    host.answer(Methods.HermesBotsList.self, roster(bot("a"), bot("b")))
+    await model.refresh()
+    XCTAssertEqual(host.count(Methods.HermesBotsList.self), 2, "a pull reads it")
+    XCTAssertEqual(model.row("header:bots"), .header(.bots, count: 2, open: true))
+
+    host.answer(Methods.HermesBotsList.self, roster(bot("c"), connection: "second"))
+    host.send(.hermesChanged(HermesChanged(connection: "second")), named: "hermes.changed")
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.HermesBotsList.self), 3, "another connection's")
+    XCTAssertEqual(ids(model).filter { $0.hasPrefix("bot:") }, ["bot:c"])
+
+    host.emit(.connected(ChatListModelTests.handshake))
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.HermesBotsList.self), 4, "a new session's")
+
+    // A failed read keeps the bots shown.
+    host.fail(Methods.HermesBotsList.self, .daemonUnavailable)
+    await model.refresh()
+    XCTAssertEqual(ids(model).filter { $0.hasPrefix("bot:") }, ["bot:c"])
+  }
+
+  func testAPictureIsReadOnceWhileTheSectionIsOpenAndOneThatFailsKeepsTheShape() async {
+    host.answer(Methods.SettingsGetApp.self, AppPreferences(hermesShowBots: false))
+    host.answer(
+      Methods.HermesBotsList.self,
+      roster(bot("a", picture: true), bot("b", picture: true), bot("c")))
+    host.answer(
+      Methods.HermesBotsAvatar.self,
+      HermesBotAvatar(name: "a", image: Self.picture),
+      HermesBotAvatar(name: "b", image: "data:image/png;base64,bm90IGEgcGljdHVyZQ=="))
+    let model = await opened(HermesSessions(sessions: [session("s")]))
+    XCTAssertEqual(host.count(Methods.HermesBotsAvatar.self), 0, "none while closed")
+
+    model.toggleBots()
+    await model.settled()
+    XCTAssertEqual(host.params(Methods.HermesBotsAvatar.self).map(\.name), ["a", "b"])
+    XCTAssertEqual(host.params(Methods.HermesBotsAvatar.self).map(\.connection), ["first", "first"])
+    XCTAssertEqual(botLine(model, "a")?.hasPicture, true)
+    XCTAssertNotNil(model.picture("a"))
+    XCTAssertEqual(botLine(model, "b")?.hasPicture, false, "not a picture: the shape")
+    XCTAssertEqual(botLine(model, "c")?.hasPicture, false)
+
+    // Kept for the drawer's life: a pull, or closing and opening, asks none.
+    await model.refresh()
+    model.toggleBots()
+    model.toggleBots()
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.HermesBotsAvatar.self), 2)
+    XCTAssertNotNil(model.picture("a"))
+
+    // A bot that no longer has one draws its shape.
+    host.answer(Methods.HermesBotsList.self, roster(bot("a"), bot("b", picture: true), bot("c")))
+    await model.refresh()
+    XCTAssertNil(model.picture("a"))
+    XCTAssertEqual(botLine(model, "a")?.hasPicture, false)
+  }
+
   // MARK: Search
 
   private func hit(_ id: String) -> HermesSessionSearchHitDto {
@@ -591,7 +808,8 @@ final class HermesSessionsModelTests: XCTestCase {
     await model.refresh()
 
     XCTAssertEqual(
-      host.calls.dropFirst(before).map(\.method), ["hermes.sessions", "hermes.sessions.search"])
+      host.calls.dropFirst(before).map(\.method),
+      ["hermes.sessions", "hermes.bots.list", "hermes.sessions.search"])
   }
 
   /// A pull that fails with the list shown keeps the rows and says so.
@@ -721,5 +939,36 @@ final class SidebarHistoryTests: XCTestCase {
     XCTAssertEqual(
       SidebarHistory.statusBarList(showing: .chats, archivedShown: true), .archived,
       "the Archived panel lies over the chats, which stay on screen under it")
+  }
+}
+
+/// The bot faces Flutter, the Mac and the native list draw, by the shared
+/// cases the core's `hermes_bot_face_test.dart` runs.
+final class HermesBotFaceFixtureTests: XCTestCase {
+  static let fixture = SidebarSectionsFixtureTests.fixture
+    .deletingLastPathComponent()
+    .appendingPathComponent("hermes_bot_faces.json")
+
+  func testTheSharedCases() throws {
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.fixture))
+    let cases = try XCTUnwrap((file as? [String: Any])?["cases"] as? [[String: Any]])
+    XCTAssertGreaterThan(cases.count, 20, "only \(cases.count) cases")
+    for testCase in cases {
+      let name = testCase["name"] as? String ?? "?"
+      let rgb = hermesBotFaceColor(try XCTUnwrap(testCase["color"] as? String))
+      XCTAssertEqual(
+        hermesBotFace(try XCTUnwrap(testCase["shape"] as? String)).rawValue,
+        testCase["face"] as? String, name)
+      XCTAssertEqual(String(format: "%06x", rgb), testCase["rgb"] as? String, name)
+      XCTAssertEqual(hermesBotFaceIsDark(rgb), testCase["dark"] as? Bool, name)
+    }
+  }
+
+  @MainActor
+  func testAPictureIsDecodedSmallAndAnythingElseIsNone() {
+    XCTAssertEqual(hermesBotPicture(HermesSessionsModelTests.picture)?.width, 1)
+    XCTAssertNil(hermesBotPicture("data:image/png;base64,bm90IGEgcGljdHVyZQ=="))
+    XCTAssertNil(hermesBotPicture("https://example.invalid/face.png"))
+    XCTAssertNil(hermesBotPicture("data:text/plain;base64,aGVsbG8="))
   }
 }
