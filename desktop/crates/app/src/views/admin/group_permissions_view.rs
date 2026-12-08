@@ -124,6 +124,25 @@ impl AdminWindow {
             crate::shell::sheet::beep(cx);
             return;
         }
+        // An open import first (its own way out: a beep while a row is out,
+        // its question while rows are unsent), then the window's drafts.
+        self.leaving_import(window, cx, move |this, window, cx| {
+            this.leaving_drafts(closed, window, cx)
+        });
+    }
+
+    /// The window's drafts on its close: gone at once, or asked about once
+    /// (the Groups pane's switches and the settings draft together).
+    fn leaving_drafts(
+        &mut self,
+        closed: Box<dyn FnOnce(&mut gpui_kit::App)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.window_leaving() == Leaving::Refused {
+            crate::shell::sheet::beep(cx);
+            return;
+        }
         if self.window_leaving() == Leaving::Go {
             window.remove_window();
             closed(cx);

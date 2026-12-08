@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.123.0",
+  "protocolVersion": "1.124.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1450,6 +1450,26 @@
       "name": "admin.groups.removeMembers",
       "params": "AdminGroupMemberChange",
       "result": "AdminGroupChangeResult"
+    },
+    {
+      "name": "admin.import.preview",
+      "params": "AdminImportFile",
+      "result": "AdminImportPreview"
+    },
+    {
+      "name": "admin.import.row",
+      "params": "AdminImportRowKey",
+      "result": "AdminImportRowResult"
+    },
+    {
+      "name": "admin.import.check",
+      "params": "AdminImportRowKey",
+      "result": "AdminImportRowResult"
+    },
+    {
+      "name": "admin.import.cancel",
+      "params": "AdminImportKey",
+      "result": "OkResult"
     },
     {
       "name": "automations.list",

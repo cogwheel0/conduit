@@ -928,6 +928,10 @@ impl ServerSheet {
 }
 
 impl SheetBody for ServerSheet {
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_choice(choice, window, cx);
+    }
+
     /// A rename, reorder or removal on its way, or the address editor's
     /// save or removal.
     fn busy(&self, cx: &App) -> bool {
@@ -1002,13 +1006,7 @@ impl SheetBody for ServerSheet {
 
 impl Render for ServerSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let root = div()
-            .id("server-sheet")
-            .track_focus(&self.focus)
-            .w_full()
-            .on_action(
-                cx.listener(|this, a: &SettingsChoice, window, cx| this.on_choice(a, window, cx)),
-            );
+        let root = div().id("server-sheet").track_focus(&self.focus).w_full();
         if let Some(editor) = &self.editor {
             return root.child(editor.clone());
         }

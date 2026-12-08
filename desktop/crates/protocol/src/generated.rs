@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.123.0";
+pub const PROTOCOL_VERSION: &str = "1.124.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -1329,6 +1329,206 @@ pub struct AdminGroupMemberChange {
 impl std::fmt::Debug for AdminGroupMemberChange {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("AdminGroupMemberChange(<redacted>)")
+    }
+}
+
+/// What an import file adds: people to the server (Name, Email, Password,
+/// Role), or existing people to a group (Name, Email).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminImportKind {
+    #[serde(rename = "users")]
+    Users,
+    #[serde(rename = "members")]
+    Members,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// What is wrong with one row of an import file; such a row is never sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminImportProblem {
+    #[serde(rename = "format")]
+    Format,
+    #[serde(rename = "role")]
+    Role,
+    #[serde(rename = "email")]
+    Email,
+    #[serde(rename = "noPassword")]
+    NoPassword,
+    #[serde(rename = "noName")]
+    NoName,
+    #[serde(rename = "duplicateInFile")]
+    DuplicateInFile,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Why a whole import file is refused, holding no row. `header`: its first
+/// row doesn't name the kind's columns in order (Name, Email, Password,
+/// Role; or Name, Email).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminImportFailure {
+    #[serde(rename = "unreadable")]
+    Unreadable,
+    #[serde(rename = "empty")]
+    Empty,
+    #[serde(rename = "tooLarge")]
+    TooLarge,
+    #[serde(rename = "tooManyRows")]
+    TooManyRows,
+    #[serde(rename = "notAdmin")]
+    NotAdmin,
+    #[serde(rename = "header")]
+    Header,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Params for `admin.import.preview`: the file the daemon reads, by its
+/// path (its bytes, passwords included, never cross the protocol).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminImportFile {
+    pub account_id: String,
+    pub path: String,
+    #[serde(default = "default_admin_import_file_kind")]
+    pub kind: AdminImportKind,
+    /// The group a members file adds to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
+}
+
+impl std::fmt::Debug for AdminImportFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminImportFile(<redacted>)")
+    }
+}
+
+fn default_admin_import_file_kind() -> AdminImportKind {
+    AdminImportKind::Users
+}
+
+/// One row of an import file as the preview shows it: whether it has a
+/// password, never the password.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminImportRow {
+    /// Its line in the file, from 1 (the header).
+    pub line: i64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<AdminRole>,
+    #[serde(default)]
+    pub has_password: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<AdminImportProblem>,
+}
+
+impl std::fmt::Debug for AdminImportRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminImportRow(<redacted>)")
+    }
+}
+
+/// Reply to `admin.import.preview`: the file's rows under an `importId` the
+/// daemon holds them by; none with a `failure`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminImportPreview {
+    pub account_id: String,
+    #[serde(default)]
+    pub import_id: String,
+    #[serde(default = "default_admin_import_preview_kind")]
+    pub kind: AdminImportKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
+    #[serde(default)]
+    pub rows: Vec<AdminImportRow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AdminImportFailure>,
+}
+
+impl std::fmt::Debug for AdminImportPreview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminImportPreview(<redacted>)")
+    }
+}
+
+fn default_admin_import_preview_kind() -> AdminImportKind {
+    AdminImportKind::Users
+}
+
+/// Params for `admin.import.row` and `admin.import.check`: a row, by its
+/// line, of the import held as `importId`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminImportRowKey {
+    pub account_id: String,
+    pub import_id: String,
+    pub line: i64,
+}
+
+impl std::fmt::Debug for AdminImportRowKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminImportRowKey(<redacted>)")
+    }
+}
+
+/// A row's outcome: made, refused with the reason the server gave, or not
+/// known (its answer never came). `retry`: the row may be sent again. For
+/// a members row, the email lookup may have failed before the add request
+/// (with `refusal` `notSent`): nothing of it was sent. Check Again may also
+/// have found no person with its email or, for members, the person not in
+/// the group (with no `refusal`); an add request may already have been
+/// sent for it then.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminImportRowResult {
+    pub account_id: String,
+    pub import_id: String,
+    pub line: i64,
+    pub outcome: AdminChangeOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<AdminRefusal>,
+    #[serde(default)]
+    pub retry: bool,
+    /// Refused because the account is no longer an admin.
+    #[serde(default)]
+    pub not_admin: bool,
+    /// The group of a members import is no longer on the server: nothing
+    /// of the row was stored, and nothing more of the import can be sent.
+    #[serde(default)]
+    pub group_gone: bool,
+}
+
+impl std::fmt::Debug for AdminImportRowResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminImportRowResult(<redacted>)")
+    }
+}
+
+/// Params for `admin.import.cancel`. An empty `importId` ends whatever
+/// the calling window holds or is still reading: a window whose preview
+/// call gave up never learned the id.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminImportKey {
+    pub account_id: String,
+    pub import_id: String,
+}
+
+impl std::fmt::Debug for AdminImportKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminImportKey(<redacted>)")
     }
 }
 
@@ -22245,6 +22445,55 @@ pub mod methods {
         type Result = super::AdminGroupChangeResult;
     }
 
+    /// Reads an import file by its path and holds its rows (passwords
+    /// included) in the daemon only, for the account's session.
+    ///
+    /// `admin.import.preview`: AdminImportFile -> AdminImportPreview.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminImportPreview;
+
+    impl RpcMethod for AdminImportPreview {
+        const NAME: &'static str = "admin.import.preview";
+        type Params = super::AdminImportFile;
+        type Result = super::AdminImportPreview;
+    }
+
+    /// Sends one held row (a person added, or one added to the group).
+    ///
+    /// `admin.import.row`: AdminImportRowKey -> AdminImportRowResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminImportRow;
+
+    impl RpcMethod for AdminImportRow {
+        const NAME: &'static str = "admin.import.row";
+        type Params = super::AdminImportRowKey;
+        type Result = super::AdminImportRowResult;
+    }
+
+    /// Looks up whether a row not known was made, before any retry.
+    ///
+    /// `admin.import.check`: AdminImportRowKey -> AdminImportRowResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminImportCheck;
+
+    impl RpcMethod for AdminImportCheck {
+        const NAME: &'static str = "admin.import.check";
+        type Params = super::AdminImportRowKey;
+        type Result = super::AdminImportRowResult;
+    }
+
+    /// Drops the held rows.
+    ///
+    /// `admin.import.cancel`: AdminImportKey -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminImportCancel;
+
+    impl RpcMethod for AdminImportCancel {
+        const NAME: &'static str = "admin.import.cancel";
+        type Params = super::AdminImportKey;
+        type Result = super::OkResult;
+    }
+
     /// The tasks, newest first, for a search and a status.
     ///
     /// `automations.list`: AutomationQuery -> AutomationList.
@@ -26167,6 +26416,26 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AdminGroupChangeResult"),
     },
     MethodSpec {
+        name: "admin.import.preview",
+        params: Some("AdminImportFile"),
+        result: Some("AdminImportPreview"),
+    },
+    MethodSpec {
+        name: "admin.import.row",
+        params: Some("AdminImportRowKey"),
+        result: Some("AdminImportRowResult"),
+    },
+    MethodSpec {
+        name: "admin.import.check",
+        params: Some("AdminImportRowKey"),
+        result: Some("AdminImportRowResult"),
+    },
+    MethodSpec {
+        name: "admin.import.cancel",
+        params: Some("AdminImportKey"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "automations.list",
         params: Some("AutomationQuery"),
         result: Some("AutomationList"),
@@ -28185,6 +28454,12 @@ pub mod conformance {
         "AdminGroupNew",
         "AdminGroupPermissions",
         "AdminGroupRef",
+        "AdminImportFile",
+        "AdminImportKey",
+        "AdminImportPreview",
+        "AdminImportRow",
+        "AdminImportRowKey",
+        "AdminImportRowResult",
         "AdminPasswordChange",
         "AdminPermission",
         "AdminPermissionChange",
@@ -28992,6 +29267,12 @@ pub mod conformance {
             "AdminGroupNew" => roundtrip::<super::AdminGroupNew>(json),
             "AdminGroupPermissions" => roundtrip::<super::AdminGroupPermissions>(json),
             "AdminGroupRef" => roundtrip::<super::AdminGroupRef>(json),
+            "AdminImportFile" => roundtrip::<super::AdminImportFile>(json),
+            "AdminImportKey" => roundtrip::<super::AdminImportKey>(json),
+            "AdminImportPreview" => roundtrip::<super::AdminImportPreview>(json),
+            "AdminImportRow" => roundtrip::<super::AdminImportRow>(json),
+            "AdminImportRowKey" => roundtrip::<super::AdminImportRowKey>(json),
+            "AdminImportRowResult" => roundtrip::<super::AdminImportRowResult>(json),
             "AdminPasswordChange" => roundtrip::<super::AdminPasswordChange>(json),
             "AdminPermission" => roundtrip::<super::AdminPermission>(json),
             "AdminPermissionChange" => roundtrip::<super::AdminPermissionChange>(json),

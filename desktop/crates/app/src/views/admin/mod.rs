@@ -16,6 +16,8 @@ mod defaults_view;
 mod group_permissions_view;
 pub mod groups;
 mod groups_view;
+mod import;
+mod import_view;
 mod permission_labels;
 pub mod permissions;
 pub mod settings;
@@ -205,6 +207,10 @@ pub struct AdminWindow {
     _members: Option<Task<()>>,
     _permissions: Option<Task<()>>,
     _access: Option<Task<()>>,
+    /// The CSV import pane, while it is open (it holds the window's
+    /// content and its ways out: [`import_view`]).
+    import: Option<self::import::ImportState>,
+    _import: Option<Task<()>>,
     _defaults: Option<Task<()>>,
     _picker: Option<Task<()>>,
     search: Entity<InputState>,
@@ -317,6 +323,21 @@ impl AdminWindow {
                 // hides Groups; hidden while shown, the window shows Users.
                 if groups != this.groups_offered {
                     this.groups_offered = groups;
+                    // A members import can't go on: it ends as a closed
+                    // one does, its rows dropped in the daemon.
+                    if !groups
+                        && this
+                            .import
+                            .as_ref()
+                            .is_some_and(|i| i.kind == conduit_protocol::AdminImportKind::Members)
+                    {
+                        // Someone added: the group is read again when next
+                        // shown.
+                        if this.import.as_ref().is_some_and(|i| i.may_have_written()) {
+                            this.fresh.mark_behind(Section::Groups);
+                        }
+                        this.drop_import(cx);
+                    }
                     let shown = shown_section(this.section, groups);
                     if shown != this.section {
                         this.section = shown;
@@ -471,6 +492,8 @@ impl AdminWindow {
             _members: None,
             _permissions: None,
             _access: None,
+            import: None,
+            _import: None,
             _defaults: None,
             _picker: None,
             search,
@@ -1067,8 +1090,10 @@ impl Render for AdminWindow {
         // Groups pane's; either learning the admin role is gone ends both.
         self.users.busy_elsewhere = self.groups.changing.is_some() || self.settings.saving;
         self.groups.busy_elsewhere = self.users.changing.is_some() || self.settings.saving;
-        self.settings.busy_elsewhere =
-            self.users.changing.is_some() || self.groups.changing.is_some();
+        // An import's run counts too: its rows are changes.
+        self.settings.busy_elsewhere = self.users.changing.is_some()
+            || self.groups.changing.is_some()
+            || self.import.as_ref().is_some_and(|i| i.running().is_some());
         if self.groups.not_admin || self.settings.not_admin {
             self.users.not_admin = true;
         }
@@ -1088,6 +1113,8 @@ impl Render for AdminWindow {
         let server = self.server(cx);
         let content = if self.users.not_admin {
             message_pane(l.desktop_admin_not_admin(&server), None, &t).into_any_element()
+        } else if self.import.is_some() {
+            self.import_pane(&server, cx)
         } else if self.section == Section::Groups {
             div()
                 .flex_1()
@@ -1226,14 +1253,19 @@ impl AdminWindow {
             .on_click(move |_, window, cx| {
                 let _ = view.update(cx, |v, cx| {
                     window.focus(&v.sections_focus, cx);
-                    v.show_section(section, cx);
+                    v.choose_section(section, window, cx);
                 });
             })
     }
 
     /// The section tabs' own keys: ↑ and Home choose Users, ↓ and End
     /// Groups (as the Settings sidebar's).
-    fn section_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+    fn section_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if ev.keystroke.modifiers.modified() {
             return false;
         }
@@ -1241,7 +1273,7 @@ impl AdminWindow {
         let at = order.iter().position(|s| *s == self.section);
         match row_step(ev.keystroke.key.as_str(), at, order.len()) {
             Some(i) => {
-                self.show_section(order[i], cx);
+                self.choose_section(order[i], window, cx);
                 true
             }
             None => matches!(ev.keystroke.key.as_str(), "up" | "down" | "home" | "end"),
@@ -1351,8 +1383,8 @@ impl AdminWindow {
                         .role(Role::TabList)
                         .aria_label(SharedString::from(l.desktop_admin_panel())),
                     &self.sections_focus,
-                    move |ev, _, cx| {
-                        keys.update(cx, |v, cx| v.section_key(ev, cx))
+                    move |ev, window, cx| {
+                        keys.update(cx, |v, cx| v.section_key(ev, window, cx))
                             .unwrap_or(false)
                     },
                 )
@@ -1604,6 +1636,24 @@ impl AdminWindow {
                             .on_click(Rc::new(move |_, window, cx| {
                                 let _ = view.update(cx, |v, cx| v.begin_add(window, cx));
                             }))
+                    })
+                    .child({
+                        let view = cx.entity().downgrade();
+                        Button::new(
+                            "admin-import-users",
+                            l.desktop_admin_import_users_ellipsis(),
+                        )
+                        .disabled(!self.users.can_change(Action::Add))
+                        .on_click(Rc::new(move |_, window, cx| {
+                            let _ = view.update(cx, |v, cx| {
+                                v.open_import(
+                                    conduit_protocol::AdminImportKind::Users,
+                                    None,
+                                    window,
+                                    cx,
+                                )
+                            });
+                        }))
                     }),
             )
             .child(
@@ -2356,30 +2406,41 @@ mod tests {
     /// Settings › Authentication read, with sign-ups turned on and not
     /// saved.
     fn unsaved_settings(view: &Entity<AdminWindow>, vcx: &mut gpui_kit::VisualTestContext) {
+        settings_drafts(view, vcx, &["ENABLE_SIGNUP"]);
+    }
+
+    /// The settings read with sign-ups (Authentication) and Notes (General)
+    /// off, then each of `on` turned on in the draft.
+    fn settings_drafts(
+        view: &Entity<AdminWindow>,
+        vcx: &mut gpui_kit::VisualTestContext,
+        on: &[&str],
+    ) {
         use conduit_protocol::{AdminSetting, AdminSettingValue, AdminSettings};
+        let flag = |on: bool| AdminSettingValue {
+            flag: Some(on),
+            text: None,
+        };
         view.update(vcx, |v, _| {
             let (g, _) = v.settings.request(v.groups.next_read()).unwrap();
-            let off = AdminSettingValue {
-                flag: Some(false),
-                text: None,
-            };
             let read = AdminSettings {
                 account_id: "a".into(),
-                settings: vec![AdminSetting {
-                    key: "ENABLE_SIGNUP".into(),
-                    value: off,
-                    asks_when: None,
-                }],
+                settings: ["ENABLE_SIGNUP", "ENABLE_NOTES"]
+                    .into_iter()
+                    .map(|key| AdminSetting {
+                        key: key.into(),
+                        value: flag(false),
+                        asks_when: None,
+                    })
+                    .collect(),
                 groups: vec![],
                 groups_unread: false,
                 failure: None,
             };
             assert!(v.settings.adopt(g, read));
-            let on = AdminSettingValue {
-                flag: Some(true),
-                text: None,
-            };
-            assert!(v.settings.set("ENABLE_SIGNUP", on));
+            for key in on {
+                assert!(v.settings.set(key, flag(true)));
+            }
         });
         vcx.run_until_parked();
         assert!(view.read_with(vcx, |v, _| v.settings.unsaved()));
@@ -2547,6 +2608,699 @@ mod tests {
             vcx.run_until_parked();
         }
         assert_eq!(reads(), 4, "back on Access, one read");
+    }
+
+    /// A preview still being read when the import goes (here, with the
+    /// whole window): its rows, once read, are dropped at once.
+    #[gpui_kit::test]
+    fn a_preview_answered_after_its_import_went_is_dropped_at_once(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use conduit_protocol::methods::{AdminImportCancel, AdminImportPreview as Preview};
+        use conduit_protocol::{AdminImportKind, AdminImportPreview};
+
+        let (daemon, view, handle, _, vcx) = admin_in_front(cx, false);
+        daemon.returns::<Preview>(AdminImportPreview {
+            account_id: "a".into(),
+            import_id: "i9".into(),
+            kind: AdminImportKind::Users,
+            group_id: None,
+            rows: vec![],
+            failure: None,
+        });
+        let held = daemon.hold::<Preview>();
+        view.update(vcx, |v, cx| {
+            v.import = Some(import::ImportState::new(
+                "a".into(),
+                AdminImportKind::Users,
+                None,
+            ));
+            v.read_import("/tmp/people.csv".into(), cx);
+        });
+        vcx.run_until_parked();
+        // Closed while the file is read: nothing to ask, nothing to cancel yet.
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        assert!(!panel_open(handle, vcx));
+        assert!(daemon.calls::<AdminImportCancel>().is_empty());
+        // The answer comes: its rows are dropped.
+        drop(held);
+        vcx.run_until_parked();
+        let cancels = daemon.calls::<AdminImportCancel>();
+        assert_eq!(cancels.len(), 1, "the late preview's rows stayed held");
+        assert_eq!(cancels[0]["importId"], "i9");
+    }
+
+    /// A read the daemon doesn't answer is said as not read, holds nothing,
+    /// and a refused file is said as refused: each its own sentence.
+    #[gpui_kit::test]
+    fn a_preview_with_no_answer_says_so_and_leaves_nothing_held(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_daemon::RpcError;
+        use conduit_protocol::ErrorCode;
+        use conduit_protocol::methods::{AdminImportCancel, AdminImportPreview as Preview};
+        use conduit_protocol::{AdminImportFailure, AdminImportKind, AdminImportPreview};
+
+        let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        // The call gave up: the daemon may still be reading, so whatever
+        // the window holds or reads there is cancelled (no import id).
+        daemon.once::<Preview>(Err(RpcError::new(ErrorCode::Timeout)));
+        daemon.returns::<Preview>(AdminImportPreview {
+            account_id: "a".into(),
+            import_id: String::new(),
+            kind: AdminImportKind::Users,
+            group_id: None,
+            rows: vec![],
+            failure: Some(AdminImportFailure::TooLarge),
+        });
+        view.update(vcx, |v, cx| {
+            v.import = Some(import::ImportState::new(
+                "a".into(),
+                AdminImportKind::Users,
+                None,
+            ));
+            v.read_import("/tmp/people.csv".into(), cx);
+        });
+        vcx.run_until_parked();
+        view.update(vcx, |v, _| {
+            let import = v.import.as_ref().unwrap();
+            assert!(!import.reading() && import.not_read && import.preview.is_none());
+        });
+        let cancels = daemon.calls::<AdminImportCancel>();
+        assert_eq!(cancels.len(), 1, "a preview that gave up cancelled nothing");
+        assert_eq!(cancels[0]["importId"], "");
+        // The daemon's own refusal is an answer: nothing to cancel.
+        daemon.once::<Preview>(Err(RpcError::new(ErrorCode::NotFound)));
+        view.update(vcx, |v, cx| v.read_import("/tmp/people.csv".into(), cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<AdminImportCancel>().len(), 1);
+        view.update(vcx, |v, cx| v.read_import("/tmp/people.csv".into(), cx));
+        vcx.run_until_parked();
+        view.update(vcx, |v, _| {
+            let import = v.import.as_ref().unwrap();
+            assert!(!import.not_read);
+            assert_eq!(
+                import.preview.as_ref().and_then(|p| p.failure),
+                Some(AdminImportFailure::TooLarge)
+            );
+        });
+        assert_eq!(daemon.calls::<AdminImportCancel>().len(), 1);
+    }
+
+    /// Import Users… ends the people's drafts and empties their fields (the
+    /// password typed for Add User included), so none comes back after it.
+    #[gpui_kit::test]
+    fn opening_an_import_ends_the_add_user_draft_and_empties_its_fields(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use conduit_protocol::AdminImportKind;
+
+        let (_daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        vcx.update(|window, cx| {
+            view.update(cx, |v, cx| {
+                v.begin_add(window, cx);
+                for (input, text) in [
+                    (&v.add_name, "Nell Brightwater"),
+                    (&v.add_email, "nell@example.test"),
+                    (&v.add_password, "tide-lamp-0401"),
+                ] {
+                    set(input, text, window, cx);
+                }
+                v.open_import(AdminImportKind::Users, None, window, cx);
+            })
+        });
+        vcx.run_until_parked();
+        view.update(vcx, |v, cx| {
+            assert!(v.import.is_some());
+            assert!(
+                v.users.adding.is_none(),
+                "the draft outlived the import's opening"
+            );
+            for input in [&v.add_name, &v.add_email, &v.add_password] {
+                assert!(input.read(cx).value().is_empty(), "a field kept its text");
+            }
+        });
+    }
+
+    /// Groups no longer offered: a members import ends as a closed one
+    /// does, its rows dropped in the daemon.
+    #[gpui_kit::test]
+    fn groups_going_ends_a_members_import(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_protocol::methods::AdminImportCancel;
+        use conduit_protocol::{AdminImportKind, AdminImportPreview, AdminImportRow, Capabilities};
+
+        let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        let session = view.read_with(vcx, |v, _| v.stores.session.clone());
+        let offer = |groups: bool, vcx: &mut gpui_kit::VisualTestContext| {
+            session.update(vcx, |s, cx| {
+                s.system_capabilities = Some(Capabilities {
+                    admin_panel: true,
+                    admin_groups: groups,
+                    ..Default::default()
+                });
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        // Something may have reached the server: a row added, one not
+        // known, or one out when Groups went.
+        for (n, case) in ["added", "not known", "out"].into_iter().enumerate() {
+            offer(true, vcx);
+            view.update(vcx, |v, _| {
+                let mut s = import::ImportState::new(
+                    "a".into(),
+                    AdminImportKind::Members,
+                    Some("g1".into()),
+                );
+                s.preview_request(1, "/tmp/members.csv".into());
+                s.adopt_preview(
+                    1,
+                    AdminImportPreview {
+                        account_id: "a".into(),
+                        import_id: "i7".into(),
+                        kind: AdminImportKind::Members,
+                        group_id: Some("g1".into()),
+                        rows: vec![AdminImportRow {
+                            line: 2,
+                            name: "Linden Marsh".into(),
+                            email: "linden@example.test".into(),
+                            role: None,
+                            has_password: false,
+                            problem: None,
+                        }],
+                        failure: None,
+                    },
+                );
+                match case {
+                    "added" => {
+                        s.outcomes.insert(2, import::RowOutcome::Added);
+                    }
+                    "not known" => {
+                        s.outcomes.insert(2, import::RowOutcome::NotKnown);
+                    }
+                    _ => {
+                        let asked = s.import_of(false).unwrap();
+                        s.start(&asked, false);
+                        s.next_request(5);
+                    }
+                }
+                v.import = Some(s);
+                v.section = Section::Groups;
+                v.fresh = Freshness::default();
+            });
+            offer(false, vcx);
+            assert!(view.read_with(vcx, |v, _| v.import.is_none()), "{case}");
+            // The group is read again when Groups is next shown.
+            assert!(
+                view.update(vcx, |v, _| v.fresh.take_behind(Section::Groups)),
+                "{case}: Groups not behind"
+            );
+            let cancels = daemon.calls::<AdminImportCancel>();
+            assert_eq!(cancels.len(), n + 1, "{case}");
+            assert_eq!(cancels[n]["importId"], "i7");
+        }
+    }
+
+    /// Someone added: the section the import was made in reads again, and
+    /// the other is behind (a members import changes people's groups; a
+    /// users import, Add Members' people).
+    #[gpui_kit::test]
+    fn an_import_that_added_someone_leaves_the_other_section_behind(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use conduit_protocol::AdminImportKind;
+
+        let (_daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        for (kind, shown, other) in [
+            (AdminImportKind::Members, Section::Groups, Section::Users),
+            (AdminImportKind::Users, Section::Users, Section::Groups),
+        ] {
+            view.update(vcx, |v, cx| {
+                v.fresh = Freshness::default();
+                v.section = shown;
+                let mut s = import::ImportState::new("a".into(), kind, None);
+                s.outcomes.insert(2, import::RowOutcome::Added);
+                v.import = Some(s);
+                v.import_ended(cx);
+                assert!(
+                    v.fresh.take_behind(other),
+                    "{kind:?}: the other section isn't behind"
+                );
+                assert!(!v.fresh.take_behind(shown));
+            });
+        }
+    }
+
+    /// Check Again answered no such import (the daemon's session for the
+    /// window ended, or it restarted): the pane says so and offers nothing
+    /// of it; a click sends nothing more. An answer that never came keeps
+    /// Check Again offered.
+    #[gpui_kit::test]
+    fn an_import_the_daemon_no_longer_holds_is_said_and_offers_nothing(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use conduit_daemon::RpcError;
+        use conduit_protocol::methods::AdminImportCheck;
+        use conduit_protocol::{AdminImportKind, AdminImportPreview, AdminImportRow, ErrorCode};
+
+        let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        view.update(vcx, |v, _| {
+            let mut s = import::ImportState::new("a".into(), AdminImportKind::Users, None);
+            s.preview_request(1, "/tmp/people.csv".into());
+            s.adopt_preview(
+                1,
+                AdminImportPreview {
+                    account_id: "a".into(),
+                    import_id: "i5".into(),
+                    kind: AdminImportKind::Users,
+                    group_id: None,
+                    rows: vec![AdminImportRow {
+                        line: 2,
+                        name: "Nell Brightwater".into(),
+                        email: "nell@example.test".into(),
+                        role: None,
+                        has_password: true,
+                        problem: None,
+                    }],
+                    failure: None,
+                },
+            );
+            let asked = s.import_of(false).unwrap();
+            s.start(&asked, false);
+            s.next_request(2);
+            // The connection dropped: no answer.
+            s.call_failed(2);
+            assert!(s.check_of(false));
+            v.import = Some(s);
+        });
+        let check = |vcx: &mut gpui_kit::VisualTestContext| {
+            view.update(vcx, |v, cx| v.check_import_again(cx));
+            vcx.run_until_parked();
+        };
+        daemon.once::<AdminImportCheck>(Err(RpcError::new(ErrorCode::ServerError)));
+        check(vcx);
+        view.read_with(vcx, |v, _| {
+            let import = v.import.as_ref().unwrap();
+            assert!(
+                !import.gone && import.check_of(false),
+                "no answer ended the import"
+            );
+        });
+        let lists = daemon
+            .calls::<conduit_protocol::methods::AdminUsersList>()
+            .len();
+        daemon.once::<AdminImportCheck>(Err(RpcError::new(ErrorCode::NotFound)));
+        check(vcx);
+        // A row not known may be a person made: Users, where the pane sends
+        // the administrator to look, is read again.
+        assert!(
+            daemon
+                .calls::<conduit_protocol::methods::AdminUsersList>()
+                .len()
+                > lists,
+            "Users not read again after the import ended with a row not known"
+        );
+        view.read_with(vcx, |v, _| {
+            let import = v.import.as_ref().unwrap();
+            assert!(import.gone);
+            assert!(!import.check_of(false) && import.import_of(false).is_none());
+            assert_eq!(import.outcomes.get(&2), Some(&import::RowOutcome::NotKnown));
+        });
+        let calls = daemon.calls::<AdminImportCheck>().len();
+        check(vcx);
+        assert_eq!(
+            daemon.calls::<AdminImportCheck>().len(),
+            calls,
+            "a click sent a check"
+        );
+        // Closing the pane over a row not known reads Users again too.
+        let lists = daemon
+            .calls::<conduit_protocol::methods::AdminUsersList>()
+            .len();
+        vcx.update(|window, cx| {
+            view.update(cx, |v, cx| v.leaving_import(window, cx, |_, _, _| {}))
+        });
+        vcx.run_until_parked();
+        assert!(view.read_with(vcx, |v, _| v.import.is_none()));
+        assert!(
+            daemon
+                .calls::<conduit_protocol::methods::AdminUsersList>()
+                .len()
+                > lists
+        );
+    }
+
+    /// The settings draft and an import meet: one change at a time in the
+    /// window (no import starts while a save is out on either settings
+    /// page, no save on either while a row is out), and the window's close
+    /// asks the import's question first, then the drafts' once, over both
+    /// pages. Import Users… leaves the settings draft alone, and a page's
+    /// not-known notice and Check Again outlive an import's run.
+    #[gpui_kit::test]
+    fn a_settings_draft_and_an_import_hold_each_other_and_close_asks_each_once(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        settings_drafts_and_an_import(cx, &["ENABLE_SIGNUP"]);
+    }
+
+    #[gpui_kit::test]
+    fn a_general_settings_draft_and_an_import_hold_each_other_and_close_asks_each_once(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        settings_drafts_and_an_import(cx, &["ENABLE_NOTES"]);
+    }
+
+    #[gpui_kit::test]
+    fn drafts_on_both_settings_pages_and_an_import_hold_each_other_and_close_asks_each_once(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        settings_drafts_and_an_import(cx, &["ENABLE_NOTES", "ENABLE_SIGNUP"]);
+    }
+
+    fn settings_drafts_and_an_import(cx: &mut gpui_kit::TestAppContext, on: &[&str]) {
+        use super::settings::{Page, SettingsNotice, page_of};
+        use conduit_protocol::methods::AdminImportCancel;
+        use conduit_protocol::{AdminImportKind, AdminImportPreview, AdminImportRow};
+
+        let (daemon, view, handle, _, vcx) = admin_in_front(cx, true);
+        settings_drafts(&view, vcx, on);
+        let pages: Vec<Page> = on.iter().map(|k| page_of(k)).collect();
+        let drafted = || on.iter().map(|k| k.to_string()).collect::<Vec<_>>();
+        // Import Users… ends the people's drafts, not the settings'.
+        vcx.update(|window, cx| {
+            view.update(cx, |v, cx| {
+                v.open_import(AdminImportKind::Users, None, window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert!(v.import.is_some());
+            assert_eq!(
+                v.settings.changed(),
+                drafted(),
+                "Import Users… ended the settings"
+            );
+        });
+        let import = || {
+            let mut s = import::ImportState::new("a".into(), AdminImportKind::Users, None);
+            s.preview_request(1, "/tmp/people.csv".into());
+            let row = |line: i64| AdminImportRow {
+                line,
+                name: format!("Person {line}"),
+                email: format!("person{line}@example.test"),
+                role: None,
+                has_password: true,
+                problem: None,
+            };
+            s.adopt_preview(
+                1,
+                AdminImportPreview {
+                    account_id: "a".into(),
+                    import_id: "i8".into(),
+                    kind: AdminImportKind::Users,
+                    group_id: None,
+                    rows: vec![row(2), row(3)],
+                    failure: None,
+                },
+            );
+            s
+        };
+        let questions = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.cx
+                .update(|cx| cx.global::<crate::shell::sheet::HeldAnswers>().0.len())
+        };
+        let answer = |yes: bool, vcx: &mut gpui_kit::VisualTestContext| {
+            let tx = vcx.cx.update(|cx| {
+                cx.global_mut::<crate::shell::sheet::HeldAnswers>()
+                    .0
+                    .remove(0)
+            });
+            let _ = tx.send(yes);
+            vcx.run_until_parked();
+        };
+        // A settings save out, on each page drafted: no import starts. The
+        // save ends with no answer, so the page says its save isn't known.
+        for page in &pages {
+            view.update(vcx, |v, cx| {
+                v.import = Some(import());
+                assert!(v.settings.start_save(*page, None).is_some());
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            view.update(vcx, |v, _| {
+                let busy = v.import_window_busy();
+                assert!(
+                    v.import.as_ref().unwrap().import_of(busy).is_none(),
+                    "an import over a {page:?} save"
+                );
+                v.settings.save_failed();
+            });
+        }
+        // A row out: no save starts, on either page.
+        view.update(vcx, |v, cx| {
+            let i = v.import.as_mut().unwrap();
+            let asked = i.import_of(false).unwrap();
+            assert!(i.start(&asked, false));
+            i.next_request(90);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        for page in [Page::General, Page::Authentication] {
+            assert!(
+                !view.read_with(vcx, |v, _| v.settings.save_offered(page)),
+                "a {page:?} save over a row out"
+            );
+        }
+        // The run may have written: each page still says its save isn't
+        // known and offers Check Again (an import's row is no change to the
+        // admin config, so it voids no check).
+        view.update(vcx, |v, cx| v.import_ended(cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            for page in &pages {
+                assert!(
+                    matches!(
+                        v.settings.notice_on(*page),
+                        Some(SettingsNotice::NotKnown(_))
+                    ),
+                    "{page:?} lost its notice"
+                );
+                assert!(v.settings.check_offered(*page), "{page:?} lost Check Again");
+            }
+        });
+        // The close: a row out only beeps.
+        let before = beeps(vcx);
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        assert_eq!((questions(vcx), beeps(vcx)), (0, before + 1));
+        // Rows unsent and settings unsaved: the import's question, then the
+        // drafts'. Keeping the settings keeps the window.
+        view.update(vcx, |v, _| v.import = Some(import()));
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        assert_eq!(questions(vcx), 1, "the import's question");
+        answer(true, vcx);
+        assert!(view.read_with(vcx, |v, _| v.import.is_none()));
+        assert_eq!(daemon.calls::<AdminImportCancel>().len(), 1);
+        assert_eq!(questions(vcx), 1, "the drafts' question");
+        answer(false, vcx);
+        assert!(panel_open(handle, vcx));
+        assert_eq!(view.read_with(vcx, |v, _| v.settings.changed()), drafted());
+        // Once more: only the drafts are left to ask about, once for both
+        // pages; Discard drops every page's changes.
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        assert_eq!(questions(vcx), 1);
+        answer(true, vcx);
+        assert_eq!(questions(vcx), 0, "asked again for the other page");
+        assert!(!panel_open(handle, vcx));
+        assert!(!view.read_with(vcx, |v, _| v.settings.unsaved()));
+    }
+
+    /// A preview that times out after a newer one was asked sends no cancel:
+    /// the newer preview already made it install nothing, and a cancel with
+    /// no id would end the newer import.
+    #[gpui_kit::test]
+    fn an_older_preview_timing_out_leaves_the_newer_import_alone(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use conduit_daemon::RpcError;
+        use conduit_protocol::methods::{AdminImportCancel, AdminImportPreview as Preview};
+        use conduit_protocol::{AdminImportKind, AdminImportPreview, AdminImportRow, ErrorCode};
+
+        let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        // A: held, then answered as timed out.
+        daemon.once::<Preview>(Err(RpcError::new(ErrorCode::Timeout)));
+        daemon.returns::<Preview>(AdminImportPreview {
+            account_id: "a".into(),
+            import_id: "b1".into(),
+            kind: AdminImportKind::Users,
+            group_id: None,
+            rows: vec![AdminImportRow {
+                line: 2,
+                name: "Nell Brightwater".into(),
+                email: "nell@example.test".into(),
+                role: None,
+                has_password: true,
+                problem: None,
+            }],
+            failure: None,
+        });
+        let held = daemon.hold_one::<Preview>(0);
+        let fresh = || import::ImportState::new("a".into(), AdminImportKind::Users, None);
+        view.update(vcx, |v, cx| {
+            v.import = Some(fresh());
+            v.read_import("/tmp/a.csv".into(), cx);
+        });
+        vcx.run_until_parked();
+        // The pane closed and opened again; B read and answered.
+        view.update(vcx, |v, cx| {
+            v.import = Some(fresh());
+            v.read_import("/tmp/b.csv".into(), cx);
+        });
+        vcx.run_until_parked();
+        drop(held);
+        vcx.run_until_parked();
+        assert!(
+            daemon.calls::<AdminImportCancel>().is_empty(),
+            "A's timeout ended B"
+        );
+        view.read_with(vcx, |v, _| {
+            let import = v.import.as_ref().unwrap();
+            assert!(import.import_of(false).is_some() && !import.gone);
+        });
+    }
+
+    /// Each row state says only what its answer said: a refusal only for a
+    /// refused row; a row Check Again found missing, or one whose lookup
+    /// couldn't be made, says that instead.
+    #[gpui_kit::test]
+    fn a_row_says_a_refusal_only_when_the_server_refused(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_protocol::{AdminImportKind, AdminRefusal};
+        use import::RowOutcome;
+
+        let (_daemon, _view, _, _, vcx) = admin_in_front(cx, false);
+        let l = vcx.update(|_, cx| cx.l10n().clone());
+        let import = import::ImportState::new("a".into(), AdminImportKind::Users, None);
+        let state = |o: RowOutcome| import_view::row_state(None, Some(o), false, &import, &l);
+        let rows = [
+            (
+                RowOutcome::Retry(None),
+                l.desktop_admin_import_not_found_when_checked(),
+            ),
+            (
+                RowOutcome::Retry(Some(AdminRefusal::NotSent)),
+                l.desktop_admin_import_not_added(&l.desktop_admin_import_nothing_sent()),
+            ),
+            (
+                RowOutcome::NotAdded(None),
+                l.desktop_admin_import_not_added(&l.desktop_admin_change_refused()),
+            ),
+            (
+                RowOutcome::NotAdded(Some(AdminRefusal::EmailTaken)),
+                l.desktop_admin_import_not_added(&l.desktop_admin_email_taken()),
+            ),
+        ];
+        for (outcome, said) in rows {
+            assert_eq!(state(outcome), said, "{outcome:?}");
+        }
+        // The rows after a group that went stay not sent; the pane says
+        // once why (no refusal on each).
+        let mut ended = import::ImportState::new("a".into(), AdminImportKind::Members, None);
+        ended.gone = true;
+        ended.group_gone = true;
+        assert_eq!(
+            import_view::row_state(None, None, false, &ended, &l),
+            l.desktop_admin_import_not_sent()
+        );
+    }
+
+    /// An open import holds the window's ways out: while a row is out, ⌘W
+    /// and ⌘Q only beep; with rows unsent they ask, No keeps the import,
+    /// and Discard drops the daemon's rows and lets the close go on.
+    #[gpui_kit::test]
+    fn an_open_import_holds_the_windows_close_and_quit(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::admin::import::ImportState;
+        use conduit_protocol::methods::AdminImportCancel;
+        use conduit_protocol::{AdminImportKind, AdminImportPreview, AdminImportRow};
+
+        let (daemon, view, handle, _, vcx) = admin_in_front(cx, true);
+        let import = |out: bool| {
+            let mut s = ImportState::new("a".into(), AdminImportKind::Users, None);
+            s.preview_request(1, "/tmp/people.csv".into());
+            let row = |line: i64| AdminImportRow {
+                line,
+                name: format!("Person {line}"),
+                email: format!("person{line}@example.test"),
+                role: None,
+                has_password: true,
+                problem: None,
+            };
+            s.adopt_preview(
+                1,
+                AdminImportPreview {
+                    account_id: "a".into(),
+                    import_id: "i1".into(),
+                    kind: AdminImportKind::Users,
+                    group_id: None,
+                    rows: vec![row(2), row(3)],
+                    failure: None,
+                },
+            );
+            if out {
+                let asked = s.import_of(false).unwrap();
+                s.start(&asked, false);
+                s.next_request(2);
+            }
+            s
+        };
+        let questions = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.cx
+                .update(|cx| cx.global::<crate::shell::sheet::HeldAnswers>().0.len())
+        };
+        let answer = |yes: bool, vcx: &mut gpui_kit::VisualTestContext| {
+            let tx = vcx.cx.update(|cx| {
+                cx.global_mut::<crate::shell::sheet::HeldAnswers>()
+                    .0
+                    .remove(0)
+            });
+            let _ = tx.send(yes);
+            vcx.run_until_parked();
+        };
+        // The section already shown, clicked: nothing to leave.
+        let click_shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|window, cx| {
+                view.update(cx, |v, cx| v.choose_section(Section::Users, window, cx))
+            });
+            vcx.run_until_parked();
+        };
+        // A row out: refused, with a beep, asking nothing.
+        view.update(vcx, |v, _| v.import = Some(import(true)));
+        for (i, key) in ["cmd-w", "cmd-q"].into_iter().enumerate() {
+            vcx.simulate_keystrokes(key);
+            vcx.run_until_parked();
+            assert!(panel_open(handle, vcx), "{key} closed over a row out");
+            assert_eq!(questions(vcx), 0, "{key} asked over a row out");
+            assert_eq!(beeps(vcx), i as u32 + 1, "{key} did not beep");
+        }
+        click_shown(vcx);
+        assert_eq!(beeps(vcx), 2, "a click on the shown section beeped");
+        // Rows unsent: asked; No keeps the import.
+        view.update(vcx, |v, _| v.import = Some(import(false)));
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        assert_eq!(questions(vcx), 1, "⌘W did not ask over rows unsent");
+        answer(false, vcx);
+        assert!(panel_open(handle, vcx));
+        assert!(view.read_with(vcx, |v, _| v.import.is_some()));
+        click_shown(vcx);
+        assert_eq!(questions(vcx), 0, "a click on the shown section asked");
+        assert!(view.read_with(vcx, |v, _| v.import.is_some()));
+        // Discard: the daemon's rows dropped, then the window closes.
+        vcx.simulate_keystrokes("cmd-w");
+        vcx.run_until_parked();
+        answer(true, vcx);
+        assert!(!panel_open(handle, vcx), "Discard left the panel open");
+        assert_eq!(daemon.calls::<AdminImportCancel>().len(), 1);
     }
 
     /// While the panel asks, Quit and ⌘W beep and ask nothing more; its

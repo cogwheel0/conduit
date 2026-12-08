@@ -616,6 +616,10 @@ impl ValvesSheet {
 }
 
 impl SheetBody for ValvesSheet {
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_choice(choice, window, cx);
+    }
+
     fn busy(&self, _: &App) -> bool {
         self.saving
     }
@@ -791,9 +795,6 @@ impl Render for ValvesSheet {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .on_action(
-                cx.listener(|this, a: &SettingsChoice, window, cx| this.on_choice(a, window, cx)),
-            )
             .children(body)
     }
 }

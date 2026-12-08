@@ -708,6 +708,14 @@ impl UsersState {
         self.adding = None;
     }
 
+    /// Every draft of a person ends (an import covers their forms), as a
+    /// new Add User ends the others.
+    pub fn end_drafts(&mut self) {
+        self.editing = None;
+        self.password_for = None;
+        self.adding = None;
+    }
+
     /// The Add User form was edited (a field typed in).
     pub fn add_changed(&mut self) {
         if let Some(draft) = self.adding.as_mut() {
