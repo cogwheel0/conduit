@@ -1628,6 +1628,138 @@ void main() {
     check(await late).equals(HermesSessionOpenOutcome.overtaken);
   });
 
+  testWidgets('a Bot Chat that breaks while it opens says so, as the bot '
+      'row did', (tester) async {
+    final l10n = AppLocalizationsEn();
+    final bot = HermesBot.fromJson({
+      'name': 'researcher',
+      'ui_meta': {
+        'hermes-bots': {'title': 'Research'},
+      },
+    })!;
+    final service = _scriptedBotDesktopService();
+    addTearDown(service.close);
+    final container = ProviderContainer(
+      retry: (retryCount, error) => null,
+      overrides: [
+        secureStorageProvider.overrideWithValue(FlutterSecureKeyValueStore()),
+        hermesApiServiceProvider.overrideWithValue(service),
+        hermesConfigProvider.overrideWith(
+          () => _BreaksInsideTheOpen(service.config),
+        ),
+        modelsProvider.overrideWith(_FailingModels.new),
+        authStateManagerProvider.overrideWith(_SignedOutAuthStateManager.new),
+        reviewerModeProvider.overrideWithValue(false),
+      ],
+    );
+    addTearDown(container.dispose);
+    late BuildContext actionContext;
+    late WidgetRef widgetRef;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, child) {
+                actionContext = context;
+                widgetRef = ref;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final opened = openHermesBotChat(actionContext, widgetRef, bot);
+    await tester.pumpAndSettle();
+
+    check(await opened).equals(HermesSessionOpenOutcome.failed);
+    check(
+      find.text(l10n.hermesSessionLoadFailed).evaluate(),
+    ).length.equals(1);
+  });
+
+  testWidgets('a Bot Chat still resolving gives way to an open begun after '
+      'it', (tester) async {
+    const bot = HermesBot(
+      name: 'researcher',
+      title: 'Research',
+      chatSessionId: 'bot-root-1',
+      hasAvatar: true,
+    );
+    final picture = Completer<String?>();
+    final roster = Completer<List<HermesBot>>();
+    final service = _scriptedBotDesktopService();
+    addTearDown(service.close);
+    final container = ProviderContainer(
+      retry: (retryCount, error) => null,
+      overrides: [
+        secureStorageProvider.overrideWithValue(FlutterSecureKeyValueStore()),
+        hermesApiServiceProvider.overrideWithValue(service),
+        hermesBotAvatarProvider.overrideWith((ref, name) => picture.future),
+        hermesBotsProvider.overrideWith((ref) => roster.future),
+        modelsProvider.overrideWith(_FailingModels.new),
+        authStateManagerProvider.overrideWith(_SignedOutAuthStateManager.new),
+        reviewerModeProvider.overrideWithValue(false),
+      ],
+    );
+    addTearDown(container.dispose);
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => const Scaffold(body: SizedBox.shrink()),
+        ),
+        GoRoute(
+          path: Routes.chat,
+          builder: (context, state) => const Scaffold(body: SizedBox.shrink()),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    NavigationService.attachRouter(router);
+    late BuildContext actionContext;
+    late WidgetRef widgetRef;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: Consumer(
+          builder: (context, ref, child) {
+            actionContext = context;
+            widgetRef = ref;
+            return MaterialApp.router(routerConfig: router);
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final opening = openHermesBotChat(actionContext, widgetRef, bot);
+    await tester.pump();
+    // Another session's open begins while the bot's picture is read.
+    container.read(hermesSessionNavigationEpochProvider.notifier).beginOpen();
+    picture.complete(null);
+    await tester.pumpAndSettle();
+
+    check(await opening).equals(HermesSessionOpenOutcome.overtaken);
+    check(container.read(activeConversationProvider)).isNull();
+
+    // Named by the drawer: an open begun while the roster is read wins too.
+    final byName = openHermesBot(actionContext, widgetRef, 'researcher');
+    await tester.pump();
+    container.read(hermesSessionNavigationEpochProvider.notifier).beginOpen();
+    roster.complete([bot]);
+    await tester.pumpAndSettle();
+
+    check(await byName).equals(HermesSessionOpenOutcome.overtaken);
+    check(container.read(activeConversationProvider)).isNull();
+  });
+
   testWidgets(
     'HermesSessionTile opens on the latest tail page, shows loading state, and cancels on switch',
     (tester) async {
@@ -1909,7 +2041,7 @@ final class _TileStatusAdapter implements HttpClientAdapter {
 }
 
 HermesDesktopApiService _scriptedBotDesktopService({
-  required Map<String, Object?> resumeError,
+  Map<String, Object?>? resumeError,
 }) => HermesDesktopApiService(
   config: HermesConfig(
     enabled: true,
@@ -1950,9 +2082,24 @@ HermesDesktopApiService _scriptedBotDesktopService({
         final method = frame['method'];
         if (id == null) return;
         if (method == 'session.resume') {
+          final params = frame['params'] as Map<String, dynamic>;
+          final sid = params['session_id']?.toString() ?? 'bot-chat-1';
           scheduleMicrotask(
             () => incoming.add(
-              jsonEncode({'jsonrpc': '2.0', 'id': id, 'error': resumeError}),
+              jsonEncode({
+                'jsonrpc': '2.0',
+                'id': id,
+                if (resumeError != null)
+                  'error': resumeError
+                else
+                  'result': {
+                    'session_id': sid,
+                    'stored_session_id': sid,
+                    'running': false,
+                    'messages': const <Object?>[],
+                    'info': {'desktop_protocol': 2},
+                  },
+              }),
             ),
           );
           return;
@@ -2068,6 +2215,15 @@ class _FixedHermesConfigController extends HermesConfigController {
 
   @override
   HermesConfig build() => initialConfig;
+}
+
+/// Breaks once a Bot Chat has resolved and its open has begun, as a
+/// transcript the mapper cannot take breaks it.
+class _BreaksInsideTheOpen extends _FixedHermesConfigController {
+  _BreaksInsideTheOpen(super.initialConfig);
+
+  @override
+  String documentTrustPrincipalId() => throw StateError('socket closed');
 }
 
 class _SeededSelectedModel extends SelectedModel {

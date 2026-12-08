@@ -95,10 +95,34 @@ Future<HermesSessionOpenOutcome> openHermesBotChat(
   WidgetRef ref,
   HermesBot bot, {
   bool Function()? stillWanted,
+  int? openEpoch,
 }) async {
-  final ({String sessionId, String? avatar})? chat;
+  // An open begun while the Bot Chat resolves (another chat or bot picked)
+  // is the newer pick: this one gives way rather than cancel it. A caller
+  // that waited before this ([openHermesBot]) passes when it began.
+  final epoch = openEpoch ?? ref.read(hermesSessionNavigationEpochProvider);
+  // The resolve and the open under one handler, as the row's own open was:
+  // an open that breaks part-way says so instead of escaping the tap.
   try {
-    chat = await resolveHermesBotChat(ref, bot);
+    final chat = await resolveHermesBotChat(ref, bot);
+    // A connection edit during the resolve: the id is the last connection's.
+    if (chat == null ||
+        !context.mounted ||
+        ref.read(hermesSessionNavigationEpochProvider) != epoch) {
+      return HermesSessionOpenOutcome.overtaken;
+    }
+    return await openHermesSessionSaying(
+      context,
+      ref,
+      HermesSessionSummary(
+        id: chat.sessionId,
+        title: bot.title,
+        updatedAt: bot.lastActive,
+      ),
+      bot: bot,
+      botAvatar: chat.avatar,
+      stillWanted: stillWanted,
+    );
   } catch (error) {
     DebugLogger.error(
       'open-bot-chat-failed',
@@ -119,22 +143,6 @@ Future<HermesSessionOpenOutcome> openHermesBotChat(
     }
     return HermesSessionOpenOutcome.failed;
   }
-  // A connection edit during the resolve: the id is the last connection's.
-  if (chat == null || !context.mounted) {
-    return HermesSessionOpenOutcome.overtaken;
-  }
-  return openHermesSessionSaying(
-    context,
-    ref,
-    HermesSessionSummary(
-      id: chat.sessionId,
-      title: bot.title,
-      updatedAt: bot.lastActive,
-    ),
-    bot: bot,
-    botAvatar: chat.avatar,
-    stillWanted: stillWanted,
-  );
 }
 
 /// Opens the bot named [name] on the roster, for the native drawer, which
@@ -146,6 +154,7 @@ Future<HermesSessionOpenOutcome?> openHermesBot(
   bool Function()? stillWanted,
 }) async {
   final asked = ref.read(hermesApiServiceProvider);
+  final epoch = ref.read(hermesSessionNavigationEpochProvider);
   List<HermesBot> roster;
   try {
     roster =
@@ -162,5 +171,11 @@ Future<HermesSessionOpenOutcome?> openHermesBot(
   }
   final bot = roster.where((bot) => bot.name == name).firstOrNull;
   if (bot == null) return null;
-  return openHermesBotChat(context, ref, bot, stillWanted: stillWanted);
+  return openHermesBotChat(
+    context,
+    ref,
+    bot,
+    stillWanted: stillWanted,
+    openEpoch: epoch,
+  );
 }

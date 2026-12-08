@@ -161,26 +161,34 @@ void main() {
       check(did).deepEquals(['new chat', 'cannot open', 'cannot open']);
     });
 
-    test('Settings opens once the drawer has gone, unless the person went '
-        'elsewhere meanwhile', () async {
-      var shown = 'chat page';
-      drawer.handOffs = handOffs(whereShown: () => shown);
-      for (final elsewhere in [false, true]) {
-        drawer.open(TextDirection.ltr);
+    // Their sheets present over whatever is on top, and would leave with
+    // the drawer: nothing opens until it has gone.
+    for (final (kind, opened) in [
+      (_Kind.openSettings, 'settings'),
+      (_Kind.openScheduledAgents, 'scheduled agents'),
+      (_Kind.newHermesRoom, 'new room'),
+    ]) {
+      test('$opened opens once the drawer has gone, unless the person went '
+          'elsewhere meanwhile', () async {
+        var shown = 'chat page';
+        drawer.handOffs = handOffs(whereShown: () => shown);
+        for (final elsewhere in [false, true]) {
+          drawer.open(TextDirection.ltr);
 
-        final answer = handOff(_Kind.openSettings);
-        await untilCalled(() => api.close());
-        check(did).length.equals(elsewhere ? 1 : 0);
-        // A notification opened another page while the drawer slid away.
-        if (elsewhere) shown = 'notes page';
-        drawer.closed();
+          final answer = handOff(kind);
+          await untilCalled(() => api.close());
+          check(did).length.equals(elsewhere ? 1 : 0);
+          // A notification opened another page while the drawer slid away.
+          if (elsewhere) shown = 'notes page';
+          drawer.closed();
 
-        check(await answer)
-            .equals(elsewhere ? _Outcome.cancelled : _Outcome.committed);
-        clearInteractions(api);
-      }
-      check(did).deepEquals(['settings']);
-    });
+          check(await answer)
+              .equals(elsewhere ? _Outcome.cancelled : _Outcome.committed);
+          clearInteractions(api);
+        }
+        check(did).deepEquals([opened]);
+      });
+    }
 
     test('Share shows once the drawer has gone, unless the person went '
         'elsewhere meanwhile; a chat the drawer cannot name fails', () async {
