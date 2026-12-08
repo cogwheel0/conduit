@@ -404,6 +404,9 @@ pub fn error_text(block: &MessageBlockDto, l10n: &L10n) -> String {
         // A polling-only server may still be writing it (the core's English
         // stays out of the window).
         Some("heldReplyStillRunning") => Some(l10n.held_reply_still_running()),
+        // A message the send refused while preparing it: nothing went out,
+        // and the question stays in the chat for Try Again.
+        Some("messageNotSent") => Some(l10n.desktop_channel_send_failed()),
         // A relay to one of the user's Tether devices that failed.
         Some("tetherInterrupted") => Some(l10n.tether_relay_interrupted()),
         Some("tetherUnavailable") => Some(l10n.tether_relay_unavailable()),
@@ -2301,6 +2304,18 @@ mod tests {
         block.error = Some("The server is still working on it (core's own English).".into());
         block.r#type = Some("heldReplyStillRunning".into());
         assert_eq!(error_text(&block, &l10n), l10n.held_reply_still_running());
+    }
+
+    #[test]
+    fn a_message_not_sent_is_worded_here() {
+        let l10n = L10n::new("en");
+        let mut block = empty_block(MessageBlockKind::Error);
+        block.error = Some("Your message wasn't sent (core's own English).".into());
+        block.r#type = Some("messageNotSent".into());
+        assert_eq!(
+            error_text(&block, &l10n),
+            l10n.desktop_channel_send_failed()
+        );
     }
 
     #[test]

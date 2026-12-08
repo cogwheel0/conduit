@@ -755,7 +755,9 @@ Future<void>? prepareChatTurnBackend(dynamic ref) {
     // The user may have opened another chat while the prompt or the switch
     // ran; this turn belongs to the chat it was asked for.
     if (!chatMutationTokenStillActive(ref, chat)) {
-      throw StateError('The conversation changed while preparing the message.');
+      throw ChatSendNotSent(
+        'The conversation changed while preparing the message.',
+      );
     }
     final ready = _requireAnsweringBackendReady(ref);
     if (ready != null) await ready;
@@ -774,7 +776,9 @@ Future<void>? _requireAnsweringBackendReady(dynamic ref) {
   return ready.then((_) {
     if (!chatSendOwnerIsCurrent(ref, owner) ||
         !identical(ref.read(selectedModelProvider), answering)) {
-      throw StateError('The conversation changed while preparing the message.');
+      throw ChatSendNotSent(
+        'The conversation changed while preparing the message.',
+      );
     }
   });
 }
