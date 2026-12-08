@@ -40,6 +40,11 @@
     /// The panel's back button was pressed.
     var onBack: (() -> Void)?
 
+    /// Whether a tap on the status bar scrolls the rows to the top.
+    var scrollsToTop = true {
+      didSet { if isViewLoaded { collectionView.scrollsToTop = scrollsToTop } }
+    }
+
     private let model: ArchivedChatsModel
     private let chrome: Chrome
     private let shownChat: String?
@@ -99,6 +104,7 @@
       collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       collectionView.backgroundColor = .clear
       collectionView.delegate = self
+      collectionView.scrollsToTop = scrollsToTop
       // A list shorter than the view still pulls to refresh.
       collectionView.alwaysBounceVertical = true
       if chrome == .panel { collectionView.contentInsetAdjustmentBehavior = .never }

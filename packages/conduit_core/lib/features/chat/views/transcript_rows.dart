@@ -1,0 +1,595 @@
+/// The rules that decide what a chat's transcript rows show, shared by every
+/// host that draws one. The shared cases in
+/// `test/fixtures/transcript/` hold each rule.
+library;
+
+import '../../../models/chat_comparison.dart';
+import '../../../models/chat_message.dart';
+import '../../../models/model.dart';
+import '../../../services/chat_completion_transport.dart'
+    show
+        isHeldReplyUnresolvedError,
+        isMessageNotSentError,
+        isReplyStillRunningError;
+import '../../../utils/model_display_name.dart';
+import '../../direct_connections/services/direct_adapter_helpers.dart'
+    show isDirectToolLoopNoAnswerError;
+import '../../direct_connections/services/direct_chat_bridge.dart'
+    show isDirectTooManyImagesError;
+import '../../direct_connections/services/direct_model_registry.dart';
+import '../../direct_connections/services/model_logo_catalog.dart'
+    show installedModelLogoCatalog;
+import '../../terminal/models/terminal_agent_model.dart'
+    show terminalAgentDisplayName;
+import '../../web_search/services/direct_web_search_mode.dart'
+    show isDirectToolsUnsupportedError;
+import 'assistant_message_blocks.dart' show visibleFollowUps;
+
+/// One row's contribution to the grouped-response pass.
+typedef ChatGroupingRow = ({
+  bool isUser,
+  bool isSkipped,
+  bool hasVersions,
+  String? displayModelName,
+});
+
+/// Where a row sits in its grouped response: whether it paints the identity
+/// header, whether it owns the completion action bar, and which rows the bar
+/// acts on.
+typedef ChatGroupingPlacement = ({
+  bool showModelHeader,
+  bool showActionBar,
+  List<int> groupIndices,
+});
+
+/// Whether an assistant row continues the response above it and so must not
+/// repeat the avatar + model name.
+///
+/// [openGroupModelName] is the display model of the response currently being
+/// grouped, or null when the row above was a user turn (or nothing). A
+/// null/blank model name never groups — unknown identity is not evidence of a
+/// shared speaker.
+bool assistantRowContinuesGroup({
+  required String? openGroupModelName,
+  required String? displayModelName,
+}) {
+  final name = displayModelName?.trim();
+  final open = openGroupModelName?.trim();
+  if (name == null || name.isEmpty || open == null || open.isEmpty) {
+    return false;
+  }
+  return name == open;
+}
+
+/// [message]'s part in the grouped-response pass, its row showing
+/// [displayModelName].
+///
+/// Archived variants render as zero-size placeholders, and restored decision
+/// cards carry no response text of their own, so neither breaks a grouped
+/// response nor is a candidate to host its action bar.
+ChatGroupingRow chatGroupingRowOf(
+  ChatMessage message, {
+  required String? displayModelName,
+}) {
+  final isUser = message.role == 'user';
+  return (
+    isUser: isUser,
+    isSkipped:
+        !isUser &&
+        (message.metadata?['archivedVariant'] == true ||
+            message.metadata?['restoredDesktopDecision'] == true),
+    hasVersions: !isUser && message.versions.isNotEmpty,
+    displayModelName: displayModelName,
+  );
+}
+
+/// Assigns every row to a grouped response and picks which member paints the
+/// header and which owns the action bar.
+///
+/// A single Hermes turn lands as several assistant messages. Repeating the
+/// avatar + model name and the copy/listen/regenerate bar for each one reads as
+/// several answers rather than one, so the first member carries the header and
+/// the last carries the bar. Across turns the header is shown only when the
+/// responding model differs from the last announced one.
+///
+/// [rows] is the transcript in display order. A row is `isSkipped` when it
+/// renders no response of its own — archived variants (zero-size placeholders)
+/// and restored Hermes decision cards. Skipped rows neither break a group nor
+/// own its bar; treating them as breaks would re-show a header mid-response.
+///
+/// A `hasVersions` row keeps its own bar so its version switcher stays
+/// reachable, and so acts as its own one-row action group. That does not
+/// affect the header pass: header suppression is decided by the model name
+/// alone, exactly as before grouped bars existed.
+///
+/// [followsUnloadedRows] says [rows] continue earlier rows not loaded yet. Its
+/// first answer is drawn as if they had announced its model, which is
+/// usually so. It is a guess: when the last of them turns out to be another
+/// model's answer, the pass run again once they arrive gives that answer its
+/// header, and the row grows.
+List<ChatGroupingPlacement> resolveAssistantGrouping(
+  List<ChatGroupingRow> rows, {
+  bool followsUnloadedRows = false,
+}) {
+  // Display model of the response currently being grouped; null once a user
+  // turn closes it. Drives header suppression only.
+  String? openGroupModelName;
+  // Model most recently announced by a header. Unlike [openGroupModelName] it
+  // survives user turns, so consecutive answers from the same model stay
+  // unlabeled and a header appears only when the responding model changes.
+  String? lastAnnouncedModelName;
+  if (followsUnloadedRows) {
+    for (final row in rows) {
+      if (row.isUser || row.isSkipped) continue;
+      lastAnnouncedModelName = row.displayModelName;
+      break;
+    }
+  }
+  // Members of the action group being accumulated. It tracks the header group
+  // except that a versioned row is always alone in its own.
+  var openActionGroup = <int>[];
+  final groupByIndex = List<List<int>>.filled(rows.length, const <int>[]);
+  final showModelHeader = List<bool>.filled(rows.length, false);
+  final ownsActionBar = List<bool>.filled(rows.length, false);
+
+  void closeActionGroup() {
+    if (openActionGroup.isEmpty) return;
+    final members = List<int>.unmodifiable(openActionGroup);
+    for (final index in members) {
+      groupByIndex[index] = members;
+    }
+    // The bar belongs at the bottom of the complete answer.
+    ownsActionBar[members.last] = true;
+    openActionGroup = <int>[];
+  }
+
+  for (var index = 0; index < rows.length; index++) {
+    final row = rows[index];
+    if (row.isUser) {
+      closeActionGroup();
+      openGroupModelName = null;
+      continue;
+    }
+    if (row.isSkipped) {
+      continue;
+    }
+
+    final continuesGroup = assistantRowContinuesGroup(
+      openGroupModelName: openGroupModelName,
+      displayModelName: row.displayModelName,
+    );
+    showModelHeader[index] =
+        !continuesGroup &&
+        !assistantRowContinuesGroup(
+          openGroupModelName: lastAnnouncedModelName,
+          displayModelName: row.displayModelName,
+        );
+    if (showModelHeader[index]) {
+      lastAnnouncedModelName = row.displayModelName;
+    }
+    // A versioned row can display a historical version from another model,
+    // which this pass cannot see, so the next answer must announce itself.
+    if (row.hasVersions) lastAnnouncedModelName = null;
+    openGroupModelName = row.displayModelName;
+
+    if (!continuesGroup || row.hasVersions) {
+      closeActionGroup();
+    }
+    openActionGroup.add(index);
+    if (row.hasVersions) {
+      closeActionGroup();
+    }
+  }
+  closeActionGroup();
+
+  return List<ChatGroupingPlacement>.unmodifiable([
+    for (var index = 0; index < rows.length; index++)
+      (
+        showModelHeader: showModelHeader[index],
+        showActionBar: ownsActionBar[index],
+        groupIndices: groupByIndex[index],
+      ),
+  ]);
+}
+
+/// How one row of a transcript is laid out.
+///
+/// [showModelHeader], [showActionBar] and [groupIndices] are its place in its
+/// grouped response ([resolveAssistantGrouping]). [showFollowUps] marks each
+/// row that is not the user's and has no user or assistant row below it:
+/// the last answer, and any other row after it. Only user and assistant rows
+/// count as below, so an answer followed by a `system` row is marked, and so
+/// is the `system` row.
+/// [isArchivedVariant] rows are drawn as a placeholder, and
+/// [replacesArchivedAssistant] marks the answer right after one.
+typedef TranscriptRowLayout = ({
+  bool isArchivedVariant,
+  bool replacesArchivedAssistant,
+  bool showFollowUps,
+  bool showModelHeader,
+  bool showActionBar,
+  List<int> groupIndices,
+});
+
+/// The layout of each of [messages], in display order, whose rows show
+/// [displayModelNames] (one per message, from
+/// [transcriptRowModelPresentation]). [followsUnloadedRows] as for
+/// [resolveAssistantGrouping].
+List<TranscriptRowLayout> transcriptRowLayouts(
+  List<ChatMessage> messages, {
+  required List<String?> displayModelNames,
+  bool followsUnloadedRows = false,
+}) {
+  final grouping = resolveAssistantGrouping([
+    for (var index = 0; index < messages.length; index++)
+      chatGroupingRowOf(
+        messages[index],
+        displayModelName: displayModelNames[index],
+      ),
+  ], followsUnloadedRows: followsUnloadedRows);
+
+  // Whether a user or assistant row lies below each row.
+  final hasResponseRowBelow = List<bool>.filled(messages.length, false);
+  var seenResponseRow = false;
+  for (var index = messages.length - 1; index >= 0; index--) {
+    hasResponseRowBelow[index] = seenResponseRow;
+    final role = messages[index].role;
+    if (role == 'user' || role == 'assistant') seenResponseRow = true;
+  }
+
+  return List<TranscriptRowLayout>.unmodifiable([
+    for (var index = 0; index < messages.length; index++)
+      _rowLayout(
+        messages,
+        index,
+        grouping[index],
+        hasResponseRowBelow: hasResponseRowBelow[index],
+      ),
+  ]);
+}
+
+TranscriptRowLayout _rowLayout(
+  List<ChatMessage> messages,
+  int index,
+  ChatGroupingPlacement placement, {
+  required bool hasResponseRowBelow,
+}) {
+  final message = messages[index];
+  final isUser = message.role == 'user';
+  return (
+    isArchivedVariant:
+        !isUser && (message.metadata?['archivedVariant'] == true),
+    replacesArchivedAssistant:
+        !isUser &&
+        index > 0 &&
+        messages[index - 1].role == 'assistant' &&
+        (messages[index - 1].metadata?['archivedVariant'] == true),
+    showFollowUps: !isUser && !hasResponseRowBelow,
+    showModelHeader: placement.showModelHeader,
+    showActionBar: placement.showActionBar,
+    groupIndices: placement.groupIndices,
+  );
+}
+
+/// Moves Hermes tool statuses from a grouped response onto its first tool row.
+/// Non-tool statuses stay on their original rows. Returns [histories] itself
+/// when nothing moves.
+List<List<ChatStatusUpdate>> groupHermesToolStatuses(
+  List<List<ChatStatusUpdate>> histories,
+) {
+  final tools = <ChatStatusUpdate>[];
+  var owner = -1;
+  for (var index = 0; index < histories.length; index++) {
+    final rowTools = histories[index].where(_isHermesToolStatus).toList();
+    if (owner < 0 && rowTools.isNotEmpty) owner = index;
+    tools.addAll(rowTools);
+  }
+  if (tools.length < 2 || owner < 0) return histories;
+
+  return List<List<ChatStatusUpdate>>.unmodifiable([
+    for (var index = 0; index < histories.length; index++)
+      if (index != owner)
+        List<ChatStatusUpdate>.unmodifiable(
+          histories[index].where((status) => !_isHermesToolStatus(status)),
+        )
+      else
+        List<ChatStatusUpdate>.unmodifiable([
+          for (final status in histories[index])
+            if (!_isHermesToolStatus(status)) status,
+          ...tools,
+        ]),
+  ]);
+}
+
+bool _isHermesToolStatus(ChatStatusUpdate status) =>
+    status.action?.startsWith('hermes_tool_') ?? false;
+
+/// Whether a row of a grouped response, its tool statuses moved away
+/// ([groupHermesToolStatuses]), has nothing left to show and is drawn as
+/// nothing.
+bool canCollapseGroupedAssistantRow(
+  ChatMessage message, {
+  required bool showModelHeader,
+  required bool showActionBar,
+}) {
+  return !showModelHeader &&
+      !showActionBar &&
+      message.content.trim().isEmpty &&
+      (message.attachmentIds?.isEmpty ?? true) &&
+      (message.files?.isEmpty ?? true) &&
+      (message.output?.isEmpty ?? true) &&
+      (message.embeds?.isEmpty ?? true) &&
+      message.statusHistory.isEmpty &&
+      message.followUps.isEmpty &&
+      message.codeExecutions.isEmpty &&
+      message.sources.isEmpty &&
+      message.error == null;
+}
+
+/// What an answer's footer does with follow-up suggestions: [shown] makes
+/// room for them, and [offered] are those drawn, each a tap that sends it.
+typedef AssistantFollowUpsView = ({bool shown, List<String> offered});
+
+/// The follow-ups an answer shows under its footer.
+///
+/// Only the last answer ([rowShowsFollowUps], [TranscriptRowLayout]) offers
+/// them, once its footer is up ([footerShown]) and its shown answer is
+/// finished ([responseCompleted]). A follow-up is a send, so a read-only chat
+/// offers none, though the room is still made for them.
+AssistantFollowUpsView assistantFollowUpsView({
+  required bool rowShowsFollowUps,
+  required bool footerShown,
+  required bool responseCompleted,
+  required bool readOnly,
+  required List<String> followUps,
+}) {
+  final shown =
+      footerShown &&
+      rowShowsFollowUps &&
+      followUps.isNotEmpty &&
+      responseCompleted;
+  return (
+    shown: shown,
+    offered: shown && !readOnly ? visibleFollowUps(followUps) : const [],
+  );
+}
+
+/// The model name a row shows, and the listed model it names when there is
+/// one.
+typedef ChatModelPresentation = ({String? displayName, Model? matchedModel});
+
+/// The model name [message] stored with it, when it kept one.
+String? messageModelNameFallback(ChatMessage message) {
+  final raw = message.metadata?['modelName'] ?? message.metadata?['model_name'];
+  final value = raw?.toString().trim();
+  return value == null || value.isEmpty ? null : value;
+}
+
+/// [models] by id and by name, for [chatModelPresentation]; null when there
+/// are none. A Direct model reached through an Open WebUI server is also
+/// found by the server's id for it, which only [directModelRegistry] trusts.
+Map<String, Model>? chatModelLookup(
+  List<Model>? models, {
+  DirectModelRegistry? directModelRegistry,
+}) {
+  if (models == null || models.isEmpty) return null;
+  final lookup = <String, Model>{};
+  final trustedOpenWebUiWireModels = <String, Model>{};
+  for (final model in models) {
+    lookup[model.id] = model;
+    lookup[model.name] = model;
+    final binding = directModelRegistry?.resolve(model);
+    final wireModelId = binding?.source == DirectModelSource.openWebUi
+        ? binding?.openWebUiModelId
+        : null;
+    if (wireModelId != null && wireModelId.isNotEmpty) {
+      trustedOpenWebUiWireModels[wireModelId] = model;
+    }
+  }
+  // Apply trusted wire aliases after ordinary ids/names so a later untrusted
+  // same-id server model cannot replace the current direct binding.
+  lookup.addAll(trustedOpenWebUiWireModels);
+  return lookup;
+}
+
+/// The name shown for a reply by [rawModel], which stored
+/// [fallbackModelName]: the listed model's name when [rawModel] names one
+/// (through [modelLookup], else [models]), else the stored name, else the id.
+ChatModelPresentation chatModelPresentation({
+  required String? rawModel,
+  String? fallbackModelName,
+  required List<Model>? models,
+  Map<String, Model>? modelLookup,
+}) {
+  final trimmedModel = rawModel?.trim();
+  final trimmedFallback = fallbackModelName?.trim();
+  final fallback = trimmedFallback == null || trimmedFallback.isEmpty
+      ? null
+      : trimmedFallback;
+  if (trimmedModel == null || trimmedModel.isEmpty) {
+    return (
+      displayName: fallback == null ? null : _formatModelName(fallback),
+      matchedModel: null,
+    );
+  }
+
+  final matched = modelLookup?[trimmedModel];
+  if (matched != null) {
+    return (displayName: displayNameForModel(matched), matchedModel: matched);
+  }
+
+  if (models != null && modelLookup == null) {
+    for (final model in models) {
+      if (model.id == trimmedModel || model.name == trimmedModel) {
+        return (displayName: displayNameForModel(model), matchedModel: model);
+      }
+    }
+  }
+
+  return (
+    // A coding agent's reply names the agent, as the picker does.
+    displayName:
+        terminalAgentDisplayName(trimmedModel) ??
+        _formatModelName(fallback ?? trimmedModel),
+    matchedModel: null,
+  );
+}
+
+/// A model name as shown above replies: a name someone chose as written, a
+/// raw id as its models.dev name or without its provider prefix.
+String _formatModelName(String name) =>
+    modelDisplayName(name: name, id: name, catalog: installedModelLogoCatalog);
+
+/// The model name [message]'s row shows. In a Hermes bot chat
+/// ([botTitle]), every answer shows the bot's title instead.
+ChatModelPresentation transcriptRowModelPresentation(
+  ChatMessage message, {
+  required List<Model>? models,
+  Map<String, Model>? modelLookup,
+  String? botTitle,
+}) {
+  if (message.role != 'user' && botTitle != null) {
+    return (displayName: botTitle, matchedModel: null);
+  }
+  return chatModelPresentation(
+    rawModel: message.model,
+    fallbackModelName: messageModelNameFallback(message),
+    models: models,
+    modelLookup: modelLookup,
+  );
+}
+
+/// What an answer's error banner says. Each value but [serverText] and
+/// [generic] is named after the app string (`lib/l10n/app_en.arb`) it shows.
+enum AssistantErrorWording {
+  /// A Direct model refused tool definitions (web search's).
+  directModelToolsUnsupported,
+
+  /// A provider refused a request for carrying too many images.
+  directModelTooManyImages,
+
+  /// A model kept asking for tools after Conduit stopped offering them.
+  directToolLoopNoAnswer,
+
+  /// The server was still writing a held reply when Conduit stopped waiting.
+  heldReplyStillRunning,
+
+  /// A send refused while it was prepared, before anything went out.
+  channelSendError,
+
+  /// A Tether relay broke after the request went out.
+  tetherRelayInterrupted,
+
+  /// The Tether device is offline or no longer offers the connection.
+  tetherRelayUnavailable,
+
+  /// The Tether device is running as much as it allows.
+  tetherRelayBusy,
+
+  /// A held regeneration while another reply in the chat still runs.
+  chatDataControlsResponseRunning,
+
+  /// The error's own content, as it is.
+  serverText,
+
+  /// No content: the banner's fixed sentence, "An error occurred while
+  /// generating this response.", which has no app string.
+  generic,
+}
+
+/// What the banner says for [error]: a known failure in the app's words,
+/// else the error's content, else that an error occurred.
+AssistantErrorWording assistantErrorWording(ChatMessageError error) {
+  final content = error.content;
+  if (isDirectToolsUnsupportedError(content)) {
+    return AssistantErrorWording.directModelToolsUnsupported;
+  }
+  if (isDirectTooManyImagesError(content)) {
+    return AssistantErrorWording.directModelTooManyImages;
+  }
+  if (isDirectToolLoopNoAnswerError(content)) {
+    return AssistantErrorWording.directToolLoopNoAnswer;
+  }
+  if (isHeldReplyUnresolvedError(content)) {
+    return AssistantErrorWording.heldReplyStillRunning;
+  }
+  if (isMessageNotSentError(content)) {
+    return AssistantErrorWording.channelSendError;
+  }
+  switch (error.relay) {
+    case TetherRelayFailure.interrupted:
+      return AssistantErrorWording.tetherRelayInterrupted;
+    case TetherRelayFailure.unavailable:
+      return AssistantErrorWording.tetherRelayUnavailable;
+    case TetherRelayFailure.busy:
+      return AssistantErrorWording.tetherRelayBusy;
+    case null:
+      break;
+  }
+  if (isReplyStillRunningError(content)) {
+    return AssistantErrorWording.chatDataControlsResponseRunning;
+  }
+  return content != null && content.isNotEmpty
+      ? AssistantErrorWording.serverText
+      : AssistantErrorWording.generic;
+}
+
+/// Whether an answer's shown [content] reads as an error, which names its
+/// Regenerate button Retry even when the answer stored no error.
+bool assistantContentLooksLikeError(String content) =>
+    content.contains('⚠️') ||
+    content.contains('Error') ||
+    content.contains('timeout') ||
+    content.contains('retry options');
+
+/// The answers [message]'s version pager steps through, as indexes into its
+/// `versions` with -1 for the message itself, oldest first, while
+/// [activeVersionIndex] is on screen (-1 for the message). In a comparison
+/// that is the shown column's own answers only: the other columns are
+/// reached by their tabs. Empty without versions; [group] is
+/// `ChatComparisonGroup.fromMessage(message)` when the caller holds it.
+List<int> assistantVersionPagerIndices(
+  ChatMessage message, {
+  required int activeVersionIndex,
+  ChatComparisonGroup? group,
+}) {
+  if (message.versions.isEmpty) return const <int>[];
+  final resolved = group ?? ChatComparisonGroup.fromMessage(message);
+  if (resolved.isComparison) {
+    final activeId =
+        activeVersionIndex >= 0 && activeVersionIndex < message.versions.length
+        ? message.versions[activeVersionIndex].id
+        : message.id;
+    final slot = resolved.slots.firstWhere(
+      (candidate) => candidate.answers.any((a) => a.messageId == activeId),
+    );
+    return [for (final answer in slot.answers) answer.versionIndex ?? -1];
+  }
+  return [for (var i = 0; i < message.versions.length; i += 1) i, -1];
+}
+
+/// Where [activeVersionIndex] stands among the pager's [indices]: the last
+/// one when it is not among them.
+int assistantVersionPagerPosition(List<int> indices, int activeVersionIndex) {
+  final position = indices.indexOf(activeVersionIndex);
+  return position < 0 ? indices.length - 1 : position;
+}
+
+/// Whether a running answer's footer says "Thinking…": only while the reply
+/// has nothing else on screen. Text, a visible status row, files, or code
+/// runs each say more than the label would, and a streamed reasoning block
+/// arrives as content with its own "Thinking…" header.
+/// [hasStreamedContent] says text has streamed in that [message] does not
+/// hold yet.
+bool assistantShowsThinkingLabel({
+  required ChatMessage message,
+  required bool hasStreamedContent,
+}) {
+  if (hasStreamedContent || message.content.trim().isNotEmpty) return false;
+  if (message.statusHistory.any((update) => update.hidden != true)) {
+    return false;
+  }
+  if (message.files?.isNotEmpty ?? false) return false;
+  if (message.codeExecutions.isNotEmpty) return false;
+  return true;
+}

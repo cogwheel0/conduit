@@ -524,4 +524,44 @@ final class SidebarHistoryTests: XCTestCase {
     history.show(DrawerShown(chatId: "c1", destinations: ["hermes"], history: "chats"))
     XCTAssertEqual(history.selected, .chats)
   }
+
+  func testKeyboardShortcutsActOnTheHistoryShowing() {
+    let history = SidebarHistory(shown: DrawerShown(destinations: ["hermes", "notes", "terminal"]))
+    func act(_ key: DrawerShortcut) -> DrawerShortcutAction? {
+      history.shortcut(key, searchOpen: false, archivedShown: false)
+    }
+    XCTAssertEqual(act(.newChat), .newChat(.chats))
+    XCTAssertEqual(act(.search), .search)
+    XCTAssertEqual(act(.settings), .settings)
+    // Command-1 on: the sidebar's tabs in the core's order, the chats first.
+    // The two histories show in the panel; the others open their pages.
+    XCTAssertEqual(act(.tab(0)), .history(.chats))
+    XCTAssertEqual(act(.tab(1)), .history(.hermes))
+    XCTAssertEqual(act(.tab(2)), .destination("notes"))
+    XCTAssertEqual(act(.tab(3)), .destination("terminal"))
+    XCTAssertNil(act(.tab(4)), "no fifth tab")
+
+    history.choose(.hermes)
+    XCTAssertEqual(act(.newChat), .newChat(.hermes), "a new Hermes chat, as the Hermes history's button")
+
+    history.show(DrawerShown(destinations: ["notes"]))
+    XCTAssertEqual(act(.newChat), .newChat(.chats))
+    XCTAssertEqual(act(.tab(1)), .destination("notes"), "without Hermes the numbers move up")
+    XCTAssertNil(act(.tab(2)))
+  }
+
+  func testEscapeClosesTheTopLayerFirst() {
+    let history = SidebarHistory(shown: DrawerShown())
+    XCTAssertEqual(history.shortcut(.escape, searchOpen: true, archivedShown: true), .leaveArchived)
+    XCTAssertEqual(history.shortcut(.escape, searchOpen: true, archivedShown: false), .closeSearch)
+    XCTAssertEqual(history.shortcut(.escape, searchOpen: false, archivedShown: false), .closeDrawer)
+  }
+
+  func testTheStatusBarScrollsTheListShowing() {
+    XCTAssertEqual(SidebarHistory.statusBarList(showing: .chats, archivedShown: false), .chats)
+    XCTAssertEqual(SidebarHistory.statusBarList(showing: .hermes, archivedShown: false), .hermes)
+    XCTAssertEqual(
+      SidebarHistory.statusBarList(showing: .chats, archivedShown: true), .archived,
+      "the Archived panel lies over the chats, which stay on screen under it")
+  }
 }

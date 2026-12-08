@@ -196,6 +196,7 @@ settings navigation. Sections you don't have permission for simply don't appear.
 | Sharing | Share-sheet ingestion from other apps straight into a prompt |
 | Terminal | Interactive sessions over WebSocket with a file browser, shown only when your server exposes it |
 | Personalization | Light, dark, and system themes; five accent palettes; adaptive Material and Cupertino UI; haptics |
+| Tablets and foldables | A sidebar beside the chat on iPad and Android tablets. On iPhone Duo the chat's buttons and the sections sit in the side strip, as iOS's own bars do. Half open like a book, iPhone Duo and Android foldables put the list on one side of the fold and the chat on the other |
 | Languages | 14 locales: English, German, Spanish, French, Italian, Japanese, Korean, Dutch, Russian, Simplified and Traditional Chinese, Czech, Slovak, Polish |
 
 Server-dependent features (channels, notes, web search, image generation,

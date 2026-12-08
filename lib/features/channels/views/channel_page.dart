@@ -159,8 +159,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
 
   void _openThread(ChannelMessage message) {
     ref.invalidate(threadMessagesProvider(widget.channelId, message.id));
-    final isTablet = MediaQuery.of(context).size.shortestSide >= 600;
-    if (isTablet) {
+    if (usesPersistentTabletSidebar(context)) {
       setState(() => _threadParent = message);
     } else {
       ThemedSheets.showCustom<void>(
