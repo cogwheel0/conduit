@@ -19,6 +19,8 @@ import '../../../shared/widgets/platform_ui/platform_ui.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
+    show hermesOpenRoomProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 
 import '../../../platform/native_drawer.dart';
@@ -244,6 +246,11 @@ class _NativeDrawerHandOffScopeState
     ref.listenManual(
       sidebarSelectedHistoryTabProvider,
       (_, history) => drawer.showHistory(history),
+      fireImmediately: true,
+    );
+    ref.listenManual(
+      hermesOpenRoomProvider,
+      (_, roomId) => drawer.showRoom(roomId),
       fireImmediately: true,
     );
   }

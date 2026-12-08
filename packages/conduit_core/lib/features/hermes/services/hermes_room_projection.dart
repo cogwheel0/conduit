@@ -7,6 +7,7 @@ import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
+import 'package:intl/intl.dart';
 
 /// One row of a room's timeline.
 sealed class HermesRoomTimelineItem {
@@ -674,4 +675,38 @@ String? hermesRoomRefusalDetail(Object error) {
   // A reason code alone (`invalid_params`) says nothing to the reader.
   if (RegExp(r'^[a-z_]+$').hasMatch(message) || message.isEmpty) return null;
   return message.length > 512 ? message.substring(0, 512) : message;
+}
+
+/// How a room's row says when it was last active.
+enum HermesRoomActivity {
+  /// The time: it was today.
+  time,
+
+  /// The weekday: within the six days before today.
+  weekday,
+
+  /// The date: longer ago.
+  date,
+}
+
+/// How a room last active [at] is dated [now], in local time. The cases are
+/// shared with the native list (`test/fixtures/hermes_room_activity.json`).
+HermesRoomActivity hermesRoomActivity(DateTime at, {required DateTime now}) {
+  final local = at.toLocal();
+  final current = now.toLocal();
+  final today = DateTime(current.year, current.month, current.day);
+  if (!local.isBefore(today)) return HermesRoomActivity.time;
+  if (today.difference(local).inDays < 6) return HermesRoomActivity.weekday;
+  return HermesRoomActivity.date;
+}
+
+/// When a room was last active, in [locale] (the system's when null): the
+/// time today, the weekday this week, else the date.
+String formatHermesRoomActivity(DateTime at, {String? locale, DateTime? now}) {
+  final local = at.toLocal();
+  return switch (hermesRoomActivity(at, now: now ?? DateTime.now())) {
+    HermesRoomActivity.time => DateFormat.jm(locale).format(local),
+    HermesRoomActivity.weekday => DateFormat.E(locale).format(local),
+    HermesRoomActivity.date => DateFormat.MMMd(locale).format(local),
+  };
 }

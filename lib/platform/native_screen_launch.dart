@@ -12,6 +12,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/chat/widgets/chat_share_sheet.dart';
 import '../features/navigation/providers/conversation_selection_provider.dart';
+import '../features/hermes/widgets/hermes_bot_tile.dart' show openHermesBot;
+import '../features/hermes/widgets/hermes_jobs_sheet.dart'
+    show showHermesJobsSheet;
+import '../features/hermes/widgets/hermes_room_create_sheet.dart'
+    show showHermesRoomCreateSheet;
+import '../features/hermes/widgets/hermes_rooms_section.dart'
+    show openHermesRoom;
 import '../features/hermes/widgets/hermes_session_tile.dart'
     show HermesSessionOpenOutcome, openHermesSessionById;
 import '../features/navigation/utils/sidebar_create_action.dart'
@@ -166,6 +173,39 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
     if (!context.mounted) return;
     closeSidebarSearch(ref);
     ref.read(sidebarHistoryTabProvider.notifier).select(history);
+  },
+  openScheduledAgents: () {
+    if (!context.mounted) return;
+    unawaited(showHermesJobsSheet(context));
+  },
+  openHermesBot: (name) async {
+    if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
+    // As a chat's lookup: dropped when the person went elsewhere meanwhile.
+    final shownAsked = _whereShown(context, ref);
+    final opened = await openHermesBot(
+      context,
+      ref,
+      name,
+      stillWanted: () => _whereShown(context, ref) == shownAsked,
+    );
+    return switch (opened) {
+      null => null,
+      HermesSessionOpenOutcome.opened =>
+        PlatformNativeDrawerHandOffOutcome.committed,
+      HermesSessionOpenOutcome.overtaken =>
+        PlatformNativeDrawerHandOffOutcome.cancelled,
+      HermesSessionOpenOutcome.failed =>
+        PlatformNativeDrawerHandOffOutcome.failed,
+    };
+  },
+  openHermesRoom: (roomId) {
+    if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
+    openHermesRoom(context, roomId);
+    return PlatformNativeDrawerHandOffOutcome.committed;
+  },
+  newHermesRoom: () {
+    if (!context.mounted) return;
+    unawaited(showHermesRoomCreateSheet(context));
   },
   whereShown: () => _whereShown(context, ref),
 );

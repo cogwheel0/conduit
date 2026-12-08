@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
@@ -180,26 +179,18 @@ class HermesRoomTile extends ConsumerWidget {
   }
 }
 
-/// When a room was last active: the time today, the weekday this week,
-/// else the date, in [locale] (the app's language, from [context] when
-/// not given).
+/// When a room was last active, by the core's rule
+/// ([formatHermesRoomActivity]), in [locale] (the app's language, from
+/// [context] when not given).
 String hermesRoomActivityLabel(
   DateTime at, {
   BuildContext? context,
   String? locale,
   DateTime? now,
-}) {
-  final language =
+}) => formatHermesRoomActivity(
+  at,
+  locale:
       locale ??
-      (context == null
-          ? null
-          : Localizations.localeOf(context).toLanguageTag());
-  final current = now ?? DateTime.now();
-  final local = at.toLocal();
-  final today = DateTime(current.year, current.month, current.day);
-  if (!local.isBefore(today)) return DateFormat.jm(language).format(local);
-  if (today.difference(local).inDays < 6) {
-    return DateFormat.E(language).format(local);
-  }
-  return DateFormat.MMMd(language).format(local);
-}
+      (context == null ? null : Localizations.localeOf(context).toLanguageTag()),
+  now: now,
+);

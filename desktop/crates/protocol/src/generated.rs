@@ -10444,6 +10444,11 @@ pub struct HermesBotDto {
     /// `local:hermes_<sessionId>` is this bot's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// Every Hermes session that is this bot's Bot Chat, `sessionId`
+    /// included: a gateway may name it by more than one id. A chat whose
+    /// session is one of them is this bot's.
+    #[serde(default)]
+    pub session_ids: Vec<String>,
     /// It has a picture (`hermes.bots.avatar`); without one its face is a
     /// shape in a colour.
     #[serde(default)]
@@ -15341,6 +15346,13 @@ pub struct AppPreferences {
     pub drawer_show_folders: bool,
     #[serde(default = "default_app_preferences_drawer_show_recent")]
     pub drawer_show_recent: bool,
+    /// The phone sidebar's Hermes Bots and Rooms sections are open (core's
+    /// `hermesShowBots` and `hermesShowRooms`), shared by its Flutter and
+    /// native lists. The desktop's sidebar does not read them.
+    #[serde(default = "default_app_preferences_hermes_show_bots")]
+    pub hermes_show_bots: bool,
+    #[serde(default = "default_app_preferences_hermes_show_rooms")]
+    pub hermes_show_rooms: bool,
 }
 
 impl Default for AppPreferences {
@@ -15353,6 +15365,8 @@ impl Default for AppPreferences {
             drawer_show_pinned: default_app_preferences_drawer_show_pinned(),
             drawer_show_folders: default_app_preferences_drawer_show_folders(),
             drawer_show_recent: default_app_preferences_drawer_show_recent(),
+            hermes_show_bots: default_app_preferences_hermes_show_bots(),
+            hermes_show_rooms: default_app_preferences_hermes_show_rooms(),
         }
     }
 }
@@ -15381,6 +15395,14 @@ fn default_app_preferences_drawer_show_recent() -> bool {
     true
 }
 
+fn default_app_preferences_hermes_show_bots() -> bool {
+    true
+}
+
+fn default_app_preferences_hermes_show_rooms() -> bool {
+    true
+}
+
 /// Params for `settings.setApp`.
 ///
 /// Every field is nullable and means "leave alone", so a palette change does
@@ -15405,6 +15427,10 @@ pub struct AppPreferencesPatch {
     pub drawer_show_folders: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drawer_show_recent: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hermes_show_bots: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hermes_show_rooms: Option<bool>,
 }
 
 /// The Direct connection that speaks and listens for Direct and Apple chats
@@ -24535,6 +24561,22 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
+    /// Stops following the list for this window: `hermes.rooms.list` reads
+    /// it again every 15 s and announces `hermes.rooms.listChanged` until
+    /// the window's session ends or it asks this. A window whose session
+    /// outlives what shows the list (the phone's native sidebar) asks it
+    /// when that goes.
+    ///
+    /// `hermes.rooms.unlist`: no params -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesRoomsUnlist;
+
+    impl RpcMethod for HermesRoomsUnlist {
+        const NAME: &'static str = "hermes.rooms.unlist";
+        type Params = NoParams;
+        type Result = super::OkResult;
+    }
+
     /// Posts a message in a room.
     ///
     /// `hermes.rooms.send`: HermesRoomMessage -> HermesRoomSendResult.
@@ -27407,6 +27449,11 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "hermes.rooms.unwatch",
         params: Some("HermesRoomRef"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "hermes.rooms.unlist",
+        params: None,
         result: Some("OkResult"),
     },
     MethodSpec {

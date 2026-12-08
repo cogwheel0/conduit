@@ -104,6 +104,8 @@ fn app_preferences_of(
         drawer_show_pinned: None,
         drawer_show_folders: None,
         drawer_show_recent: None,
+        hermes_show_bots: None,
+        hermes_show_rooms: None,
     }
 }
 

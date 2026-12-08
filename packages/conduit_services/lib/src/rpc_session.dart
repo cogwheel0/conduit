@@ -1746,6 +1746,10 @@ class RpcSession {
       ConduitMethodSpecs.hermesRoomsUnwatch,
       (r) => _need(_hermesRooms).unwatch(sessionId, r.roomId),
     );
+    _on(ConduitMethodSpecs.hermesRoomsUnlist, (_) {
+      _need(_hermesRooms).unlist(sessionId);
+      return const OkResult(ok: true);
+    });
     _on(ConduitMethodSpecs.hermesRoomsSend, (r) => _need(_hermesRooms).send(r));
     _on(
       ConduitMethodSpecs.hermesRoomsStop,

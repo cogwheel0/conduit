@@ -2267,6 +2267,11 @@
       "result": "OkResult"
     },
     {
+      "name": "hermes.rooms.unlist",
+      "params": null,
+      "result": "OkResult"
+    },
+    {
       "name": "hermes.rooms.send",
       "params": "HermesRoomMessage",
       "result": "HermesRoomSendResult"
