@@ -1006,6 +1006,11 @@ fn failure_text(e: &conduit_protocol::RpcError, l10n: &L10n) -> String {
 }
 
 impl SheetBody for FolderSettingsSheet {
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        self.on_choice(choice, cx);
+    }
+
     fn busy(&self, _: &App) -> bool {
         self.saving
     }
@@ -1203,7 +1208,6 @@ impl Render for FolderSettingsSheet {
                     cx.stop_propagation();
                 }
             }))
-            .on_action(cx.listener(|this, a: &SettingsChoice, _, cx| this.on_choice(a, cx)))
             .children(body)
     }
 }
