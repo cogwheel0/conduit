@@ -1,0 +1,64 @@
+/// Display frames counted by how late each came, for measuring: an interval
+/// over 24, 33 or 50 ms between two frames is a long frame (two, three or
+/// five or more 120 Hz frames missed). Counted per phase of what the screen
+/// was doing, and in a window the monitor logs and empties each second.
+public struct FrameCounter: Equatable, Sendable {
+  public enum Phase: String, CaseIterable, Sendable {
+    /// The native screen is not up (Flutter's page, or another screen).
+    case away = "-"
+    case idle
+    /// An answer is streaming in the screen's chat.
+    case stream
+    /// A finger is on the list, or it is decelerating.
+    case fling
+    case streamFling = "stream+fling"
+  }
+
+  public struct Tally: Equatable, Sendable {
+    public var seconds = 0.0
+    public var frames = 0
+    /// Frames over each of `FrameCounter.thresholds`, in order.
+    public var over = [0, 0, 0]
+
+    /// Long frames over threshold number `threshold` a second.
+    public func perSecond(_ threshold: Int) -> Double {
+      seconds > 0 ? Double(over[threshold]) / seconds : 0
+    }
+
+    mutating func add(_ interval: Double) {
+      seconds += interval
+      frames += 1
+      for (k, threshold) in FrameCounter.thresholds.enumerated() where interval > threshold {
+        over[k] += 1
+      }
+    }
+  }
+
+  public static let thresholds = [0.024, 0.033, 0.050]
+  /// A gap this long (seconds) is the display link paused (the app in the
+  /// background), not a frame.
+  public static let pause = 1.0
+
+  public private(set) var totals: [Phase: Tally] = [:]
+  public private(set) var window = Tally()
+  private var last: Double?
+
+  public init() {}
+
+  /// A frame shown at `timestamp` (seconds), in `phase`: the interval since
+  /// the last one counts toward the phase it ends in.
+  public mutating func frame(at timestamp: Double, phase: Phase) {
+    defer { last = timestamp }
+    guard let last else { return }
+    let interval = timestamp - last
+    guard interval > 0, interval < Self.pause else { return }
+    totals[phase, default: Tally()].add(interval)
+    window.add(interval)
+  }
+
+  /// What came since the window was last taken; it starts again empty.
+  public mutating func takeWindow() -> Tally {
+    defer { window = Tally() }
+    return window
+  }
+}

@@ -1,0 +1,373 @@
+import ConduitProtocol
+import XCTest
+
+@testable import ConduitScreens
+
+/// The measuring transcript's model over the app's open chat: each state in
+/// the M1 design note's table. The host is a fake; every chat is invented.
+@MainActor
+final class TranscriptModelTests: XCTestCase {
+  private var host: FakeHost!
+  private var slept: [Duration] = []
+  private var milestones: [TranscriptModel.Milestone] = []
+  private var liveTold: [String] = []
+
+  override func setUp() async throws {
+    host = FakeHost()
+    slept = []
+    milestones = []
+    liveTold = []
+    host.answer(Methods.EventsSubscribe.self, EventSubscription())
+  }
+
+  /// Lets the model's own tasks run to where they wait.
+  private func settle() async {
+    for _ in 0..<50 { await Task.yield() }
+  }
+
+  private func model() -> TranscriptModel {
+    let model = TranscriptModel(client: host, retryDelay: .milliseconds(500)) { [weak self] delay in
+      await MainActor.run { self?.slept.append(delay) }
+    }
+    model.onMilestone = { [weak self] in self?.milestones.append($0) }
+    model.onLive = { [weak self] in self?.liveTold.append($0) }
+    return model
+  }
+
+  private func started(_ chatId: String?, _ messages: [ChatMessageDto] = []) async -> TranscriptModel {
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: chatId))
+    if let chatId { host.answer(Methods.ChatsGet.self, Self.chat(chatId, messages)) }
+    let model = model()
+    await model.start()
+    await settle()
+    return model
+  }
+
+  static func chat(_ id: String, _ messages: [ChatMessageDto], hasOlder: Bool = false) -> ChatResult {
+    ChatResult(
+      chat: ChatDetail(
+        summary: ChatSummary(id: id, title: "Tide tables", updatedAtMs: 0), messages: messages,
+        hasOlder: hasOlder))
+  }
+
+  static func question(_ id: String, _ text: String) -> ChatMessageDto {
+    ChatMessageDto(id: id, role: "user", content: text, timestampMs: 0)
+  }
+
+  static func answer(
+    _ id: String, _ markdown: String, model: String = "tide-model", streaming: Bool = false,
+    blocks: [MessageBlockDto]? = nil
+  ) -> ChatMessageDto {
+    ChatMessageDto(
+      id: id, role: "assistant", content: markdown, timestampMs: 0, model: model, streaming: streaming,
+      blocks: blocks ?? [MessageBlockDto(kind: .text, markdown: markdown)])
+  }
+
+  private func subscribed() -> [[String]] { host.params(Methods.EventsSubscribe.self).map(\.scopes) }
+
+  private func send(_ event: ConduitEvent, _ name: String) { host.send(event, named: name) }
+
+  private func started(_ chatId: String, _ messageId: String) {
+    send(.turnStarted(TurnStarted(chatId: chatId, messageId: messageId, model: "tide-model")), "turn.started")
+  }
+
+  private func append(_ chatId: String, _ messageId: String, _ offset: Int, _ text: String) {
+    send(
+      .turnDelta(
+        TurnDelta(
+          chatId: chatId, messageId: messageId, text: "",
+          append: TextAppend(offset: offset, text: text))), "turn.delta")
+  }
+
+  private func blocks(_ chatId: String, _ messageId: String, _ change: BlocksChange) {
+    send(.turnBlocks(TurnBlocks(chatId: chatId, messageId: messageId, change: change)), "turn.blocks")
+  }
+
+  // MARK: Opening
+
+  func testOpensTheAppsChatSubscribesThenReadsItIntoRows() async {
+    let model = await started(
+      "chat-tide",
+      [
+        Self.question("q1", "When is high tide?"),
+        Self.answer("a1", "At **six**."),
+        Self.question("q2", "And low tide?"),
+        Self.answer("a2", "At noon."),
+      ])
+    XCTAssertEqual(host.calls.map(\.method), ["chats.open", "events.subscribe", "chats.get"])
+    XCTAssertEqual(subscribed(), [["chat-tide"]])
+    XCTAssertEqual(host.params(Methods.ChatsGet.self).map(\.id), ["chat-tide"])
+    XCTAssertEqual(model.status, .ready)
+    XCTAssertEqual(model.chatId, "chat-tide")
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1", "q2", "a2"])
+    XCTAssertEqual(model.rows.map(\.kind), [.question, .answer, .question, .answer])
+    XCTAssertEqual(model.rows[0].parts, [.plain("When is high tide?")])
+    XCTAssertEqual(model.rows[1].parts, [.markdown("At **six**.")])
+    // The core's rule: one model, so only the first answer names it; each
+    // turn keeps its own bar.
+    XCTAssertEqual(model.rows.map(\.header), [nil, "tide-model", nil, nil])
+    XCTAssertEqual(model.rows.map(\.ownsBar), [false, true, false, true])
+    XCTAssertEqual(milestones, [.opened, .subscribed, .fetched(messages: 4)])
+  }
+
+  func testBlocksTheRowsDoNotDrawYetArePlainLinesSayingWhatTheyAre() async {
+    let model = await started(
+      "chat-tide",
+      [
+        Self.answer(
+          "a1", "",
+          blocks: [
+            MessageBlockDto(kind: .reasoning, body: "thinking"),
+            MessageBlockDto(kind: .text, markdown: "Low tide is at noon."),
+            MessageBlockDto(kind: .sources),
+          ])
+      ])
+    XCTAssertEqual(
+      model.rows.first?.parts,
+      [.note("reasoning (not drawn in M1)"), .markdown("Low tide is at noon."), .note("sources (not drawn in M1)")])
+  }
+
+  func testANewChatHasNoRowsAndSubscribesToNothing() async {
+    let model = await started(nil)
+    XCTAssertEqual(model.status, .newChat)
+    XCTAssertEqual(subscribed(), [[]])
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 0)
+    XCTAssertEqual(model.rows, [])
+  }
+
+  func testAFailedOpenIsTriedAgainAfterADelay() async {
+    host.answers[Methods.ChatsOpen.name] = [
+      .failure(RpcError(code: .daemonUnavailable, debugMessage: "starting")),
+      .success(OpenChat(chatId: "chat-tide")),
+    ]
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-tide", [Self.question("q1", "Hello")]))
+    let model = model()
+    await model.start()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsOpen.self), 2)
+    XCTAssertEqual(slept, [.milliseconds(500)])
+    XCTAssertEqual(subscribed(), [["chat-tide"]])
+    XCTAssertEqual(model.status, .ready)
+  }
+
+  func testAnOpenThatKeepsFailingSaysSoAfterThreeTries() async {
+    host.fail(Methods.ChatsOpen.self, .daemonUnavailable)
+    let model = model()
+    await model.start()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsOpen.self), 3)
+    XCTAssertEqual(model.status, .failed(.daemonUnavailable))
+  }
+
+  func testAServerIdGivenWhileTheOpenIsOutIsKeptForItsReply() async {
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "local:tide"))
+    host.hold(Methods.ChatsOpen.self)
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-tide", [Self.question("q1", "Hello")]))
+    let model = model()
+    Task { await model.start() }
+    await settle()
+    send(.routeRemap(RouteRemap(fromId: "local:tide", toId: "chat-tide")), "route.remap")
+    host.release(Methods.ChatsOpen.self)
+    await settle()
+    XCTAssertEqual(model.chatId, "chat-tide")
+    XCTAssertEqual(subscribed(), [["chat-tide"]])
+    XCTAssertEqual(host.params(Methods.ChatsGet.self).map(\.id), ["chat-tide"])
+  }
+
+  func testOneSubscribeGoesOutAtATimeAndTheNewestChatWins() async {
+    let model = await started("chat-tide", [Self.question("q1", "Hello")])
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-moon", []))
+    host.hold(Methods.EventsSubscribe.self)
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    await settle()
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-moon")), "chats.openChanged")
+    await settle()
+    XCTAssertEqual(subscribed(), [["chat-tide"], ["chat-reef"]], "one out at a time")
+    host.release(Methods.EventsSubscribe.self)
+    await settle()
+    host.release(Methods.EventsSubscribe.self)
+    await settle()
+    XCTAssertEqual(subscribed(), [["chat-tide"], ["chat-reef"], ["chat-moon"]])
+    XCTAssertEqual(model.chatId, "chat-moon")
+    XCTAssertEqual(host.params(Methods.ChatsGet.self).map(\.id).last, "chat-moon")
+    XCTAssertFalse(host.params(Methods.ChatsGet.self).map(\.id).contains("chat-reef"), "a chat left is not read")
+  }
+
+  // MARK: Streaming
+
+  func testAnAnswerStreamsIntoItsRowAndTakesItsFinalTextAndBlocksFromItsEnd() async {
+    let model = await started("chat-tide", [Self.question("q1", "Tell me about tides")])
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat(
+        "chat-tide", [Self.question("q1", "Tell me about tides"), Self.answer("a1", "Tides", streaming: true)]),
+      Self.chat(
+        "chat-tide", [Self.question("q1", "Tell me about tides"), Self.answer("a1", "Tides rise twice a day.")]))
+    started("chat-tide", "a1")
+    await settle()
+    XCTAssertEqual(milestones.last, .fetched(messages: 2), "the question is read with the answer")
+    append("chat-tide", "a1", 0, "Tides")
+    blocks("chat-tide", "a1", BlocksChange(from: 0, blocks: [MessageBlockDto(kind: .text, markdown: "Tides")]))
+    append("chat-tide", "a1", 5, " rise twice a day.\n")
+    blocks("chat-tide", "a1", BlocksChange(from: 0, grow: TextAppend(offset: 5, text: " rise twice a day.\n")))
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1"])
+    XCTAssertTrue(model.rows[1].live)
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Tides rise twice a day.\n")])
+    XCTAssertEqual(Set(liveTold), ["a1"])
+    XCTAssertEqual(model.live["a1"]?.text, "Tides rise twice a day.\n")
+
+    // The last frame ended in a newline the final text drops: the end's
+    // text is the answer's.
+    send(
+      .turnCompleted(TurnCompleted(chatId: "chat-tide", messageId: "a1", text: "Tides rise twice a day.")),
+      "turn.completed")
+    XCTAssertEqual(model.live["a1"]?.finalText, "Tides rise twice a day.")
+    XCTAssertEqual(model.live["a1"]?.ended, true)
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 3, "the stored copy is read at the end")
+    XCTAssertNil(model.live["a1"], "the stored copy holds the finished answer")
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Tides rise twice a day.")])
+    XCTAssertFalse(model.rows[1].live)
+    XCTAssertEqual(milestones.filter { if case .started = $0 { true } else { false } }, [.started("a1")])
+    XCTAssertEqual(milestones.filter { if case .ended = $0 { true } else { false } }, [.ended("a1")])
+  }
+
+  func testAnAnswerNotYetStoredIsAddedAfterTheStoredRows() async {
+    let model = await started("chat-tide", [Self.question("q1", "Tell me about tides")])
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "Tides")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1"])
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Tides")], "the text until blocks come")
+  }
+
+  func testAFrameOutOfStepAsksForAResetOnce() async {
+    let model = await started("chat-tide", [])
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "Tides")
+    append("chat-tide", "a1", 40, " lost")
+    append("chat-tide", "a1", 50, " lost again")
+    await settle()
+    XCTAssertEqual(subscribed(), [["chat-tide"], ["chat-tide"]])
+    append("chat-tide", "a1", 0, "Tides rise")
+    XCTAssertEqual(model.live["a1"]?.text, "Tides rise")
+  }
+
+  func testAnotherChatsFramesAreIgnored() async {
+    let model = await started("chat-tide", [])
+    started("chat-reef", "r1")
+    append("chat-reef", "r1", 0, "Coral")
+    XCTAssertEqual(model.rows, [])
+    XCTAssertEqual(liveTold, [])
+  }
+
+  func testAFailedAnswerKeepsWhatStreamedAndSaysWhy() async {
+    let model = await started("chat-tide", [])
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-tide", [Self.answer("a1", "Tides", streaming: true)]))
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "Tides")
+    send(
+      .turnFailed(TurnFailed(chatId: "chat-tide", messageId: "a1", code: "network", partialText: "Tides")),
+      "turn.failed")
+    XCTAssertEqual(model.live["a1"]?.failure, "network")
+    XCTAssertEqual(model.live["a1"]?.ended, true)
+  }
+
+  func testAHeldAnswerIsDropped() async {
+    let model = await started("chat-tide", [])
+    started("chat-tide", "a1")
+    send(.turnFinished(TurnFinished(chatId: "chat-tide", messageId: "a1", ok: true, held: true)), "turn.finished")
+    XCTAssertNil(model.live["a1"])
+  }
+
+  // MARK: Following the app's chat
+
+  func testAnotherChatOpenedInTheAppReplacesEverything() async {
+    let model = await started("chat-tide", [Self.question("q1", "Hello")])
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-reef", [Self.question("r1", "Coral?")]))
+    started("chat-tide", "a1")
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-reef")), "chats.openChanged")
+    await settle()
+    XCTAssertEqual(model.chatId, "chat-reef")
+    XCTAssertEqual(model.live, [:])
+    XCTAssertEqual(model.rows.map(\.id), ["r1"])
+    XCTAssertEqual(subscribed().last, ["chat-reef"])
+  }
+
+  func testTheChatGivenANewIdKeepsItsRowsAndFollowsTheNewId() async {
+    let model = await started("local:tide", [Self.question("q1", "Hello")])
+    send(.routeRemap(RouteRemap(fromId: "local:tide", toId: "chat-tide")), "route.remap")
+    await settle()
+    XCTAssertEqual(model.chatId, "chat-tide")
+    XCTAssertEqual(model.rows.map(\.id), ["q1"])
+    XCTAssertEqual(subscribed(), [["local:tide"], ["chat-tide"]])
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "Hi")
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1"])
+  }
+
+  func testAChangeToThisChatIsReadAgainAndAnotherChatsIsNot() async {
+    let model = await started("chat-tide", [])
+    defer { withExtendedLifetime(model) {} }
+    send(.chatsChanged(ChatsChanged(chatId: "chat-reef")), "chats.changed")
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 1)
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 2)
+    send(.chatsChanged(ChatsChanged()), "chats.changed")
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 3)
+  }
+
+  func testReadsDoNotPileUpOneIsOutAndOneWaits() async {
+    let model = await started("chat-tide", [])
+    defer { withExtendedLifetime(model) {} }
+    host.hold(Methods.ChatsGet.self)
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    // Three more while that read is out: one more read, after it.
+    for _ in 0..<3 { send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed") }
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 2)
+    host.release(Methods.ChatsGet.self)
+    await settle()
+    host.release(Methods.ChatsGet.self)
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsGet.self), 3)
+  }
+
+  func testANewSessionDropsTheFramesAndFollowsTheAppAgain() async {
+    let model = await started("chat-tide", [])
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "Tides")
+    host.emit(.connected(ChatListModelTests.handshake))
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatsOpen.self), 2)
+    XCTAssertEqual(model.live, [:])
+    // The new session sends the answer so far from a reset.
+    append("chat-tide", "a1", 0, "Tides rise")
+    XCTAssertEqual(model.live["a1"]?.text, "Tides rise")
+  }
+
+  func testStoppingSubscribesToNothingAndHearsNoMore() async {
+    let model = await started("chat-tide", [])
+    await model.stop()
+    XCTAssertEqual(subscribed().last, [])
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "Tides")
+    XCTAssertEqual(model.live, [:])
+  }
+
+  func testSendGoesToTheAppsOpenChat() async throws {
+    let model = await started("chat-tide", [])
+    host.answer(
+      Methods.TurnsSend.self,
+      SendTurnAccepted(chatId: "chat-tide", userMessageId: "q9", assistantMessageId: "a9"))
+    try await model.send("A long survey, please")
+    let sent = host.params(Methods.TurnsSend.self)
+    XCTAssertEqual(sent.map(\.chatId), ["chat-tide"])
+    XCTAssertEqual(sent.map(\.openChat), [true])
+    XCTAssertEqual(sent.map(\.text), ["A long survey, please"])
+  }
+}

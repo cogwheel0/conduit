@@ -1,0 +1,65 @@
+import XCTest
+
+@testable import ConduitScreens
+
+final class FrameCounterTests: XCTestCase {
+  /// Frames at `intervals` (seconds) from 10 s, in `phase`.
+  private func counted(_ intervals: [Double], _ phase: FrameCounter.Phase = .stream) -> FrameCounter {
+    var counter = FrameCounter()
+    var t = 10.0
+    counter.frame(at: t, phase: phase)
+    for interval in intervals {
+      t += interval
+      counter.frame(at: t, phase: phase)
+    }
+    return counter
+  }
+
+  func testEachIntervalCountsOverEveryThresholdItPasses() {
+    let fine = Array(repeating: 1.0 / 120, count: 100)
+    let counter = counted(fine + [0.030, 0.040, 0.060, 0.024])
+    let tally = counter.totals[.stream]
+    XCTAssertEqual(tally?.frames, 104)
+    // 30 ms passes 24; 40 ms passes 24 and 33; 60 ms passes all three;
+    // exactly 24 ms is not over.
+    XCTAssertEqual(tally?.over, [3, 2, 1])
+    XCTAssertEqual(tally?.seconds ?? 0, 100.0 / 120 + 0.154, accuracy: 1e-9)
+  }
+
+  func testRatesAreLongFramesPerSecondOfThePhase() {
+    let counter = counted(Array(repeating: 0.040, count: 25))
+    let tally = counter.totals[.stream]!
+    XCTAssertEqual(tally.seconds, 1.0, accuracy: 1e-9)
+    XCTAssertEqual(tally.perSecond(0), 25, accuracy: 1e-9)
+    XCTAssertEqual(tally.perSecond(2), 0, accuracy: 1e-9)
+    XCTAssertEqual(FrameCounter.Tally().perSecond(0), 0)
+  }
+
+  func testAGapOverASecondIsAPauseNotAFrame() {
+    let counter = counted([1.0 / 120, 5.0, 1.0 / 120])
+    XCTAssertEqual(counter.totals[.stream]?.frames, 2)
+    XCTAssertEqual(counter.totals[.stream]?.over, [0, 0, 0])
+  }
+
+  func testEachFrameGoesToThePhaseItEndsIn() {
+    var counter = FrameCounter()
+    counter.frame(at: 0, phase: .idle)
+    counter.frame(at: 0.040, phase: .fling)
+    counter.frame(at: 0.048, phase: .streamFling)
+    XCTAssertEqual(counter.totals[.fling]?.over, [1, 1, 0])
+    XCTAssertEqual(counter.totals[.streamFling]?.frames, 1)
+    XCTAssertNil(counter.totals[.idle])
+  }
+
+  func testTheWindowHoldsWhatCameSinceItWasLastTaken() {
+    var counter = counted([0.030, 1.0 / 120])
+    let window = counter.takeWindow()
+    XCTAssertEqual(window.frames, 2)
+    XCTAssertEqual(window.over, [1, 0, 0])
+    XCTAssertEqual(window.seconds, 0.030 + 1.0 / 120, accuracy: 1e-9)
+    XCTAssertEqual(counter.takeWindow(), FrameCounter.Tally())
+    counter.frame(at: 10.05, phase: .idle)
+    XCTAssertEqual(counter.window.frames, 1)
+    XCTAssertEqual(counter.totals[.stream]?.frames, 2, "the totals are kept")
+  }
+}

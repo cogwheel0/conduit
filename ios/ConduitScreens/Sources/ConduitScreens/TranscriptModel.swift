@@ -1,0 +1,448 @@
+import ConduitProtocol
+import Foundation
+
+/// One row of the measuring transcript: a question, or an answer.
+public struct TranscriptRow: Equatable, Sendable, Identifiable {
+  public enum Kind: Equatable, Sendable { case question, answer }
+
+  public enum Part: Equatable, Sendable {
+    /// The user's words, as typed.
+    case plain(String)
+    /// Answer markdown, as the wire promises it.
+    case markdown(String)
+    /// Something this stage does not draw, named in a plain line.
+    case note(String)
+  }
+
+  public var id: String
+  public var kind: Kind
+  public var parts: [Part]
+  /// The model name the row shows above it, when the core's grouping rule
+  /// says it shows one.
+  public var header: String?
+  /// Whether the row ends its response and carries the action bar.
+  public var ownsBar: Bool
+  /// An answer still streaming, or ended and not yet read back stored.
+  public var live: Bool
+}
+
+/// The app's open chat as the measuring transcript shows it: opened with
+/// `chats.open` and `chats.get`, its answers streamed through `TurnFrames`,
+/// following the app as it opens another chat or the chat gets another id.
+/// The first client of #1484's open chat and #1496's new-only frames.
+@MainActor
+public final class TranscriptModel {
+  public enum Status: Equatable, Sendable {
+    case starting
+    /// The app shows a new chat that has no answer yet.
+    case newChat
+    case loading
+    case ready
+    case failed(ErrorCode)
+  }
+
+  /// For measuring: when each step of opening the chat ended, and each
+  /// answer's start and end.
+  public enum Milestone: Equatable, Sendable {
+    case opened
+    case subscribed
+    case fetched(messages: Int)
+    case started(String)
+    case ended(String)
+  }
+
+  /// An answer while it streams, and after its end until the stored copy
+  /// holds it finished.
+  public struct Live: Equatable, Sendable {
+    public var model: String?
+    public var blocks: [MessageBlockDto]?
+    public var text: String?
+    /// The answer's text from its end (`turn.completed`, or what had
+    /// streamed when it failed), never from its last frame.
+    public var finalText: String?
+    public var ended = false
+    public var failure: String?
+  }
+
+  public private(set) var status: Status = .starting
+  /// The chat followed; nil for a new chat.
+  public private(set) var chatId: String?
+  public private(set) var rows: [TranscriptRow] = []
+  public private(set) var live: [String: Live] = [:]
+  /// Told when rows come or go, or the chat changes.
+  public var onRows: (() -> Void)?
+  /// Told when a live answer's content changed, by its id: only its row.
+  public var onLive: ((String) -> Void)?
+  public var onMilestone: ((Milestone) -> Void)?
+
+  private let client: ScreenHostClient
+  private let retryDelay: Duration
+  private let sleep: @Sendable (Duration) async -> Void
+  private var token: AnyObject?
+  private var stopped = false
+  /// Bumped by each change of the chat followed: replies asked before one
+  /// are out of date.
+  private var revision = 0
+  /// Server ids given while `chats.open` is out, old id to new.
+  private var remapsWhileAsking: [String: String]?
+  /// The host keeps the last subscription to reach it, so one goes out at a
+  /// time, the next after its reply.
+  private var subscriptionsWanted = 0
+  private var subscribing = false
+  /// The chat changed since it was last read: read it after subscribing.
+  private var readAfterSubscribing = false
+  private var reading = false
+  private var readAgain = false
+  private var frames = TurnFrames()
+  /// Answers out of step since a reset was last asked for: asked once.
+  private var awaitingReset: Set<String> = []
+  private var stored: [ChatMessageDto] = []
+  private var hasOlder = false
+  /// Live answers in the order they started, for those not stored yet.
+  private var liveOrder: [String] = []
+  private var rowIndex: [String: Int] = [:]
+  private static let tries = 3
+
+  public init(
+    client: ScreenHostClient,
+    retryDelay: Duration = .milliseconds(500),
+    sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+  ) {
+    self.client = client
+    self.retryDelay = retryDelay
+    self.sleep = sleep
+  }
+
+  /// Follows the app's open chat from now on, across new sessions.
+  public func start() async {
+    stopped = false
+    if token == nil { token = client.watch { [weak self] event in self?.take(event) } }
+    await follow()
+  }
+
+  /// Lets go of the chat: subscribes to nothing and holds nothing, so
+  /// what is measured after it carries no copy of the chat here.
+  public func stop() async {
+    stopped = true
+    token = nil
+    forget()
+    rows = []
+    rowIndex = [:]
+    revision += 1
+    chatId = nil
+    await subscribe(revision: revision)
+  }
+
+  /// Sends `text` in the app's open chat, as the app's composer would.
+  public func send(_ text: String) async throws {
+    _ = try await client.call(
+      Methods.TurnsSend.self, SendTurn(chatId: chatId, text: text, openChat: true))
+  }
+
+  // MARK: Following
+
+  private func follow() async {
+    revision += 1
+    let asked = revision
+    for attempt in 1...Self.tries {
+      remapsWhileAsking = [:]
+      do {
+        let open = try await client.call(Methods.ChatsOpen.self)
+        guard asked == revision, !stopped else { return }
+        var chatId = open.chatId
+        while let id = chatId, let moved = remapsWhileAsking?.removeValue(forKey: id) {
+          chatId = moved
+        }
+        remapsWhileAsking = nil
+        onMilestone?(.opened)
+        if chatId != self.chatId {
+          forget()
+          stored = []
+        }
+        self.chatId = chatId
+        readAfterSubscribing = true
+        await subscribe(revision: asked)
+        return
+      } catch {
+        guard asked == revision, !stopped else { return }
+        remapsWhileAsking = nil
+        guard attempt < Self.tries else {
+          status = .failed((error as? RpcError)?.code ?? .internal)
+          onRows?()
+          return
+        }
+        await sleep(retryDelay)
+        guard asked == revision, !stopped else { return }
+      }
+    }
+  }
+
+  /// Follows `chatId` from now on, with nothing kept of the chat left.
+  private func move(to chatId: String?) {
+    revision += 1
+    remapsWhileAsking = nil
+    forget()
+    stored = []
+    self.chatId = chatId
+    status = chatId == nil ? .newChat : .loading
+    rebuild()
+    readAfterSubscribing = true
+    let asked = revision
+    Task { await self.subscribe(revision: asked) }
+  }
+
+  /// Subscribes to the chat followed now (nothing once stopped). Only the
+  /// latest change subscribes: tasks need not run in order.
+  private func subscribe(revision asked: Int) async {
+    guard asked == revision else { return }
+    subscriptionsWanted += 1
+    guard !subscribing else { return }
+    subscribing = true
+    var sent: Int
+    repeat {
+      sent = subscriptionsWanted
+      let scopes = stopped ? [] : chatId.map { [$0] } ?? []
+      _ = try? await client.call(Methods.EventsSubscribe.self, EventSubscription(scopes: scopes))
+    } while sent != subscriptionsWanted
+    subscribing = false
+    guard !stopped, readAfterSubscribing else { return }
+    readAfterSubscribing = false
+    onMilestone?(.subscribed)
+    if chatId == nil {
+      status = .newChat
+      rebuild()
+    } else {
+      // Read after subscribing: an answer that ends in between is in the
+      // stored copy.
+      read()
+    }
+  }
+
+  /// Reads the stored copy: one read out, and one more waiting at most.
+  private func read() {
+    guard chatId != nil, !stopped else { return }
+    if reading {
+      readAgain = true
+      return
+    }
+    reading = true
+    Task {
+      repeat {
+        readAgain = false
+        let asked = revision
+        guard let id = chatId, !stopped else { break }
+        do {
+          let result = try await client.call(Methods.ChatsGet.self, ChatRef(id: id))
+          guard asked == revision, !stopped else { continue }
+          apply(result.chat)
+        } catch {
+          guard asked == revision, !stopped, stored.isEmpty else { continue }
+          status = .failed((error as? RpcError)?.code ?? .internal)
+          onRows?()
+        }
+      } while readAgain && !stopped
+      reading = false
+    }
+  }
+
+  private func apply(_ detail: ChatDetail?) {
+    stored = detail?.messages.filter { $0.role == "user" || $0.role == "assistant" } ?? []
+    hasOlder = detail?.hasOlder ?? false
+    // An ended answer the stored copy holds finished is drawn from it.
+    for message in stored where !message.streaming && live[message.id]?.ended == true {
+      live[message.id] = nil
+    }
+    status = .ready
+    onMilestone?(.fetched(messages: detail?.messages.count ?? 0))
+    rebuild()
+  }
+
+  private func forget() {
+    frames.removeAll()
+    awaitingReset = []
+    live = [:]
+    liveOrder = []
+  }
+
+  // MARK: Events
+
+  private func take(_ event: HostConnectionEvent) {
+    guard !stopped else { return }
+    switch event {
+    // A new session holds no subscription, and has sent no frame.
+    case .connected:
+      forget()
+      rebuild()
+      Task { await self.follow() }
+    case .event(_, .success(let event)):
+      take(event)
+    default:
+      break
+    }
+  }
+
+  private func take(_ event: ConduitEvent) {
+    switch event {
+    // Only the chat followed: another's events can still arrive until the
+    // host has taken the new subscription.
+    case .turnStarted(let e) where e.chatId == chatId:
+      frames.forget([e.messageId] + e.companionIds)
+      awaitingReset.subtract([e.messageId] + e.companionIds)
+      live[e.messageId] = Live(model: e.model)
+      liveOrder.append(e.messageId)
+      onMilestone?(.started(e.messageId))
+      rebuild()
+      // The question is in the stored copy.
+      read()
+    case .turnDelta(let e) where e.chatId == chatId:
+      guard took(frames.apply(e), e.messageId) else { return }
+      live[e.messageId, default: Live()].text = frames.text(e.messageId)
+      changed(e.messageId)
+    case .turnBlocks(let e) where e.chatId == chatId:
+      guard took(frames.apply(e), e.messageId) else { return }
+      live[e.messageId, default: Live()].blocks = frames.blocks(e.messageId)
+      changed(e.messageId)
+    case .turnCompleted(let e) where e.chatId == chatId:
+      end(e.messageId) { $0.finalText = e.text }
+    case .turnFailed(let e) where e.chatId == chatId:
+      end(e.messageId) {
+        $0.failure = e.code
+        $0.finalText = e.partialText
+        if $0.text == nil { $0.text = e.partialText }
+      }
+    // Unscoped: a fallback for a lost end. A held answer is gone; the
+    // stored copy shows the question waiting.
+    case .turnFinished(let e) where e.chatId == chatId:
+      if e.held {
+        live[e.messageId] = nil
+        rebuild()
+        read()
+      } else if live[e.messageId]?.ended == false {
+        end(e.messageId) { if !e.ok { $0.failure = e.code ?? "failed" } }
+      }
+    case .chatsChanged(let e) where e.chatId == nil || e.chatId == chatId:
+      read()
+    case .chatsOpenChanged(let open):
+      move(to: open.chatId)
+    // While `chats.open` is out its reply decides the chat followed: a
+    // server id given meanwhile is kept for it.
+    case .routeRemap(let remap) where remapsWhileAsking != nil:
+      remapsWhileAsking?[remap.fromId] = remap.toId
+    // The app's chat got a new id: the app keeps it open (no
+    // `chats.openChanged`), and its events come under the new id.
+    case .routeRemap(let remap) where chatId != nil && remap.fromId == chatId:
+      chatId = remap.toId
+      let asked = revision
+      Task { await self.subscribe(revision: asked) }
+    default:
+      break
+    }
+  }
+
+  /// Whether a frame was taken. The first out of step for an answer asks
+  /// for a reset: subscribing again starts every answer from one.
+  private func took(_ outcome: TurnFrames.Outcome, _ id: String) -> Bool {
+    guard outcome == .outOfStep else {
+      awaitingReset.remove(id)
+      return true
+    }
+    if awaitingReset.insert(id).inserted {
+      let asked = revision
+      Task { await self.subscribe(revision: asked) }
+    }
+    return false
+  }
+
+  private func end(_ id: String, _ update: (inout Live) -> Void) {
+    var answer = live[id] ?? Live()
+    update(&answer)
+    let first = !answer.ended
+    answer.ended = true
+    live[id] = answer
+    frames.forget([id])
+    awaitingReset.remove(id)
+    if first { onMilestone?(.ended(id)) }
+    changed(id)
+    read()
+  }
+
+  /// A live answer's content changed: its row alone, or every row when it
+  /// has none yet.
+  private func changed(_ id: String) {
+    guard let index = rowIndex[id], let answer = live[id] else {
+      if !liveOrder.contains(id) { liveOrder.append(id) }
+      rebuild()
+      onLive?(id)
+      return
+    }
+    rows[index].parts = Self.parts(answer)
+    rows[index].live = true
+    onLive?(id)
+  }
+
+  // MARK: Rows
+
+  private func rebuild() {
+    var built: [TranscriptRow] = []
+    var names: [String?] = []
+    var groupRows: [TranscriptGrouping.Row] = []
+    var storedIds = Set<String>()
+    for message in stored {
+      storedIds.insert(message.id)
+      let isUser = message.role == "user"
+      let answer = live[message.id]
+      built.append(
+        TranscriptRow(
+          id: message.id, kind: isUser ? .question : .answer,
+          parts: isUser ? Self.questionParts(message) : answer.map(Self.parts) ?? Self.parts(message),
+          header: nil, ownsBar: false, live: answer != nil))
+      let name = message.modelName ?? message.model
+      names.append(name)
+      groupRows.append(
+        .init(isUser: isUser, hasVersions: !isUser && !message.versions.isEmpty, displayModelName: name))
+    }
+    for id in liveOrder where !storedIds.contains(id) {
+      guard let answer = live[id] else { continue }
+      built.append(
+        TranscriptRow(
+          id: id, kind: .answer, parts: Self.parts(answer), header: nil, ownsBar: false, live: true))
+      names.append(answer.model)
+      groupRows.append(.init(isUser: false, displayModelName: answer.model))
+    }
+    let placements = TranscriptGrouping.resolve(groupRows, followsUnloadedRows: hasOlder)
+    for index in built.indices {
+      built[index].ownsBar = placements[index].bar
+      if placements[index].header, built[index].kind == .answer {
+        built[index].header = names[index] ?? ""
+      }
+    }
+    rows = built
+    rowIndex = Dictionary(uniqueKeysWithValues: built.enumerated().map { ($1.id, $0) })
+    onRows?()
+  }
+
+  static func questionParts(_ message: ChatMessageDto) -> [TranscriptRow.Part] {
+    var parts: [TranscriptRow.Part] = [.plain(message.content)]
+    if !message.files.isEmpty { parts.append(.note("\(message.files.count) files (not drawn in M1)")) }
+    return parts
+  }
+
+  static func parts(_ message: ChatMessageDto) -> [TranscriptRow.Part] {
+    if message.blocks.isEmpty { return message.content.isEmpty ? [] : [.markdown(message.content)] }
+    return parts(message.blocks)
+  }
+
+  static func parts(_ answer: Live) -> [TranscriptRow.Part] {
+    if let blocks = answer.blocks { return parts(blocks) }
+    return answer.text.map { [.markdown($0)] } ?? []
+  }
+
+  static func parts(_ blocks: [MessageBlockDto]) -> [TranscriptRow.Part] {
+    blocks.map { block in
+      switch block.kind {
+      case .text, .alert: .markdown(block.markdown ?? "")
+      default: .note("\(block.kind.rawValue) (not drawn in M1)")
+      }
+    }
+  }
+}

@@ -117,24 +117,29 @@ public protocol RpcTransport: Sendable {
 ///
 /// `signposter` takes two intervals per reply, for measuring: `rpc.parse`,
 /// reading a frame into a `JSONValue`, and `rpc.decode`, that value into the
-/// method's result.
+/// method's result. `meter` counts the same, and every event frame's bytes.
 public actor RpcClient {
   public typealias EventHandler = @Sendable (EventEnvelope, Result<ConduitEvent, Error>) -> Void
 
   private let transport: RpcTransport
   private let onEvent: EventHandler?
   private let signposter: OSSignposter
+  private let meter: WireMeter?
   private var nextId: Int64 = 1
   private var pending: [Int64: CheckedContinuation<JSONValue, Error>] = [:]
+  /// For `meter`: each reply's bytes and parse time, until its call takes it.
+  private var replyFrames: [Int64: (bytes: Int, parse: Duration)] = [:]
 
   public init(
     transport: RpcTransport,
     onEvent: EventHandler? = nil,
-    signposter: OSSignposter = .disabled
+    signposter: OSSignposter = .disabled,
+    meter: WireMeter? = nil
   ) {
     self.transport = transport
     self.onEvent = onEvent
     self.signposter = signposter
+    self.meter = meter
   }
 
   /// Calls `method` with `params` and decodes its reply.
@@ -172,6 +177,15 @@ public actor RpcClient {
     let decoding = signposter.beginInterval(
       "rpc.decode", id: signposter.makeSignpostID(), "\(M.name, privacy: .public)")
     defer { signposter.endInterval("rpc.decode", decoding) }
+    let decodeStart = ContinuousClock.now
+    defer {
+      if let meter, let frame = replyFrames.removeValue(forKey: id) {
+        meter.replied(
+          WireMeter.Reply(
+            method: M.name, bytes: frame.bytes, parseSeconds: frame.parse.seconds,
+            decodeSeconds: (ContinuousClock.now - decodeStart).seconds))
+      }
+    }
     do {
       return try result.decode(M.Result.self)
     } catch {
@@ -190,11 +204,14 @@ public actor RpcClient {
   public func receive(_ frame: Data) {
     let parsing = signposter.beginInterval(
       "rpc.parse", id: signposter.makeSignpostID(), "\(frame.count) bytes")
+    let parseStart = ContinuousClock.now
     let parsed = try? JSONDecoder().decode(JSONValue.self, from: frame)
+    let parse = ContinuousClock.now - parseStart
     signposter.endInterval("rpc.parse", parsing)
     guard case .object(let message)? = parsed else { return }
     if message["method"] == nil, let idValue = message["id"] {
       guard case .int(let id) = idValue else { return }
+      if meter != nil, pending[id] != nil { replyFrames[id] = (frame.count, parse) }
       if let error = message["error"] {
         let object = try? error.decode(ErrorObject.self)
         settle(
@@ -211,6 +228,7 @@ public actor RpcClient {
       let params = message["params"],
       let envelope = try? params.decode(EventEnvelope.self)
     else { return }
+    meter?.received(event: envelope.event, bytes: frame.count)
     let event = Result {
       try ConduitEvent.decode(name: envelope.event, payload: .object(envelope.payload))
     }
@@ -230,7 +248,10 @@ public actor RpcClient {
   var waitingCalls: Int { pending.count }
 
   private func settle(_ id: Int64, with result: Result<JSONValue, Error>) {
-    pending.removeValue(forKey: id)?.resume(with: result)
+    guard let continuation = pending.removeValue(forKey: id) else { return }
+    // A call that fails takes no reply frame.
+    if case .failure = result { replyFrames[id] = nil }
+    continuation.resume(with: result)
   }
 }
 
@@ -239,4 +260,11 @@ private struct OutgoingRequest<Params: Encodable>: Encodable {
   let id: Int64
   let method: String
   let params: Params
+}
+
+extension Duration {
+  fileprivate var seconds: Double {
+    let (seconds, attoseconds) = components
+    return Double(seconds) + Double(attoseconds) / 1e18
+  }
 }

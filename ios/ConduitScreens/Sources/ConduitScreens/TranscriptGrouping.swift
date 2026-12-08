@@ -1,0 +1,81 @@
+import Foundation
+
+
+/// The core's grouped-response rule (`resolveAssistantGrouping` in
+/// `packages/conduit_core/lib/features/chat/views/transcript_rows.dart`),
+/// mirrored for the measuring transcript and held to the core's cases
+/// (`test/fixtures/transcript/row_layout.json`): which answer rows name
+/// their model, and which own the action bar.
+public enum TranscriptGrouping {
+  public struct Row: Equatable, Sendable {
+    public var isUser: Bool
+    /// Draws no response of its own (an archived variant, a restored
+    /// decision card): neither breaks a group nor owns its bar.
+    public var isSkipped: Bool
+    public var hasVersions: Bool
+    public var displayModelName: String?
+
+    public init(
+      isUser: Bool, isSkipped: Bool = false, hasVersions: Bool = false, displayModelName: String?
+    ) {
+      self.isUser = isUser
+      self.isSkipped = isSkipped
+      self.hasVersions = hasVersions
+      self.displayModelName = displayModelName
+    }
+  }
+
+  public struct Placement: Equatable, Sendable {
+    public var header: Bool
+    public var bar: Bool
+    /// The rows the bar acts on; empty for user and skipped rows.
+    public var group: [Int]
+  }
+
+  /// A null or blank name never groups: unknown identity is no evidence of
+  /// a shared speaker.
+  static func continues(_ open: String?, _ name: String?) -> Bool {
+    let name = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let open = open?.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let name, !name.isEmpty, let open, !open.isEmpty else { return false }
+    return name == open
+  }
+
+  public static func resolve(_ rows: [Row], followsUnloadedRows: Bool = false) -> [Placement] {
+    var openGroup: String?
+    var lastAnnounced: String?
+    if followsUnloadedRows {
+      lastAnnounced = rows.first { !$0.isUser && !$0.isSkipped }?.displayModelName
+    }
+    var openAction: [Int] = []
+    var groups = Array(repeating: [Int](), count: rows.count)
+    var header = Array(repeating: false, count: rows.count)
+    var bar = Array(repeating: false, count: rows.count)
+    func close() {
+      guard let lastMember = openAction.last else { return }
+      for index in openAction { groups[index] = openAction }
+      bar[lastMember] = true
+      openAction = []
+    }
+    for (index, row) in rows.enumerated() {
+      if row.isUser {
+        close()
+        openGroup = nil
+        continue
+      }
+      if row.isSkipped { continue }
+      let continuesGroup = continues(openGroup, row.displayModelName)
+      header[index] = !continuesGroup && !continues(lastAnnounced, row.displayModelName)
+      if header[index] { lastAnnounced = row.displayModelName }
+      // A versioned row can show another model's version, which this pass
+      // cannot see, so the next answer announces itself.
+      if row.hasVersions { lastAnnounced = nil }
+      openGroup = row.displayModelName
+      if !continuesGroup || row.hasVersions { close() }
+      openAction.append(index)
+      if row.hasVersions { close() }
+    }
+    close()
+    return rows.indices.map { Placement(header: header[$0], bar: bar[$0], group: groups[$0]) }
+  }
+}
