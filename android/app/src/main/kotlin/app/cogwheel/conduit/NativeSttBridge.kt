@@ -1,11 +1,13 @@
 package app.cogwheel.conduit
 
+import android.content.Context
 import android.content.Intent
 import android.media.AudioFormat
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.system.ErrnoException
 import android.system.OsConstants
 import android.speech.RecognitionListener
@@ -778,7 +780,14 @@ class NativeSttBridge internal constructor(
         platformStopRequested = true
         platformRestartJob?.cancel()
         platformRestartJob = null
-        emitError("ANDROID_SPEECH_$error", platformSpeechErrorMessage(error), platformEngineName)
+        val powerManager =
+            activity.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val code = NativeSttLanguagePolicy.platformErrorCode(
+            error = error,
+            usesOnDeviceRecognizer = usesSystemOnDeviceRecognizer(platformAllowOnlineFallback),
+            isPowerSaveMode = powerManager?.isPowerSaveMode == true
+        )
+        emitError(code, platformSpeechErrorMessage(error), platformEngineName)
         emitDone(platformEngineName)
     }
 
