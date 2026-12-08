@@ -1148,6 +1148,17 @@ void main() {
             .map((e) => e.event),
         isEmpty,
       );
+
+      // The app keeps the chat open: its next answer is told to the window
+      // that still shows it.
+      expect(openInApp()?.id, chatId);
+      await sendInApp('Once more');
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnCompleted &&
+            e.payload['chatId'] == chatId &&
+            e.payload['messageId'] != messageId,
+      );
     });
   });
 }
