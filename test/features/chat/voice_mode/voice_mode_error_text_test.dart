@@ -25,13 +25,19 @@ void main() {
           .equals(en.voiceCallStartTimeout);
       check(text(ChatVoiceModeError.noSpeech, 'raw'))
           .equals(en.voiceCallNoSpeech);
+      check(text(ChatVoiceModeError.onDeviceSttPowerSave, 'raw'))
+          .equals(en.voiceCallPowerSaveBlocked);
 
       check(text(ChatVoiceModeError.microphoneDenied, 'raw', german: true))
           .equals(de.microphonePermissionDenied);
       check(text(ChatVoiceModeError.timeout, 'raw', german: true))
           .equals(de.voiceCallStartTimeout);
+      check(text(ChatVoiceModeError.onDeviceSttPowerSave, 'raw', german: true))
+          .equals(de.voiceCallPowerSaveBlocked);
       check(de.voiceCallStartTimeout)
           .not((it) => it.equals(en.voiceCallStartTimeout));
+      check(de.voiceCallPowerSaveBlocked)
+          .not((it) => it.equals(en.voiceCallPowerSaveBlocked));
     });
 
     test('shows text meant for the user as it is', () {

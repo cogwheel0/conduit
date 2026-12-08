@@ -1,5 +1,9 @@
 targets:
   $default:
+    sources:
+      - lib/**
+      - $package$
+      - pubspec.yaml
     builders:
       json_serializable:
         options:

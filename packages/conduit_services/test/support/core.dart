@@ -62,6 +62,7 @@ Future<CoreRuntime> startTestCore(
     for (final box in boxes) {
       await box.close();
     }
+    PreferencesStore.debugReset();
   }
 
   Future<Box<dynamic>> open(String name) async {

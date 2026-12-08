@@ -498,7 +498,13 @@ class VoiceInputService implements VoiceModeInput {
           ? 'Speech recognition failed'
           : message,
     );
-    _reportRecognitionError(error is NativeSttException ? error : exception);
+    final reported = switch (error) {
+      NativeSttException(code: 'ANDROID_SPEECH_POWER_SAVE') =>
+        VoiceInputPowerSaveException(error.toString()),
+      NativeSttException() => error,
+      _ => exception,
+    };
+    _reportRecognitionError(reported);
     unawaited(_stopListening());
   }
 
