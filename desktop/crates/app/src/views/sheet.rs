@@ -25,7 +25,7 @@ use gpui_kit::{
     WindowBounds, WindowKind, WindowOptions, div, point, px, size,
 };
 
-use crate::actions::CloseWindow;
+use crate::actions::{CloseWindow, SettingsChoice};
 
 /// The body's inset from the sheet's edges.
 pub const PADDING: f32 = 20.;
@@ -58,6 +58,15 @@ pub trait SheetBody: Render + Sized + 'static {
     fn busy(&self, cx: &App) -> bool {
         let _ = cx;
         false
+    }
+
+    /// A pick from one of the body's menus ([`SettingsChoice`]). The sheet
+    /// listens for it on its own root, which holds both the body and the
+    /// footer, so a pick reaches the body whatever has focus in the sheet
+    /// (a footer button, say: a native menu sends its pick from the
+    /// window's focus, and a click on a pop-up takes none).
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = (choice, window, cx);
     }
 
     /// The buttons along the sheet's bottom edge, which stay put while the
@@ -960,6 +969,7 @@ impl<V: SheetBody> Render for SheetHost<V> {
         let body = self.body.clone();
         let cancel_body = self.body.clone();
         let (esc_body, stop_body) = (self.body.clone(), self.body.clone());
+        let choice_body = self.body.clone();
         div()
             .id("sheet")
             .role(Role::Dialog)
@@ -994,6 +1004,9 @@ impl<V: SheetBody> Render for SheetHost<V> {
                     body.update(cx, |b, cx| b.cancel(window, cx));
                     cx.stop_propagation();
                 }
+            })
+            .on_action(move |a: &SettingsChoice, window, cx| {
+                choice_body.update(cx, |b, cx| b.choose(a, window, cx));
             })
             // ⌘W in a sheet cancels it (the window under it stays).
             .on_action(move |_: &CloseWindow, window, cx| {

@@ -16,9 +16,7 @@ use conduit_components::views::kit::{Button, setting_row};
 use conduit_protocol::{HermesGatewayModelChoiceDto, HermesGatewayTaskDto, HermesTaskRouteDto};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
-use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, FocusHandle, SharedString, Subscription, Window, div, px,
-};
+use gpui_kit::{AnyElement, App, AsyncApp, Context, SharedString, Subscription, Window, div, px};
 
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -26,7 +24,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::hermes_admin::Opened;
 use crate::stores::hermes_agent_settings::Section;
-use crate::stores::hermes_tasks::{TASK_EFFORTS, TaskEdit, TasksEnded};
+use crate::stores::hermes_tasks::{TASK_EFFORTS, TaskEdit, TasksEnded, TasksNotice};
 use crate::views::sheet::{self, SheetBody};
 
 use super::controls::{Choice, popup, popup_menu, value};
@@ -126,13 +124,8 @@ pub fn reset_from_stale(stores: &Stores, drawn: &Opened, window: &mut Window, cx
 /// was drawn under.
 pub fn open_sheet(stores: &Stores, drawn: &Opened, window: &mut Window, cx: &mut App) {
     let (stores, drawn) = (stores.clone(), drawn.clone());
-    // The sheet focuses its own root, which listens for its menus' picks:
-    // a native menu sends them from the window's focus, and a click on a
-    // pop-up takes none.
-    sheet::open(window, WIDTH, cx, move |window, cx| {
-        let body = TasksSheet::new(stores, drawn, cx);
-        window.focus(&body.focus, cx);
-        body
+    sheet::open(window, WIDTH, cx, move |_, cx| {
+        TasksSheet::new(stores, drawn, cx)
     });
 }
 
@@ -195,7 +188,6 @@ pub struct TasksSheet {
     /// The connection and profile it was opened for: it closes once
     /// another is in use.
     drawn: Opened,
-    focus: FocusHandle,
     _admin: Subscription,
 }
 
@@ -212,7 +204,6 @@ impl TasksSheet {
         Self {
             stores,
             drawn,
-            focus: cx.focus_handle(),
             _admin: admin,
         }
     }
@@ -333,7 +324,7 @@ impl Render for TasksSheet {
         let mut rows = vec![];
         // How the last change ended: under its task's row, so it says which
         // task it is about; above the list for Use Main Model for All.
-        if let Some(n) = notice.as_ref().filter(|n| n.task.is_none()) {
+        if let Some(n) = notice.as_ref().filter(|n| notice_above(n, &tasks)) {
             let title = l.desktop_hermes_background_tasks();
             rows.push(note(notice_text(&n.notice, &title, &l), cx));
         }
@@ -346,15 +337,11 @@ impl Render for TasksSheet {
         }
         div()
             .id("hermes-background-tasks")
-            .track_focus(&self.focus)
             .w_full()
             .flex()
             .flex_col()
             .gap(px(12.))
             .text_size(px(t.metrics.control))
-            .on_action(
-                cx.listener(|this, a: &SettingsChoice, window, cx| this.on_choice(a, window, cx)),
-            )
             .child(
                 div()
                     .text_size(px(t.metrics.body + 2.))
@@ -377,6 +364,10 @@ impl Render for TasksSheet {
 }
 
 impl SheetBody for TasksSheet {
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_choice(choice, window, cx);
+    }
+
     /// A change of a task is out: its outcome is said in this sheet, so
     /// Esc waits for it and Quit beeps (the request would go with the app).
     fn busy(&self, cx: &App) -> bool {
@@ -426,6 +417,16 @@ impl SheetBody for TasksSheet {
                 .into_any_element(),
         )
     }
+}
+
+/// Whether the last change's notice is said above the list: one about
+/// every task, or about a task the list no longer has (said there rather
+/// than lost); one about a task shown goes under its row.
+fn notice_above(notice: &TasksNotice, tasks: &[HermesGatewayTaskDto]) -> bool {
+    notice
+        .task
+        .as_ref()
+        .is_none_or(|key| !tasks.iter().any(|t| &t.task == key))
 }
 
 /// A task's model menu: the item for no model of its own (`main`, what the
@@ -977,6 +978,21 @@ mod tests {
         });
     }
 
+    /// A notice about every task, or about a task no longer listed, is said
+    /// above the list; one about a task shown, under its row.
+    #[test]
+    fn a_notice_is_said_where_its_task_is() {
+        use crate::stores::hermes_default_model::ModelNotice;
+        let listed = tasks().tasks;
+        let about = |task: Option<&str>| TasksNotice {
+            task: task.map(str::to_string),
+            notice: ModelNotice::ChangedElsewhere,
+        };
+        assert!(notice_above(&about(None), &listed));
+        assert!(notice_above(&about(Some("synthetic_gone")), &listed));
+        assert!(!notice_above(&about(Some("vision")), &listed));
+    }
+
     /// Use Main Model for All asks first: Cancel sends nothing, Yes sends
     /// once, with the tasks shown.
     #[gpui_kit::test]
@@ -1112,10 +1128,11 @@ mod tests {
     }
 
     /// A pick from a task's menu reaches the sheet the way a native menu
-    /// sends it: dispatched on the sheet's window, from the focus the sheet
-    /// opened with (a click on a pop-up takes no focus).
+    /// sends it: dispatched on the sheet's window from its focus, here the
+    /// sheet host's own, outside the body as a footer button is (a click
+    /// on a pop-up takes no focus).
     #[gpui_kit::test]
-    fn a_menu_pick_reaches_the_sheet_from_its_own_focus(cx: &mut TestAppContext) {
+    fn a_menu_pick_reaches_the_sheet_from_focus_outside_its_body(cx: &mut TestAppContext) {
         let (daemon, stores) = setup(cx);
         let (drawn, vcx) = open_over(&stores, cx);
         let window = vcx

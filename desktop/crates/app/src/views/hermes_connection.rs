@@ -1395,6 +1395,10 @@ fn profiles_issue_text(issue: &str, l: &L10n) -> String {
 }
 
 impl SheetBody for HermesConnectionSheet {
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_choice(choice, window, cx);
+    }
+
     /// A save, test, activation or sign-in is out: set when one starts and
     /// cleared only when it ends (an edit clears the note, never this).
     fn busy(&self, _: &App) -> bool {
@@ -1782,9 +1786,6 @@ impl Render for HermesConnectionSheet {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .on_action(
-                cx.listener(|this, a: &SettingsChoice, window, cx| this.on_choice(a, window, cx)),
-            )
             .on_key_down(cx.listener(|this, e: &gpui_kit::KeyDownEvent, window, cx| {
                 let k = &e.keystroke;
                 if k.key == "enter"
