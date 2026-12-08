@@ -7,6 +7,7 @@ import '../../core/services/native_sheet_bridge.dart';
 import '../theme/theme_extensions.dart';
 import 'adaptive_selection_sheet.dart';
 import 'conduit_components.dart';
+import 'platform_ui/platform_ui.dart' show popupAnchorOf;
 
 /// Asks for a calendar day, in the picker the platform expects: the native
 /// sheet on iOS (a Cupertino wheel when it cannot be shown), and the Material
@@ -32,6 +33,7 @@ Future<DateTime?> showAdaptiveDatePicker(
   if (!context.usesCupertinoChrome) {
     final picked = await showDatePicker(
       context: context,
+      anchorPoint: popupAnchorOf(context),
       initialDate: initialDay,
       firstDate: firstDay,
       lastDate: lastDay,
@@ -90,6 +92,7 @@ Future<TimeOfDay?> showAdaptiveTimePicker(
   if (!context.usesCupertinoChrome) {
     return showTimePicker(
       context: context,
+      anchorPoint: popupAnchorOf(context),
       initialTime: initial,
       helpText: title,
     );

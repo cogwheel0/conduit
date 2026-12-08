@@ -70,6 +70,7 @@ pub fn component_strings(l: &L10n) -> Strings {
         settings_sections: s(l.desktop_settings_sections()),
         palette_choice: s(l.desktop_palette()),
         accounts: s(l.accounts_title()),
+        account: s(l.account()),
         active: s(l.accounts_active()),
         switch: s(l.accounts_switch()),
         sign_in_again: s(l.desktop_sign_in_again()),

@@ -978,6 +978,11 @@ impl Render for MainWindow {
                     }
                 }),
             )
+            .on_action(cx.listener(
+                |this, a: &crate::views::account_menu::AccountMenuPick, window, cx| {
+                    crate::views::account_menu::run(&this.stores, a, window, cx);
+                },
+            ))
             .on_action(
                 cx.listener(|_, _: &crate::actions::OpenHermesSettings, _, cx| {
                     crate::open_settings(Some(crate::views::settings::Tab::Hermes), cx);
