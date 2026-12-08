@@ -230,6 +230,49 @@ void main() {
       );
     });
 
+    test('a host with no app of its own, as the desktop\'s daemon, refuses '
+        'the app\'s open chat and changes nothing', () async {
+      final chatId = await chatOpenInApp('first');
+      final transcript = runtime.container.read(chatMessagesProvider);
+      final asked = provider.requests.length;
+      final daemon = TurnsService(runtime.container, events);
+      addTearDown(daemon.dispose);
+      final toldBefore = heard.length;
+      final unsupported = throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.unsupported,
+        ),
+      );
+
+      expect(daemon.openChat, unsupported);
+      await expectLater(
+        daemon.send(
+          SendTurn(
+            chatId: chatId,
+            model: model,
+            text: 'From the Mac',
+            openChat: true,
+          ),
+        ),
+        unsupported,
+      );
+      await expectLater(
+        daemon.send(SendTurn(model: model, text: 'A new one', openChat: true)),
+        unsupported,
+      );
+
+      expect(openInApp()!.id, chatId);
+      expect(runtime.container.read(chatMessagesProvider), transcript);
+      expect(
+        runtime.container.read(chatSessionRegistryProvider).scopes,
+        isEmpty,
+      );
+      expect(provider.requests, hasLength(asked));
+      expect(heard.skip(toldBefore), isEmpty);
+    });
+
     test('opening another chat in the app ends what a window showing the '
         'last one is sent', () async {
       final other = await chatOpenInApp('another chat');
