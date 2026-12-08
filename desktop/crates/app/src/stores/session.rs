@@ -920,6 +920,7 @@ pub(crate) mod tests {
             window_kind: conduit_protocol::WindowKind::Main,
             locale: "en".into(),
             time_zone: None,
+            features: None,
         }
     }
 

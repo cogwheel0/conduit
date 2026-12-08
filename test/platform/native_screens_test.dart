@@ -135,6 +135,10 @@ void main() {
         routeChangeClosesNativeScreen(to('/chat')),
       ).isTrue();
       check(routeChangeClosesNativeScreen(to('/chat', restore))).isFalse();
+      check(
+        because: 'the router reporting the page it shows',
+        routeChangeClosesNativeScreen(to('/chat', <Object?, Object?>{})),
+      ).isFalse();
     });
 
     test('dismisses only while a screen is up', () async {

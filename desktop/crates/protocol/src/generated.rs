@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.131.0";
+pub const PROTOCOL_VERSION: &str = "1.132.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8474,6 +8474,10 @@ pub struct HandshakeRequest {
     /// server, as Open WebUI's web app does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_zone: Option<String>,
+    /// `ConduitFeatures` this client asks for. A name the host does not know
+    /// is ignored; `HandshakeResponse.features` says which it honours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub features: Option<Vec<String>>,
 }
 
 /// Filesystem locations the daemon owns, echoed so the UI can show them in
@@ -8509,6 +8513,10 @@ pub struct HandshakeResponse {
     /// yet, so the UI can route straight to onboarding without a round trip.
     #[serde(default)]
     pub needs_onboarding: bool,
+    /// The `HandshakeRequest.features` this host honours for the session;
+    /// absent when the client asked for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub features: Option<Vec<String>>,
 }
 
 /// The Hermes Agent connection as settings show it. Secrets are never
@@ -17207,12 +17215,51 @@ pub struct TurnStarted {
     pub companion_ids: Vec<String>,
 }
 
+/// What a session that asked for `ConduitFeatures.turnDeltaAppend` is sent
+/// in place of a whole text: the text continues at `offset` with `text`.
+///
+/// Offsets count UTF-16 code units (Dart's `String.length`, Swift's `utf16`).
+/// Without `held`, `offset` is exactly what the client holds for that
+/// answer, or 0, which replaces everything held. A cut never falls inside a
+/// surrogate pair.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextAppend {
+    pub offset: i64,
+    pub text: String,
+    /// Set when what follows `offset` changed (a parser closing a code fence
+    /// it has not seen closed yet, a rewritten tail): exactly what the client
+    /// holds, of which it keeps the first `offset`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<i64>,
+}
+
+/// What a session that asked for `ConduitFeatures.turnDeltaAppend` is sent
+/// in place of a whole block list (`TurnBlocks.change`).
+///
+/// The client keeps the first `from` blocks it holds and drops the rest.
+/// With `grow`, block `from` is the `text` block it held there, its
+/// `markdown` continued as `TextAppend` says. Then `blocks` follow. `from`
+/// 0 without `grow` replaces everything held.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlocksChange {
+    pub from: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grow: Option<TextAppend>,
+    #[serde(default)]
+    pub blocks: Vec<MessageBlockDto>,
+}
+
 /// Payload of `turn.delta`.
 ///
 /// Coalesced by the daemon to at most 60 Hz. `text` is the *whole* content so
 /// far rather than the increment: a renderer that missed a frame would
 /// otherwise have to ask for a resync, and the string is cheap next to the
 /// markdown parse that follows it.
+///
+/// A session that asked for `ConduitFeatures.turnDeltaAppend` gets `append`
+/// on every frame instead, and `text` empty.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnDelta {
@@ -17222,6 +17269,9 @@ pub struct TurnDelta {
     /// Reasoning content, when the model emits it separately.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<String>,
+    /// Only for a session that asked for `ConduitFeatures.turnDeltaAppend`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub append: Option<TextAppend>,
 }
 
 /// Payload of `turn.blocks`: the answer so far, parsed.
@@ -17248,6 +17298,11 @@ pub struct TurnBlocks {
     /// null when the turn has not touched it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tasks: Option<Vec<ChatTaskDto>>,
+    /// Only for a session that asked for `ConduitFeatures.turnDeltaAppend`,
+    /// on every frame, with `blocks` empty. `artifacts` and `tasks` stay
+    /// whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<BlocksChange>,
 }
 
 /// Payload of `turn.finished`: an answer ended, in whichever chat.
@@ -28779,6 +28834,7 @@ pub mod conformance {
         "AutomationSummary",
         "AutomationTerminals",
         "AutomationToggle",
+        "BlocksChange",
         "BulkChats",
         "BulkChatsResult",
         "CalendarAgenda",
@@ -29367,6 +29423,7 @@ pub mod conformance {
         "TerminalServers",
         "TerminalWatch",
         "TerminalWatching",
+        "TextAppend",
         "ToolCallDto",
         "ToolSummary",
         "TurnBlocks",
@@ -29595,6 +29652,7 @@ pub mod conformance {
             "AutomationSummary" => roundtrip::<super::AutomationSummary>(json),
             "AutomationTerminals" => roundtrip::<super::AutomationTerminals>(json),
             "AutomationToggle" => roundtrip::<super::AutomationToggle>(json),
+            "BlocksChange" => roundtrip::<super::BlocksChange>(json),
             "BulkChats" => roundtrip::<super::BulkChats>(json),
             "BulkChatsResult" => roundtrip::<super::BulkChatsResult>(json),
             "CalendarAgenda" => roundtrip::<super::CalendarAgenda>(json),
@@ -30189,6 +30247,7 @@ pub mod conformance {
             "TerminalServers" => roundtrip::<super::TerminalServers>(json),
             "TerminalWatch" => roundtrip::<super::TerminalWatch>(json),
             "TerminalWatching" => roundtrip::<super::TerminalWatching>(json),
+            "TextAppend" => roundtrip::<super::TextAppend>(json),
             "ToolCallDto" => roundtrip::<super::ToolCallDto>(json),
             "ToolSummary" => roundtrip::<super::ToolSummary>(json),
             "TurnBlocks" => roundtrip::<super::TurnBlocks>(json),

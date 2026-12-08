@@ -5,7 +5,9 @@
 
   /// Follows the chat the app has open (`chats.open`) and records what the
   /// host sends for it, newest last: a check that a native screen hears
-  /// every answer in the app's chat, whoever started it.
+  /// every answer in the app's chat, whoever started it. Each answer is put
+  /// together from its frames (`TurnFrames`), whole or carrying only what is
+  /// new, and its end gives both lengths.
   ///
   /// Each row is also handed to `log`, naming a turn by its order and giving
   /// lengths and codes only: never words, ids or titles.
@@ -19,6 +21,13 @@
       public var textLength: Int?
       /// Blocks of the answer so far (`turn.blocks`).
       public var blocks: Int?
+      /// At an answer's end: its text as put together from the frames, in
+      /// UTF-16 code units, to compare with `textLength`.
+      public var assembled: Int?
+      /// At an answer's end: whether that text is the final one, but for
+      /// the white space either ends with (the host's last streamed text
+      /// can end in a newline its final text drops).
+      public var sameWords: Bool?
       /// The open chat (`chats.open`, `chats.openChanged`); nil for a new
       /// chat.
       public var chatId: String?
@@ -47,6 +56,9 @@
     /// reach it, so one goes out at a time, the next after its reply.
     private var subscriptionsWanted = 0
     private var subscribing = false
+    private var frames = TurnFrames()
+    /// Answers out of step since a reset was last asked for: asked once.
+    private var awaitingReset: Set<String> = []
     private static let limit = 500
 
     public init(client: ScreenHostClient, log: @escaping (String) -> Void) {
@@ -130,8 +142,10 @@
 
     private func take(_ event: HostConnectionEvent) {
       switch event {
-      // A new session holds no subscription.
+      // A new session holds no subscription, and has sent no frame.
       case .connected:
+        frames.removeAll()
+        awaitingReset = []
         Task { await self.follow() }
       case .event(_, .success(let event)):
         take(event)
@@ -145,18 +159,29 @@
       // Only the chat followed: another's events can still arrive until the
       // host has taken the new subscription.
       case .turnStarted(let e) where e.chatId == chatId:
+        frames.forget([e.messageId] + e.companionIds)
         record(Row(event: "turn.started", turn: e.messageId))
       case .turnDelta(let e) where e.chatId == chatId:
-        record(Row(event: "turn.delta", turn: e.messageId, textLength: e.text.utf16.count))
+        guard took(frames.apply(e), "turn.delta", e.messageId) else { return }
+        record(Row(event: "turn.delta", turn: e.messageId, textLength: frames.textLength(e.messageId)))
       case .turnBlocks(let e) where e.chatId == chatId:
-        record(Row(event: "turn.blocks", turn: e.messageId, blocks: e.blocks.count))
+        guard took(frames.apply(e), "turn.blocks", e.messageId) else { return }
+        record(Row(event: "turn.blocks", turn: e.messageId, blocks: frames.blocks(e.messageId)?.count))
       case .turnCompleted(let e) where e.chatId == chatId:
-        record(Row(event: "turn.completed", turn: e.messageId, textLength: e.text.utf16.count))
+        record(
+          Row(
+            event: "turn.completed", turn: e.messageId, textLength: e.text.utf16.count,
+            assembled: frames.textLength(e.messageId),
+            sameWords: frames.text(e.messageId).map { Self.sameWords($0, e.text) }))
+        ended(e.messageId)
       case .turnFailed(let e) where e.chatId == chatId:
         record(
           Row(
             event: "turn.failed", turn: e.messageId, textLength: e.partialText.utf16.count,
+            assembled: frames.textLength(e.messageId),
+            sameWords: frames.text(e.messageId).map { Self.sameWords($0, e.partialText) },
             failure: e.code))
+        ended(e.messageId)
       // Unscoped: every chat's end reaches every session.
       case .turnFinished(let e) where e.chatId == chatId:
         record(
@@ -164,6 +189,9 @@
             event: "turn.finished", turn: e.messageId,
             failure: e.code ?? (e.queued ? "queued" : e.held ? "held" : nil)))
       case .chatsOpenChanged(let open):
+        // The chat left is followed no more: nothing of its answers is kept.
+        frames.removeAll()
+        awaitingReset = []
         move(to: open.chatId)
         record(Row(event: "chats.openChanged", chatId: open.chatId))
       // While `chats.open` is out its reply decides the chat followed, which
@@ -179,6 +207,39 @@
       default:
         break
       }
+    }
+
+    /// Whether a frame was taken. One out of step is recorded, and the first
+    /// for its answer asks for a reset: subscribing again starts every answer
+    /// the session watches from a reset.
+    private func took(_ outcome: TurnFrames.Outcome, _ event: String, _ turn: String) -> Bool {
+      guard outcome == .outOfStep else {
+        awaitingReset.remove(turn)
+        return true
+      }
+      record(Row(event: event, turn: turn, failure: "outOfStep"))
+      if awaitingReset.insert(turn).inserted {
+        let asked = revision
+        Task { await self.subscribe(to: self.chatId, revision: asked) }
+      }
+      return false
+    }
+
+    /// An answer that has ended is held no longer.
+    private func ended(_ turn: String) {
+      frames.forget([turn])
+      awaitingReset.remove(turn)
+    }
+
+    private static func sameWords(_ a: String, _ b: String) -> Bool {
+      func trimmed(_ text: String) -> Substring {
+        var end = text.endIndex
+        while end > text.startIndex, text[text.index(before: end)].isWhitespace {
+          end = text.index(before: end)
+        }
+        return text[..<end]
+      }
+      return trimmed(a) == trimmed(b)
     }
 
     private func record(_ row: Row) {
@@ -197,6 +258,8 @@
       }
       if let length = row.textLength { parts.append("length \(length)") }
       if let blocks = row.blocks { parts.append("blocks \(blocks)") }
+      if let assembled = row.assembled { parts.append("assembled \(assembled)") }
+      if let same = row.sameWords { parts.append(same ? "same" : "differs") }
       if row.event.hasPrefix("chats.") || row.event == "route.remap", row.failure == nil {
         parts.append(row.chatId == nil ? "new chat" : "a chat")
       }

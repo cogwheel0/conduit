@@ -1,0 +1,32 @@
+{
+  "about": "A bot's face when it has no picture: which of the seven shapes is drawn for the shape Hermes names (a blobatar kind as its classic shape, anything else as the circle), the colour it is drawn in (#rrggbb, the bots' violet otherwise), and whether its eyes are the light ones (a colour darker than 0.22 relative luminance). Read by hermes_bot_face_test.dart (hermesBotFace, hermesBotFaceColor, hermesBotFaceIsDark); the native list runs the same cases.",
+  "cases": [
+    {"name": "circle", "shape": "circle", "color": "#8b5cf6", "face": "circle", "rgb": "8b5cf6", "dark": true},
+    {"name": "squircle", "shape": "squircle", "color": "#8b5cf6", "face": "squircle", "rgb": "8b5cf6", "dark": true},
+    {"name": "pill", "shape": "pill", "color": "#14b8a6", "face": "pill", "rgb": "14b8a6", "dark": false},
+    {"name": "triangle", "shape": "triangle", "color": "#f97316", "face": "triangle", "rgb": "f97316", "dark": false},
+    {"name": "hexagon", "shape": "hexagon", "color": "#0ea5e9", "face": "hexagon", "rgb": "0ea5e9", "dark": false},
+    {"name": "cloud", "shape": "cloud", "color": "#ec4899", "face": "cloud", "rgb": "ec4899", "dark": false},
+    {"name": "drop", "shape": "drop", "color": "#eab308", "face": "drop", "rgb": "eab308", "dark": false},
+    {"name": "a blobatar capsule is the pill", "shape": "blobatar:capsule", "color": "#8b5cf6", "face": "pill", "rgb": "8b5cf6", "dark": true},
+    {"name": "a blobatar cloud", "shape": "blobatar:cloud", "color": "#8b5cf6", "face": "cloud", "rgb": "8b5cf6", "dark": true},
+    {"name": "a blobatar droplet is the drop", "shape": "blobatar:droplet", "color": "#8b5cf6", "face": "drop", "rgb": "8b5cf6", "dark": true},
+    {"name": "a blobatar hexagon", "shape": "blobatar:hexagon", "color": "#8b5cf6", "face": "hexagon", "rgb": "8b5cf6", "dark": true},
+    {"name": "a blobatar triangle", "shape": "blobatar:triangle", "color": "#8b5cf6", "face": "triangle", "rgb": "8b5cf6", "dark": true},
+    {"name": "a round blobatar is the circle", "shape": "blobatar:round", "color": "#8b5cf6", "face": "circle", "rgb": "8b5cf6", "dark": true},
+    {"name": "a sun blobatar is the circle", "shape": "blobatar:sun", "color": "#8b5cf6", "face": "circle", "rgb": "8b5cf6", "dark": true},
+    {"name": "another blobatar kind is the squircle", "shape": "blobatar:star", "color": "#8b5cf6", "face": "squircle", "rgb": "8b5cf6", "dark": true},
+    {"name": "a bare blobatar is the squircle", "shape": "blobatar", "color": "#8b5cf6", "face": "squircle", "rgb": "8b5cf6", "dark": true},
+    {"name": "a blobatar's kind is its last part", "shape": "blobatar:v2:capsule", "color": "#8b5cf6", "face": "pill", "rgb": "8b5cf6", "dark": true},
+    {"name": "an unknown shape is the circle", "shape": "star", "color": "#8b5cf6", "face": "circle", "rgb": "8b5cf6", "dark": true},
+    {"name": "black has light eyes", "shape": "circle", "color": "#000000", "face": "circle", "rgb": "000000", "dark": true},
+    {"name": "white in capitals has dark eyes", "shape": "circle", "color": "#FFFFFF", "face": "circle", "rgb": "ffffff", "dark": false},
+    {"name": "just under the line is dark", "shape": "circle", "color": "#818181", "face": "circle", "rgb": "818181", "dark": true},
+    {"name": "just over the line is light", "shape": "circle", "color": "#828282", "face": "circle", "rgb": "828282", "dark": false},
+    {"name": "a colour name is the violet", "shape": "circle", "color": "red", "face": "circle", "rgb": "8b5cf6", "dark": true},
+    {"name": "five digits are the violet", "shape": "circle", "color": "#12345", "face": "circle", "rgb": "8b5cf6", "dark": true},
+    {"name": "a signed number is the violet", "shape": "circle", "color": "#+12345", "face": "circle", "rgb": "8b5cf6", "dark": true},
+    {"name": "a letter past f is the violet", "shape": "circle", "color": "#12345g", "face": "circle", "rgb": "8b5cf6", "dark": true},
+    {"name": "no colour is the violet", "shape": "circle", "color": "", "face": "circle", "rgb": "8b5cf6", "dark": true}
+  ]
+}

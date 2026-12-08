@@ -24,6 +24,7 @@ import 'models_service.dart';
 import 'servers_service.dart';
 import 'settings_service.dart';
 import 'system_service.dart';
+import 'turn_frames.dart';
 import 'turns_service.dart';
 import 'valves_service.dart';
 import 'ui_requests_service.dart';
@@ -257,6 +258,11 @@ class RpcSession {
 
   bool get isHandshakeComplete => _handshake != null;
 
+  /// What this session holds of each answer, when its handshake asked for
+  /// [ConduitFeatures.turnDeltaAppend]; null for every other session, which
+  /// is sent each event as published.
+  TurnFrameCursor? _frames;
+
   /// Questions from the core, shared by every window. Null until the core
   /// is attached, when there is nothing to ask yet.
   UiRequestsService? get _uiRequests => _services().uiRequests;
@@ -404,7 +410,7 @@ class RpcSession {
       // A closed peer still sitting in the bus is a bug, but dropping the
       // event is better than tearing down every other window's fan-out.
       if (_peer.isClosed) return;
-      sendEvent(_peer, envelope);
+      sendEvent(_peer, _frames?.rewrite(envelope) ?? envelope);
     });
 
     _on(ConduitMethodSpecs.systemHandshake, beforeHandshake: true, (request) {
@@ -421,12 +427,25 @@ class RpcSession {
         );
       }
       _handshake = request;
+      final features = request.features
+          ?.where(ConduitFeatures.all.contains)
+          .toSet()
+          .toList();
+      _frames = (features?.contains(ConduitFeatures.turnDeltaAppend) ?? false)
+          ? TurnFrameCursor()
+          : null;
       DebugLogger.info(
         'session $sessionId: ${request.clientName} ${request.clientVersion} '
         '(${request.windowKind.name}, ${request.locale})',
         scope: 'daemon/rpc',
       );
-      return _system.handshake(sessionId: sessionId, request: request);
+      final response = _system.handshake(
+        sessionId: sessionId,
+        request: request,
+      );
+      return features == null
+          ? response
+          : response.then((r) => r.copyWith(features: features));
     });
 
     _on(ConduitMethodSpecs.systemPing, (_) => _system.ping());
@@ -452,6 +471,9 @@ class RpcSession {
           );
         }
       }
+      // Every answer starts again from a reset: what catch-up sends next,
+      // and what a client that lost its place asks for by subscribing again.
+      _frames?.clear();
       final previous = _events.subscribe(sessionId, subscription);
       // A window that opens while a question is waiting sees it too.
       // Otherwise a tool approval asked before the window existed could
@@ -464,7 +486,14 @@ class RpcSession {
       }
       // And a chat already answering, or one whose answer finished before
       // the window could listen: see [TurnsService.catchUp].
-      _turns?.catchUp(sessionId, subscription, alreadySubscribed: previous);
+      // A session that holds each answer from its frames subscribes again to
+      // start them afresh, an answer that ended meanwhile too: for it no
+      // chat counts as watched already.
+      _turns?.catchUp(
+        sessionId,
+        subscription,
+        alreadySubscribed: _frames == null ? previous : const <String>{},
+      );
       // Echo the accepted filter back so the client can assert on what the
       // daemon actually stored rather than on what it hoped it sent.
       return subscription;

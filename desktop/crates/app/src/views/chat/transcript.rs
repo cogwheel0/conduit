@@ -2390,6 +2390,7 @@ mod tests {
                     message_id: "a2".into(),
                     blocks,
                     tasks: None,
+                    change: None,
                 }),
                 cx,
             )
@@ -2516,6 +2517,7 @@ mod tests {
                         message_id: "a2".into(),
                         blocks: snapshot(n),
                         tasks: None,
+                        change: None,
                     }),
                     cx,
                 )
@@ -2914,6 +2916,7 @@ mod tests {
                     message_id: id.into(),
                     blocks,
                     tasks: None,
+                    change: None,
                 }),
                 cx,
             )
@@ -3533,6 +3536,7 @@ mod tests {
                             ..empty_block(MessageBlockKind::Text)
                         }],
                         tasks: None,
+                        change: None,
                     }),
                     cx,
                 )
