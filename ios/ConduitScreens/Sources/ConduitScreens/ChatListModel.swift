@@ -197,9 +197,21 @@ public final class ChatListModel: ObservableObject {
   public var shown: DrawerShown {
     didSet {
       if shown.profileImage != profileImage { profileImage = shown.profileImage }
-      if shown != oldValue { republish() }
+      if hasChats != SidebarHistory.hasChats(oldValue) {
+        if hasChats {
+          if connection == .connected { load() }
+        } else {
+          dropChats()
+        }
+      } else if shown != oldValue {
+        republish()
+      }
     }
   }
+
+  /// Whether there is a chats history: with Hermes as the only backend
+  /// there is no chats list, and nothing here asks for one.
+  private var hasChats: Bool { SidebarHistory.hasChats(shown) }
 
   /// The profile button's image, as Flutter's own button draws it.
   @Published public private(set) var profileImage: Data?
@@ -247,6 +259,9 @@ public final class ChatListModel: ObservableObject {
   private var asks = 0
   /// A pull to refresh is running: folders are asked once it has finished.
   private var pulling = false
+  /// Counts the times the chats history went (`dropChats`): an action or a
+  /// pull begun before one was the gone account's, and says nothing after.
+  private var chatsGone = 0
   /// Counts the pulls that have finished: each makes every answer stale,
   /// those kept aside for a delete in doubt too.
   private var pulls = 0
@@ -340,6 +355,7 @@ public final class ChatListModel: ObservableObject {
     case .event(_, .success(.settingsChanged)):
       Task { await loadPreferences() }
     case .event(_, .success(.syncStatus(let state))):
+      guard hasChats else { break }
       syncEvents += 1
       // A sync that has just ended may have filled what a search reads.
       if sync?.running == true, !state.running { searchAgainSoon() }
@@ -355,6 +371,7 @@ public final class ChatListModel: ObservableObject {
   private func load() {
     Task {
       await loadPreferences()
+      guard hasChats else { return }
       relist()
       await loadSync()
     }
@@ -395,7 +412,7 @@ public final class ChatListModel: ObservableObject {
 
   private func loadSync() async {
     let events = syncEvents
-    guard let client, let state = try? await client.call(Methods.SyncGet.self) else { return }
+    guard let client, hasChats, let state = try? await client.call(Methods.SyncGet.self) else { return }
     if events == syncEvents, sync != state { sync = state }
   }
 
@@ -404,7 +421,7 @@ public final class ChatListModel: ObservableObject {
   /// Lists once the changes that arrive now have all arrived, or once more
   /// after the list on its way.
   private func relist() {
-    guard client != nil else { return }
+    guard client != nil, hasChats else { return }
     listAgain = true
     guard listing == nil else { return }
     listing = Task {
@@ -422,7 +439,7 @@ public final class ChatListModel: ObservableObject {
   }
 
   private func listOnce() async {
-    guard let client else { return }
+    guard let client, hasChats else { return }
     sent += 1
     let request = sent
     do {
@@ -439,7 +456,7 @@ public final class ChatListModel: ObservableObject {
   /// gone (`chats.refresh`), and each open folder's chats asked for again.
   /// Offline, or with no account, the list comes back as this device has it.
   public func refresh() async {
-    guard let client else { return }
+    guard let client, hasChats else { return }
     switch connection {
     case .disconnected(.refused), .disconnected(.handshakeFailed):
       client.reconnect()
@@ -454,7 +471,9 @@ public final class ChatListModel: ObservableObject {
     // Folders are asked once the pull has removed what was deleted
     // elsewhere: a read beside it could answer from the store as it was.
     pulling = true
+    let gone = chatsGone
     let answer = try? await client.call(Methods.ChatsRefresh.self)
+    guard gone == chatsGone else { return }
     pulling = false
     pulls += 1
     for id in reads.keys { makeStale(id) }
@@ -641,6 +660,7 @@ public final class ChatListModel: ObservableObject {
   /// one search (`chats.search`), shown flat in place of the list. An empty
   /// query brings the list back.
   public func search(_ text: String) {
+    guard hasChats else { return }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard trimmed != query else { return }
     query = trimmed
@@ -763,12 +783,14 @@ public final class ChatListModel: ObservableObject {
     guard let client, !trimmed.isEmpty else { return }
     sent += 1
     let request = sent
+    let gone = chatsGone
     do {
       let created = try await client.call(Methods.FoldersCreate.self, CreateFolder(name: trimmed))
+      guard gone == chatsGone else { return }
       show(created.list, answering: request)
       await move(id, to: created.folder.id)
     } catch {
-      failure = .createFolder
+      fail(.createFolder, since: gone)
     }
   }
 
@@ -781,15 +803,16 @@ public final class ChatListModel: ObservableObject {
     guard let client, !trimmed.isEmpty else { return }
     sent += 1
     let request = sent
+    let gone = chatsGone
     do {
       let created = try await client.call(
         Methods.FoldersCreate.self, CreateFolder(name: trimmed, parentId: parentId))
       show(created.list, answering: request)
     } catch {
-      failure = .createFolder
+      fail(.createFolder, since: gone)
       return
     }
-    if let parentId { expandFolder(parentId, of: folders) }
+    if let parentId, gone == chatsGone { expandFolder(parentId, of: folders) }
   }
 
   public func renameFolder(_ id: String, to name: String) async {
@@ -803,11 +826,12 @@ public final class ChatListModel: ObservableObject {
   /// Into folder `parentId`, which opens to show it, or to the top level
   /// with nil. It keeps its own open state, and its chats.
   public func moveFolder(_ id: String, to parentId: String?) async {
+    let gone = chatsGone
     await changeFolder(failing: .moveFolder) { client in
       let answer = try await client.call(Methods.FoldersMove.self, MoveFolder(id: id, parentId: parentId))
       // Opened before the answer shows, so the folder never drops out of
       // view under a closed one, which would forget its chats' read.
-      if let parentId { expandFolder(parentId, of: answer.folders) }
+      if let parentId, gone == chatsGone { expandFolder(parentId, of: answer.folders) }
       return answer
     }
   }
@@ -822,11 +846,14 @@ public final class ChatListModel: ObservableObject {
     let kept = reads
     let filedThen = filed
     let pullsThen = pulls
+    let gone = chatsGone
     departingFolders.insert(id)
     republish()
     let deleted = await changeFolder(failing: .deleteFolder) {
       try await $0.call(Methods.FoldersDelete.self, FolderRef(folderId: id))
     }
+    // The chats went meanwhile: the reads kept here were theirs.
+    guard gone == chatsGone else { return }
     departingFolders.remove(id)
     if !deleted {
       for (folder, var read) in kept where reads[folder] == nil {
@@ -853,11 +880,12 @@ public final class ChatListModel: ObservableObject {
     guard let client else { return false }
     sent += 1
     let request = sent
+    let gone = chatsGone
     do {
       show(try await call(client), answering: request)
       return true
     } catch {
-      failure = failing
+      fail(failing, since: gone)
       return false
     }
   }
@@ -865,24 +893,28 @@ public final class ChatListModel: ObservableObject {
   /// A copy on its server, which then opens as a picked chat does.
   public func duplicate(_ id: String) async {
     guard let client else { return }
+    let gone = chatsGone
     do {
       let copy = try await client.call(Methods.ChatsClone.self, ChatRef(id: id))
+      guard gone == chatsGone else { return }
       await open(chat: copy.chatId)
     } catch {
-      failure = .duplicate
+      fail(.duplicate, since: gone)
     }
   }
 
   public func generateTitle(_ id: String) async {
     guard let client else { return }
     let showing = foldersShowing(id)
+    let gone = chatsGone
     do {
       let generated = try await client.call(Methods.ChatsGenerateTitle.self, ChatRef(id: id))
-      if case .none = generated.outcome { failure = .generateTitleNone }
+      if case .none = generated.outcome { fail(.generateTitleNone, since: gone) }
     } catch {
-      failure = .generateTitle
+      fail(.generateTitle, since: gone)
       return
     }
+    guard gone == chatsGone else { return }
     // A chat the list does not hold changes title only in its folder's read.
     for folder in showing { makeStale(folder) }
     republish()
@@ -921,10 +953,12 @@ public final class ChatListModel: ObservableObject {
     }
     sent += 1
     let request = sent
+    let gone = chatsGone
     let answer: ChatList
     do {
       answer = try await call(client)
     } catch {
+      guard gone == chatsGone else { return }
       if leaves {
         departing.remove(id)
         republish()
@@ -932,6 +966,9 @@ public final class ChatListModel: ObservableObject {
       failure = failing
       return
     }
+    // The chats went meanwhile: nothing of this action is theirs any more,
+    // nor the next account's.
+    guard gone == chatsGone else { return }
     var touched = showing
     if case .moves(let into?) = effect { touched.insert(into) }
     for folder in touched where reads[folder] != nil {
@@ -956,6 +993,47 @@ public final class ChatListModel: ObservableObject {
   }
 
   // MARK: Publishing
+
+  /// The chats history went (the last account signed out): nothing of the
+  /// list stays to show should it come back, and every answer on its way,
+  /// a failure too, is dropped.
+  private func dropChats() {
+    chatsGone += 1
+    pulling = false
+    departing = []
+    departingFolders = []
+    sent += 1
+    shownAnswer = sent
+    syncEvents += 1
+    searches += 1
+    searching?.cancel()
+    searching = nil
+    pagingRun += 1
+    list = nil
+    reads = [:]
+    filed = [:]
+    folderOpen = [:]
+    folderToggled = [:]
+    opening = nil
+    query = ""
+    hits = []
+    hasMore = false
+    if searchState != .idle { searchState = .idle }
+    if loadError != nil { loadError = nil }
+    if sync != nil { sync = nil }
+    if !sections.isEmpty {
+      changedRows = []
+      rowsByID = [:]
+      sections = []
+    }
+    if loaded { loaded = false }
+  }
+
+  /// Reports an action's failure, unless the chats it acted on have gone
+  /// since it began (`gone` is `chatsGone` as it then stood).
+  private func fail(_ failing: ChatActionFailure, since gone: Int) {
+    if gone == chatsGone { failure = failing }
+  }
 
   /// Shows `answer` unless a newer one is shown; says whether it did.
   @discardableResult

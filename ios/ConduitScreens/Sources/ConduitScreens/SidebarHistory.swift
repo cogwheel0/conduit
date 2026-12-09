@@ -14,7 +14,7 @@ public final class SidebarHistory: ObservableObject {
   }
 
   /// Whether the switcher shows: there are both histories, an account's
-  /// chats and Hermes (the sidebar offers Hermes beside its chats).
+  /// chats and Hermes.
   @Published public private(set) var offered = false
   @Published public private(set) var selected = Kind.chats
 
@@ -27,20 +27,42 @@ public final class SidebarHistory: ObservableObject {
   private var reported = Kind.chats
 
   /// The sidebar's tabs in the core's order (`sidebarTabOrder`), as
-  /// Command-1 on counts them: the chats, then the destinations Flutter
-  /// reports.
+  /// Command-1 on counts them: the chats where they exist, then the
+  /// destinations Flutter reports.
   public private(set) var tabs = [Kind.chats.rawValue]
+
+  /// The one history there is, when there is only one.
+  private var only: Kind? = .chats
 
   public init(shown: DrawerShown) {
     show(shown)
   }
 
+  /// The histories `shown` says there are, by the core's tab rule; a
+  /// Flutter that does not say has the chats, and Hermes among the
+  /// destinations.
+  public static func histories(of shown: DrawerShown) -> [Kind] {
+    guard !shown.histories.isEmpty else {
+      return shown.destinations.contains(Kind.hermes.rawValue) ? [.chats, .hermes] : [.chats]
+    }
+    return shown.histories.compactMap(Kind.init(rawValue:))
+  }
+
+  /// Whether `shown` has the chats history: without it there is no chats
+  /// list to ask for (Hermes is the only backend).
+  public static func hasChats(_ shown: DrawerShown) -> Bool {
+    histories(of: shown).contains(.chats)
+  }
+
   /// What Flutter reports it shows.
   public func show(_ shown: DrawerShown) {
-    tabs = [Kind.chats.rawValue] + shown.destinations
+    let histories = Self.histories(of: shown)
+    let hasChats = histories.contains(.chats)
+    tabs = (hasChats ? [Kind.chats.rawValue] : []) + shown.destinations
     reported = Kind(rawValue: shown.history) ?? .chats
     if chosenHere == reported { chosenHere = nil }
-    let offered = shown.destinations.contains(Kind.hermes.rawValue)
+    let offered = histories.count > 1
+    only = offered ? nil : histories.first ?? .chats
     if !offered { chosenHere = nil }
     if offered != self.offered { self.offered = offered }
     settle()
@@ -54,9 +76,10 @@ public final class SidebarHistory: ObservableObject {
     onChoose?(kind)
   }
 
-  /// Without Hermes the chats show, as Flutter's selected history falls back.
+  /// With one history that one shows, as Flutter's selected history falls
+  /// back.
   private func settle() {
-    let next = offered ? chosenHere ?? reported : .chats
+    let next = only ?? chosenHere ?? reported
     if next != selected { selected = next }
   }
 

@@ -4,6 +4,9 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/native_drawer.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesOnlyModeProvider;
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart'
     show SidebarTabId;
 import 'package:conduit_core/models/conversation.dart';
@@ -11,6 +14,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/widgets.dart'
     show Color, RouteInformation, SizedBox, TextDirection, WidgetsApp;
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
@@ -110,6 +114,37 @@ void main() {
 
   Future<_Outcome> handOff(_Kind kind, [String? id]) =>
       drawer.handOff(PlatformNativeDrawerHandOff(kind: kind, id: id));
+
+  test(
+    'the native drawer is the sidebar wherever it is chosen, Hermes as the '
+    'only backend too',
+    () {
+      for (final (hermesOnly, chosen) in [
+        (false, true),
+        (true, true),
+        (false, false),
+        (true, false),
+      ]) {
+        final container = ProviderContainer(
+          overrides: [
+            hermesOnlyModeProvider.overrideWithValue(hermesOnly),
+            nativeScreenChosenProvider(
+              chatListScreen,
+            ).overrideWithValue(chosen),
+          ],
+        );
+        addTearDown(container.dispose);
+        check(
+          because: 'Hermes only: $hermesOnly, chosen: $chosen',
+          container.read(nativeDrawerChosenProvider),
+        ).equals(chosen);
+      }
+    },
+    // The choice is compiled out of a build without native screens.
+    skip: kNativeScreensBuilt
+        ? false
+        : 'needs --dart-define=CONDUIT_NATIVE_SCREENS=true',
+  );
 
   group('hand-offs', () {
     test('a chat opens and answers as the selection went; one not here '
@@ -350,6 +385,15 @@ void main() {
       check(
         verify(() => api.update(captureAny())).captured.single,
       ).equals(_shown(destinations: ['hermes'], histories: ['hermes']));
+
+      // An account signs in while it is up, and out again.
+      drawer
+        ..showDestinations([SidebarTabId.chats, SidebarTabId.hermes])
+        ..showDestinations([SidebarTabId.hermes]);
+      check(verify(() => api.update(captureAny())).captured).deepEquals([
+        _shown(destinations: ['hermes'], histories: ['chats', 'hermes']),
+        _shown(destinations: ['hermes'], histories: ['hermes']),
+      ]);
     });
   });
 
