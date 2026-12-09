@@ -680,6 +680,10 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.chatsLoadMoreArchived,
     result: ChatList.fromJson,
   );
+  static const chatsMarkAllRead = ConduitMethodSpec<void, ChatList>(
+    ConduitMethods.chatsMarkAllRead,
+    result: ChatList.fromJson,
+  );
   static const chatsRefresh = ConduitMethodSpec<void, ChatList>(
     ConduitMethods.chatsRefresh,
     result: ChatList.fromJson,
@@ -3095,6 +3099,7 @@ abstract final class ConduitMethodSpecs {
         chatsList,
         chatsLoadMore,
         chatsLoadMoreArchived,
+        chatsMarkAllRead,
         chatsRefresh,
         chatsGet,
         chatsLoadOlder,

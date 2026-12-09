@@ -35,6 +35,7 @@ import 'package:conduit_core/testing.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor, driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -599,6 +600,140 @@ void main() {
     expect(row?.archived, isTrue);
   });
 
+  group('Mark All as Read', () {
+    late AppDatabase libreChat;
+    late AppDatabase openWebUi;
+    late AppDatabase direct;
+    late _OwuiApi owui;
+
+    Future<void> seed(AppDatabase database, String id) =>
+        database.chatsDao.upsertServerChat(
+          rows: ChatBlobMapper.blobToRows(
+            chatId: id,
+            blob: <String, dynamic>{
+              'title': id,
+              'history': <String, dynamic>{
+                'messages': <String, dynamic>{},
+                'currentId': null,
+              },
+            },
+            title: id,
+            createdAt: 1,
+            updatedAt: 50,
+          ),
+        );
+
+    Future<int?> readAt(AppDatabase database, String id) async =>
+        (await database.chatsDao.getChat(id))!.lastReadAt;
+
+    ChatsService service(PrimaryAccountKind primary) {
+      final container = ProviderContainer(
+        overrides: [
+          syncEngineProvider.overrideWith(() => engine),
+          conversationsProvider.overrideWith(_Conversations.new),
+          foldersProvider.overrideWith(_Folders.new),
+          currentUserProvider2.overrideWithValue(null),
+          primaryAccountKindProvider.overrideWithValue(primary),
+          libreChatDatabaseProvider.overrideWithValue(libreChat),
+          appDatabaseProvider.overrideWithValue(openWebUi),
+          directLocalDatabaseProvider.overrideWithValue(direct),
+          apiServiceProvider.overrideWithValue(owui),
+        ],
+      );
+      addTearDown(container.dispose);
+      return ChatsService(container, now: () => now);
+    }
+
+    setUp(() async {
+      final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(
+        () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+      );
+      libreChat = AppDatabase(NativeDatabase.memory());
+      openWebUi = AppDatabase(NativeDatabase.memory());
+      direct = AppDatabase(NativeDatabase.memory());
+      for (final db in [libreChat, openWebUi, direct]) {
+        addTearDown(db.close);
+        await seed(db, 'chat');
+      }
+      owui = _OwuiApi();
+      addTearDown(owui.dispose);
+    });
+
+    test('a refused one is answered as a failure, with nothing marked '
+        'here', () async {
+      owui.markAllRefused = StateError('refused');
+      final chats = service(PrimaryAccountKind.openWebUi);
+
+      await expectLater(
+        chats.markAllRead(),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.serverError,
+          ),
+        ),
+      );
+      expect(owui.toggles, ['mark all read']);
+      expect(await readAt(openWebUi, 'chat'), isNull);
+    });
+
+    test('a failure that may pass if asked again says so; a refusal does '
+        'not', () async {
+      final chats = service(PrimaryAccountKind.openWebUi);
+      Future<bool> retryable(Object failure) async {
+        owui.markAllRefused = failure;
+        try {
+          await chats.markAllRead();
+        } on RpcError catch (e) {
+          return e.retryable;
+        }
+        fail('not refused');
+      }
+
+      DioException failed(DioExceptionType type, [int? status]) =>
+          DioException(
+            requestOptions: RequestOptions(path: '/api/v1/chats/read'),
+            type: type,
+            response: status == null
+                ? null
+                : Response(
+                    requestOptions: RequestOptions(path: '/api/v1/chats/read'),
+                    statusCode: status,
+                  ),
+          );
+      expect(await retryable(failed(DioExceptionType.connectionError)), isTrue);
+      expect(await retryable(failed(DioExceptionType.receiveTimeout)), isTrue);
+      expect(await retryable(failed(DioExceptionType.badResponse, 502)), isTrue);
+      expect(await retryable(failed(DioExceptionType.badResponse, 404)), isFalse);
+      expect(await retryable(StateError('no database')), isFalse);
+      expect(await readAt(openWebUi, 'chat'), isNull);
+    });
+
+    test("Open WebUI's server first, then its chats here; the other "
+        'stores are left', () async {
+      final list = await service(PrimaryAccountKind.openWebUi).markAllRead();
+
+      expect(owui.toggles, ['mark all read']);
+      expect(list.markAllRead, isTrue);
+      expect(await readAt(openWebUi, 'chat'), greaterThanOrEqualTo(50));
+      expect(await readAt(libreChat, 'chat'), isNull);
+      expect(await readAt(direct, 'chat'), isNull);
+    });
+
+    test("with LibreChat in charge, its chats here alone, and nothing sent "
+        'to Open WebUI', () async {
+      final list = await service(PrimaryAccountKind.libreChat).markAllRead();
+
+      expect(owui.toggles, isEmpty);
+      expect(list.markAllRead, isTrue);
+      expect(await readAt(libreChat, 'chat'), greaterThanOrEqualTo(50));
+      expect(await readAt(openWebUi, 'chat'), isNull);
+    });
+  });
+
   group('a chat named by an id scoped to its store, with both stores '
       'holding its raw id', () {
     late AppDatabase libreChat;
@@ -923,6 +1058,15 @@ final class _OwuiApi extends ApiService {
       );
 
   final toggles = <String>[];
+
+  /// Thrown by Mark All as Read when set.
+  Object? markAllRefused;
+
+  @override
+  Future<void> markAllConversationsRead() async {
+    toggles.add('mark all read');
+    if (markAllRefused case final refused?) throw refused;
+  }
 
   /// Runs while the server takes a pin or archive of chat `id`.
   void Function(String id)? whileWriting;

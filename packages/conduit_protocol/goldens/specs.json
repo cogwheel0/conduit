@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.134.0",
+  "protocolVersion": "1.136.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -538,6 +538,11 @@
     },
     {
       "name": "chats.loadMoreArchived",
+      "params": null,
+      "result": "ChatList"
+    },
+    {
+      "name": "chats.markAllRead",
       "params": null,
       "result": "ChatList"
     },

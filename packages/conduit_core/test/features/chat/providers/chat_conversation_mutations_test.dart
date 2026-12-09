@@ -290,6 +290,14 @@ final class _MutationApi extends ApiService {
     await _admit();
   }
 
+  int markAllReadCalls = 0;
+
+  @override
+  Future<void> markAllConversationsRead() async {
+    markAllReadCalls++;
+    await _admit();
+  }
+
   @override
   Future<String?> shareConversation(String id) async {
     shareCalls.add(id);
@@ -1895,6 +1903,57 @@ void main() {
         throwsStateError,
       );
       expect(api.unreadCalls, isEmpty);
+    });
+  });
+
+  group('markAllConversationsRead', () {
+    Future<int?> storedReadAt(AppDatabase db, String id) async =>
+        (await db.chatsDao.getChat(id))!.lastReadAt;
+
+    test("reads the account's active chats after the server has, as the "
+        'server reads them', () async {
+      final api = _MutationApi();
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+      await seedServer('old', title: 'Old', updatedAt: 90, archived: true);
+      await seedDirect('device', title: 'On this device');
+
+      await markAllConversationsRead(container);
+
+      expect(api.markAllReadCalls, 1);
+      expect(await storedReadAt(serverDb, 'dated'), 100);
+      // Open WebUI's own leaves archived chats as they were.
+      expect(await storedReadAt(serverDb, 'old'), isNull);
+      // Only the account in charge: the on-device chats are another store.
+      expect(await storedReadAt(directDb, 'device'), isNull);
+    });
+
+    test('a refused one marks nothing here', () async {
+      final api = _MutationApi()..failure = StateError('refused');
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+
+      await expectLater(
+        markAllConversationsRead(container),
+        throwsA(isA<StateError>()),
+      );
+      expect(await storedReadAt(serverDb, 'dated'), isNull);
+    });
+
+    test('on-device chats, with no server, are read here', () async {
+      final container = containerWith(pulls: <String>[]);
+      await seedDirect('device', title: 'On this device', updatedAt: 120);
+
+      expect(markAllConversationsReadOffered(container), isTrue);
+      await markAllConversationsRead(container);
+
+      expect(await storedReadAt(directDb, 'device'), 120);
     });
   });
 

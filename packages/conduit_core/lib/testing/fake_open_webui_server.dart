@@ -627,6 +627,19 @@ class FakeOpenWebUiServer {
     return true;
   }
 
+  /// Mirrors `POST /api/v1/chats/read` (`mark_chats_read_by_user_id`):
+  /// each of the account's own chats that is not archived read through its
+  /// own `updated_at`. Answers how many it read.
+  int markChatsRead() {
+    var read = 0;
+    for (final record in _chats.values) {
+      if (record.archived || record.ownerId != null) continue;
+      record.lastReadAt = record.updatedAt;
+      read++;
+    }
+    return read;
+  }
+
   /// Mirrors the `last_read_at` chat socket event
   /// (`update_chat_last_read_at_by_id`): stamps the chat read at the server
   /// clock. False on a missing id.

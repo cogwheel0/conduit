@@ -1087,6 +1087,59 @@ void main() {
       check(row.archived).isTrue();
     });
 
+    test("Mark All as Read reads the account's active chats through the "
+        'boundary taken before the server was asked', () async {
+      for (final (id, archived, folder) in [
+        ('dated', false, null),
+        ('filed', false, 'folder-1'),
+        ('archived', true, null),
+        ('shared', false, null),
+        ('marked', false, null),
+        ('news', false, null),
+      ]) {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: id,
+          title: id,
+          createdAt: 1,
+          updatedAt: 500,
+          archived: archived,
+          folderId: Value(folder),
+          lastReadAt: 100,
+        );
+      }
+      await (db.update(db.chats)..where((t) => t.id.equals('shared'))).write(
+        const ChatsCompanion(userId: Value('someone-else')),
+      );
+      final listAsked = db.chatsDao.localReadStateClock;
+
+      final boundary = await db.chatsDao.allReadBoundary(ownerId: 'me');
+      // While the server is asked: the person marks one unread, and a pull
+      // stores news in another.
+      await db.chatsDao.markUnread('marked');
+      await db.chatsDao.finishUnread('marked', refused: false, previous: 100);
+      await (db.update(db.chats)..where((t) => t.id.equals('news'))).write(
+        const ChatsCompanion(updatedAt: Value(600)),
+      );
+      await db.chatsDao.markAllRead(boundary);
+
+      Future<int?> readAt(String id) async =>
+          (await db.chatsDao.getChat(id))!.lastReadAt;
+      check(await readAt('dated')).equals(500);
+      check(await readAt('filed')).equals(500);
+      // As the server leaves them: archived chats, another person's.
+      check(await readAt('archived')).equals(100);
+      check(await readAt('shared')).equals(100);
+      // A mark made after the press stays.
+      check(await readAt('marked')).equals(0);
+      // Read through the boundary only: the news stays unread.
+      check(await readAt('news')).equals(500);
+      // A list asked before, answered after, as unread on the server.
+      check(
+        await db.chatsDao.applyListedLastReadAt('dated', 0, since: listAsked),
+      ).isFalse();
+      check(await readAt('dated')).equals(500);
+    });
+
     test('serverChatLastReadAts skips local and tombstoned chats', () async {
       for (final id in ['server-chat', 'local:draft', 'gone']) {
         await db.chatsDao.upsertEnvelopeStub(

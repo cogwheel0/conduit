@@ -2531,6 +2531,23 @@ void main() {
       client.chatFetchStarts.clear();
     }
 
+    /// Mark All as Read on the server, then a chat first stored here (one
+    /// a list had not reached): its list row says it is read, so it is
+    /// stored read, with no mark of this device's own.
+    test('a chat first stored after Mark All as Read arrives read', () async {
+      server.seedChat(
+        id: 'unseen',
+        blob: blobFor('unseen'),
+        createdAt: 100,
+        updatedAt: 400,
+      );
+      server.markChatsRead();
+
+      await pull.run();
+
+      check((await db.chatsDao.getChat('unseen'))!.lastReadAt).equals(400);
+    });
+
     test('a chat marked unread elsewhere shows unread after a pull', () async {
       await seedOlderAndNewer();
 

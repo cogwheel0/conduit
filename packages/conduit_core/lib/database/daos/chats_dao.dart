@@ -199,6 +199,11 @@ enum AnswerTextSave {
 }
 
 /// Chat row accessor (CDT-RFC-001 §6, §7.4, §10).
+/// Mark All as Read's boundary ([ChatsDao.allReadBoundary]): each chat it
+/// reads, with the date it reads it through, and the read-state clock when
+/// it was taken.
+typedef AllReadBoundary = ({Map<String, int> through, int began});
+
 @DriftAccessor(tables: [Chats, Messages])
 class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   ChatsDao(super.db);
@@ -3665,6 +3670,53 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         updateKind: UpdateKind.update,
       );
     }
+    _readStateStored();
+  }
+
+  /// Mark All as Read's boundary, taken before the server is asked: each
+  /// active chat of [ownerId]'s here, with the date it is read through
+  /// (its `updated_at` now), and [localReadStateClock] now. Open WebUI's
+  /// own Mark All as Read reads the same chats (`mark_chats_read_by_user_id`:
+  /// not archived, the user's own), each through its own `updated_at`;
+  /// another person's chat (a shared folder's) is left. Without [ownerId]
+  /// (a store of one person's chats) none is left out.
+  Future<AllReadBoundary> allReadBoundary({String? ownerId}) async {
+    final began = _readStateClock;
+    final rows = await customSelect(
+      'SELECT id, updated_at FROM chats WHERE deleted = 0 AND archived = 0 '
+      'AND (?1 IS NULL OR user_id IS NULL OR user_id = ?1)',
+      variables: [Variable<String>(ownerId)],
+      readsFrom: {chats},
+    ).get();
+    return (
+      through: {
+        for (final row in rows) row.read<String>('id'): row.read<int>('updated_at'),
+      },
+      began: began,
+    );
+  }
+
+  /// Reads the chats of [boundary] through their dates there, as the
+  /// user's own Mark as Read reads one ([setLastReadAt] `explicit`): news
+  /// stored since stays unread, and a chat whose read state changed here
+  /// since the boundary was taken (a Mark as Unread, one still on its way)
+  /// is left as it is. Each chat read counts as a read made now, so a list
+  /// asked before never brings its mark back ([localReadStateClock]).
+  Future<void> markAllRead(AllReadBoundary boundary) async {
+    await transaction(() async {
+      for (final MapEntry(key: id, value: through) in boundary.through.entries) {
+        if (_readStateChangedSince(id, boundary.began)) continue;
+        _touchReadState(id);
+        await customUpdate(
+          'UPDATE chats SET last_read_at = '
+          'max(coalesce(last_read_at, 0), ?, coalesce(held_text_at, 0)), '
+          'held_unread = 0 WHERE id = ?',
+          variables: [Variable.withInt(through), Variable.withString(id)],
+          updates: {chats},
+          updateKind: UpdateKind.update,
+        );
+      }
+    });
     _readStateStored();
   }
 

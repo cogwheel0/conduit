@@ -163,6 +163,13 @@ abstract class ChatList with _$ChatList {
 
     @Default(<FolderSummary>[]) List<FolderSummary> folders,
 
+    /// Whether `chats.markAllRead` can be done: the account in charge keeps
+    /// its chats' read state where it can be set (a LibreChat account's and
+    /// on-device chats here; an Open WebUI server from 0.11.0). Wider than
+    /// `ChatMenuAbilities.markUnread`, which an unread mark needs a server
+    /// to keep.
+    @Default(false) bool markAllRead,
+
     /// Whether folders can be made here: an Open WebUI account whose
     /// server has the folders feature on. Without one, `folders.create`
     /// is refused, so the sidebar does not offer New Folder.
