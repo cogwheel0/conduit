@@ -1060,6 +1060,9 @@ pub struct SidebarFrame {
     on_clear_search: Option<ClickHandler>,
     /// Opens the account menu.
     on_account: Option<ClickHandler>,
+    /// What the account row is, for its tooltip and description, when it
+    /// is not an account (Hermes alone: the connection switcher).
+    account_role: Option<SharedString>,
     on_sync: Option<ClickHandler>,
     on_settings: Option<ClickHandler>,
     /// Rows run under the footer (the list is taller than its space): the
@@ -1082,6 +1085,7 @@ impl SidebarFrame {
             on_search: None,
             on_clear_search: None,
             on_account: None,
+            account_role: None,
             on_sync: None,
             on_settings: None,
             overflows: false,
@@ -1119,6 +1123,11 @@ impl SidebarFrame {
         self.on_clear_search = h;
         self
     }
+    pub fn account_role(mut self, role: Option<SharedString>) -> Self {
+        self.account_role = role;
+        self
+    }
+
     pub fn on_account(mut self, h: ClickHandler) -> Self {
         self.on_account = Some(h);
         self
@@ -1222,6 +1231,10 @@ impl RenderOnce for SidebarFrame {
             SyncState::Offline { detail } => (IconName::CloudOff, r.warning, detail),
         };
         let account = self.account.clone();
+        let role = self
+            .account_role
+            .clone()
+            .unwrap_or_else(|| st.account.clone());
         let syncing = matches!(self.sync, SyncState::Syncing { .. });
         let caption = sync_caption(&self.sync, cx);
         let search: AnyElement = match self.search {
@@ -1388,7 +1401,7 @@ impl RenderOnce for SidebarFrame {
                                 "{}, {}",
                                 account.name, account.server
                             )))
-                            .aria_description(st.account.clone())
+                            .aria_description(role.clone())
                             .flex_1()
                             .min_w_0()
                             .h(px(40.))
@@ -1400,7 +1413,7 @@ impl RenderOnce for SidebarFrame {
                             .cursor_pointer()
                             .hover(|s| s.bg(r.hover))
                             .active(|s| s.bg(pressed))
-                            .tip(st.account.clone(), None)
+                            .tip(role.clone(), None)
                             .child(monogram(&account.initials(), 28., &t))
                             .child(
                                 div()
