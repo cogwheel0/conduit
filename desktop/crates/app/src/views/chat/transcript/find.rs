@@ -736,9 +736,12 @@ mod tests {
         assert_eq!(status(&transcript, cx), Some((Some(1), 1)));
         draw(&transcript, cx);
         draw(&transcript, cx);
+        // The match's line (a little way into the answer's row) is brought
+        // to the inset's edge, so the row comes down by about the inset
+        // less where it was; untouched, it stays at 20.
         let after = screen(&list);
         assert!(
-            after > INSET - 30.,
+            after - before > 20.,
             "the match stayed under the bars: its row at {after}"
         );
     }
