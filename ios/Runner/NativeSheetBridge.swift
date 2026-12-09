@@ -7148,7 +7148,9 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
         title = newDetail.title
         navigationItem.title = newDetail.title
         refreshNavigationAction()
-        tableView.setEditing(tableSections.contains { $0.reorderActionId != nil }, animated: false)
+        // Only after the reload: a change of editing asks about each cell
+        // shown by its index path, which must be one the new rows have.
+        let reordering = tableSections.contains { $0.reorderActionId != nil }
         // Groups that come or go with a switch (Notifications' options, say)
         // fade in and out rather than popping. A cross-fade moves nothing,
         // so it suits Reduce Motion as well.
@@ -7157,13 +7159,17 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
               previousSectionCount != tableSections.count
         else {
             tableView.reloadData()
+            tableView.setEditing(reordering, animated: false)
             return
         }
         UIView.transition(
             with: tableView,
             duration: 0.25,
             options: [.transitionCrossDissolve, .allowUserInteraction],
-            animations: { self.tableView.reloadData() }
+            animations: {
+                self.tableView.reloadData()
+                self.tableView.setEditing(reordering, animated: false)
+            }
         )
     }
 
