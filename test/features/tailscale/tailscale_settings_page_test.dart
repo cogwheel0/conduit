@@ -416,6 +416,8 @@ void main() {
       tester,
     ) async {
       final secrets = _Secrets();
+      // Still stored after the reset that fails, it keeps Sign out there.
+      await secrets.write(key: 'tailscale_auth_key_v1', value: 'tskey-saved');
       await _pumpPage(
         tester,
         secrets,

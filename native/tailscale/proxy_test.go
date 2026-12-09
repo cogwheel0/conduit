@@ -43,6 +43,11 @@ func TestLocalTailscaleProxyHTTPForwardAndStripsProxyAuth(t *testing.T) {
 		w.Header().Set("X-Backend", "tailnet")
 		w.Header().Set("Connection", "X-Temporary")
 		w.Header().Set("X-Temporary", "this hop only")
+		if r.URL.Path == "/upload" {
+			_, _ = io.ReadAll(r.Body)
+			_, _ = w.Write([]byte("sum:" + r.Trailer.Get("X-Upload-Sum")))
+			return
+		}
 		if r.URL.Path == "/empty" {
 			// No body, and a trailer it never announced.
 			w.Header().Set(http.TrailerPrefix+"X-Late", "unannounced")
@@ -119,6 +124,26 @@ func TestLocalTailscaleProxyHTTPForwardAndStripsProxyAuth(t *testing.T) {
 	_, _ = io.ReadAll(empty.Body)
 	if got := empty.Trailer.Get("X-Late"); got != "unannounced" {
 		t.Fatalf("empty body: trailer X-Late = %q, want unannounced", got)
+	}
+
+	// An upload's trailers reach the server too.
+	upload, err := http.NewRequest(
+		http.MethodPost,
+		"http://homelab.tail1234.ts.net:8080/upload",
+		io.NopCloser(strings.NewReader("payload")),
+	)
+	if err != nil {
+		t.Fatalf("NewRequest upload: %v", err)
+	}
+	upload.ContentLength = -1
+	upload.Trailer = http.Header{"X-Upload-Sum": {"abc123"}}
+	uploaded, err := client.Do(upload)
+	if err != nil {
+		t.Fatalf("client.Do upload: %v", err)
+	}
+	defer uploaded.Body.Close()
+	if got, _ := io.ReadAll(uploaded.Body); string(got) != "sum:abc123" {
+		t.Fatalf("upload: server saw %q, want sum:abc123", string(got))
 	}
 }
 

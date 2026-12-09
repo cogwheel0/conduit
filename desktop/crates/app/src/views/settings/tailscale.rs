@@ -258,6 +258,36 @@ impl TailscalePane {
         )
         .detach();
     }
+
+    /// Signs out, and drops the key in the field: saved later, it would sign
+    /// the node in again. A local reset that failed keeps it, and says so in
+    /// the status; a key typed meanwhile stays too.
+    fn sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.auth_key.read(cx).value().to_string();
+        self.save_failed = false;
+        cx.notify();
+        let signing_out = self.stores.tailscale.update(cx, |s, cx| s.logout(cx));
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let result = signing_out.await;
+                let _ = this.update_in(cx, |s, window, cx| {
+                    match result {
+                        Err(_) => s.save_failed = true,
+                        Ok(snapshot) => {
+                            if snapshot.status.state != "error"
+                                && s.auth_key.read(cx).value() == typed.as_str()
+                            {
+                                s.auth_key.update(cx, |i, cx| i.set_value("", window, cx));
+                            }
+                        }
+                    }
+                    cx.notify();
+                });
+            },
+        )
+        .detach();
+    }
 }
 
 impl Render for TailscalePane {
@@ -366,8 +396,8 @@ impl Render for TailscalePane {
                 .into_any_element(),
             );
         } else if let Some(warning) = st.error_message.clone().filter(|e| !e.is_empty()) {
-            // A sign-out whose tailnet logout failed leaves Tailscale off with a
-            // warning that the device may still be listed.
+            // A sign-out that could not tell the tailnet, or could not remove
+            // what was stored, leaves Tailscale off and says why.
             status_rows.push(
                 setting_row(SharedString::default(), Some(warning.into()), div(), cx)
                     .into_any_element(),
@@ -450,13 +480,13 @@ impl Render for TailscalePane {
             );
         }
         if cfg.enabled || st.state == "connected" || cfg.has_auth_key || cfg.has_saved_node {
-            let ts_logout = self.stores.tailscale.clone();
+            let this_logout = cx.entity().downgrade();
             action_buttons.push(
                 Button::new("tailscale-logout", l10n.tailscale_sign_out_button())
                     .danger()
                     .disabled(busy)
-                    .on_click(Rc::new(move |_, _, cx| {
-                        ts_logout.update(cx, |s, cx| s.logout(cx));
+                    .on_click(Rc::new(move |_, window, cx| {
+                        let _ = this_logout.update(cx, |this, cx| this.sign_out(window, cx));
                     }))
                     .into_any_element(),
             );
@@ -672,6 +702,45 @@ mod tests {
         let sent = daemon.calls::<methods::TailscaleConfigure>();
         assert_eq!(sent.len(), 2);
         assert!(sent.iter().all(|p| p["authKey"] == "tskey-auth-k"));
+    }
+
+    /// A sign-out clears the typed key only once the reset is done: a
+    /// refused one says so, and one that could not remove what was stored
+    /// says so in the status.
+    #[gpui_kit::test]
+    fn a_sign_out_clears_the_key_only_when_it_resets(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let signed_out = TailscaleSnapshotDto {
+            config: TailscaleConfigDto::default(),
+            status: TailscaleStatusDto::default(),
+        };
+        let kept = TailscaleSnapshotDto {
+            status: TailscaleStatusDto {
+                state: "error".into(),
+                ..signed_out.status.clone()
+            },
+            ..signed_out.clone()
+        };
+        daemon
+            .once::<methods::TailscaleLogout>(Err(RpcError::new(ErrorCode::Internal)))
+            .once::<methods::TailscaleLogout>(Ok(kept))
+            .once::<methods::TailscaleLogout>(Ok(signed_out));
+        let pane = vcx.update(|window, cx| cx.new(|cx| TailscalePane::new(stores, window, cx)));
+        pane.update_in(vcx, |p, window, cx| {
+            p.auth_key
+                .update(cx, |i, cx| i.set_value("tskey-auth-k", window, cx))
+        });
+        let sign_out = |vcx: &mut VisualTestContext| {
+            pane.update_in(vcx, |p, window, cx| p.sign_out(window, cx));
+            vcx.run_until_parked();
+            pane.read_with(vcx, |p, cx| {
+                (p.auth_key.read(cx).value().to_string(), p.save_failed)
+            })
+        };
+
+        assert_eq!(sign_out(vcx), ("tskey-auth-k".to_string(), true));
+        assert_eq!(sign_out(vcx), ("tskey-auth-k".to_string(), false));
+        assert_eq!(sign_out(vcx), (String::new(), false));
     }
 
     /// While Save is out the key takes no typing: its answer clears the
