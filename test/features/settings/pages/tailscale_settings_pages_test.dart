@@ -155,6 +155,10 @@ void main() {
     await rig.change(tailscaleClearAuthKeyRowId, true);
     expect(footer(), contains(rig.l10n.errorMessage));
 
+    // Nor does a sign-out that could not remove what was stored.
+    await rig.change(tailscaleSignOutRowId, true);
+    expect(rig.row(tailscaleAuthKeyRowId).value, 'tskey-auth-1');
+
     rig.module.pageLeft(NativeSheetRoutes.tailscale);
   });
 

@@ -30,7 +30,13 @@ final class TailscaleStorage {
         PreferencesStore.getString(PreferenceKeys.tailscaleControlUrl) ?? '';
     final hostname =
         PreferencesStore.getString(PreferenceKeys.tailscaleHostname) ?? '';
-    final authKey = await readAuthKey();
+    bool hasAuthKey;
+    try {
+      hasAuthKey = await readAuthKey() != null;
+    } catch (_) {
+      // Unreadable now, it may still hold a key: offer to clear it.
+      hasAuthKey = true;
+    }
     bool hasSavedNode;
     try {
       hasSavedNode = (await readStateStore()).isNotEmpty;
@@ -42,7 +48,7 @@ final class TailscaleStorage {
       enabled: enabled,
       controlUrl: controlUrl,
       hostname: hostname,
-      hasAuthKey: authKey != null && authKey.isNotEmpty,
+      hasAuthKey: hasAuthKey,
       hasSavedNode: hasSavedNode,
     );
   }
@@ -68,6 +74,8 @@ final class TailscaleStorage {
     }
   }
 
+  /// Fails when storage cannot be read: a start without the key would ask
+  /// for a browser sign-in instead.
   Future<String?> readAuthKey() async {
     try {
       final raw = await _credentials.getTailscaleAuthKey();
@@ -79,7 +87,7 @@ final class TailscaleStorage {
         scope: 'tailscale/storage',
         data: {'error': error.toString()},
       );
-      return null;
+      rethrow;
     }
   }
 

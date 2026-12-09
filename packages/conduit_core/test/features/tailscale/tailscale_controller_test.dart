@@ -134,23 +134,24 @@ final class _KeepsNodeStateStore extends InMemorySecureKeyValueStore {
   }
 }
 
-/// Secure storage that cannot read the saved node state, as with a locked
+/// Secure storage that cannot read [key] while [locked], as with a locked
 /// keychain.
-final class _CannotReadNodeStateStore extends InMemorySecureKeyValueStore {
-  _CannotReadNodeStateStore() : super({'tailscale_tsnet_state_v1': '{"profile":"YWJj"}'});
+final class _LockedKey extends InMemorySecureKeyValueStore {
+  _LockedKey(this.key, String saved) : super({key: saved});
 
+  _LockedKey.nodeState()
+    : this('tailscale_tsnet_state_v1', '{"profile":"YWJj"}');
+
+  final String key;
   bool locked = true;
 
   @override
   Future<String?> read({required String key}) async {
-    if (locked && key == 'tailscale_tsnet_state_v1') {
-      throw StateError('Keychain is locked');
-    }
+    if (locked && key == this.key) throw StateError('Keychain is locked');
     return super.read(key: key);
   }
 
-  Future<String?> savedNodeState() =>
-      super.read(key: 'tailscale_tsnet_state_v1');
+  Future<String?> saved() => super.read(key: key);
 }
 
 void main() {
@@ -356,11 +357,16 @@ void main() {
       final controller = container.read(tailscaleControllerProvider.notifier);
       await controller.bootstrap();
 
-      await check(controller.connect()).throws<StateError>();
-      check(container.read(tailscaleControllerProvider).config.enabled).isFalse();
+      await check(
+        controller.updateConfig(enabled: true, authKey: 'tskey-auth-sample'),
+      ).throws<StateError>();
+      final config = container.read(tailscaleControllerProvider).config;
+      check(config.enabled).isFalse();
       check(runtime.starts).isEmpty();
       // Nor does the next launch connect on the settings that did land.
       check(store.getBool('tailscale_enabled_v1') ?? false).isFalse();
+      // The key was stored before the refusal.
+      check(config.hasAuthKey).isTrue();
     });
   }
 
@@ -578,7 +584,8 @@ void main() {
     check(runtime.starts.length).equals(2);
   });
 
-  test('a sign-out that cannot remove the node keys says so', () async {
+  test('a sign-out that cannot remove the node keys says so and can be '
+      'tried again', () async {
     final keeps = ProviderContainer(
       overrides: [
         secureStorageProvider.overrideWithValue(_KeepsNodeStateStore()),
@@ -588,19 +595,66 @@ void main() {
     );
     addTearDown(keeps.dispose);
     final controller = keeps.read(tailscaleControllerProvider.notifier);
-    await controller.updateConfig(enabled: true, authKey: 'tskey-auth-sample');
+    await controller.connect();
+    runtime.emit(
+      const TailscaleStateWriteEvent(key: 'profile', valueBase64: 'YWJj'),
+    );
+    await pumpEventQueue();
 
     await controller.logout();
 
     final after = keeps.read(tailscaleControllerProvider);
     check(after.status.state).equals(TailscaleConnectionState.error);
-    check(after.config.enabled).isTrue();
+    check(
+      because: 'Sign out stays for another try',
+      after.config.hasSavedNode,
+    ).isTrue();
+    // Off was saved before the node went, so Retry leaves it stopped.
+    check(after.config.enabled).isFalse();
+    await controller.refreshStatus();
+    check(runtime.starts.length).equals(1);
+  });
+
+  test('a sign-out does not depend on saving settings it left as they '
+      'were', () async {
+    final controller = container.read(tailscaleControllerProvider.notifier);
+    await controller.connect();
+    PreferencesStore.debugOverride(_RefusesControlUrlWrites());
+
+    await controller.logout();
+
+    final after = container.read(tailscaleControllerProvider);
+    check(after.config.enabled).isFalse();
+    check(after.status.state).equals(TailscaleConnectionState.disabled);
+  });
+
+  test('a node never starts without an auth key it could not read', () async {
+    final store = _LockedKey('tailscale_auth_key_v1', 'tskey-auth-sample');
+    final locked = ProviderContainer(
+      overrides: [
+        secureStorageProvider.overrideWithValue(store),
+        tailscaleRuntimePortProvider.overrideWithValue(runtime),
+        tailscaleRouterProvider.overrideWithValue(router),
+      ],
+    );
+    addTearDown(locked.dispose);
+    final controller = locked.read(tailscaleControllerProvider.notifier);
+
+    await controller.connect();
+
+    check(runtime.starts).isEmpty();
+    check(
+      locked.read(tailscaleControllerProvider).status.state,
+    ).equals(TailscaleConnectionState.error);
+    store.locked = false;
+    await controller.refreshStatus();
+    check(runtime.starts.single.authKey).equals('tskey-auth-sample');
   });
 
   test('signing out without reading the node keys warns the tailnet may still list it', () async {
     final locked = ProviderContainer(
       overrides: [
-        secureStorageProvider.overrideWithValue(_CannotReadNodeStateStore()),
+        secureStorageProvider.overrideWithValue(_LockedKey.nodeState()),
         tailscaleRuntimePortProvider.overrideWithValue(runtime),
         tailscaleRouterProvider.overrideWithValue(router),
       ],
@@ -642,7 +696,7 @@ void main() {
   });
 
   test('a node never starts over node keys it could not read', () async {
-    final store = _CannotReadNodeStateStore();
+    final store = _LockedKey.nodeState();
     final locked = ProviderContainer(
       overrides: [
         secureStorageProvider.overrideWithValue(store),
@@ -663,7 +717,7 @@ void main() {
     check(
       locked.read(tailscaleControllerProvider).status.state,
     ).equals(TailscaleConnectionState.error);
-    check(await store.savedNodeState()).equals('{"profile":"YWJj"}');
+    check(await store.saved()).equals('{"profile":"YWJj"}');
 
     // Retry, once the keychain opens, starts the node on the saved keys.
     store.locked = false;
