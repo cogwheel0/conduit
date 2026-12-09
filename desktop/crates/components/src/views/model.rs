@@ -104,6 +104,16 @@ pub struct Account {
 }
 
 impl Account {
+    /// What VoiceOver names the account by: its name and server, with no
+    /// separator for a part that is empty (Demo Mode has no server).
+    pub fn accessible_name(&self) -> String {
+        [self.name.as_ref(), self.server.as_ref()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
     pub fn initials(&self) -> String {
         self.name
             .split_whitespace()
@@ -254,4 +264,32 @@ pub struct ModelOption {
     /// Provider or connection ("Open WebUI", "Direct · Local").
     pub provider: SharedString,
     pub pinned: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Account;
+
+    /// Demo Mode's account read "Demo Mode Active, " (0.2.1's Mac check):
+    /// an empty part adds no separator.
+    #[test]
+    fn an_accounts_name_joins_only_the_parts_it_has() {
+        let account = |name: &str, server: &str| Account {
+            name: name.to_string().into(),
+            server: server.to_string().into(),
+            ..Default::default()
+        };
+        for (name, server, want) in [
+            ("Avery", "chat.example.test", "Avery, chat.example.test"),
+            ("Demo Mode Active", "", "Demo Mode Active"),
+            ("", "chat.example.test", "chat.example.test"),
+            ("", "", ""),
+        ] {
+            assert_eq!(
+                account(name, server).accessible_name(),
+                want,
+                "{name:?} {server:?}"
+            );
+        }
+    }
 }

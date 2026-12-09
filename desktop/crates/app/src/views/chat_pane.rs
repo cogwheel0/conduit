@@ -930,6 +930,16 @@ impl ChatPane {
 
     /// Follows the navigation store's selection.
     fn sync_selection(&mut self, cx: &mut Context<Self>) {
+        // A request for the message box is for the arrival it was made for:
+        // once the navigation shows something else, it goes.
+        let shown = self.stores.navigation.read(cx).selection();
+        if self
+            .keyboard_asked
+            .as_ref()
+            .is_some_and(|asked| asked != shown)
+        {
+            self.keyboard_asked = None;
+        }
         self.follow_selection(cx);
         self.report_shown(cx);
     }

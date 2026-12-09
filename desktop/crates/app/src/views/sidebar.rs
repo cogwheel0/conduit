@@ -6142,12 +6142,7 @@ impl Render for SidebarView {
                     crate::views::account_menu::show(&stores, e.position(), window, cx)
                 })
             })
-            .on_sync(Rc::new(move |_, _, cx| {
-                stores.chat_list.update(cx, |c, cx| {
-                    c.refresh(cx);
-                    c.refresh_sync(cx);
-                })
-            }));
+            .on_sync(Rc::new(move |_, _, cx| stores.sync_now(cx)));
         self.work.set(self.work.get() + started.elapsed());
         div()
             .id("sidebar-root")

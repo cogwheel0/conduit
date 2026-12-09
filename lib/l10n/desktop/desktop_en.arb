@@ -3770,6 +3770,10 @@
   "@desktopDirectOllamaUrlHelp": {
     "description": "Help under the server address of an Ollama Direct connection."
   },
+  "desktopDirectOllamaUrlHelpPc": "Ollama on this computer listens at http://localhost:11434. For Ollama Cloud, use https://ollama.com with an API key.",
+  "@desktopDirectOllamaUrlHelpPc": {
+    "description": "Settings › Direct Connections, Ollama’s server address help on Windows and Linux: the Mac's desktopDirectOllamaUrlHelp with \"this computer\" for \"this Mac\"."
+  },
   "desktopDirectSecretsStayBehind": "This is a different server: the saved key and headers stay with the old one. Enter them again to use them here.",
   "@desktopDirectSecretsStayBehind": {
     "description": "Help under a Direct connection's address once it was changed to another server while a key or headers are saved."
