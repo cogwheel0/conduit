@@ -19,10 +19,13 @@ fn chevron(expanded: bool, t: &ConduitTheme) -> gpui_kit::Svg {
         } else {
             IconName::ChevronRight
         },
-        11.,
+        12.,
         t.roles.text_subtle,
     )
 }
+
+/// SPEC's Disclosure Row: glyph and text at 13, in the secondary tone.
+const DISCLOSURE_TEXT: f32 = 13.;
 
 /// An opened disclosure's body, under its line: indented behind a rule.
 fn disclosure_body(t: &ConduitTheme) -> Div {
@@ -59,15 +62,21 @@ pub fn reasoning(
                 .aria_expanded(expanded)
                 .flex()
                 .items_center()
-                .gap(px(5.))
-                .h(px(24.))
+                .gap(px(6.))
+                .h(px(22.))
                 .cursor_pointer()
-                .when(streaming, |d| {
-                    d.child(icon(IconName::LoaderCircle, 12., r.text_subtle))
-                })
+                .child(icon(
+                    if streaming {
+                        IconName::LoaderCircle
+                    } else {
+                        IconName::Sparkles
+                    },
+                    DISCLOSURE_TEXT,
+                    r.text_subtle,
+                ))
                 .child(
                     div()
-                        .text_size(px(m.body))
+                        .text_size(px(DISCLOSURE_TEXT))
                         .text_color(r.text_subtle)
                         .child(summary.clone()),
                 )
@@ -88,9 +97,13 @@ pub fn reasoning(
 fn status_icon(status: RunStatus, t: &ConduitTheme) -> AnyElement {
     let r = t.roles;
     match status {
-        RunStatus::Running => icon(IconName::LoaderCircle, 12., r.text_subtle).into_any_element(),
-        RunStatus::Done => icon(IconName::Check, 12., r.text_subtle).into_any_element(),
-        RunStatus::Failed => icon(IconName::CircleAlert, 13., r.danger).into_any_element(),
+        RunStatus::Running => {
+            icon(IconName::LoaderCircle, DISCLOSURE_TEXT, r.text_subtle).into_any_element()
+        }
+        RunStatus::Done => icon(IconName::Check, DISCLOSURE_TEXT, r.text_subtle).into_any_element(),
+        RunStatus::Failed => {
+            icon(IconName::CircleAlert, DISCLOSURE_TEXT, r.danger).into_any_element()
+        }
     }
 }
 
@@ -107,7 +120,7 @@ fn status_word(status: RunStatus) -> &'static str {
 #[allow(clippy::too_many_arguments)]
 fn disclosure_card(
     id: String,
-    _leading: IconName,
+    leading: IconName,
     title: &SharedString,
     detail: &SharedString,
     status: RunStatus,
@@ -116,7 +129,6 @@ fn disclosure_card(
     t: &ConduitTheme,
 ) -> Stateful<Div> {
     let r = t.roles;
-    let m = t.metrics;
     let label = format!("{title}, {detail}, {}", status_word(status));
     let tone = if status == RunStatus::Failed {
         r.danger
@@ -135,18 +147,21 @@ fn disclosure_card(
                 .role(Role::Button)
                 .aria_label(SharedString::from(label))
                 .aria_expanded(expanded)
-                .h(px(24.))
+                .h(px(22.))
                 .flex()
                 .items_center()
-                .gap(px(5.))
+                .gap(px(6.))
                 .cursor_pointer()
                 .when(status != RunStatus::Done, |d| {
                     d.child(status_icon(status, t))
                 })
+                .when(status == RunStatus::Done, |d| {
+                    d.child(icon(leading, DISCLOSURE_TEXT, r.text_subtle))
+                })
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(m.body))
+                        .text_size(px(DISCLOSURE_TEXT))
                         .text_color(tone)
                         .child(title.clone()),
                 )
@@ -155,7 +170,7 @@ fn disclosure_card(
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(m.body))
+                            .text_size(px(DISCLOSURE_TEXT))
                             .text_color(r.text_subtle)
                             .child(detail.clone()),
                     )
@@ -360,7 +375,8 @@ pub fn citations(id: &str, sources: &[Source], cx: &App) -> Stateful<Div> {
         }))
 }
 
-/// Follow-up suggestions as quiet pills.
+/// Follow-up suggestions as SPEC's plain rows led by "↳", 28 apart, no
+/// heading (the list keeps its name).
 pub fn follow_ups(id: &str, items: &[SharedString], cx: &App) -> Stateful<Div> {
     let t = cx.conduit().clone();
     let r = t.roles;
@@ -368,39 +384,30 @@ pub fn follow_ups(id: &str, items: &[SharedString], cx: &App) -> Stateful<Div> {
     let heading = crate::strings::ActiveStrings::strings(cx)
         .suggestions
         .clone();
-    // The phone's suggestions: a heading, then an outlined row each.
     div()
         .id(ElementId::Name(format!("follow-ups-{id}").into()))
         .role(Role::List)
-        .aria_label(heading.clone())
+        .aria_label(heading)
         .flex()
         .flex_col()
-        .gap(px(6.))
-        .child(
-            div()
-                .text_size(px(m.small))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(r.text_subtle)
-                .child(heading),
-        )
         .children(items.iter().enumerate().map(|(i, s)| {
             div()
                 .id(ElementId::Name(format!("follow-up-{id}-{i}").into()))
                 .role(Role::Button)
                 .aria_label(s.clone())
-                .w_full()
-                .min_h(px(m.row_height + 6.))
-                .px(px(12.))
-                .py(px(6.))
+                .mx(px(-8.))
+                .px(px(8.))
+                .py(px(5.))
                 .flex()
                 .items_center()
-                .rounded(px(12.))
-                .border_1()
-                .border_color(r.border)
+                .gap(px(10.))
+                .rounded(px(8.))
                 .cursor_pointer()
                 .hover(|st| st.bg(r.hover))
-                .text_size(px(m.control))
+                .text_size(px(m.body))
+                .line_height(relative(1.2))
                 .text_color(r.text)
+                .child(icon(IconName::CornerDownRight, m.body, r.text))
                 .child(s.clone())
                 .on_click(|_, _, _| {})
         }))
