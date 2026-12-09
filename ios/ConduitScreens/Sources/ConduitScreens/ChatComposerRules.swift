@@ -399,10 +399,13 @@ public enum SendRecovery {
 
     public func now(
       shownChat: String?, flutterChat: String?, flutterDraft: String, flutterRevision: Int,
-      conversation shown: Int, field: String
+      pageRevision: Int, conversation shown: Int, field: String
     ) -> Now {
       guard shown == conversation else { return .drop }
       if let sentAt {
+        // The person edited since it was put (cleared it, or sent it): the
+        // field is theirs, and the text is not put a second time.
+        guard pageRevision == sentAt else { return .drop }
         guard flutterRevision >= sentAt else { return .wait }
         if flutterChat == chatId, flutterDraft == text { return .taken }
       }

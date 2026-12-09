@@ -250,12 +250,13 @@ final class ChatComposerRulesTests: XCTestCase {
     // page's facts come before Flutter's composer has bound that chat, which
     // refuses an edit for it until then and tells its draft once bound.
     var held = SendRecovery.HeldText(text: "First words", chatId: nil, conversation: 4)
-    func now(_ flutterChat: String?, _ flutterDraft: String, _ revision: Int, field: String = "", conversation: Int = 4)
-      -> SendRecovery.HeldText.Now
-    {
+    func now(
+      _ flutterChat: String?, _ flutterDraft: String, _ revision: Int, field: String = "", conversation: Int = 4,
+      page: Int? = nil
+    ) -> SendRecovery.HeldText.Now {
       held.now(
         shownChat: nil, flutterChat: flutterChat, flutterDraft: flutterDraft, flutterRevision: revision,
-        conversation: conversation, field: field)
+        pageRevision: page ?? held.sentAt ?? revision, conversation: conversation, field: field)
     }
     XCTAssertEqual(now("chat-reef", "", 3), .wait, "Flutter's composer still holds the chat shown before")
     XCTAssertEqual(now(nil, "", 3), .put("First words"), "bound to the new chat")
@@ -267,6 +268,10 @@ final class ChatComposerRulesTests: XCTestCase {
     held.sentAt = 5
     XCTAssertEqual(now(nil, "First words", 5, field: "First words"), .taken, "in Flutter's draft: done")
     XCTAssertEqual(now(nil, "", 3, field: "Low tide?"), .wait, "waits without looking at the field")
+    // Put back, then cleared or sent by the person before Flutter answered:
+    // their edit is newer than the put, and the text never comes back.
+    XCTAssertEqual(now(nil, "", 6, page: 6), .drop, "cleared since it was put: not put again")
+    XCTAssertEqual(now(nil, "", 5, page: 6), .drop, "even before Flutter has that edit")
     held.sentAt = nil
     XCTAssertEqual(now(nil, "", 3, field: "Low tide?"), .drop, "never over what was typed since")
     XCTAssertEqual(now(nil, "", 3, conversation: 5), .drop, "another conversation shows by now")

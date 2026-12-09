@@ -510,7 +510,8 @@
       guard var held = heldText, let model else { return }
       switch held.now(
         shownChat: draft.chatId, flutterChat: facts.draftChatId, flutterDraft: facts.draft,
-        flutterRevision: facts.draftRevision, conversation: model.conversation, field: composer.text)
+        flutterRevision: facts.draftRevision, pageRevision: draft.revision,
+        conversation: model.conversation, field: composer.text)
       {
       case .wait: return
       case .drop, .taken: heldText = nil
