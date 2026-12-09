@@ -47430,8 +47430,10 @@ public enum Methods {
   /// Open WebUI's chat list menu does (archived chats are left, as its
   /// server leaves them): its server's own first, then each such chat this
   /// device holds for it, filed or not, listed or not, through its date
-  /// before the server was asked; a LibreChat account's and on-device chats
-  /// here alone. Refused with nothing marked when the server refuses,
+  /// before the server was asked (news stored here meanwhile is not read by
+  /// this write; whether it ends read follows the server); a LibreChat
+  /// account's and on-device chats here alone. Refused with nothing marked
+  /// when the server refuses, or with no signed-in user known yet;
   /// `retryable` when it may pass. Asked twice, both run. Offered while
   /// `ChatList.markAllRead`. Returns the whole list again.
   ///

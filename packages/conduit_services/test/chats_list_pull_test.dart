@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageIdentity, ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart'
@@ -632,7 +633,14 @@ void main() {
           syncEngineProvider.overrideWith(() => engine),
           conversationsProvider.overrideWith(_Conversations.new),
           foldersProvider.overrideWith(_Folders.new),
-          currentUserProvider2.overrideWithValue(null),
+          currentUserProvider2.overrideWithValue(
+            const User(
+              id: 'me',
+              username: 'me',
+              email: 'me@example.test',
+              role: 'user',
+            ),
+          ),
           primaryAccountKindProvider.overrideWithValue(primary),
           libreChatDatabaseProvider.overrideWithValue(libreChat),
           appDatabaseProvider.overrideWithValue(openWebUi),
@@ -712,25 +720,14 @@ void main() {
       expect(await readAt(openWebUi, 'chat'), isNull);
     });
 
-    test("Open WebUI's server first, then its chats here; the other "
-        'stores are left', () async {
-      final list = await service(PrimaryAccountKind.openWebUi).markAllRead();
+    // Which store each account's command reads is the core's
+    // (chat_conversation_mutations_test); here, what the list offers.
+    test('the list offers it for an Open WebUI or a LibreChat account', () async {
+      final owuiList = await service(PrimaryAccountKind.openWebUi).list();
+      final libreChatList = await service(PrimaryAccountKind.libreChat).list();
 
-      expect(owui.toggles, ['mark all read']);
-      expect(list.markAllRead, isTrue);
-      expect(await readAt(openWebUi, 'chat'), greaterThanOrEqualTo(50));
-      expect(await readAt(libreChat, 'chat'), isNull);
-      expect(await readAt(direct, 'chat'), isNull);
-    });
-
-    test("with LibreChat in charge, its chats here alone, and nothing sent "
-        'to Open WebUI', () async {
-      final list = await service(PrimaryAccountKind.libreChat).markAllRead();
-
-      expect(owui.toggles, isEmpty);
-      expect(list.markAllRead, isTrue);
-      expect(await readAt(libreChat, 'chat'), greaterThanOrEqualTo(50));
-      expect(await readAt(openWebUi, 'chat'), isNull);
+      expect(owuiList.markAllRead, isTrue);
+      expect(libreChatList.markAllRead, isTrue);
     });
   });
 

@@ -1002,7 +1002,12 @@ Future<void> markAllConversationsRead(dynamic ref) async {
   // settles the account it was asked for.
   final db = _readProvider(ref, appDatabaseProvider);
   if (db == null) throw StateError('No chat database for this account.');
+  // The account's own chats only, as the server reads them: with no
+  // signed-in user known yet (a session still loading), nothing is asked.
   final ownerId = _readProvider(ref, currentUserProvider2)?.id;
+  if (ownerId == null) {
+    throw StateError('No signed-in user for this account yet.');
+  }
   final lease = _readProvider(
     ref,
     databaseManagerProvider,

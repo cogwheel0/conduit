@@ -38,6 +38,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -1919,12 +1921,65 @@ void main() {
     Future<int?> storedReadAt(AppDatabase db, String id) async =>
         (await db.chatsDao.getChat(id))!.lastReadAt;
 
+    final signedIn = currentUserProvider2.overrideWithValue(
+      const User(
+        id: 'me',
+        username: 'me',
+        email: 'me@example.test',
+        role: 'user',
+      ),
+    );
+
+    test('with no signed-in user known yet, nothing is sent and nothing is '
+        'marked', () async {
+      final api = _MutationApi();
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+
+      await expectLater(
+        markAllConversationsRead(container),
+        throwsA(isA<StateError>()),
+      );
+      expect(api.markAllReadCalls, 0);
+      expect(await storedReadAt(serverDb, 'dated'), isNull);
+    });
+
+    test("with LibreChat in charge, its chats here alone, and nothing sent "
+        'to Open WebUI', () async {
+      final api = _MutationApi();
+      final libreChat = AppDatabase(NativeDatabase.memory());
+      addTearDown(libreChat.close);
+      await libreChat.chatsDao.upsertServerChat(
+        rows: _rows('lc', title: 'LibreChat', updatedAt: 80),
+      );
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+        extraOverrides: [
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.libreChat,
+          ),
+          libreChatDatabaseProvider.overrideWithValue(libreChat),
+        ],
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+
+      await markAllConversationsRead(container);
+
+      expect(api.markAllReadCalls, 0);
+      expect(await storedReadAt(libreChat, 'lc'), 80);
+      expect(await storedReadAt(serverDb, 'dated'), isNull);
+    });
     test("reads the account's active chats after the server has, as the "
         'server reads them', () async {
       final api = _MutationApi();
       final container = containerWith(
         pulls: <String>[],
         apiOverride: apiServiceProvider.overrideWithValue(api),
+        extraOverrides: [signedIn],
       );
       await seedServer('dated', title: 'Dated', updatedAt: 100);
       await seedServer('old', title: 'Old', updatedAt: 90, archived: true);
@@ -1946,6 +2001,7 @@ void main() {
       final container = containerWith(
         pulls: <String>[],
         apiOverride: apiServiceProvider.overrideWithValue(api),
+        extraOverrides: [signedIn],
       );
       await seedServer('dated', title: 'Dated', updatedAt: 100);
       await container.read(conversationsProvider.future);
@@ -1974,6 +2030,7 @@ void main() {
       final container = containerWith(
         pulls: <String>[],
         apiOverride: apiServiceProvider.overrideWithValue(api),
+        extraOverrides: [signedIn],
       );
       await seedServer('dated', title: 'Dated', updatedAt: 100);
 

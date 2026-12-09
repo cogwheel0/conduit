@@ -1168,6 +1168,48 @@ void main() {
       check(during.lastReadAt).equals(500);
     });
 
+    test('Mark All as Read reads a chat remapped while the server was '
+        'asked under its server id, and a later unread there still wins',
+        () async {
+      for (final id in ['local:made', 'local:marked']) {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: id,
+          title: id,
+          createdAt: 1,
+          updatedAt: 500,
+          lastReadAt: 100,
+        );
+      }
+      final boundary = await db.chatsDao.allReadBoundary(ownerId: 'me');
+      // While the server is asked: both chats reach the server under new
+      // ids; one is then marked unread there.
+      for (final (local, server) in [
+        ('local:made', 'srv-made'),
+        ('local:marked', 'srv-marked'),
+      ]) {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: server,
+          title: server,
+          createdAt: 1,
+          updatedAt: 500,
+          lastReadAt: 100,
+        );
+        await (db.delete(db.chats)..where((t) => t.id.equals(local))).go();
+        await db.syncMetaDao.setChatRemapTarget(local, server);
+      }
+      await db.chatsDao.markUnread('srv-marked');
+      await db.chatsDao.finishUnread(
+        'srv-marked',
+        refused: false,
+        previous: 100,
+      );
+
+      await db.chatsDao.markAllRead(boundary);
+
+      check((await db.chatsDao.getChat('srv-made'))!.lastReadAt).equals(500);
+      check((await db.chatsDao.getChat('srv-marked'))!.lastReadAt).equals(0);
+    });
+
     test('serverChatLastReadAts skips local and tombstoned chats', () async {
       for (final id in ['server-chat', 'local:draft', 'gone']) {
         await db.chatsDao.upsertEnvelopeStub(

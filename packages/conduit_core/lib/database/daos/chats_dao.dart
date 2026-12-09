@@ -3715,7 +3715,16 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// before never brings its mark back ([localReadStateClock]).
   Future<void> markAllRead(AllReadBoundary boundary) async {
     await transaction(() async {
-      for (final MapEntry(key: id, value: seen) in boundary.chats.entries) {
+      for (final MapEntry(key: seenAs, value: seen) in boundary.chats.entries) {
+        // A chat made here that reached the server meanwhile is read under
+        // its server id (the durable remap), with that row's own guard.
+        var id = seenAs;
+        if (await getChat(id) == null) {
+          final remapped = await attachedDatabase.syncMetaDao
+              .getChatRemapTarget(id);
+          if (remapped == null) continue;
+          id = remapped;
+        }
         if (_readStateChangedSince(id, boundary.began)) continue;
         _touchReadState(id);
         // `IS` compares NULL as a value: the hold as it was seen.
