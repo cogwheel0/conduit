@@ -51,7 +51,7 @@ impl Page {
         match self {
             Page::Glass | Page::GlassOpaque => (980., 660.),
             Page::DiscAndTitle => (1080., 540.),
-            Page::Settings => (1000., 760.),
+            Page::Settings => (1000., 860.),
             Page::Sidebar => (980., 640.),
         }
     }
@@ -440,6 +440,16 @@ fn settings_page(cx: &App) -> Div {
             .sublabel("Conduit remembers facts you tell it across chats.")
             .trailing(Trailing::Control(
                 Switch::new("sw-off", "Switch, with an explanation", false).into_any_element(),
+            ))
+            .into_any_element(),
+        CardRow::new("row-long", "Erinnerungen")
+            .icon(IconName::Brain)
+            .sublabel(
+                "Conduit merkt sich Fakten, die du ihm in Unterhaltungen erzählst, und nutzt \
+                 sie in allen weiteren Unterhaltungen auf diesem und deinen anderen Geräten.",
+            )
+            .trailing(Trailing::Control(
+                Switch::new("sw-long", "Erinnerungen", true).into_any_element(),
             ))
             .into_any_element(),
         CardRow::new("row-popup", "Row with a pop-up")
