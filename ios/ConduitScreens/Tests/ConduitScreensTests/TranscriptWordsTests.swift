@@ -42,5 +42,10 @@ final class TranscriptWordsTests: XCTestCase {
     XCTAssertEqual(said(4), "High tide is at six.", "no header shown: no name")
     XCTAssertEqual(said(7, header: "Quay host"), "Quay host", "no chunk: the header says the name")
     XCTAssertEqual(said(9, header: nil), "Thinking…")
+    // An opened reasoning block's body is a chunk too: it says its prose.
+    let body = item("a1/p0/b0", "a1", .chunk("First the moon.", settled: true))
+    XCTAssertEqual(
+      words.spoken(body, header: "Harbour host", leads: false, held: false, style: .standard),
+      "First the moon.")
   }
 }

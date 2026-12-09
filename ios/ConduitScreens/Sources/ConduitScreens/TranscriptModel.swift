@@ -168,6 +168,9 @@ public final class TranscriptModel {
   /// asked for.
   private var models: ModelList?
   private var modelsChat: String?
+  private var askingModels = false
+  /// The models changed, or the chat moved, while a lookup was out.
+  private var askModelsAgain = false
   /// Older messages remain before the first row (Hermes).
   public var olderRemain: Bool { hasOlder }
   public private(set) var loadingOlder = false
@@ -249,7 +252,14 @@ public final class TranscriptModel {
     let asked = revision
     loadingOlder = true
     defer { loadingOlder = false }
-    let page = try await client.call(Methods.ChatsLoadOlder.self, ChatRef(id: id))
+    let page: ChatOlderResult
+    do {
+      page = try await client.call(Methods.ChatsLoadOlder.self, ChatRef(id: id))
+    } catch {
+      // Another chat's request: its failure is not this chat's.
+      guard asked == revision, !stopped, id == chatId else { return }
+      throw error
+    }
     guard asked == revision, !stopped, id == chatId else { return }
     let older = page.messages.filter(Self.drawn)
     if page.reset {
@@ -263,16 +273,29 @@ public final class TranscriptModel {
   }
 
   /// Asks the account's models for the chat followed, to name its answers.
+  /// One lookup is out at a time; the chat counts as looked up only once
+  /// one has answered for it, so a failed or dropped one is asked again on
+  /// the next read.
   private func askModels() {
     guard let id = chatId else { return }
-    modelsChat = id
+    guard !askingModels else {
+      askModelsAgain = true
+      return
+    }
+    askingModels = true
     let asked = revision
     Task {
-      guard let list = try? await client.call(Methods.ModelsList.self, ModelListQuery(chatId: id)),
-        asked == revision, !stopped, id == chatId
-      else { return }
-      models = list
-      rebuild()
+      let list = try? await client.call(Methods.ModelsList.self, ModelListQuery(chatId: id))
+      askingModels = false
+      if let list, asked == revision, !stopped, id == chatId {
+        models = list
+        modelsChat = id
+        rebuild()
+      }
+      if askModelsAgain {
+        askModelsAgain = false
+        if namesModels, !stopped, chatId != nil { askModels() }
+      }
     }
   }
 
@@ -565,6 +588,7 @@ public final class TranscriptModel {
     case .chatsOpenChanged(let open):
       move(to: open.chatId)
     case .modelsChanged where namesModels && chatId != nil && status == .ready:
+      modelsChat = nil
       askModels()
     // While `chats.open` is out its reply decides the chat followed: a
     // server id given meanwhile is kept for it.
@@ -646,9 +670,22 @@ public final class TranscriptModel {
     var names: [String?] = []
     var groupRows: [TranscriptGrouping.Row] = []
     var storedIds = Set<String>()
+    // A hidden answer draws no row but still counts in the core's rule
+    // (`row_layout.json`): skipped for grouping, a row below for follow-ups.
+    var hiddenIds = Set<String>()
+    var suggestions: [[String]] = []
     for message in stored {
       storedIds.insert(message.id)
-      if TranscriptRules.hidden(message) { continue }
+      if TranscriptRules.hidden(message) {
+        guard message.role != "user" else { continue }
+        hiddenIds.insert(message.id)
+        built.append(
+          TranscriptRow(id: message.id, kind: .answer, parts: [], header: nil, ownsBar: false, live: false))
+        names.append(nil)
+        suggestions.append([])
+        groupRows.append(.init(isUser: false, isSkipped: true, displayModelName: nil))
+        continue
+      }
       if message.role == "user" {
         var row = TranscriptRow(
           id: message.id, kind: .question, parts: [.plain(message.content)], header: nil,
@@ -658,6 +695,7 @@ public final class TranscriptModel {
         row.text = message.content
         built.append(row)
         names.append(nil)
+        suggestions.append([])
         groupRows.append(.init(isUser: true, displayModelName: nil))
         continue
       }
@@ -675,6 +713,7 @@ public final class TranscriptModel {
         }
       }
       built.append(row)
+      suggestions.append(shown.followUps)
       let name = name(shown.model, shown.modelName)
       names.append(name)
       groupRows.append(
@@ -683,30 +722,31 @@ public final class TranscriptModel {
     for id in liveOrder where !storedIds.contains(id) {
       guard let answer = live[id] else { continue }
       built.append(answerRow(id, shown: nil, live: answer))
+      suggestions.append([])
       let name = name(answer.model, nil)
       names.append(name)
       groupRows.append(.init(isUser: false, displayModelName: name))
     }
     let placements = TranscriptGrouping.resolve(groupRows, followsUnloadedRows: hasOlder)
-    for index in built.indices where built[index].kind == .answer {
+    for index in built.indices where built[index].kind == .answer && !hiddenIds.contains(built[index].id) {
       let placement = placements[index]
       built[index].ownsBar = placement.bar
       if placement.header { built[index].header = names[index] ?? "" }
       if placement.bar { built[index].group = placement.group.map { built[$0].id } }
-      let suggestions = stored.first { $0.id == built[index].id }.map {
-        Shown($0, version: activeVersions[$0.id]).followUps
-      } ?? []
+      // Only the last answer can offer them.
+      guard placement.followUps else { continue }
       let finished = built[index].finished
       built[index].followUps =
         TranscriptRules.followUps(
-          rowShowsFollowUps: placement.followUps,
+          rowShowsFollowUps: true,
           footerShown: finished && !built[index].parts.contains { if case .aside(.queued) = $0 { true } else { false } },
-          responseCompleted: finished, readOnly: readOnly, followUps: suggestions
+          responseCompleted: finished, readOnly: readOnly, followUps: suggestions[index]
         ).offered
     }
     for placement in placements where placement.bar && placement.group.count > 1 {
       mergeHermesTools(&built, placements, placement.group)
     }
+    if !hiddenIds.isEmpty { built.removeAll { hiddenIds.contains($0.id) } }
     rows = built
     rowIndex = Dictionary(built.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
     onRows?()
@@ -784,6 +824,8 @@ public final class TranscriptModel {
     var modelName: String?
     var sources: [ChatSourceDto]
     var streaming: Bool
+    /// Waiting in the offline queue: its notice is its only status.
+    var queued = false
 
     init(_ message: ChatMessageDto, version: Int?) {
       if let version, message.versions.indices.contains(version) {
@@ -801,6 +843,7 @@ public final class TranscriptModel {
         modelName = message.modelName
         sources = message.sources
         streaming = message.streaming
+        queued = message.queued != nil
       }
       if blocks.isEmpty, !content.isEmpty { blocks = [MessageBlockDto(kind: .text, markdown: content)] }
     }
@@ -821,7 +864,9 @@ public final class TranscriptModel {
       parts = Self.parts(shown?.blocks ?? [])
     }
     let running = answer.map { !$0.ended } ?? (shown?.streaming ?? false)
-    if running {
+    // The core's Thinking rule applies only while the footer shows: never
+    // for an answer waiting in the offline queue (`thinking_label.json`).
+    if running, !(shown?.queued ?? false) {
       let blocks = answer?.blocks ?? shown?.blocks ?? []
       if TranscriptRules.showsThinking(
         content: answer == nil ? shown?.content ?? "" : "",

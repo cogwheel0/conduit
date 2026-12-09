@@ -273,6 +273,67 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(TranscriptItems.items(model.rows).filter { $0.row == "a2" }, [])
   }
 
+  // MARK: Review round 3
+
+  func testAnOlderPageThatFailsAfterAnotherChatOpenedIsNotThatChatsFailure() async {
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-tide"))
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat("chat-tide", [Self.question("q2", "High?")], hasOlder: true),
+      Self.chat("chat-moon", [Self.question("q9", "Full moon?")], hasOlder: true))
+    let model = model()
+    await model.start()
+    await settle()
+    host.fail(Methods.ChatsLoadOlder.self, .internal)
+    host.hold(Methods.ChatsLoadOlder.self)
+    let older = Task { try await model.loadOlder() }
+    let held = await host.untilHeld(Methods.ChatsLoadOlder.self)
+    XCTAssertTrue(held)
+    send(.chatsOpenChanged(OpenChat(chatId: "chat-moon")), "chats.openChanged")
+    await settle()
+    host.release(Methods.ChatsLoadOlder.self)
+    let result = await older.result
+    XCTAssertNoThrow(try result.get(), "chat-tide's failure is not chat-moon's")
+  }
+
+  func testAModelLookupThatFailsIsAskedAgainOnTheNextRead() async {
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-tide"))
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat("chat-tide", [Self.question("q1", "Low?"), Self.answer("a1", "Noon.", model: "hermes:agent:default")]))
+    host.fail(Methods.ModelsList.self, .internal)
+    let model = TranscriptModel(client: host, namesModels: true) { _ in }
+    await model.start()
+    await settle()
+    XCTAssertEqual(model.rows[1].header, "hermes:agent:default")
+    host.answer(
+      Methods.ModelsList.self,
+      ModelList(models: [ModelSummary(id: "hermes:agent:default", name: "Harbour host")]))
+    send(.chatsChanged(ChatsChanged(chatId: "chat-tide")), "chats.changed")
+    await settle()
+    XCTAssertEqual(host.count(Methods.ModelsList.self), 2)
+    XCTAssertEqual(model.rows[1].header, "Harbour host")
+  }
+
+  func testAHiddenAnswerBelowStillTakesTheFollowUpsAway() async {
+    // The core's rule (`row_layout.json`): a hidden answer is still a row
+    // below.
+    var answer = Self.answer("a1", "Noon.")
+    answer.blocks.append(MessageBlockDto(kind: .followUps, followUps: ["Why?"]))
+    var decision = Self.answer("a2", "")
+    decision.hidden = true
+    let model = await started("chat-tide", [Self.question("q1", "Low?"), answer, decision])
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1"])
+    XCTAssertEqual(model.rows[1].followUps, [])
+  }
+
+  func testAQueuedAnswerShowsItsQueueNotThinking() async {
+    var queued = Self.answer("a1", "", streaming: true, blocks: [])
+    queued.queued = QueuedCompletionDto(offline: true)
+    let model = await started("chat-tide", [Self.question("q1", "Low?"), queued])
+    XCTAssertEqual(model.rows[1].parts, [.aside(.queued(QueuedCompletionDto(offline: true)))])
+  }
+
   // MARK: Versions
 
   static func versioned() -> ChatMessageDto {

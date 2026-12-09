@@ -119,7 +119,9 @@ public enum TranscriptMarkdown {
     guard markdown.contains("$$") else { return [(false, markdown)] }
     var pieces: [(math: Bool, text: String)] = []
     var prose: [Substring] = []
-    var formula: [Substring]?
+    /// An open formula's lines, and its fence's run of dollars: the
+    /// producer makes it longer than any run inside (`_displayMath`).
+    var formula: (lines: [Substring], dollars: Int)?
     // The port's fence rule (`StreamMarkdown.stableChunks`): a fence is its
     // character and run, and closes only on a line of at least that many of
     // that character and nothing else.
@@ -132,13 +134,14 @@ public enum TranscriptMarkdown {
       prose = []
     }
     for line in lines {
-      let trimmed = line.drop { $0 == " " }
+      let trimmed = line.drop { $0 == " " || $0 == "\t" }
       if var open = formula {
-        open.append(line)
+        open.lines.append(line)
         formula = open
-        if trimmed.trimmingCharacters(in: .whitespaces).hasSuffix("$$") {
+        let fence = String(repeating: "$", count: open.dollars)
+        if trimmed.trimmingCharacters(in: .whitespaces).hasSuffix(fence) {
           flushProse()
-          pieces.append((true, Self.formulaBody(open.joined(separator: "\n"))))
+          pieces.append((true, Self.formulaBody(open.lines.joined(separator: "\n"), dollars: open.dollars)))
           formula = nil
         }
         continue
@@ -158,30 +161,49 @@ public enum TranscriptMarkdown {
         prose.append(line)
         continue
       }
-      if trimmed.hasPrefix("$$") {
-        let rest = trimmed.dropFirst(2).trimmingCharacters(in: .whitespaces)
-        if rest.hasSuffix("$$") && rest.count >= 2 {
+      // Four columns of indentation make code, which is never a formula.
+      if trimmed.hasPrefix("$$"), Self.indentation(line) < 4 {
+        let dollars = trimmed.prefix { $0 == "$" }.count
+        let fence = String(repeating: "$", count: dollars)
+        let rest = trimmed.dropFirst(dollars).trimmingCharacters(in: .whitespaces)
+        if rest.hasSuffix(fence) {
           flushProse()
-          pieces.append((true, Self.formulaBody(String(trimmed))))
+          pieces.append((true, Self.formulaBody(String(trimmed), dollars: dollars)))
         } else {
-          formula = [line]
+          formula = ([line], dollars)
         }
         continue
       }
       prose.append(line)
     }
     // An unclosed formula stays text, as written.
-    if let open = formula { prose += open }
+    if let open = formula { prose += open.lines }
     flushProse()
     return pieces.isEmpty ? [(false, markdown)] : pieces
   }
 
-  /// A formula's TeX without its `$$` fences.
-  static func formulaBody(_ block: String) -> String {
+  /// A formula's TeX without its fences of `dollars` dollars each.
+  static func formulaBody(_ block: String, dollars: Int) -> String {
+    let fence = String(repeating: "$", count: dollars)
     var text = block.trimmingCharacters(in: .whitespacesAndNewlines)
-    if text.hasPrefix("$$") { text.removeFirst(2) }
-    if text.hasSuffix("$$") { text.removeLast(2) }
+    if text.hasPrefix(fence) { text.removeFirst(dollars) }
+    if text.hasSuffix(fence) { text.removeLast(dollars) }
     return text.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// A line's indentation in columns, a tab to the next multiple of four.
+  static func indentation(_ line: Substring) -> Int {
+    var columns = 0
+    for character in line {
+      if character == " " {
+        columns += 1
+      } else if character == "\t" {
+        columns += 4 - columns % 4
+      } else {
+        break
+      }
+    }
+    return columns
   }
 
   static func parse(_ markdown: String, style: Style) -> [Segment] {

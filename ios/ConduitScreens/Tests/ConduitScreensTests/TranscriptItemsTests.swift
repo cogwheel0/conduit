@@ -58,6 +58,24 @@ final class TranscriptItemsTests: XCTestCase {
       [.block(empty, open: false)])
   }
 
+  /// The display link runs until every pace has caught up. A regroup that
+  /// moves the paced text to another part (a merged Hermes status went)
+  /// leaves the pace pointing at the old part: it never catches up unless
+  /// it starts again, which the page does when `replaced(by:)` says so.
+  func testAPaceWhosePartMovedCatchesUpOnlyOnceStartedAgain() {
+    let status = MessageBlockDto(kind: .status, statuses: [])
+    let before = row("a1", .answer, [.block(status), .markdown("Low tide is at noon.")], live: true)
+    var pace = LivePace(row: before, now: 0)
+    let after = row("a1", .answer, [.markdown("Low tide is at noon.")], live: true)
+    XCTAssertTrue(pace.replaced(by: after))
+    var stale = pace
+    for tick in 1...600 { _ = stale.step(row: after, done: true, now: Double(tick) / 60) }
+    XCTAssertFalse(stale.caughtUp, "pointing at the old part, it never catches up")
+    pace.restart(row: after, now: 0)
+    for tick in 1...600 { _ = pace.step(row: after, done: true, now: Double(tick) / 60) }
+    XCTAssertTrue(pace.caughtUp)
+  }
+
   func testTheBarChangesWithThePagerAndTheSourcesItShows() {
     var shown = row("a1", .answer, [.markdown("Third try.")], bar: true)
     shown.pager = .init(position: 2, count: 3)

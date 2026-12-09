@@ -39,4 +39,16 @@ final class TranscriptMarkdownTests: XCTestCase {
     XCTAssertEqual(
       split("```\nx\n```\n$$\nh = 2\n$$"), ["text: ```\nx\n```", "math: h = 2"], "a closed fence")
   }
+
+  func testIndentedCodeIsNoFormula() {
+    let indented = "Before\n\n    $$\n    h = 2\n    $$"
+    XCTAssertEqual(split(indented), ["text: " + indented])
+  }
+
+  func testALongerFenceClosesAndComesOffWhole() {
+    // The producer's fence is longer than any run of dollars inside.
+    XCTAssertEqual(split("$$$\na $$ b\n$$$"), ["math: a $$ b"])
+    XCTAssertEqual(split("$$$ a $$ b $$$"), ["math: a $$ b"])
+    XCTAssertEqual(split("$$\nh = 2\n$$"), ["math: h = 2"])
+  }
 }

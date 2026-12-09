@@ -39,7 +39,9 @@
     private var displayLink: CADisplayLink?
     /// Each answer's links, for VoiceOver's actions, by row id and the text
     /// they were read from.
-    private var linksCache: [String: (text: String, links: [(name: String, url: URL)])] = [:]
+    /// Read again whenever the parts change (blocks can come after the
+    /// text that already changed).
+    private var linksCache: [String: (parts: [TranscriptRow.Part], links: [(name: String, url: URL)])] = [:]
     private var olderFailed = false
 
     private let status = UIStackView()
@@ -146,6 +148,11 @@
         next[row.id] = row
         if row.live, paces[row.id] == nil {
           paces[row.id] = LivePace(row: row, now: CACurrentMediaTime())
+        } else if row.live, let pace = paces[row.id], pace.replaced(by: row) {
+          // A regroup moved the paced text to another part (a merged Hermes
+          // status went): start again from it, as `liveChanged` does, or
+          // the pace never catches up and the display link never stops.
+          paces[row.id]?.restart(row: row, now: CACurrentMediaTime())
         }
       }
       for id in paces.keys where next[id]?.live != true { paces[id] = nil }
@@ -196,6 +203,9 @@
       if paces[id] == nil { paces[id] = LivePace(row: row, now: CACurrentMediaTime()) }
       if LivePace.needsRebuild(old: old, new: row, pace: paces[id]) {
         paces[id]?.restart(row: row, now: CACurrentMediaTime())
+        applyItems()
+      } else if old?.finished != row.finished {
+        // Finished with its text as it was: its action row comes now.
         applyItems()
       }
       runFrames()
@@ -284,6 +294,7 @@
       landingFallback = nil
       guard !landed else { return }
       landed = true
+      showStatus()
       if UIAccessibility.isReduceMotionEnabled {
         collectionView.alpha = 1
       } else {
@@ -404,21 +415,17 @@
       var text: String?
       var retry = false
       var aside = false
-      switch model.status {
-      case .starting, .loading:
-        spinning = model.rows.isEmpty
+      switch TranscriptOverlay.choose(status: model.status, hasRows: !model.rows.isEmpty, landed: landed) {
+      case .loading:
+        spinning = true
       case .newChat:
         text = strings.nativeChatPageNewChatBody
         aside = true
-      case .ready where model.rows.isEmpty:
-        // A chat with nothing in it yet reads as a new one.
-        text = strings.nativeChatPageNewChatBody
-        aside = true
       case .failed:
-        text = model.rows.isEmpty ? strings.nativeChatPageLoadFailed : nil
-        retry = text != nil
-        aside = text != nil
-      case .ready:
+        text = strings.nativeChatPageLoadFailed
+        retry = true
+        aside = true
+      case .none:
         break
       }
       status.isHidden = !spinning && text == nil
@@ -662,7 +669,7 @@
 
     /// An answer's links, read once per text of it.
     private func links(_ row: TranscriptRow) -> [(name: String, url: URL)] {
-      if let cached = linksCache[row.id], cached.text == row.text { return cached.links }
+      if let cached = linksCache[row.id], cached.parts == row.parts { return cached.links }
       var links: [(name: String, url: URL)] = []
       if row.kind == .answer {
         for part in row.parts {
@@ -677,7 +684,7 @@
           }
         }
       }
-      linksCache[row.id] = (row.text, links)
+      linksCache[row.id] = (row.parts, links)
       return links
     }
 

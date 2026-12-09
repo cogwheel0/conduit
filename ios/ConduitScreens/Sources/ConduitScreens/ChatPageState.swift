@@ -119,6 +119,29 @@ public struct ChatPageContent: Equatable, Sendable {
   }
 }
 
+/// What the native chat page shows over its transcript, by the model's
+/// status, whether it has rows, and whether the list has landed at its end
+/// and shows.
+public enum TranscriptOverlay: Equatable, Sendable {
+  case none
+  case loading
+  /// A new chat, or a chat with nothing in it: write in the standard page.
+  case newChat
+  /// The chat could not be read: Retry, or the standard page.
+  case failed
+
+  public static func choose(status: TranscriptModel.Status, hasRows: Bool, landed: Bool) -> Self {
+    // Whether the transcript shows decides it, not whether rows exist: live
+    // rows can arrive before the first read, which may then fail.
+    switch status {
+    case .starting, .loading: landed ? .none : .loading
+    case .newChat: .newChat
+    case .failed: landed ? .none : .failed
+    case .ready: hasRows ? .none : .newChat
+    }
+  }
+}
+
 /// Whether the native chat page shows its jump-to-latest button, by how
 /// far the list is from its end: shown past 48 points, hidden under 12, and
 /// as it was between (Flutter's page's numbers), so it does not flicker at
