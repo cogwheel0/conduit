@@ -195,6 +195,27 @@ pub fn key_selection_ring(radius: f32, t: &ConduitTheme) -> Div {
     ring_overlay(Ring::Inset(radius), t).debug_selector(|| "key-selection".into())
 }
 
+/// A selectable row's selection, for every row a list with keyboard focus
+/// can stand on: the wash when `selected`, and the ring inside its edge
+/// when its list has the keyboard (`key`). The two always come together,
+/// so no row shows the wash alone while its list is key.
+pub trait SelectionExt: Styled + ParentElement + Sized {
+    fn selection(self, selected: bool, key: bool, t: &ConduitTheme) -> Self {
+        let mut el = self;
+        if selected {
+            el = el.bg(t.roles.selected);
+        }
+        if selected && key {
+            el = el
+                .relative()
+                .child(key_selection_ring(f32::from(t.row_radius()), t));
+        }
+        el
+    }
+}
+
+impl<E: Styled + ParentElement> SelectionExt for E {}
+
 /// `color` (a selected row's title, date or glyph) as drawn on its
 /// selection: unchanged, since the selection is a light wash whether or
 /// not its list is key.
@@ -570,6 +591,47 @@ mod tests {
                 gpui_kit::rgb(crate::theme::DEFAULT_SYSTEM_ACCENT).into(),
             );
             assert!(selection_fill(&accented, true).a < 0.5);
+        }
+    }
+
+    struct Row {
+        selected: bool,
+        key: bool,
+    }
+
+    impl gpui_kit::Render for Row {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let t = cx.conduit().clone();
+            div()
+                .size_full()
+                .child(div().h(px(32.)).selection(self.selected, self.key, &t))
+        }
+    }
+
+    /// A selected row in a key list rings; one in a list without the
+    /// keyboard, or one not selected, does not.
+    #[gpui_kit::test]
+    fn a_key_lists_selected_row_rings(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(ConduitTheme::new(
+                "conduit",
+                false,
+                crate::theme::DesignPrefs::default(),
+                gpui_kit::blue(),
+            ))
+        });
+        for (selected, key, rings) in [
+            (true, true, true),
+            (true, false, false),
+            (false, true, false),
+        ] {
+            let (_, vcx) = cx.add_window_view(move |_, _| Row { selected, key });
+            vcx.run_until_parked();
+            assert_eq!(
+                vcx.debug_bounds("key-selection").is_some(),
+                rings,
+                "selected {selected}, key {key}"
+            );
         }
     }
 
