@@ -298,6 +298,10 @@
       // The title, and under it the model, which picks another.
       var configuration = UIButton.Configuration.plain()
       configuration.titleAlignment = .center
+      // One line each, as Flutter's title has: a long title would wrap and
+      // push the model out of the bar.
+      configuration.titleLineBreakMode = .byTruncatingTail
+      configuration.subtitleLineBreakMode = .byTruncatingTail
       configuration.baseForegroundColor = text
       configuration.attributedTitle = AttributedString(
         content.title,
