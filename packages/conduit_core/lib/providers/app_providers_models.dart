@@ -85,6 +85,7 @@ Model? unpickedSendModelAmong(
 @Riverpod(keepAlive: true)
 class Models extends _$Models {
   bool _terminalDirectDiscoveryNeedsReconciliation = false;
+  int _hermesDesktopMerges = 0;
   final ListLoads _loads = ListLoads();
   OpenWebUiCacheOwnershipSnapshot? _warmRefreshOwnership;
 
@@ -379,6 +380,7 @@ class Models extends _$Models {
     List<Model> models, {
     bool deferDirectSelection = false,
   }) {
+    final mergesAtReturn = _hermesDesktopMerges;
     unawaited(
       Future<void>(() {
         if (ref.mounted) {
@@ -387,8 +389,10 @@ class Models extends _$Models {
           if (reconcileTerminalDiscovery) {
             _terminalDirectDiscoveryNeedsReconciliation = false;
           }
+          // A gateway list merged since then is in the list published now.
+          final merged = _hermesDesktopMerges != mergesAtReturn;
           _reconcileLocalSelection(
-            models,
+            merged ? state.value ?? models : models,
             deferDirectSelection:
                 deferDirectSelection && !reconcileTerminalDiscovery,
           );
@@ -610,20 +614,32 @@ class Models extends _$Models {
     }
     // A failed load stays reported; the next build lists the gateway's.
     if (listed.hasError || !listed.hasValue) return;
-    state = AsyncData<List<Model>>(
-      _reconcileLocalSelection(
-        _withLocalModels(
-          listed.requireValue
-              .where(
-                (model) =>
-                    !isHermesModel(model) &&
-                    !isLocallyMintedDirectModel(model) &&
-                    !isLibreChatModel(model),
-              )
-              .toList(growable: false),
-        ),
+    final directDiscovery = ref.read(directModelDiscoveryProvider);
+    final merged = _reconcileLocalSelection(
+      _withLocalModels(
+        listed.requireValue
+            .where(
+              (model) =>
+                  !isHermesModel(model) &&
+                  !isLocallyMintedDirectModel(model) &&
+                  !isLibreChatModel(model),
+            )
+            .toList(growable: false),
       ),
+      deferDirectSelection:
+          directDiscovery.isLoading && !directDiscovery.hasValue,
     );
+    _hermesDesktopMerges++;
+    state = AsyncData<List<Model>>(merged);
+    // The chosen gateway model takes the options the gateway lists now.
+    final selected = ref.read(selectedModelProvider);
+    if (selected == null || !isHermesModel(selected)) return;
+    final fresh = merged
+        .where((model) => isHermesModel(model) && model.id == selected.id)
+        .firstOrNull;
+    if (fresh != null && fresh != selected) {
+      ref.read(selectedModelProvider.notifier).set(fresh);
+    }
   }
 
   /// Whether [current] is a model the Desktop gateway offered and the

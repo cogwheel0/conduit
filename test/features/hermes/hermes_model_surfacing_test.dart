@@ -20,6 +20,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 void _addOwnedApiCleanup(
@@ -270,8 +271,9 @@ Future<List<Model>> _modelsWithDesktopList(ProviderContainer container) async {
 /// A signed-in Open WebUI account beside a usable Desktop gateway whose
 /// model list [gatewayModels] answers.
 ProviderContainer _openWebUiWithDesktopGateway(
-  Future<List<Model>> Function(Ref ref) gatewayModels,
-) {
+  Future<List<Model>> Function(Ref ref) gatewayModels, {
+  List<Override> overrides = const [],
+}) {
   final workerManager = WorkerManager();
   final api = _ModelsApiService(workerManager);
   final container = ProviderContainer(
@@ -286,6 +288,7 @@ ProviderContainer _openWebUiWithDesktopGateway(
         () => _FakeHermesConfigController(_usableDesktopHermes),
       ),
       hermesDesktopModelsProvider.overrideWith(gatewayModels),
+      ...overrides,
     ],
   );
   _addOwnedApiCleanup(container, api, workerManager);
@@ -1615,6 +1618,130 @@ void main() {
         check(container.read(isManualModelSelectionProvider)).isTrue();
       },
     );
+
+    for (final fails in [false, true]) {
+      test('a Direct model stays chosen when the gateway list '
+          '${fails ? 'fails' : 'arrives'} before Direct discovery', () async {
+        final direct = DirectModelRegistry().replaceProfileModels(
+          DirectConnectionProfile(
+            id: 'local-profile',
+            name: 'On device',
+            adapterKey: 'ollama',
+            baseUrl: 'http://localhost:11434',
+          ),
+          [DirectRemoteModel(id: 'local-model')],
+        ).single;
+        final gateway = Completer<List<Model>>();
+        final container = _openWebUiWithDesktopGateway(
+          (_) => gateway.future,
+          overrides: [
+            directModelDiscoveryProvider.overrideWith(
+              () => _PendingDirectDiscovery(
+                Completer<DirectModelDiscoveryState>().future,
+                Completer<void>(),
+              ),
+            ),
+          ],
+        );
+        await container.read(modelsProvider.future);
+        await Future<void>.delayed(Duration.zero);
+        container.read(selectedModelProvider.notifier).set(direct);
+        container.read(isManualModelSelectionProvider.notifier).set(true);
+
+        if (fails) {
+          gateway.completeError(StateError('connection refused'));
+          await expectLater(
+            container.read(hermesDesktopModelsProvider.future),
+            throwsA(isA<StateError>()),
+          );
+        } else {
+          gateway.complete([
+            hermesDesktopModel(
+              modelId: 'gpt-5.6-sol',
+              name: 'gpt-5.6-sol',
+              provider: 'azure-foundry',
+            ),
+          ]);
+          await container.read(hermesDesktopModelsProvider.future);
+        }
+        await Future<void>.delayed(Duration.zero);
+
+        check(container.read(selectedModelProvider)).identicalTo(direct);
+        check(container.read(isManualModelSelectionProvider)).isTrue();
+      });
+    }
+
+    test('a gateway list merged before a rebuild reconciles keeps the chosen Desktop model', () async {
+      final first = hermesDesktopModel(
+        modelId: 'gpt-5.6-sol',
+        name: 'gpt-5.6-sol',
+        provider: 'azure-foundry',
+      );
+      final reload = Completer<List<Model>>();
+      final container = _openWebUiWithDesktopGateway((ref) {
+        return ref.watch(_gatewayEpochProvider) == 0
+            ? Future.value([first])
+            : reload.future;
+      });
+      final models = await _modelsWithDesktopList(container);
+      final chosen = models.firstWhere((model) => model.id == first.id);
+      container.read(selectedModelProvider.notifier).set(chosen);
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+
+      container.read(_gatewayEpochProvider.notifier).bump();
+      container.invalidate(modelsProvider);
+      // The rebuild lists no Desktop model and queues its reconciliation;
+      // the gateway's list lands before that runs.
+      await container.read(modelsProvider.future);
+      reload.complete([
+        hermesDesktopModel(
+          modelId: 'gpt-5.6-sol',
+          name: 'gpt-5.6-sol',
+          provider: 'azure-foundry',
+        ),
+      ]);
+      await container.read(hermesDesktopModelsProvider.future);
+      await Future<void>.delayed(Duration.zero);
+
+      check(container.read(selectedModelProvider)?.id).equals(first.id);
+      check(container.read(isManualModelSelectionProvider)).isTrue();
+    });
+
+    test('a chosen Desktop model takes the options of a gateway list that arrives later', () async {
+      final slow = hermesDesktopModel(
+        modelId: 'gpt-5.6-sol',
+        name: 'gpt-5.6-sol',
+        provider: 'azure-foundry',
+      );
+      final refreshed = Completer<List<Model>>();
+      final container = _openWebUiWithDesktopGateway((ref) {
+        return ref.watch(_gatewayEpochProvider) == 0
+            ? Future.value([slow])
+            : refreshed.future;
+      });
+      final models = await _modelsWithDesktopList(container);
+      final chosen = models.firstWhere((model) => model.id == slow.id);
+      container.read(selectedModelProvider.notifier).set(chosen);
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+
+      container.read(_gatewayEpochProvider.notifier).bump();
+      container.read(hermesDesktopModelsProvider);
+      refreshed.complete([
+        hermesDesktopModel(
+          modelId: 'gpt-5.6-sol',
+          name: 'gpt-5.6-sol',
+          provider: 'azure-foundry',
+          supportsFast: true,
+        ),
+      ]);
+      await container.read(hermesDesktopModelsProvider.future);
+      await Future<void>.delayed(Duration.zero);
+
+      final selected = container.read(selectedModelProvider);
+      check(selected?.id).equals(slow.id);
+      check(selected?.metadata?['hermesFast']).equals(true);
+      check(container.read(isManualModelSelectionProvider)).isTrue();
+    });
 
     test('Hermes alone selects its agent while the Desktop gateway answers nothing', () async {
       final gateway = Completer<List<Model>>();
