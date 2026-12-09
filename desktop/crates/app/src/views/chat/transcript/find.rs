@@ -694,6 +694,79 @@ mod tests {
         );
     }
 
+    fn long_chat() -> Vec<ChatMessageDto> {
+        let mut messages = vec![message("u0", "user", "First question?")];
+        for i in 1..40 {
+            messages.push(message(
+                &format!("a{i}"),
+                "assistant",
+                &format!("Answer {i} of many, long enough to take a line."),
+            ));
+            messages.push(message(&format!("u{i}"), "user", &format!("Question {i}?")));
+        }
+        messages
+    }
+
+    /// Under the main window's header and the Find bar (both over the
+    /// list's top inset), a match is brought clear of them: an answer's
+    /// match sitting in the inset is not "on screen".
+    #[gpui_kit::test]
+    fn a_match_under_the_header_and_find_bar_is_brought_below_them(cx: &mut TestAppContext) {
+        const INSET: f32 = 88.;
+        let (_, transcript, cx) = open(long_chat(), cx);
+        transcript.update(cx, |t, cx| t.set_top_inset(INSET, cx));
+        draw(&transcript, cx);
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        // Answer 20's row (index 39) with its top 20 pt from the list's top:
+        // inside the inset, under the bars.
+        let ix = 39;
+        list.scroll_to(ListOffset {
+            item_ix: ix,
+            offset_in_item: px(INSET - 20.),
+        });
+        draw(&transcript, cx);
+        let before = list.bounds_for_item(ix).expect("drawn").top();
+        assert!((f32::from(before) - 20.).abs() < 1., "{before:?}");
+        find(&transcript, Some("answer 20 of"), cx);
+        assert_eq!(status(&transcript, cx), Some((Some(1), 1)));
+        draw(&transcript, cx);
+        draw(&transcript, cx);
+        let after = list.bounds_for_item(ix).expect("still drawn").top();
+        assert!(
+            f32::from(after) > INSET - 30.,
+            "the match stayed under the bars: its row at {after:?}"
+        );
+    }
+
+    /// Opening and closing the Find bar changes the inset under it; the
+    /// row being read stays where it is on screen.
+    #[gpui_kit::test]
+    fn a_new_top_inset_keeps_the_reading_position(cx: &mut TestAppContext) {
+        let (_, transcript, cx) = open(long_chat(), cx);
+        transcript.update(cx, |t, cx| t.set_top_inset(48., cx));
+        draw(&transcript, cx);
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        list.scroll_to(ListOffset {
+            item_ix: 30,
+            offset_in_item: px(0.),
+        });
+        draw(&transcript, cx);
+        let at = |cx: &mut VisualTestContext| {
+            let _ = cx;
+            f32::from(list.bounds_for_item(31).expect("drawn").top())
+        };
+        let before = at(cx);
+        for inset in [88., 48.] {
+            transcript.update(cx, |t, cx| t.set_top_inset(inset, cx));
+            draw(&transcript, cx);
+            let now = at(cx);
+            assert!(
+                (now - before).abs() < 1.,
+                "inset {inset}: the row jumped from {before} to {now}"
+            );
+        }
+    }
+
     #[gpui_kit::test]
     fn an_answer_streaming_in_is_searched_as_it_grows(cx: &mut TestAppContext) {
         let (store, transcript, cx) = open(
