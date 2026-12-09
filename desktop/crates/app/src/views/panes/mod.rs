@@ -583,11 +583,17 @@ impl Render for AreaPane {
         }
         // The page's own controls: a note's or a channel's (each in its
         // glass capsule), a room's, a terminal's.
+        // Narrow, they fold into the header's overflow button once the
+        // title is at its least: a note's controls; a channel's two (60 pt)
+        // always fit.
         if let Some(el) = trailing {
-            toolbar = toolbar.trailing(el);
+            toolbar = match &item {
+                AreaItem::Note(_) => toolbar.trailing_collapsible(el),
+                _ => toolbar.trailing(el),
+            };
         }
         if let Some(actions) = room_actions {
-            toolbar = toolbar.trailing(
+            toolbar = toolbar.trailing_collapsible(
                 toolbar_capsule(&t)
                     .p(px(2.))
                     .flex()
@@ -596,9 +602,9 @@ impl Render for AreaPane {
             );
         }
         if let Some(pane) = terminal.as_ref() {
-            toolbar = toolbar.trailing(crate::views::terminal::pane::TerminalPane::toolbar(
-                pane, window, cx,
-            ));
+            toolbar = toolbar.trailing_collapsible(
+                crate::views::terminal::pane::TerminalPane::toolbar(pane, window, cx),
+            );
         }
         div()
             .id("area-pane")

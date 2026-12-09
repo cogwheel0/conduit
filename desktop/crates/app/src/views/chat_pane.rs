@@ -4653,7 +4653,7 @@ impl Render for ChatPane {
                 HeaderItem::Computer => {
                     let offer = self.computer.clone();
                     let stores = self.stores.clone();
-                    toolbar.trailing(
+                    toolbar.trailing_collapsible(
                         GlassButton::new("chat-computer", IconName::Monitor, l10n.computer_title())
                             .on_click(Rc::new(move |_, _, cx| {
                                 if let Some(offer) = &offer {
@@ -4671,7 +4671,7 @@ impl Render for ChatPane {
                     let open = cx
                         .try_global::<crate::AppState>()
                         .is_some_and(|s| s.layout.read(cx).state.side_pane_open);
-                    toolbar.trailing(
+                    toolbar.trailing_collapsible(
                         GlassButton::new(
                             "toggle-side-pane",
                             IconName::PanelRight,
