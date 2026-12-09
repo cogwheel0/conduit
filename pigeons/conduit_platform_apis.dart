@@ -1617,6 +1617,18 @@ enum PlatformNativeChatDraftRead {
   unread,
 }
 
+/// The app's read-aloud as the native chat page shows it.
+enum PlatformNativeChatReadAloud {
+  idle,
+
+  /// Getting the engine or the audio ready.
+  preparing,
+
+  /// Speaking, or paused.
+  speaking,
+  failed,
+}
+
 class PlatformNativeChatPageState {
   PlatformNativeChatPageState({
     this.chatId,
@@ -1639,6 +1651,11 @@ class PlatformNativeChatPageState {
     required this.draftRevision,
     required this.sendOnEnter,
     required this.regenerates,
+    required this.deletes,
+    this.inlineActions,
+    this.readAloudMessageId,
+    required this.readAloud,
+    required this.readAloudUsable,
   });
 
   /// The app's open chat, as the protocol's `chats.list` names it; null on
@@ -1697,8 +1714,23 @@ class PlatformNativeChatPageState {
   /// Return on a hardware keyboard sends (the app's setting).
   bool sendOnEnter;
 
-  /// Answers in this chat can be regenerated: not a coding agent's chat.
+  /// Answers in this chat can be regenerated, and its questions edited:
+  /// not a coding agent's chat.
   bool regenerates;
+
+  /// Its messages can be deleted here: not a LibreChat chat's.
+  bool deletes;
+
+  /// Settings › Chats › Message Actions: the answer actions drawn inline,
+  /// by id, in order; null for the automatic layout.
+  List<String>? inlineActions;
+
+  /// The answer the app reads aloud, by the id it reads it by, and how.
+  String? readAloudMessageId;
+  PlatformNativeChatReadAloud readAloud;
+
+  /// The app's speech can read (or has not been asked to yet).
+  bool readAloudUsable;
 }
 
 /// What the native chat page asks Flutter to do.
@@ -1730,6 +1762,14 @@ enum PlatformNativeChatPageHandOffKind {
 
   /// Step aside, then start dictation, as the composer's microphone does.
   dictate,
+
+  /// Read the answer `messageIds` names aloud (a grouped response's in
+  /// order, its last the one the reading goes by), or the version `version`
+  /// shown in its place, as its bar's Read aloud does; the page stays.
+  readAloud,
+
+  /// Stop reading aloud; the page stays.
+  stopReadAloud,
 }
 
 class PlatformNativeChatPageHandOff {
@@ -1743,6 +1783,8 @@ class PlatformNativeChatPageHandOff {
     this.anchorOffset,
     this.anchorFraction,
     this.anchorAtEnd,
+    this.messageIds,
+    this.version,
   });
 
   PlatformNativeChatPageHandOffKind kind;
@@ -1765,6 +1807,13 @@ class PlatformNativeChatPageHandOff {
   /// The person was at the latest message: Flutter's page opens there too,
   /// wherever its own list was left.
   bool? anchorAtEnd;
+
+  /// The messages a `readAloud` reads.
+  List<String>? messageIds;
+
+  /// The version a `readAloud` reads in place of the one answer it names,
+  /// as an index into the answer's versions.
+  int? version;
 }
 
 /// The native chat page, iOS only: a page that owns the screen over the live

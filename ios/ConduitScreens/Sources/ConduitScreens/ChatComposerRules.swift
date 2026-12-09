@@ -61,8 +61,115 @@ public enum ComposerRules {
     sendOnEnter && !composing
   }
 
+  /// A question edited in the composer: being typed, or sent and waiting
+  /// for the app's edit to answer.
+  public enum EditState: Equatable, Sendable {
+    case typing
+    case sending
+  }
+
+  /// Whether the field takes typing: an edit's own words while it is typed,
+  /// none while it is on its way (the draft comes back when it is
+  /// accepted, and anything typed meanwhile would go), else once Flutter's
+  /// composer holds the chat's draft (`SharedDraft.composerHolds`).
+  public static func takesTyping(editing: EditState?, composerHolds: Bool) -> Bool {
+    switch editing {
+    case .typing: true
+    case .sending: false
+    case nil: composerHolds
+    }
+  }
+
   static func trimmed(_ text: String) -> String {
     text.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+}
+
+/// The question edited in the composer, one session at a time: each begin
+/// is a session of its own, so the answer to an edit sent from a session
+/// cancelled since leaves the next one alone.
+public struct ComposerEditing: Equatable, Sendable {
+  public struct Edit: Equatable, Sendable {
+    public var messageId: String
+    /// Its words when the edit began.
+    public var original: String
+    /// The model's conversation it began in.
+    public var conversation: Int
+    public var session: Int
+    public var sending = false
+  }
+
+  /// What became of an edit that was sent.
+  public enum Outcome: Equatable, Sendable {
+    /// Its session ended or another began: nothing on the page changes.
+    case stale
+    /// Accepted: the edit ends.
+    case accepted
+    /// Refused: the edit stays open with its words.
+    case refused
+  }
+
+  public private(set) var current: Edit?
+  private var sessions = 0
+
+  public init() {}
+
+  public var state: ComposerRules.EditState? {
+    current.map { $0.sending ? .sending : .typing }
+  }
+
+  public mutating func begin(_ messageId: String, original: String, conversation: Int) {
+    sessions += 1
+    current = Edit(messageId: messageId, original: original, conversation: conversation, session: sessions)
+  }
+
+  public mutating func end() { current = nil }
+
+  /// Marks the edit sent: the session its answer is matched by; nil when no
+  /// edit is open or one is already on its way.
+  public mutating func send() -> Int? {
+    guard let edit = current, !edit.sending else { return nil }
+    current?.sending = true
+    return edit.session
+  }
+
+  public mutating func answered(_ session: Int, accepted: Bool) -> Outcome {
+    guard let edit = current, edit.session == session, edit.sending else { return .stale }
+    if accepted {
+      current = nil
+      return .accepted
+    }
+    current?.sending = false
+    return .refused
+  }
+}
+
+/// What the page logs of a refused action: only fixed text, so nothing a
+/// server or a model wrote reaches the device's log. The action is the
+/// page's own word; the code is one of the protocol's error codes (one this
+/// build does not know is `other`); the reason is one of the services' own
+/// words (any other is `other`); a refusal that is not the services' is
+/// named by its Swift type. The services' `debugMessage` can carry a
+/// backend's own text and is never logged.
+public enum RefusalLog {
+  /// The `reason` words the services refuse turns and messages with.
+  static let reasons: Set<String> = [
+    "account", "accountChanged", "appChat", "busy", "changed", "closed", "composerHolds", "deleting",
+    "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "saving", "stopped",
+    "superseded", "unavailable", "unsupported",
+  ]
+
+  public static func line(_ action: String, _ error: Error, answering: Bool, heldAside: Bool = false) -> String {
+    var words = ["\(action)-refused"]
+    if let refusal = error as? RpcError {
+      if case .other = refusal.code { words.append("code=other") } else { words.append("code=\(refusal.code)") }
+      let reason = refusal.args["reason"].map { reasons.contains($0) ? $0 : "other" } ?? "none"
+      words.append("reason=\(reason)")
+    } else {
+      words.append("code=none reason=none error=\(type(of: error))")
+    }
+    words.append("page-answering=\(answering) held-aside=\(heldAside)")
+    return words.joined(separator: " ")
   }
 }
 
@@ -167,21 +274,10 @@ public struct SharedDraft: Equatable, Sendable {
 }
 
 /// Whether an answer's bar offers Regenerate (Retry on an error answer),
-/// by the core's footer rule (`assistantFooterActions`, held to
-/// `footer_actions.json`) for the facts the page has.
+/// as the bar's actions say (`BarActions`).
 public enum RegenerateOffer: Equatable, Sendable {
   case hidden
   case offered(enabled: Bool, retry: Bool)
-
-  public static func choose(
-    readOnly: Bool, voiceReply: Bool = false, allowsRegenerate: Bool, regenerateAvailable: Bool,
-    chatStreaming: Bool, rowStreaming: Bool, responseCompleted: Bool, isError: Bool
-  ) -> Self {
-    guard !readOnly, !voiceReply, allowsRegenerate else { return .hidden }
-    let enabled =
-      regenerateAvailable && (!chatStreaming || (rowStreaming && responseCompleted))
-    return .offered(enabled: enabled, retry: isError)
-  }
 
   /// Not in a coding agent's chat, nor on an answer a coding agent wrote
   /// (`assistantAllowsRegenerate`).

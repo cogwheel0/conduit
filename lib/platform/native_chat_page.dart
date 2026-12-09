@@ -56,6 +56,8 @@ class NativeChatPageHandOffs {
     required this.applyDraft,
     required this.openAttachments,
     required this.startDictation,
+    required this.readAloud,
+    required this.stopReadAloud,
     required this.keepReadingPosition,
   });
 
@@ -85,6 +87,14 @@ class NativeChatPageHandOffs {
 
   /// Starts dictation, as the composer's microphone does.
   final void Function() startDictation;
+
+  /// Reads the answer [messageIds] names aloud (a grouped response's in
+  /// order), or the [version] shown in its place, as its footer's Read aloud
+  /// does; false when there is nothing to read.
+  final bool Function(List<String> messageIds, int? version) readAloud;
+
+  /// Stops reading aloud.
+  final void Function() stopReadAloud;
 
   /// Opens Flutter's transcript at [anchor] once it shows again; at the
   /// latest message when it is null.
@@ -242,6 +252,11 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       draftRevision: _draftRevision,
       sendOnEnter: state.sendOnEnter,
       regenerates: state.regenerates,
+      deletes: state.deletes,
+      inlineActions: state.inlineActions,
+      readAloudMessageId: state.readAloudMessageId,
+      readAloud: state.readAloud,
+      readAloudUsable: state.readAloudUsable,
     );
   }
 
@@ -486,6 +501,13 @@ class NativeChatPage implements NativeChatPageFlutterApi {
           _pressAfterLeaving(handOffs, (owner) => owner.openAttachments());
         case PlatformNativeChatPageHandOffKind.dictate:
           _pressAfterLeaving(handOffs, (owner) => owner.startDictation());
+        // The app's own speech reads; nothing of it is drawn under the page.
+        case PlatformNativeChatPageHandOffKind.readAloud:
+          final ids = [...?request.messageIds];
+          if (ids.isEmpty) return false;
+          return handOffs.readAloud(ids, request.version);
+        case PlatformNativeChatPageHandOffKind.stopReadAloud:
+          handOffs.stopReadAloud();
       }
       return true;
     } on Object catch (error, stackTrace) {

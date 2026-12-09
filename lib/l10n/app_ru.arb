@@ -5448,6 +5448,7 @@
   "nativeChatPageLoadFailed": "Не удалось загрузить этот чат.",
   "nativeChatPageNotSent": "Не отправлено",
   "nativeChatPageOpensStandardPage": "Открывает обычную страницу чата.",
+  "nativeChatPageEditing": "Редактирование",
   "chatListSectionExpanded": "Развёрнуто",
   "chatListSectionCollapsed": "Свёрнуто",
   "archivedChatsEmpty": "Нет архивных чатов",

@@ -25,7 +25,8 @@ final class ConduitStringsTests: XCTestCase {
       "hermesScheduledRunsHidden", "hermesSchedulesSummary", "hermesRoomBotCount",
       "nativeChatPageSources", "thoughtForDuration", "toolCallUsed", "toolCallRunning",
       "markdownDetailsGroupPendingTitle", "markdownDetailsGroupCompleteTitle",
-      "thinkingElapsedMinutes", "thinkingElapsedSeconds",
+      "thinkingElapsedMinutes", "thinkingElapsedSeconds", "deleteMessagesMessage",
+      "usageContextWindowValue", "usageTokensPerSecond", "usageTokenCount", "usageSecondsFormat",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),
@@ -41,6 +42,8 @@ final class ConduitStringsTests: XCTestCase {
       "Скрыт 21 запланированный запуск")
     XCTAssertEqual(strings.hermesSchedulesSummary(active: 2, total: 1), "2 active · 1 schedule")
     XCTAssertEqual(strings.hermesSchedulesSummary(active: 1, total: 3), "1 active · 3 schedules")
+    XCTAssertEqual(strings.deleteMessagesMessage(count: 1), "Delete 1 message?")
+    XCTAssertEqual(strings.deleteMessagesMessage(count: 2), "Delete 2 messages?")
     XCTAssertEqual(strings.hermesRoomBotCount(count: 1), "1 bot")
     XCTAssertEqual(strings.hermesRoomBotCount(count: 3), "3 bots")
     XCTAssertEqual(ConduitStrings(languageTag: "fr").hermesRoomBotCount(count: 0), "0 bot")
