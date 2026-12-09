@@ -450,9 +450,7 @@
       super.viewDidLayoutSubviews()
       guard let transcript else { return }
       let clearance = max(0, view.bounds.maxY - stack.frame.minY + 8 - view.safeAreaInsets.bottom)
-      if abs(transcript.additionalSafeAreaInsets.bottom - clearance) > 0.5 {
-        transcript.additionalSafeAreaInsets.bottom = clearance
-      }
+      transcript.clear(bottom: clearance)
     }
 
     func show(_ facts: ChatPageFacts, content: ChatPageContent, page: UIColor, text: UIColor) {

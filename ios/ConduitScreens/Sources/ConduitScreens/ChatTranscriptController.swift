@@ -434,6 +434,18 @@
       updateJump()
     }
 
+    /// The room the page's floating stack takes at the list's end. While a
+    /// sent question is pinned, less of it (the keyboard goes, the state
+    /// capsule goes) is given back as room under the end first: UIKit,
+    /// seeing the inset shrink, would pull the list back before the next
+    /// layout pass restored the room, and the question would dip and return.
+    func clear(bottom clearance: CGFloat) {
+      guard abs(additionalSafeAreaInsets.bottom - clearance) > 0.5 else { return }
+      let less = additionalSafeAreaInsets.bottom - clearance
+      if pinned, less > 0 { setEndSpace(endSpace + less) }
+      additionalSafeAreaInsets.bottom = clearance
+    }
+
     private func setEndSpace(_ space: CGFloat) {
       guard abs(space - endSpace) > 0.5 else { return }
       endSpace = space
