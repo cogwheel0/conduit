@@ -179,6 +179,8 @@ pub struct ChatPane {
     /// The toolbar's title as last drawn (with its chat), and the one it
     /// is crossfading from (a chat named after its first answer).
     title_shown: Option<(String, String)>,
+    /// The pane's width as last laid out (the model picker stays inside it).
+    width: std::rc::Rc<std::cell::Cell<f32>>,
     title_change: Option<(String, std::time::Instant)>,
     /// A queued message being edited in place.
     queue_edit: Option<QueueEditing>,
@@ -644,6 +646,7 @@ impl ChatPane {
             home: None,
             keyboard_asked: None,
             title_shown: None,
+            width: Default::default(),
             title_change: None,
             queue_edit: None,
             hermes_queue_edits: Default::default(),
@@ -4743,6 +4746,11 @@ impl Render for ChatPane {
         // The picker hangs from the title block's leading edge, 7 below it,
         // and grows from that corner (SPEC "Model Picker").
         let (picker_x, picker_y) = header::picker_origin(inset, &t.metrics, t.prefs.density);
+        let picker_x = picker_left(
+            picker_x,
+            self.width.get(),
+            crate::views::chat::composer::PICKER_WIDTH,
+        );
         let picker = self
             .composer
             .update(cx, |c, cx| c.picker_view(&t, window, cx))
@@ -4908,6 +4916,15 @@ impl Render for ChatPane {
             .size_full()
             .flex()
             .flex_col()
+            .child({
+                let width = self.width.clone();
+                gpui_kit::canvas(
+                    move |bounds, _, _| width.set(f32::from(bounds.size.width)),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full()
+            })
             .child(body)
             // Over the transcript (drawn after it, so it takes its own
             // clicks and paints over what scrolls under it), but first in
@@ -4945,6 +4962,17 @@ fn title_block_label(title: &str, model: &str, read_only: Option<&str>) -> Strin
         Some(read_only) => format!("{title}, {read_only}, {model}"),
         None => format!("{title}, {model}"),
     }
+}
+
+/// The model picker's leading edge: hung from the title block (`origin`)
+/// where it fits, else moved in so it ends 8 inside the pane (`pane` wide,
+/// 0 before the pane is laid out), never past its leading edge.
+fn picker_left(origin: f32, pane: f32, picker: f32) -> f32 {
+    const MARGIN: f32 = 8.;
+    if pane <= 0. {
+        return origin;
+    }
+    origin.min(pane - picker - MARGIN).max(MARGIN)
 }
 
 /// The Find bar's height, under the header.
@@ -5180,7 +5208,22 @@ fn retitled(was: &Option<(String, String)>, now: &Option<(String, String)>) -> O
 
 #[cfg(test)]
 mod header_tests {
-    use super::{HeaderItem, HeaderState, PairSecond, header_items, title_block_label};
+    use super::{
+        HeaderItem, HeaderState, PairSecond, header_items, picker_left, title_block_label,
+    };
+
+    /// The model picker hangs from the title block where the pane has room,
+    /// and moves in to stay inside it where it has not (a 420 pt pane
+    /// beside the side pane, the sidebar hidden).
+    #[test]
+    fn the_model_picker_stays_inside_the_chat_pane() {
+        assert_eq!(picker_left(126., 1000., 320.), 126.);
+        assert_eq!(picker_left(126., 420., 320.), 420. - 320. - 8.);
+        // Narrower than the picker: from the pane's leading edge.
+        assert_eq!(picker_left(54., 240., 320.), 8.);
+        // Not laid out yet: as hung.
+        assert_eq!(picker_left(54., 0., 320.), 54.);
+    }
 
     /// A read-only chat's title block says so, as its model line shows.
     #[test]
