@@ -1210,7 +1210,11 @@ impl SidebarView {
         // Mark All as Read wherever the account keeps read state (on-device
         // chats too); Select Chats… only where chats can be chosen
         // together, as each chat's menu has it.
-        let mark = self.stores.chat_list.read(cx).offers_mark_all_read();
+        let mark = self
+            .stores
+            .chat_list
+            .read(cx)
+            .offers_mark_all_read(self.mark_all_reads_on_device(cx));
         let select = self.bulk_supported(cx);
         if mark || select {
             items.push(ChatsMenuItem::Separator);
@@ -1252,9 +1256,20 @@ impl SidebarView {
 
     /// Mark All as Read: the account's active chats read.
     pub fn mark_all_chats_read(&mut self, cx: &mut Context<Self>) {
+        let on_device = self.mark_all_reads_on_device(cx);
         self.stores
             .chat_list
-            .update(cx, |c, cx| c.mark_all_read(cx));
+            .update(cx, |c, cx| c.mark_all_read(on_device, cx));
+    }
+
+    /// Whether Mark All as Read reads the chats kept on this device: only
+    /// with no account in charge (an Open WebUI or LibreChat account's
+    /// command reads that account's chats alone).
+    fn mark_all_reads_on_device(&self, cx: &App) -> bool {
+        !matches!(
+            self.stores.session.read(cx).backend(cx),
+            Some(session::Backend::OpenWebUi | session::Backend::LibreChat)
+        )
     }
 
     /// Select Chats… from the Chats heading: what Chat › Select Chats…

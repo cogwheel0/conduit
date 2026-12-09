@@ -2007,7 +2007,7 @@ async fn mark_all_read_on_the_server(
     s.update(cx, |c, cx| c.refresh(cx));
     let dotted = wait_until(cx, Duration::from_secs(20), |cx| {
         let c = cx.global::<AppState>().stores.chat_list.read(cx);
-        c.offers_mark_all_read() && c.row_chats().any(|r| r.id == active && r.unread)
+        c.offers_mark_all_read(false) && c.row_chats().any(|r| r.id == active && r.unread)
     })
     .await;
     pass &= ok(
