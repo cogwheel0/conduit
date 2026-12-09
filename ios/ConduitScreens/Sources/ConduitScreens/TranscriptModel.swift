@@ -173,7 +173,12 @@ public final class TranscriptModel {
   private var askModelsAgain = false
   /// Older messages remain before the first row (Hermes).
   public var olderRemain: Bool { hasOlder }
-  public private(set) var loadingOlder = false
+  public private(set) var loadingOlder = false {
+    didSet { if loadingOlder != oldValue { onOlderLoading?(loadingOlder) } }
+  }
+  /// Told when a "Show earlier" request starts and when it ends, after any
+  /// rows it brought.
+  public var onOlderLoading: ((Bool) -> Void)?
   private static let tries = 3
 
   /// `namesModels` asks the account's models for each chat, so an answer's
@@ -826,10 +831,13 @@ public final class TranscriptModel {
     var streaming: Bool
     /// Waiting in the offline queue: its notice is its only status.
     var queued = false
+    /// One of its versions is shown, not the message itself.
+    var isVersion = false
 
     init(_ message: ChatMessageDto, version: Int?) {
       if let version, message.versions.indices.contains(version) {
         let shown = message.versions[version]
+        isVersion = true
         blocks = shown.blocks
         content = shown.content
         model = shown.model
@@ -854,7 +862,10 @@ public final class TranscriptModel {
   }
 
   /// An answer's row from what is stored (`shown`) and what streams (`live`).
-  private func answerRow(_ id: String, shown: Shown?, live answer: Live?) -> TranscriptRow {
+  private func answerRow(_ id: String, shown: Shown?, live: Live?) -> TranscriptRow {
+    // What streams is the message itself: with another version chosen,
+    // that version is drawn, from what is stored.
+    let answer = shown?.isVersion == true ? nil : live
     var parts: [TranscriptRow.Part]
     var streamedText = ""
     if let answer {

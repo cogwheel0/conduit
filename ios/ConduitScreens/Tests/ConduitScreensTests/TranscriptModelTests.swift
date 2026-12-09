@@ -334,6 +334,66 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(model.rows[1].parts, [.aside(.queued(QueuedCompletionDto(offline: true)))])
   }
 
+  // MARK: Review round 4
+
+  func testAnOlderVersionChosenWhileTheAnswerIsStillLiveDrawsThatVersion() async {
+    var answer = Self.versioned()
+    answer.streaming = true
+    let model = await started("chat-tide", [Self.question("q1", "Low?"), answer])
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "Third live try.")
+    await settle()
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Third live try.")])
+
+    model.showVersion(of: "a1", step: -1)
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Second try.")])
+    XCTAssertEqual(model.rows[1].text, "Second try.")
+    model.showVersion(of: "a1", step: 1)
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Third live try.")], "the answer itself is live again")
+  }
+
+  func testShowEarlierSaysWhenItStartsAndWhenItEndsAfterItsRows() async {
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-tide"))
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat("chat-tide", [Self.question("q2", "High?")], hasOlder: true))
+    let model = model()
+    var told: [String] = []
+    model.onOlderLoading = { told.append($0 ? "loading" : "done") }
+    await model.start()
+    await settle()
+    model.onRows = { told.append("rows") }
+    host.answer(Methods.ChatsLoadOlder.self, ChatOlderResult(messages: [Self.question("q1", "Low?")]))
+    try? await model.loadOlder()
+    XCTAssertEqual(told, ["loading", "rows", "done"])
+
+    host.fail(Methods.ChatsLoadOlder.self, .internal)
+    told = []
+    model.onRows = nil
+    // No more pages: nothing is asked.
+    try? await model.loadOlder()
+    XCTAssertEqual(told, [])
+  }
+
+  func testShowEarlierThatFailsStillSaysItEnded() async {
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-tide"))
+    host.answer(
+      Methods.ChatsGet.self,
+      Self.chat("chat-tide", [Self.question("q2", "High?")], hasOlder: true))
+    let model = model()
+    var told: [Bool] = []
+    model.onOlderLoading = { told.append($0) }
+    await model.start()
+    await settle()
+    host.fail(Methods.ChatsLoadOlder.self, .internal)
+    do {
+      try await model.loadOlder()
+      XCTFail("the current chat's failure is thrown")
+    } catch {}
+    XCTAssertEqual(told, [true, false])
+    XCTAssertFalse(model.loadingOlder)
+  }
+
   // MARK: Versions
 
   static func versioned() -> ChatMessageDto {

@@ -71,6 +71,7 @@
       setUpJump()
       model.onRows = { [weak self] in self?.rowsChanged() }
       model.onLive = { [weak self] in self?.liveChanged($0) }
+      model.onOlderLoading = { [weak self] _ in self?.reconfigure([Self.olderItem]) }
       rowsChanged()
     }
 
