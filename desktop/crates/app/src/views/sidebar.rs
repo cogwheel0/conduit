@@ -8201,6 +8201,7 @@ mod selection_tests {
         use conduit_protocol::methods;
         let daemon = FakeDaemon::new();
         let (stores, view, vcx) = two_histories_on(daemon.clone(), cx);
+        choose_together(&stores, true, vcx);
         let now = Local::now().timestamp_millis();
         daemon.returns::<methods::ChatsList>(
             serde_json::from_value(serde_json::json!({
