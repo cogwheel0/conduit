@@ -6,13 +6,21 @@ import '../widgets/mention_text_controller.dart';
 /// Binds one input to its account/chat without letting a late read replace an
 /// edit, prefill, or another chat's input. Temporary inputs stay in memory.
 class ComposerDraftBinding {
-  ComposerDraftBinding(this._controller, {required this.onFailure}) {
+  ComposerDraftBinding(
+    this._controller, {
+    required this.onFailure,
+    this.onBound,
+  }) {
     _observed = _controller.snapshotDraft();
     _controller.addListener(_changed);
   }
 
   final MentionTextEditingController _controller;
   final void Function(bool loading, void Function() retry) onFailure;
+
+  /// After each bind that lands, the input holding the chat it was bound
+  /// to, whether or not its text changed.
+  final void Function()? onBound;
   final _memory = <ComposerDraftKey, String>{};
   ComposerDraftContext? _context;
   ComposerDraftContext? _requested;
@@ -69,6 +77,19 @@ class ComposerDraftBinding {
   /// bind.
   ComposerDraftContext? get context => _context;
 
+  /// The input holds [context]'s saved draft: no bind is on its way and the
+  /// draft's read has landed. Until then an edit would stand in for a draft
+  /// not read yet, and the read would never replace it.
+  /// The input's bind or its draft's read is on its way.
+  bool get isLoading => !_disposed && (_context != _requested || _loading);
+
+  bool get loaded =>
+      !_disposed &&
+      _context != null &&
+      _context == _requested &&
+      !_loading &&
+      !_loadFailed;
+
   bool _current(ComposerDraftContext context, int version) =>
       !_disposed && version == _version && context == _requested;
 
@@ -88,6 +109,21 @@ class ComposerDraftBinding {
     bool reload = false,
     bool preserveInput = false,
     bool remapped = false,
+  }) async {
+    await _bind(
+      next,
+      reload: reload,
+      preserveInput: preserveInput,
+      remapped: remapped,
+    );
+    if (!_disposed && _context == next && _requested == next) onBound?.call();
+  }
+
+  Future<void> _bind(
+    ComposerDraftContext next, {
+    required bool reload,
+    required bool preserveInput,
+    required bool remapped,
   }) async {
     _requested = next;
     final version = ++_version;

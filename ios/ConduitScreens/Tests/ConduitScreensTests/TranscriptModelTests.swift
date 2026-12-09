@@ -1437,6 +1437,24 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(texts.told.count, 1)
   }
 
+  func testARefusedFirstSendWhoseChatCannotBeReadFollowsItsChatToItsServerId() async {
+    let texts = TextsBack()
+    let (model, first) = await refusedWhileTheOpenedChatCannotBeRead(texts: texts)
+    // The chat gets its server id while the refusal waits; the read under
+    // it fails too, then a retry reads it.
+    send(.routeRemap(RouteRemap(fromId: "local:tide", toId: "chat-tide")), "route.remap")
+    await settle()
+    XCTAssertEqual(model.chatId, "chat-tide")
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-tide"))
+    host.answer(Methods.ChatsGet.self, Self.chat("chat-tide", []))
+    await model.retry()
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["sent/1"])
+    XCTAssertEqual(model.rows.first?.notSent, .failed)
+    XCTAssertEqual(model.conversation, first)
+    XCTAssertEqual(texts.told, [.init(text: " First words ", chatId: "chat-tide")])
+  }
+
   func testARefusedFirstSendWhoseChatCannotBeReadIsDroppedOnceItsChatReadsAsAnothers() async {
     let texts = TextsBack()
     let (model, first) = await refusedWhileTheOpenedChatCannotBeRead(texts: texts)

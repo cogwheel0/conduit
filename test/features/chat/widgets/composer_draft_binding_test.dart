@@ -78,6 +78,7 @@ void main() {
   late MentionTextEditingController controller;
   late ComposerDraftBinding binding;
   late List<({bool loading, void Function() retry})> failures;
+  late List<String> bound;
 
   ComposerDraftContext context(
     String id, {
@@ -104,11 +105,13 @@ void main() {
     store = _Store(database);
     controller = MentionTextEditingController();
     failures = [];
+    bound = [];
     binding = ComposerDraftBinding(
       controller,
       onFailure: (loading, retry) {
         failures.add((loading: loading, retry: retry));
       },
+      onBound: () => bound.add(binding.context!.chatId),
     );
   });
 
@@ -149,6 +152,33 @@ void main() {
       expect(store.values['a'], '');
     },
   );
+
+  test('each bind that lands says so, the same empty text included, and a '
+      'bind overtaken by another does not', () async {
+    // The native chat page learns which chat the composer holds from this:
+    // two empty drafts change no text.
+    await binding.bind(context('reef'));
+    // Loaded once the chat's saved draft has been read, not before.
+    store.values['lagoon'] = snapshot('Saved notes');
+    store.pendingRead = Completer<String?>();
+    final lagoon = binding.bind(context('lagoon'));
+    await tick();
+    expect(binding.context?.chatId, 'lagoon');
+    expect(binding.loaded, isFalse);
+    expect(binding.isLoading, isTrue);
+    expect(bound, ['reef']);
+    store.pendingRead!.complete(store.values['lagoon']);
+    store.pendingRead = null;
+    await lagoon;
+    expect(binding.loaded, isTrue);
+    expect(controller.text, 'Saved notes');
+    expect(bound, ['reef', 'lagoon']);
+    await Future.wait([
+      binding.bind(context('shoal')),
+      binding.bind(context('cove')),
+    ]);
+    expect(bound, ['reef', 'lagoon', 'cove']);
+  });
 
   test('a disposed editor cannot clear a newer stored draft', () async {
     final origin = context('a');

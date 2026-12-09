@@ -479,10 +479,23 @@
             text: ReadingPlace.weight(item.content), top: Double(frame.minY), bottom: Double(frame.maxY),
             measured: collectionView.cellForItem(at: path) != nil)
         }
-        rows.append(.init(id: item.row, top: Double(rowTop), bottom: Double(rowBottom), pieces: pieces))
+        rows.append(
+          .init(
+            id: item.row, top: Double(rowTop), bottom: Double(rowBottom), pieces: pieces,
+            unreleased: unreleased(item.row)))
       }
       return ReadingPlace.choose(
         rows: rows, listTop: Double(top), listBottom: Double(bottom), atEnd: atEnd)
+    }
+
+    /// The text a streaming answer has received beyond what its pace has
+    /// drawn, in UTF-16 units as `ReadingPlace.weight` counts it.
+    private func unreleased(_ rowId: String) -> Int {
+      guard let pace = paces[rowId], let part = pace.part, let row = rows[rowId],
+        row.parts.indices.contains(part), case .markdown(let received) = row.parts[part]
+      else { return 0 }
+      let drawn = pace.chunks().reduce(0) { $0 + $1.utf16.count }
+      return max(0, received.utf16.count - drawn)
     }
 
     /// The list, for the page's floating stack to blend its edge into.

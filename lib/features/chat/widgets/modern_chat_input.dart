@@ -783,6 +783,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     WidgetsBinding.instance.addObserver(this);
     _draftBinding = ComposerDraftBinding(
       _controller,
+      // The native chat page waits for the chat the composer holds, which
+      // a bind between two empty drafts would not tell as a text change.
+      onBound: _tellNativePageDraft,
       onFailure: (loading, retry) {
         if (!mounted || _isDeactivated) return;
         final l10n = AppLocalizations.of(context)!;
@@ -1061,9 +1064,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   /// The native page shows the draft this input holds, whatever changed it.
   /// Its own edits come back here as the same text, which changes nothing.
+  /// Only a loaded draft: the page puts a refused send's text back only
+  /// into a chat whose saved draft it has seen.
   void _tellNativePageDraft() {
     final chat = _draftChat;
-    if (chat == null) return;
+    if (chat == null || !(_draftBinding?.loaded ?? false)) return;
     widget.nativePage?.composerDraft(chat.chatId, _controller.text);
   }
 
@@ -1072,6 +1077,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   bool _applyNativeDraft(String? chatId, String text) {
     final chat = _draftChat;
     if (!mounted || chat == null || chat.chatId != chatId) return false;
+    // While the chat's saved draft is read, an edit would replace it.
+    if (_draftBinding?.isLoading ?? false) return false;
     // Plain text would drop a picked model or skill; the page steps aside
     // for such a draft, and an edit on its way meanwhile is not taken.
     if (_controller.hasMentions) return false;

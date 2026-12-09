@@ -898,6 +898,9 @@ public final class TranscriptModel {
       pendingReasons = []
       if sent?.chats.contains(remap.fromId) == true { sent?.chats.insert(remap.toId) }
       if sent?.opened.contains(remap.fromId) == true { sent?.opened.insert(remap.toId) }
+      if heldAside?.question.opened.contains(remap.fromId) == true {
+        heldAside?.question.opened.insert(remap.toId)
+      }
       chatId = remap.toId
       if readAfterSubscribing == nil { readAfterSubscribing = .remap }
       let want = wantSubscription()

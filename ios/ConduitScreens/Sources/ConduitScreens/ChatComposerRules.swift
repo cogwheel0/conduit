@@ -254,12 +254,16 @@ public enum ReadingPlace: Equatable, Sendable {
     public var top: Double
     public var bottom: Double
     public var pieces: [Piece]
+    /// Text received but not drawn yet (an answer still streaming, ahead of
+    /// its pace), which the other page draws.
+    public var unreleased: Int
 
-    public init(id: String, top: Double, bottom: Double, pieces: [Piece] = []) {
+    public init(id: String, top: Double, bottom: Double, pieces: [Piece] = [], unreleased: Int = 0) {
       self.id = id
       self.top = top
       self.bottom = bottom
       self.pieces = pieces
+      self.unreleased = unreleased
     }
   }
 
@@ -289,7 +293,8 @@ public enum ReadingPlace: Equatable, Sendable {
   /// a long answer that never showed have estimated heights. It is the text
   /// of the items above the one at the list's top, plus that item's text in
   /// the share of its measured height above the list's top, over the row's
-  /// text. Without text (a row of blocks only), by item count the same way.
+  /// text, what is received but not drawn yet included. Without text (a row
+  /// of blocks only), by item count the same way.
   public static func choose(
     rows: [Row], listTop: Double, listBottom: Double, atEnd: Bool
   ) -> ReadingPlace? {
@@ -303,9 +308,10 @@ public enum ReadingPlace: Equatable, Sendable {
     {
       let piece = holding.pieces[index]
       let within = (listTop - piece.top) / (piece.bottom - piece.top)
-      let total = holding.pieces.reduce(0) { $0 + $1.text }
+      let drawn = holding.pieces.reduce(0) { $0 + $1.text }
+      let total = drawn + holding.unreleased
       let fraction =
-        total > 0
+        drawn > 0
         ? (Double(holding.pieces[..<index].reduce(0) { $0 + $1.text }) + Double(piece.text) * within)
           / Double(total)
         : (Double(index) + within) / Double(holding.pieces.count)
@@ -351,10 +357,17 @@ public enum SendRecovery {
     return typed ?? (reason == .composerHolds ? words : nil)
   }
 
-  /// A refused send's text the model gave back once the chat it was refused
-  /// in turned out to be its own (`TranscriptModel.onTextBack`), for the
-  /// chat `chatId` (nil: a new chat). It goes into the field once the field
-  /// holds that chat's draft, never over anything typed since, and not at
+  /// A refused send's text going back into the field of the chat `chatId`
+  /// (nil: a new chat): right after the refusal, or given back by the model
+  /// once the chat it was refused in turned out to be its own
+  /// (`TranscriptModel.onTextBack`). Flutter's composer keeps the draft and
+  /// takes an edit only for the chat it is bound to, which it may reach
+  /// after the page shows that chat, and names only once that chat's saved
+  /// draft is read. So the text goes in once both the field and the
+  /// composer hold that chat, only if its draft is empty (a saved draft
+  /// stays, and the text is dropped), and is held until the
+  /// composer's echo of the edit (`flutterRevision`) shows it taken; a
+  /// refused edit is put again. Never over anything typed since, and not at
   /// all once another conversation shows.
   public struct HeldText: Equatable, Sendable {
     public var text: String
@@ -366,7 +379,11 @@ public enum SendRecovery {
       case wait
       case put(String)
       case drop
+      case taken
     }
+
+    /// The page's edit that carried it to Flutter, until Flutter answers.
+    public var sentAt: Int?
 
     public init(text: String, chatId: String?, conversation: Int) {
       self.text = text
@@ -374,11 +391,21 @@ public enum SendRecovery {
       self.conversation = conversation
     }
 
-    /// `fieldChat` is the chat whose draft the field holds now.
-    public func now(fieldChat: String?, conversation shown: Int, fieldEmpty: Bool) -> Now {
+    public func now(
+      shownChat: String?, flutterChat: String?, flutterDraft: String, flutterRevision: Int,
+      conversation shown: Int, field: String
+    ) -> Now {
       guard shown == conversation else { return .drop }
-      guard fieldChat == chatId else { return .wait }
-      return fieldEmpty ? .put(text) : .drop
+      if let sentAt {
+        guard flutterRevision >= sentAt else { return .wait }
+        if flutterChat == chatId, flutterDraft == text { return .taken }
+      }
+      // Flutter's composer names a chat only once its saved draft is read.
+      guard shownChat == chatId, flutterChat == chatId else { return .wait }
+      // Into an empty draft only: the field holds nothing, or this text
+      // still from a put Flutter refused.
+      let empty = { (draft: String) in draft.isEmpty || draft == text }
+      return empty(flutterDraft) && empty(field) ? .put(text) : .drop
     }
   }
 }

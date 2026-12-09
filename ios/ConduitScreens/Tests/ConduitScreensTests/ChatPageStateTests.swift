@@ -246,17 +246,33 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertNil(
       SendRecovery.textBack(.composerHolds, typed: nil, words: "Explain the math", sameConversation: false))
 
-    // Given back once its chat was known: into the field only once the
-    // field holds that chat's draft.
-    let held = SendRecovery.HeldText(text: "First words", chatId: nil, conversation: 4)
+    // Given back once its chat was known (here a new chat shown again). The
+    // page's facts come before Flutter's composer has bound that chat, which
+    // refuses an edit for it until then and tells its draft once bound.
+    var held = SendRecovery.HeldText(text: "First words", chatId: nil, conversation: 4)
+    func now(_ flutterChat: String?, _ flutterDraft: String, _ revision: Int, field: String = "", conversation: Int = 4)
+      -> SendRecovery.HeldText.Now
+    {
+      held.now(
+        shownChat: nil, flutterChat: flutterChat, flutterDraft: flutterDraft, flutterRevision: revision,
+        conversation: conversation, field: field)
+    }
+    XCTAssertEqual(now("chat-reef", "", 3), .wait, "Flutter's composer still holds the chat shown before")
+    XCTAssertEqual(now(nil, "", 3), .put("First words"), "bound to the new chat")
+    held.sentAt = 4
+    XCTAssertEqual(now(nil, "", 3, field: "First words"), .wait, "the edit's answer is not back")
     XCTAssertEqual(
-      held.now(fieldChat: "chat-reef", conversation: 4, fieldEmpty: true), .wait,
-      "the field still holds the chat shown before")
-    XCTAssertEqual(held.now(fieldChat: nil, conversation: 4, fieldEmpty: true), .put("First words"))
+      now("chat-reef", "", 4, field: "First words"), .wait, "refused: the composer moved; tried again once bound")
+    XCTAssertEqual(now(nil, "", 4), .put("First words"), "bound again, the field emptied by its draft")
+    held.sentAt = 5
+    XCTAssertEqual(now(nil, "First words", 5, field: "First words"), .taken, "in Flutter's draft: done")
+    XCTAssertEqual(now(nil, "", 3, field: "Low tide?"), .wait, "waits without looking at the field")
+    held.sentAt = nil
+    XCTAssertEqual(now(nil, "", 3, field: "Low tide?"), .drop, "never over what was typed since")
+    XCTAssertEqual(now(nil, "", 3, conversation: 5), .drop, "another conversation shows by now")
     XCTAssertEqual(
-      held.now(fieldChat: nil, conversation: 4, fieldEmpty: false), .drop, "never over what was typed since")
-    XCTAssertEqual(
-      held.now(fieldChat: nil, conversation: 5, fieldEmpty: true), .drop, "another conversation shows by now")
+      now(nil, "Saved notes", 3), .drop,
+      "the chat's own saved draft stays: never written over, even before the field shows it")
   }
 
   func testTheSharedDraftTakesWhatFlutterHoldsOnlyOnceFlutterHasEveryEditMadeHere() {
@@ -354,6 +370,15 @@ final class ChatComposerRulesTests: XCTestCase {
     else { return XCTFail("inside the answer") }
     XCTAssertEqual(id, "a2")
     XCTAssertEqual(fraction, 0.275, accuracy: 1e-9, "by its text, not its estimated heights")
+    // Still streaming: 2,000 units received are not drawn yet here, and
+    // Flutter draws everything received.
+    let streaming = ReadingPlace.Row(
+      id: "a2", top: -5_040, bottom: 360, pieces: Array(pieces.prefix(2)), unreleased: 2_000)
+    guard
+      case .inside(_, let live) = ReadingPlace.choose(
+        rows: [streaming], listTop: 0, listBottom: 700, atEnd: false)
+    else { return XCTFail("inside the streaming answer") }
+    XCTAssertEqual(live, 0.275, accuracy: 1e-9, "over all the text received")
     // A message whose top shows still wins, in points (exact in both pages).
     XCTAssertEqual(
       ReadingPlace.choose(

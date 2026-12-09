@@ -350,8 +350,8 @@
     /// app nor the page knew of one: the button is Stop until they agree
     /// again, so the person can end whatever the services see running.
     private var refusedAsRunning = false
-    /// A refused send's text the model gave back, waiting for the field to
-    /// hold its chat's draft.
+    /// A refused send's text on its way back into the field, kept until
+    /// Flutter's composer, which keeps the draft, has taken it.
     private var heldText: SendRecovery.HeldText?
     private static let log = Logger(subsystem: "app.cogwheel.conduit", category: "native-chat-page")
 
@@ -380,11 +380,7 @@
         transcript.onFollowUp = { [weak self] text in self?.send(text, typed: nil) }
         transcript.onTapList = { [weak self] in self?.composer.endEditing() }
       }
-      model?.onTextBack = { [weak self] text, chatId in
-        guard let self, let model = self.model else { return }
-        self.heldText = .init(text: text, chatId: chatId, conversation: model.conversation)
-        self.putHeldTextBack()
-      }
+      model?.onTextBack = { [weak self] text, chatId in self?.putBack(text, chatId: chatId) }
       notice.numberOfLines = 0
       notice.textAlignment = .center
       notice.font = .preferredFont(forTextStyle: .footnote)
@@ -500,19 +496,27 @@
       showButton()
     }
 
-    /// A refused send's text given back goes into the field once the field
-    /// holds its chat's draft, so the edit reaches Flutter for that chat.
+    /// Puts a refused send's `text` back into the field of the chat
+    /// `chatId` (nil: a new chat), once Flutter's composer holds that chat's
+    /// draft, and again until the composer has taken it.
+    private func putBack(_ text: String, chatId: String?) {
+      guard let model else { return }
+      heldText = .init(text: text, chatId: chatId, conversation: model.conversation)
+      putHeldTextBack()
+    }
+
     private func putHeldTextBack() {
-      guard let held = heldText, let model else { return }
+      guard var held = heldText, let model else { return }
       switch held.now(
-        fieldChat: draft.chatId, conversation: model.conversation, fieldEmpty: composer.text.isEmpty)
+        shownChat: draft.chatId, flutterChat: facts.draftChatId, flutterDraft: facts.draft,
+        flutterRevision: facts.draftRevision, conversation: model.conversation, field: composer.text)
       {
       case .wait: return
-      case .drop: heldText = nil
+      case .drop, .taken: heldText = nil
       case .put(let text):
-        heldText = nil
         composer.text = text
-        edited(text)
+        held.sentAt = edited(text)
+        heldText = held
       }
     }
 
@@ -529,10 +533,13 @@
     }
 
     /// The person typed: Flutter's composer, which keeps the draft, has it.
-    private func edited(_ text: String) {
+    /// The edit's number.
+    @discardableResult
+    private func edited(_ text: String) -> Int {
       let revision = draft.edit(text)
       handOff?(.draft(text: text, chatId: draft.chatId, revision: revision))
       showButton()
+      return revision
     }
 
     private func primary() {
@@ -587,8 +594,7 @@
             let back = SendRecovery.textBack(
               reason, typed: typed, words: words, sameConversation: same)
           {
-            self.composer.text = back
-            self.edited(back)
+            self.putBack(back, chatId: model.chatId)
           }
           if SendRecovery.stepsAside(reason, sameConversation: same) { self.handOff?(.stepAside) }
         }
