@@ -13,8 +13,9 @@ use crate::strings::ActiveStrings as _;
 use crate::theme::{ActiveConduitTheme, ui_font, with_alpha};
 use crate::views::focus::{ControlExt as _, Ring};
 use crate::views::kit::heading;
-use crate::views::primitives::{GlassButton, GlassPair, PairItem, TitleBlock, hairline};
+use crate::views::primitives::{self, GlassButton, GlassPair, PairItem, TitleBlock, hairline};
 use crate::window::{leading_room, trailing_room};
+use std::rc::Rc;
 
 /// Width of the chat column's text.
 pub const CHAT_COLUMN: f32 = 720.;
@@ -330,6 +331,29 @@ pub mod header {
         )
     }
 
+    /// The least the title block keeps before trailing controls fold away
+    /// (it gives way first, down to this).
+    pub const TITLE_MIN: f32 = 96.;
+
+    /// How many collapsible trailing controls (`collapsible`, their widths,
+    /// earliest added first) fold into the overflow button (`overflow`
+    /// wide) for the rest to fit in `room` beside `fixed` (the controls
+    /// that never fold, with their own gaps): none while all fit, else the
+    /// fewest, all of them at worst.
+    pub fn collapse_count(room: f32, fixed: f32, collapsible: &[f32], overflow: f32) -> usize {
+        let width = |k: usize| {
+            let shown = &collapsible[k..];
+            let items = usize::from(fixed > 0.) + shown.len() + usize::from(k > 0);
+            fixed
+                + shown.iter().sum::<f32>()
+                + if k > 0 { overflow } else { 0. }
+                + TRAILING_GAP * items.saturating_sub(1) as f32
+        };
+        (0..=collapsible.len())
+            .find(|&k| width(k) <= room)
+            .unwrap_or(collapsible.len())
+    }
+
     /// The leading inset with `covered` points of the traffic lights' room
     /// (`room`) covered by the sliding sidebar; none covered while it is
     /// hidden whole, all of it once it shows.
@@ -358,7 +382,17 @@ pub struct MainHeader {
     leading: Option<AnyElement>,
     leading_opacity: f32,
     title: Option<AnyElement>,
-    trailing: Vec<AnyElement>,
+    /// Trailing controls, leading to trailing; `true`: it may fold into the
+    /// overflow button when the header is narrow.
+    trailing: Vec<(AnyElement, bool)>,
+}
+
+/// What a header measured last frame, to decide what folds away.
+#[derive(Default)]
+struct HeaderFit {
+    row: f32,
+    widths: Vec<f32>,
+    open: bool,
 }
 
 impl MainHeader {
@@ -406,9 +440,15 @@ impl MainHeader {
         self.title = Some(title.into_any_element());
         self
     }
-    /// A trailing control, after those added before it.
+    /// A trailing control, after those added before it; it never folds.
     pub fn trailing(mut self, control: impl IntoElement) -> Self {
-        self.trailing.push(control.into_any_element());
+        self.trailing.push((control.into_any_element(), false));
+        self
+    }
+    /// A trailing control that folds into the overflow button once the
+    /// title block is at its least (those added first fold first).
+    pub fn trailing_collapsible(mut self, control: impl IntoElement) -> Self {
+        self.trailing.push((control.into_any_element(), true));
         self
     }
 }
@@ -430,6 +470,167 @@ impl RenderOnce for MainHeader {
         let end = header::EDGE + trailing_room(self.covered.is_none(), cx);
         let height = header::height_for(&m);
         let has_leading = self.leading.is_some();
+        // The narrow-width rule: the title block gives way first, down to
+        // its least; then collapsible controls fold into an overflow button
+        // (earliest added first), whose panel holds them; nothing reaches
+        // past the trailing room (the window's controls).
+        let fit = window.use_keyed_state(
+            ElementId::Name(format!("{}-fit", self.id).into()),
+            cx,
+            |_, _| HeaderFit::default(),
+        );
+        let glass = m.glass_button;
+        let n_collapsible = self.trailing.iter().filter(|(_, c)| *c).count();
+        let (row_w, widths, open) = {
+            let f = fit.read(cx);
+            (f.row, f.widths.clone(), f.open)
+        };
+        let measured: Vec<f32> = (0..self.trailing.len())
+            .map(|i| widths.get(i).copied().unwrap_or(0.))
+            .collect();
+        let fixed: Vec<f32> = self
+            .trailing
+            .iter()
+            .zip(&measured)
+            .filter(|((_, c), _)| !*c)
+            .map(|(_, w)| *w)
+            .collect();
+        let fixed_w =
+            fixed.iter().sum::<f32>() + header::TRAILING_GAP * fixed.len().saturating_sub(1) as f32;
+        let collapsible_w: Vec<f32> = self
+            .trailing
+            .iter()
+            .zip(&measured)
+            .filter(|((_, c), _)| *c)
+            .map(|(_, w)| *w)
+            .collect();
+        let lead_w = if has_leading {
+            glass + header::TITLE_GAP
+        } else {
+            0.
+        };
+        let room = row_w - inset - end - lead_w - header::TITLE_MIN - header::TITLE_GAP;
+        let folded = if row_w <= 0. || n_collapsible == 0 {
+            0
+        } else {
+            header::collapse_count(room, fixed_w, &collapsible_w, glass)
+        };
+        let measure = |i: usize| {
+            let fit = fit.clone();
+            gpui_kit::canvas(
+                move |bounds, window, cx| {
+                    let w = f32::from(bounds.size.width);
+                    fit.update(cx, |f, _| {
+                        if f.widths.len() <= i {
+                            f.widths.resize(i + 1, 0.);
+                        }
+                        if (f.widths[i] - w).abs() > 0.5 {
+                            f.widths[i] = w;
+                            window.refresh();
+                        }
+                    });
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full()
+        };
+        let mut seen = 0;
+        let mut trailing = vec![];
+        let mut hidden = vec![];
+        for (i, (el, collapsible)) in self.trailing.into_iter().enumerate() {
+            let fold = collapsible && {
+                seen += 1;
+                seen <= folded
+            };
+            if fold {
+                hidden.push(el);
+            } else {
+                trailing.push(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .occlude()
+                        .child(el)
+                        .child(measure(i))
+                        .into_any_element(),
+                );
+            }
+        }
+        let st = cx.strings().clone();
+        let overflow = (folded > 0).then(|| {
+            let toggle = fit.clone();
+            let close = fit.clone();
+            div()
+                .relative()
+                .flex_none()
+                .occlude()
+                .child(
+                    GlassButton::new(
+                        ElementId::Name(format!("{}-overflow", self.id).into()),
+                        IconName::ChevronDown,
+                        st.more.clone(),
+                    )
+                    .toggled(open)
+                    .on_click(Rc::new(move |_, window, cx| {
+                        toggle.update(cx, |f, _| f.open = !f.open);
+                        window.refresh();
+                    })),
+                )
+                .when(open, |d| {
+                    let g = t.glass();
+                    d.child(
+                        gpui_kit::deferred(primitives::hairline(
+                            div()
+                                .id(ElementId::Name(
+                                    format!("{}-overflow-panel", self.id).into(),
+                                ))
+                                .debug_selector(|| "header-overflow-panel".into())
+                                .absolute()
+                                .top(px(glass + 6.))
+                                .right_0()
+                                .p(px(8.))
+                                .flex()
+                                .flex_col()
+                                .items_end()
+                                .gap(px(8.))
+                                .rounded(px(t.radii().overlay))
+                                .bg(g.fill)
+                                .shadow(crate::views::kit::overlay_shadow(&t))
+                                .occlude()
+                                .on_mouse_down_out(move |_, window, cx| {
+                                    close.update(cx, |f, _| f.open = false);
+                                    window.refresh();
+                                })
+                                .children(hidden),
+                            g.border,
+                        ))
+                        .with_priority(2),
+                    )
+                })
+        });
+        let measure_row = {
+            let fit = fit.clone();
+            gpui_kit::canvas(
+                move |bounds, window, cx| {
+                    let w = f32::from(bounds.size.width);
+                    fit.update(cx, |f, _| {
+                        if (f.row - w).abs() > 0.5 {
+                            f.row = w;
+                            window.refresh();
+                        }
+                        // Everything fits again: the panel has nothing to
+                        // hold.
+                        if folded == 0 {
+                            f.open = false;
+                        }
+                    });
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full()
+        };
         let row = chrome::header_drag(self.id, style, window, cx)
             .role(Role::Toolbar)
             .aria_label(self.label)
@@ -476,7 +677,7 @@ impl RenderOnce for MainHeader {
             // The window-drag room between the title and the trailing
             // controls.
             .child(div().flex_1().min_w(px(header::TITLE_GAP)))
-            .when(!self.trailing.is_empty(), |d| {
+            .when(!trailing.is_empty() || folded > 0, |d| {
                 d.child(
                     div()
                         .debug_selector(|| "header-trailing".into())
@@ -485,13 +686,11 @@ impl RenderOnce for MainHeader {
                         .flex()
                         .items_center()
                         .gap(px(header::TRAILING_GAP))
-                        .children(
-                            self.trailing
-                                .into_iter()
-                                .map(|el| div().flex_none().occlude().child(el)),
-                        ),
+                        .children(overflow)
+                        .children(trailing),
                 )
-            });
+            })
+            .child(measure_row);
         if !self.floating {
             return row.into_any_element();
         }

@@ -382,3 +382,109 @@ fn collapsible_controls_fold_away_earliest_first_once_the_title_is_at_its_least(
     // Nothing collapsible: nothing folds.
     assert_eq!(collapse_count(10., 60., &[], 32.), 0);
 }
+
+/// A header at the narrowest pane (444: the content keeps that much at
+/// the window's minimum width, the sidebar giving way) on each platform's
+/// chrome, with a page's wide controls (a terminal's, 300) that may fold
+/// and the glass pair that never does.
+struct NarrowBench {
+    style: Option<crate::chrome::ChromeStyle>,
+    menu: gpui_kit::Entity<crate::chrome::MainMenu>,
+}
+
+impl Render for NarrowBench {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let chrome = self.style.map(|style| {
+            let mut c = gnome_chrome(self.menu.clone());
+            c.style = style;
+            if style == crate::chrome::ChromeStyle::Windows {
+                c.buttons = crate::chrome::ButtonLayout::windows();
+            }
+            c
+        });
+        cx.set_global(crate::chrome::ActiveChrome(chrome));
+        let header = MainHeader::new("area-pane-toolbar", "Terminal")
+            .leading(GlassButton::new(
+                "show-sidebar",
+                IconName::PanelLeft,
+                "Hide Sidebar",
+            ))
+            .title(TitleBlock::new("area-pane-title", LONG_TITLE, LONG_MODEL))
+            .trailing_collapsible(
+                div()
+                    .debug_selector(|| "wide-controls".into())
+                    .w(px(300.))
+                    .h(px(32.)),
+            )
+            .trailing(GlassPair::new(
+                "chat-pair",
+                PairItem::new("new-chat-toolbar", IconName::SquarePen, "New Chat"),
+                PairItem::new("chat-more", IconName::Ellipsis, "More"),
+            ));
+        div().relative().size_full().child(header)
+    }
+}
+
+#[gpui_kit::test]
+fn at_the_narrowest_pane_nothing_overlaps_on_any_platform(cx: &mut TestAppContext) {
+    use crate::chrome::ChromeStyle;
+    for style in [None, Some(ChromeStyle::Windows), Some(ChromeStyle::Gnome)] {
+        for density in [Density::Standard, Density::Comfortable] {
+            let mut cx = cx.clone();
+            cx.update(|cx| {
+                cx.set_global(ConduitTheme::new_on(
+                    "conduit",
+                    false,
+                    DesignPrefs {
+                        density,
+                        ..DesignPrefs::default()
+                    },
+                    gpui_kit::blue(),
+                    style.is_none(),
+                ));
+                cx.set_global(crate::strings::Strings::default());
+            });
+            let (_, vcx) = cx.add_window_view(move |window, cx| {
+                let build: crate::chrome::MenuItems = Rc::new(|_, _| vec![]);
+                let menu = cx.new(|cx| {
+                    crate::chrome::MainMenu::new(ChromeStyle::Gnome, "Main Menu", build, window, cx)
+                });
+                NarrowBench { style, menu }
+            });
+            vcx.simulate_resize(size(px(444.), px(480.)));
+            for _ in 0..3 {
+                vcx.update(|window, _| window.refresh());
+                vcx.run_until_parked();
+            }
+            let end =
+                vcx.update(|_, cx| crate::chrome::active(cx).map_or(0., |c| c.rooms(true).end));
+            let what = format!("{style:?} {density:?}");
+            let trail = slot(vcx, "header-trailing");
+            let title = slot(vcx, "title-block");
+            assert!(
+                f32::from(trail.right()) <= 444. - end - 14. + 0.5,
+                "{what}: the controls end at {:?}, past the window's controls ({end})",
+                trail.right()
+            );
+            assert!(
+                f32::from(title.right()) <= f32::from(trail.origin.x) - 8. + 0.5,
+                "{what}: the title {title:?} runs under the controls {trail:?}"
+            );
+            assert!(
+                vcx.debug_bounds("wide-controls").is_none(),
+                "{what}: the wide controls should have folded away"
+            );
+            // Folded, not lost: the overflow button opens them.
+            let overflow = vcx.debug_bounds("header-trailing").unwrap();
+            vcx.simulate_click(
+                point(overflow.origin.x + px(10.), overflow.origin.y + px(10.)),
+                Modifiers::default(),
+            );
+            vcx.run_until_parked();
+            assert!(
+                vcx.debug_bounds("wide-controls").is_some(),
+                "{what}: the overflow panel does not hold the folded controls"
+            );
+        }
+    }
+}
