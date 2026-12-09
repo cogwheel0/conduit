@@ -4703,6 +4703,13 @@ impl Render for ChatPane {
             .map(IntoElement::into_any_element);
         // The voice call in this chat, open: its strip where the composer is.
         let place = self.composer_place(cx);
+        // The message box gave way (a call opened, the chat's details came
+        // back read-only) while it had the keyboard: off the drawn tree,
+        // keys and commands would start past the window's handlers. Without
+        // focus, the main window takes the keyboard on its next draw.
+        if place != ComposerPlace::Composer && self.composer.read(cx).has_keyboard(window, cx) {
+            window.blur(cx);
+        }
         let mut call_strip = (place == ComposerPlace::CallStrip)
             .then(|| crate::views::chat::call::strip(&self.stores.call, cx));
         let body: AnyElement = match &self.chat {

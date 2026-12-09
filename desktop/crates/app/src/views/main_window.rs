@@ -3362,4 +3362,61 @@ mod chat_menu_tests {
         send(&NewChat, Sent::Row, &view, vcx);
         assert_eq!(main_windows(vcx), 1, "New Chat opened another main window");
     }
+
+    /// A chat whose details come back read-only after it is shown: the
+    /// message box gives way to the notice while it has the keyboard, and
+    /// the window takes the keyboard back, so its keys answer.
+    #[gpui_kit::test]
+    fn a_chat_found_read_only_gives_the_keyboard_back_to_the_window(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        let held = daemon.hold::<methods::ChatsGet>();
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update(vcx, |s, cx| s.pick_chat("chat-e", Pick::Only, cx));
+        redraw(vcx);
+        assert!(composer_focused(&view, vcx), "not yet known read-only");
+        held.release();
+        redraw(vcx);
+        assert!(
+            !composer_focused(&view, vcx),
+            "the message box, gone, kept the keyboard"
+        );
+        assert!(
+            view.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
+            "the window didn't take the keyboard back"
+        );
+        send(&NewChat, Sent::Key, &view, vcx);
+        assert_eq!(selection(&stores, vcx), Selection::New { temporary: false });
+        assert_eq!(main_windows(vcx), 1);
+    }
+
+    /// A voice call opening in the chat while its message box has the
+    /// keyboard: the call's strip takes the box's place, and the window
+    /// takes the keyboard back.
+    #[gpui_kit::test]
+    fn a_call_opening_gives_the_keyboard_back_to_the_window(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        assert!(composer_focused(&view, vcx));
+        daemon.returns::<methods::CallsStart>(
+            serde_json::from_value(serde_json::json!({
+                "phase": "starting", "call": 1, "chatId": "chat-a"
+            }))
+            .unwrap(),
+        );
+        stores.call.update(vcx, |c, cx| {
+            c.start(Some("chat-a".into()), None, None, false, cx)
+        });
+        redraw(vcx);
+        assert!(
+            !composer_focused(&view, vcx),
+            "the message box, under the call's strip, kept the keyboard"
+        );
+        assert!(
+            view.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
+            "the window didn't take the keyboard back"
+        );
+    }
 }
